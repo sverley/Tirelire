@@ -163,10 +163,10 @@ describe('[niveau 0] #818 · point 9 — ce qui reste refusé, avant toute écri
   const refus = async (octets: Uint8Array) => ouvrir(octets).then(() => undefined, (e: unknown) => (e instanceof FormatRefused ? { reason: e.reason, message: e.message } : Promise.reject(e)));
   const change = (sql: string) => fichierV04((db) => void db.run(`PRAGMA ignore_check_constraints = 1; ${sql}`));
 
-  it.each(['10', '12', '16'])('le format %s : le message dit que cette version ouvre ses fichiers et ceux de la v0.4', async (version) => {
+  it.each(['10', '12', '16'])('le format %s : le message dit que cette version ouvre les fichiers des versions numérotées depuis la v0.4', async (version) => {
     const r = await refus(change(`UPDATE meta SET value = '${version}' WHERE key = 'format_version'`));
     expect(r?.reason).toBe('ancien');
-    expect(r?.message).toContain('cette version ouvre ses fichiers et ceux de la v0.4');
+    expect(r?.message).toContain('cette version ouvre les fichiers des versions numérotées depuis la v0.4');
   });
 
   it('un fichier abîmé, et un fichier plus récent', async () => {
@@ -199,7 +199,7 @@ describe('[niveau 1] #818 · point 11 — la ligne de commande lit un fichier de
     expect(await verifierFichier(V04, { sqlJs })).toMatchObject({ ouvre: true, previous: true });
     const { code, texte } = await lancer('verifier-fichier', 'v04.sqlite');
     expect(code).toBe(0);
-    expect(texte).toContain('s’ouvre. Il vient de la version précédente de Tirelire, la v0.4');
+    expect(texte).toContain('s’ouvre. Il vient d’une version plus ancienne de Tirelire, la v0.4');
   });
 
   it('chaque lecture le dit sur la sortie d’erreur, et n’écrit rien ; ce que la v0.4 gardait à côté n’en empêche aucune', async () => {
@@ -208,7 +208,7 @@ describe('[niveau 1] #818 · point 11 — la ligne de commande lit un fichier de
     for (const args of [['soldes'], ['plan'], ['operations'], ['alertes'], ['bilan'], ['reglages'], ['comptes']]) {
       const r = await lancer(args[0]!, 'v04.sqlite', ...args.slice(1));
       expect(r.code, `${args[0]} : ${r.erreur}`).toBe(0);
-      expect(r.erreur, args[0]).toContain('vient de la version précédente de Tirelire, la v0.4');
+      expect(r.erreur, args[0]).toContain('vient d’une version plus ancienne de Tirelire, la v0.4');
       expect(r.rendu, args[0]).toBeDefined();
     }
     expect(await contenu()).toEqual(avant);

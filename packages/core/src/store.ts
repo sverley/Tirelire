@@ -156,8 +156,8 @@ export class VentilationProtegee extends RowRefused {
 export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   illisible: 'Ce fichier n’est pas une base de données : ce n’est pas un fichier Tirelire.',
   etranger: 'Ce fichier est une base de données, mais pas un fichier Tirelire : il n’en porte pas le marqueur de format.',
-  ancien: `Ce fichier vient d’une version antérieure de Tirelire, dont le format n’est plus lu : cette version ouvre ses fichiers et ceux de la ${PREVIOUS_VERSION.name}.${LIEU.fichierAncien}`,
-  'a-reprendre': `Ces données viennent de ${PREVIOUS_VERSION_ORIGIN} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`,
+  ancien: `Ce fichier vient d’une version antérieure de Tirelire, dont le format n’est plus lu : cette version ouvre les fichiers des versions numérotées depuis la ${PREVIOUS_VERSION.name}.${LIEU.fichierAncien}`,
+  'a-reprendre': `Ces données viennent ${PREVIOUS_VERSION_ORIGIN} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`,
   recent: `Ce fichier vient d’une version plus récente de Tirelire, dont le format n’est pas encore lu ici : ${LIEU.mettezAJourPourUnFichier}.`,
   invalide: 'Ce fichier Tirelire ne s’ouvre pas, il ne respecte pas le format.',
   'autre-jeu':
@@ -188,7 +188,7 @@ export interface StoreOptions {
    * il est vérifié en entier, et ce qui lui manque et se déduit se complète (#198). Sans cette option,
    * le fichier que l'application tient déjà ne passe que par le contrôle du format.
    *
-   * Un fichier de la version précédente ne se reprend qu'avec elle (D30, #818) ; sans elle, il est refusé
+   * Un fichier de la `v0.4` ne se reprend qu'avec elle (D30, #818) ; sans elle, il est refusé
    * (`a-reprendre`) : ce que l'application tient ne se convertit pas sans un geste.
    */
   verifier?: boolean;
@@ -272,7 +272,7 @@ export class LedgerStore {
    * les a trouvées (D100, #43) : elles restent gardées, et le fichier s'ouvre.
    */
   readonly gardees: Probleme[] = [];
-  /** Ce que l'ouverture a repris d'un fichier de la version précédente (#818) ; absent pour un autre. */
+  /** Ce que l'ouverture a repris d'un fichier de la `v0.4` (#818) ; absent pour un autre. */
   readonly takeover?: Takeover;
   /** Les lignes d'une table connue qui restent gardées à part, par `cleDe`. */
   private readonly aPart = new Set<string>();
@@ -383,7 +383,7 @@ export class LedgerStore {
   }
 
   /**
-   * Achève la reprise d'un fichier de la version précédente (#818) : les opérations importées qui s'y ressemblent se
+   * Achève la reprise d'un fichier de la `v0.4` (#818) : les opérations importées qui s'y ressemblent se
    * disent distinctes. Rien n'y sépare deux achats d'un double venu d'une synchronisation ; elles comptaient toutes.
    */
   private takeOver(devices: string[]): void {
@@ -1144,7 +1144,7 @@ function bornWithMainAccount(db: Database): void {
  * Ouvre un fichier seulement si cette version sait le lire (D30, D100) : pas plus ancien que la plus ancienne qu'elle
  * lit, et lisible par elle s'il vient d'une plus récente (`format_min`). Rien n'est écrit dans le fichier
  * refusé : sql.js travaille sur une copie, et l'appelant n'enregistre rien tant que l'ouverture
- * n'a pas réussi. `previous` : il est de la version précédente, et se lit pour être repris (#818).
+ * n'a pas réussi. `previous` : il est de la `v0.4`, et se lit pour être repris (#818).
  */
 function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; version: number; min: number; previous?: true } {
   let db: Database;
@@ -1188,7 +1188,7 @@ function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; versi
   return { db, version, min };
 }
 
-/** La vérification entière d'un fichier que l'utilisateur ouvre ; `devices`, s'il est de la version précédente, qui se convertit (#818). */
+/** La vérification entière d'un fichier que l'utilisateur ouvre ; `devices`, s'il est de la `v0.4`, qui se convertit (#818). */
 function lireEnEntier({ db, version, previous }: ReturnType<typeof openChecked>): { lecture: Lecture; devices?: string[] } {
   return previous ? convertir(lireBase(db, { format: PREVIOUS_FORMAT })) : { lecture: lireBase(db, { plusRecent: version > FORMAT_VERSION }) };
 }
@@ -1228,7 +1228,7 @@ function rebuild(SQL: SqlJsStatic, lecture: Lecture, min: number): Database {
 
 /** Ce que l'ouverture d'un fichier répondrait, sans rien ouvrir ni écrire (#198, point 5). */
 export type Verdict =
-  | { ouvre: true; completion: Completion; /** Ce que le fichier garde sans que cette version puisse s'en servir (D100). */ gardees: Probleme[]; /** Il vient de la version précédente : l'ouverture le reprend (#818). */ previous?: true }
+  | { ouvre: true; completion: Completion; /** Ce que le fichier garde sans que cette version puisse s'en servir (D100). */ gardees: Probleme[]; /** Il vient de la `v0.4` : l'ouverture le reprend (#818). */ previous?: true }
   | { ouvre: false; message: string; reason: RefusalReason; problemes: Probleme[] };
 
 /**

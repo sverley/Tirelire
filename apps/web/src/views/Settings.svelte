@@ -119,9 +119,9 @@
   const seulement = $derived(app.nomDuJeu ? ' Vos autres jeux de données ne changent pas.' : ' Seul le jeu de données ouvert est touché.');
   /** Le fichier donné est d'un autre jeu, ou ne dit pas duquel : l'ouvrir à côté, ou remplacer ? Rien ne change avant. */
   let autresDonnees = $state.raw<Uint8Array | undefined>(undefined);
-  /** Il vient de la version précédente (#818). */
+  /** Il vient de la v0.4 (#818). */
   let dePrecedente = $state(false);
-  const VIENT_DE_LA_PRECEDENTE = `Il vient de ${PREVIOUS_VERSION_ORIGIN} : ses données seront reprises, sans rien perdre, et lui ne changera pas.`;
+  const VIENT_DE_LA_PRECEDENTE = `Il vient ${PREVIOUS_VERSION_ORIGIN} : ses données seront reprises, sans rien perdre, et lui ne changera pas.`;
   let noms = $state(nomsProposes(app.jeux));
   let nomsRefuses = $state(false);
   let enCours = $state(false);

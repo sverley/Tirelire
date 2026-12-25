@@ -1,10 +1,10 @@
 /**
- * La reprise d'un fichier de la version numérotée précédente (D30, #818) : la seule conversion du code. Il lit le
+ * La reprise d'un fichier de la `v0.4` (D30, #818) : la seule conversion du code. Il lit le
  * format de la `v0.4`, le 11, et en tire les mêmes données au format de cette version, sans rien perdre que
- * `devices`. `docs/format-depot-sqlite.md` (« La reprise de la version précédente ») dit ce qui change.
+ * `devices`. `docs/format-depot-sqlite.md` (« La reprise de la v0.4 ») dit ce qui change.
  *
- * Aucun nom de l'ancien format ne sort d'ici. À la version numérotée suivante, ce fichier se remplace : le numéro et le
- * nom de la version, les tables qu'elle tenait, et `convertir`.
+ * Aucun nom de l'ancien format ne sort d'ici. Quand le format change, la conversion depuis le format de la dernière
+ * version numérotée s'ajoute, et celle-ci mène au nouveau format ; aucune ne se retire sans raison (D30).
  */
 import { COLONNES_IMPORT, REPORT, type Champ, type Description } from './formes.js';
 import { sourceCategoryText } from './model.js';
@@ -13,12 +13,12 @@ import { rowProblem, TABLES, type ColumnDef, type TableDef } from './schema.js';
 import type { LedgerStore } from './store.js';
 import type { FormatLu, Lecture, LigneLue } from './verification.js';
 
-/** La version numérotée qui précède celle-ci, et le format qu'elle écrit. */
+/** La version numérotée dont le code convertit les fichiers, et le format qu'elle écrit. */
 export const PREVIOUS_VERSION = { name: 'v0.4', format: 11 } as const;
 
-/** Ce que l'ouverture d'un fichier de la version précédente a repris. */
+/** Ce que l'ouverture d'un fichier de la `v0.4` a repris. */
 export interface Takeover {
-  /** Les paires d'opérations qui se ressemblent, dites distinctes : sous la version précédente, chacune comptait. */
+  /** Les paires d'opérations qui se ressemblent, dites distinctes : sous la `v0.4`, chacune comptait. */
   pairs: number;
   /** Les appareils que le fichier listait, par leur identité ; la liste ne se garde pas. */
   devices: string[];
@@ -64,7 +64,7 @@ const APPAREILS: TableDef = {
   ],
 };
 
-/** Le format de la version précédente, tel que la vérification le lit. */
+/** Le format de la `v0.4`, tel que la vérification le lit. */
 export const PREVIOUS_FORMAT: FormatLu = {
   tables: [
     ...Object.entries(COLONNES).map(([nom, colonnes]): TableDef => {
@@ -93,7 +93,7 @@ function convertirLaLigne(table: string, v: LigneLue['v']): LigneLue['v'] {
 }
 
 /**
- * Ce qu'a lu la vérification d'un fichier de la version précédente, au format de cette version : chaque ligne garde son
+ * Ce qu'a lu la vérification d'un fichier de la `v0.4`, au format de cette version : chaque ligne garde son
  * identifiant et son horloge. Un fichier refusé reste refusé, sans conversion. Ce qui en sort se vérifie de nouveau, au
  * format de cette version (D58).
  */
@@ -114,8 +114,8 @@ export function convertir(lue: Lecture): { lecture: Lecture; devices: string[] }
 
 // ── Ce qui s'en dit, à l'écran comme à la ligne de commande ───────────────────────────────────
 
-/** D'où vient ce fichier ou ce que garde le navigateur. */
-export const PREVIOUS_VERSION_ORIGIN = `la version précédente de Tirelire, la ${PREVIOUS_VERSION.name}`;
+/** D'où vient ce fichier ou ce que garde le navigateur ; la préposition en fait partie, « vient d’une version… ». */
+export const PREVIOUS_VERSION_ORIGIN = `d’une version plus ancienne de Tirelire, la ${PREVIOUS_VERSION.name}`;
 
 /** Ce que la reprise a dit distinct, et où le défaire ; vide s'il n'y a rien. */
 export function takenOverPairsText(pairs: number): string {
@@ -150,8 +150,8 @@ export function readTakeover(store: LedgerStore): TakeoverNotice | undefined {
 export function takeoverTexts({ pairs, others, file }: TakeoverNotice): string[] {
   return [
     file
-      ? `Le fichier choisi vient de ${PREVIOUS_VERSION_ORIGIN} : ses données sont reprises ici, sans rien perdre, et lui n’a pas changé.`
-      : `Elles viennent de ${PREVIOUS_VERSION_ORIGIN} : elles sont reprises, sans rien perdre.`,
+      ? `Le fichier choisi vient ${PREVIOUS_VERSION_ORIGIN} : ses données sont reprises ici, sans rien perdre, et lui n’a pas changé.`
+      : `Elles viennent ${PREVIOUS_VERSION_ORIGIN} : elles sont reprises, sans rien perdre.`,
     takenOverPairsText(pairs),
     others ? 'Vos autres appareils ne sont plus reliés à celui-ci : invitez-les de nouveau, dans Synchronisation, par « Inviter un autre appareil ».' : '',
   ].filter(Boolean);

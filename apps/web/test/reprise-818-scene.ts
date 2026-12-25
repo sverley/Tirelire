@@ -16,7 +16,7 @@ export const INSTANCE = {
   knowledge: { aaaaaaaaaaaa: '1773993737000:0000:aaaaaaaaaaaa' },
   local: { derniere_sauvegarde: JSON.stringify({ date: '2026-03-18', marque: '1.a.b' }) },
 };
-export const ANNONCE = 'Vos données viennent de la version précédente de Tirelire, la v0.4';
+export const ANNONCE = 'Vos données viennent d’une version plus ancienne de Tirelire, la v0.4';
 export const base64 = (o: Uint8Array) => Buffer.from(o).toString('base64');
 
 /** Les fichiers que l'application a remis, et les questions qu'elle a posées, depuis le début du test. */

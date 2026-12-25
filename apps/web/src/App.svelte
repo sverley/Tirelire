@@ -117,11 +117,11 @@
   {#if app.view === 'jeux'}
     <Jeux />
   {:else if app.aReprendre}
-    <!-- Ce que la version précédente gardait dans ce navigateur (#818) : rien n'en change avant « Ouvrir mes données ». -->
+    <!-- Ce que la v0.4 gardait dans ce navigateur (#818) : rien n'en change avant « Ouvrir mes données ». -->
     <div class="card accent" role="status">
-      <h2 style="margin-top:0">Vos données viennent de {PREVIOUS_VERSION_ORIGIN}</h2>
+      <h2 style="margin-top:0">Vos données viennent {PREVIOUS_VERSION_ORIGIN}</h2>
       <p>Elles vont être reprises par celle-ci, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec la version précédente.</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec la v0.4.</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
@@ -160,7 +160,7 @@
       </div>
     {/if}
     {#if app.reprise}
-      <!-- Les données viennent d'être reprises de la version précédente (#818) : dit une fois, jusqu'à « J’ai vu ». -->
+      <!-- Les données viennent d'être reprises de la v0.4 (#818) : dit une fois, jusqu'à « J’ai vu ». -->
       <div class="card accent" role="status">
         <h2 style="margin-top:0">Vos données sont reprises</h2>
         {#each takeoverTexts(app.reprise) as texte}<p>{texte}</p>{/each}
