@@ -9,8 +9,8 @@ cibles actives, par incréments, chacun placé juste avant la première version 
 (D87). Le premier est `v0.0 · Données sûres`.
 
 Les versions `v0.x` sont des bêtas ; `v1`, la première version publique, pose le verrou du format
-(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.7` ; U6, U7 et U8 n'ont pas
-encore de version (#300). U9 n'aura pas de version à lui : « L'utilisation cli llm est conservée au
+(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.7` ; U6, U7 et U8
+viennent après `v1` (porteur, 25 décembre 2026, #300). U9 n'aura pas de version à lui : « L'utilisation cli llm est conservée au
 fur et a mesure car tu l'utilises pour valider aussi. Tout ce qui est du llm interne ou de chose non
 nécessaire à un jalon est reporté au jalon qui le concerne » (porteur, 22/12, #609) ; ce que la
 ligne de commande ajoute se range dans le jalon de la version qu'elle sert.
@@ -85,24 +85,28 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 ## v0.5 · Tenir ses comptes seul, sur un poste
 
 - **Objectif** · un assistant comptable pour un particulier, un utilisateur, un seul appareil. Toute
-  l'année, il construit son budget, sait quoi virer, importe ses relevés, les classe, lit son bilan
-  et corrige son plan.
+  l'année, il construit son budget, sait quoi virer, importe ses relevés, les classe, suit ses
+  tirelires, lit son bilan et corrige son plan.
 - **Usage** · U1, U2 et U3, prolongés ; U5 · Import seul.
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · trois conditions :
+- **Fin** · quatre conditions :
   1. **les tests de validation** sont verts : le parcours U5 d'I3, au cœur
      (`packages/core/test/parcours-u5.test.ts`) et par les écrans
      (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le parcours de la version, à bâtir, qui
      tient sur une année et un exemple inventé, d'une base vide : un budget et son matelas, les
      virements permanents enregistrés, douze relevés importés et classés, une charge au-dessus du
-     prévu absorbée par le matelas, une proposition d'ajustement acceptée et une refusée, un rapport
+     prévu absorbée par le matelas, chaque tirelire suivie mois par mois — son solde, ce qu'elle a
+     reçu, ce qu'elle a payé —, une proposition d'ajustement acceptée et une refusée, un rapport
      dont les totaux sont ceux des opérations, et une sauvegarde relue à l'identique ;
   2. **les données réelles**, hors du dépôt (D84, et « Confronter l'outil aux classeurs du porteur »
      dans `docs/methodes.md`) : le budget du porteur et une année de ses relevés passent par les
-     gestes de l'outil ; les soldes, les totaux par catégorie et la marge de chaque mois de ses
-     classeurs sont retrouvés, ou chaque écart est expliqué ; aucun manque ne s'annonce à tort ;
+     gestes de l'outil ; les soldes, l'année de chaque tirelire, les totaux par catégorie et la marge
+     de chaque mois de ses classeurs sont retrouvés, ou chaque écart est expliqué ; aucun manque ne
+     s'annonce à tort ;
   3. **le porteur**, sur chacune des deux cibles, a fait `VM-I3-u1-parcours`, `VM-I3-u2-ordres`,
-     `VM-I3-u3-rapprochement` et `VM-I3-u5-sans-tirelire`.
+     `VM-I3-u3-rapprochement` et `VM-I3-u5-sans-tirelire` ;
+  4. **la reprise des fichiers** (D30) : un fichier enregistré par la `v0.4` s'ouvre dans la `v0.5`, et
+     rend les mêmes soldes, le même plan et les mêmes opérations.
 - **Tag** · `v0.5`.
 
 ## v0.6 · Ses comptes sur tous ses appareils

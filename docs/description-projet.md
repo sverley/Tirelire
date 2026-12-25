@@ -1154,4 +1154,15 @@ Puis, sur l'objectif proposé pour la `v0.5` :
 
 > C'est ce genre d'objectif plus précis et vérifiable par des tests de validations plus une vérification avec les donnees réelles hors github qui doivent définir chaque jalon d'ici la v1.0
 
-Ce qui en est tiré : D87 amendée ; le catalogue des versions, de `v0.5` à `v0.7`.
+Puis, sur les paliers proposés, de la `v0.5` à la `v1` :
+
+> Je retiens tes objectifs pour chaque jalon jusqu'à v1.0. Formalise les et intègre les dans les jalons github. Puis prépare les tests pour chacun
+
+Puis, sur ce que promet la `v0.5` :
+
+> Il faut aussi suivre ses tirelires sur une année
+
+À la question « Placer le budget à plusieurs (couple, colocation) avant la v1 ? », réponse choisie
+parmi deux : « Non, après la v1 ».
+
+Ce qui en est tiré : D30, D87 et D91 amendées ; le catalogue des versions, de `v0.5` à `v1`.
