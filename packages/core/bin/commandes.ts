@@ -7567,7 +7567,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet, coeur.ecrituresDesAutomatismes,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
-      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
+      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.readFieldPatterns, coeur.transferOrderPattern, coeur.transfersOrderPattern, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
       coeur.parseCsv, coeur.lireCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
       coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,

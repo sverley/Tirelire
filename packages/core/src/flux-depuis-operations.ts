@@ -22,7 +22,7 @@ import { monthCarried, occurrencesBetween } from './periods.js';
 import { computePlan, newStandingOrder, occurrenceRequest, proposedOrderAllocation, type AccountCharges, type Plan } from './plan.js';
 import { amountWithinTolerance, applyMatch, emptyPatch, labelMatcher, readLabelPattern, resumesSomething, type Patch } from './matching.js';
 import { inferSelection, suggestPattern } from './automations.js';
-import { transferTarget } from './ordre-depuis-virement.js';
+import { transferTarget, transfersOrderPattern } from './ordre-depuis-virement.js';
 import { serveNearest } from './reprise-occurrence.js';
 import { commonLabelPattern, isCardOperation, nameFromCommonPattern, readCounterpart } from './contrepartie.js';
 import { liveSubOperations } from './suboperations.js';
@@ -212,9 +212,11 @@ function sourcesOf(ledger: Ledger, operationIds: Id[]): { ss: Source[]; principa
  * quand c'est le même pour toutes — la notion de ressemblance d'une série (« Tranché ») —, sinon le
  * motif commun que propose une sélection de plusieurs opérations (`inferSelection`, D26).
  */
-function designationOf(ss: Source[], principalId: Id | undefined): Designation | undefined {
+function designationOf(ledger: Ledger, ss: Source[], principalId: Id | undefined): Designation | undefined {
   const first = ss[0]!;
-  const pattern = ss.every((s) => s.pattern === first.pattern) ? first.pattern : readLabelPattern(inferSelection(ss.map((s) => s.op)).labelPattern);
+  // Pour des virements vers un compte d'accueil, le motif de l'ordre (#873) passe avant.
+  const ordre = first.target && principalId ? transfersOrderPattern(ledger, ss.map((s) => s.op), principalId) : undefined;
+  const pattern = ordre ?? (ss.every((s) => s.pattern === first.pattern) ? first.pattern : readLabelPattern(inferSelection(ss.map((s) => s.op)).labelPattern));
   if (!pattern) return undefined;
   const reconnait = labelMatcher(pattern);
   if (!ss.every((s) => reconnait(s.op))) return undefined;
@@ -784,7 +786,7 @@ export function flowFromOperations(ledger: Ledger, operationIds: Id[], today: IS
   const d: Designation | undefined =
     serie && motif
       ? { ops: ss.map((s) => s.op), pattern: motif.pattern, ...(motif.name ? { name: motif.name } : {}), ...(ss[0]!.target ? { target: ss[0]!.target } : {}), ...(principalId ? { principalId } : {}) }
-      : designationOf(ss, principalId);
+      : designationOf(lectureUnie(ledger), ss, principalId);
   if (!d) return undefined;
   let plan: Plan | undefined;
   const fondee = serie && motif ? serie : undefined;

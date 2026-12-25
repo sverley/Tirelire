@@ -2189,7 +2189,12 @@ exception, l'ordre qu'on venait de poser chez sa banque était aussitôt dit non
 n'existait pas, et proposé à l'arrêt (D96). Un ordre fait d'un virement importé s'ancre sur la date de ce virement, qui en est la
 première occurrence (#40, #434). Un flux fait d'opérations importées, un ordre compris, s'ancre sur la
 plus ancienne occurrence que l'utilisateur valide, un virement seul étant sa propre plus ancienne
-occurrence (#456).
+occurrence (#456). Le motif de libellé d'un ordre fait d'un virement que ne fonde aucune série est,
+quand il se lit, le motif de paiement de ce virement, sans ce qui varie (D95), avec sa contrepartie
+quand un débit importé vers une autre contrepartie porte le même ; sinon, la contrepartie d'un champ
+`POUR:` ou `VERS:` ; sinon, le motif que propose un automatisme (D39). Une même personne reçoit des
+virements pour plusieurs raisons : à qui l'on vire ne distingue pas l'ordre, pour quoi l'on vire, si
+(#873).
 
 Le jeu d'exemple porte l'ordre, et le porte **décalé** : la banque vire 600 €, le budget en demande
 650, si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
