@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-/** Tests du codeur de #12, sans navigateur : un compte clos au Plan et dans « À ajuster ». Foyer inventé (D84). */
+/**
+ * Harnais d'audit de #12 — un compte clos au Plan et dans « À ajuster », sans navigateur. Au cœur :
+ * `packages/core/test/compte-clos-12-harnais.test.ts`. Les tests du codeur, déplacés ici. Foyer inventé (D84).
+ */
 import { beforeEach, expect, it } from 'vitest';
 import { MAIN_ACCOUNT_ID, accountBalance, alive, closedAccountRemainders, emptyLedger, euros, readPlanScreenWarnings, type Ledger } from '@tirelire/core';
 import { allerA, allerAuBilan, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
@@ -38,7 +41,7 @@ beforeEach(async () => {
   await rendu();
 });
 
-it('[niveau 4] points 3 et 4 : le Plan dit chaque ligne, et son bouton ouvre la ligne à corriger, sans rien écrire', async () => {
+it('[niveau 2] points 3 et 4 : le Plan dit chaque ligne, et son bouton ouvre la ligne à corriger, sans rien écrire', async () => {
   await allerA('Plan');
   const avant = JSON.stringify(projet());
   expect(tous('main .avertissement .texte').map((x) => t(x))).toEqual(readPlanScreenWarnings(foyer(), LU).map((a) => net(a.message)));
@@ -56,7 +59,7 @@ it('[niveau 4] points 3 et 4 : le Plan dit chaque ligne, et son bouton ouvre la 
   expect(JSON.stringify(projet())).toBe(avant);
 });
 
-it('[niveau 4] points 8, 9 et 11 : « À ajuster » dit ce que le geste écrira, l’écrit, et le point disparaît ; le compte tiers s’ouvre', async () => {
+it('[niveau 0] points 8, 9 et 11 : « À ajuster » dit ce que le geste écrira, l’écrit, et le point disparaît ; le compte tiers s’ouvre', async () => {
   await allerAuBilan('À ajuster');
   const points = () => tous('main [data-compte-clos]').map((x) => x.dataset['compteClos']);
   expect(points()).toEqual(['livret', 'tiers']);

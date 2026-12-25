@@ -1,4 +1,8 @@
-/** Tests du codeur de #12 : un compte clos dans le plan, au suivi et en ligne de commande. Foyer inventé (D84). */
+/**
+ * Harnais d'audit de #12 — un compte clos au plan, au suivi et en ligne de commande (D56). À l'écran :
+ * `apps/web/test/compte-clos-12-ecran-harnais.test.ts`. Les tests du codeur, déplacés ici, plus celui qui ferme tour
+ * à tour les comptes de l'exemple. Foyer inventé (D84).
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,7 +10,7 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
   LEDGER_KEYS, LedgerStore, MAIN_ACCOUNT_ID, accountBalance, alive, closedAccountRemainders, closedAccountUsers, closingTransfer, computePlan, emptyLedger, euros, exampleLedger, indexLedger,
-  planCardGestures, principalNetOut, principalNetOutLeftAside, readAlerts, readReport, REPORT_PATTERNS, readPlanScreenWarnings, readToAdjust, saveEntry, tirelireBalance, tirelireComponents, unknownBalanceProposals, formatCents,
+  planCardGestures, principalNetOut, principalNetOutLeftAside, readAlerts, readReport, REPORT_PATTERNS, readPlanScreenWarnings, readToAdjust, periodsAround, saveEntry, tirelireBalance, tirelireComponents, unknownBalanceProposals, formatCents,
   type Ledger, type Operation, type PlacementPart,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
@@ -43,7 +47,7 @@ const touche = (l: Ledger, date = LU, today = LU) => {
 };
 
 describe('#12 · le budget', () => {
-  it('[niveau 4] points 1 à 4 et 12 : plus rien vers le livret clos, l’ordre plus demandé, les deux lignes nommées, totaux inchangés', () => {
+  it('[niveau 2] points 1 à 4 et 12 : plus rien vers le livret clos, l’ordre plus demandé, les deux lignes nommées, totaux inchangés', () => {
     const l = foyer();
     const plan = computePlan(l, LU, LU);
     const ouvert = computePlan(foyer({ clos: undefined }), LU, LU);
@@ -62,7 +66,7 @@ describe('#12 · le budget', () => {
     expect(lus[2]).toContain('« Assurance » se paie encore sur « Livret », compte clos le 30 septembre 2026');
   });
 
-  it('[niveau 4] point 12 : « 300 € sur Livret, le reste sur Autre » — 100 € vers Autre, rien ne part de Livret', () => {
+  it('[niveau 2] point 12 : « 300 € sur Livret, le reste sur Autre » — 100 € vers Autre, rien ne part de Livret', () => {
     const l = avecAutre(foyer({ placement: MOITIE }));
     const plan = computePlan(l, LU, LU);
     expect(plan.transfers.find((t) => t.accountId === 'autre')).toMatchObject({ permanent: euros(100), net: euros(1000) });
@@ -71,13 +75,13 @@ describe('#12 · le budget', () => {
     expect(texte(plan.warnings.find((w) => w.code === 'closedAccountPlacement')!.message)).toContain('le budget suit le reste de son placement');
   });
 
-  it('[niveau 4] point 1 : un pourcentage sur un autre compte ne change pas', () => {
+  it('[niveau 2] point 1 : un pourcentage sur un autre compte ne change pas', () => {
     const l = avecAutre(foyer({ placement: [{ accountId: 'livret', share: { kind: 'variable' } }, { accountId: 'autre', share: { kind: 'percent', pct: 30 } }] }));
     expect(computePlan(l, LU, LU).transfers.find((t) => t.accountId === 'autre')).toMatchObject({ permanent: euros(30) });
     expect(computePlan(l, '2026-11-01', LU).transfers.find((t) => t.accountId === 'autre')).toMatchObject({ permanent: euros(30), net: euros(30) });
   });
 
-  it('[niveau 4] points 4 et 12 : ouvert le jour de la clôture ; clos le 31 octobre, novembre le dit dès le 12 octobre', () => {
+  it('[niveau 2] points 4 et 12 : ouvert le jour de la clôture ; clos le 31 octobre, novembre le dit dès le 12 octobre', () => {
     expect(computePlan(foyer(), '2026-09-30', '2026-09-30')).toEqual(computePlan(foyer({ clos: undefined }), '2026-09-30', '2026-09-30'));
     const l = foyer({ clos: '2026-10-31' });
     expect(computePlan(l, LU, LU)).toEqual(computePlan(foyer({ clos: undefined }), LU, LU));
@@ -85,7 +89,7 @@ describe('#12 · le budget', () => {
     expect(touche(l, '2026-11-01')).toMatchObject({ net: 0, ecarts: [] });
   });
 
-  it('[niveau 4] points 4 et 5 : ni flux fini, ni tirelire close ; un flux à venir, si ; l’écran Comptes nomme les mêmes', () => {
+  it('[niveau 2] points 4 et 5 : ni flux fini, ni tirelire close ; un flux à venir, si ; l’écran Comptes nomme les mêmes', () => {
     const l = foyer({ solde: 0 });
     l.tirelires[0]!.openingBalances = [];
     l.tirelires[0]!.openingDate = '2026-01-01';
@@ -97,7 +101,7 @@ describe('#12 · le budget', () => {
     expect(closedAccountUsers(l, l.accounts[1]!, LU).names).toEqual(['Virement Livret', 'Futur']);
   });
 
-  it('[niveau 4] point 4 : un ordre à venir, et un ordre quand aucune tirelire ne fait comparer les ordres, se nomment', () => {
+  it('[niveau 2] point 4 : un ordre à venir, et un ordre quand aucune tirelire ne fait comparer les ordres, se nomment', () => {
     const l = foyer();
     l.plannedFlows.find((f) => f.id === 'ordre')!.activeFrom = '2026-12-01';
     expect(computePlan(l, LU, LU).warnings.filter((w) => w.code === 'closedAccountFlow').map((w) => w.flowId)).toEqual(['assurance', 'ordre']);
@@ -107,7 +111,7 @@ describe('#12 · le budget', () => {
     expect(computePlan(sans, LU, LU).warnings.filter((w) => w.code === 'closedAccountFlow').map((w) => w.flowId)).toEqual(['assurance', 'ordre']);
   });
 
-  it('[niveau 4] « Clos » : la clôture du compte principal, un compte à venir ne changent rien au plan', () => {
+  it('[niveau 2] « Clos » : la clôture du compte principal, un compte à venir ne changent rien au plan', () => {
     const l = foyer({ clos: undefined });
     const avant = computePlan(l, LU, LU);
     l.accounts[0]!.activeTo = '2026-01-31';
@@ -118,7 +122,7 @@ describe('#12 · le budget', () => {
 });
 
 describe('#12 · le suivi', () => {
-  it('[niveau 4] points 8, 9 et 12 : 620 € dont 500 € ; le geste vide le compte ; supprimé, le point revient', () => {
+  it('[niveau 0] points 8, 9 et 12 : 620 € dont 500 € ; le geste vide le compte ; supprimé, le point revient', () => {
     const l = foyer();
     const [r, ...autres] = closedAccountRemainders(l, LU);
     expect(autres).toEqual([]);
@@ -141,7 +145,7 @@ describe('#12 · le suivi', () => {
     expect(closedAccountRemainders(apres, LU)).toEqual([r]);
   });
 
-  it('[niveau 4] point 8 : le seuil, le solde inconnu, sans budget, une seule période', () => {
+  it('[niveau 2] point 8 : le seuil, le solde inconnu, sans budget, une seule période', () => {
     expect(closedAccountRemainders(foyer({ seuil: euros(700) }), LU)).toEqual([]);
     // La part d'une tirelire suffit, dans un sens ou dans l'autre.
     expect(closedAccountRemainders(foyer({ seuil: euros(400), solde: euros(10) }), LU)).toHaveLength(1);
@@ -160,7 +164,7 @@ describe('#12 · le suivi', () => {
     expect(readAlerts(foyer(), { today: LU, count: 4 }, ['closedAccountBalance'])).toHaveLength(1);
   });
 
-  it('[niveau 4] point 9 : un solde négatif va dans l’autre sens, importé ou non, et se corrige sans changer de sens', () => {
+  it('[niveau 0] point 9 : un solde négatif va dans l’autre sens, importé ou non, et se corrige sans changer de sens', () => {
     for (const importe of [false, true]) {
       const l = foyer({ solde: -euros(80) });
       if (importe) l.operations.push({ id: 'i', accountId: 'livret', date: '2026-09-02', amount: -euros(5), label: 'Frais', normalizedLabel: 'FRAIS', origin: 'imported', state: 'untreated' });
@@ -176,7 +180,7 @@ describe('#12 · le suivi', () => {
     }
   });
 
-  it('[niveau 4] point 9 : ouverte après la clôture, ou libérée en fin de période, la date est la première qui vide le compte', () => {
+  it('[niveau 0] point 9 : ouverte après la clôture, ou libérée en fin de période, la date est la première qui vide le compte', () => {
     const l = foyer();
     l.tirelires[0]!.openingDate = '2026-10-03';
     expect(closedAccountRemainders(l, LU)[0]!.transfer!.date).toBe('2026-10-03');
@@ -192,7 +196,7 @@ describe('#12 · le suivi', () => {
     expect(closedAccountRemainders(ecrire(libere, closingTransfer(libere, 'livret', LU)!), LU)).toEqual([]);
   });
 
-  it('[niveau 4] point 10 : solde nul, parts restées — le virement n’est pas ventilé, rien n’est à écrire', () => {
+  it('[niveau 2] point 10 : solde nul, parts restées — le virement n’est pas ventilé, rien n’est à écrire', () => {
     const l = foyer();
     l.operations.push({ id: 'v', accountId: 'livret', transferAccountId: PRINCIPAL, date: '2026-09-30', amount: -euros(620), label: 'Fermeture', normalizedLabel: 'FERMETURE', origin: 'manual', state: 'locked' });
     const [r] = closedAccountRemainders(l, LU);
@@ -201,7 +205,7 @@ describe('#12 · le suivi', () => {
     expect(closingTransfer(l, 'livret', LU)).toBeUndefined();
   });
 
-  it('[niveau 4] points 6 et 11 : un compte tiers clos ne se règle plus ; le point dit le solde, au-delà de son seuil', () => {
+  it('[niveau 2] points 6 et 11 : un compte tiers clos ne se règle plus ; le point dit le solde, au-delà de son seuil', () => {
     const l = foyer();
     l.accounts.push({ id: 'tiers', name: 'Compte de Zoé', kind: 'courant', tracksSettlement: true, settlementThreshold: euros(10), activeTo: '2026-09-30' });
     const op = (amount: number): Operation => ({ id: 't', accountId: 'tiers', date: '2026-09-05', amount, label: 'Achat', normalizedLabel: 'ACHAT', origin: 'manual', state: 'locked' });
@@ -214,7 +218,7 @@ describe('#12 · le suivi', () => {
     expect(closedAccountRemainders(l, LU).map((x) => x.accountId)).toEqual(['livret']);
   });
 
-  it('[niveau 4] point 6 : une échéance à venir payée du compte principal ne fait revenir ni partir l’argent du compte clos', () => {
+  it('[niveau 2] point 6 : une échéance à venir payée du compte principal ne fait revenir ni partir l’argent du compte clos', () => {
     const l = avecAutre(foyer({ placement: MOITIE }));
     l.needs.push({ id: 'n-e', tirelireId: 'vac', kind: 'dueDate', amount: euros(1450), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-20' }, priority: 1 });
     l.plannedFlows.push({ id: 'echeance', name: 'Séjour', kind: 'fixedCharge', amount: -euros(1450), accountId: PRINCIPAL, periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-20' }, dateWindowDays: 5, action: { tirelireId: 'vac' } });
@@ -227,7 +231,7 @@ describe('#12 · le suivi', () => {
     expect(touche(l)).toMatchObject({ ecarts: [], carte: { net: 0, orders: [] } });
   });
 
-  it('[niveau 4] point 7 : aucune proposition de placement ne naît d’un compte clos, ni n’y place', () => {
+  it('[niveau 2] point 7 : aucune proposition de placement ne naît d’un compte clos, ni n’y place', () => {
     const l = avecAutre(foyer({ placement: MOITIE }));
     l.operations.push({ id: 'i', accountId: PRINCIPAL, date: LU, amount: -100, label: 'Achat', normalizedLabel: 'ACHAT', origin: 'imported', state: 'untreated' });
     const lues = readAlerts(l, { today: LU }, ['placementAdjustment']);
@@ -237,7 +241,7 @@ describe('#12 · le suivi', () => {
     expect(JSON.stringify(readAlerts(ouvert, { today: LU }, ['placementAdjustment']).map((x) => x.proposedPlacement))).toContain('livret');
   });
 
-  it('[niveau 4] point 6 : le rapport ne demande aucun virement avec le compte clos', () => {
+  it('[niveau 2] point 6 : le rapport ne demande aucun virement avec le compte clos', () => {
     for (const p of REPORT_PATTERNS) {
       let lu;
       try { lu = readReport(avecAutre(foyer({ placement: MOITIE })), p, LU); } catch { continue; }
@@ -245,7 +249,37 @@ describe('#12 · le suivi', () => {
     }
   });
 
-  it('[niveau 4] point 13 : le « Livret jeune » de l’exemple, clos et vide, ne change rien', () => {
+  it('[niveau 2] points 6, 7 et 9 : chaque compte de l’exemple, clos à son tour — aucun virement avec lui, et le geste le vide sans rien changer d’autre', () => {
+    for (const { id } of alive(exampleLedger().accounts).filter((a) => a.kind !== 'principal' && !a.activeTo))
+      for (const lu of ['2026-09-06', '2026-10-15']) {
+        const l = exampleLedger();
+        const a = l.accounts.find((x) => x.id === id)!;
+        a.activeTo = '2026-08-31';
+        const sansVirement = (x: Ledger) => {
+          const r = readToAdjust(x, lu);
+          expect(r.transfers.accounts.map((t) => t.accountId)).not.toContain(id);
+          expect([...r.transfers.back, ...r.transfers.otherGaps, ...r.proposals.filter((p) => p.code === 'placementAdjustment')].flatMap((g) => ('fromAccountId' in g ? [g.fromAccountId, g.toAccountId] : []))).not.toContain(id);
+          for (const p of periodsAround(x, lu, 0, 3)) {
+            const plan = computePlan(x, p.start <= lu ? lu : p.start, lu);
+            expect(plan.gaps.flatMap((g) => [g.fromAccountId, g.toAccountId])).not.toContain(id);
+            for (const t of plan.transfers.filter((y) => y.accountId === id)) expect(t).toMatchObject({ net: 0, permanent: 0, orders: [], settlement: 0, surplus: 0, accountClosedOn: '2026-08-31' });
+          }
+        };
+        sansVirement(l);
+        const f = closingTransfer(l, id, lu);
+        if (a.tracksSettlement || accountBalance(a, l, lu) === 0) { expect(f).toBeUndefined(); continue; }
+        const apres = ecrire(l, f!);
+        sansVirement(apres);
+        expect(accountBalance(a, apres, lu)).toBe(0);
+        const [avant, idx] = [indexLedger(l), indexLedger(apres)];
+        for (const e of idx.tireliresById.values()) {
+          expect(tirelireComponents(e, idx, lu).get(id) ?? 0).toBe(0);
+          expect(tirelireBalance(e, idx, lu)).toBe(tirelireBalance(e, avant, lu));
+        }
+      }
+  });
+
+  it('[niveau 2] point 13 : le « Livret jeune » de l’exemple, clos et vide, ne change rien', () => {
     const l = exampleLedger();
     const sans = exampleLedger();
     delete sans.accounts.find((a) => a.activeTo)!.activeTo;
@@ -257,7 +291,7 @@ describe('#12 · le suivi', () => {
 });
 
 describe('#12 · la ligne de commande', () => {
-  it('[niveau 4] point 14 : les mêmes avertissements, le même point, le même geste, sur validation', async () => {
+  it('[niveau 0] point 14 · I12 : les mêmes avertissements, le même point, le même geste, sur validation', async () => {
     const SQL = await initSqlJs();
     const l = foyer();
     const store = await LedgerStore.create({ sqlJs: SQL });
