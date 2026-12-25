@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #844, à l'écran, sans navigateur : la carte d'un compte à plusieurs ordres, ses gestes ordre par ordre, l'avertissement
- * qui y mène, et la tirelire dans aucun ordre. Tests du codeur.
+ * Harnais d'audit de #844, à l'écran, sans navigateur : la carte d'un compte à plusieurs ordres, ses gestes ordre par ordre, l'avertissement
+ * qui y mène, et la tirelire dans aucun ordre. Niveau 0 : un geste n'écrit que son ordre.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Ledger } from '@tirelire/core';
@@ -27,8 +27,8 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #844 · la carte du Plan', () => {
-  it('points 2, 6 et 7 : chaque ordre a son état et ses gestes ; en confirmer un n’écrit que lui', async () => {
+describe('[niveau 2] #844 · la carte du Plan', () => {
+  it('[niveau 0] points 2, 6 et 7 : chaque ordre a son état et ses gestes ; en confirmer un n’écrit que lui', async () => {
     await poser(constat1());
     expect(t(bloc('taxe'))).toContain('à passer à 140,00 € chez la banque');
     expect(t(bloc('vacances'))).toContain('à passer à 160,00 € chez la banque');
@@ -52,7 +52,7 @@ describe('[niveau 4] #844 · la carte du Plan', () => {
     expect(t(bloc('vacances').querySelector('.titre-panneau'))).toBe('Corriger mon ordre — Virement Vacances');
   });
 
-  it('point 12 : l’avertissement nomme l’ordre et mène à la carte du compte', async () => {
+  it('[niveau 3] point 12 : l’avertissement nomme l’ordre et mène à la carte du compte', async () => {
     await poser(constat1());
     const w = tous('main [data-avertissement="bankOrderDrift"]');
     expect(w).toHaveLength(2);

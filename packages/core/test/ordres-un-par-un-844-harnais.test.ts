@@ -1,6 +1,8 @@
 /**
- * #844 : plusieurs ordres vers un même compte se lisent, se confirment et se gardent un par un. Tests du
- * codeur, un par point du « Fait quand » vérifié au cœur et par la ligne de commande. Exemples inventés (D84).
+ * Harnais d'audit de #844 : plusieurs ordres vers un même compte se lisent, se confirment et se gardent un
+ * par un, au cœur et par la ligne de commande ; un test par point du « Fait quand ». Niveau 0 : un geste
+ * n'écrit que l'ordre qu'il vise, et lire n'écrit rien ; niveau 1 : chaque écart se signale (I10) ; niveau 2,
+ * le reste. Exemples inventés (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,8 +47,8 @@ const confirme = (l: Ledger, id: Id) => recordProposedOrder(l, computePlan(l, JO
 
 const constat1 = () => projet({ taxe: 14000, vacances: 16000 }, [ordre('taxe-ordre', 10000, [part('taxe', 10000)]), ordre('vacances-ordre', 20000, [part('vacances', 20000)])]);
 
-describe('[niveau 4] #844 · la lecture', () => {
-  it('points 1 et 2 : le constat 1 se dit ordre par ordre, un avertissement par ordre, qui le nomme', () => {
+describe('[niveau 2] #844 · la lecture', () => {
+  it('[niveau 1] points 1 et 2, I10 : le constat 1 se dit ordre par ordre, un avertissement par ordre, qui le nomme', () => {
     const c = cartes(constat1());
     expect(bankOrderStatus(c.get('taxe-ordre')!, 500)).toEqual({ kind: 'toChange', amount: 14000 });
     expect(bankOrderStatus(c.get('vacances-ordre')!, 500)).toEqual({ kind: 'toChange', amount: 16000 });
@@ -56,7 +58,7 @@ describe('[niveau 4] #844 · la lecture', () => {
     expect(readAlerts(constat1(), { today: JOUR, from: JOUR }, ['bankOrderDrift']).map((a) => a.code === 'bankOrderDrift' && [a.flowId, a.recorded, a.requested])).toEqual([['taxe-ordre', 10000, 14000], ['vacances-ordre', 20000, 16000]]);
   });
 
-  it('point 2 : un ordre dont seules les parts s’écartent a un seul avertissement, qui les dit', () => {
+  it('[niveau 1] point 2, I10 : un ordre dont seules les parts s’écartent a un seul avertissement, qui les dit', () => {
     const l = projet({ taxe: 14000, vacances: 16000, noel: 5000 }, [ordre('deux', 30000, [part('taxe', 10000), part('vacances', 20000)]), ordre('noel-ordre', 5000, [part('noel', 5000)])]);
     const w = avertis(l);
     expect(w).toHaveLength(1);
@@ -103,20 +105,21 @@ describe('[niveau 4] #844 · la lecture', () => {
     expect(carte(r).inSeveralOrders!.map((x) => x.tirelireId)).toEqual(['taxe']);
   });
 
-  it('point 9 : vers un compte où le budget ne demande plus rien, retiré compris, chaque ordre se dit plus demandé et se supprime', () => {
+  it('point 9 : vers un compte où le budget ne demande plus rien, retiré et clos compris, chaque ordre se dit plus demandé et se supprime', () => {
     const l = projet({ taxe: 0, vacances: 0 }, [ordre('a', 10000, []), ordre('b', 20000, [part('vacances', 20000)])]);
     const retire = { ...l, accounts: l.accounts.map((a) => (a.id === 'livret' ? { ...a, deletedAt: '2026-06-01' } : a)) };
-    for (const x of [l, retire]) {
+    const clos = { ...l, accounts: l.accounts.map((a) => (a.id === 'livret' ? { ...a, activeTo: '2026-05-31' } : a)) };
+    for (const x of [l, retire, clos]) {
       const c = [...cartes(x).values()];
       expect(c.map((o) => bankOrderStatus(o, 500)!.kind)).toEqual(['notRequested', 'notRequested']);
       expect(c.every((o) => planCardGestures(x, o).includes('remove'))).toBe(true);
-      expect(avertis(x).map((w) => w.flowId)).toEqual(['a', 'b']);
+      expect(avertis(x).filter((w) => w.code === 'bankOrderDrift').map((w) => w.flowId)).toEqual(['a', 'b']);
     }
   });
 });
 
-describe('[niveau 4] #844 · les gestes', () => {
-  it('points 6 et 7 : confirmer un ordre l’écrit seul, à sa demande arrondie, entre ses tirelires ; le reste de l’ordre est gardé', () => {
+describe('[niveau 2] #844 · les gestes', () => {
+  it('[niveau 0] points 6 et 7 : confirmer un ordre l’écrit seul, à sa demande arrondie, entre ses tirelires ; le reste de l’ordre est gardé', () => {
     const l = projet({ taxe: 14200, vacances: 16000 }, [ordre('a', 10000, [part('taxe', 10000)], { action: { allocation: [part('taxe', 10000)], state: 'lock' } }), ordre('b', 20000, [part('vacances', 20000)])], 3000);
     const f = confirme(l, 'a');
     const avant = l.plannedFlows.find((x) => x.id === 'a')!;
@@ -126,6 +129,12 @@ describe('[niveau 4] #844 · les gestes', () => {
     expect(confirme(l, 'b')).toMatchObject({ amount: -19000, action: { allocation: [part('vacances', 16000)] } });
     const fini = avecFlux(avecFlux(l, f), confirme(l, 'b'));
     expect(avertis(fini)).toEqual([]);
+    // Un ordre décrit sur le compte d'accueil y reste décrit, dans son signe.
+    const inverse = projet({ taxe: 14000, vacances: 16000 }, [
+      ordre('a', 10000, [], { amount: 10000, accountId: 'livret', counterpartAccountId: 'courant', action: { allocation: [part('taxe', -10000)] } }),
+      ordre('b', 20000, [part('vacances', 20000)]),
+    ]);
+    expect(confirme(inverse, 'a')).toEqual({ ...inverse.plannedFlows.find((x) => x.id === 'a')!, amount: 14000, action: { allocation: [part('taxe', -14000)] } });
   });
 
   it('point 8 : garder l’un ne dépend pas des autres ; la proposition revient quand sa demande change de fond', () => {
@@ -170,19 +179,25 @@ describe('[niveau 4] #844 · les gestes', () => {
     }
   });
 
-  it('points 5 et 14 : un seul ordre se lit sans lecture par ordre, et lire n’écrit rien', () => {
+  it('point 5 : un seul ordre se lit sans lecture par ordre', () => {
     const l = projet({ taxe: 14000 }, [ordre('a', 10000, [part('taxe', 10000)])]);
     const t = carte(l);
     expect([t.perOrder, t.ranged, t.inNoOrder, t.inSeveralOrders, t.bankOrder!.occurrence]).toEqual([undefined, undefined, undefined, undefined, undefined]);
     expect(orderCards(t)[0]).toBe(t);
+  });
+
+  it('[niveau 0] point 14 : lire le plan n’écrit rien, et l’ouverture ne retire le choix d’aucun ordre gardé qui tient', () => {
     const c = constat1();
+    for (const id of ['taxe-ordre', 'vacances-ordre']) c.plannedFlows = avecFlux(c, keepOrder(c, cartes(c).get(id)!)!).plannedFlows;
+    // Ce que l'application écrit d'elle-même à l'ouverture : les choix de garder qui ont cessé (#205).
+    expect(lapsedKeptOrders(c, JOUR)).toEqual([]);
     const avant = JSON.stringify(c);
     computePlan(c, JOUR);
     expect(JSON.stringify(c)).toBe(avant);
   });
 });
 
-describe('[niveau 4] #844 · partout (point 11)', () => {
+describe('[niveau 2] #844 · partout (point 11)', () => {
   it('le rapport et le résumé disent chaque ordre, sa demande et son état', () => {
     const l = avecFlux(constat1(), keepOrder(constat1(), cartes(constat1()).get('taxe-ordre')!)!);
     const b = readReport(l, { ...findReportPattern(l, 'general')!, blocks: [{ block: 'standingTransfers' }] }, JOUR).blocks[0]!;
@@ -193,7 +208,7 @@ describe('[niveau 4] #844 · partout (point 11)', () => {
     expect(ordreAuResume(plan, l.plannedFlows.find((f) => f.id === 'vacances-ordre')!, 500)).toEqual({ demande: 16000, pourLui: true, etat: { kind: 'toChange', amount: 16000 } });
   });
 
-  it('la ligne de commande lit chaque ordre, refuse sans --ordre en les listant, et n’écrit que l’ordre nommé', async () => {
+  it('[niveau 0] la ligne de commande lit chaque ordre, refuse sans --ordre en les listant, et n’écrit que l’ordre nommé', async () => {
     const d = mkdtempSync(join(tmpdir(), 'tirelire-844-'));
     const fichier = join(d, 'budget.sqlite');
     const s = await LedgerStore.create({ sqlJs: await initSqlJs() });
@@ -224,5 +239,9 @@ describe('[niveau 4] #844 · partout (point 11)', () => {
     expect(p.changes.map((x: any) => x.id)).toEqual(['taxe-ordre']);
     expect(p.order.amount).toBe(-14000);
     for (const cmd of ['garder-ordre', 'modifier-ordre']) expect((await jouer(cmd, fichier, '--date', JOUR, '--compte', 'livret', '--ordre', 'vacances-ordre')).code, cmd).toBe(0);
+    for (const cmd of ['enregistrer-ordre', 'modifier-ordre', 'reprendre-proposition', 'supprimer-ordre']) {
+      const r = await jouer(cmd, fichier, '--date', JOUR, '--compte', 'livret');
+      expect([r.code, /Taxe-ordre.*Vacances-ordre/.test(r.erreur)], cmd).toEqual([1, true]);
+    }
   });
 });

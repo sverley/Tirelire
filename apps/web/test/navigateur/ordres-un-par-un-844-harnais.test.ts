@@ -1,6 +1,6 @@
 /**
- * #844, point 13 : à 375 px, une carte à quatre ordres, dont un en écart et un gardé, se lit sans débordement, et chaque
- * bouton est dans le cadre de son ordre. Test du codeur, pour la ligne « Navigateur » de l'issue. Données inventées (D84).
+ * Harnais d'audit de #844, point 13 : à 375 px, une carte à quatre ordres, dont un en écart et un gardé, se lit sans débordement, et chaque
+ * bouton est dans le cadre de son ordre. Pour la ligne « Navigateur » de l'issue. Données inventées (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -55,7 +55,7 @@ describe.skipIf(!navigateur)('#844 · quatre ordres à 375 px', () => {
     await site?.fermer();
   });
 
-  it('[niveau 4] point 13 · sans débordement ni recouvrement, chaque bouton dans le cadre de son ordre', async () => {
+  it('[niveau 3] point 13 · sans débordement ni recouvrement, chaque bouton dans le cadre de son ordre', async () => {
     const nom = (x: string) => `Provision pour l’entretien et l’équipement ${x}`;
     page = await pageAvec(
       site,
