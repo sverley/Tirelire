@@ -26,6 +26,7 @@ import {
   remainingToTransfer,
   resetOperation,
   surplusReading,
+  transferDoubts,
   transferSplits,
   unallocated,
   type Id,
@@ -318,5 +319,31 @@ describe('[niveau 1] #823 · 14. la ligne de commande', async () => {
     expect((await cli(...args, '--valider', propose.json.proposal)).code).toBe(0);
     const w = (await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(f) })).load();
     expect(portees(w, 'retour')).toEqual(portees(valider(l, 'retour', JOUR, { parts: parties }), 'retour'));
+  });
+});
+
+/** La durée elle-même se mesure hors des tests ; ceci, trouvé en la tenant, dit que ce qui se propose n'en dépend pas. */
+describe('[niveau 2] #823 · 15. les propositions ne changent pas', () => {
+  const virement = (id: string, date: string, amount: number, compte: string, label: string): Operation => op(id, date, amount, 'acc-principal', label, { state: 'locked', transferAccountId: compte });
+  const douteux = op('douteux', '2026-10-08', 4000, 'acc-principal', 'VIR INST DE: CAMILLE EXEMPLE');
+
+  const lire = (...plus: Operation[]): Ledger => {
+    const l = livre([
+      op('aout', '2026-08-03', -25000),
+      virement('libre', '2026-10-05', -10000, 'livret', 'VIREMENT EPARGNE LIBRE'),
+      virement('connu-livret', '2026-09-10', 100, 'livret', 'VIR INST DE: CAMILLE EXEMPLE'),
+      virement('connu-joint', '2026-09-11', 100, 'joint', 'VIR INST DE: CAMILLE EXEMPLE'),
+      op('retour', '2026-10-12', 16000, 'acc-principal', 'RETOUR LIVRET', { state: 'reconciled', transferAccountId: 'livret' }),
+      ...plus,
+    ], [ordre()]);
+    return { ...l, accounts: [...l.accounts, { id: 'joint', name: 'Compte joint', kind: 'courant', openingBalance: 0, openingDate: '2026-08-01' }] };
+  };
+
+  it('un crédit que rien ne départage entre deux comptes ne change pas la répartition d’un retour de l’un d’eux', () => {
+    const avec = lire(douteux);
+    expect(transferDoubts(avec).map((d) => [d.operationId, d.retainedAccountId, d.proposals.length])).toEqual([['douteux', undefined, 2]]);
+    const attendues = transferSplits(lire(), '2026-10-22');
+    expect(attendues.some((x) => x.takenBack!.fromUnallocated > 0)).toBe(true);
+    expect(transferSplits(avec, '2026-10-22')).toEqual(attendues);
   });
 });
