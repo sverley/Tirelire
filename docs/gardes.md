@@ -595,7 +595,7 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   exporte est faite par une commande de la table ou déclarée interne avec sa raison, au seul endroit
   du code où elles se déclarent, jamais les deux, ni deux fois, ni sans que le cœur l'exporte ; une
   fonction qu'un fichier de l'interface appelle n'est déclarée interne que pour afficher ou saisir,
-  ou pour la dette d'I12 ; un fichier de l'interface qui nomme le cœur sous une forme que le harnais
+  ou pour la dette ou l'exception d'I12 ; un fichier de l'interface qui nomme le cœur sous une forme que le harnais
   ne lit pas le fait rougir.
   Témoin rouge : « témoin rouge · une fonction exportée sans décision »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
@@ -604,7 +604,6 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · la synchronisation en direct par la ligne de commande (#564).
 - **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
