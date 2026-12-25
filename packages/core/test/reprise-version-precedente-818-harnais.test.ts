@@ -39,11 +39,25 @@ async function lancer(...args: string[]) {
 }
 /** Le contenu du dossier, octet par octet. */
 const contenu = async () => Object.fromEntries(await Promise.all((await readdir(dossier)).sort().map(async (n) => [n, (await readFile(join(dossier, n))).toString('base64')])));
-/** Ce que rendait la `v0.4` se retrouve, à l'identique ; une clé de plus n'est pas un écart. */
+/**
+ * Ce que rendait la `v0.4` se retrouve, à l'identique ; une clé de plus n'est pas un écart, ni l'ordre d'une liste, que
+ * les lignes portent depuis #879 : chaque élément se compare à celui qui lui ressemble le plus. L'ordre des dates, lui, reste.
+ */
+const dates = (xs: unknown[]) => xs.map((x) => (x as { date?: string } | null)?.date ?? '').join(' ');
 const seRetrouve = (avant: unknown, apres: unknown, ou = ''): string[] => {
   if (avant === apres) return [];
   if (typeof avant !== 'object' || typeof apres !== 'object' || !avant || !apres) return [`${ou} : ${JSON.stringify(avant)} devient ${JSON.stringify(apres)}`];
   if (Array.isArray(avant) && avant.length !== (apres as unknown[]).length) return [`${ou} : ${avant.length} devient ${(apres as unknown[]).length}`];
+  if (Array.isArray(avant)) {
+    if (dates(avant) !== dates(apres as unknown[])) return [`${ou} : les dates ne se suivent plus dans le même ordre`];
+    const restent = [...(apres as unknown[])];
+    return avant.flatMap((v, i) => {
+      const lus = restent.map((x) => seRetrouve(v, x, `${ou}.${i}`));
+      const proche = lus.reduce((m, e, j) => (e.length < lus[m]!.length ? j : m), 0);
+      restent.splice(proche, 1);
+      return lus[proche]!;
+    });
+  }
   return Object.entries(avant).flatMap(([k, v]) => seRetrouve(v, (apres as Record<string, unknown>)[k], `${ou}.${k}`));
 };
 
@@ -163,10 +177,10 @@ describe('[niveau 0] #818 · point 9 — ce qui reste refusé, avant toute écri
   const refus = async (octets: Uint8Array) => ouvrir(octets).then(() => undefined, (e: unknown) => (e instanceof FormatRefused ? { reason: e.reason, message: e.message } : Promise.reject(e)));
   const change = (sql: string) => fichierV04((db) => void db.run(`PRAGMA ignore_check_constraints = 1; ${sql}`));
 
-  it.each(['10', '12', '16'])('le format %s : le message dit que cette version ouvre ses fichiers et ceux de la v0.4', async (version) => {
+  it.each(['10', '12', '16'])('le format %s : le message dit que cette version ouvre le format 17, et le 11, celui de la v0.4', async (version) => {
     const r = await refus(change(`UPDATE meta SET value = '${version}' WHERE key = 'format_version'`));
     expect(r?.reason).toBe('ancien');
-    expect(r?.message).toContain('cette version ouvre ses fichiers et ceux de la v0.4');
+    expect(r?.message).toContain(`cette version ouvre le format ${FORMAT_VERSION}, et le 11, celui de Tirelire v0.4`);
   });
 
   it('un fichier abîmé, et un fichier plus récent', async () => {
@@ -199,7 +213,7 @@ describe('[niveau 1] #818 · point 11 — la ligne de commande lit un fichier de
     expect(await verifierFichier(V04, { sqlJs })).toMatchObject({ ouvre: true, previous: true });
     const { code, texte } = await lancer('verifier-fichier', 'v04.sqlite');
     expect(code).toBe(0);
-    expect(texte).toContain('s’ouvre. Il vient de la version précédente de Tirelire, la v0.4');
+    expect(texte).toContain('s’ouvre. Il est au format 11, celui de Tirelire v0.4');
   });
 
   it('chaque lecture le dit sur la sortie d’erreur, et n’écrit rien ; ce que la v0.4 gardait à côté n’en empêche aucune', async () => {
@@ -208,7 +222,7 @@ describe('[niveau 1] #818 · point 11 — la ligne de commande lit un fichier de
     for (const args of [['soldes'], ['plan'], ['operations'], ['alertes'], ['bilan'], ['reglages'], ['comptes']]) {
       const r = await lancer(args[0]!, 'v04.sqlite', ...args.slice(1));
       expect(r.code, `${args[0]} : ${r.erreur}`).toBe(0);
-      expect(r.erreur, args[0]).toContain('vient de la version précédente de Tirelire, la v0.4');
+      expect(r.erreur, args[0]).toContain('est au format 11, celui de Tirelire v0.4');
       expect(r.rendu, args[0]).toBeDefined();
     }
     expect(await contenu()).toEqual(avant);
@@ -246,7 +260,7 @@ describe('[niveau 0] #818 · point 12 — écrire dans un fichier de la v0.4 est
     const commande = ['remplacer-donnees', 'neuf.sqlite', '--par-fichier', 'v04.sqlite'];
     const propose = await lancer(...commande);
     expect(propose.code).toBe(0);
-    expect(propose.rendu).toMatchObject({ written: false, converted: { from: 'v0.4', distinctPairs: 5 } });
+    expect(propose.rendu).toMatchObject({ written: false, converted: { from: 11, distinctPairs: 5 } });
     expect(propose.rendu!['converted'].message).toContain('5 paires d’opérations');
     expect(Object.keys(await contenu())).toEqual(['v04.sqlite']);
     const ecrit = await lancer(...commande, '--valider', propose.rendu!['proposal']);
