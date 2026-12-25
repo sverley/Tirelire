@@ -1,4 +1,7 @@
-/** #838, points 1 et 2 au cœur, données inventées (D84). */
+/**
+ * Harnais d'audit de #838 au cœur : points 1 (niveau 3, des mots) et 2 (niveau 2, un nombre faux). Tests du
+ * codeur, retenus. À l'écran : `apps/web/test/mots-838-ecran-harnais.test.ts`. Données inventées (D84).
+ */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, lignesDOperations, missingFlowAlerts, parseCsv, readAlerts, type Ledger, type Operation, type PlannedFlow } from '../src/index.js';
 
@@ -17,8 +20,8 @@ function exemple(...plus: Operation[]): Ledger {
   return l;
 }
 
-describe('[niveau 4] #838, point 1 : une charge se paie', () => {
-  it('[niveau 4] une charge n’est pas encore payée ; un revenu et un virement ne sont pas reçus', () => {
+describe('[niveau 3] #838, point 1 : une charge se paie', () => {
+  it('[niveau 3] une charge n’est pas encore payée ; un revenu et un virement ne sont pas reçus', () => {
     const lus = new Map(missingFlowAlerts(exemple(), '2026-11-20', '2026-11-01').map((m) => [m.flowId, m]));
     expect(lus.get('assurance')!.message).toMatch(/^« Assurance », attendu le 5 nov.*n’est pas encore payé : sa fenêtre s’est close le 8 nov/);
     for (const id of ['salaire', 'ordre']) {
@@ -26,7 +29,7 @@ describe('[niveau 4] #838, point 1 : une charge se paie', () => {
     }
   });
 
-  it('[niveau 4] la reprise à confirmer le dit de même', () => {
+  it('[niveau 3] la reprise à confirmer le dit de même', () => {
     const l = exemple({ ...op('prel', '2026-11-06', -euros(60)), label: 'PRLV', normalizedLabel: 'PRLV' });
     const message = readAlerts(l, { today: '2026-11-20' }, ['matchProposal'])[0]?.message;
     expect(message).toContain('« Assurance » du 5 nov');
@@ -34,8 +37,8 @@ describe('[niveau 4] #838, point 1 : une charge se paie', () => {
   });
 });
 
-describe('[niveau 4] #838, point 2 : les lignes lues sont celles des opérations', () => {
-  it('[niveau 4] ni le titre, ni l’en-tête, ni les vides ; une illisible compte', () => {
+describe('[niveau 2] #838, point 2 : les lignes lues sont celles des opérations', () => {
+  it('[niveau 2] ni le titre, ni l’en-tête, ni les vides ; une illisible compte', () => {
     const rows = parseCsv('Relevé\n\nDate;Libellé;Montant\n05/11/2026;A;-1\n31/02/2026;B;-2\n\n05/11/2026;C;-3\n');
     expect(lignesDOperations(rows, { headerRow: 1 })).toBe(3);
     expect(lignesDOperations([['Date'], ['', ''], ['x']], { headerRow: 0 })).toBe(1);
