@@ -115,6 +115,9 @@ import {
   readDivision,
   regroupOrders,
   writeDivision,
+  type Account,
+  type Consolidation,
+  type ConsolidationChoices,
   type DivisionDraft,
   SHORTFALL_GESTURES,
   bankOrderStatus,
@@ -432,6 +435,9 @@ import {
   closedAccountUsers,
   CLOSING_GESTURE,
   closingTransfer,
+  consolidationOffered,
+  readConsolidation,
+  writeConsolidation,
   completerAvecLesChampsAvances,
   countStates,
   divideCents,
@@ -3032,6 +3038,27 @@ function diviser(store: LedgerStore, ledger: Ledger, plan: Plan, t: PlanTransfer
   };
 }
 
+/** La reprise d'un compte avec les choix de la demande (#514) : une option donnée dit toutes les lignes cochées ; une ligne qui ne peut pas l'être est refusée. */
+function repriseDemandee(ledger: Ledger, lu: Lu, compte: Account, today: ISODate): Consolidation {
+  const cochees = (option: string, rien: string) => (lu.options.get(option)?.trim() === rien ? [] : listeIds(lu, option));
+  const [tirelires, retours] = [cochees('--tirelires', 'aucune'), cochees('--retours', 'aucun')];
+  const choisies = objetJson(lu, '--tirelires-des-retours', 'un objet JSON, de l’identifiant d’un retour à celui de sa tirelire') ?? {};
+  const ouverte = readConsolidation(ledger, compte.id, today)!;
+  const returns: NonNullable<ConsolidationChoices['returns']> = {};
+  for (const [id, tirelireId] of Object.entries(choisies)) {
+    if (!alive(ledger.tirelires).some((e) => e.id === tirelireId)) refuser(`--tirelires-des-retours, pour « ${id} » : ${typeof tirelireId === 'string' ? `« ${tirelireId} »` : JSON.stringify(tirelireId)} n’est pas l’identifiant d’une tirelire.`);
+    const r = ouverte.returns.find((x) => x.operationId === id);
+    if (!r) refuser(`--tirelires-des-retours : « ${id} » n’est pas un retour de « ${compte.name} » à reprendre.`);
+    if (r.tirelireId !== tirelireId && !r.options.some((o) => o.tirelireId === tirelireId)) refuser(`--tirelires-des-retours, pour « ${id} » : « ${tirelireId} » n’est pas une des tirelires entre lesquelles choisir.`);
+    returns[id] = { tirelireId: tirelireId as Id };
+  }
+  if (retours) for (const r of ouverte.returns) returns[r.operationId] = { ...returns[r.operationId], checked: retours.includes(r.operationId) };
+  const c = readConsolidation(ledger, compte.id, today, { ...(tirelires ? { tirelires: Object.fromEntries(ouverte.tirelires.map((t) => [t.tirelireId, tirelires.includes(t.tirelireId)])) } : {}), returns })!;
+  for (const id of tirelires ?? []) if (!c.tirelires.some((t) => t.tirelireId === id && t.checked)) refuser(`--tirelires : « ${id} » n’est pas une tirelire que « ${compte.name} » permet de reprendre.`);
+  for (const id of retours ?? []) if (!c.returns.some((r) => r.operationId === id && r.checked)) refuser(`--retours : « ${id} » n’est pas un retour de « ${compte.name} » à reprendre, ou il n’écrirait rien.`);
+  return c;
+}
+
 /** L'ordre d'une carte comparé à ce que le budget demande, et celui que le plan propose ; la somme seule, sans état, quand chaque ordre du compte a le sien (`perOrder`, #844). */
 function ordreCompare(ledger: Ledger, plan: Plan, t: PlanTransfer, names: PartNames) {
   const montre = !!t.proposal && proposalShown(t);
@@ -5328,10 +5355,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'comptes',
     portee: { dit: 'Les comptes tels que l’écran Comptes les montre, avec ce que l’exemple propose' },
     rend:
-      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (son solde initial encore à renseigner : non saisi, #535), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes, nuls et « unknownBalance » vrai pour un compte au solde inconnu, avec « enterBalance » vrai quand l’écran propose d’en saisir le solde ou d’importer ses opérations (#535, point 3) ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore, sauf une tirelire close et un flux dont la validité est finie (#12). « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
+      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (son solde initial encore à renseigner : non saisi, #535), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes, nuls et « unknownBalance » vrai pour un compte au solde inconnu, avec « enterBalance » vrai quand l’écran propose d’en saisir le solde ou d’importer ses opérations (#535, point 3) ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore, sauf une tirelire close et un flux dont la validité est finie (#12) ; « resumable » vrai quand l’écran offre d’en reprendre les tirelires sur le compte principal (#514, reprendre-compte). « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, AccountsSection, alive, indexLedger, hasOpeningBalance, hasKnownBalance, computePlan, unknownBalanceProposals, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, closedAccountUsers, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
+    fait: [...OUVERTURE, AccountsSection, alive, indexLedger, hasOpeningBalance, hasKnownBalance, computePlan, unknownBalanceProposals, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, closedAccountUsers, consolidationOffered, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
     lancer: lecture(['--etats'], ({ ledger }, lu, today) => {
       const vis = visibilite(lu);
       const { comptes } = sectionsLues(ledger, today);
@@ -5360,6 +5387,7 @@ export const COMMANDES: readonly Commande[] = [
                 ? { balance: accountBalance(a, ledger, today), unallocated: unallocated(a, ledger, idx, today) }
                 : { balance: null, unallocated: null, unknownBalance: true, ...(aProposer.has(a.id) ? { enterBalance: true } : {}) }),
             ...(retenu.names.length ? { stillUsedBy: [...retenu.tirelires.map((t) => ({ tirelireId: t.id })), ...retenu.flows.map((f) => ({ flowId: f.id }))] } : {}),
+            ...(consolidationOffered(ledger, a.id, today) ? { resumable: true } : {}),
           };
         }),
         proposals: {
@@ -6426,6 +6454,30 @@ export const COMMANDES: readonly Commande[] = [
       const id = t.bankOrder!.flowId!;
       store.remove('plannedFlows', id);
       return { flowId: id };
+    }),
+  },
+  {
+    nom: 'reprendre-compte',
+    portee: { dit: 'Reprend sur le compte principal les tirelires d’un autre compte' },
+    rend: 'le geste « Reprendre ses tirelires » de l’écran Comptes (#514, D38), pour un compte dont les tirelires vivront désormais sur le compte principal : leur placement, les retours de ce compte que rien ne répartit et les factures qu’ils ont remboursées, les ordres permanents que le budget ne demande plus. Sans --valider, c’est la proposition que montre le panneau. « tirelires » : chaque tirelire placée sur le compte, son placement et le nouveau (« proposedPlacement » ; absent, un montant fixe et un pourcentage ne se réunissent pas, et elle ne se reprend pas). « returns » : chaque retour, la facture qu’il rembourse (« expense », « assigned » si elle a déjà sa tirelire ; « severalExpenses » si plusieurs lui répondent également, et aucune n’est retenue), la tirelire trouvée (« tirelireId » ; absente, « parts » n’est qu’une supposition, la répartition que repartir-virement proposerait), celles entre lesquelles choisir (« options »), ce qu’il leur reprend (« parts ») et ce qui reste sans part (« withoutPart », dont « fromUnallocated », du non affecté du compte). « checked » : la ligne s’écrit ; « nothingToWrite » : elle n’écrirait rien. « toConfirm » : les virements avec ce compte qui attendent d’être confirmés (confirmer-virements). Puis, comme si ces lignes étaient écrites : « balances », le solde des tirelires touchées, avant et après ; « endedOrders », les ordres qui s’arrêtent la veille de la date de lecture, ou se suppriment sans passé, à supprimer chez la banque ; « changedOrders », ceux que le budget demande encore, à un autre montant ; « toReturn », ce qui sera à ramener du compte, par tirelire et en non affecté, « estimated » d’après les seuls virements quand un solde est inconnu, celui des comptes « enterBalance » ; « flows », ce qui se paie encore de ce compte, à déplacer chez le créancier ; « missing », ce que les retours laissent sans part et que les tirelires ne tiennent pas : un solde de départ manque peut-être ; « refused », les tirelires que l’application ne proposera pas de remettre sur ce compte, ce que retirer-reponse défait. Rien d’autre ne change. Sans rien à reprendre, ou rien de coché, la commande refuse.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--compte <id|nom>', dit: 'le compte dont les tirelires se reprennent' },
+      { forme: '--tirelires <id,id>|aucune', dit: 'les tirelires cochées, les autres décochées ; sans elle, comme le panneau s’ouvre : toutes celles qui se reprennent' },
+      { forme: '--retours <id,id>|aucun', dit: 'les retours cochés, par l’identifiant de leur opération, les autres décochés ; sans elle, comme le panneau s’ouvre' },
+      { forme: '--tirelires-des-retours <json>', dit: 'en objet JSON, de l’identifiant d’un retour à celui de la tirelire choisie à la place de celle qui se propose, parmi ses « options »' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, consolidationOffered, readConsolidation, writeConsolidation],
+    ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
+    lancer: geste(['--compte', '--tirelires', '--retours', '--tirelires-des-retours'], ({ store, ledger, lu, today }) => {
+      const compte = unCompte(ledger, lu);
+      if (!consolidationOffered(ledger, compte.id, today)) refuser(`« ${compte.name} » n’a rien à reprendre sur le compte principal à cette date.`);
+      const { write, ...lue } = repriseDemandee(ledger, lu, compte, today);
+      if (!writeConsolidation(store, { ...(write ? { write } : {}) })) refuser('Rien n’est coché.');
+      return lue;
     }),
   },
   {
@@ -7547,8 +7599,8 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'afficher',
-    dit: 'ce que la division des ordres d’un compte a annoncé tient-il encore au moment de l’écrire (#25) ? sinon l’écran le redit ; en ligne de commande, --valider refuse de même une proposition qui a changé',
-    fonctions: [coeur.sameDivision],
+    dit: 'ce que la division des ordres d’un compte (#25), ou la reprise de ses tirelires (#514), a annoncé tient-il encore au moment de l’écrire ? sinon l’écran le redit ; en ligne de commande, --valider refuse de même une proposition qui a changé',
+    fonctions: [coeur.sameDivision, coeur.sameConsolidation],
   },
   {
     raison: 'saisir',
@@ -7632,7 +7684,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.referencesDe, coeur.settingProblem, coeur.estObjet, coeur.estUnReglage, coeur.tableByName, coeur.bankMultiAccountProfile, coeur.guessColumns,
       coeur.guessDateFormat, coeur.guessHeaderRow, coeur.labelSimilarity, coeur.matchAccountByNumber, coeur.seulDeCeNom,
       coeur.newProfileFromRows, coeur.normalizeAccountNumber, coeur.parseDateCell, coeur.parseRows,
-      coeur.prepareImport, coeur.readBudgetPeriod, coeur.hasRealTransfer, coeur.withProposedSplits, coeur.shortfallsWithin,
+      coeur.prepareImport, coeur.readBudgetPeriod, coeur.hasRealTransfer, coeur.withProposedSplits, coeur.withZeroOpening, coeur.lowestHeld, coeur.endStandingOrder, coeur.shortfallsWithin,
       coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences, coeur.knownUntil,
       coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,
       coeur.labelMatcher, coeur.labelRecognizer, coeur.labelScore, coeur.labelsRecognized, coeur.matchTirelireTransfers, coeur.recognizedDestinations,
