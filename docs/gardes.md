@@ -746,11 +746,18 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   est refusée sans perte » : en direct, par fichier et par le relais, un paquet d'un autre format
   arrête la synchronisation en le disant, et rien n'est écrit.
   Témoin rouge : « témoin rouge · un paquet étranger appliqué avant d’être refusé »
+- **Harnais** · `packages/core/test/versions-differentes-43-harnais.test.ts` — entre trois versions
+  successives, ce qu'une version ne comprend pas (table, colonne, réglage, champ JSON) se garde, se
+  retransmet et survit à ses modifications, en direct, par le relais et par fichier, d'une version à
+  l'autre et quand elle se met à jour ; une version plus ancienne se lit ; un `format_min` au-delà de la
+  version de l'application se refuse avant toute écriture, en disant quel appareil mettre à jour ; une
+  sauvegarde se rouvre avec tout ; une ventilation d'une version plus récente ne se redécoupe pas (D100,
+  #43).
+  Témoin rouge : « témoin rouge · une version plus ancienne qui écarte ce qu’elle ne comprend pas »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé
   clairement.
-- **À bâtir** · #43.
 
 ## C9 · Une seule interface, du téléphone à l'ordinateur
 
