@@ -1941,6 +1941,11 @@ est gardé et dont le nom est devenu connu, sans passer la vérification, reste 
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
 
+Amendé le 25 décembre 2026 (#224) : l'application montre un conflit avant d'écrire. Quand ce qui est reçu en
+contient un, rien ne s'écrit ni ne s'apprend tant que l'utilisateur n'a pas vu la version retenue et l'écartée ;
+interrompue avant, la synchronisation suivante le retrouve d'elle-même, sans que rien ait été gardé. L'utilisateur ne
+choisit pas : la plus récente reste retenue. La ligne de commande rend les conflits avec le résultat de la commande.
+
 Amendé le 22 décembre 2026 (#568) : une ventilation — les parts d'un même niveau d'une opération (D27, D88) —
 se fusionne entière. Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente,
 c'est un conflit : les deux instances retiennent la même, la plus récente — celle dont la dernière
