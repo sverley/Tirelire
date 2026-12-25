@@ -1,7 +1,7 @@
 /**
- * Test du codeur de #816, point 11 (C9) : à 375 px, une tirelire et une période dépliées, montants à quatre
+ * Harnais d'audit de #816, point 11 (C9), repris du codeur : à 375 px, une tirelire et une période dépliées, montants à quatre
  * chiffres et long libellé compris, la page ne défile pas en largeur et aucun texte ne recouvre un montant.
- * Seule cette mesure demande un navigateur ; le reste se vérifie dans `../annee-des-tirelires-816-ecran.test.ts`.
+ * Seule cette mesure demande un navigateur ; le reste se vérifie dans `../annee-des-tirelires-816-ecran-harnais.test.ts`.
  * Données inventées (D84) : l'exemple de l'application, un gros mouvement au long libellé.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -42,7 +42,7 @@ describe.skipIf(!navigateur)('#816 · « Vos tirelires, période par période »
     if (chemin) rmSync(join(chemin, '..'), { recursive: true, force: true });
   });
 
-  it('[niveau 4] C9 — une tirelire et une période dépliées : ni défilement en largeur, ni montant recouvert', async () => {
+  it('[niveau 1] C9 — une tirelire et une période dépliées : ni défilement en largeur, ni montant recouvert', async () => {
     const page = await nouvellePage(site);
     page.on('dialog', (d) => void d.accept());
     await page.goto(site.url, { waitUntil: 'networkidle0' });

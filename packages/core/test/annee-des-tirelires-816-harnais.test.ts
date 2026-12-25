@@ -1,8 +1,9 @@
 /**
- * Tests du codeur de #816, « Vos tirelires, période par période », au cœur et en ligne de commande, sur
- * des données inventées (D84) : l'exemple de l'issue (points 1 à 3 et 9), la remise à zéro, l'ouverture en
- * cours d'année et la date de lecture (points 4 à 6), ce qui vaut toujours (points 7 et 8) et la ligne de
- * commande (point 12).
+ * Harnais d'audit de #816, « Vos tirelires, période par période », au cœur et en ligne de commande (I2,
+ * I12, D05, D29, D88, D89), sur des données inventées (D84) : l'exemple de l'issue (points 1 à 3 et 9),
+ * la remise à zéro, l'ouverture en cours d'année et la date de lecture (points 4 à 6), ce qui vaut toujours
+ * (points 7 et 8) et la ligne de commande (point 12). Les cas sont repris du codeur ; le balayage du point 7
+ * (lissage décidé, versement, plusieurs comptes, virements, dates à venir) est de l'auditeur.
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -75,7 +76,7 @@ function exemple(): Ledger {
 const lire = (l: Ledger, jour = FIN, n = 12) => readTirelireYears(l, durationPeriods(l, jour, { periods: n }), jour);
 const par = (l: Ledger, id: string, jour = FIN, n = 12) => lire(l, jour, n).find((t) => t.tirelireId === id);
 
-describe('[niveau 4] #816 · l’exemple (points 1 à 3 et 9)', () => {
+describe('[niveau 2] #816 · l’exemple (points 1 à 3 et 9)', () => {
   const t = lire(exemple());
   const de = (id: string) => t.find((x) => x.tirelireId === id)!;
   it('douze mois par tirelire, et « à la fin » mois par mois', () => {
@@ -118,7 +119,7 @@ function loisirs(): Ledger {
   return l;
 }
 
-describe('[niveau 4] #816 · remise à zéro, ouverture, date de lecture (points 4 à 6)', () => {
+describe('[niveau 2] #816 · remise à zéro, ouverture, date de lecture (points 4 à 6)', () => {
   const ligne = (p: { before: number; received: number; paid: number; returned: number; after: number }) => [p.before, p.received, p.paid, p.returned, p.after];
   it('lue le 15 mai, trois mois', () => {
     expect(par(loisirs(), 'loisirs', '2026-05-15')!.periods.map(ligne)).toEqual([
@@ -150,7 +151,7 @@ describe('[niveau 4] #816 · remise à zéro, ouverture, date de lecture (points
   });
 });
 
-describe('[niveau 4] #816 · aucun second calcul (points 7 et 8)', () => {
+describe('[niveau 1] #816 · I2 : aucun second calcul (points 7 et 8)', () => {
   for (const [nom, startDay, jour] of [['mois civils', 1, '2026-09-06'], ['période au 25', 25, '2026-10-15']] as const) {
     for (const mode of ['tel quel', 'none', 'capped'] as const) {
       it(`l’exemple de l’application, ${nom}, report ${mode} : « à la fin » est le solde lu, moins ce qui est rendu`, () => {
@@ -172,8 +173,78 @@ describe('[niveau 4] #816 · aucun second calcul (points 7 et 8)', () => {
   }
 });
 
-describe('[niveau 4] #816 · la ligne de commande (point 12)', () => {
-  it('« bilan » rend la même lecture que le cœur', async () => {
+/** Un tirage reproductible : mêmes données à chaque lancement. */
+function tirage(graine: number) {
+  let x = graine * 2654435761 || 1;
+  const n = (max: number) => {
+    x = (Math.imul(x ^ (x >>> 15), 2246822519) + 1) >>> 0;
+    return (x >>> 8) % max;
+  };
+  return { n, un: <T>(c: readonly T[]) => c[n(c.length)]! };
+}
+/** Des grands livres mêlés : reports, ouvertures en cours de période, deux comptes, virements aux un et deux côtés, lissage décidé, versement. */
+function mele(graine: number): { l: Ledger; jour: string } {
+  const t = tirage(graine);
+  const l = vide();
+  l.settings = { ...l.settings, periodStartDay: t.un([1, 1, 25, 31]) };
+  const date = () => `2026-${M(1 + t.n(12))}-${M(1 + t.n(28))}`;
+  const ids = ['a', 'b', 'c'];
+  for (const id of ids) {
+    l.tirelires.push({ id, name: id, openingDate: t.un(['2026-01-01', '2026-03-10', '2025-11-01']), openingBalances: [{ accountId: 'acc-principal', amount: t.n(50000) }, { accountId: 'livret', amount: t.n(50000) }], placement: [], rollover: [t.un([{ mode: 'none' }, { mode: 'unlimited' }, { mode: 'capped', months: 1 }])] } as never);
+    for (let k = 0; k < t.n(4); k++) {
+      const kind = t.un(['recurring', 'dueDate', 'goal', 'buffer', 'payout'] as const);
+      const periodicity = kind === 'recurring' ? mensuel : { interval: 12, unit: 'month', anchorDate: date() };
+      besoin(l, `${id}-${k}`, id, { kind, amount: 1000 + t.n(40000), monthlyAmount: 1000 + t.n(9000), periodicity, priority: k, ...(t.n(4) ? {} : { activeFrom: date() }), ...(t.n(4) ? {} : { activeTo: date() }) });
+    }
+  }
+  for (let k = 0; k < 40; k++) {
+    const id = `op-${k}`;
+    const amount = t.n(30000) - 20000;
+    const e = t.un(ids);
+    const genre = t.n(10);
+    if (genre === 0) depense(l, id, date(), amount, e, id, { transferAccountId: 'livret' });
+    else if (genre === 1) {
+      depense(l, id, date(), amount, e, id, { transferAccountId: 'livret', transferOperationId: `${id}-b` });
+      depense(l, `${id}-b`, date(), -amount, t.un(ids), id, { accountId: 'livret', transferAccountId: 'acc-principal', transferOperationId: id });
+    } else if (genre === 2) {
+      depense(l, id, date(), 0, e, id, { origin: 'manual' });
+      l.subOperations.at(-1)!.share = { kind: 'fixed', amount: amount };
+      const need = l.needs.find((n) => n.tirelireId === e);
+      if (need) l.shortfallAnswers = [...(l.shortfallAnswers ?? []), { id: `r-${id}`, needId: need.id, dueDate: date(), operationId: id }];
+    } else depense(l, id, date(), amount, e);
+  }
+  return { l, jour: date() };
+}
+
+describe('[niveau 1] #816 · I2 : « à la fin » est le solde lu, sur des grands livres mêlés (points 7, 8 et 9)', () => {
+  it('chaque tirelire, chaque période, chaque lecture', () => {
+    let lues = 0;
+    for (let graine = 1; graine <= 300; graine++) {
+      const { l, jour } = mele(graine);
+      const avant = JSON.stringify(l);
+      const idx = indexLedger(l);
+      for (const t of lire(l, jour)) {
+        const e = alive(l.tirelires).find((x) => x.id === t.tirelireId)!;
+        for (const [i, p] of t.periods.entries()) {
+          const ou = `graine ${graine}, ${t.name}, ${p.key}, lue le ${jour}`;
+          expect(p.after, ou).toBe(tirelireBalance(e, idx, p.end < jour ? p.end : jour) - p.returned);
+          if (i) expect(p.before, ou).toBe(t.periods[i - 1]!.after);
+          if (p.end >= jour) expect(p.returned, ou).toBe(0);
+          const somme = (k: string) => p.details.reduce((s, d) => (d.total === k ? s + d.amount : s), 0);
+          expect([somme('received'), somme('paid'), somme('returned')], ou).toEqual([p.received, p.paid, p.returned]);
+          expect(p.before + p.received - p.paid - p.returned, ou).toBe(p.after);
+          for (const d of p.details) if (d.kind === 'operation') expect(d.date <= jour, ou).toBe(true);
+          lues++;
+        }
+      }
+      expect(JSON.stringify(l)).toBe(avant);
+    }
+    expect(lues).toBeGreaterThan(3000);
+  });
+});
+
+describe('[niveau 1] #816 · I12 : la ligne de commande (point 12)', () => {
+  it('« bilan » rend la même lecture que le cœur, de date à date aussi', async () => {
     const l = exemple();
     const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
     for (const [k, v] of Object.entries(l.settings)) store.setSetting(k as never, v as never);
@@ -181,11 +252,16 @@ describe('[niveau 4] #816 · la ligne de commande (point 12)', () => {
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-816-'));
     writeFileSync(join(dossier, 'f.sqlite'), store.export());
     store.close();
-    let sortie = '';
-    const code = await executer(['bilan', 'f.sqlite', '--date', FIN, '--periodes', '12'], { cwd: dossier, sortie: (t) => (sortie += t), erreur: () => {} });
-    expect(code).toBe(0);
-    // La ligne de commande ajoute, à côté des identifiants, les noms de la tirelire et du besoin.
-    const rendues = JSON.parse(sortie, (cle, v) => (cle === 'tirelireName' || cle === 'needName' || cle === 'operationLabel' ? undefined : v)).tirelires;
-    expect(rendues).toEqual(JSON.parse(JSON.stringify(lire(l))));
+    for (const [args, duree] of [
+      [['--periodes', '12'], { periods: 12 }],
+      [['--du', '2026-03-01', '--au', '2026-08-31'], { from: '2026-03-01', to: '2026-08-31' }],
+    ] as const) {
+      let sortie = '';
+      const code = await executer(['bilan', 'f.sqlite', '--date', FIN, ...args], { cwd: dossier, sortie: (t) => (sortie += t), erreur: () => {} });
+      expect(code).toBe(0);
+      // La ligne de commande ajoute, à côté des identifiants, les noms de la tirelire et du besoin.
+      const rendues = JSON.parse(sortie, (cle, v) => (cle === 'tirelireName' || cle === 'needName' || cle === 'operationLabel' ? undefined : v)).tirelires;
+      expect(rendues).toEqual(JSON.parse(JSON.stringify(readTirelireYears(l, durationPeriods(l, FIN, duree), FIN))));
+    }
   });
 });
