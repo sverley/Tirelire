@@ -13,6 +13,7 @@ import { validOccurrences } from './version-flux.js';
 import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux } from './correspondance.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
+import { gardeInconnu } from './protection.js';
 import { chainClosures, copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
 import { applyAutomations, flowAllocation, previewAutomations } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
@@ -35,6 +36,11 @@ export interface Patch {
    * vide quand rien n'est refusé.
    */
   refus?: Refus[];
+  /**
+   * Les opérations que le geste laisse telles quelles, leur ventilation venant d'une version plus récente (D100) :
+   * absent ou vide quand il n'en laisse aucune. Qui écrit le dit (`LedgerStore.laissees`).
+   */
+  protegees?: Id[];
 }
 
 /** Un rapprochement refusé : l'opération qui l'aurait fait, et l'opération qui rapproche déjà ce qu'il visait. */
@@ -1170,7 +1176,8 @@ function entryVentilation(ledger: Ledger, op: Operation, entry: Operation, subs:
     // La ventilation que le flux a donnée à la saisie se refait sur le montant de l'opération : le dépassement est le sien (D98).
     const occurrence = occurrenceDateOf(ledger, entry)!;
     const same = (a: SubOperation[]) => a.length === subs.length && a.every((x) => subs.some((s) => s.id === x.id && s.parentId === x.parentId && s.categoryId === x.categoryId && s.tirelireId === x.tirelireId && JSON.stringify(s.share) === JSON.stringify(x.share)));
-    if (same(flowVentilation(ledger, paidFlow, entry.id, { amount: entry.amount, date: entry.date, occurrence }))) return flowVentilation(ledger, paidFlow, op.id, { amount: op.amount, date: op.date, occurrence });
+    // Ce que ses parts portent d'une version plus récente se recopie avec elles (D100).
+    if (!subs.some((s) => s.fromNewer) && same(flowVentilation(ledger, paidFlow, entry.id, { amount: entry.amount, date: entry.date, occurrence }))) return flowVentilation(ledger, paidFlow, op.id, { amount: op.amount, date: op.date, occurrence });
   }
   return copiedVentilation(subs, entry.id, op.id);
 }
@@ -1429,6 +1436,8 @@ function repartirDeLImport(ledger: Ledger, operationId: Id, operations: Operatio
   patch.subOperations.push(...automated.subOperations.filter((s) => s.operationId === operationId));
   const own = new Set(subOperationsOf(ledger, operationId).map((s) => s.id));
   patch.removedSubOperations!.push(...(automated.removedSubOperations ?? []).filter((id) => own.has(id)));
+  // Repartir de l'import retire sa ventilation : venue d'une version plus récente, le dépôt refuse alors le geste (D100).
+  if (automated.protegees?.includes(operationId)) patch.removedSubOperations!.push(...own);
   return patch;
 }
 
@@ -1943,7 +1952,8 @@ export function applyPatchToLedger(ledger: Ledger, patch: Patch): Ledger {
   const ops = new Map(ledger.operations.map((o) => [o.id, o]));
   for (const o of patch.operations) ops.set(o.id, o);
   const subs = new Map(ledger.subOperations.map((a) => [a.id, a]));
-  for (const a of patch.subOperations) subs.set(a.id, a);
+  // Le fichier garde ce qu'une part a d'inconnu, qui que ce soit qui la réécrive (D100).
+  for (const a of patch.subOperations) subs.set(a.id, gardeInconnu(subs.get(a.id), a));
   for (const id of patch.removedSubOperations ?? []) subs.delete(id);
   const next: Ledger = { ...ledger, operations: [...ops.values()], subOperations: [...subs.values()] };
   if (!patch.distinctPairs?.length && !patch.removedDistinctPairs?.length) return next;

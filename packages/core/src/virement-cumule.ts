@@ -21,8 +21,8 @@
 import { lectureUnie, surLectureUnie, withoutLinks } from './copies.js';
 import { accountBalanceStart, indexLedger, tirelireComponents } from './balances.js';
 import { flowAllocation } from './automations.js';
-import { addDays, shortDate } from './dates.js';
-import { editDivision, manualEdit, type SubOperationDraft } from './edit.js';
+import { shortDate } from './dates.js';
+import { DivisionProtegee, editDivision, manualEdit, type SubOperationDraft } from './edit.js';
 import {
   amountWithinTolerance,
   applyMatch,
@@ -47,6 +47,7 @@ import { formatCents } from './money.js';
 import { occurrenceDateOf } from './correspondance.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { computePlan, financingOrder, remainingToTransfer, type Plan } from './plan.js';
+import { MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { transferDoubts } from './retours-virement.js';
 import { REMAINDER_SUFFIX, countedLines, liveSubOperations, resolveShares } from './suboperations.js';
 
@@ -147,6 +148,8 @@ interface Proposee {
   split: TransferSplit;
   virement: Virement;
   couvertes: Couverte[];
+  /** La valider changerait une ventilation venue d'une version plus récente (D100) : elle ne se propose pas. */
+  protegee?: true;
 }
 
 /** Les virements et les retours dont la répartition peut se proposer, du plus ancien au plus récent, un retour après les virements de son jour, avant de lire leurs parts. */
@@ -576,7 +579,7 @@ function allege(l: Ledger, candidats: Virement[]): Ledger {
   return { ...l, operations, subOperations: l.subOperations.filter((s) => ids.has(s.operationId)) };
 }
 
-/** Les propositions, du virement le plus ancien au plus récent, chacune comme si les précédentes étaient validées telles quelles ; jusqu'à `jusqua` comprise. */
+/** Les propositions, du virement le plus ancien au plus récent, chacune comme si les précédentes étaient validées telles quelles, sauf une protégée, dont le virement reste tel qu'il est ; jusqu'à `jusqua` comprise. */
 function proposees(l: Ledger, today: ISODate, jusqua?: Id): Proposee[] {
   const candidats = virements(l, today);
   if (!candidats.length || (jusqua !== undefined && !candidats.some((v) => v.op.id === jusqua))) return [];
@@ -589,11 +592,12 @@ function proposees(l: Ledger, today: ISODate, jusqua?: Id): Proposee[] {
   const propositions = () => (lues ??= proposeMatches(pourLesFlux(suite), '0000-01-01', '9999-12-31'));
   for (const v of candidats) {
     const p = repartir(suite, v, parts, propositions, today);
-    if (p) out.push(p);
-    if (v.op.id === jusqua) break;
-    if (!p) continue;
     // Désigner un compte apparie sur tout le grand livre ; le reste ne touche que ce qui est réduit au compte.
-    suite = applyPatchToLedger(suite, ecrire(v.op.transferAccountId ? p.reduit : suite, p, montants(p.split), new Set()));
+    const patch = p && ecrire(v.op.transferAccountId ? p.reduit : suite, p, montants(p.split), new Set());
+    if (p) out.push(patch ? p : { ...p, protegee: true });
+    if (v.op.id === jusqua) break;
+    if (!patch) continue;
+    suite = applyPatchToLedger(suite, patch);
     lues = undefined;
   }
   return out;
@@ -606,7 +610,7 @@ const montants = (split: TransferSplit): Map<Id, Cents> => new Map(split.parts.m
  * au plus récent, chacun lu comme si les précédents étaient validés tels que proposés. Rien ne s'écrit (I10).
  */
 export function transferSplits(ledger: Ledger, today: ISODate): TransferSplit[] {
-  return proposees(lectureUnie(ledger), today).map((p) => p.split);
+  return proposees(lectureUnie(ledger), today).flatMap((p) => (p.protegee ? [] : [p.split]));
 }
 
 /** La part que la correction laisse à chaque tirelire, ou le refus qui dit ce qui ne va pas ; le non affecté se relit (#817, point 9). */
@@ -648,6 +652,8 @@ const PLUS_PROPOSEE = 'Aucune répartition ne se propose pour cette opération.'
 export function acceptTransferSplit(ledger: Ledger, operationId: Id, today: ISODate, choice: TransferSplitChoice = {}): { ok: true; split: TransferSplit; patch: Patch } | { ok: false; message: string } {
   const p = proposees(lectureUnie(ledger), today, operationId).find((x) => x.split.operationId === operationId);
   if (!p) return { ok: false, message: PLUS_PROPOSEE };
+  const protegee = { ok: false as const, message: MESSAGE_PROTEGEE };
+  if (p.protegee) return protegee;
   const inconnue = (choice.declined ?? []).find((k) => !p.split.occurrences.some((o) => o.key === k));
   if (inconnue !== undefined) return { ok: false, message: 'Une occurrence écartée n’est pas de celles que la proposition couvre.' };
   let parts = montants(p.split);
@@ -656,7 +662,13 @@ export function acceptTransferSplit(ledger: Ledger, operationId: Id, today: ISOD
     if (!lu.ok) return lu;
     parts = new Map(choice.parts.map((x) => [x.tirelireId, x.amount!]));
   }
-  const patch = surLectureUnie(ledger, (l) => ecrire(l, p, parts, new Set(choice.declined)));
+  let ecrite = true;
+  const patch = surLectureUnie(ledger, (l) => {
+    const fait = ecrire(l, p, parts, new Set(choice.declined));
+    ecrite = !!fait;
+    return fait ?? emptyPatch();
+  });
+  if (!ecrite) return protegee;
   const refus = patch.refus?.[0];
   return refus ? { ok: false, message: refus.message } : { ok: true, split: p.split, patch };
 }
@@ -681,9 +693,9 @@ export function acceptTransferSplits(ledger: Ledger, operationIds: Id[], today: 
   const patch = surLectureUnie(ledger, (l) => {
     let w = l;
     for (const p of retenues) {
-      const ecrit = ecrire(w, p, montants(p.split), new Set());
-      if (ecrit.refus?.length) {
-        refus = `${nommer(p.split.operationLabel, p.split.date, p.split.amount)} : ${ecrit.refus[0]!.message}`;
+      const ecrit = p.protegee ? undefined : ecrire(w, p, montants(p.split), new Set());
+      if (!ecrit || ecrit.refus?.length) {
+        refus = `${nommer(p.split.operationLabel, p.split.date, p.split.amount)} : ${ecrit?.refus?.[0]?.message ?? MESSAGE_PROTEGEE}`;
         return emptyPatch();
       }
       w = applyPatchToLedger(w, ecrit);
@@ -696,14 +708,17 @@ export function acceptTransferSplits(ledger: Ledger, operationIds: Id[], today: 
 /** « Laisser non affecté » (#817, point 9) : l'opération garde les parts qu'elle a, se verrouille, et ne se propose plus (D22). */
 export function leaveTransferUnallocated(ledger: Ledger, operationId: Id, today: ISODate): { ok: true; patch: Patch } | { ok: false; message: string } {
   const p = proposees(lectureUnie(ledger), today, operationId).find((x) => x.split.operationId === operationId);
-  if (!p) return { ok: false, message: PLUS_PROPOSEE };
+  if (!p || p.protegee) return { ok: false, message: PLUS_PROPOSEE };
   const { op } = p.virement;
   if (!op.transferAccountId) return { ok: true, patch: designateTransfer(ledger, op.id, p.split.accountId) };
   return { ok: true, patch: surLectureUnie(ledger, () => ({ ...emptyPatch(), operations: [manualEdit(op, {})] })) };
 }
 
-/** Ce qu'écrit une répartition validée, sur le grand livre uni `l`, par les gestes qui existent. */
-function ecrire(l: Ledger, { split, couvertes }: Proposee, parts: Map<Id, Cents>, ecartees: ReadonlySet<string>): Patch {
+/**
+ * Ce qu'écrit une répartition validée, sur le grand livre uni `l`, par les gestes qui existent ; rien si elle
+ * changerait, d'un côté ou de l'autre, une ventilation venue d'une version plus récente (D100, #43).
+ */
+function ecrire(l: Ledger, { split, couvertes }: Proposee, parts: Map<Id, Cents>, ecartees: ReadonlySet<string>): Patch | undefined {
   let w = l;
   const appliquer = (p: Patch) => (w = applyPatchToLedger(w, p));
   const lire = (id: Id) => w.operations.find((o) => o.id === id)!;
@@ -729,6 +744,7 @@ function ecrire(l: Ledger, { split, couvertes }: Proposee, parts: Map<Id, Cents>
   if (autre) {
     const autres = siennes(autre.id);
     const reparties = autres.some((s) => s.tirelireId);
+    if (reparties && ventilationsProtegees(autres).size) return undefined;
     if (reparties || gardee?.match?.operationId === autre.id) poser(manualEdit(autre, {}), reparties ? autres.map((s) => s.id) : []);
   }
   const avant = siennes(op.id);
@@ -738,7 +754,12 @@ function ecrire(l: Ledger, { split, couvertes }: Proposee, parts: Map<Id, Cents>
     const x = avant.find((s) => s.tirelireId === tirelireId && !s.parentId && !avant.some((y) => y.parentId === s.id));
     return [{ ...(x ? { id: x.id, ...(x.categoryId ? { categoryId: x.categoryId } : {}) } : {}), tirelireId, share: { kind: 'fixed', amount: Math.sign(op.amount) * amount } }];
   });
-  appliquer(editDivision(w, op.id, drafts, gardee && split.oneOff ? { oneOff: true } : {}));
+  try {
+    appliquer(editDivision(w, op.id, drafts, gardee && split.oneOff ? { oneOff: true } : {}));
+  } catch (err) {
+    if (err instanceof DivisionProtegee) return undefined;
+    throw err;
+  }
   for (const o of couvertes) {
     if (o.gesture !== 'hidden' || ecartees.has(o.key)) continue;
     const patch = correctPlannedOperation(w, o.flowId, o.date, 0, o.date);

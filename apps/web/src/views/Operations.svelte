@@ -138,10 +138,10 @@
   let saved = $state('');
   /** Les gestes de rapprochement refusés par le cœur, avec leur raison (#481, point 1) : ce qui est déjà rapproché ne l'est pas deux fois. */
   let refus = $state<string[]>([]);
-  /** Applique un geste de rapprochement : ce que le cœur refuse ne change rien, et sa raison s'affiche (#481). */
-  function appliquer(patch: Patch) {
+  /** Applique un geste de rapprochement : ce que le cœur refuse ne change rien, et sa raison s'affiche (#481). Faux si le dépôt refuse tout. */
+  function appliquer(patch: Patch): boolean {
     refus = (patch.refus ?? []).map((r) => r.message);
-    app.applyPatch(patch);
+    return app.applyPatch(patch);
   }
   /** Les doubles rapprochements du fichier, tant qu'ils durent (#481, point 3) : l'utilisateur tranche. */
   const doubles = $derived(doublesRapprochements(app.ledger));
@@ -261,7 +261,7 @@
     refus = r.ok ? [] : [r.message];
     if (!r.ok) return;
     garderALEcran(id);
-    app.applyEcriture(r.patch);
+    if (!app.applyEcriture(r.patch)) return;
     repartitionOuverte = undefined;
     if (editingId === id) editingId = undefined;
   }
@@ -512,7 +512,7 @@
       error = r.message;
       return false;
     }
-    app.applyEcriture(r.ecriture);
+    if (!app.applyEcriture(r.ecriture)) return false;
     if (!ruleId && level === undefined) ruleId = r.ecriture.automations?.[0]?.id;
     return true;
   }
@@ -661,7 +661,7 @@
     const confirmes = bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).map((l) => l.operationId);
     const patch = bulkVirements.patch;
     restent = new Set([...restent, ...confirmes]);
-    app.applyPatch(patch);
+    if (!app.applyPatch(patch)) return;
     saved = `${n} virement(s) confirmé(s) avec « ${nom} ».`;
     bulkAccount = '';
     clearSelection();
@@ -678,8 +678,9 @@
     }
     const n = targets.length;
     if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;
-    app.applyPatch(applyBulkAction(app.ledger, targets, bulkActionValue()));
-    saved = `${n} opération(s) modifiée(s).`;
+    const patch = applyBulkAction(app.ledger, targets, bulkActionValue());
+    if (!app.applyPatch(patch)) return;
+    saved = `${n - (patch.protegees?.length ?? 0)} opération(s) modifiée(s).`;
     clearSelection();
   }
 
@@ -694,7 +695,7 @@
     if (n > 20 && !confirm(`Reprendre ${n} occurrences de « ${nom} » ?`)) return;
     const patch = applyBulkOccurrence(app.ledger, targets, bulkFlowChoisi, bulkReprises);
     restent = new Set([...restent, ...patch.operations.map((o) => o.id)]);
-    appliquer(patch);
+    if (!appliquer(patch)) return;
     saved = `${n - (patch.refus?.length ?? 0)} opération(s) reprennent une occurrence de « ${nom} ».`;
     bulkFlow = '';
     clearSelection();
@@ -720,7 +721,7 @@
       return;
     }
     // Un automatisme s'applique dès qu'il existe : il n'attend pas le prochain import.
-    app.applyEcriture(r.ecriture);
+    if (!app.applyEcriture(r.ecriture)) return;
     saved = `Automatisme enregistré · ${r.touched} opération(s) reprises.`;
     automationName = '';
     bulkOpen = false;
@@ -899,10 +900,7 @@
   function ecrireFlux(r: { flow: PlannedFlow; patch: Patch }) {
     const depuisSelection = panneauFlux?.source === 'selection';
     for (const o of r.patch.operations) garderALEcran(o.id);
-    app.store.upsert('plannedFlows', r.flow);
-    app.applyPatch(r.patch);
-    // Sans reprise, le patch est vide et applyPatch ne relit rien : le flux enregistré se relit ici, comme au redémarrage.
-    app.reload();
+    if (!app.applyEcriture({ ...r.patch, plannedFlows: [r.flow] })) return;
     const n = r.patch.operations.length;
     saved = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération(s).`;
     panneauFlux = undefined;

@@ -104,9 +104,7 @@
    * se relit, même sans reprise : la série sort aussitôt de la liste (point 9).
    */
   function ecrireFlux(r: { flow: PlannedFlow; patch: Patch }) {
-    app.store.upsert('plannedFlows', r.flow);
-    app.applyPatchQuiet(r.patch);
-    app.reload();
+    if (!app.applyEcriture({ ...r.patch, plannedFlows: [r.flow] })) return;
     const n = r.patch.operations.length;
     messageEnregistre = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération${n > 1 ? 's' : ''}.`;
     panneau = undefined;

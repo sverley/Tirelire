@@ -9,6 +9,7 @@ import { alive, isLocked, type Category, type Cents, type Id, type ISODate, type
 import { indexLedger, tirelireBalance } from './balances.js';
 import { previewAutomations } from './automations.js';
 import { applyPatchToLedger } from './matching.js';
+import { ventilationsProtegees } from './protection.js';
 import { divisionOf, REMAINDER_SUFFIX, type CountedLine } from './suboperations.js';
 import { ANY_DATE, reviewedLines, unattachedByCategory, type UnattachedCategory } from './review.js';
 import { emptyEcriture, type Ecriture } from './ecran-operations.js';
@@ -104,7 +105,8 @@ function rattachee(line: CountedLine, subs: SubOperation[], op: Operation, tirel
  * changerait encore autrement compte parmi ces autres : sa catégorie et ses parts ne changent pas. Refusé,
  * en le disant, pour une tirelire ou une catégorie inconnue ou supprimée, une catégorie de revenu, ou
  * reliée à une autre tirelire. Les flux prévus que le lien touche dans une période close demandent une réponse
- * (`answer`, #684) ; « suivante » coupe ces flux à la période suivante.
+ * (`answer`, #684) ; « suivante » coupe ces flux à la période suivante. Rattacher le reste d'une part divisée y ajoute une
+ * part : si la ventilation vient d'une version plus récente, l'opération reste telle quelle (`Ecriture.protegees`, D100).
  */
 export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequest, newId: () => Id): CategoryLink | { ok: false; message: string } {
   const non = (message: string) => ({ ok: false as const, message });
@@ -156,6 +158,7 @@ export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequ
 
   // L'opération telle qu'elle est enregistrée : l'index la lit parfois comme virement (#533).
   const enregistrees = new Map(ledger.operations.map((o) => [o.id, o]));
+  const protegees = ventilationsProtegees(ledger.subOperations);
   const parts: AttachedPart[] = [];
   let count = 0;
   let byAutomations = 0;
@@ -165,6 +168,10 @@ export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequ
     const automatique = parAutomatisme(id);
     if (!automatique && !past) {
       left++;
+      continue;
+    }
+    if (protegees.has(id) && lines.some((l) => !l.subOperationId)) {
+      (ecriture.protegees ??= []).push(id);
       continue;
     }
     count++;
