@@ -21,6 +21,7 @@ import {
   type Ledger,
   type ReportPattern,
 } from '../src/index.js';
+import { ledgerInReadingOrder } from '../src/ordre-des-lignes.js';
 import { executer } from '../bin/commandes.js';
 import { JOUR, MOIS, foyer, poser } from './bilan-niveaux-566-foyer.js';
 
@@ -207,7 +208,7 @@ describe('[niveau 1] #566 · I12 · la ligne de commande lit et fait ce que l’
     const lu = await jouer(dossier, 'bilan', 'budget.sqlite', '--date', JOUR, '--revenus');
     expect(lu.code, lu.erreur).toBe(0);
     const detail = (r: any) => [cle(r), r.name, r.level, r.parentId, r.target ?? null, r.totalSpent, r.periods.map((p: any) => [p.spent, p.count])];
-    const attendu = lire(foyer(false)).map(detail);
+    const attendu = lire(ledgerInReadingOrder(foyer(false))).map(detail);
     expect(lu.json()['rows'].map(detail)).toEqual(attendu);
     expect(attendu.some(([k]) => k === 'logement*')).toBe(true);
   });

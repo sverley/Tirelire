@@ -26,6 +26,7 @@
  */
 import { LIEU } from '#lieu';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
+import { ledgerInReadingOrder } from './ordre-des-lignes.js';
 import { estUnReglage, settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
@@ -433,6 +434,7 @@ export class LedgerStore {
   // Lecture
   // -------------------------------------------------------------------------
 
+  /** Le grand livre, dans l'ordre que ses lignes portent, et non celui où elles sont arrivées dans ce fichier (#879). */
   load(): Ledger {
     const ledger = emptyLedger();
     for (const key of LEDGER_KEYS) {
@@ -441,7 +443,7 @@ export class LedgerStore {
     // Ce qui se recalcule ne se stocke pas (D58, D89) : le libellé normalisé se déduit du libellé.
     for (const op of ledger.operations) op.normalizedLabel = normalizeLabel(op.label);
     ledger.settings = this.readSettings();
-    return ledger;
+    return ledgerInReadingOrder(ledger);
   }
 
   private readTable(t: TableDef): Row[] {

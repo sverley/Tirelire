@@ -227,7 +227,9 @@ describe('[niveau 2] #655 · 3, 4 — à la ligne de commande, recopier l’aide
     const d = await projet();
     const { name, amount } = (await lire(d, date)).proposals.help.income;
     expect(await ajouter(d, date, 'income', name, amount)).toBe(true);
-    expect((await enregistres(d, date)).map(bornes)).toEqual(exempleDe('Salaire').map(bornes));
+    // Les deux versions naissent au même instant, sous le même nom : leur identifiant seul les range (#879).
+    const parDebut = (x: unknown[], y: unknown[]) => String(x[0] ?? '').localeCompare(String(y[0] ?? ''));
+    expect((await enregistres(d, date)).map(bornes).sort(parDebut)).toEqual(exempleDe('Salaire').map(bornes).sort(parDebut));
     const e = await projet();
     expect(await ajouter(e, date, 'income', name, amount, '--fin', '2027-03-31')).toBe(false);
     expect((await enregistres(e, date)).map(bornes)).toEqual([[null, '2027-03-31']]);

@@ -39,11 +39,23 @@ async function lancer(...args: string[]) {
 }
 /** Le contenu du dossier, octet par octet. */
 const contenu = async () => Object.fromEntries(await Promise.all((await readdir(dossier)).sort().map(async (n) => [n, (await readFile(join(dossier, n))).toString('base64')])));
-/** Ce que rendait la `v0.4` se retrouve, à l'identique ; une clé de plus n'est pas un écart. */
+/**
+ * Ce que rendait la `v0.4` se retrouve, à l'identique ; une clé de plus n'est pas un écart, ni l'ordre d'une liste, que
+ * les lignes portent depuis #879 : chaque élément se compare à celui qui lui ressemble le plus.
+ */
 const seRetrouve = (avant: unknown, apres: unknown, ou = ''): string[] => {
   if (avant === apres) return [];
   if (typeof avant !== 'object' || typeof apres !== 'object' || !avant || !apres) return [`${ou} : ${JSON.stringify(avant)} devient ${JSON.stringify(apres)}`];
   if (Array.isArray(avant) && avant.length !== (apres as unknown[]).length) return [`${ou} : ${avant.length} devient ${(apres as unknown[]).length}`];
+  if (Array.isArray(avant)) {
+    const restent = [...(apres as unknown[])];
+    return avant.flatMap((v, i) => {
+      const lus = restent.map((x) => seRetrouve(v, x, `${ou}.${i}`));
+      const proche = lus.reduce((m, e, j) => (e.length < lus[m]!.length ? j : m), 0);
+      restent.splice(proche, 1);
+      return lus[proche]!;
+    });
+  }
   return Object.entries(avant).flatMap(([k, v]) => seRetrouve(v, (apres as Record<string, unknown>)[k], `${ou}.${k}`));
 };
 

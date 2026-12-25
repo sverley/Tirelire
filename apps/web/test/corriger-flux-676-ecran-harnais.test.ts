@@ -68,10 +68,11 @@ describe('[niveau 1] #676 — la question sur la ligne, dans les panneaux et dan
     ]);
     expect(questions()).toHaveLength(0);
     expect(tous('main .ligne-flux').filter((l) => /30 juin|01 juil|1er juil/.test(t(l)))).not.toHaveLength(0);
-    // L'ancienne version n'a plus de suite à elle.
-    await saisir(champ(ligne('Loyer'), 'Montant'), '850');
-    expect(questions(ligne('Loyer')).map((q) => tous('button', q).map(t))).toEqual([['Corriger aussi le passé', 'Annuler']]);
-    await presser(bouton('Corriger aussi le passé', ligne('Loyer'))!);
+    // L'ancienne version n'a plus de suite à elle ; la nouvelle, dont l'identifiant ne porte pas d'instant et vient avant, est la première ligne (#879).
+    const ancienne = () => document.querySelector<HTMLElement>('main .ligne-flux[data-flux="loyer"]')!;
+    await saisir(champ(ancienne(), 'Montant'), '850');
+    expect(questions(ancienne()).map((q) => tous('button', q).map(t))).toEqual([['Corriger aussi le passé', 'Annuler']]);
+    await presser(bouton('Corriger aussi le passé', ancienne())!);
     expect(versions('Loyer')).toMatchObject([{ amount: -85000, activeTo: '2026-06-30' }, { amount: -90000 }]);
   });
 
