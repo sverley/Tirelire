@@ -1,5 +1,5 @@
 /**
- * #823 — point 16, dans le navigateur (C9) : à 375 px, la validation d'ensemble ouverte, et le détail d'un retour
+ * Harnais d'audit de #823 — point 16, dans le navigateur (C9) : à 375 px, la validation d'ensemble ouverte, et le détail d'un retour
  * ne font pas déborder l'écran Opérations.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -40,7 +40,7 @@ async function pageAvec(site: Site): Promise<Page> {
   }
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #823 · 16. à 375 px, rien ne déborde', () => {
+describe.skipIf(!navigateur)('[niveau 1] #823 · 16. à 375 px, rien ne déborde', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());

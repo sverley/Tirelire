@@ -1,10 +1,11 @@
 // @vitest-environment jsdom
 /**
- * #823 — à l'écran Opérations : valider ensemble les répartitions que montre « Non traitées », et répartir un
- * retour. Tests du codeur. Données inventées (D84). La règle est au cœur : `packages/core/test/virements-ensemble-et-retours-823.test.ts`.
+ * Harnais d'audit de #823 — à l'écran Opérations : valider ensemble les répartitions que montre « Non traitées », et répartir un
+ * retour. Composé des tests du codeur, relus. Données inventées (D84). La règle est au cœur : `packages/core/test/virements-ensemble-et-retours-823-harnais.test.ts`.
  */
 import { describe, expect, it } from 'vitest';
-import { countedLines } from '@tirelire/core';
+import { countedLines, type TransferSplit } from '@tirelire/core';
+import { lignesRepartition } from '../src/lib/repartitionLue';
 import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 import { livreCumule } from './virement-cumule-817';
 import { livreEnsemble } from './virements-ensemble-823';
@@ -25,7 +26,7 @@ const ligne = (id: string) => document.querySelector(`main [data-operation="${id
 const bouton = (id: string, texte: string) => tous<HTMLButtonElement>('button', ligne(id)).find((b) => t(b) === texte)!;
 const parts = (id: string) => Object.fromEntries(countedLines(projet().operations.find((o) => o.id === id)!, projet().subOperations).filter((l) => l.tirelireId).map((l) => [l.tirelireId!, l.amount]));
 
-describe('[niveau 4] #823 · la validation d’ensemble', () => {
+describe('[niveau 2] #823 · la validation d’ensemble', () => {
   it('1 à 3. dit combien elles sont, les montre toutes, cochées, et les écrit d’un geste', async () => {
     await ouvrir(livreCumule());
     const avant = JSON.stringify([projet().operations, projet().subOperations]);
@@ -67,7 +68,21 @@ describe('[niveau 4] #823 · la validation d’ensemble', () => {
   });
 });
 
-describe('[niveau 4] #823 · un retour', () => {
+describe('[niveau 2] #823 · 2. ce que dit chaque répartition', () => {
+  const nu: TransferSplit = {
+    operationId: 'x', operationLabel: 'VIR', date: '2026-10-03', amount: 50000, accountId: 'livret', accountName: 'Livret',
+    parts: [{ tirelireId: 'vacances', tirelireName: 'Vacances', amount: 0, filled: 0, advance: 0, missing: 0 }],
+    unallocated: 50000, forCharges: 3000, occurrences: [], oneOff: false, unknownBalanceNote: 'Le solde de départ de « Livret » n’est pas connu.',
+  };
+  const dit = (x: TransferSplit) => t({ textContent: lignesRepartition(x).join(' / ') } as Element);
+
+  it('une part nulle, les charges, le solde inconnu ; sur un retour, ce qui vient du non affecté et ce que rien ne donne', () => {
+    expect(dit(nu)).toMatch(/^Vacances 0,00 € \/ Non affecté : 500,00 €, dont 30,00 € pour les charges de ce compte \/ Le solde de départ/);
+    expect(dit({ ...nu, forCharges: 0, takenBack: { fromUnallocated: 40000, uncovered: 10000 } })).toMatch(/Sans part : 500,00 €, dont 400,00 € de l’argent non affecté de ce compte et 100,00 € que ses tirelires ne peuvent pas donner/);
+  });
+});
+
+describe('[niveau 2] #823 · un retour', () => {
   it('8. ce qui était non affecté revient d’abord, et rien ne se propose', async () => {
     await ouvrir();
     await presser(bouton('oct', 'Laisser non affecté'));

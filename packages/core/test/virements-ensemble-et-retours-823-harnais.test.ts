@@ -1,8 +1,9 @@
 /**
- * #823 — valider ensemble plusieurs répartitions, et répartir un retour, au cœur et en ligne de commande, sur
- * l'exemple de l'issue. Tests du codeur. Données inventées (D84).
+ * Harnais d'audit de #823 — valider ensemble plusieurs répartitions, et répartir un retour, au cœur et en ligne
+ * de commande, sur l'exemple de l'issue. Composé des tests du codeur, complétés. Les numéros sont ceux du « Fait
+ * quand ». L'écran et le navigateur, deux autres environnements, sont dans `apps/web/test/`. Données inventées (D84).
  */
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
@@ -66,7 +67,7 @@ const carte = (l: Ledger, date: ISODate) => computePlan(l, date).transfers.find(
 const apres = (operations: Operation[], { sejour = true, plus = {}, flux = [ordre()] }: { sejour?: boolean; plus?: Partial<Ledger>; flux?: PlannedFlow[] } = {}): Ledger =>
   valider(livre([aout, temoin, oct, ...(sejour ? [depense] : []), ...operations], flux, { ...(sejour ? { subOperations: [deVacances] } : {}), ...plus }), 'oct', '2026-10-05');
 
-describe('[niveau 4] #823 · A. plusieurs virements d’un coup', () => {
+describe('[niveau 2] #823 · A. plusieurs virements d’un coup', () => {
   const l = livre([aout, temoin, oct, ponctuel]);
 
   it('3 et 5. les 500 et les 300 € se valident d’un geste, comme un à un', () => {
@@ -91,13 +92,39 @@ describe('[niveau 4] #823 · A. plusieurs virements d’un coup', () => {
     expect(transferSplits(w, JOUR).map((s) => s.operationId)).toEqual(['oct']);
   });
 
+  it('3. retours compris, l’ensemble est ce que donne la validation une à une', () => {
+    const m = livre([aout, temoin, oct, depense, retour(10000), ponctuel], [ordre()], { subOperations: [deVacances] });
+    const ids = transferSplits(m, JOUR).map((s) => s.operationId);
+    expect(ids).toEqual(['oct', 'retour', 'ponctuel']);
+    const r = acceptTransferSplits(m, ids, JOUR);
+    if (!r.ok) throw new Error(r.message);
+    const ensemble = applyPatchToLedger(m, r.patch);
+    const unAUn = ids.reduce((x, id) => valider(x, id), m);
+    const lu = (x: Ledger) => [ids.map((id) => portees(x, id)), nonAffecte(x, JOUR), x.operations.filter((o) => o.origin === 'imported'), carte(x, JOUR)];
+    expect(lu(ensemble)).toEqual(lu(unAUn));
+    // La dépense du 10 octobre est déjà couverte en partie par ce que les 500 € donnent, lus le 22 : il ne reste que 12 € à ramener.
+    expect(portees(ensemble, 'retour')).toEqual({ vacances: 1200, epargne: 8800 });
+  });
+
+  it('3. une ventilation venue d’une version plus récente (D100) : celle-là se refuse, nommée, et rien n’est écrit ; les autres se valident', () => {
+    const protegee: SubOperation = { id: 'oct-p', operationId: 'oct', share: { kind: 'fixed', amount: -10000 }, fromNewer: { person_id: 'p1' } };
+    const m = { ...l, subOperations: [...l.subOperations.filter((s) => s.operationId !== 'oct'), protegee] };
+    expect(transferSplits(m, JOUR).map((s) => s.operationId)).toEqual(['ponctuel']);
+    expect(acceptTransferSplits(m, ['oct', 'ponctuel'], JOUR)).toEqual({ ok: false, message: expect.stringMatching(/« VIR LIVRET EXEMPLE » du .*3.*500,00.*version plus récente/) });
+    const r = acceptTransferSplits(m, ['ponctuel'], JOUR);
+    if (!r.ok) throw new Error(r.message);
+    const w = applyPatchToLedger(m, r.patch);
+    expect(w.subOperations.filter((s) => s.operationId === 'oct')).toEqual([protegee]);
+    expect(Object.keys(portees(w, 'ponctuel')).sort()).toEqual(['epargne', 'vacances']);
+  });
+
   it('2 et 3. aucune cochée, ou une qui ne se propose plus : rien n’est écrit, et le message la nomme', () => {
     expect(acceptTransferSplits(l, [], JOUR)).toMatchObject({ ok: false, message: 'Aucune répartition n’est choisie.' });
     expect(acceptTransferSplits(l, ['oct', 'aout'], JOUR)).toMatchObject({ ok: false, message: expect.stringMatching(/« VIR LIVRET EXEMPLE » du .*3.*250,00/) });
   });
 });
 
-describe('[niveau 4] #823 · B. un retour', () => {
+describe('[niveau 2] #823 · B. un retour', () => {
   it.each([
     [6000, { vacances: 6000, epargne: 0 }, 0],
     [10000, { vacances: 6000, epargne: 4000 }, 0],
@@ -177,12 +204,18 @@ describe('[niveau 4] #823 · B. un retour', () => {
     expect(portees(applyPatchToLedger(v, resetOperation(v, 'retour')), 'retour')).toEqual({});
   });
 
-  it('11. il est dans « Non traitées », se valide avec les autres, et rien ne s’écrit sans geste', () => {
+  it('11. un retour dont la ventilation vient d’une version plus récente (D100) ne se propose pas, et reste tel quel', () => {
+    const protegee: SubOperation = { id: 'retour-p', operationId: 'retour', share: { kind: 'fixed', amount: 1000 }, fromNewer: { person_id: 'p1' } };
+    const l0 = apres([retour(6000)]);
+    const l = { ...l0, subOperations: [...l0.subOperations, protegee] };
+    expect(de(l, 'retour')).toBeUndefined();
+    expect(acceptTransferSplit(l, 'retour', JOUR)).toEqual({ ok: false, message: expect.stringMatching(/version plus récente/) });
+  });
+
+  it('11. il est dans « Non traitées », et se valide avec les autres', () => {
     const l = livre([aout, temoin, oct, depense, retour(6000)], [ordre()], { subOperations: [deVacances] });
-    const avant = JSON.stringify(l);
     const liste = operationsToProcess(l, readAlerts(l, { today: JOUR }, PROCESS_ALERT_CODES));
     expect(liste.find((o) => o.operation.id === 'retour')!.transferSplit!.message).toMatch(/^Le retour .*depuis « Livret » peut se répartir : .* de « Épargne »/);
-    expect(JSON.stringify(l)).toBe(avant);
     const r = acceptTransferSplits(l, ['oct', 'retour'], JOUR);
     if (!r.ok) throw new Error(r.message);
     const w = applyPatchToLedger(l, r.patch);
@@ -222,7 +255,18 @@ describe('[niveau 4] #823 · B. un retour', () => {
   });
 });
 
-describe('[niveau 4] #823 · 14. la ligne de commande', async () => {
+describe('[niveau 1] #823 · I10. rien ne s’écrit sans geste', () => {
+  it('lire les répartitions et leurs alertes, retours compris, ne change pas le grand livre', () => {
+    const l = livre([aout, temoin, oct, depense, retour(6000)], [ordre()], { subOperations: [deVacances] });
+    const avant = JSON.stringify(l);
+    expect(transferSplits(l, JOUR)).toHaveLength(2);
+    operationsToProcess(l, readAlerts(l, { today: JOUR }, PROCESS_ALERT_CODES));
+    acceptTransferSplits(l, ['oct', 'retour'], JOUR);
+    expect(JSON.stringify(l)).toBe(avant);
+  });
+});
+
+describe('[niveau 1] #823 · 14. la ligne de commande', async () => {
   const SQL = await initSqlJs();
   async function fichier(l: Ledger): Promise<string> {
     const store = await LedgerStore.create({ sqlJs: SQL });
@@ -257,5 +301,22 @@ describe('[niveau 4] #823 · 14. la ligne de commande', async () => {
     const ecrit = await cli(...args, '--valider', propose.json.proposal);
     expect(ecrit.code, ecrit.erreur).toBe(0);
     expect((await cli(...args)).code).toBe(1);
+    const relu = async (chemin: string) => (await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(chemin) })).load();
+    const r = acceptTransferSplits(l, ['oct', 'retour'], JOUR);
+    if (!r.ok) throw new Error(r.message);
+    const [w, duCoeur] = [await relu(f), applyPatchToLedger(l, r.patch)];
+    expect(['oct', 'retour'].map((id) => portees(w, id))).toEqual(['oct', 'retour'].map((id) => portees(duCoeur, id)));
+    expect([nonAffecte(w, JOUR), carte(w, JOUR)]).toEqual([nonAffecte(duCoeur, JOUR), carte(duCoeur, JOUR)]);
+  });
+
+  it('un retour seul, corrigé, s’écrit comme au cœur', async () => {
+    const f = await fichier(l);
+    const parties = [{ tirelireId: 'vacances', amount: 5000 }];
+    const args = ['repartir-virement', f, '--date', JOUR, '--operation', 'retour', '--parts', JSON.stringify(parties)];
+    const propose = await cli(...args);
+    expect([propose.code, propose.json.unallocated]).toEqual([0, 1000]);
+    expect((await cli(...args, '--valider', propose.json.proposal)).code).toBe(0);
+    const w = (await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(f) })).load();
+    expect(portees(w, 'retour')).toEqual(portees(valider(l, 'retour', JOUR, { parts: parties }), 'retour'));
   });
 });
