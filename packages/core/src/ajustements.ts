@@ -58,7 +58,7 @@ export type AdjustmentSubject =
  * Les gestes : accepter (`accept`, ou, pour l'objectif atteint, `stop` — arrêter sa dotation — et
  * `raiseTarget` — relever sa cible), refuser, et retirer la réponse.
  */
-export type AdjustmentGesture = 'accept' | 'stop' | 'raiseTarget' | 'refuse' | 'withdraw';
+export type AdjustmentGesture = 'accept' | 'stop' | 'raiseTarget' | 'refuse' | 'withdraw' | 'once';
 
 /** Un geste offert, avec son nom à l'écran, le même pour toute interface (principe 13). */
 export interface AdjustmentOption {
@@ -117,7 +117,7 @@ const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
   flowAdjustment: 'Corriger le flux',
 };
 
-/** Ce que `readAlerts` rend avec un flux contredit (#575) : ce qu'il concerne, et le geste qui l'accepte, lui seul. */
+/** Ce que `readAlerts` rend avec un flux contredit (#575) : ce qu'il concerne, le geste qui l'accepte et, pour une occurrence non reçue, celui qui reprend l'opération cette fois seulement (#836). */
 export interface CorrectionState {
   subject: Extract<CorrectionSubject, { kind: 'flowAdjustment' }>;
   /** Jamais de réponse : l'accepter la fait cesser de naître. */
@@ -126,7 +126,10 @@ export interface CorrectionState {
 }
 
 /** Le sujet et l'option d'un flux contredit. */
-export const correctionState = (subject: CorrectionState['subject'], label = LIBELLES_CORRIGER[subject.kind]): CorrectionState => ({ subject, options: [{ gesture: 'accept', label }] });
+export const correctionState = (subject: CorrectionState['subject'], label = LIBELLES_CORRIGER[subject.kind], once?: boolean): CorrectionState => ({
+  subject,
+  options: [{ gesture: 'accept', label }, ...(once ? [{ gesture: 'once' as const, label: 'Reprendre cette fois seulement' }] : [])],
+});
 
 // Les noms des gestes de la réponse au manque d'une échéance (principe 13, `Manque.svelte`).
 const REFUSER: AdjustmentOption = { gesture: 'refuse', label: 'Refuser' };
