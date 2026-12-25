@@ -116,8 +116,9 @@ function elementsDe(plan: Plan, t: PlanTransfer): DivisionElement[] {
   ];
 }
 
-/** La carte offre « Diviser en plusieurs ordres » (#25, point 2) : le compte a deux éléments, ou deux ordres, et le budget y demande quelque chose. */
+/** La carte offre « Diviser en plusieurs ordres » (#25, point 2) : le compte a deux éléments, ou deux ordres, et le budget y demande quelque chose ; jamais sur une période passée, d'où rien ne se date. */
 export function divisionOffered(plan: Plan, t: PlanTransfer): boolean {
+  if (plan.past) return false;
   const n = elementsDe(plan, t).length;
   return n >= 2 || (n > 0 && (t.bankOrder?.flowIds.length ?? 0) >= 2);
 }
@@ -392,6 +393,7 @@ const cites = (noms: string[]) => noms.map((n) => `« ${n} »`).join(', ');
  */
 export function checkDivision(ledger: Ledger, plan: Plan, t: PlanTransfer, draft: DivisionDraft, newId: () => Id): DivisionCheck {
   const refus = (message: string): DivisionCheck => ({ ok: false, message });
+  if (plan.past) return refus('Cette période est passée : les ordres se divisent et se regroupent depuis la période en cours, ou une période à venir.');
   if (!divisionOffered(plan, t)) return refus(`« ${t.accountName} » n’a pas de quoi se diviser : il faut deux tirelires à qui le budget y demande quelque chose, ou une et la part des charges, ou deux ordres enregistrés.`);
   const connus = recordedOrders(ledger, t).map((f) => f.id);
   if (draft.filter((o) => o.flowId).length !== connus.length || !connus.every((id) => draft.some((o) => o.flowId === id))) return refus(`Les ordres vers « ${t.accountName} » ont changé entre-temps : annulez, puis rouvrez ce panneau.`);
@@ -455,6 +457,13 @@ export function checkDivision(ledger: Ledger, plan: Plan, t: PlanTransfer, draft
       return refus(`La part des charges se lirait dans « ${porteur.name} », qui garde plus d’argent sans part que « ${voulu.name} » : augmentez le montant de « ${voulu.name} », ou baissez celui de « ${porteur.name} ».`);
   }
   return { ok: true, bank, flows, removed, reading: rendue(plan, t, draft, lus) };
+}
+
+/** Ces deux lectures disent et écrivent la même chose (#25, point 5) ; un ordre nouveau n'a d'identifiant qu'à l'écriture. */
+export function sameDivision(ledger: Ledger, a: Extract<DivisionCheck, { ok: true }>, b: Extract<DivisionCheck, { ok: true }>): boolean {
+  const connus = new Set(ledger.plannedFlows.map((f) => f.id));
+  const dit = (d: typeof a) => JSON.stringify([d.bank, d.removed, d.flows.map((f) => (connus.has(f.id) ? f : { ...f, id: '' }))]);
+  return dit(a) === dit(b);
 }
 
 const majuscule = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

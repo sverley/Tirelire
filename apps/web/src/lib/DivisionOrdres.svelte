@@ -6,7 +6,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte';
-  import { addDraftOrder, checkDivision, divisionStart, isPlainLabel, placeElement, readDivision, regroupOrders, writeDivision, type DividedOrder, type DivisionCheck, type DivisionDraft, type Plan, type PlanTransfer } from '@tirelire/core';
+  import { addDraftOrder, checkDivision, divisionStart, isPlainLabel, placeElement, readDivision, regroupOrders, sameDivision, writeDivision, type DividedOrder, type DivisionCheck, type DivisionDraft, type Plan, type PlanTransfer } from '@tirelire/core';
   import { revealed } from './actions';
   import { centsToInput, inputToCents, money, shortDate } from './format';
   import { app } from './state.svelte';
@@ -21,6 +21,8 @@
   let saisies = $state<Record<string, { montant?: string; libelle?: string; jour?: string }>>({});
   let erreur = $state('');
   let aFaire = $state.raw<Extract<DivisionCheck, { ok: true }> | undefined>(undefined);
+  /** Ce qui est à faire a changé depuis qu'il a été dit : il se redit avant de s'écrire (point 5). */
+  let redit = $state(false);
 
   const brouillon = $derived<DivisionDraft>(
     rangement.map((o) => {
@@ -62,7 +64,8 @@
     const lu = checkDivision(app.ledger, plan, t, brouillon, () => app.newId());
     if (!lu.ok) return void (erreur = lu.message);
     erreur = '';
-    if (!aFaire) return void (aFaire = lu);
+    redit = !!aFaire && !sameDivision(app.ledger, aFaire, lu);
+    if (!aFaire || redit) return void (aFaire = lu);
     writeDivision(app.store, lu);
     app.reload();
     onfermer();
@@ -74,6 +77,7 @@
   {#if aFaire}
     <!-- Ce qui est à faire chez la banque, avant d'écrire quoi que ce soit (point 5). -->
     <div class="a-faire" role="status">
+      {#if redit}<p class="small" style="margin:0"><strong>Votre budget ou vos ordres ont changé entre-temps, et rien n’est encore enregistré.</strong> Relisez ce qui est à faire.</p>{/if}
       {#if aFaire.bank.length}
         <p class="small" style="margin:0">À faire chez votre banque :</p>
         <ul>
@@ -98,7 +102,7 @@
     {#if erreur}<div class="err" role="alert">{erreur}</div>{/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit">Tout enregistrer</button>
-      <button class="btn" type="button" onclick={() => (aFaire = undefined)}>Revenir</button>
+      <button class="btn" type="button" onclick={() => ((aFaire = undefined), (redit = false))}>Revenir</button>
     </div>
   {:else}
     <p class="muted small" style="margin:0">Choisissez l’ordre de chaque tirelire. Un ordre où rien n’est rangé s’arrête.</p>

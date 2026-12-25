@@ -8,7 +8,7 @@
  * tirelire (D96, #666) ; le manque qui resterait s'annonce (`dueDateShortfalls`).
  */
 import type { Account, AllocationLine, Cents, Id, ISODate, Ledger, NeedKind, Periodicity, PlannedFlow, Tirelire } from './model.js';
-import { activeAt, alive, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, standingOrderTarget } from './model.js';
+import { activeAt, alive, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, standingOrderTarget, validityState } from './model.js';
 import { formatCents } from './money.js';
 import {
   placementGaps,
@@ -29,7 +29,7 @@ import {
   type LedgerIndex,
 } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPeriod, type Period } from './periods.js';
-import { addDays, addMonths, diffDays, longDate } from './dates.js';
+import { addDays, addMonths, diffDays, longDate, parseDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
 import { occurrenceDatesById } from './correspondance.js';
 import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
@@ -386,6 +386,8 @@ export interface Plan {
    * est supposé. Le nom reste, parce que des instantanés du plan (#197, #209) le fixent.
    */
   simulated: boolean;
+  /** Vrai quand la période regardée est finie à la date de lecture : ses ordres ne s'y divisent ni ne s'y regroupent (#25). */
+  past?: true;
   incomes: PlanFlowLine[];
   fixedCharges: PlanFlowLine[];
   lines: PlanLine[];
@@ -790,6 +792,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     asOf,
     today: known,
     simulated: upcoming,
+    ...(period.end < today ? { past: true as const } : {}),
     incomes,
     fixedCharges,
     lines,
@@ -1158,15 +1161,29 @@ function standingAnchor(plan: Plan): ISODate {
 }
 
 /**
+ * Un ordre dont le premier virement tombe dans un mois sans son jour — le 30 juin, pour le 31 — ne peut pas s'y
+ * ancrer sans perdre ce jour : le début de sa validité dit alors ce que dit l'ancrage des autres (#25), et il se lit
+ * au plan comme eux dès qu'il est enregistré. Un flux qui en suit un autre, clos la veille (D51), n'en est pas un.
+ */
+function startsAtMonthEnd(f: PlannedFlow, flows: PlannedFlow[]): boolean {
+  const { periodicity: p, activeFrom } = f;
+  if (!activeFrom || (p.unit !== 'month' && p.unit !== 'year')) return false;
+  if (parseDate(p.anchorDate).d <= parseDate(activeFrom).d || nextOccurrence(p, activeFrom) !== activeFrom) return false;
+  const veille = addDays(activeFrom, -1);
+  return !alive(flows).some((x) => x.activeTo === veille && x.accountId === f.accountId && x.counterpartAccountId === f.counterpartAccountId);
+}
+
+/**
  * Les ordres permanents vers un compte (D57, D60) : les flux de virement vivants dont l'argent va du
  * compte principal vers ce compte — décrits sur le principal, de montant négatif, avec ce compte pour
  * contrepartie, ou décrits sur ce compte, de montant positif, avec le principal pour contrepartie —,
  * quelle que soit la façon dont ils ont été créés, et dont la validité couvre `date`, la date à
- * laquelle le plan lit sa période (D52). Triés par identifiant.
+ * laquelle le plan lit sa période (D52), ou n'en dit que le premier virement (`startsAtMonthEnd`). Triés par
+ * identifiant.
  */
 export function standingOrderFlows(flows: PlannedFlow[], principalId: Id, accountId: Id, date: ISODate): PlannedFlow[] {
   return alive(flows)
-    .filter((f) => activeAt(f, date) && standingOrderTarget(f, principalId) === accountId)
+    .filter((f) => (activeAt(f, date) || (validityState(f, date) === 'upcoming' && startsAtMonthEnd(f, flows))) && standingOrderTarget(f, principalId) === accountId)
     .sort((x, y) => x.id.localeCompare(y.id));
 }
 

@@ -424,7 +424,7 @@
           {#each t.inNoOrder ?? [] as x (x.tirelireId)}
             <div class="small dans-aucun-ordre" class:neg={x.signaled} data-tirelire={x.tirelireId}>
               {x.tirelireName} : {money(x.amount)} par période, dans aucun ordre.
-              {#if divise !== t.accountId}<div class="actions" style="margin:4px 0 0"><button class="btn small" aria-label="Ranger « {x.tirelireName} »" onclick={() => (divise = t.accountId)}>Ranger</button></div>{/if}
+              {#if divise !== t.accountId && divisionOffered(plan, t)}<div class="actions" style="margin:4px 0 0"><button class="btn small" aria-label="Ranger « {x.tirelireName} »" onclick={() => (divise = t.accountId)}>Ranger</button></div>{/if}
             </div>
           {/each}
           {#if t.breakdown.length || t.charges}

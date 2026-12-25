@@ -579,6 +579,11 @@ seul (D11) —, sa répartition ne va qu'aux tirelires que cet ordre nomme, ne c
 ne sert la part des charges que s'il la porte. 400 € « TIRELIRE VACANCES » en retard de deux mois vont à Vacances,
 même si Taxe manque de 100 €. Un virement dont l'ordre n'est pas connu se répartit comme avant.
 
+Un virement parti avant la division et importé après se répartit encore entre toutes les tirelires du compte, comme
+l'ordre qui l'a viré : à chacune ce que le budget demande, puis ce qui manque. Le jour de la division ne se stocke pas ;
+il se lit au premier virement du plus récent des ordres du compte. Un virement daté d'avant, qui ne reprend pas non plus
+une occurrence de ce jour ou d'après, est parti avant.
+
 ### D22 · Trois états d'une opération, la vérité est ce qui est verrouillé
 
 *Non traitée* (aucune règle ne l'a vue), *classée* (par une règle, reclassée à chaque passage,
@@ -2259,6 +2264,9 @@ tirelire « dans aucun ordre » mène au même endroit, par « Ranger ».
   identifiant. Un ordre vidé **s'arrête** la veille de la date de lecture : il garde ses occurrences passées et n'en
   attend plus. Sans occurrence passée ni opération qui en reprenne une, il se supprime. Les opérations déjà rapprochées
   ne changent en rien.
+- Le geste se date de la date de lecture : il ne s'offre pas sur une période passée du Plan.
+- Un ordre nouveau se lit au plan dès qu'il est enregistré, même si son premier virement tombe dans un mois qui n'a pas
+  son jour — le 30 juin, pour le 31.
 
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
