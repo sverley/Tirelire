@@ -3167,8 +3167,8 @@ qu'elle ne comprend pas. Elle sert à partir de `v1` : jusque-là, chaque change
   jamais illisible un fichier déjà tenu.
 - **Modifier** une ligne garde son `extra`. Une valeur JSON se modifie champ par champ : les champs
   inconnus restent, y compris dans les éléments de liste conservés. Un élément est conservé s'il désigne les mêmes lignes ;
-  plusieurs qui désignent les mêmes se suivent dans l'ordre ; un élément qui n'en désigne aucune l'est s'il est
-  inchangé.
+  parmi plusieurs qui désignent les mêmes, un élément inchangé se retrouve d'abord lui-même, et les autres se suivent
+  dans l'ordre ; un élément qui n'en désigne aucune l'est s'il est inchangé.
 - **Ne pas défaire une ventilation qu'on ne comprend pas.** Une ventilation dont une part porte un
   `extra` non vide ne se remplace ni ne se découpe, ni à la main ni par un automatisme :
   l'application le dit et demande de se mettre à jour. À la main, le geste est refusé, et rien ne s'écrit ; un automatisme,

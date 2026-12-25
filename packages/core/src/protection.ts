@@ -5,6 +5,7 @@
  * l'opération entière aussi. Le dépôt refuse ce qui y contreviendrait (`VentilationProtegee`).
  */
 import type { Id, SubOperation } from './model.js';
+import { memeJson } from './rangement.js';
 
 export const MESSAGE_PROTEGEE = 'Cette ventilation vient d’une version plus récente de Tirelire : mettez à jour Tirelire sur cet appareil pour la modifier.';
 
@@ -13,8 +14,26 @@ export function ventilationsProtegees(subs: readonly SubOperation[]): Set<Id> {
   return new Set(subs.filter((s) => s.fromNewer && !s.deletedAt).map((s) => s.operationId));
 }
 
-/** Une ventilation passe-t-elle de `avant` à `apres` sans que changent ses parts, leur mode de répartition ni leur niveau ? */
-export function memeStructure(avant: readonly SubOperation[], apres: readonly SubOperation[]): boolean {
+/** Deux parts gardent-elles la même chose d'une version plus récente ? */
+export function memeInconnu(a: SubOperation | undefined, b: SubOperation | undefined): boolean {
+  return memeJson(a?.fromNewer ?? {}, b?.fromNewer ?? {});
+}
+
+/** Cette part, réécrite à la place d'`avant` : si elle n'en dit rien, elle garde ce qu'`avant` porte d'une version plus récente. */
+export function gardeInconnu(avant: SubOperation | undefined, s: SubOperation): SubOperation {
+  return avant?.fromNewer && !s.fromNewer ? { ...s, fromNewer: avant.fromNewer } : s;
+}
+
+/**
+ * Une ventilation passe-t-elle de `avant` à `apres` sans que changent ses parts, leur mode de répartition ni leur niveau ?
+ * `rendue` : `apres` vient d'une autre opération, et ses parts ne portent d'inconnu que le leur ; il doit alors être celui
+ * des parts dont elles prennent la place. Sinon, une part réécrite garde le sien.
+ */
+export function memeStructure(avant: readonly SubOperation[], apres: readonly SubOperation[], rendue = false): boolean {
+  if (rendue) {
+    const parId = new Map(avant.map((s) => [s.id, s]));
+    if (apres.some((s) => !memeInconnu(parId.get(s.id), s))) return false;
+  }
   const structure = (subs: readonly SubOperation[]) =>
     subs
       .filter((s) => !s.deletedAt)

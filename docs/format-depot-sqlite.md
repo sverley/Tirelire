@@ -97,8 +97,9 @@ valeur de la ligne. Une valeur gardée qui ne passe pas la vérification — hor
 absente — reste gardée : le fichier s'ouvre, et `verifier-fichier` la nomme, avec sa table, sa ligne et sa colonne.
 
 Modifier une ligne garde son `extra`. Une colonne JSON se modifie champ par champ : les champs inconnus restent, ceux des
-éléments de liste conservés compris. Un élément est conservé s'il désigne les mêmes lignes ; plusieurs qui désignent les
-mêmes se suivent dans l'ordre ; un élément qui n'en désigne aucune l'est s'il est inchangé.
+éléments de liste conservés compris. Un élément est conservé s'il désigne les mêmes lignes ; parmi plusieurs
+qui désignent les mêmes, un élément inchangé se retrouve d'abord lui-même, et les autres se suivent dans l'ordre ; un
+élément qui n'en désigne aucune l'est s'il est inchangé.
 
 ## Les conventions
 
