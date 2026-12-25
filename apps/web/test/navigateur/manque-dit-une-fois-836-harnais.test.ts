@@ -1,4 +1,4 @@
-/** Test du codeur de #836 dans le navigateur, à 375 px (point 10) : « Attendus, à confirmer » et le second geste de la correction, libellés longs. Données inventées (D84). */
+/** Harnais d'audit de #836, point 10 (test du codeur repris) : à 375 px, « Attendus, à confirmer » et le second geste de la correction, libellés longs. Données inventées (D84). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -12,14 +12,14 @@ const SQL = await initSqlJs();
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 const LONG = 'VIREMENTAMIEPARTAGEDEFRAISSANSAUCUNBLANCPOURCOUPERLALIGNE';
 
-describe.skipIf(!navigateur)('[niveau 4] #836 · à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 3] #836 · à 375 px', () => {
   let site: Site;
   let page: Page;
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-836-'));
   beforeAll(async () => {
     site = await ouvrirLeSite();
     const jour = (n: number) => addDays('2026-09-20', n);
-    const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-836' });
+    const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'audit-836' });
     store.upsert('accounts', { id: 'acc-principal', name: 'Compte courant', kind: 'principal', order: 0 } as never);
     const flux = (id: string, name: string, kind: string, amount: number, extra: object) =>
       store.upsert('plannedFlows', { id, name, kind, amount, accountId: 'acc-principal', periodicity: { interval: 1, unit: 'month', anchorDate: jour(-20) }, dateWindowDays: 5, amountTolerance: { pct: 10 }, ...extra } as never);
