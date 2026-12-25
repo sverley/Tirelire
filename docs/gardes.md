@@ -173,6 +173,14 @@ de son test.
   soldes, chaque tirelire comparée à ce qui a été dépensé, et aucune fausse alerte — relu après
   chaque redémarrage (#644).
   Témoin rouge : « témoin rouge · des attendus lus sans regarder jusqu’où va le relevé disent non reçu le loyer du 5 juillet »
+- **Harnais** · `packages/core/test/parcours-v05.test.ts` — « parcours v0.5 · d’une base vide à une année de comptes tenue seul : quoi virer, douze relevés, ses tirelires, son bilan, sa sauvegarde » :
+  (U3) d'une base vide, un utilisateur seul tient ses comptes toute une année : le plan et son matelas,
+  l'ordre permanent proposé et enregistré, douze relevés classés, un virement manqué puis un virement
+  cumulé réparti entre ses tirelires, une correction du plan acceptée et une refusée, une charge au-dessus
+  du prévu prise au matelas, le solde de chaque tirelire à la fin de chaque mois, le bilan et le rapport
+  de l'année, et la sauvegarde relue à l'identique dans une instance vierge — relu après chaque
+  redémarrage (#819).
+  Témoin rouge : « témoin rouge · une tirelire lue par les virements qu’elle a reçus perd la dotation de septembre, où le virement manque »
 - **Harnais** · `packages/core/test/review.test.ts` — (U4) bilans par catégorie et des provisions
   tirés des opérations ; une proposition d'ajustement ne s'applique jamais seule.
   Témoin rouge : « témoin rouge · un bilan qui compte les dépenses ponctuelles dans la moyenne »
