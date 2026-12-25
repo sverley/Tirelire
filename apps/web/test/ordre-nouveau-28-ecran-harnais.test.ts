@@ -1,5 +1,8 @@
 // @vitest-environment jsdom
-/** #28, point 6 : la carte du Plan et son panneau disent le premier virement quand il est reporté. */
+/**
+ * Harnais d'audit de #28 — point 6, à l'écran : la carte du Plan et son panneau disent le premier virement
+ * quand il est reporté. Au cœur : `packages/core/test/ordre-nouveau-28-harnais.test.ts`. Données inventées (D84).
+ */
 import { describe, expect, it } from 'vitest';
 import { exampleLedger, normalizeLabel, type Ledger, type Operation } from '@tirelire/core';
 import { allerA, app, attendre, cliquerExactement, ouvrirLApplication, rendu, t, tous } from './ecran';
@@ -21,7 +24,7 @@ async function ouvrir(l: Ledger) {
   await attendre(() => !!carte(), 'la carte du Livret A');
 }
 
-describe('[niveau 4] #28 · le Plan dit le premier virement d’un ordre nouveau', () => {
+describe('[niveau 1] #28 · le Plan dit le premier virement d’un ordre nouveau', () => {
   it('reporté : la carte le dit, le panneau aussi quand la date change à son montant', async () => {
     // Un débit du 28 août à 900 € : ce ne peut être le virement de 660 €, mais bien celui de 900 €.
     await ouvrir(sans(op('a', '2026-08-28', -90000), op('b', '2026-09-19', -1200)));
