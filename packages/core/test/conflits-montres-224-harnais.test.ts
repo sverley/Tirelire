@@ -10,6 +10,7 @@ import { editDivision, LedgerStore, makeBundleFile, memoryTransportPair, receive
 import { relie } from './jeu-d-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 import { ecrire, etat, lignes, nomDe } from './salon-d-essai.js';
+import { version } from './versions-simulees.js';
 
 const SQL = await initSqlJs();
 let temps = Date.UTC(2026, 11, 1);
@@ -164,6 +165,54 @@ describe('[niveau 0] #224 · montrer avant d’écrire', () => {
     expect([nomDe(b, 'intacte'), nomDe(b, 'saisie'), nomDe(b, 'neuve')]).toEqual(['changée en lisant', 'en lisant', 'reçue avec le conflit']);
   });
 
+  it('ce que cette version ne comprend pas (#43) : interrompu, il reste tel quel ; vu, il s’écrit comme sans rien montrer', async () => {
+    // `r` et `d` connaissent des tables et des colonnes que `b` ne connaît pas ; `r` relève en plus `format_min`.
+    const [vb, vd, vr] = [await version('une partie'), await version('tout'), await version('tout', { min: 18 })];
+    const url = await auRelais();
+    const o = { sqlJs: SQL, now };
+    for (const nom of Object.keys(VOIES)) {
+      const [b, d, r] = [await vb.relie({ ...o, siteId: 'b' }), await vd.relie({ ...o, siteId: 'd' }), await vr.relie({ ...o, siteId: 'r' })];
+      const poser = (s: LedgerStore, weight: number, offBank: boolean) => {
+        s.upsert('splits' as never, { id: 's', parts: [{ personId: 'p', weight }], activeFrom: '2026-01-01' } as never);
+        s.upsert('accounts', { id: 'livret', name: 'Livret', kind: 'epargne', offBank } as never);
+      };
+      poser(d, 1, true);
+      await vb.coeur.receiveBundleFile(b, (await vd.coeur.makeBundleFile(d)).text);
+      poser(r, 2, false);
+      const contenu = (await vr.coeur.makeBundleFile(r)).text;
+      if (nom === 'par le relais') await vr.coeur.relaySync(r, url);
+      const recevoir = async (show: ShowConflicts) => {
+        if (nom === 'par fichier') return vb.coeur.receiveBundleFile(b, contenu, undefined, show);
+        if (nom === 'par le relais') return vb.coeur.relaySync(b, url, undefined, undefined, undefined, true, undefined, show);
+        const [x, y] = memoryTransportPair();
+        const arret = new AbortController();
+        const autre = vr.coeur.runSync(await vr.coeur.LedgerStore.create({ ...o, bytes: r.export(), instance: r.instanceState() }), x, { signal: arret.signal }).catch(() => undefined);
+        try {
+          return await vb.coeur.runSync(b, y, { show });
+        } finally {
+          arret.abort();
+          await autre;
+        }
+      };
+      const garde = (s: LedgerStore) => [s.formatMin, s.query('SELECT "table", id, data FROM extra_rows'), s.query("SELECT extra FROM accounts WHERE id = 'livret'"), lignes(s)];
+      const temoin = await vb.coeur.LedgerStore.create({ ...o, bytes: b.export(), instance: b.instanceState() });
+      await vb.coeur.receiveBundleFile(temoin, contenu);
+      const avant = { ...etat(b), instance: b.instanceState() };
+      const rienDEcrit = () => expect({ ...etat(b), instance: b.instanceState() }).toEqual(avant);
+      expect(b.formatMin).toBe(17);
+
+      await expect(recevoir(interrompre)).rejects.toThrow('interrompu');
+      rienDEcrit();
+      const vus: ConflictsToSee[] = [];
+      await recevoir(async (v) => {
+        vus.push(v);
+        rienDEcrit();
+      });
+      expect(vus.map((v) => v.conflicts.map((c) => [c.table, c.rowId]))).toEqual([[['accounts', 'livret'], ['splits', 's']]]);
+      expect(garde(b)).toEqual(garde(temoin));
+      expect(b.formatMin).toBe(18);
+    }
+  });
 });
 
 describe('[niveau 1] #224 · un conflit déjà vu', () => {

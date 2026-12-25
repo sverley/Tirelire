@@ -71,6 +71,12 @@ async function enDirect(a: LedgerStore, opts: SyncOptions = {}, tel: (t: Transpo
   await presser('Accepter la synchronisation');
   return { chezA, arret };
 }
+async function quitterEtRevenir() {
+  app.switchTab('plan');
+  await rendu();
+  app.go('sync');
+  await rendu();
+}
 const attend = () => attendre(() => !!app.aLire, 'le conflit à voir');
 /** Rien de reçu : ni dans les données, ni sur les écrans, ni enregistré, ni appris. */
 async function rienDeRecu(avant: ReturnType<typeof instantane>) {
@@ -220,11 +226,8 @@ describe('[niveau 2] #224 · l’application montre un conflit avant d’écrire
       const [recu, depots] = [lignes(app.store), relais.depots.length];
       await presser('Synchroniser maintenant');
       await attend();
-      app.switchTab('plan');
-      await rendu();
-      app.go('sync');
       if (geste === 'Rejoindre sans relais') app.invitationRecue = createInvitation(a);
-      await rendu();
+      await quitterEtRevenir();
       await presser(geste);
       if (app.aLire) await presser('Continuer');
       for (let i = 0; i < 20; i++) await pause();
@@ -232,6 +235,64 @@ describe('[niveau 2] #224 · l’application montre un conflit avant d’écrire
       expect([app.relais, app.sansRelais, relais.depots.length]).toEqual([undefined, true, depots]);
       expect(lignes(app.store)).toEqual(recu);
     });
+
+  it('15. « Arrêter le relais » avant que le relais ait répondu : rien ne se montre ni ne part, et le relais ne revient pas', async () => {
+    await enConflit();
+    const [avant, depots] = [lignes(app.store), relais.depots.length];
+    const repondre = globalThis.fetch;
+    let lacher!: () => void;
+    const porte = new Promise<void>((ok) => (lacher = ok));
+    vi.stubGlobal('fetch', async (...args: Parameters<typeof fetch>) => {
+      await porte;
+      args[1]?.signal?.throwIfAborted();
+      return repondre(...args);
+    });
+    await presser('Synchroniser maintenant');
+    await quitterEtRevenir();
+    await presser('Arrêter le relais');
+    lacher();
+    for (let i = 0; i < 20; i++) await pause();
+    expect([app.aLire, app.relais, app.sansRelais, relais.depots.length]).toEqual([undefined, undefined, true, depots]);
+    expect(lignes(app.store)).toEqual(avant);
+    expect(page()).not.toMatch(/abort/i);
+  });
+
+  it('15. au premier relais, pas encore enregistré, « Relier sans relais » arrête l’échange qui attend', async () => {
+    await enConflit();
+    setRelayAddress(app.store, '');
+    app.lireDates();
+    await rendu();
+    const [avant, depots] = [lignes(app.store), relais.depots.length];
+    await presser('Activer un relais');
+    await presser('Activer ce relais'); // l'adresse d'avant y est restée
+    await attend();
+    await quitterEtRevenir();
+    await presser('Inviter un autre appareil');
+    await presser('Relier sans relais');
+    for (let i = 0; i < 20; i++) await pause();
+    expect([app.aLire, app.relais, app.sansRelais, relais.depots.length]).toEqual([undefined, undefined, true, depots]);
+    expect(lignes(app.store)).toEqual(avant);
+  });
+
+  it('1 et 2. un conflit sur une donnée que cette version ne connaît pas (#43) se montre avant d’écrire', async () => {
+    const a = await enConflit();
+    const alix = (s: LedgerStore, site: string, n: number, name: string) => {
+      const hlc = `17880000000${n}:0000:${site}`;
+      s.receive([{ t: 'persons', id: 'p', hlc, v: { name } }], { senderKnowledge: {}, learn: { [site]: hlc } });
+    };
+    alix(app.store, 'recente', 10, 'Alix');
+    alix(a, 'autre', 20, 'Alex');
+    await sync(a);
+    const avant = instantane();
+    await presser('Synchroniser maintenant');
+    await attend();
+    await rendu();
+    expect(page()).toMatch(/persons « Alex ».*retenu : Alex.*écarté : Alix/);
+    await rienDeRecu(avant);
+    await presser('Continuer');
+    await attendre(() => app.conflicts.length === 2, 'l’écriture');
+    expect(app.store.query('SELECT id, data FROM extra_rows')).toEqual([{ id: 'p', data: '{"name":"Alex"}' }]);
+  });
 
   it('8, 2 et 7. en direct : l’échange attend la lecture, puis se termine comme sans conflit', async () => {
     const a = await enConflit();
