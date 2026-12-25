@@ -50,11 +50,13 @@ const rang = (p: Publies, nom: string) => p.versions.findIndex((v) => v.nom === 
 const verrouPose = (p: Publies) => rang(p, p.verrou) >= 0;
 const publiesDepuis = (p: Publies, nom: string, genre: Genre) => p.versions.slice(Math.max(rang(p, nom), 0)).flatMap((v) => v[genre] ?? []);
 
-/** Ce qui empêche un retrait inscrit de valoir : il vient d'une version d'avant le verrou, et dit son issue et sa raison (D30, #876). */
+/** Ce qui empêche un retrait inscrit de valoir : il vient d'une version d'avant le verrou, qui ne publie plus ce format, et dit son issue et sa raison (D30, #876). */
 function retraitRefuse(p: Publies, r: Retiree): string | undefined {
   if (r.par === p.verrou || (verrouPose(p) && !(rang(p, r.par) >= 0 && rang(p, r.par) < rang(p, p.verrou)))) return `à partir de la ${p.verrou}, aucune référence publiée ne se retire`;
   if (!/^#\d+$/.test(r.issue) || !r.raison.trim()) return 'un retrait dit l’issue qui le décide et sa raison';
-  if (!(['fichier', 'budget'] as const).some((g) => publiesDepuis(p, p.premiere, g).some((n) => r.reference === `${g}-${n}`))) return `ce n’est pas la référence d’un format publié depuis la ${p.premiere}`;
+  const publieDepuis = (nom: string) => (['fichier', 'budget'] as const).some((g) => publiesDepuis(p, nom, g).some((n) => r.reference === `${g}-${n}`));
+  if (!publieDepuis(p.premiere)) return `ce n’est pas la référence d’un format publié depuis la ${p.premiere}`;
+  if (rang(p, r.par) >= 0 && publieDepuis(r.par)) return `la ${r.par}, ou une version d’après, publie encore ce format`;
   return undefined;
 }
 

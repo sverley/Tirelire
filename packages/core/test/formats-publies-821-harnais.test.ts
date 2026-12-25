@@ -173,6 +173,8 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
       [{ ...retrait, par: 'v1' }, [...versions, v1], 'à partir de la v1, aucune'],
       [{ ...retrait, par: 'v1.1' }, [...versions, v1], 'à partir de la v1, aucune'],
       [{ ...retrait, par: 'v1.1' }, [...versions, v1, { ...v1, nom: 'v1.1' }], 'à partir de la v1, aucune'],
+      // v1 a publié le 17, et une version d'après le refuse : l'attribuer à une version d'avant v1 ne le retire pas.
+      [retrait, [...PUBLIES.versions, ...['v0.7', 'v1'].map((nom) => ({ nom, fichier: 17, budget: 11 })), { ...v1, nom: 'v1.1' }], 'publie encore ce format'],
     ] as const) expect(await du17(sansLire17, { versions: v, retirees: [r] }), `${r.par} ${dit}`).toEqual([...manquent, expect.stringContaining(dit)]);
     // Ce qui n'est pas la référence d'un format publié ne se retire pas.
     expect(await verifier(ICI, { ...PUBLIES, retirees: [{ ...retrait, reference: 'fichier-16' }] })).toEqual([expect.stringContaining('publié depuis la v0.5')]);
