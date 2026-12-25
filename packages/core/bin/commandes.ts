@@ -229,6 +229,12 @@ import {
   withdrawDistinctPair,
   activeAt,
   confirmTransferAccount,
+  acceptTransferSplit,
+  checkTransferSplit,
+  leaveTransferUnallocated,
+  transferSplits,
+  type TransferSplitAlert,
+  type TransferSplitInput,
   applyAutomations,
   applyBulkAction,
   applyBulkOccurrence,
@@ -1900,6 +1906,22 @@ function partsVentilation(ledger: Ledger, lu: Lu, depart: DivisionLevel['divisio
   });
 }
 
+/** Les parts corrigées d'un virement à répartir, en JSON : `[{"tirelireId":"…","amount":5000}, …]`, en positif (#817) ; le cœur refuse ce qui ne se lit pas. */
+function partsVirement(ledger: Ledger, lu: Lu): TransferSplitInput[] | undefined {
+  const brut = lu.options.get('--parts');
+  if (brut === undefined) return undefined;
+  let v: unknown;
+  try {
+    v = JSON.parse(brut);
+  } catch {
+    throw new MalAppelee('--parts attend un tableau JSON de parts.');
+  }
+  if (!Array.isArray(v) || v.some((p) => typeof p !== 'object' || p === null || !(p as { tirelireId?: unknown }).tirelireId))
+    throw new MalAppelee('--parts attend un tableau JSON de parts, chacune avec « tirelireId » et « amount », en centimes.');
+  (v as Array<Record<string, unknown>>).forEach((p, i) => partVivante(ledger, p, `--parts, part ${i + 1}`, undefined));
+  return (v as Array<{ tirelireId: Id; amount?: unknown }>).map((p) => ({ tirelireId: p.tirelireId, amount: typeof p.amount === 'number' ? p.amount : undefined }));
+}
+
 /**
  * Les parts d'un ordre, en JSON : `[{"tirelireId":"…","kind":"fixed","amount":5000}, …]`, en positif. `depart` : la
  * ventilation que le panneau montre à son ouverture ; une ligne supprimée qu'elle porte se garde, comme à l'écran (#407, #798).
@@ -2037,6 +2059,27 @@ async function fichierEssaiDoute(dossier: string): Promise<{ operation: Id; comp
     store.upsert('operations', { id: operation, accountId: e.compte, origin: 'imported', date: '2026-01-18', label, normalizedLabel: normalizeLabel(label), amount: 7000, state: 'untreated' });
     await writeFile(e.fichier, store.export());
     return { operation, compte: e.autreCompte };
+  } finally {
+    store.close();
+  }
+}
+
+/** Le fichier d'essai, avec un virement à répartir entre les tirelires de son compte (#817). */
+async function fichierEssaiRepartition(dossier: string): Promise<Id> {
+  const e = await fichierEssai(dossier);
+  const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(e.fichier)) });
+  try {
+    const comptes = alive(store.load().accounts);
+    const principal = comptes.find((a) => a.kind === 'principal')!;
+    const accueil = comptes.find((a) => a.id !== principal.id && !a.tracksSettlement)!;
+    const tirelireId = uuidv7();
+    store.upsert('tirelires', { id: tirelireId, name: 'Réserve d’essai', placement: [{ accountId: accueil.id, share: { kind: 'variable' } }], openingDate: '2026-01-01', openingBalances: [], rollover: [{ mode: 'unlimited' }] });
+    store.upsert('needs', { id: uuidv7(), tirelireId, kind: 'goal', amount: 1000000, monthlyAmount: 5000, priority: 30 });
+    const operation = uuidv7();
+    const label = 'VIR CUMULE ESSAI';
+    store.upsert('operations', { id: operation, accountId: principal.id, origin: 'imported', date: '2026-01-09', label, normalizedLabel: normalizeLabel(label), amount: -12000, state: 'reconciled', transferAccountId: accueil.id });
+    await writeFile(e.fichier, store.export());
+    return operation;
   } finally {
     store.close();
   }
@@ -3499,7 +3542,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operations',
     portee: { dit: 'La liste des opérations, filtrée ou cherchée par libellé, compte, montant ou dates' },
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les reprises proposées (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), comme la lecture operation la rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
     arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
@@ -3535,7 +3578,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operation',
     portee: { dit: 'Une opération en détail : sa ventilation, sa reprise, et ce que l’application propose pour la classer' },
     rend:
-      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées ; « resumption », ce qu’elle reprend — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la reprend ; « matchProposals », les reprises proposées ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « transferSplit », la répartition proposée d’un virement dont le montant n’est pas celui de l’ordre, entre les tirelires de son compte (#817), null si aucune : « parts », pour chaque tirelire, sa part (« amount »), ce qui y comble un manque (« filled »), ce qui y est une avance sur les mois suivants (« advance », qui ne fait pas grossir la tirelire) et ce qui lui manque encore (« missing ») ; « unallocated », ce qui reste non affecté, dont « forCharges » pour les charges fixes du compte ; « occurrences », celles que le virement couvre, chacune avec sa « key » — reprise (« resumed ») ou dite « N’aura pas lieu » (« hidden ») — ; « oneOff », si l’opération serait marquée ponctuelle ; elle se valide par repartir-virement, ou se refuse par laisser-non-affecte ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Reprendre une occurrence » ; « offeredFlows », les flux et les occurrences qu’elle peut reprendre — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies qu’elle peut reprendre ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
     arguments: [...SOURCE, DATE, OPERATION],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
     fait: [
@@ -3586,6 +3629,7 @@ export const COMMANDES: readonly Commande[] = [
         samePair: alerts.find((a) => a.code === 'samePairProposal' && (a.firstId === op.id || a.secondId === op.id)) ?? null,
         distinctPairs: distinctOperationsOf(ledger, op.id).map((d) => ({ pairId: d.pairId, operation: operationRendue(d.operation) })),
         transferToOrder: ordre ?? null,
+        transferSplit: alerts.find((a): a is TransferSplitAlert => a.code === 'transferSplit' && a.operationId === op.id) ?? null,
         olderTransfers: ordre ? olderTransfersToSameAccount(ledger, op.id, alerts).map(operationRendue) : [],
         flowProposal: flux ? { flow: flux.flow, founderIds: flux.founders.map((o) => o.id), ...(flux.gap ? { gap: flux.gap } : {}) } : null,
         offersOccurrence: operationsOfferedAFlow(ledger).has(op.id),
@@ -3957,6 +4001,50 @@ export const COMMANDES: readonly Commande[] = [
       const p = confirmTransferAccount(ledger, op.id, accountId);
       ecrire(store, p, 'Ce compte n’est pas proposé pour cette opération.');
       return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
+    }),
+  },
+  {
+    nom: 'repartir-virement',
+    portee: { dit: 'Répartit un virement entre les tirelires de son compte d’accueil' },
+    rend:
+      'le geste « Valider la répartition » d’un virement importé dont le montant n’est pas celui de l’ordre (#817) : la répartition que la lecture operation propose (« transferSplit »), telle quelle ou avec les parts données, s’écrit sur l’opération, qui se verrouille (D22) ; l’occurrence qu’elle couvre est reprise, les autres sont dites « N’aura pas lieu », sauf celles qu’on écarte ; reprise à un montant hors de la tolérance de l’ordre, l’opération est marquée ponctuelle. L’ordre enregistré ne change pas. Une part négative ou illisible, ou des parts qui dépassent le virement, se refusent, et rien n’est écrit. « split » : la proposition ; « parts » : ce qui s’écrit ; « unallocated » : ce qui reste non affecté, dont « forCharges » pour les charges du compte ; « declined » : les occurrences écartées.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      OPERATION,
+      { forme: '--parts <json>', dit: 'les parts corrigées, en tableau JSON : chacune avec « tirelireId » et « amount », en centimes, en positif ; une tirelire absente n’a rien ; sans elle, les parts proposées' },
+      { forme: '--ecarter <cles>', dit: 'les occurrences à ne pas toucher, par leur « key », séparées par des virgules' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, transferSplits, checkTransferSplit, acceptTransferSplit, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operation', await fichierEssaiRepartition(dossier)] },
+    lancer: geste(['--operation', '--parts', '--ecarter'], ({ store, ledger, lu, today }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const parts = partsVirement(ledger, lu);
+      const declined = lu.options.get('--ecarter')?.split(',').map((k) => k.trim()).filter(Boolean) ?? [];
+      const r = acceptTransferSplit(ledger, op.id, today, { ...(parts ? { parts } : {}), declined });
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      const ecrites = parts ?? r.split.parts.map((p) => ({ tirelireId: p.tirelireId, amount: p.amount }));
+      const { unallocated, forCharges } = checkTransferSplit(r.split, ecrites) as { unallocated: number; forCharges: number };
+      ecrire(store, r.patch, 'La répartition ne change rien.');
+      return { operationId: op.id, split: r.split, parts: ecrites, unallocated, forCharges, declined };
+    }),
+  },
+  {
+    nom: 'laisser-non-affecte',
+    portee: { dit: 'Refuse la répartition proposée d’un virement, qui garde les parts qu’il a' },
+    rend: 'le geste « Laisser non affecté » d’un virement dont la répartition se propose (#817) : l’opération garde les parts qu’elle a, s’il y en a, se verrouille (D22), et ne se propose plus. Aucune occurrence n’est touchée.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, leaveTransferUnallocated, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operation', await fichierEssaiRepartition(dossier)] },
+    lancer: geste(['--operation'], ({ store, ledger, lu, today }) => {
+      const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
+      const r = leaveTransferUnallocated(ledger, op.id, today);
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      ecrire(store, r.patch, 'L’opération est déjà verrouillée.');
+      return { operationId: op.id };
     }),
   },
   {
@@ -7158,7 +7246,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
       coeur.resumeFirstOccurrence, coeur.transferTarget, coeur.transfersToOrder, coeur.occurrencesBetween,
-      coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.monthCarried, coeur.withRhythm, coeur.withCheckedMonths, coeur.uncheckedMonthRefusal, coeur.fundByPriority,
+      coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.monthCarried, coeur.withRhythm, coeur.withCheckedMonths, coeur.uncheckedMonthRefusal, coeur.fundByPriority, coeur.financingOrder,
       coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.newStandingOrder, coeur.standingOrderFlows,
       coeur.tirelirePosition, coeur.transferLabel, coeur.cushionProposal, coeur.dateProposals,
       coeur.tirelirePath, coeur.balancePoints, coeur.lowestPoint, coeur.passagesBelowZero, coeur.reserveCycleEnd, coeur.reserveOutlook, coeur.readReserves, coeur.awaitingReserves,

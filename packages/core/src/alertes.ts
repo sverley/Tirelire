@@ -9,7 +9,8 @@
  * période lue (`readBudgetPeriod`, lu comme l'écran Plan le lit), les échéances en manque
  * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), les reprises proposées
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
- * virements qui peuvent devenir un ordre (`transfersToOrder`), les propositions que le réel tire du
+ * virements qui peuvent devenir un ordre (`transfersToOrder`), ceux à répartir entre les tirelires de leur
+ * compte (`transferSplits`, #817), les propositions que le réel tire du
  * budget (`dateProposals`, `cushionProposal`, #478, D96) et celles de ce qu'il contredit durablement — un
  * besoin récurrent, une échéance payée, un placement (`contredits.ts`, #574), un flux (`flux-contredits.ts`, #575) —, les réserves en attente (`readReserves`, #665) —, et ses
  * montants et ses dates sont ceux que ce calcul rend, portés à part du message : qui lit l'alerte n'a
@@ -32,6 +33,7 @@ import { sameOperationPairs, type SamePair } from './paires.js';
 import { countedLines, liveSubOperations } from './suboperations.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
 import { transferDoubts } from './retours-virement.js';
+import { transferSplits, type TransferSplit } from './virement-cumule.js';
 import {
   dateProposals,
   type CushionProposal,
@@ -206,6 +208,11 @@ export interface TransferToOrderAlert extends Said {
   amount: Cents;
   accountId: Id;
   accountName: string;
+}
+
+/** Un virement importé dont le montant n'est pas celui de l'ordre : sa répartition entre les tirelires du compte, à valider (D21, #817). */
+export interface TransferSplitAlert extends Said, TransferSplit {
+  code: 'transferSplit';
 }
 
 /** Une échéance en manque, ou déjà répondue (point 10, principe 1.4, D88, #184). */
@@ -395,6 +402,7 @@ export type Alert =
   | SamePairProposalAlert
   | TransferAccountProposalAlert
   | TransferToOrderAlert
+  | TransferSplitAlert
   | DueDateShortfallAlert
   | AwaitingReserveAlert
   | ProvisionAtTargetAlert
@@ -427,6 +435,7 @@ export const ALERT_CODES = [
   'samePairProposal',
   'transferAccountProposal',
   'transferToOrder',
+  'transferSplit',
   'dueDateShortfall',
   'awaitingReserve',
   'provisionAtTarget',
@@ -487,6 +496,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('samePairProposal')) out.push(...samePairProposals(ledger));
   if (voulu('transferAccountProposal')) out.push(...transferAccountProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
+  if (voulu('transferSplit')) out.push(...transferSplitAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
   // Les réserves des périodes lues et de celles du Bilan, que lisent les propositions : une réserve dont
   // une période se tait a son point (#665).
@@ -771,7 +781,7 @@ export function operationListOrder(a: Pick<Operation, 'date' | 'amount'>, b: Pic
 }
 
 /** Les genres d'alerte qui font la liste « Non traitées » d'Opérations (#435, point 2 ; #488, point 3 ; #464). */
-export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'samePairProposal', 'transferAccountProposal', 'transferToOrder'] as const;
+export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'samePairProposal', 'transferAccountProposal', 'transferToOrder', 'transferSplit'] as const;
 
 /** Une opération de la liste « Non traitées », avec ce qui l'y met (#464, point 14). */
 export interface OperationToProcess {
@@ -788,12 +798,14 @@ export interface OperationToProcess {
   transferAccounts?: TransferAccountProposalAlert;
   /** Le virement qu'elle peut devenir en ordre permanent, avec son compte d'accueil. */
   transferToOrder?: TransferToOrderAlert;
+  /** Sa répartition entre les tirelires de son compte d'accueil, à valider (#817). */
+  transferSplit?: TransferSplitAlert;
 }
 
 /**
  * La liste qu'Opérations montre sous son filtre par défaut, « Non traitées », sans recherche ni
  * période, dans son ordre (`operationListOrder`) : les opérations vivantes non traitées, plus celles
- * qui se proposent comme ordre permanent, comme côté d'une paire de virement interne ou comme la même
+ * qui se proposent comme ordre permanent, à répartir entre les tirelires de leur compte (#817), comme côté d'une paire de virement interne ou comme la même
  * opération qu'une autre, quel que soit leur état (#435, point 2 ; #488, point 3 ; #578, point 1). `alerts` : celles que `readAlerts` rend à la date de
  * lecture pour `PROCESS_ALERT_CODES` (ou plus) ; les reprises proposées n'ajoutent rien à la liste,
  * elles disent seulement ce que l'on propose sur une opération qui y est.
@@ -802,6 +814,7 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
   const reprises = new Map<Id, MatchProposalAlert[]>();
   const paires = new Map<Id, TransferPairProposalAlert[]>();
   const ordres = new Map<Id, TransferToOrderAlert>();
+  const repartitions = new Map<Id, TransferSplitAlert>();
   const memes = new Map<Id, SamePairProposalAlert>();
   const comptes = new Map<Id, TransferAccountProposalAlert>();
   for (const a of alerts) {
@@ -810,11 +823,12 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
     else if (a.code === 'transferPairProposal') for (const id of [a.debitId, a.creditId]) paires.set(id, [...(paires.get(id) ?? []), a]);
     else if (a.code === 'samePairProposal') for (const id of [a.firstId, a.secondId]) memes.set(id, a);
     else if (a.code === 'transferToOrder') ordres.set(a.operationId, a);
+    else if (a.code === 'transferSplit') repartitions.set(a.operationId, a);
   }
   // Telles que le fichier les porte, sans la copie d'une autre source, qui ne compte plus (#577).
   const comptent = new Set(lectureUnie(ledger).operations.map((o) => o.id));
   return alive(ledger.operations)
-    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id) || memes.has(o.id)))
+    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || repartitions.has(o.id) || paires.has(o.id) || memes.has(o.id)))
     .sort(operationListOrder)
     .map((o) => ({
       operation: o,
@@ -824,6 +838,7 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
       ...(memes.has(o.id) ? { samePair: memes.get(o.id)! } : {}),
       ...(comptes.has(o.id) ? { transferAccounts: comptes.get(o.id)! } : {}),
       ...(ordres.has(o.id) ? { transferToOrder: ordres.get(o.id)! } : {}),
+      ...(repartitions.has(o.id) ? { transferSplit: repartitions.get(o.id)! } : {}),
     }));
 }
 
@@ -971,6 +986,17 @@ function transfersToOrderAlerts(ledger: Ledger, today: ISODate): TransferToOrder
         message: `Le virement « ${o.label} » du ${shortDate(o.date)}, de ${formatCents(-o.amount)}, vers « ${accountName} » peut devenir votre ordre permanent vers ce compte.`,
       };
     });
+}
+
+/** Les virements à répartir entre les tirelires de leur compte (#817), du plus ancien au plus récent. */
+function transferSplitAlerts(ledger: Ledger, today: ISODate): TransferSplitAlert[] {
+  return transferSplits(ledger, today).map((x) => ({
+    code: 'transferSplit',
+    ...x,
+    message:
+      `Le virement « ${x.operationLabel} » du ${shortDate(x.date)}, de ${formatCents(x.amount)}, vers « ${x.accountName} » peut se répartir : ` +
+      `${[...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} pour « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} non affectés`] : [])].join(', ')}. À confirmer.`,
+  }));
 }
 
 function dueDateShortfallAlerts(ledger: Ledger, today: ISODate, periods: Period[]): DueDateShortfallAlert[] {
