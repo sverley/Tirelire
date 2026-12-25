@@ -589,7 +589,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   const lireOrdres = (a: Account, ordres: PlannedFlow[], demande: OrderRequest, ferme?: 'retired' | 'clos') => {
     const { permanent } = demande;
     const bankOrder = (aDesTirelires || permanent > 0) && ordres.length > 0 ? compareOrders(ordres, demande, ledger, pas) : undefined;
-    const rangement = bankOrder && ordres.length > 1 ? readArrangement(ordres, demande, ledger) : undefined;
+    const rangement = bankOrder && ordres.length > 1 ? orderArrangement(ordres, demande, ledger) : undefined;
     // Chaque ordre pour lui-même (#844) : des ordres rangés, ou un compte où le budget ne demande plus rien.
     const perOrder = rangement && (rangement.ranged || permanent === 0) ? ordres.map((f) => readOrder(f, rangement.requestOf(f), lines, ledger, pas)) : undefined;
     // Un ordre gardé tel quel reste lisible, à surveiller : il ne compte plus parmi les avertissements (#205, D20).
@@ -712,7 +712,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     const ordres = principal ? standingOrderFlows(ledger.plannedFlows, principal.id, a.id, asOf) : [];
     const demande: OrderRequest = { permanent, breakdown, ...(part ? { charges: part } : {}) };
     const lu = lireOrdres(a, ordres, demande);
-    const proposal = proposeOrder(demande, lines, pas, ordres.length === 1 ? ordres[0]!.periodicity : undefined);
+    const proposal = orderProposal(demande, lines, pas, ordres.length === 1 ? ordres[0]!.periodicity : undefined);
     const net = standing + resteCharges + exceptional + settlement - surplus;
     // Ce que le budget demande reste affiché, même quand plus rien ne reste à virer dans la période (#588).
     if (orders.length === 0 && settlement === 0 && surplus === 0 && permanent === 0 && !lu.bankOrder) continue;
@@ -1304,7 +1304,7 @@ function compareOrders(ordres: PlannedFlow[], demande: OrderRequest, ledger: Led
 }
 
 /** Ce que le budget demande à un ordre, ou à un compte (D60) : son total, par mois, les tirelires et la part des charges qui le font. */
-interface OrderRequest {
+export interface OrderRequest {
   permanent: Cents;
   breakdown: PlanTransfer['breakdown'];
   charges?: AccountCharges;
@@ -1333,13 +1333,28 @@ export function occurrenceRequest<T extends { permanent: Cents; breakdown: PlanT
  * plus court que le mois multiplie l'arrondi : le pas se réduit alors, pour que l'ordre confirmé n'ait
  * plus d'écart qui se signale. `undefined` si le budget ne demande rien.
  */
-function proposeOrder(demande: OrderRequest, lines: PlanLine[], step: Cents, p?: Periodicity): { amount: Cents; allocation: AllocationLine[] } | undefined {
+export function orderProposal(demande: OrderRequest, lines: PlanLine[], step: Cents, p?: Periodicity): { amount: Cents; allocation: AllocationLine[] } | undefined {
   if (demande.permanent <= 0) return undefined;
   const voulu = p ? occurrenceRequest(demande, p) : demande;
   const pasEssayes = [step, 500, 100, 10].filter((x) => x <= step);
   const tient = (montant: Cents) => !p || !driftSignaled(demande.permanent - monthlyEquivalent(montant, { periodicity: p }), step);
   const amount = pasEssayes.map((x) => roundOrderUp(voulu.permanent, x)).find(tient) ?? voulu.permanent;
-  return { amount, allocation: orderAllocation(voulu, lines, amount, -1) };
+  return { amount, allocation: requestAllocation(voulu, lines, amount, -1) };
+}
+
+/** Les tirelires qu'un ordre **nomme** (D60, #844) : celles que sa ventilation ou son action porte, retirées ou non (#837). */
+export function namedTirelires(f: PlannedFlow, ledger: Pick<Ledger, 'categories'>): Set<Id> {
+  return new Set([...flowTirelireIds(f), ...(recordedAllocation(f, ledger.categories) ?? []).flatMap((l) => (l.tirelireId ? [l.tirelireId] : []))]);
+}
+
+/** Le rangement des ordres d'un compte (`orderArrangement`). */
+export interface OrderArrangement {
+  ranged: boolean;
+  /** L'ordre qui porte la part des charges du compte, quand il en a une. */
+  bearerId?: Id;
+  requestOf: (f: PlannedFlow) => OrderRequest;
+  inNoOrder: NonNullable<PlanTransfer['inNoOrder']>;
+  inSeveralOrders: NonNullable<PlanTransfer['inSeveralOrders']>;
 }
 
 /**
@@ -1350,10 +1365,10 @@ function proposeOrder(demande: OrderRequest, lines: PlanLine[], step: Cents, p?:
  * va à l'ordre dont le reste sans part — son montant moins ses parts, par mois — est le plus grand ; à
  * égalité, au plus grand équivalent mensuel, puis au premier par identifiant.
  */
-function readArrangement(ordres: PlannedFlow[], demande: OrderRequest, ledger: Ledger): { ranged: boolean; requestOf: (f: PlannedFlow) => OrderRequest; inNoOrder: NonNullable<PlanTransfer['inNoOrder']>; inSeveralOrders: NonNullable<PlanTransfer['inSeveralOrders']> } {
+export function orderArrangement(ordres: PlannedFlow[], demande: OrderRequest, ledger: Ledger): OrderArrangement {
   const lus = ordres.map((f) => {
     const parts = recordedAllocation(f, ledger.categories) ?? [];
-    const nommees = new Set([...flowTirelireIds(f), ...parts.flatMap((l) => (l.tirelireId ? [l.tirelireId] : []))]);
+    const nommees = namedTirelires(f, ledger);
     const montants = resolveShares(
       Math.abs(f.amount),
       signedAllocation(parts, 1).map((l, i) => ({ id: `p${i}`, operationId: f.id, share: l.share })),
@@ -1369,6 +1384,7 @@ function readArrangement(ordres: PlannedFlow[], demande: OrderRequest, ledger: L
   const ranged = inSeveralOrders.length === 0 && lus.every(({ f, nommees }) => nommees.size > 0 || f.id === porteur);
   return {
     ranged,
+    ...(porteur ? { bearerId: porteur } : {}),
     requestOf: (f) => {
       const { nommees } = lus.find((x) => x.f.id === f.id)!;
       const breakdown = demande.breakdown.filter((b) => nommees.has(b.tirelireId));
@@ -1384,7 +1400,7 @@ function readArrangement(ordres: PlannedFlow[], demande: OrderRequest, ledger: L
 function readOrder(f: PlannedFlow, demande: OrderRequest, lines: PlanLine[], ledger: Ledger, step: Cents): OrderReading {
   const bankOrder = compareOrders([f], demande, ledger, step);
   if (keptOrderHolds(f, bankOrder, demande.permanent, step)) bankOrder.kept = true;
-  const proposal = proposeOrder(demande, lines, step, f.periodicity);
+  const proposal = orderProposal(demande, lines, step, f.periodicity);
   return { flowId: f.id, flowName: f.name, ...demande, bankOrder, ...(proposal ? { proposal } : {}) };
 }
 
@@ -1433,7 +1449,7 @@ export function financingOrder<T extends { tirelireId: Id; tirelireName: string 
  * #588). Une tirelire qui ne reçoit rien n'a pas de part ; la part des charges, et ce que le montant a de
  * plus que la somme demandée, restent sans part, non affectés sur le compte d'accueil (D21).
  */
-function orderAllocation({ breakdown, charges }: { breakdown: PlanTransfer['breakdown']; charges?: AccountCharges }, lines: PlanLine[], amount: Cents, sign: 1 | -1): AllocationLine[] {
+export function requestAllocation({ breakdown, charges }: { breakdown: PlanTransfer['breakdown']; charges?: AccountCharges }, lines: PlanLine[], amount: Cents, sign: 1 | -1): AllocationLine[] {
   const rangs = financingOrder(
     breakdown.filter((b) => b.cruise > 0),
     lines,
@@ -1455,7 +1471,7 @@ function orderAllocation({ breakdown, charges }: { breakdown: PlanTransfer['brea
  * elle se recalcule pour le montant que l'utilisateur valide.
  */
 export function proposedOrderAllocation(plan: Plan, transfer: PlanTransfer, amount: Cents): AllocationLine[] {
-  return orderAllocation(transfer, plan.lines, amount, -1);
+  return requestAllocation(transfer, plan.lines, amount, -1);
 }
 
 /**
@@ -1481,7 +1497,7 @@ export function standingTransferFlow(
   if (ordres.length > 1 || (ordres.length === 1 && existing?.id !== ordres[0]) || (ordres.length === 0 && existing)) return undefined;
   if (existing) {
     const sign = existing.amount > 0 ? 1 : -1;
-    const allocation = orderAllocation(occurrenceRequest(transfer, existing.periodicity), plan.lines, amount, sign);
+    const allocation = requestAllocation(occurrenceRequest(transfer, existing.periodicity), plan.lines, amount, sign);
     const state = existing.action?.state;
     const action = { ...(allocation.length ? { allocation } : {}), ...(state ? { state } : {}) };
     const next: PlannedFlow = { ...existing, amount: sign * amount };

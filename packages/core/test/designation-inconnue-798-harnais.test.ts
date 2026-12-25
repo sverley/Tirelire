@@ -43,6 +43,9 @@ function essais(c: Commande, a: Argument): Array<{ valeur: string; nomme: string
   if (SANS_LIGNE.includes(`${c.nom} ${option}`)) return [];
   if (option === '--placements') return refusees('compte', false).map((v) => ({ valeur: `${vivante('tirelire')}=${v}`, nomme: v })).concat(refusees('tirelire', false).map((v) => ({ valeur: `${v}=`, nomme: v })));
   if (c.nom === 'importer' && option === '--comptes') return refusees('compte', false).map((v) => ({ valeur: JSON.stringify({ 'CARTE ESSAI': v }), nomme: v }));
+  // Un ordre désigne ses tirelires, et l'ordre enregistré, par leur identifiant ou leur nom (#25).
+  if (`${c.nom} ${option}` === 'diviser-ordre --ordres')
+    return refusees('tirelire', true).map((v) => ({ valeur: JSON.stringify([{ tirelires: [v] }]), nomme: v })).concat(refusees('flux', true).map((v) => ({ valeur: JSON.stringify([{ flowId: v }]), nomme: v })));
   if (/<json>|\.json>/.test(a.forme)) {
     const champs = Object.keys(CHAMPS).filter((k) => a.dit.includes(`« ${k} »`));
     if (!champs.length) return null;

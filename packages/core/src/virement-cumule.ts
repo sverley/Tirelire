@@ -32,10 +32,12 @@ import {
   emptyPatch,
   flowOccurrences,
   hasKnownBalance,
+  labelMatcher,
   occurrenceKey,
   occurrenceProposals,
   proposalsByOccurrence,
   proposeMatches,
+  readLabelPattern,
   recognizedDestinations,
   resumesSomething,
   tracksOperations,
@@ -49,7 +51,7 @@ import { alive, countedOperations, isLocked, standingOrderTarget } from './model
 import { formatCents } from './money.js';
 import { occurrenceDateOf } from './correspondance.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
-import { computePlan, financingOrder, remainingToTransfer, type Plan } from './plan.js';
+import { computePlan, financingOrder, namedTirelires, remainingToTransfer, type Plan, type PlanTransfer } from './plan.js';
 import { MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { operationsAsRead, readPartAs, transferDoubts } from './retours-virement.js';
 import { retainedSide, transferPairs, transferReader, uneSeuleRepartition } from './repartition-virement.js';
@@ -244,12 +246,43 @@ function occurrencesNonRecues(l: Ledger, v: Virement, today: ISODate, parOccurre
     .sort((a, b) => a.date.localeCompare(b.date) || a.flowId.localeCompare(b.flowId));
 }
 
-/** Les occurrences que le virement couvre (#817, point 4 ; #835), parmi elles des « non reçues ». */
-function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[], propositions: MatchProposal[]): Couverte[] {
+/** L'ordre rangé qui a fait le virement, quand on le sait (#25, point 12), et ce qu'il sert sur le compte. */
+interface OrdreDuVirement {
+  flowId: Id;
+  /** Les tirelires qu'il nomme. */
+  tirelires: Set<Id>;
+  /** Il porte la part des charges du compte. */
+  charges: boolean;
+}
+
+/**
+ * L'ordre qui a fait le virement (#25, point 12), quand les ordres du compte sont rangés (D60) : celui dont il
+ * reprend déjà une occurrence, le seul dont une occurrence se propose à lui, ou le seul dont le libellé le
+ * reconnaît (D11). Rien quand on ne le sait pas : le virement se répartit alors entre toutes les tirelires.
+ */
+function ordreDuVirement(l: Ledger, v: Virement, transfer: PlanTransfer | undefined, propositions: MatchProposal[]): OrdreDuVirement | undefined {
+  if (!transfer?.ranged) return undefined;
+  const cotes = [v.op, ...(v.autre ? [v.autre] : [])];
+  const ordres = ordresVers(l, v).filter((f) => transfer.perOrder!.some((o) => o.flowId === f.id));
+  const proposes = propositions.filter((m) => cotes.some((c) => c.id === m.operationId));
+  const reconnus = () =>
+    ordres.filter((f) => {
+      const motif = readLabelPattern(f.labelPattern);
+      const cote = cotes.find((c) => c.accountId === f.accountId);
+      return !!motif && !!cote && labelMatcher(motif)(cote);
+    });
+  const id = dejaReprise(l, v)?.flow.id ?? (proposes.length ? (new Set(proposes.map((m) => m.flowId)).size === 1 ? proposes[0]!.flowId : undefined) : [reconnus()].flatMap((r) => (r.length === 1 ? r : []))[0]?.id);
+  const f = ordres.find((x) => x.id === id);
+  return f && { flowId: f.id, tirelires: namedTirelires(f, l), charges: !!transfer.perOrder!.find((o) => o.flowId === f.id)!.charges };
+}
+
+/** Les occurrences que le virement couvre (#817, point 4 ; #835), parmi elles des « non reçues » ; celles du seul `flowId`, l'ordre qu'on sait l'avoir fait (#25, point 12). */
+function occurrencesCouvertes(l: Ledger, v: Virement, toutes: Couverte[], propositions: MatchProposal[], flowId?: Id): Couverte[] {
   const { op, autre } = v;
   const montant = -op.amount;
   const cotes = [op, ...(autre ? [autre] : [])];
   const ordres = ordresVers(l, v);
+  const nonRecues = flowId === undefined ? toutes : toutes.filter((o) => o.flowId === flowId);
 
   const reprise = ((): Couverte | undefined => {
     const deja = dejaReprise(l, v);
@@ -473,7 +506,7 @@ interface Lectures {
 
 /** La répartition du virement, lue sur un grand livre où ceux d'avant sont répartis ; rien quand elle ne se propose pas. `lectures` : ce qui s'y propose aux flux. */
 function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { propositions, parOccurrence }: Lectures, today: ISODate): Proposee | undefined {
-  const { op, compte, tirelires } = v;
+  const { op, compte } = v;
   const montant = Math.abs(op.amount);
   const actuel = dejaReparti(v, parts);
   if (actuel.verrouille || actuel.reste === 0) return undefined;
@@ -492,11 +525,16 @@ function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { p
   const plan = computePlan(livre, op.date);
   const transfer = plan.transfers.find((t) => t.accountId === compte.id);
   const nonRecues = occurrencesNonRecues(l, v, today, parOccurrence);
-  const couvertes = occurrencesCouvertes(l, v, nonRecues, propositions());
+  // L'ordre qui l'a fait, s'il en reprend une occurrence, ne sert que ses tirelires (#25, point 12) ; sinon, tout le compte.
+  const connu = ordreDuVirement(l, v, transfer, propositions());
+  const siennes = connu && occurrencesCouvertes(l, v, nonRecues, propositions(), connu.flowId);
+  const ordre = siennes?.length ? connu : undefined;
+  const couvertes = siennes?.length ? siennes : occurrencesCouvertes(l, v, nonRecues, propositions());
   const debut = budgetPeriodContaining(op.date, l.settings.periodStartDay).start;
-  const charges = (transfer?.charges?.remaining ?? 0) + (transfer?.charges?.amount ?? 0) * couvertes.filter((o) => o.date < debut).length;
+  const charges = ordre && !ordre.charges ? 0 : (transfer?.charges?.remaining ?? 0) + (transfer?.charges?.amount ?? 0) * couvertes.filter((o) => o.date < debut).length;
   if (actuel.reste > 0 && actuel.reste <= charges) return undefined;
 
+  const tirelires = ordre ? v.tirelires.filter((e) => ordre.tirelires.has(e.id)) : v.tirelires;
   // Clos depuis, le compte se lit à sa clôture (#12) : le plan n'y demande plus rien après elle, mais les parts restent celles d'avant.
   const clos = !!compte.activeTo && op.date <= compte.activeTo && compte.activeTo < today;
   const lu = clos ? compte.activeTo! : today;

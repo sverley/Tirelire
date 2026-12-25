@@ -40,8 +40,9 @@ Des fondements :
   proche se signale par le montant qui manquera, en plus des ordres calculés sur la période complète.
 - **I3** : U2 tient seul, sans import ; U1 lit le plan de virements sans jamais avoir à valider un
   ordre.
-- **I4** : un ordre par compte d'accueil par défaut ; le diviser est une souplesse sur demande. Un compte
-  sans ordre, ou qui n'en a qu'un, se lit et se dit sans rien de plus.
+- **I4** : un ordre par compte d'accueil par défaut ; le diviser est une souplesse sur demande, offerte
+  dans « Détail » seulement (D60, #25). Un compte sans ordre, ou qui n'en a qu'un, se lit et se dit sans rien
+  de plus.
 - **I11** : ce que l'assistant fait des ordres se fait et se modifie aussi hors assistant.
 - **I2, D19** : une tirelire répartie sur plusieurs comptes partage sa dotation entre leurs ordres,
   sans l'exiger deux fois.
@@ -67,6 +68,10 @@ Propres au domaine :
 - Des ordres vers un même compte, chacun pour ses tirelires, se comparent, se confirment et se gardent un
   par un ; ceux qui ne disent pas quoi comparer à quoi — une même tirelire dans deux ordres, un ordre sans
   ventilation — se lisent en somme, et l'application ne devine rien (D60, #844).
+- Diviser ou regrouper les ordres d'un compte, c'est ranger chacune de ses tirelires, et la part de ses
+  charges, dans un ordre et un seul ; ce qui est à faire chez la banque se dit avant d'écrire, et tout
+  s'écrit ensemble. Un ordre vidé s'arrête, et le passé ne change pas (D60, #25).
+- Deux ordres ne portent pas des libellés qui se confondent : l'import doit savoir lequel a viré (D11, #25).
 - Un ordre se compare par son équivalent mensuel, et se propose au montant de son occurrence (D47, D60).
 - Un ordre que le budget ne demande plus est signalé, jamais supprimé d'office : il continue de virer
   tant que personne n'y a touché (D60).

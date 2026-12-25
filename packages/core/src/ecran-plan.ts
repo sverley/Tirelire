@@ -130,14 +130,16 @@ export interface PostponedStart {
  * Il le montre quand, l'ordre `flow` commençant à la période en cours, son occurrence serait « attendue,
  * non reçue » à `today` (D12), et qu'aucun débit importé du compte de l'ordre, qui ne rapproche encore
  * rien et n'est pas désigné vers un autre compte, ne peut être ce virement : ni par son libellé, daté de
- * la période jusqu'à `today`, ni par son montant, daté dans la fenêtre. Rien ne s'écrit (I10).
+ * la période jusqu'à `today`, ni par son montant, daté dans la fenêtre. Rien ne s'écrit (I10). `depart` : le
+ * jour de l'ordre dans la période, le premier par défaut ; `suivant` est ce jour dans la suivante (#25).
  */
-function newOrderPostponement(ledger: Ledger, flow: PlannedFlow, today: ISODate): PostponedStart | undefined {
+export function newOrderPostponement(ledger: Ledger, flow: PlannedFlow, today: ISODate, depart?: ISODate, suivant?: ISODate): PostponedStart | undefined {
   const current = budgetPeriodContaining(today, ledger.settings.periodStartDay);
-  const candidat: PlannedFlow = { ...flow, id: 'ordre-a-poser', periodicity: { ...flow.periodicity, anchorDate: current.start } };
+  const debut = depart ?? current.start;
+  const candidat: PlannedFlow = { ...flow, id: 'ordre-a-poser', periodicity: { ...flow.periodicity, anchorDate: debut } };
   const lu = lectureUnie({ ...ledger, plannedFlows: [...ledger.plannedFlows.filter((f) => f.id !== candidat.id), candidat] });
   if (!tracksOperations(lu, candidat.accountId)) return undefined;
-  if (flowOccurrences(lu, candidat, current.start, current.start, today)[0]?.status !== 'nonRecue') return undefined;
+  if (flowOccurrences(lu, candidat, debut, debut, today)[0]?.status !== 'nonRecue') return undefined;
   const { resumed } = occurrenceIndex(lu);
   const motif = readLabelPattern(candidat.labelPattern);
   const reconnait = motif ? labelRecognizer(motif) : undefined;
@@ -150,9 +152,9 @@ function newOrderPostponement(ledger: Ledger, flow: PlannedFlow, today: ISODate)
       !resumed.has(o.id) &&
       (!o.transferAccountId || o.transferAccountId === candidat.counterpartAccountId) &&
       ((o.date >= current.start && o.date <= today && reconnait?.(o) !== undefined) ||
-        (Math.abs(diffDays(current.start, o.date)) <= candidat.dateWindowDays && amountWithinTolerance(candidat, o.amount).ok)),
+        (Math.abs(diffDays(debut, o.date)) <= candidat.dateWindowDays && amountWithinTolerance(candidat, o.amount).ok)),
   );
-  return peutLEtre ? undefined : { missed: current.start, start: nextPeriod(current, ledger.settings.periodStartDay).start };
+  return peutLEtre ? undefined : { missed: debut, start: suivant ?? nextPeriod(current, ledger.settings.periodStartDay).start };
 }
 
 /** L'ordre nouveau tel qu'il s'enregistre : ancré sur la période en cours, ou sur la suivante (`newOrderPostponement`). */

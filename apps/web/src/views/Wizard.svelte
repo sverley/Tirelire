@@ -265,7 +265,7 @@
     app.assistantUpsert('tirelires', tirelirePlaceeSur(e, accountId, tirelireEnregistree(app.ledger, e.id) ? undefined : { principalId: mainAccountId() }));
   }
   // --- Ordres permanents déjà posés chez la banque (D60) : ce qu'ils exécutent est un fait, le seul montant qui s'enregistre ---
-  const ordres = $derived(ordresMontres(app.assistantLedger, mainAccountId()));
+  const ordres = $derived(ordresMontres(app.assistantLedger, mainAccountId(), app.asOf));
   /** Un ordre enregistré : le projet le porte (#407 ; `ordreEnregistre`). */
   const enregistre = (id: string): boolean => ordreEnregistre(app.ledger, id);
   /** Ce que montre la carte d'un ordre — ses comptes, ses parts, retirés compris et marqués (#407, point 8 ; #409, points 5 et 7). */
