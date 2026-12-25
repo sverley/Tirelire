@@ -1155,23 +1155,41 @@ function resumeEntryWith(ledger: Ledger, op: Operation, entryId: Id, flow: Plann
   const target = flow?.counterpartAccountId ?? entry.transferAccountId;
   if (target && !next.transferAccountId) next.transferAccountId = target;
   patch.operations.push(next);
-  if (subOperationsOf(ledger, op.id).length > 0) return patch;
-  // La ventilation de la saisie, à tous ses niveaux, recopiée sur l'opération qui la reprend (D88) :
-  // celle qu'une saisie qui corrige une occurrence a prise du flux à sa création compris. Chaque
-  // copie a l'identité établie de la part qu'elle recopie (`partKey` ; D09, amendé par #557).
-  const subs = subOperationsOf(ledger, entry.id);
+  if (subOperationsOf(ledger, op.id).length === 0) patch.subOperations.push(...entryVentilation(ledger, op, entry, subOperationsOf(ledger, entry.id)));
+  return patch;
+}
+
+/**
+ * La ventilation que la saisie `entry`, de parts vivantes `subs`, donne à l'opération qui la rapproche (D88) : la
+ * sienne, à tous ses niveaux, celle qu'une saisie qui corrige une occurrence a prise du flux à sa création compris.
+ * Chaque copie a l'identité établie de la part qu'elle recopie (`partKey` ; D09, amendé par #557).
+ */
+function entryVentilation(ledger: Ledger, op: Operation, entry: Operation, subs: SubOperation[]): SubOperation[] {
   const paidFlow = isLocked(op) ? undefined : alive(ledger.plannedFlows).find((f) => f.id === entry.plannedFlowId && f.bufferTirelireId);
   if (paidFlow && entry.plannedDate) {
     // La ventilation que le flux a donnée à la saisie se refait sur le montant de l'opération : le dépassement est le sien (D98).
     const occurrence = occurrenceDateOf(ledger, entry)!;
     const same = (a: SubOperation[]) => a.length === subs.length && a.every((x) => subs.some((s) => s.id === x.id && s.parentId === x.parentId && s.categoryId === x.categoryId && s.tirelireId === x.tirelireId && JSON.stringify(s.share) === JSON.stringify(x.share)));
-    if (same(flowVentilation(ledger, paidFlow, entry.id, { amount: entry.amount, date: entry.date, occurrence }))) {
-      patch.subOperations.push(...flowVentilation(ledger, paidFlow, op.id, { amount: op.amount, date: op.date, occurrence }));
-      return patch;
-    }
+    if (same(flowVentilation(ledger, paidFlow, entry.id, { amount: entry.amount, date: entry.date, occurrence }))) return flowVentilation(ledger, paidFlow, op.id, { amount: op.amount, date: op.date, occurrence });
   }
-  patch.subOperations.push(...copiedVentilation(liveSubOperations(ledger.subOperations), entry.id, op.id));
-  return patch;
+  return copiedVentilation(subs, entry.id, op.id);
+}
+
+/**
+ * Ce que sa source donne aujourd'hui à une opération non verrouillée du grand livre uni (D33, amendé par #802), à
+ * tous les niveaux : la ventilation de sa copie d'une autre source, `copy`, si elle en a pris son classement (#577) ;
+ * sinon celle du flux, ou de la saisie, qu'elle rapproche, comme si elle la rapprochait ce jour ; sinon rien. `parts`
+ * rend les parts d'une opération du fichier telles que le geste les laisse, celles de la saisie comprises.
+ */
+export function sourceVentilation(ledger: Ledger, op: Operation, copy: Operation | undefined, parts: (id: Id) => SubOperation[]): SubOperation[] {
+  if (op.takenOver && copy) return copiedVentilation(parts(copy.id), copy.id, op.id);
+  if (op.plannedFlowId) {
+    const f = ledger.plannedFlows.find((x) => x.id === op.plannedFlowId && !x.deletedAt);
+    const occurrence = occurrenceDateOf(ledger, op);
+    return f && occurrence ? flowVentilation(ledger, f, op.id, { amount: op.amount, date: op.date, occurrence }) : [];
+  }
+  const entry = op.resumedOperationId ? ledger.operations.find((o) => o.id === op.resumedOperationId && !o.deletedAt) : undefined;
+  return entry ? entryVentilation(ledger, op, entry, parts(entry.id)) : [];
 }
 
 /**

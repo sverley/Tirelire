@@ -111,13 +111,13 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
     expect(lignes.map(t)).toHaveLength(n);
     expect(lignes.every((r) => /→ /.test(t(r)))).toBe(true);
     expect(lignes.some((r) => /archivée le 2026-06-30/.test(t(r)))).toBe(true);
+    // Le « × » ouvre l'aperçu, qui nomme l'automatisme ; rien n'est écrit avant « Supprimer » (#802).
     const questions: string[] = [];
-    const confirmer = window.confirm;
-    window.confirm = (m?: string) => (questions.push(String(m)), true);
-    try {
-      for (let i = 0; i < n; i++) await presser(tous<HTMLButtonElement>(':scope > .row button', carte).find((b) => t(b) === '×')!);
-    } finally {
-      window.confirm = confirmer;
+    for (let i = 0; i < n; i++) {
+      await presser(tous<HTMLButtonElement>(':scope > .row button', carte).find((b) => t(b) === '×')!);
+      questions.push(t(carte.querySelector('.retrait strong')));
+      expect(alive(projet().automations)).toHaveLength(n - i);
+      await presser(tous<HTMLButtonElement>('.retrait button', carte).find((b) => t(b) === 'Supprimer')!);
     }
     expect(questions.every((q) => /^Supprimer l’automatisme « .+ » \?$/.test(q))).toBe(true);
     expect(alive(projet().automations)).toEqual([]);

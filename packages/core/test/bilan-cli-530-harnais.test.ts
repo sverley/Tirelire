@@ -40,6 +40,8 @@ import {
   withIdSource,
   type Ledger,
   type Operation,
+  removeAutomation,
+  writeEcriture,
 } from '../src/index.js';
 import { executer, generateurIds } from '../bin/commandes.js';
 
@@ -356,7 +358,10 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
 
 describe('[niveau 1] #530 · 4 et 5. Supprimer un automatisme', () => {
   it('retire l’automatisme comme le « × » du Bilan, avec son nom et ce qu’il pose : les mêmes lignes que le magasin, que l’écran appelle', async () => {
-    const p = await memesLignes(FABRIQUE, ['supprimer-automatisme', '--automatisme', 'auto-hyper'], (_l, store) => store.remove('automations', 'auto-hyper'));
+    const p = await memesLignes(FABRIQUE, ['supprimer-automatisme', '--automatisme', 'auto-hyper'], (l, store) => {
+      const r = removeAutomation(l, 'auto-hyper');
+      if (r.ok) writeEcriture(store, r.ecriture);
+    });
     expect(p['automation']).toMatchObject({ automationId: 'auto-hyper', label: 'Hyper', action: { categoryId: 'cat-alim', categoryName: 'Alimentation', state: 'lock' } });
   });
 

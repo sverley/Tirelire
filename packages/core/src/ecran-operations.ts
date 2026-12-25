@@ -44,6 +44,7 @@ import {
 import { budgetPeriodContaining, checkedMonths, withCheckedMonths, type Period } from './periods.js';
 import { unclassifiedOperations } from './review.js';
 import { indexLedger } from './balances.js';
+import { reclassements, type OperationReclassee } from './reclassement.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
@@ -58,6 +59,8 @@ export interface Ecriture extends Patch {
   categories?: Category[];
   plannedFlows?: PlannedFlow[];
   automations?: Automation[];
+  /** Les automatismes à retirer. */
+  removedAutomations?: Id[];
   /** Les opérations à retirer. */
   removedOperations?: Id[];
 }
@@ -67,21 +70,27 @@ export function emptyEcriture(): Ecriture {
   return { operations: [], subOperations: [], removedSubOperations: [] };
 }
 
-/** Pose une écriture sur le magasin, dans l'ordre où l'écran l'écrivait ; rend vrai si elle écrit quelque chose. */
+/**
+ * Pose une écriture sur le magasin, dans l'ordre où l'écran l'écrivait, en entier ou pas du tout (#802) ; rend
+ * vrai si elle écrit quelque chose.
+ */
 export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
-  let n = 0;
-  for (const t of e.tirelires ?? []) (store.upsert('tirelires', t), n++);
-  for (const b of e.needs ?? []) (store.upsert('needs', b), n++);
-  for (const c of e.categories ?? []) (store.upsert('categories', c), n++);
-  for (const f of e.plannedFlows ?? []) (store.upsert('plannedFlows', f), n++);
-  for (const o of e.operations) (store.upsert('operations', o), n++);
-  for (const s of e.subOperations) (store.upsert('subOperations', s), n++);
-  for (const id of e.removedSubOperations ?? []) (store.remove('subOperations', id), n++);
-  for (const id of e.removedOperations ?? []) (store.remove('operations', id), n++);
-  for (const a of e.automations ?? []) (store.upsert('automations', a), n++);
-  for (const p of e.distinctPairs ?? []) (store.upsert('distinctPairs', p), n++);
-  for (const id of e.removedDistinctPairs ?? []) (store.remove('distinctPairs', id), n++);
-  return n > 0;
+  return store.toutOuRien(() => {
+    let n = 0;
+    for (const t of e.tirelires ?? []) (store.upsert('tirelires', t), n++);
+    for (const b of e.needs ?? []) (store.upsert('needs', b), n++);
+    for (const c of e.categories ?? []) (store.upsert('categories', c), n++);
+    for (const f of e.plannedFlows ?? []) (store.upsert('plannedFlows', f), n++);
+    for (const o of e.operations) (store.upsert('operations', o), n++);
+    for (const s of e.subOperations) (store.upsert('subOperations', s), n++);
+    for (const id of e.removedSubOperations ?? []) (store.remove('subOperations', id), n++);
+    for (const id of e.removedOperations ?? []) (store.remove('operations', id), n++);
+    for (const a of e.automations ?? []) (store.upsert('automations', a), n++);
+    for (const id of e.removedAutomations ?? []) (store.remove('automations', id), n++);
+    for (const p of e.distinctPairs ?? []) (store.upsert('distinctPairs', p), n++);
+    for (const id of e.removedDistinctPairs ?? []) (store.remove('distinctPairs', id), n++);
+    return n > 0;
+  });
 }
 
 /** Des écritures, l'une après l'autre : la dernière version de chaque ligne. */
@@ -111,6 +120,7 @@ function suite(...ecritures: Ecriture[]): Ecriture {
     ...(porte('categories') ? { categories: par((e) => e.categories) } : {}),
     ...(porte('plannedFlows') ? { plannedFlows: par((e) => e.plannedFlows) } : {}),
     ...(porte('automations') ? { automations: par((e) => e.automations) } : {}),
+    ...(porte('removedAutomations') ? { removedAutomations: [...new Set(ecritures.flatMap((e) => e.removedAutomations ?? []))] } : {}),
     ...(porte('removedOperations') ? { removedOperations: [...new Set(ecritures.flatMap((e) => e.removedOperations ?? []))] } : {}),
     ...(porte('distinctPairs') ? { distinctPairs: par((e) => e.distinctPairs) } : {}),
     ...(refus.length ? { refus } : {}),
@@ -715,6 +725,23 @@ export function keepAutomationProposal(
   if (proposal.contradictions.length) return { ok: false, message: 'Des opérations classées à la main contredisent cet automatisme : il ne se garde pas tel quel, modifiez-le.' };
   const automation: Automation = { id: uuidv7(), selection: proposal.selection, action: proposal.action, rank: bottomRank(ledger) };
   return { ok: true, proposal, automation, ...recordAutomation(ledger, automation) };
+}
+
+/**
+ * Retirer un automatisme (« × », #802) : les automatismes qui restent se rejouent, et une opération que plus aucun ne
+ * classe revient à ce que sa source lui donne (D33). `changes` : les opérations qui changent, avant et après ; l'écriture
+ * retire l'automatisme et les écrit d'un seul tenant, exactement telles (I10).
+ */
+export function removeAutomation(ledger: Ledger, id: Id): { ok: true; automation: Automation; changes: OperationReclassee[]; ecriture: Ecriture } | Refused {
+  const automation = alive(ledger.automations).find((a) => a.id === id);
+  if (!automation) return { ok: false, message: `Aucun automatisme n’a l’identifiant « ${id} ».` };
+  const sans: Ledger = { ...ledger, automations: ledger.automations.filter((a) => a.id !== id) };
+  return {
+    ok: true,
+    automation,
+    changes: reclassements(previewAutomations(sans, undefined, ledger.automations)),
+    ecriture: { ...applyAutomations(sans, ledger.automations), removedAutomations: [id] },
+  };
 }
 
 /** Pourquoi aucun flux n'est offert aux cibles d'une reprise groupée, comme le panneau le dit ; vide : il n'en parle pas. */

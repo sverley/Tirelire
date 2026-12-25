@@ -331,10 +331,11 @@ const toucheLesAutomatismes = (d: DifferenceBudget): boolean => {
  * Les opérations que la validation reclassera (#761, D23, I10) : quand la différence change les
  * automatismes, tous se rejouent sur le projet tel que la validation le laissera — `montre`, catégories
  * et tirelires comprises —, sans toucher à une opération verrouillée (D22, D33). `validerLeBrouillon`
- * écrit exactement ces changements.
+ * écrit exactement ces changements. `projet`, avant la validation : une opération qu'un de ses automatismes classait,
+ * et que plus aucun ne classe, revient à sa source, lue dans `montre` (D33, #802).
  */
-export function operationsReclassees(difference: DifferenceBudget, montre: Ledger): AutomationDiff[] {
-  return toucheLesAutomatismes(difference) ? previewAutomations(montre).filter((d) => d.changed) : [];
+export function operationsReclassees(difference: DifferenceBudget, montre: Ledger, projet: Ledger): AutomationDiff[] {
+  return toucheLesAutomatismes(difference) ? previewAutomations(montre, undefined, projet.automations).filter((d) => d.changed) : [];
 }
 
 /**
@@ -345,7 +346,7 @@ export function operationsReclassees(difference: DifferenceBudget, montre: Ledge
 export function projetUneFoisValide(projet: Ledger, b: Brouillon, montre: Ledger = montrerLeBrouillon(projet, b)): Ledger {
   if (montre.automations === projet.automations) return montre;
   const { difference, preparation } = preparerValidation(projet, b);
-  return preparation.ok && toucheLesAutomatismes(difference) ? applyPatchToLedger(montre, applyAutomations(montre)) : montre;
+  return preparation.ok && toucheLesAutomatismes(difference) ? applyPatchToLedger(montre, applyAutomations(montre, projet.automations)) : montre;
 }
 
 /**
@@ -388,7 +389,7 @@ export function validerLeBrouillon(store: LedgerStore, projet: Ledger, b: Brouil
   const lues = new Set(projet.operations);
   const montre = montrerLeBrouillon(projet, b);
   const portees = montre.operations.filter((o) => !lues.has(o));
-  const reclassees = toucheLesAutomatismes(difference) ? applyAutomations(montre) : undefined;
+  const reclassees = toucheLesAutomatismes(difference) ? applyAutomations(montre, projet.automations) : undefined;
   store.toutOuRien(() => {
     appliquerBudget(store, preparation);
     for (const o of portees) store.upsert('operations', o);
