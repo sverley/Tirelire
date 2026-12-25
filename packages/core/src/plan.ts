@@ -372,7 +372,7 @@ export interface Plan {
   forecast?: Forecast;
 }
 
-const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, recurring: 1, goal: 2 };
+const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, buffer: 1, recurring: 2, goal: 3 };
 
 /**
  * Calcule le plan de la période contenant `asOf`, avec les positions à `asOf`.
@@ -410,75 +410,8 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   const soldeInconnu = (id: Id) => inconnus.includes(id);
   const principalInconnu = principal !== undefined && soldeInconnu(principal.id);
 
-  const flows = alive(ledger.plannedFlows).filter((f) => isActive(f, period));
-  const inReserve = reserveReader(ledger, idx);
-  const incomes = flowLines(ledger, flows.filter((f) => f.kind === 'income'), period, inReserve);
-  const fixedCharges = flowLines(ledger, flows.filter((f) => f.kind === 'fixedCharge'), period, inReserve);
-  const totalIncomes = incomes.reduce((s, l) => s + l.amount, 0);
-  const totalFixed = -fixedCharges.reduce((s, l) => s + l.amount, 0);
-  // Un revenu mis en réserve reste un revenu prévu (#585, point 5).
-  const revenusPrevus = incomes.reduce((s, l) => s + (l.reserve ?? []).reduce((t, p) => t + p.amount, l.amount), 0);
-  if (revenusPrevus <= 0) warnings.push({ code: 'noIncome', message: 'Aucun revenu prévu sur la période.' });
-
-  // Une ligne par besoin, d'après l'instantané de la période (dotations D29).
-  const lines: PlanLine[] = [];
-  const lissageParTirelire = new Map<Id, Cents>();
-  for (const e of idx.tireliresById.values()) {
-    const snap = periodSnapshot(e, idx, asOf);
-    if (!snap) continue;
-    lissageParTirelire.set(e.id, snap.smoothing);
-    const needs = idx.needsByTirelire.get(e.id) ?? [];
-    const commun = {
-      tirelireId: e.id,
-      tirelireName: e.name,
-      accountId: homeAccount(e) ?? dotationAccount(e, idx),
-      balance: snap.balanceBefore,
-      funded: 0,
-      virtual: principal !== undefined && homeAccount(e) === principal.id,
-      status: 'ok' as const,
-    };
-    for (const s of snap.needs) {
-      const n = needs.find((x) => x.id === s.needId)!;
-      lines.push({
-        ...commun,
-        needId: n.id,
-        name: needName(n, e),
-        kind: n.kind,
-        priority: n.priority,
-        held: s.held,
-        cruise: s.cruise,
-        catchUp: s.catchUp,
-        requested: s.requested,
-        floor: s.floor,
-        smoothing: s.smoothing,
-        ...(s.dueDate ? { dueDate: s.dueDate } : {}),
-        ...(s.target !== undefined ? { target: s.target } : {}),
-      });
-    }
-    const propre = snap.ownSmoothing;
-    if (propre !== 0) lines.push({ ...commun, name: e.name, held: 0, cruise: 0, catchUp: propre, requested: propre, floor: 0, smoothing: propre });
-  }
-  // Les lignes propres aux tirelires après tous les besoins (D06, #666).
-  const rang = (l: PlanLine) => l.priority ?? 0;
-  const genre = (l: PlanLine) => (l.kind ? KIND_ORDER[l.kind] : 0);
-  lines.sort(
-    (a, b) => Number(!a.needId) - Number(!b.needId) || rang(a) - rang(b) || genre(a) - genre(b) || a.name.localeCompare(b.name, 'fr'),
-  );
-
-  /*
-   * Les versements (D48) ne se disputent pas les revenus : ils en apportent. Une tirelire de
-   * saison verse sa part déclarée, ce qui augmente d'autant ce que les autres besoins peuvent se
-   * partager. `fundByPriority` écrête à zéro et ne saurait pas traiter une demande négative. De même
-   * une ligne qu'un lissage décidé rend négative : elle rend son montant au budget (#666).
-   */
-  const rend = (l: PlanLine) => l.kind === 'payout' || (l.smoothing < 0 && l.requested < 0);
-  const apporteuses = lines.filter(rend);
-  for (const l of apporteuses) l.funded = l.requested;
-  const apport = -apporteuses.reduce((s, l) => s + l.requested, 0);
-  fundByPriority(
-    lines.filter((l) => !rend(l)),
-    totalIncomes - totalFixed + apport,
-  );
+  const { incomes, fixedCharges, plannedIncome, lines, smoothing: lissageParTirelire, inReserve, totals } = readPeriodBudget(ledger, idx, period, asOf);
+  if (plannedIncome <= 0) warnings.push({ code: 'noIncome', message: 'Aucun revenu prévu sur la période.' });
   const reserves = lines.some((l) => l.kind === 'payout' && l.held < l.cruise) ? readReserves(ledger, today, [period]) : undefined;
   const neLaPortePlus = (tirelireId: Id) => {
     if (reserves?.reserves.get(tirelireId)?.awaiting) return false;
@@ -520,9 +453,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       warnings.push({ code: 'reduced', message: `« ${l.name} » n'est couverte qu'en partie par les revenus.`, tirelireId: l.tirelireId, ...(l.needId ? { needId: l.needId } : {}) });
   }
 
-  const totalRequested = lines.reduce((s, l) => s + l.requested, 0);
-  const totalFunded = lines.reduce((s, l) => s + l.funded, 0);
-  const margin = totalIncomes - totalFixed - totalFunded;
+  const { incomes: totalIncomes, fixedCharges: totalFixed, requested: totalRequested, funded: totalFunded, margin } = totals;
   const cushion = ledger.settings.principalCushion;
   const manqueAuxRevenus = totalRequested - (totalIncomes - totalFixed);
   if (manqueAuxRevenus > 0)
@@ -835,6 +766,108 @@ export function fundByPriority<T extends { floor: Cents; requested: Cents; funde
     available -= give;
   }
   return available;
+}
+
+/** Le budget d'une période : ce que ses revenus prévus et ses charges fixes laissent, et ce qu'ils couvrent de chaque dotation. */
+export interface PeriodBudget {
+  incomes: PlanFlowLine[];
+  fixedCharges: PlanFlowLine[];
+  /** Les revenus prévus, ce qui en est mis en réserve compris (#585, point 5). */
+  plannedIncome: Cents;
+  /** Dans l'ordre du Plan, chacune avec ce que les revenus en couvrent (D06) ; son statut n'est pas encore lu. */
+  lines: PlanLine[];
+  /** Le lissage décidé de chaque tirelire dans la période. */
+  smoothing: Map<Id, Cents>;
+  inReserve: ReturnType<typeof reserveReader>;
+  totals: Pick<Plan['totals'], 'incomes' | 'fixedCharges' | 'requested' | 'funded' | 'margin'>;
+}
+
+/**
+ * Le budget d'une période, lu à `asOf` : un seul calcul, pour le Plan (`computePlan`) et pour l'arbitrage
+ * (`readArbitration`, #460). Ses montants sont déclarés (D29, D96) : aucun ne dépend d'un solde, réel ou
+ * prévu, ce que seuls disent `balance` et `held` d'une ligne, d'après le grand livre que porte `idx`.
+ */
+export function readPeriodBudget(ledger: Ledger, idx: LedgerIndex, period: Period, asOf: ISODate): PeriodBudget {
+  const flows = alive(ledger.plannedFlows).filter((f) => isActive(f, period));
+  const inReserve = reserveReader(ledger, idx);
+  const incomes = flowLines(ledger, flows.filter((f) => f.kind === 'income'), period, inReserve);
+  const fixedCharges = flowLines(ledger, flows.filter((f) => f.kind === 'fixedCharge'), period, inReserve);
+  const totalIncomes = incomes.reduce((s, l) => s + l.amount, 0);
+  const totalFixed = -fixedCharges.reduce((s, l) => s + l.amount, 0);
+  // Un revenu mis en réserve reste un revenu prévu (#585, point 5).
+  const revenusPrevus = incomes.reduce((s, l) => s + (l.reserve ?? []).reduce((t, p) => t + p.amount, l.amount), 0);
+
+  // Une ligne par besoin, d'après l'instantané de la période (dotations D29).
+  const lines: PlanLine[] = [];
+  const lissageParTirelire = new Map<Id, Cents>();
+  for (const e of idx.tireliresById.values()) {
+    const snap = periodSnapshot(e, idx, asOf);
+    if (!snap) continue;
+    lissageParTirelire.set(e.id, snap.smoothing);
+    const needs = idx.needsByTirelire.get(e.id) ?? [];
+    const commun = {
+      tirelireId: e.id,
+      tirelireName: e.name,
+      accountId: homeAccount(e) ?? dotationAccount(e, idx),
+      balance: snap.balanceBefore,
+      funded: 0,
+      virtual: idx.principal !== undefined && homeAccount(e) === idx.principal.id,
+      status: 'ok' as const,
+    };
+    for (const s of snap.needs) {
+      const n = needs.find((x) => x.id === s.needId)!;
+      lines.push({
+        ...commun,
+        needId: n.id,
+        name: needName(n, e),
+        kind: n.kind,
+        priority: n.priority,
+        held: s.held,
+        cruise: s.cruise,
+        catchUp: s.catchUp,
+        requested: s.requested,
+        floor: s.floor,
+        smoothing: s.smoothing,
+        ...(s.dueDate ? { dueDate: s.dueDate } : {}),
+        ...(s.target !== undefined ? { target: s.target } : {}),
+      });
+    }
+    const propre = snap.ownSmoothing;
+    if (propre !== 0) lines.push({ ...commun, name: e.name, held: 0, cruise: 0, catchUp: propre, requested: propre, floor: 0, smoothing: propre });
+  }
+  // Les lignes propres aux tirelires après tous les besoins (D06, #666).
+  const rang = (l: PlanLine) => l.priority ?? 0;
+  const genre = (l: PlanLine) => (l.kind ? KIND_ORDER[l.kind] : 0);
+  lines.sort(
+    (a, b) => Number(!a.needId) - Number(!b.needId) || rang(a) - rang(b) || genre(a) - genre(b) || a.name.localeCompare(b.name, 'fr'),
+  );
+
+  /*
+   * Les versements (D48) ne se disputent pas les revenus : ils en apportent. Une tirelire de
+   * saison verse sa part déclarée, ce qui augmente d'autant ce que les autres besoins peuvent se
+   * partager. `fundByPriority` écrête à zéro et ne saurait pas traiter une demande négative. De même
+   * une ligne qu'un lissage décidé rend négative : elle rend son montant au budget (#666).
+   */
+  const rend = (l: PlanLine) => l.kind === 'payout' || (l.smoothing < 0 && l.requested < 0);
+  const apporteuses = lines.filter(rend);
+  for (const l of apporteuses) l.funded = l.requested;
+  const apport = -apporteuses.reduce((s, l) => s + l.requested, 0);
+  fundByPriority(
+    lines.filter((l) => !rend(l)),
+    totalIncomes - totalFixed + apport,
+  );
+  const totalRequested = lines.reduce((s, l) => s + l.requested, 0);
+  const totalFunded = lines.reduce((s, l) => s + l.funded, 0);
+  const margin = totalIncomes - totalFixed - totalFunded;
+  return {
+    incomes,
+    fixedCharges,
+    plannedIncome: revenusPrevus,
+    lines,
+    smoothing: lissageParTirelire,
+    inReserve,
+    totals: { incomes: totalIncomes, fixedCharges: totalFixed, requested: totalRequested, funded: totalFunded, margin },
+  };
 }
 
 function isActive(f: PlannedFlow, p: Period): boolean {

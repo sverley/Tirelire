@@ -5,7 +5,7 @@
  * revient, les étapes déjà garnies (D58) — et ses mots.
  *
  * À l'ouverture, le brouillon écrit dans ce format les parties que l'assistant couvre — comptes,
- * tirelires, besoins, catégories, flux, le jour de début de période et le coussin — telles qu'il les
+ * tirelires, besoins, catégories, flux, automatismes, le jour de début de période et le coussin — telles qu'il les
  * lit dans le projet, et garde cet état lu (`etatLu`). Chaque geste modifie ce fichier (`fichier`) ; ce
  * qu'il ne touche pas y reste tel quel. L'assistant montre le projet du moment avec la différence entre
  * le fichier et l'état lu posée dessus (`montrerLeBrouillon`) : ce que le projet change pendant que le
@@ -16,6 +16,7 @@ import {
   CLES_TABLES_BUDGET,
   appliquerBudget,
   differenceBudget,
+  ecrituresDesAutomatismes,
   etatDuProjet,
   etatLuDuProjet,
   importerBudgetJson,
@@ -27,8 +28,12 @@ import {
   preparerApplication,
   type BudgetDefini,
   type CleTableBudget,
+  type DifferenceBudget,
   type PartieBudget,
 } from './budget-json.js';
+import { applyAutomations, previewAutomations, type AutomationDiff } from './automations.js';
+import { writeEcriture } from './ecran-operations.js';
+import { applyPatchToLedger } from './matching.js';
 import { settingProblem } from './formes.js';
 import { DEFAULT_SETTINGS, MAIN_ACCOUNT_ID, alive, standingOrderTarget, type AllocationLine, type Cents, type ISODate, type Ledger, type PlannedFlow, type Settings } from './model.js';
 import { TABLES, rowProblem, type ColumnDef, type LedgerKey } from './schema.js';
@@ -211,7 +216,8 @@ function verifierReglage(key: keyof Settings, value: unknown): void {
   if (probleme) throw new RowRefused('settings', probleme);
 }
 
-const estTableDuBudget = (key: LedgerKey): key is CleTableBudget => (CLES_TABLES_BUDGET as readonly string[]).includes(key);
+/** Une table que les étapes de l'assistant écrivent : les automatismes n'en ont aucune, et n'entrent que par un budget JSON (#761). */
+const estTableDuBudget = (key: LedgerKey): key is CleTableBudget => key !== 'automations' && (CLES_TABLES_BUDGET as readonly string[]).includes(key);
 
 /** Les lignes du fichier pour `key` : une table que l'assistant ne couvre pas ne s'y écrit pas. */
 function lignesDuFichier(b: Brouillon, key: LedgerKey) {
@@ -277,6 +283,10 @@ export function montrerLeBrouillon(projet: Ledger, b: Brouillon, retireeLe: stri
   for (const key of CLES_TABLES_BUDGET) {
     const venues = b.fichier.tables[key];
     if (!venues) continue;
+    if (key === 'automations') {
+      montre.automations = automatismesMontres(projet, b, retireeLe);
+      continue;
+    }
     const lues = new Map((b.etatLu.tables[key] ?? []).map((l) => [l.id, l]));
     const fichier = new Map(venues.map((l) => [l.id, l]));
     const change = (id: string): boolean => {
@@ -295,6 +305,48 @@ export function montrerLeBrouillon(projet: Ledger, b: Brouillon, retireeLe: stri
     (montre as unknown as Record<string, Ligne[]>)[key] = fusion;
   }
   return withCarriedOperations(montre);
+}
+
+/** Les automatismes que l'assistant montre (#761) : ceux du projet, avec la différence du fichier dessus, ordre compris. */
+function automatismesMontres(projet: Ledger, b: Brouillon, retireeLe: string): Ledger['automations'] {
+  const seuls = (x: BudgetDefini): BudgetDefini => ({ tables: { automations: x.tables.automations ?? [] }, settings: {} });
+  const d = differenceBudget(seuls(b.fichier), seuls(b.etatLu)).tables.automations!;
+  if (!d.ajouts.length && !d.modifications.length && !d.retraits.length && !d.entreesRetirees?.length) return projet.automations;
+  const ecrites = new Map(ecrituresDesAutomatismes(d, projet).map((l) => [l.id, l as unknown as Ledger['automations'][number]]));
+  const partis = new Set([...d.retraits, ...(d.entreesRetirees ?? [])].map((l) => l.id));
+  const connus = new Set(projet.automations.map((a) => a.id));
+  return [
+    ...projet.automations.map((a) => ecrites.get(a.id) ?? (partis.has(a.id) && !a.deletedAt ? { ...a, deletedAt: retireeLe } : a)),
+    ...[...ecrites.values()].filter((a) => !connus.has(a.id)),
+  ];
+}
+
+/** La différence change-t-elle les automatismes qui s'appliquent (#761) ? */
+const toucheLesAutomatismes = (d: DifferenceBudget): boolean => {
+  const a = d.tables.automations;
+  return !!a && (a.ajouts.length > 0 || a.modifications.length > 0 || a.retraits.length > 0);
+};
+
+/**
+ * Les opérations que la validation reclassera (#761, D23, I10) : quand la différence change les
+ * automatismes, tous se rejouent sur le projet tel que la validation le laissera — `montre`, catégories
+ * et tirelires comprises —, sans toucher à une opération verrouillée (D22, D33). `validerLeBrouillon`
+ * écrit exactement ces changements. `projet`, avant la validation : une opération qu'un de ses automatismes classait,
+ * et que plus aucun ne classe, revient à sa source, lue dans `montre` (D33, #802).
+ */
+export function operationsReclassees(difference: DifferenceBudget, montre: Ledger, projet: Ledger): AutomationDiff[] {
+  return toucheLesAutomatismes(difference) ? previewAutomations(montre, undefined, projet.automations).filter((d) => d.changed) : [];
+}
+
+/**
+ * Le projet tel que la validation le laissera (#761, I10) : `montre`, ses opérations reclassées comme
+ * `operationsReclassees` les montre. Ce que le résumé dit du Plan s'y lit ; l'« avant » de l'aperçu se lit
+ * sur `montre`. Si la validation ne change pas les automatismes, ou serait refusée, c'est `montre`.
+ */
+export function projetUneFoisValide(projet: Ledger, b: Brouillon, montre: Ledger = montrerLeBrouillon(projet, b)): Ledger {
+  if (montre.automations === projet.automations) return montre;
+  const { difference, preparation } = preparerValidation(projet, b);
+  return preparation.ok && toucheLesAutomatismes(difference) ? applyPatchToLedger(montre, applyAutomations(montre, projet.automations)) : montre;
 }
 
 /**
@@ -326,17 +378,23 @@ export function preparerValidation(projet: Ledger, b: Brouillon) {
  * l'assistant (D58). Le projet qui en résulterait est vérifié avant la première écriture : un refus
  * (`RowRefused`) dit le premier problème et le nombre des autres, et laisse le projet comme il était
  * et le brouillon intact. Les opérations dont l'occurrence passe à la version d'un flux que le brouillon a ouverte
- * la désignent alors (#676, D24) : le brouillon n'en porte aucune.
+ * la désignent alors (#676, D24) : le brouillon n'en porte aucune. Quand la différence change les
+ * automatismes, tous se rejouent ensuite sur les opérations (#761), comme `operationsReclassees` le montre.
  *
  * `projet` est le projet du moment, avant la première écriture.
  */
 export function validerLeBrouillon(store: LedgerStore, projet: Ledger, b: Brouillon): void {
-  const { preparation } = preparerValidation(projet, b);
+  const { difference, preparation } = preparerValidation(projet, b);
   if (!preparation.ok) throw new RowRefused('budget', preparation.message);
   const lues = new Set(projet.operations);
-  const portees = montrerLeBrouillon(projet, b).operations.filter((o) => !lues.has(o));
-  appliquerBudget(store, preparation);
-  for (const o of portees) store.upsert('operations', o);
+  const montre = montrerLeBrouillon(projet, b);
+  const portees = montre.operations.filter((o) => !lues.has(o));
+  const reclassees = toucheLesAutomatismes(difference) ? applyAutomations(montre, projet.automations) : undefined;
+  store.toutOuRien(() => {
+    appliquerBudget(store, preparation);
+    for (const o of portees) store.upsert('operations', o);
+    if (reclassees) writeEcriture(store, reclassees);
+  });
 }
 
 /**

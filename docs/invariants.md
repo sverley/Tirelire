@@ -51,10 +51,12 @@ toutes les opérations semblables en 4 gestes au plus, 5 avec une sous-catégori
 
 Décline le principe 5.
 
-**Valeur** : sans relais renseigné, aucune requête ne sort de l'appareil avec des données ; avec un
-relais, seuls des paquets chiffrés sortent, et seulement après l'acceptation explicite de
-l'utilisateur. Servir l'application par un serveur web n'y déroge pas : le serveur sert
-l'application, pas les données.
+**Valeur** : sans relais ni copilote renseigné, aucune requête ne sort de l'appareil avec des données ;
+vers un relais renseigné, seuls des paquets chiffrés sortent, et seulement après l'acceptation explicite
+de l'utilisateur ; vers l'adresse d'un copilote renseigné, et vers elle seule, seuls sortent ses échanges
+(D103), seulement après l'acceptation explicite de l'utilisateur pour cette adresse, et sur son geste :
+un message qu'il envoie, ou l'essai du réglage. Servir l'application par un serveur web n'y déroge pas : le
+serveur sert l'application, pas les données.
 
 ## I8 · Synchroniser les instances qui partagent les clés
 
@@ -62,7 +64,8 @@ Décline les principes 5.1 et 5.2.
 
 **Valeur** : deux ou trois instances qui partagent les clés de chiffrement convergent vers le même
 état, sans perte, en direct comme par un relais ; le relais ne rend à un appareil que ce que les
-autres ont déposé. La durée de garde des paquets sur le relais reste à fixer (#31).
+autres ont déposé. Le relais garde un dépôt 90 jours, puis l'efface ; ce qu'il efface avant
+lecture se retrouve sans geste technique.
 
 ## I9 · Plusieurs distributions
 

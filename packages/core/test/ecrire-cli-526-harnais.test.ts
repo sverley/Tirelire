@@ -19,14 +19,16 @@ import {
   deviceName,
   exampleLedger,
   exportBundleFor,
-  importBundle,
   knownPeers,
+  makeBundleFile,
+  receiveBundleFile,
+  sealMessage,
   setDeviceName,
   type Conflict,
-  type StateBundle,
 } from '../src/index.js';
 import { COMMANDES, aide, cheminInstance, ecriture, executer, type Commande } from '../bin/commandes.js';
 import { TEMOINS_ROUGES, lancerSansSortie, type Job } from './sans-sortie-cli.js';
+import { contenuDuPaquet, relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -40,17 +42,18 @@ async function jouer(args: string[], cwd: string, commandes?: readonly Commande[
 
 /** Une instance de l'application, de données inventées (D84) : les comptes de l'exemple. */
 async function application(): Promise<LedgerStore> {
-  const app = await LedgerStore.create({ sqlJs: SQL });
+  const app = await relie({ sqlJs: SQL });
   for (const a of exampleLedger().accounts) app.upsert('accounts', a);
   return app;
 }
 
 /** Un dossier hors du clone, où l'application a posé son export. */
-async function dossierAvecExport(app?: LedgerStore) {
-  const a = app ?? (await application());
+async function dossierAvecExport({ relier = false } = {}) {
+  const a = await application();
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-526-'));
   const fichier = join(dossier, 'budget.sqlite');
   writeFileSync(fichier, a.export());
+  if (relier) await relierLeFichier(fichier);
   return { app: a, dossier, fichier };
 }
 
@@ -79,7 +82,7 @@ async function manquesEcriture(c: Commande, commandes: readonly Commande[]): Pro
   const e = await jouer([...args, '--valider', proposition['proposal']], dossier, commandes);
   if (e.code !== 0) return [...manques, `${c.nom} : validation, code ${e.code}`];
   if (JSON.stringify(e.json()['changes']) !== JSON.stringify(proposition['changes'])) manques.push(`${c.nom} : écrit autre chose que la proposition`);
-  const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+  const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
   const lignes = new Map(s.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r]));
   for (const ch of proposition['changes'] as Array<{ table: string; id: string; hlc: string; columns: Array<{ column: string; after: unknown }> }>) {
     const r = lignes.get(`${ch.table}/${ch.id}`);
@@ -160,7 +163,7 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
       rend: 'un refus, pour le test.',
       arguments: [],
       sorties: {},
-      fait: [importBundle],
+      fait: [receiveBundleFile],
       ecrit: { essai: async () => [] },
       lancer: ecriture([], ({ store }) => {
         store.upsert('accounts', { id: 'x' } as never);
@@ -191,20 +194,21 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     expect(p2['instance']).toBe(site);
     expect(p2['changes'][0]).toMatchObject({ change: 'modified', id: 'principalCushion' });
     expect(p2['changes'][0].hlc.endsWith(site)).toBe(true);
-    const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+    const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
     expect(s.readSettings().principalCushion).toBe(777);
     s.close();
   });
 
-  it('absente, une instance neuve ; le fichier remplacé, elle garde son identité et son horloge ; illisible, code 2 ; d’un autre format, code 1', async () => {
+  it('absente, une instance neuve ; le fichier remplacé, une instance neuve qui en garde l’horloge (#741) ; illisible, code 2 ; d’un autre format, code 1', async () => {
     const { app, dossier, fichier } = await dossierAvecExport();
     const { proposition } = await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     const site = proposition['instance'];
     const gardee = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
-    // Un autre export posé à sa place : même identité, ce qu'elle sait redéduit des lignes.
+    // Un autre export posé à sa place : une nouvelle identité, qui n'est celle d'aucune instance d'avant.
     writeFileSync(fichier, app.export());
     const p = (await jouer(['regler', fichier, '--coussin', '777'], dossier)).json();
-    expect(p['instance']).toBe(site);
+    expect([site, app.siteId]).not.toContain(p['instance']);
+    expect(p['changes'][0].hlc.endsWith(p['instance'])).toBe(true);
     expect(p['changes'][0].change).toBe('created');
     expect(p['changes'][0].hlc > gardee.instance.lastHlc).toBe(true);
     // Illisible.
@@ -222,13 +226,13 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
   });
 
   it('le fichier remplacé : ce qu’elle sait se redéduit de ses lignes, sans rien croire savoir de plus (ajouté par l’auditeur)', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport();
+    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
     const original = readFileSync(fichier);
     // La session reçoit le paquet d'une autre instance : elle la connaît.
-    const tiers = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(original) });
+    const tiers = await relie({ sqlJs: SQL, bytes: new Uint8Array(original) });
     tiers.setSetting('principalCushion', 4242);
     const chemin = join(dossier, 'tiers.json');
-    await writeFile(chemin, JSON.stringify(exportBundleFor(tiers, undefined, 'Tiers')));
+    await writeFile(chemin, (await makeBundleFile(tiers, undefined, 'Tiers')).text);
     const { e } = await proposerEtEcrire(['recevoir-paquet', fichier, '--paquet', chemin], dossier);
     expect(e.code, e.erreur).toBe(0);
     const gardee = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
@@ -238,9 +242,10 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     const { e: e2 } = await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     expect(e2.code, e2.erreur).toBe(0);
     const apres = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
-    expect(apres.instance.siteId).toBe(gardee.instance.siteId);
+    expect([gardee.instance.siteId, app.siteId, tiers.siteId]).not.toContain(apres.instance.siteId);
+    expect(apres.instance.lastHlc > gardee.instance.lastHlc).toBe(true);
     expect(Object.keys(apres.instance.knowledge)).not.toContain(tiers.siteId);
-    expect(Object.keys(apres.instance.knowledge).sort()).toEqual([app.siteId, gardee.instance.siteId].sort());
+    expect(Object.keys(apres.instance.knowledge).sort()).toEqual([app.siteId, apres.instance.siteId].sort());
     tiers.close();
   });
 
@@ -258,7 +263,7 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
 
 describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paquet', () => {
   it('[niveau 0] faire un paquet : dans le dossier du fichier, sous le nom de Réglages, avec le nom de l’appareil ; jamais dans le clone', async () => {
-    const { dossier, fichier } = await dossierAvecExport();
+    const { dossier, fichier } = await dossierAvecExport({ relier: true });
     const avant = readFileSync(fichier);
     expect((await jouer(['appareil', fichier, '--nom', 'Session'], dossier)).code).toBe(0);
     const ecrit = readFileSync(fichier);
@@ -266,7 +271,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     expect(r.code, r.erreur).toBe(0);
     const out = r.json();
     expect(out['bundle']).toBe(join(dossier, bundleFileName(out['instance'])));
-    const b = JSON.parse(readFileSync(out['bundle'], 'utf8')) as StateBundle;
+    const b = await contenuDuPaquet(readFileSync(out['bundle'], 'utf8'));
     expect(b.name).toBe('Session');
     expect(b.rows).toHaveLength(out['rows']);
     expect(readFileSync(fichier).equals(ecrit)).toBe(true);
@@ -278,7 +283,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 
   it('[niveau 0] faire un paquet ne s’écrit jamais sur le fichier ni sur ce qui décrit l’instance', async () => {
-    const { dossier, fichier } = await dossierAvecExport();
+    const { dossier, fichier } = await dossierAvecExport({ relier: true });
     await proposerEtEcrire(['regler', fichier, '--coussin', '777'], dossier);
     const avant = contenu(dossier);
     for (const cible of [fichier, cheminInstance(fichier)]) {
@@ -288,7 +293,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 
   it('[niveau 0] l’aller-retour converge sans perte, et l’application connaît la ligne de commande par son nom', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport();
+    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
     const [compteA] = alive(app.load().accounts).filter((a) => a.name !== app.load().accounts[0]!.name);
     // La session se nomme, écrit un réglage, puis fait son paquet.
     expect((await jouer(['appareil', fichier, '--nom', 'Session'], dossier)).code).toBe(0);
@@ -297,19 +302,19 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     app.upsert('accounts', { ...compteA!, name: 'Renommé dans l’application' });
     // Le paquet de la session, importé dans l'application.
     const pq = (await jouer(['faire-paquet', fichier], dossier)).json();
-    const r1 = importBundle(app, JSON.parse(readFileSync(pq['bundle'], 'utf8')) as StateBundle);
+    const r1 = await receiveBundleFile(app, readFileSync(pq['bundle'], 'utf8'));
     expect(r1.conflicts).toEqual([]);
     expect(knownPeers(app).find((p) => p.site === pq['instance'])?.name).toBe('Session');
     expect(app.readSettings().principalCushion).toBe(777);
     expect(app.load().accounts.find((a) => a.id === compteA!.id)?.name).toBe('Renommé dans l’application');
     // Le paquet de l'application, reçu par la session.
     const chemin = join(dossier, 'de-l-application.json');
-    await writeFile(chemin, JSON.stringify(exportBundleFor(app, pq['instance'], 'Téléphone')));
+    await writeFile(chemin, (await makeBundleFile(app, pq['instance'], 'Téléphone')).text);
     const { proposition, e } = await proposerEtEcrire(['recevoir-paquet', fichier, '--paquet', chemin], dossier);
     expect(e.code, e.erreur).toBe(0);
     expect(proposition['conflicts']).toEqual([]);
     expect(proposition['applied']).toBeGreaterThan(0);
-    const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+    const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
     const lignes = (st: LedgerStore) => JSON.stringify(st.rowsNewerThan({}).sort((a, b) => (a.t + a.id < b.t + b.id ? -1 : 1)));
     expect(lignes(s)).toBe(lignes(app));
     s.close();
@@ -321,17 +326,17 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 
   it('les conflits : la plus récente retenue des deux côtés, rendus avec le nom et ce qui les distingue, de la fonction du cœur', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport();
+    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
     const compte = alive(app.load().accounts).at(-1)!;
     // Une troisième instance renomme, et la session reçoit son paquet ; l'application, qui ne l'a pas vu, supprime.
-    const tiers = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+    const tiers = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
     tiers.upsert('accounts', { ...compte, name: 'Renommé ailleurs' });
     const cheminTiers = join(dossier, 'tiers.json');
-    await writeFile(cheminTiers, JSON.stringify(exportBundleFor(tiers, undefined, 'Tiers')));
+    await writeFile(cheminTiers, (await makeBundleFile(tiers, undefined, 'Tiers')).text);
     await proposerEtEcrire(['recevoir-paquet', fichier, '--paquet', cheminTiers], dossier);
     app.remove('accounts', compte.id);
     const chemin = join(dossier, 'app.json');
-    await writeFile(chemin, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
+    await writeFile(chemin, (await makeBundleFile(app, undefined, 'Téléphone')).text);
     const { proposition, e } = await proposerEtEcrire(['recevoir-paquet', fichier, '--paquet', chemin], dossier);
     expect(e.code, e.erreur).toBe(0);
     const conflits = proposition['conflicts'] as Array<Record<string, any>>;
@@ -348,10 +353,10 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 
   it('un paquet d’un autre format : refus, code 1, le fichier identique ; le paquet de la session porte le format de son clone', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport();
+    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
     const avant = contenu(dossier);
     const chemin = join(dossier, 'ancien.json');
-    await writeFile(chemin, JSON.stringify({ ...exportBundleFor(app, undefined), version: 1 }));
+    await writeFile(chemin, JSON.stringify(await sealMessage(app, { ...exportBundleFor(app, undefined), version: 1 })));
     const r = await jouer(['recevoir-paquet', fichier, '--paquet', chemin], dossier);
     expect(r.code).toBe(1);
     expect(r.erreur).toContain('Rien n’a été écrit');
@@ -361,17 +366,17 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     await rm(chemin);
     expect(contenu(dossier)).toEqual(avant);
     const pq = (await jouer(['faire-paquet', fichier], dossier)).json();
-    const b = JSON.parse(readFileSync(pq['bundle'], 'utf8')) as StateBundle;
+    const b = await contenuDuPaquet(readFileSync(pq['bundle'], 'utf8'));
     expect([b.format, b.version]).toEqual([exportBundleFor(app, undefined).format, exportBundleFor(app, undefined).version]);
   });
 });
 
 describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
   it('chaque commande qui écrit, proposition puis validation, rend son résultat avec toute connexion hors de la machine refusée, le point d’entrée compris', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport();
+    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
     const octets = readFileSync(fichier);
     const chemin = join(dossier, 'app.json');
-    await writeFile(chemin, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
+    await writeFile(chemin, (await makeBundleFile(app, undefined, 'Téléphone')).text);
     const jobs: Job[] = [
       { nom: 'appareil', args: ['budget.sqlite', '--nom', 'Session'], cwd: dossier },
       { nom: 'recevoir-paquet', args: ['budget.sqlite', '--paquet', 'app.json'], cwd: dossier, valide: true },

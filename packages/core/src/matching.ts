@@ -5,16 +5,18 @@
  * Toutes les fonctions sont pures : elles reçoivent le grand livre et rendent
  * les lignes à écrire (`Patch`). L'application les enregistre dans le dépôt.
  */
-import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
-import { alive, hasOpeningBalance, isLocked, resumedOperationIds, standingOrderTarget } from './model.js';
+import type { Account, SubOperation, Cents, DistinctPair, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
+import { alive, crossedResumptions, hasOpeningBalance, isLocked, needActive, resumedOperationIds, standingOrderTarget } from './model.js';
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { validOccurrences } from './version-flux.js';
 import { occurrenceDateOf, occurrenceDates, occurrenceDatesById, reprisesDuFlux } from './correspondance.js';
 import { transferLabel } from './plan.js';
 import { uuidv7, normalizeLabel, partKey } from './ids.js';
-import { applyAutomations, flowAllocation } from './automations.js';
+import { chainClosures, copiedVentilation, copiesByOperation, copyOf, lectureUnie, releaseCopy, resumeCopy, surLectureUnie, withoutLinks } from './copies.js';
+import { applyAutomations, flowAllocation, previewAutomations } from './automations.js';
 import { liveSubOperations } from './suboperations.js';
+import { distinctPairsBetween } from './importer.js';
 import { transferDoubts } from './retours-virement.js';
 import { isSeasonal, nearestShare, seasonForecast, seasonOf, seasonRef, seasonalIncome, type SeasonRef, type SeasonalIncome } from './saison.js';
 
@@ -23,6 +25,10 @@ export interface Patch {
   subOperations: SubOperation[];
   /** Sous-opérations à retirer, à tous les niveaux (une édition manuelle ou une règle en retire, D27). */
   removedSubOperations?: Id[];
+  /** Les paires d'opérations que le geste dit distinctes (#578). */
+  distinctPairs?: DistinctPair[];
+  /** Les paires qui ne sont plus dites distinctes. */
+  removedDistinctPairs?: Id[];
   /**
    * Les gestes qui rapprocheraient une occurrence ou une saisie déjà rapprochée par une autre opération
    * vivante, refusés en le disant (#481, D12, D88) : le patch ne change alors rien pour eux. Absent ou
@@ -148,15 +154,40 @@ function pairOf(a: Operation, b: Operation, state?: Operation['state']): Operati
  * paires possibles que l'appariement ne forme pas se proposent (`proposeInternalTransfers`).
  */
 export function pairInternalTransfers(ledger: Ledger, windowDays = 2): Patch {
+  return surLectureUnie(ledger, (l) => apparier(l, windowDays));
+}
+
+function apparier(ledger: Ledger, windowDays: number): Patch {
   const patch = emptyPatch();
   const dest = knownDestinations(ledger);
   const ops = alive(ledger.operations).filter(sansAutreCote);
   const parMontant = byAmount(ops);
+  const paires = pairesLesPlusProches(ops.filter((o) => dest.has(o.id)), (a) => (parMontant.get(-a.amount) ?? []).filter((b) => cotesOpposes(a, b, windowDays) && parDestination(a, b, dest)));
+  for (const [d, c] of paires) patch.operations.push(...pairOf(d, c));
+  return patch;
+}
+
+/**
+ * Les deux côtés de chaque virement interne que désigne un relevé (#487, point 8), chacun un virement vers
+ * le compte de l'autre et sans autre côté : appariés selon la même proximité que l'import, et verrouillés.
+ */
+export function pairDesignatedTransfers(operations: Operation[], windowDays = 2): Operation[] {
+  const ops = operations.filter(sansAutreCote);
+  const parMontant = byAmount(ops);
+  const reciproque = (a: Operation, b: Operation) => a.transferAccountId === b.accountId && b.transferAccountId === a.accountId;
+  return pairesLesPlusProches(ops, (a) => (parMontant.get(-a.amount) ?? []).filter((b) => cotesOpposes(a, b, windowDays) && reciproque(a, b))).flatMap(([d, c]) => pairOf(d, c, 'locked'));
+}
+
+/**
+ * Les paires, le débit d'abord, que forment ces opérations avec leurs candidats : deux opérations vont
+ * ensemble quand chacune est, pour l'autre, la plus proche en date et la seule à cette distance, par
+ * tours, chacun sur les opérations que les tours précédents ont laissées (#488).
+ */
+function pairesLesPlusProches(ops: Operation[], candidats: (a: Operation) => Operation[]): Array<[Operation, Operation]> {
+  const paires: Array<[Operation, Operation]> = [];
   const voisins = new Map<Id, Array<{ o: Operation; gap: number }>>();
   for (const a of ops) {
-    if (!dest.has(a.id)) continue;
-    for (const b of parMontant.get(-a.amount) ?? []) {
-      if (!cotesOpposes(a, b, windowDays) || !parDestination(a, b, dest)) continue;
+    for (const b of candidats(a)) {
       const gap = Math.abs(diffDays(a.date, b.date));
       for (const [x, y] of [[a, b], [b, a]] as const) {
         const vs = voisins.get(x.id) ?? [];
@@ -176,7 +207,7 @@ export function pairInternalTransfers(ledger: Ledger, windowDays = 2): Patch {
   for (;;) {
     const tour: Array<[Operation, Operation]> = [];
     for (const a of ops) {
-      if (pris.has(a.id) || !dest.has(a.id)) continue;
+      if (pris.has(a.id)) continue;
       const b = plusProche(a.id);
       if (!b || plusProche(b.id)?.id !== a.id) continue;
       if (tour.some(([x, y]) => x.id === b.id || y.id === b.id)) continue;
@@ -186,10 +217,10 @@ export function pairInternalTransfers(ledger: Ledger, windowDays = 2): Patch {
     for (const [d, c] of tour) {
       pris.add(d.id);
       pris.add(c.id);
-      patch.operations.push(...pairOf(d, c));
+      paires.push([d, c]);
     }
   }
-  return patch;
+  return paires;
 }
 
 /**
@@ -202,6 +233,7 @@ export function pairInternalTransfers(ledger: Ledger, windowDays = 2): Patch {
  * Dans l'ordre de la liste d'Opérations, par le débit, puis par le crédit.
  */
 export function proposeInternalTransfers(ledger: Ledger, windowDays = 2): TransferPairProposal[] {
+  ledger = lectureUnie(ledger);
   const dest = knownDestinations(ledger);
   const ops = alive(ledger.operations).filter(sansAutreCote);
   const parMontant = byAmount(ops);
@@ -223,6 +255,10 @@ export function proposeInternalTransfers(ledger: Ledger, windowDays = 2): Transf
  * verrouillent (D22), sans que leur ventilation change. Rien si la paire n'est plus proposée.
  */
 export function acceptInternalTransfer(ledger: Ledger, p: TransferPairProposal, windowDays = 2): Patch {
+  return surLectureUnie(ledger, (l) => accepterPaire(l, p, windowDays));
+}
+
+function accepterPaire(ledger: Ledger, p: TransferPairProposal, windowDays: number): Patch {
   const patch = emptyPatch();
   if (!proposeInternalTransfers(ledger, windowDays).some((x) => x.debitId === p.debitId && x.creditId === p.creditId)) return patch;
   const ops = new Map(alive(ledger.operations).map((o) => [o.id, o]));
@@ -238,6 +274,10 @@ export function acceptInternalTransfer(ledger: Ledger, p: TransferPairProposal, 
  * son autre côté une opération qui ne le désigne pas.
  */
 export function unpairTransfer(ledger: Ledger, operationId: Id): Patch {
+  return surLectureUnie(ledger, (l) => desapparier(l, operationId));
+}
+
+function desapparier(ledger: Ledger, operationId: Id): Patch {
   const patch = emptyPatch();
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op) return patch;
@@ -265,6 +305,10 @@ export function unpairTransfer(ledger: Ledger, operationId: Id): Patch {
  * proposent ; sans candidat, elle est désignée seule, et l'import qui apporte l'autre côté l'apparie.
  */
 export function designateTransfer(ledger: Ledger, operationId: Id, accountId: Id, windowDays = 2, reconnues?: Map<Id, Id>): Patch {
+  return surLectureUnie(ledger, (l) => designer(l, operationId, accountId, windowDays, reconnues));
+}
+
+function designer(ledger: Ledger, operationId: Id, accountId: Id, windowDays: number, reconnues?: Map<Id, Id>): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op || accountId === op.accountId) return emptyPatch();
   if (op.transferOperationId && op.transferAccountId === accountId) return { ...emptyPatch(), operations: [{ ...op, state: 'locked' }] };
@@ -308,6 +352,10 @@ export function designateTransfer(ledger: Ledger, operationId: Id, accountId: Id
  * avant ou après cette reconnaissance : elle ne pose aucune sous-opération.
  */
 export function matchTirelireTransfers(ledger: Ledger): Patch {
+  return surLectureUnie(ledger, (l) => reconnaitreVirements(l));
+}
+
+function reconnaitreVirements(ledger: Ledger): Patch {
   const patch = emptyPatch();
   const parOp = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   for (const [id, hit] of transferRecognitions(ledger)) {
@@ -419,6 +467,7 @@ export interface OccurrenceIndex {
 }
 
 export function occurrenceIndex(ledger: Ledger): OccurrenceIndex {
+  ledger = lectureUnie(ledger);
   return { takers: occurrenceTakers(ledger), resumers: entryResumers(ledger), resumed: resumedOperationIds(ledger.operations) };
 }
 
@@ -706,6 +755,16 @@ export function labelRecognizer(motif: string): (op: Operation) => LabelRecognit
   };
 }
 
+/**
+ * Deux libellés de relevé se reconnaissent-ils (#577, point 3) : l'un, lu comme un motif littéral, reconnaît
+ * l'autre, exactement ou souplement (D11, `cutScore`), sur le libellé ou le libellé complet de chacun.
+ */
+export function labelsRecognized(a: Pick<Operation, 'label' | 'details'>, b: Pick<Operation, 'label' | 'details'>): boolean {
+  const textes = (o: Pick<Operation, 'label' | 'details'>) => [o.label, o.details].flatMap((t) => (t && labelWords(t).length ? [t.trim()] : []));
+  const reconnait = (motif: string, texte: string) => texte.toLowerCase().includes(motif.toLowerCase()) || labelCutScore(motif, texte) >= LABEL_SCORE_MIN;
+  return textes(a).some((x) => textes(b).some((y) => reconnait(x, y) || reconnait(y, x)));
+}
+
 /** Le motif de libellé reconnaît-il l'opération, exactement ou souplement (`labelRecognizer`) ? */
 export function labelMatcher(motif: string): (op: Operation) => boolean {
   const reconnait = labelRecognizer(motif);
@@ -765,6 +824,7 @@ export function labelMatcher(motif: string): (op: Operation) => boolean {
  * jamais d'office, et jamais sans motif.
  */
 export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): MatchProposal[] {
+  ledger = lectureUnie(ledger);
   const vivants = alive(ledger.plannedFlows);
   const saisonniers = vivants.flatMap((f) => seasonalIncome(ledger, f) ?? []);
   const flows = saisonniers.length ? vivants.filter((f) => !saisonniers.some((s) => s.flow.id === f.id)) : vivants;
@@ -959,16 +1019,39 @@ function horsToleranceDe(op: Operation, flows: PlannedFlow[], lecteurs: Map<Id, 
  * les parts n'absorbent pas reste sans tirelire, le non affecté du compte (D21, D29). Aucune
  * ventilation ne se calcule depuis l'état du plan ou des tirelires au jour de l'opération (D27).
  * Chaque part a l'identité établie de son rang (`partKey` ; D09, amendé par #557).
+ *
+ * `paid` : l'opération, et la date de l'occurrence qu'elle réalise. Une charge fixe rattachée à un
+ * matelas y prend son dépassement (D98, `overflowVentilation`) ; sans `paid`, il ne se prend pas.
  */
-export function flowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id): SubOperation[] {
+export function flowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id, paid?: { amount: Cents; date: ISODate; occurrence: ISODate }): SubOperation[] {
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
-  return (flowAllocation(f, categories) ?? []).map((l, i) => ({
+  const parts = (flowAllocation(f, categories) ?? []).map((l, i): SubOperation => ({
     id: partKey(operationId, i),
     operationId,
     share: l.share,
     ...(l.categoryId ? { categoryId: l.categoryId } : {}),
     ...(l.tirelireId ? { tirelireId: l.tirelireId } : {}),
   }));
+  return (paid && overflowVentilation(ledger, f, operationId, paid, parts)) ?? parts;
+}
+
+/**
+ * Le dépassement d'une charge fixe rattachée (D98, #756) : son montant prévu reste sans tirelire, payé par
+ * le budget, et le reste se prend sur la tirelire du matelas ; les deux gardent la catégorie du flux. Rien
+ * si l'opération ne dépasse pas le montant prévu, si la charge passe déjà par une tirelire, ou si aucun
+ * matelas, part arrêtée ou non, n'est en vigueur dans la tirelire à la date de l'occurrence. Un flux divisé
+ * en parts garde sa division sous le montant prévu ; le reste prend la catégorie de sa part variable.
+ */
+function overflowVentilation(ledger: Ledger, f: PlannedFlow, operationId: Id, paid: { amount: Cents; date: ISODate; occurrence: ISODate }, parts: SubOperation[]): SubOperation[] | undefined {
+  if (f.kind !== 'fixedCharge' || !f.bufferTirelireId || parts.some((p) => p.tirelireId)) return undefined;
+  if (f.amount === 0 || Math.sign(paid.amount) !== Math.sign(f.amount) || Math.abs(paid.amount) <= Math.abs(f.amount)) return undefined;
+  const e = alive(ledger.tirelires).find((t) => t.id === f.bufferTirelireId);
+  if (!e || paid.date < e.openingDate || !alive(ledger.needs).some((n) => n.kind === 'buffer' && n.tirelireId === e.id && needActive(n, paid.occurrence))) return undefined;
+  const seule = parts.length <= 1 ? parts[0]?.categoryId : undefined;
+  const reste = parts.length <= 1 ? seule : parts.find((p) => p.share.kind === 'variable')?.categoryId;
+  const prevu: SubOperation = { id: partKey(operationId, 0), operationId, share: { kind: 'fixed', amount: f.amount }, ...(seule ? { categoryId: seule } : {}) };
+  const depassement: SubOperation = { id: partKey(operationId, 1), operationId, share: { kind: 'variable' }, tirelireId: e.id, ...(reste ? { categoryId: reste } : {}) };
+  return [prevu, depassement, ...(parts.length > 1 ? parts.map((p, i) => ({ ...p, id: partKey(operationId, i + 2), parentId: prevu.id })) : [])];
 }
 
 /** Ce qu'un flux reprend devient rapproché (D22), verrouillé s'il le demande ; verrouillé, il le reste. */
@@ -984,6 +1067,10 @@ function stateOnResumption(op: Operation, f: PlannedFlow | undefined): Operation
  * qu'elle désigne, son appariement se défait des deux côtés (`unpairTransfer` ; #488, point 5).
  */
 export function applyMatch(ledger: Ledger, m: MatchProposal): Patch {
+  return surLectureUnie(ledger, (l) => rapprocher(l, m));
+}
+
+function rapprocher(ledger: Ledger, m: MatchProposal): Patch {
   const patch = emptyPatch();
   const op = alive(ledger.operations).find((o) => o.id === m.operationId);
   const f = alive(ledger.plannedFlows).find((x) => x.id === m.flowId);
@@ -1001,7 +1088,9 @@ export function applyMatch(ledger: Ledger, m: MatchProposal): Patch {
     delete next.transferOperationId;
   }
   patch.operations.push(next);
-  if (subOperationsOf(ledger, op.id).length === 0) patch.subOperations.push(...flowVentilation(ledger, f, op.id));
+  // Une opération verrouillée ne se reventile pas (D22) : son dépassement ne se prend pas (D98).
+  const paid = isLocked(op) ? undefined : { amount: op.amount, date: op.date, occurrence: m.expectedDate };
+  if (subOperationsOf(ledger, op.id).length === 0) patch.subOperations.push(...flowVentilation(ledger, f, op.id, paid));
   return patch;
 }
 
@@ -1012,6 +1101,7 @@ export function applyMatch(ledger: Ledger, m: MatchProposal): Patch {
  * décidé n'annonce aucun mouvement de la banque.
  */
 export function entryCandidates(ledger: Ledger, operationId: Id): Operation[] {
+  ledger = lectureUnie(ledger);
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op || op.origin !== 'imported' || resumesSomething(op) || op.amount === 0) return [];
   const resumed = resumedOperationIds(ledger.operations);
@@ -1042,6 +1132,10 @@ export function entryCandidates(ledger: Ledger, operationId: Id): Operation[] {
  * prend sinon la ventilation de la saisie.
  */
 export function resumeEntry(ledger: Ledger, operationId: Id, entryId: Id): Patch {
+  return surLectureUnie(ledger, (l) => rapprocherSaisie(l, operationId, entryId));
+}
+
+function rapprocherSaisie(ledger: Ledger, operationId: Id, entryId: Id): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   if (!op) return emptyPatch();
   // Une saisie qu'une autre opération reprend déjà : refusé, en le disant (#481, point 1).
@@ -1061,18 +1155,41 @@ function resumeEntryWith(ledger: Ledger, op: Operation, entryId: Id, flow: Plann
   const target = flow?.counterpartAccountId ?? entry.transferAccountId;
   if (target && !next.transferAccountId) next.transferAccountId = target;
   patch.operations.push(next);
-  if (subOperationsOf(ledger, op.id).length > 0) return patch;
-  // La ventilation de la saisie, à tous ses niveaux, recopiée sur l'opération qui la reprend (D88) :
-  // celle qu'une saisie qui corrige une occurrence a prise du flux à sa création compris. Chaque
-  // copie a l'identité établie de la part qu'elle recopie (`partKey` ; D09, amendé par #557).
-  const subs = subOperationsOf(ledger, entry.id);
-  const ids = new Map(subs.map((s) => [s.id, partKey(op.id, s.id)]));
-  for (const s of subs) {
-    const copy: SubOperation = { ...s, id: ids.get(s.id)!, operationId: op.id };
-    if (s.parentId) copy.parentId = ids.get(s.parentId)!;
-    patch.subOperations.push(copy);
-  }
+  if (subOperationsOf(ledger, op.id).length === 0) patch.subOperations.push(...entryVentilation(ledger, op, entry, subOperationsOf(ledger, entry.id)));
   return patch;
+}
+
+/**
+ * La ventilation que la saisie `entry`, de parts vivantes `subs`, donne à l'opération qui la rapproche (D88) : la
+ * sienne, à tous ses niveaux, celle qu'une saisie qui corrige une occurrence a prise du flux à sa création compris.
+ * Chaque copie a l'identité établie de la part qu'elle recopie (`partKey` ; D09, amendé par #557).
+ */
+function entryVentilation(ledger: Ledger, op: Operation, entry: Operation, subs: SubOperation[]): SubOperation[] {
+  const paidFlow = isLocked(op) ? undefined : alive(ledger.plannedFlows).find((f) => f.id === entry.plannedFlowId && f.bufferTirelireId);
+  if (paidFlow && entry.plannedDate) {
+    // La ventilation que le flux a donnée à la saisie se refait sur le montant de l'opération : le dépassement est le sien (D98).
+    const occurrence = occurrenceDateOf(ledger, entry)!;
+    const same = (a: SubOperation[]) => a.length === subs.length && a.every((x) => subs.some((s) => s.id === x.id && s.parentId === x.parentId && s.categoryId === x.categoryId && s.tirelireId === x.tirelireId && JSON.stringify(s.share) === JSON.stringify(x.share)));
+    if (same(flowVentilation(ledger, paidFlow, entry.id, { amount: entry.amount, date: entry.date, occurrence }))) return flowVentilation(ledger, paidFlow, op.id, { amount: op.amount, date: op.date, occurrence });
+  }
+  return copiedVentilation(subs, entry.id, op.id);
+}
+
+/**
+ * Ce que sa source donne aujourd'hui à une opération non verrouillée du grand livre uni (D33, amendé par #802), à
+ * tous les niveaux : la ventilation de sa copie d'une autre source, `copy`, si elle en a pris son classement (#577) ;
+ * sinon celle du flux, ou de la saisie, qu'elle rapproche, comme si elle la rapprochait ce jour ; sinon rien. `parts`
+ * rend les parts d'une opération du fichier telles que le geste les laisse, celles de la saisie comprises.
+ */
+export function sourceVentilation(ledger: Ledger, op: Operation, copy: Operation | undefined, parts: (id: Id) => SubOperation[]): SubOperation[] {
+  if (op.takenOver && copy) return copiedVentilation(parts(copy.id), copy.id, op.id);
+  if (op.plannedFlowId) {
+    const f = ledger.plannedFlows.find((x) => x.id === op.plannedFlowId && !x.deletedAt);
+    const occurrence = occurrenceDateOf(ledger, op);
+    return f && occurrence ? flowVentilation(ledger, f, op.id, { amount: op.amount, date: op.date, occurrence }) : [];
+  }
+  const entry = op.resumedOperationId ? ledger.operations.find((o) => o.id === op.resumedOperationId && !o.deletedAt) : undefined;
+  return entry ? entryVentilation(ledger, op, entry, parts(entry.id)) : [];
 }
 
 /**
@@ -1086,6 +1203,8 @@ export interface DoubleRapprochement {
   /** Ce qui est rapproché plusieurs fois : une occurrence (`flow`, `date`), ou une saisie (`entry`). */
   occurrence?: { flowId: Id; flow?: PlannedFlow; date: ISODate };
   entry?: Operation;
+  /** Les opérations se rapprochent l'une l'autre (#578, point 6) : une seule compte, `countedId`, jusqu'à ce que l'utilisateur choisisse. */
+  crossed?: { countedId: Id };
   /** Les opérations qui le rapprochent, au moins deux, rangées par identifiant. */
   operations: Operation[];
 }
@@ -1097,9 +1216,13 @@ export interface DoubleRapprochement {
 export function doublesRapprochements(ledger: Ledger): DoubleRapprochement[] {
   const index = occurrenceIndex(ledger);
   const flows = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
+  const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
+  // Une opération importée que deux autres rapprochent (#577) : le double est sur elle, non sur ce qu'elle rapprochait.
+  const copies = [...entryResumers(ledger)].filter(([id, ops]) => ops.length >= 2 && byId.get(id)?.origin === 'imported');
+  const duCopies = (ops: Operation[]) => copies.some(([, c]) => ops.every((o) => c.some((x) => x.id === o.id)));
   const occurrences: DoubleRapprochement[] = [];
   for (const ops of index.takers.values()) {
-    if (ops.length < 2) continue;
+    if (ops.length < 2 || duCopies(ops)) continue;
     const flowId = ops[0]!.plannedFlowId;
     const date = occurrenceDateOf(ledger, ops[0]!);
     const flow = flows.get(flowId!);
@@ -1107,14 +1230,16 @@ export function doublesRapprochements(ledger: Ledger): DoubleRapprochement[] {
     occurrences.push({ occurrence: { flowId: flowId!, ...(flow ? { flow } : {}), date: date! }, operations: ops });
   }
   occurrences.sort((a, b) => (a.occurrence!.flowId < b.occurrence!.flowId ? -1 : a.occurrence!.flowId > b.occurrence!.flowId ? 1 : a.occurrence!.date < b.occurrence!.date ? -1 : a.occurrence!.date > b.occurrence!.date ? 1 : 0));
-  const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const saisies: DoubleRapprochement[] = [];
-  for (const [entryId, ops] of index.resumers) {
+  for (const [entryId, ops] of [...index.resumers, ...copies]) {
     const entry = byId.get(entryId);
-    if (ops.length >= 2 && entry) saisies.push({ entry, operations: ops });
+    if (ops.length >= 2 && entry && (entry.origin === 'imported' || !duCopies(ops))) saisies.push({ entry, operations: ops });
   }
   saisies.sort((a, b) => (a.entry!.id < b.entry!.id ? -1 : a.entry!.id > b.entry!.id ? 1 : 0));
-  return [...occurrences, ...saisies];
+  const croises = crossedResumptions(ledger.operations)
+    .map((c): DoubleRapprochement => ({ crossed: { countedId: c.counted.id }, operations: [...c.operations].sort(parId) }))
+    .sort((a, b) => parId(a.operations[0]!, b.operations[0]!));
+  return [...occurrences, ...saisies, ...croises];
 }
 
 /**
@@ -1128,14 +1253,32 @@ export function trancherDoubleRapprochement(ledger: Ledger, operationId: Id): Pa
   const patch = emptyPatch();
   const groupe = doublesRapprochements(ledger).find((d) => d.operations.some((o) => o.id === operationId));
   if (!groupe) return patch;
+  if (groupe.crossed) return trancherCroisement(ledger, operationId);
   for (const o of groupe.operations) {
     if (o.id === operationId) continue;
-    const p = undoResumption(ledger, o.id);
+    const p = groupe.entry?.origin === 'imported' ? undoResumption(ledger, o.id) : undoOccurrence(ledger, o.id);
     patch.operations.push(...p.operations);
     patch.subOperations.push(...p.subOperations);
     patch.removedSubOperations!.push(...(p.removedSubOperations ?? []));
+    if (p.distinctPairs) patch.distinctPairs = [...(patch.distinctPairs ?? []), ...p.distinctPairs];
   }
   return patch;
+}
+
+/**
+ * Des rapprochements qui se croisent, un seul sens reste (#578, point 6) : `operationId` rapproche toujours
+ * l'autre, et compte ; celle qui la rapprochait ne le fait plus. L'autre côté de son virement la désigne.
+ */
+function trancherCroisement(ledger: Ledger, operationId: Id): Patch {
+  const rond = crossedResumptions(ledger.operations).find((c) => c.operations.some((o) => o.id === operationId));
+  if (!rond) return emptyPatch();
+  const gardee = rond.operations.find((o) => o.id === operationId)!;
+  const autres = new Set(rond.operations.map((o) => o.id));
+  const designent = alive(ledger.operations).filter((o) => o.id === gardee.transferOperationId && !!o.transferOperationId && o.transferOperationId !== gardee.id && autres.has(o.transferOperationId));
+  return {
+    ...emptyPatch(),
+    operations: [withoutLinks(rond.operations.find((o) => o.resumedOperationId === operationId)!), ...designent.map((o) => ({ ...o, transferOperationId: gardee.id }))],
+  };
 }
 
 /**
@@ -1144,21 +1287,147 @@ export function trancherDoubleRapprochement(ledger: Ledger, operationId: Id): Pa
  * l'import a établi et les automatismes la reprennent (D33).
  */
 export function undoResumption(ledger: Ledger, operationId: Id): Patch {
-  const patch = emptyPatch();
+  // Rapprochées l'une par l'autre, elles se défont ensemble (#578, point 6).
+  const sens = trancherCroisement(ledger, operationId);
+  const lu = sens.operations.length ? applyPatchToLedger(ledger, sens) : ledger;
+  const op = alive(lu.operations).find((o) => o.id === operationId);
+  const there = op && copyOf(lu, op);
+  if (op && there) {
+    const p = defaireDansLaChaine(lu, op, there);
+    const operations = [...new Map([...sens.operations, ...p.operations].map((o) => [o.id, o])).values()];
+    // L'utilisateur dit que ce n'est pas la même opération : ni elle, ni ses copies (#578, point 7).
+    const dessous = [there];
+    for (let c = copyOf(lu, there); c && !dessous.includes(c); c = copyOf(lu, c)) dessous.push(c);
+    return { ...p, operations, distinctPairs: distinctPairsBetween([op, ...chaineAuDessus(lu, op.id)], dessous) };
+  }
+  return undoOccurrence(ledger, operationId);
+}
+
+/** Les opérations importées qui rapprochent celle-ci, de proche en proche, de la plus proche à celle qui compte (#577). */
+function chaineAuDessus(ledger: Ledger, operationId: Id): Operation[] {
+  const out: Operation[] = [];
+  const vues = new Set([operationId]);
+  for (const id of vues)
+    for (const o of resumersOf(ledger, id)) {
+      if (o.origin !== 'imported' || vues.has(o.id)) continue;
+      vues.add(o.id);
+      out.push(o);
+    }
+  return out;
+}
+
+/**
+ * `op` ne rapproche plus `there`. Copie elle-même (trois sources), elle reste rapprochée par celles qui la
+ * suivent : non verrouillées, elles rendent ce qu'elles tenaient de `there` à travers elle, et prennent ce
+ * que `op` est devenue, comme à l'import (`resumeCopy`).
+ */
+function defaireDansLaChaine(ledger: Ledger, op: Operation, there: Operation): Patch {
+  const dessus = chaineAuDessus(ledger, op.id);
+  if (!dessus.length) return defaireCopie(ledger, op, there);
+  let l = ledger;
+  const lire = (id: Id) => alive(l.operations).find((o) => o.id === id)!;
+  for (const id of [...dessus.map((o) => o.id).reverse(), op.id]) l = applyPatchToLedger(l, defaireCopie(l, lire(id), copyOf(l, lire(id))!));
+  for (const { id, resumedOperationId } of dessus) {
+    const elle = lire(id);
+    const copie = lire(resumedOperationId!);
+    if (isLocked(elle) || copie.state === 'untreated') {
+      l = applyPatchToLedger(l, { ...emptyPatch(), operations: [{ ...elle, resumedOperationId: copie.id }] });
+      continue;
+    }
+    l = { ...l, subOperations: l.subOperations.filter((s) => s.operationId !== id) };
+    l = applyPatchToLedger(l, resumeCopy(l, elle, copie));
+  }
+  const avant = new Set<unknown>([...ledger.operations, ...ledger.subOperations]);
+  const restent = new Set(l.subOperations.map((s) => s.id));
+  return {
+    operations: l.operations.filter((o) => !avant.has(o)),
+    subOperations: l.subOperations.filter((s) => !avant.has(s)),
+    removedSubOperations: liveSubOperations(ledger.subOperations).flatMap((s) => (restent.has(s.id) ? [] : [s.id])),
+  };
+}
+
+/**
+ * Défaire ce qu'une opération réalise — l'occurrence d'un flux, une saisie —, et cela seul : quand elle
+ * rapproche aussi sa copie d'une autre source (#577), la copie reste rapprochée. L'opération et ses copies
+ * repartent chacune de ce que l'import établit (D33) ; verrouillée, chacune garde son classement (D22).
+ * Demandé sur une copie, le geste est celui de la ligne qui compte et la rapproche.
+ */
+export function undoOccurrence(ledger: Ledger, operationId: Id): Patch {
+  const lignes = [...copiesByOperation(ledger)].flatMap(([id, copies]) => (copies.some((c) => c.id === operationId) ? [id] : []));
+  if (!lignes.length) return defaireOccurrence(ledger, operationId);
+  // Une seule ligne, hors d'un double rapprochement de la copie (#481) : chacune repart alors.
+  const patches = lignes.map((id) => defaireOccurrence(ledger, id));
+  return {
+    operations: [...new Map(patches.flatMap((p) => p.operations).map((o) => [o.id, o])).values()],
+    subOperations: patches.flatMap((p) => p.subOperations),
+    removedSubOperations: [...new Set(patches.flatMap((p) => p.removedSubOperations ?? []))],
+  };
+}
+
+function defaireOccurrence(ledger: Ledger, operationId: Id): Patch {
+  const patch = surLectureUnie(ledger, (l) => defaire(l, operationId));
+  const copies = copiesByOperation(ledger).get(operationId);
+  if (!copies || !patch.operations.length) return patch;
+  const operations = new Map(patch.operations.map((o) => [o.id, o]));
+  const removedSubOperations = [...(patch.removedSubOperations ?? [])];
+  for (const c of copies) {
+    // Un virement interne est lui aussi établi par l'import : il garde l'état et la ventilation, comme sans copie.
+    if (isLocked(c) || c.transferAccountId) continue;
+    operations.set(c.id, { ...(operations.get(c.id) ?? c), state: 'untreated' });
+    removedSubOperations.push(...subOperationsOf(ledger, c.id).map((s) => s.id));
+  }
+  const suite: Patch = { ...patch, operations: [...operations.values()], removedSubOperations };
+  // La marque se lit sur la copie (#793), que le grand livre uni de `defaire` ne montre pas : celle d'un passage.
+  const passage = previewAutomations(applyPatchToLedger(ledger, suite)).find((d) => d.operation.id === operationId);
+  if (!passage) return suite;
+  const next: Operation = { ...operations.get(operationId)! };
+  if (passage.after.oneOff) next.oneOff = true;
+  else delete next.oneOff;
+  operations.set(operationId, next);
+  return { ...suite, operations: [...operations.values()] };
+}
+
+function defaire(ledger: Ledger, operationId: Id): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
-  if (!op || !resumesSomething(op)) return patch;
-  const next: Operation = { ...op };
-  delete next.plannedFlowId;
-  delete next.plannedDate;
-  delete next.resumedOperationId;
-  patch.operations.push(next);
-  if (isLocked(op)) return patch;
-  const after = applyPatchToLedger(ledger, patch);
-  const automated = applyAutomations(after);
-  const mine = automated.operations.find((o) => o.id === op.id);
+  if (!op || !resumesSomething(op)) return emptyPatch();
+  const next = withoutLinks(op);
+  // Ce qu'elle a pris de sa copie venait de ce qui se défait : ce n'est plus un acquis (#577).
+  delete next.takenOver;
+  return repartirDeLImport(ledger, op.id, [next]);
+}
+
+/**
+ * Défaire le rapprochement d'une opération et de sa copie d'une autre source (#577, point 8) : les deux
+ * comptent ; la copie garde ce qu'elle avait et retrouve l'autre côté de son virement (`releaseCopy`).
+ * Verrouillée, l'opération garde ce qui a été décidé sur elle (D22) ; sinon, elle rend ce qu'elle tenait de
+ * la copie, et repart de ce que l'import établit pour elle seule (D33).
+ */
+function defaireCopie(ledger: Ledger, op: Operation, there: Operation): Patch {
+  const [next, ...autres] = releaseCopy(ledger, op, there);
+  if (isLocked(op)) return { ...emptyPatch(), operations: [next!, ...autres] };
+  const seule: Operation = { ...next!, state: 'untreated' };
+  if (there.oneOff) delete seule.oneOff;
+  if (!seule.transferOperationId) delete seule.transferAccountId;
+  // Son propre virement, apparié, est établi par l'import : elle ne le tenait pas de la copie (#578).
+  else seule.state = 'reconciled';
+  const vers = recognizedDestinations(applyPatchToLedger(ledger, { ...emptyPatch(), operations: [seule, ...autres] })).get(op.id);
+  if (vers) Object.assign(seule, { state: 'reconciled', transferAccountId: vers });
+  // Ce qu'elle tenait de la copie s'en va, puis les automatismes la classent.
+  const siennes = subOperationsOf(ledger, op.id).map((s) => s.id);
+  const patch = repartirDeLImport({ ...ledger, subOperations: ledger.subOperations.filter((s) => s.operationId !== op.id) }, op.id, [seule, ...autres]);
+  const posees = new Set(patch.subOperations.map((s) => s.id));
+  return { ...patch, removedSubOperations: siennes.filter((id) => !posees.has(id)) };
+}
+
+/** Écrit `operations` ; la première, `operationId`, non verrouillée, reçoit ce que les automatismes lui donnent (D33). */
+function repartirDeLImport(ledger: Ledger, operationId: Id, operations: Operation[]): Patch {
+  const patch: Patch = { ...emptyPatch(), operations: [...operations] };
+  if (isLocked(operations[0]!)) return patch;
+  const automated = applyAutomations(applyPatchToLedger(ledger, patch));
+  const mine = automated.operations.find((o) => o.id === operationId);
   if (mine) patch.operations[0] = mine;
-  patch.subOperations.push(...automated.subOperations.filter((s) => s.operationId === op.id));
-  const own = new Set(subOperationsOf(ledger, op.id).map((s) => s.id));
+  patch.subOperations.push(...automated.subOperations.filter((s) => s.operationId === operationId));
+  const own = new Set(subOperationsOf(ledger, operationId).map((s) => s.id));
   patch.removedSubOperations!.push(...(automated.removedSubOperations ?? []).filter((id) => own.has(id)));
   return patch;
 }
@@ -1211,11 +1480,13 @@ export function resumerOf(ledger: Ledger, operationId: Id): Operation | undefine
  * Ce qui empêche de supprimer ces opérations (#306, point 9) : les opérations vivantes qui en
  * reprennent une. Tant que la reprise tient, la saisie reprise ne se supprime pas — sinon
  * l'occurrence qu'elle corrigeait redeviendrait libre, et le mouvement compterait deux fois.
- * Défaire d'abord la reprise (`undoResumption`) la rend supprimable.
+ * Défaire d'abord la reprise (`undoResumption`) la rend supprimable. Une copie qui en rapproche elle-même
+ * une autre, qui reste, n'est pas retenue : la supprimer referme la chaîne (`chainClosures`, #577).
  */
 export function removalBlockers(ledger: Ledger, operationIds: Id[]): Operation[] {
   const ids = new Set(operationIds);
-  return alive(ledger.operations).filter((o) => !!o.resumedOperationId && ids.has(o.resumedOperationId) && !ids.has(o.id));
+  const refermees = chainClosures(ledger, ids);
+  return alive(ledger.operations).filter((o) => !!o.resumedOperationId && ids.has(o.resumedOperationId) && !ids.has(o.id) && !refermees.has(o.id));
 }
 
 /**
@@ -1257,7 +1528,7 @@ export function correctPlannedOperation(ledger: Ledger, flowId: Id, occurrenceDa
     op.transferOperationId = twin.id;
     patch.operations.push(twin);
   }
-  patch.subOperations.push(...flowVentilation(ledger, f, op.id));
+  patch.subOperations.push(...flowVentilation(ledger, f, op.id, { amount, date, occurrence: occurrenceDate }));
   return patch;
 }
 
@@ -1303,6 +1574,7 @@ export interface OccurrenceAnswer {
 
 /** La réponse que porte l'occurrence du flux à cette date (#549, point 7), ou rien. */
 export function occurrenceAnswer(ledger: Ledger, flowId: Id, date: ISODate): OccurrenceAnswer | undefined {
+  ledger = lectureUnie(ledger);
   const operation = occurrenceTakers(ledger).get(occurrenceKey(flowId, date))?.[0];
   if (!operation) return undefined;
   return { gesture: operation.origin !== 'manual' ? 'resumed' : operation.amount === 0 ? 'hidden' : 'entered', operation };
@@ -1402,6 +1674,7 @@ function empreinteDesPropositions(ledger: Ledger): string {
  * livre.
  */
 export function occurrenceProposals(ledger: Ledger): Map<string, OccurrenceProposal[]> {
+  ledger = lectureUnie(ledger);
   const empreinte = empreinteDesPropositions(ledger);
   const c = proposalsCache.get(ledger.operations);
   if (c && c.empreinte === empreinte) return c.byKey;
@@ -1462,7 +1735,8 @@ export function tracksOperations(ledger: Ledger, accountId: Id): boolean {
 /**
  * La date jusqu'à laquelle un compte suivi est connu, lue à `asOf` (#600) : celle de sa dernière
  * opération importée vivante, ou `asOf` si elle est antérieure ; rien pour un compte sans opération
- * importée. Une saisie, ou une opération d'un autre compte, n'y change rien.
+ * importée. Une saisie, ou une opération d'un autre compte, n'y change rien. Une opération qu'une autre
+ * source rapproche y compte : son relevé va jusqu'à elle, et reconnaître un doublon ne l'efface pas (#578).
  */
 export function knownUntil(ledger: Ledger, accountId: Id, asOf: ISODate): ISODate | undefined {
   let last: ISODate | undefined;
@@ -1495,15 +1769,16 @@ export function unknownBalanceAccounts(ledger: Ledger): Account[] {
  * (`seasonForecast`, #626) : jamais « attendu, non reçu ».
  */
 export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate, to: ISODate, asOf: ISODate, proposals: Map<string, OccurrenceProposal[]> = occurrenceProposals(ledger)): FlowOccurrence[] {
+  // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
+  const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const saisonnier = seasonalIncome(ledger, flow);
   if (saisonnier) return seasonForecast(ledger, saisonnier, from, to, asOf, proposals).map((p) => ({ date: p.date, windowEnd: p.season.windowEnd, status: 'attendue', amount: p.amount }));
+  ledger = lectureUnie(ledger);
   const takers = new Map<ISODate, Operation>();
   // Deux opérations qui reprennent la même occurrence (un double rapprochement, #481) : la plus petite par son identifiant, quel que soit l'ordre des lignes.
   const reprises = reprisesDuFlux(ledger, flow.id);
   const dates = occurrenceDates(ledger, flow, reprises);
   for (const o of reprises.sort(parId).reverse()) takers.set(dates.get(o.plannedDate!)!, o);
-  // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
-  const connu = knownUntil(ledger, flow.accountId, asOf) ?? asOf;
   const out: FlowOccurrence[] = [];
   for (const d of validOccurrences(flow, from, to)) {
     const windowEnd = addDays(d, flow.dateWindowDays);
@@ -1600,15 +1875,17 @@ export interface PipelineReport {
 /**
  * Enchaîne les étapes automatiques sur un grand livre déjà enrichi des nouvelles
  * opérations, et rend un patch cumulé ainsi qu'un rapport. `apply` reçoit chaque
- * patch intermédiaire pour que les étapes suivantes voient le résultat des précédentes.
+ * patch intermédiaire pour que les étapes suivantes voient le résultat des précédentes. `sansRapprochement` :
+ * les opérations que cet import fait rapprocher une copie d'une autre source, qu'il ne rapproche d'office de
+ * rien d'autre (#577, point 5).
  */
-export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (p: Patch) => Ledger): PipelineReport {
+export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (p: Patch) => Ledger, sansRapprochement: ReadonlySet<Id> = new Set()): PipelineReport {
   let l = ledger;
   const t = pairInternalTransfers(l);
   l = apply(t);
   const e = matchTirelireTransfers(l);
   l = apply(e);
-  const proposals = proposeMatches(l, from, to);
+  const proposals = proposeMatches(l, from, to).map((p) => (sansRapprochement.has(p.operationId) ? { ...p, auto: false } : p));
   const autoMatchedList: AutoMatchedOperation[] = [];
   for (const m of proposals.filter((p) => p.auto)) {
     const o = l.operations.find((x) => x.id === m.operationId);
@@ -1642,5 +1919,10 @@ export function applyPatchToLedger(ledger: Ledger, patch: Patch): Ledger {
   const subs = new Map(ledger.subOperations.map((a) => [a.id, a]));
   for (const a of patch.subOperations) subs.set(a.id, a);
   for (const id of patch.removedSubOperations ?? []) subs.delete(id);
-  return { ...ledger, operations: [...ops.values()], subOperations: [...subs.values()] };
+  const next: Ledger = { ...ledger, operations: [...ops.values()], subOperations: [...subs.values()] };
+  if (!patch.distinctPairs?.length && !patch.removedDistinctPairs?.length) return next;
+  const paires = new Map((ledger.distinctPairs ?? []).map((p) => [p.id, p]));
+  for (const p of patch.distinctPairs ?? []) paires.set(p.id, p);
+  for (const id of patch.removedDistinctPairs ?? []) paires.delete(id);
+  return { ...next, distinctPairs: [...paires.values()] };
 }

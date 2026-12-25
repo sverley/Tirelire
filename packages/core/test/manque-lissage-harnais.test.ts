@@ -54,6 +54,7 @@ import {
   type Ledger,
   type SmoothingPart,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const asOf = '2026-09-06';
@@ -87,7 +88,7 @@ function repondre(l: Ledger, w: ReturnType<typeof smoothingAnswer>): Ledger {
 }
 
 async function deposer(l: Ledger, siteId = 'A'): Promise<LedgerStore> {
-  const s = await LedgerStore.create({ sqlJs: SQL, siteId });
+  const s = await relie({ sqlJs: SQL, siteId });
   for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') s.setSetting(k as never, v as never);
   return s;
@@ -363,7 +364,7 @@ describe('[niveau 2] #184 · 5. la réponse s’enregistre, une par échéance',
     for (const x of encore.patch.subOperations) store.upsert('subOperations', x);
     store.upsert('shortfallAnswers', encore.answer);
 
-    const rouvert = await LedgerStore.create({ sqlJs: SQL, bytes: store.export(), verifier: true });
+    const rouvert = await relie({ sqlJs: SQL, bytes: store.export(), verifier: true });
     const s = taxe(rouvert.load())!;
     expect(s.answer?.kind).toBe('smoothing');
     expect(s.amount).toBe(0);
@@ -374,7 +375,7 @@ describe('[niveau 2] #184 · 5. la réponse s’enregistre, une par échéance',
     const s = await deposer(exampleLedger());
     expect(() => s.upsert('shortfallAnswers', { id: 'autre', needId: 'need-tf', dueDate: '2026-10-15' })).toThrow();
     s.upsert('shortfallAnswers', { id: shortfallAnswerId('need-absent', '2026-10-15'), needId: 'need-absent', dueDate: '2026-10-15' });
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).rejects.toBeInstanceOf(FormatRefused);
+    await expect(relie({ sqlJs: SQL, bytes: s.export(), verifier: true })).rejects.toBeInstanceOf(FormatRefused);
   });
 });
 
@@ -386,9 +387,9 @@ describe('[niveau 0] #184 · 5. la réponse survit au redémarrage, à la sauveg
     ];
     for (const [nom, l, genre] of variantes) {
       const a = await deposer(l, 'A');
-      const relu = await LedgerStore.create({ sqlJs: SQL, bytes: a.export() });
-      const restaure = await LedgerStore.create({ sqlJs: SQL, bytes: a.export(), verifier: true });
-      const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+      const relu = await relie({ sqlJs: SQL, bytes: a.export() });
+      const restaure = await relie({ sqlJs: SQL, bytes: a.export(), verifier: true });
+      const b = await relie({ sqlJs: SQL, siteId: 'B' });
       const [ta, tb] = memoryTransportPair();
       await Promise.all([runSync(a, ta), runSync(b, tb)]);
       for (const s of [a, relu, restaure, b]) {
@@ -403,7 +404,7 @@ describe('[niveau 0] #184 · 5. la réponse survit au redémarrage, à la sauveg
 describe('[niveau 1] #184 · 5. deux instances qui répondent à la même échéance écrivent la même réponse (I8, D58)', () => {
   it('la plus récente reste, l’autre est un conflit, et aucun lissage ne compte deux fois', async () => {
     const a = await deposer(sansReponse(), 'A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     const [t1a, t1b] = memoryTransportPair();
     await Promise.all([runSync(a, t1a), runSync(b, t1b)]);
 
@@ -549,12 +550,12 @@ describe('[niveau 0] #184 · 7. l’éditeur de la ventilation garde et modifie 
 
 describe('[niveau 1] #184 · 7. le format change de version, et la version 4 est refusée en le disant (D30, C8)', () => {
   it('un fichier de la version 4 est refusé, sans rien ouvrir', async () => {
-    const s = await LedgerStore.create({ sqlJs: SQL });
+    const s = await relie({ sqlJs: SQL });
     const db = new SQL.Database(s.export());
     db.run(`UPDATE meta SET value = '4' WHERE key = 'format_version'`);
     const ancien = db.export();
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: ancien })).rejects.toMatchObject({ reason: 'ancien' });
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: ancien })).rejects.toBeInstanceOf(FormatRefused);
+    await expect(relie({ sqlJs: SQL, bytes: ancien })).rejects.toMatchObject({ reason: 'ancien' });
+    await expect(relie({ sqlJs: SQL, bytes: ancien })).rejects.toBeInstanceOf(FormatRefused);
   });
 });
 
@@ -572,22 +573,22 @@ describe('[niveau 2] #184 · 8. le plan de l’exemple reste celui d’aujourd�
     const p = computePlan(exampleLedger(), '2026-09-06');
     const tf = line(p, 'need-tf');
     expect([tf.catchUp, tf.requested, tf.floor, tf.funded, tf.status]).toEqual([15000, 15000, 15000, 15000, 'catchUp']);
-    expect(p.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000, cushion: 60000, principalUnallocated: 339000 });
+    expect(p.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235500, funded: 235500, margin: 62500, cushion: 60000, principalUnallocated: 338500 });
     const livret = p.transfers.find((t) => t.accountId === 'acc-livret')!;
-    expect([livret.standing, livret.permanent, livret.exceptional, livret.surplus, livret.net]).toEqual([65000, 65000, 5000, 1500, 68500]);
+    expect([livret.standing, livret.permanent, livret.exceptional, livret.surplus, livret.net]).toEqual([65500, 65500, 5000, 1500, 69000]);
     expect(livret.orders.find((o) => o.tirelireId === 'env-tf')).toMatchObject({ standing: 10000, exceptional: 5000, amount: 15000 });
   });
 
   it('le 20 octobre et le 10 janvier', () => {
     const oct = computePlan(exampleLedger(), '2026-10-20');
     expect(line(oct, 'need-tf')).toMatchObject({ balance: 105000, requested: 15000, floor: 15000 });
-    expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235000, funded: 235000, margin: 63000, cushion: 60000, principalUnallocated: 249000 });
+    expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235500, funded: 235500, margin: 62500, cushion: 60000, principalUnallocated: 248000 });
     // Depuis #590, la taxe foncière prélevée le 15 octobre compte comme faite : 1 100,00 à ramener au lieu de 300,00 à virer.
-    expect(oct.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(138500 - 30000 - 110000);
+    expect(oct.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(139500 - 30000 - 110000);
     const jan = computePlan(exampleLedger(), '2027-01-10');
     expect(line(jan, 'need-tf')).toMatchObject({ balance: 140000, requested: 10000, status: 'ok' });
-    expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 289500, funded: 289500, margin: 118500, cushion: 60000, principalUnallocated: -74500 });
-    expect(jan.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(383500);
+    expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 290000, funded: 290000, margin: 118000, cushion: 60000, principalUnallocated: -77000 });
+    expect(jan.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(386000);
   });
 
   it('lues le 6 septembre, les périodes à venir demandent la même chose, et l’exemple n’annonce aucun manque : la taxe foncière a sa réponse', () => {

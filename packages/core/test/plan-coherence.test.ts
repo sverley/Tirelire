@@ -39,17 +39,17 @@ describe('[niveau 2] les deux blocs du plan découlent du même calcul (D52)', (
   it('septembre 2026 : la période courante était déjà cohérente', () => {
     const p = plan(SEPTEMBRE);
     expect(p.period.label).toBe('septembre 2026');
-    // Épargne de précaution 300 + Vacances 200 + Taxe foncière 150 + Assurance auto 50.
-    expect(demande(p, 'acc-livret')).toBe(euros(700));
-    expect(vire(p, 'acc-livret')).toBe(euros(700));
+    // Épargne de précaution 300 + Vacances 200 + Taxe foncière 150 + Assurance auto 50, et son matelas 5.
+    expect(demande(p, 'acc-livret')).toBe(euros(705));
+    expect(vire(p, 'acc-livret')).toBe(euros(705));
   });
 
   it('octobre 2026 : le virement ne redemande plus la dotation de septembre', () => {
     const p = plan(OCTOBRE);
     expect(p.period.label).toBe('octobre 2026');
-    expect(demande(p, 'acc-livret')).toBe(euros(700));
+    expect(demande(p, 'acc-livret')).toBe(euros(705));
     // Avant correction : 1 400 €, soit les dotations de septembre et d'octobre cumulées.
-    expect(vire(p, 'acc-livret')).toBe(euros(700));
+    expect(vire(p, 'acc-livret')).toBe(euros(705));
     // Taxe foncière : 100 € de croisière et 50 € de rattrapage, pas 300 €.
     const o = ordre(p, 'acc-livret', 'env-tf')!;
     expect(o.amount).toBe(euros(150));
@@ -66,9 +66,9 @@ describe('[niveau 2] les deux blocs du plan découlent du même calcul (D52)', (
     expect(tf.status).toBe('ok');
     expect(tf.requested).toBe(euros(100));
     expect(ordre(p, 'acc-livret', 'env-tf')!.amount).toBe(euros(100));
-    // Les deux blocs disent la même chose : 550 € pour les autres tirelires du livret, plus 100 €.
-    expect(demande(p, 'acc-livret')).toBe(euros(650));
-    expect(vire(p, 'acc-livret')).toBe(euros(650));
+    // Les deux blocs disent la même chose : 555 € pour les autres tirelires du livret, plus 100 €.
+    expect(demande(p, 'acc-livret')).toBe(euros(655));
+    expect(vire(p, 'acc-livret')).toBe(euros(655));
   });
 
   it('« retenu » est le solde simulé au début de la période affichée, pas le solde du jour', () => {

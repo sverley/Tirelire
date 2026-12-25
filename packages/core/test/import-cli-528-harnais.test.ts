@@ -30,8 +30,8 @@ import {
   enTetes,
   ecritureImport,
   exampleLedger,
-  exportBundleFor,
-  importBundle,
+  makeBundleFile,
+  receiveBundleFile,
   lireReleve,
   preparerReleve,
   profilDuReleve,
@@ -41,10 +41,10 @@ import {
   type ImportPreparation,
   type ImportProfile,
   type Operation,
-  type StateBundle,
 } from '../src/index.js';
 import { COMMANDES, executer, generateurIds, type Commande } from '../bin/commandes.js';
 import { TEMOINS_ROUGES, lancerSansSortie } from './sans-sortie-cli.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -63,7 +63,7 @@ const op = (id: string, accountId: string, date: string, label: string, amount: 
 
 /** L'exemple écrit ligne à ligne ; `numeros` : le compte principal et le livret portent leur numéro ; `plus`, des opérations connues. */
 async function base({ numeros = true, plus = true } = {}): Promise<Uint8Array> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
+  const store = await relie({ sqlJs: SQL, siteId: 'fabrique' });
   const ex = exampleLedger();
   for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);
@@ -134,7 +134,7 @@ function poser(octets: Uint8Array, releves: Record<string, string | Uint8Array> 
 }
 
 async function lignes(octets: Uint8Array): Promise<Map<string, Record<string, unknown>>> {
-  const s = await LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true });
+  const s = await relie({ sqlJs: SQL, bytes: octets, verifier: true });
   const m = new Map(s.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r.v]));
   s.close();
   return m;
@@ -292,13 +292,13 @@ describe('[niveau 1] #528 · 3. les doublons', () => {
     const d = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier)).json();
     expect(d['preview']).toMatchObject({ new: 4, exact: 0, probable: 2, unmapped: 1, unmappedAccounts: [LIVRET] });
     expect(d['preview']['probables']).toEqual([
-      expect.objectContaining({ line: 4, label: 'CARTE BOULANGERIE COIN', resembles: { operationId: 'op-connue-boul', operationLabel: 'CARTE BOULANGERIE DU COIN', date: '2026-11-10', label: 'CARTE BOULANGERIE DU COIN' }, similarityPct: 100, import: false }),
-      expect.objectContaining({ line: 5, label: 'CB MAGASIN', similarityPct: 0, import: true }),
+      expect.objectContaining({ line: 4, label: 'CARTE BOULANGERIE COIN', resembles: { operationId: 'op-connue-boul', operationLabel: 'CARTE BOULANGERIE DU COIN', date: '2026-11-10', label: 'CARTE BOULANGERIE DU COIN' }, similarityPct: 100, same: true }),
+      expect.objectContaining({ line: 5, label: 'CB MAGASIN', similarityPct: 0, same: false }),
     ]);
-    expect(d['toImport']).toBe(5);
-    const garde = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--doublons', JSON.stringify({ 4: true, 5: false })], dossier)).json();
-    expect(garde['preview']['probables'].map((p: any) => p.import)).toEqual([true, false]);
-    expect(garde['toImport']).toBe(5);
+    expect(d['toImport']).toBe(6);
+    const garde = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--doublons', JSON.stringify({ 4: false, 5: true })], dossier)).json();
+    expect(garde['preview']['probables'].map((p: any) => p.same)).toEqual([false, true]);
+    expect(garde['toImport']).toBe(6);
   });
 
   it('rien à importer : la commande le dit avec les nombres, code 1, rien d’écrit', async () => {
@@ -308,7 +308,7 @@ describe('[niveau 1] #528 · 3. les doublons', () => {
     expect(v.code, v.erreur).toBe(0);
     const avant = readFileSync(chemin);
     const encore = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier);
-    expect([encore.code, encore.erreur]).toEqual([1, expect.stringContaining('Rien n’est à importer : 0 nouvelle(s), 5 déjà connue(s), 1 doublon(s) probable(s) non retenu(s), 1 dans des comptes ignorés.')]);
+    expect([encore.code, encore.erreur]).toEqual([1, expect.stringContaining('Rien n’est à importer : 0 nouvelle(s), 6 déjà connue(s), 1 dans des comptes ignorés.')]);
     expect(readFileSync(chemin)).toEqual(avant);
   });
 });
@@ -326,14 +326,14 @@ describe('[niveau 1] #528 · 4 et 6. importer : les mêmes lignes et le même bi
       expect(e.code, e.erreur).toBe(0);
       expect(e.json()['report']).toEqual(proposition['report']);
       const [at, site] = (proposition['proposal'] as string).split('.');
-      const store = await LedgerStore.create({ sqlJs: SQL, bytes: BASE, verifier: true, instance: { siteId: site! }, now: () => Number(at) });
+      const store = await relie({ sqlJs: SQL, bytes: BASE, verifier: true, instance: { siteId: site! }, now: () => Number(at) });
       const vu: Vu = {};
       const bilan = await parLeCoeur(store, octetsReleve, nom, cas.choix, generateurIds(Number(at), site!), vu);
       // Ajouté par l'auditeur : chaque valeur de l'aperçu vient de la fonction du cœur que l'écran appelle pour la montrer (point 6).
       const { new: nouvelles, exact, probable, unmapped } = vu.prep!.counts;
       expect(proposition['preview']).toMatchObject({ new: nouvelles, exact, probable, unmapped, unmappedAccounts: vu.prep!.unmappedAccounts });
-      expect(proposition['preview']['probables'].map((d: any) => [d.line, d.resembles.operationId, d.similarityPct, d.import])).toEqual(
-        vu.apercu!.probables.map((d) => [d.candidate.row.line, d.resembles.id, d.similarityPct, d.import]),
+      expect(proposition['preview']['probables'].map((d: any) => [d.line, d.resembles.operationId, d.similarityPct, d.same])).toEqual(
+        vu.apercu!.probables.map((d) => [d.candidate.row.line, d.resembles.id, d.similarityPct, d.same]),
       );
       expect(proposition['toImport']).toBe(vu.apercu!.operations.length);
       // Ajouté par l'auditeur : l'enchaînement, du jour de la première opération importée au lendemain de la dernière (point 4).
@@ -402,39 +402,40 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
     const releve = ofx();
     const { dossier, chemin } = poser(BASE, { 'r.ofx': releve });
     // L'application, sur la même base exportée avant : elle importe le relevé par les fonctions de l'écran.
-    const app = await LedgerStore.create({ sqlJs: SQL, bytes: BASE, verifier: true });
+    const app = await relie({ sqlJs: SQL, bytes: BASE, verifier: true });
     await parLeCoeur(app, new TextEncoder().encode(releve), 'r.ofx', RELEVES['releve.ofx'].choix);
     const args = ['importer', 'budget.sqlite', '--releve', 'r.ofx', ...RELEVES['releve.ofx'].demande];
     const p = await jouer(args, dossier);
     expect(p.code, p.erreur).toBe(0);
     expect((await jouer([...args, '--valider', p.json()['proposal']], dossier)).code).toBe(0);
     // Les paquets, dans les deux sens.
-    writeFileSync(join(dossier, 'app.json'), JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
+    await relierLeFichier(chemin);
+    writeFileSync(join(dossier, 'app.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
     expect((await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json', '--valider', (await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier)).json()['proposal']], dossier)).code).toBe(0);
     const recu = await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier);
     expect(recu.code, recu.erreur).toBe(0);
     const fait = await jouer(['faire-paquet', 'budget.sqlite'], dossier);
     expect(fait.code, fait.erreur).toBe(0);
     const pq = fait.json();
-    importBundle(app, JSON.parse(readFileSync(pq['bundle'], 'utf8')) as StateBundle);
-    const session = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true });
+    await receiveBundleFile(app, readFileSync(pq['bundle'], 'utf8'));
+    const session = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true });
     const ventilees = (s: LedgerStore) => coeur.liveSubOperations(s.load().subOperations).filter((x) => /LOYER|PRET/.test(coeur.alive(s.load().operations).find((o) => o.id === x.operationId)?.label ?? ''));
     for (const s of [app, session]) {
       const ops = coeur.alive(s.load().operations).filter((o) => o.date >= '2026-11-05' && o.origin === 'imported' && !o.id.startsWith('op-connue'));
       const ids = ops.map((o) => o.id);
       expect(new Set(ids).size).toBe(ids.length);
-      // La boulangerie, doublon probable d'une opération connue, n'est pas retenue (point 3).
-      expect(ops).toHaveLength(LIGNES.length - 1);
+      // La boulangerie, même opération qu'une connue, s'importe et en prend la place (#577).
+      expect(ops).toHaveLength(LIGNES.length);
       // Le loyer et le prêt, rapprochés d'office, chacun d'une seule part, la même des deux côtés.
       expect(ventilees(s).map((x) => x.share.kind)).toEqual(['variable', 'variable']);
-      (await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).close();
+      (await relie({ sqlJs: SQL, bytes: s.export(), verifier: true })).close();
     }
     expect(ventilees(session).map((x) => x.id).sort()).toEqual(ventilees(app).map((x) => x.id).sort());
     expect(coeur.alive(session.load().operations).map((o) => o.id).sort()).toEqual(coeur.alive(app.load().operations).map((o) => o.id).sort());
     session.close();
     app.close();
     const encore = await jouer(args, dossier);
-    expect([encore.code, encore.erreur]).toEqual([1, expect.stringContaining('Rien n’est à importer : 0 nouvelle(s), 6 déjà connue(s), 1 doublon(s) probable(s) non retenu(s)')]);
+    expect([encore.code, encore.erreur]).toEqual([1, expect.stringContaining('Rien n’est à importer : 0 nouvelle(s), 7 déjà connue(s)')]);
   });
 });
 

@@ -12,34 +12,41 @@ import {
   carteDeLOrdre,
   ecrireDansLeBrouillon,
   montrerLeBrouillon,
+  operationsReclassees,
   ordreEnregistre,
   tirelireEnregistree,
   partsDeLOrdre,
   preparerValidation,
+  projetUneFoisValide,
   reglerDansLeBrouillon,
   retirerDuBrouillon,
   type Brouillon,
   type CarteDOrdre,
   type SectionAssistant,
 } from './assistant-brouillon.js';
-import { CLES_TABLES_BUDGET, designationsDesRetraits, ligneBudgetDuModele, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele } from './budget-json.js';
+import { CLES_TABLES_BUDGET, COLONNE_PLACE, designationsDesRetraits, ligneBudgetDuModele, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele, type PlaceRelative } from './budget-json.js';
+import { reclassements, type OperationReclassee } from './reclassement.js';
 import { conflictDifferences, type ConflictDifferences } from './echange.js';
 import { AccountsSection, type AccountsTarget } from './ecran-comptes.js';
 import { IncomeChargesSection, type FlowsTarget, type IncomeChargeKind } from './ecran-flux.js';
 import { TirelireSection, type TirelireGenre, type TirelireTarget } from './ecran-tirelires.js';
 import { CategorySection } from './ecran-categories.js';
 import { openAccounts } from './ecran-configuration.js';
+import type { PlanWarningAlert } from './alertes.js';
 import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
-import { orderToPlace } from './ecran-plan.js';
+import { orderedPlanWarnings, orderToPlace } from './ecran-plan.js';
 import { aideCategorie, type FluxPropose } from './aides.js';
 import { addDays, parseDate } from './dates.js';
-import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type PlannedFlow, type Tirelire } from './model.js';
+import { MAIN_ACCOUNT_ID, activeAt, alive, flowTirelireIds, standingOrderTarget, type Id, type ISODate, type Ledger, type OperationState, type PlannedFlow, type Share, type SubOperation, type Tirelire } from './model.js';
 import { budgetPeriodContaining, type Period } from './periods.js';
 import { computePlan, type Plan, type PlanTransfer, type PlanWarning } from './plan.js';
+import type { SqlValue } from './store.js';
 import { realignReserve } from './revenu-reparti.js';
 import { TABLES, type LedgerKey } from './schema.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
 import { budgetSuggestions, suggestedOrder, type AccountSuggestion, type CategorySuggestion, type OrderSuggestion, type TirelireSuggestion } from './suggestions.js';
+
+export type { ClassementDOperation, OperationReclassee, PartDeClassement } from './reclassement.js';
 
 // ── Les étapes ────────────────────────────────────────────────────────────────────────────────
 
@@ -462,8 +469,13 @@ export interface ConflitDit {
   id: string;
   retenue: LigneModele | null;
   ecartee: LigneModele | null;
-  /** Ce qui distingue les deux versions, comme l'affichage des conflits le lit (`conflictDifferences`), colonnes dans l'ordre de la table. */
-  differences: ConflictDifferences;
+  /** Ce qui distingue les deux versions, comme l'affichage des conflits le lit (`conflictDifferences`), colonnes dans l'ordre de la table ; un automatisme déplacé, par sa place (#761). */
+  differences: DifferencesDuConflit;
+}
+
+/** Les différences d'un conflit de budget : celles de l'affichage des conflits, et la place d'un automatisme, en numéro ou par rapport à un autre. */
+export interface DifferencesDuConflit extends Omit<ConflictDifferences, 'columns'> {
+  columns: Array<{ column: string; kept: SqlValue | PlaceRelative; discarded: SqlValue | PlaceRelative }>;
 }
 
 export interface DifferenceDeLAssistant {
@@ -505,7 +517,7 @@ export function ordresTouches(difference: DifferenceBudget, ordres: PlannedFlow[
 const cleDeTable = (nom: string): CleTableBudget | undefined => CLES_TABLES_BUDGET.find((k) => TABLES[k]!.name === nom);
 
 /** Ce qui distingue les deux versions d'un conflit de budget, par la fonction de l'affichage des conflits (D58). */
-function differencesDuConflit(c: ConflitBudget): ConflictDifferences {
+function differencesDuConflit(c: ConflitBudget): DifferencesDuConflit {
   const cle = cleDeTable(c.table);
   if (!cle) {
     const v = (l: LigneModele | null) => (l ? JSON.stringify(l['value'] ?? null) : null);
@@ -524,7 +536,7 @@ function differencesDuConflit(c: ConflitBudget): ConflictDifferences {
     hlc: '',
     v: l ? ligneBudgetDuModele(cle, l).v : { deleted_at: 'retirée' },
   });
-  const d = conflictDifferences({
+  const d: DifferencesDuConflit = conflictDifferences({
     id: '',
     table: c.table,
     rowId: c.id,
@@ -534,6 +546,8 @@ function differencesDuConflit(c: ConflitBudget): ConflictDifferences {
   });
   const ordre = TABLES[cle]!.columns.map((x) => x.col);
   d.columns.sort((a, b) => ordre.indexOf(a.column) - ordre.indexOf(b.column));
+  // Un automatisme déplacé des deux côtés (#761) : sa place, jamais sa clé.
+  if (c.place) d.columns.push({ column: COLONNE_PLACE, kept: (c.retenue?.[COLONNE_PLACE] as number | PlaceRelative) ?? null, discarded: (c.ecartee?.[COLONNE_PLACE] as number | PlaceRelative) ?? null });
   return d;
 }
 
@@ -594,6 +608,13 @@ export function differenceDeLAssistant(
   };
 }
 
+// ── Les opérations que les automatismes reclassent (#761) ─────────────────────────────────────
+
+/** Les opérations que la validation reclassera, de la plus récente à la plus ancienne, en valeurs (`operationsReclassees`). */
+export function apercuDesOperations(difference: DifferenceBudget, montre: Ledger, avant: Ledger): OperationReclassee[] {
+  return reclassements(operationsReclassees(difference, montre, avant));
+}
+
 // ── Le résumé ─────────────────────────────────────────────────────────────────────────────────
 
 /** Ce que le résumé dit du Plan de la période en cours, une fois l'assistant validé (D52, D53). */
@@ -604,6 +625,8 @@ export interface PlanDuResume {
   manques: DueDateShortfall[];
   /** Les avertissements du plan que l'écran Plan montre : sans ceux qui se lisent sur un solde, que le Bilan dit (#473, #474). */
   avertissements: PlanWarning[];
+  /** Les mêmes, dans l'ordre de l'écran, chacun avec ce qu'il nomme et ses montants (`orderedPlanWarnings`, #548). */
+  signales: PlanWarningAlert[];
   /** Ses annonces : ces avertissements et les échéances en manque ; aucune, « Tout est finançable ». */
   annonces: number;
   /** Les besoins en vigueur à la date de lecture, dont les dotations sont demandées. */
@@ -634,7 +657,7 @@ function reserveDuBloc(lignes: Plan['incomes'], sens: 1 | -1): ReserveDuResume |
   return tirelires.length ? { total: tirelires.reduce((s, t) => s + t.amount, 0), tirelires } : undefined;
 }
 
-/** Ce que le résumé dit du plan, lu sur ce que l'assistant montre comme le Plan le lit (`Plan.svelte`). */
+/** Ce que le résumé dit du plan, lu comme le Plan le lit (`Plan.svelte`), sur le projet tel que la validation le laissera (`projetUneFoisValide`). */
 export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = computePlan(montre, asOf)): PlanDuResume {
   const manques = shortfallsForPeriod(dueDateShortfalls(montre, asOf), plan.period, asOf);
   const avertissements = plan.warnings.filter((w) => !(BALANCE_WARNING_CODES as readonly string[]).includes(w.code));
@@ -647,6 +670,7 @@ export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = compute
     period: plan.period,
     manques,
     avertissements,
+    signales: orderedPlanWarnings(montre, asOf),
     annonces: avertissements.length + manques.length,
     besoinsEnVigueur: alive(montre.needs).filter((n) => activeAt(n, asOf)).length,
     nonAffecteSignale: plan.warnings.some((w) => w.code === 'principalOverdrawn'),
@@ -657,6 +681,8 @@ export function planDuResume(montre: Ledger, asOf: ISODate, plan: Plan = compute
 export interface ResumeDeLAssistant {
   montre: Ledger;
   difference: DifferenceDeLAssistant;
+  /** Les opérations que la validation reclassera, avant et après (#761) ; vide si les automatismes ne changent pas. */
+  operations: OperationReclassee[];
   plan: PlanDuResume;
   /** Les tirelires dont le résumé demande où elles dorment, avec leur placement voulu (D38). */
   placements: Tirelire[];
@@ -678,7 +704,7 @@ export function resumeDeLAssistant(projet: Ledger, b: Brouillon, asOf: ISODate):
   const montre = montrerLeBrouillon(projet, b);
   const principal = comptePrincipalMontre(montre);
   const { difference, preparation } = preparerValidation(projet, b);
-  const plan = planDuResume(montre, asOf);
+  const plan = planDuResume(projetUneFoisValide(projet, b, montre), asOf);
   const ordres = ordresMontres(montre, principal);
   return {
     montre,
@@ -688,6 +714,7 @@ export function resumeDeLAssistant(projet: Ledger, b: Brouillon, asOf: ISODate):
       ordresEnregistresLaisses(projet, montre, principal),
       preparation.ok ? designationsDesRetraits(difference, projet, preparation) : [],
     ),
+    operations: preparation.ok ? apercuDesOperations(difference, montre, projet) : [],
     plan,
     placements: placementsDemandes(montre, asOf, b.section),
     ordres: ordres.map((f) => ({

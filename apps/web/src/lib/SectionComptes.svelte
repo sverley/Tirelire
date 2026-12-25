@@ -73,7 +73,7 @@
       <input class="mt" value={centsToInput(a.openingBalance)} inputmode="decimal" onchange={(e) => s.editAccountBalance(a, e.currentTarget.value)} />
       <span class="pill">principal</span>
       <span></span>
-      <label class="coussin">
+      <label class="coussin" data-reglage="marge">
         <span class="muted small"><strong>Marge minimum</strong> Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.</span>
         <input class="mt" value={centsToInput(s.coussin)} inputmode="decimal" aria-label="Marge minimum" onchange={(e) => s.editCoussin(e.currentTarget.value)} />
       </label>

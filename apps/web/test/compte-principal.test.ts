@@ -60,6 +60,8 @@ import {
   type Plan,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { RelaisEnMemoire } from './relaisEnMemoire';
+import { relie } from './jeuDEssai';
 
 const SQL = await initSqlJs();
 const AUJOURD_HUI = '2026-09-06';
@@ -80,7 +82,7 @@ const UNE_MINUTE = 60_000;
  * plus grand écrit des lignes plus récentes. Jamais d'identité imposée : c'est au dépôt.
  */
 function naissance(decalage = 0, bytes?: Uint8Array): Promise<LedgerStore> {
-  return LedgerStore.create({ sqlJs: SQL, now: () => Date.now() + decalage, ...(bytes ? { bytes } : {}) });
+  return relie({ sqlJs: SQL, now: () => Date.now() + decalage, ...(bytes ? { bytes } : {}) });
 }
 
 function lignes(store: LedgerStore, cle: Cle): Ligne[] {
@@ -172,26 +174,7 @@ async function parFichier(a: LedgerStore, b: LedgerStore): Promise<[unknown, unk
   return [ra, rb];
 }
 
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-209', passphrase: 'phrase du foyer 209' };
-
-/** Un relais en mémoire, au contrat de `apps/hebergement/serveur/relais.php` : rien ne sort de la machine. */
-function relaisFactice(): void {
-  const depots: Array<Record<string, unknown> & { id: number; site?: unknown }> = [];
-  const repondre = (corps: unknown) => new Response(JSON.stringify(corps), { status: 200, headers: { 'content-type': 'application/json' } });
-  const faux = async (entree: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url);
-    if ((init?.method ?? 'GET').toUpperCase() === 'POST') {
-      const corps = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const id = depots.length + 1;
-      depots.push({ ...corps, id });
-      return repondre({ id });
-    }
-    const site = url.searchParams.get('site') ?? '';
-    const apres = Number(url.searchParams.get('after') ?? 0);
-    return repondre({ records: depots.filter((r) => r.id > apres && r.site !== site) });
-  };
-  vi.stubGlobal('fetch', faux);
-}
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -199,7 +182,7 @@ afterEach(() => {
 
 /** Par le relais : A dépose, B dépose et retire, A retire. */
 async function parRelais(a: LedgerStore, b: LedgerStore): Promise<[unknown, unknown]> {
-  relaisFactice();
+  new RelaisEnMemoire().brancher();
   const ra1 = await relaySync(a, RELAIS);
   const rb = await relaySync(b, RELAIS);
   const ra2 = await relaySync(a, RELAIS);
@@ -287,7 +270,7 @@ describe('[niveau 1] #209 · 1. toute base a son compte principal', () => {
     const avant = await naissance();
     renseigner(avant);
     const { siteId, lastHlc } = avant.instanceState();
-    const s = await LedgerStore.create({ sqlJs: SQL, instance: { siteId, ...(lastHlc ? { lastHlc } : {}) } });
+    const s = await relie({ sqlJs: SQL, instance: { siteId, ...(lastHlc ? { lastHlc } : {}) } });
     verifierSansGeste(s, principaux(s), 'base après « Repartir »');
     verifierPlanSansAbsence(plan(s), 'base après « Repartir »');
   });

@@ -3,12 +3,19 @@
   ce qui se lit, caractère pour caractère, blancs compris. Sans presse-papiers, le geste dit que rien
   n'a été copié et sélectionne le libellé, qui se copie à la main (C2). Écrit une fois, pour le résumé
   de l'assistant, la carte d'un compte de l'écran Plan et le rapport, qui copie de même le montant à
-  poser (`quoi`, #629, point 9).
+  poser (`quoi`, #629, point 9), et pour l'adresse de l'application à autoriser chez un service (#614).
 -->
 <script lang="ts">
   import { copierTexte } from './consigneOrdre';
 
-  let { libelle, quoi = 'libellé' }: { libelle: string; quoi?: 'libellé' | 'montant' } = $props();
+  let { libelle, quoi = 'libellé' }: { libelle: string; quoi?: 'libellé' | 'montant' | 'adresse' } = $props();
+
+  const DIT = {
+    libellé: { intitule: 'Libellé à recopier chez votre banque', le: 'le libellé', selectionne: 'sélectionné, copiez-le' },
+    montant: { intitule: 'Montant à saisir chez votre banque', le: 'le montant', selectionne: 'sélectionné, copiez-le' },
+    adresse: { intitule: 'Adresse de Tirelire, à autoriser chez le service', le: 'l’adresse', selectionne: 'sélectionnée, copiez-la' },
+  };
+  const dit = $derived(DIT[quoi]);
 
   let etat = $state<'' | 'copie' | 'echec'>('');
   let champ = $state<HTMLElement | undefined>(undefined);
@@ -32,15 +39,15 @@
 <div class="libelle-a-copier">
   <div class="ligne-libelle">
     <div class="quoi">
-      <span class="muted small">{quoi === 'montant' ? 'Montant à saisir' : 'Libellé à recopier'} chez votre banque</span>
+      <span class="muted small">{dit.intitule}</span>
       <span class="libelle num" bind:this={champ}>{libelle}</span>
     </div>
-    <button class="btn small" type="button" aria-label={`Copier le ${quoi} ${libelle}`} onclick={copier}>Copier</button>
+    <button class="btn small" type="button" aria-label={`Copier ${dit.le} ${libelle}`} onclick={copier}>Copier</button>
   </div>
   {#if etat === 'copie'}
-    <p class="small retour" role="status">{quoi === 'montant' ? `Montant copié : ${libelle}` : 'Libellé copié.'}</p>
+    <p class="small retour" role="status">{quoi === 'montant' ? `Montant copié : ${libelle}` : quoi === 'adresse' ? 'Adresse copiée.' : 'Libellé copié.'}</p>
   {:else if etat === 'echec'}
-    <p class="small retour neg" role="status">Rien n’a été copié : le {quoi} est sélectionné, copiez-le à la main.</p>
+    <p class="small retour neg" role="status">Rien n’a été copié : {dit.le} est {dit.selectionne} à la main.</p>
   {/if}
 </div>
 

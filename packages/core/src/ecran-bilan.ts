@@ -12,8 +12,8 @@
  *
  * Rien ne s'écrit ici (I10).
  */
-import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert } from './alertes.js';
-import { computeForecast, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
+import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert } from './alertes.js';
+import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
 import { addMonths, longDate } from './dates.js';
@@ -45,6 +45,8 @@ export interface Situation {
   principalUnknown: boolean;
   /** Pour chaque compte en manque dans la période, les virements qui le couvrent (#590, point 8) ; absent des autres. */
   covers: Array<ShortfallCover & { accountId: Id }>;
+  /** Le solde prévu jour par jour des comptes ; absent d'un solde inconnu, et d'un compte où rien ne bouge sur ces jours (#475). */
+  paths: BalancePath[];
 }
 
 /**
@@ -123,14 +125,31 @@ function readCovers(ledger: Ledger, today: ISODate, periods: Period[]): Array<(b
 
 /** Le point le plus bas d'un solde prévu depuis `from`, chaque virement de `transfers` arrivé à sa date limite. */
 function lowestWith(b: ForecastBalance, from: ISODate, transfers: CoveringTransfer[]): Shortfall {
-  const events = [...b.movements, ...transfers.map((x) => ({ date: x.before, amount: x.amount }))];
-  let solde = b.start + events.reduce((s, m) => (m.date <= from ? s + m.amount : s), 0);
-  let low: Shortfall = { date: from, amount: solde };
-  for (const date of [...new Set(events.map((m) => m.date))].filter((d) => d > from).sort()) {
-    solde += events.reduce((s, m) => (m.date === date ? s + m.amount : s), 0);
-    if (solde < low.amount) low = { date, amount: solde };
-  }
-  return low;
+  return lowestPoint(balancePoints(b.start, [...b.movements, ...transfers.map((x) => ({ date: x.before, amount: x.amount }))], from));
+}
+
+/**
+ * Le solde prévu d'un compte sur les jours où se cherche son manque (#475) : de la date de lecture à la fin de la
+ * période en cours, du début à la fin d'une période à venir. Le dernier point vaut son solde prévu, et le plus bas,
+ * quand il est négatif, est son manque.
+ */
+export interface BalancePath {
+  accountId: Id;
+  from: ISODate;
+  to: ISODate;
+  /** Le solde à la fin de `from`, puis à la fin de chaque jour où il y a un mouvement. */
+  points: BalancePoint[];
+  lowest: BalancePoint;
+}
+
+/** Les comptes au solde connu dont un mouvement tombe sur ces jours. */
+function balancePaths(forecast: Forecast, period: Period, today: ISODate): BalancePath[] {
+  const from = period.start > today ? period.start : today;
+  return forecast.accounts.flatMap((a): BalancePath[] => {
+    if (a.unknownBalance || !a.movements.some((m) => m.date >= from)) return [];
+    const points = balancePoints(a.start, a.movements, from);
+    return [{ accountId: a.id, from, to: period.end, points, lowest: lowestPoint(points) }];
+  });
 }
 
 /** « Où j'en suis » pour la période choisie (#473, point 2). */
@@ -149,6 +168,7 @@ export function readSituation(ledger: Ledger, period: Period, today: ISODate): S
       const cover = lire?.(a).cover;
       return cover ? [{ accountId: a.id, ...cover }] : [];
     }),
+    paths: balancePaths(forecast, period, today),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
     principalUnallocated: enCours.totals.principalUnallocated,
     principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),
@@ -175,13 +195,13 @@ export interface BalanceShortfall {
   cover?: ShortfallCover;
 }
 
-export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | RecurringAdjustmentAlert | DueDateAdjustmentAlert | PlacementAdjustmentAlert | FlowAdjustmentAlert | CushionCutAlert;
+export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | BufferFullAlert | BufferSpentAlert | RecurringAdjustmentAlert | DueDateAdjustmentAlert | PlacementAdjustmentAlert | FlowAdjustmentAlert | CushionCutAlert;
 
 /** Les avertissements du plan qui se lisent sur un solde, et qui quittent le Plan (#473, point 3, v). */
 export const BALANCE_WARNING_CODES = ['principalOverdrawn', 'payoutShort', 'settlementBlocked'] as const;
 export type BalanceWarningAlert = Extract<PlanWarningAlert, { code: (typeof BALANCE_WARNING_CODES)[number] }>;
 
-const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'flowAdjustment', 'cushionCut'] as const;
+const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'flowAdjustment', 'cushionCut'] as const;
 
 export interface ToAdjust {
   /** i. Les échéances en manque, ou déjà répondues, que le plan signale dans l'une des périodes, une fois chacune. */
@@ -258,6 +278,11 @@ export interface BilanOpening {
   showsGroups: boolean;
   /** Un budget a été commencé : un besoin ou un lissage décidé (`hasBudget`), ou un flux prévu. */
   budgetStarted: boolean;
+  /**
+   * Aucun budget (U5, #39) : ni tirelire, ni besoin, ni flux prévu, ni lissage décidé vivants. Une tirelire
+   * sans besoin suffit à ce qu'il y en ait un, sans qu'il soit commencé. Le Plan et Opérations le lisent aussi.
+   */
+  withoutBudget: boolean;
 }
 
 /**
@@ -267,7 +292,11 @@ export interface BilanOpening {
  */
 export function readBilanOpening(ledger: Ledger, today: ISODate): BilanOpening {
   const budgetStarted = hasBudget(ledger) || alive(ledger.plannedFlows).length > 0;
-  return { showsGroups: budgetStarted || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0, budgetStarted };
+  return {
+    showsGroups: budgetStarted || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0,
+    budgetStarted,
+    withoutBudget: !budgetStarted && alive(ledger.tirelires).length === 0 && alive(ledger.needs).length === 0,
+  };
 }
 
 // ── Ce qui a été dépensé, et le budget période par période (#530) ─────────────────────────────
@@ -333,7 +362,7 @@ export interface Adoption {
  * suggestion, dont la suggestion est la cible, ou sans besoin récurrent en vigueur.
  */
 export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate, id: Id): Adoption | { ok: false; message: string } {
-  if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie : le Bilan n’y propose pas de cible.` };
+  if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie, ou a une sous-catégorie rattachée à une autre tirelire : le Bilan n’y propose pas de cible.` };
   const tirelire = alive(ledger.tirelires).find((t) => t.id === r.tirelireId);
   if (!tirelire) return { ok: false, message: `La tirelire de « ${r.name} » n’existe plus.` };
   if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de cible suggérée : il faut au moins deux périodes de dépenses terminées, sans historique partiel.` };

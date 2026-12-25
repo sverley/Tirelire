@@ -50,7 +50,7 @@ function exemple(flux: PlannedFlow[], besoin: Partial<Need> = {}): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
   l.accounts.push({ id: P, name: 'Compte courant', kind: 'principal', openingBalance: euros(5000), openingDate: '2026-01-01' }, { id: 'c2', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01' });
   l.plannedFlows.push({ id: 'salaire', name: 'Salaire', kind: 'income', amount: euros(3000), accountId: P, periodicity: tous(1, '2026-01-02'), dateWindowDays: 5 }, ...structuredClone(flux));
-  const vide = { placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' as const } };
+  const vide = { placement: [], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' as const }] };
   l.tirelires.push({ id: 'maison', name: 'Maison', ...vide }, { id: 'autre', name: 'Autre', ...vide });
   l.needs.push({ ...RECURRENT, ...besoin });
   l.categories.push({ id: 'logement', name: 'Logement', nature: 'expense', tirelireId: 'maison' }, { id: 'jardin', name: 'Jardin', nature: 'expense', tirelireId: 'autre' }, { id: 'abri', name: 'Abri', nature: 'expense', tirelireId: 'maison' });
@@ -241,7 +241,7 @@ describe('[niveau 1] #721 — une tirelire (points 7 à 9)', () => {
     // Le report ne refait un solde passé que s'il en reste un avant la période en cours.
     const deux = b.ouvrirLe('2026-03-01', undefined, 'none');
     expect(deux).toMatchObject({ ok: false, question: { asOf: LE_10, flows: [{ name: 'Loyer', count: 2 }] } });
-    expect(deux.ok || deux.message).toMatch(/^Le report vaut pour toutes les périodes.*Changer la date du solde initial change/);
+    expect(deux.ok || deux.message).toMatch(/^Changer le report depuis l’ouverture.*l’enregistrant seul.*Changer la date du solde initial change/);
     expect(marge(b.l(), '2026-03')).toBe(2900);
     expect(b.ouvrirLe('2026-06-01', 'aussi-le-passe')).toEqual({ ok: true });
     expect(marge(b.l(), '2026-03')).toBe(2200);

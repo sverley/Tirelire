@@ -5,8 +5,9 @@
  */
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { LedgerStore, exportBundle } from '@tirelire/core';
+import { LedgerStore, makeBundleFile } from '@tirelire/core';
 import { allerA, app, attendre, cliquer, ecran, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { relie, relier } from './jeuDEssai';
 
 const compte = (id: string, name: string) => ({ id, name, kind: 'courant' as const, currency: 'EUR', tracksSettlement: false });
 /** Ce que l’écran montre : son texte et la valeur de ses champs (le nom d’un compte se corrige sur sa ligne). */
@@ -73,9 +74,9 @@ describe('#640 · le projet que l’état donne aux écrans', () => {
     };
     expect(() => app.validerAssistant()).toThrow('écriture en échec');
     await rendu();
-    // Chaque écriture est sa propre transaction : la première reste, la seconde est annulée.
+    // La validation de l'assistant est une seule suite d'écritures (#761) : la première s'annule avec la seconde.
     expect(app.ledger).toEqual(app.store.load());
-    expect(lEcran()).toContain('Compte annulé A');
+    expect(lEcran()).not.toContain('Compte annulé A');
     expect(lEcran()).not.toContain('Compte annulé B');
     depot.writeRow = ecrire;
     app.validerAssistant();
@@ -85,9 +86,10 @@ describe('#640 · le projet que l’état donne aux écrans', () => {
 
   it('[niveau 2] point 2 — le champ des réglages montre, sans être rouvert, ce qu’un paquet de synchronisation reçu apporte', async () => {
     await ouvrirLApplication();
-    const autre = await LedgerStore.create({ sqlJs: await initSqlJs() });
+    relier(app.store);
+    const autre = await relie({ sqlJs: await initSqlJs() });
     autre.setSetting('principalCushion', 64000);
-    const paquet = JSON.stringify(exportBundle(autre));
+    const paquet = (await makeBundleFile(autre)).text;
     autre.close();
     await ecran('Réglages');
     expect(lEcran()).not.toContain('640,00');

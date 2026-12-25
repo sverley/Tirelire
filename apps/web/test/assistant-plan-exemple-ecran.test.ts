@@ -31,7 +31,7 @@ const lireLeResume = () => ({
   montants: tous('main .card > .row')
     .filter((r) => !r.querySelector('.label strong'))
     .map((r): [string, string] => [t(r.querySelector('.label')), t(r.querySelector('.num'))]),
-  annonces: tous('main .warnings > div').map(t),
+  annonces: tous('main .warnings .texte').map(t),
   manques: tous('main .card.warn .row')
     .filter((r) => t(r.querySelector('.label')).includes('échéance du'))
     .map((r): [string, string, string] => [t(r.querySelector('.label strong')), t(r.querySelector('.sub.neg')), t(r.querySelector(':scope > .num'))]),
@@ -46,7 +46,7 @@ const lireLeResume = () => ({
 async function lireLePlan() {
   const montants = tous('main .stats .stat').map((s): [string, string] => [t(s.querySelector('.k')), t(s.querySelector('.v'))]);
   const enCours = t(tous('main .actions .btn.small.primary').find((b) => /^\S+ \d{4}$/.test(t(b))) ?? null);
-  const annoncesDuPlan = tous('main .warnings > div').map(t);
+  const annoncesDuPlan = tous('main .warnings .texte').map(t);
   await allerAuBilan('À ajuster');
   const suffixe = ` · ${enCours}`;
   const annoncesDuBilan = tous('main .warnings > div').map(t).filter((x) => x.endsWith(suffixe)).map((x) => x.slice(0, -suffixe.length));
@@ -167,7 +167,8 @@ function leResumeEstLePlan({ resume, plan, projet: l }: Awaited<ReturnType<typeo
   expect(coussin ? centimes(coussin) : 0, 'coussin').toBe(courante!.totaux.cushion);
   expect(dit(/^Non affecté/), 'le résumé montre encore un solde').toBeUndefined();
   const annoncees = courante!.annonces.filter(([code]) => !(BALANCE_WARNING_CODES as readonly string[]).includes(code!));
-  expect(resume.annonces).toEqual(annoncees.map(([, message]) => message!.replace(/[\s  ]+/g, ' ').trim()));
+  // L'ordre de l'écran, la marge négative avant les besoins non couverts (#548), est celui du Plan, comparé plus haut.
+  expect([...resume.annonces].sort()).toEqual(annoncees.map(([, message]) => message!.replace(/[\s  ]+/g, ' ').trim()).sort());
   expect(resume.manques.map(([nom, , montant]) => [nom, centimes(montant)])).toEqual(courante!.manques.map((m) => [m.nom, m.manque]));
   const rien = annoncees.length === 0 && courante!.manques.length === 0;
   expect(resume.texte.includes('Tout est finançable'), `« Tout est finançable » : ${resume.titre}`).toBe(rien);
@@ -213,8 +214,8 @@ describe('#418 · #324 — un projet vierge, accepté tel quel par les seuls bou
     const plans = lirePlans(vus.projet!);
     const [courante] = plans;
     expect(courante!.periode).toEqual(['2026-08-28', '2026-09-27']);
-    expect(courante!.totaux).toMatchObject({ incomes: 420000, fixedCharges: 122000, requested: 230000, funded: 230000, margin: 68000, cushion: 60000 });
-    expect(courante!.virements.find((v) => v.compte === 'Livret A')).toMatchObject({ permanent: 65000, ordre: { montant: 60000 } });
+    expect(courante!.totaux).toMatchObject({ incomes: 420000, fixedCharges: 122000, requested: 230500, funded: 230500, margin: 67500, cushion: 60000 });
+    expect(courante!.virements.find((v) => v.compte === 'Livret A')).toMatchObject({ permanent: 65500, ordre: { montant: 60000 } });
     expect(courante!.manques).toEqual([expect.objectContaining({ nom: 'Taxe foncière', date: '2026-10-15', manque: 10000, propose: [['2026-08-28', 5000], ['2026-09-28', 5000]] })]);
     expect(plans).toHaveLength(13);
   });

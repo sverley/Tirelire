@@ -7,7 +7,7 @@
  * `simulateAdjustments` lit le Plan de cette copie, et l'écriture enregistre les mêmes gestes. Rien ne s'écrit
  * avant (I10), et aucun calcul du plan n'est refait ici : chaque valeur vient de `readBudgetPeriod`.
  */
-import type { Cents, Id, ISODate, Ledger } from './model.js';
+import { needName, type Cents, type Id, type ISODate, type Ledger } from './model.js';
 import { shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { nextPeriod, type Period } from './periods.js';
@@ -15,7 +15,8 @@ import { emptyPatch } from './matching.js';
 import { EditError } from './edit.js';
 import { bilanPeriods } from './reserves.js';
 import { readBudgetPeriod } from './lecture-budget.js';
-import { cushionProposal, cutsFor, type CushionCut } from './propositions.js';
+import { type CushionCut } from './propositions.js';
+import { upcomingCushionProposal } from './ajustements.js';
 import { draft } from './flux-contredits.js';
 import type { CorrectionSubject, CorrectionWrite } from './contredits.js';
 import {
@@ -28,6 +29,7 @@ import {
   type AdjustmentOption,
   type AdjustmentSubject,
   type AdjustmentWrite,
+  type RefusableSubject,
 } from './ajustements.js';
 import type { CushionCutAlert } from './alertes.js';
 import { readRealProposals, type RealProposal } from './ecran-bilan.js';
@@ -62,7 +64,7 @@ export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, ge
     throw new EditError(`Cette proposition n’offre pas ce geste ; elle offre : ${p.options.map((o) => `« ${o.label} »`).join(', ')}. Rien n’a été écrit.`);
   }
   if (gesture === 'withdraw') return { gesture, withdrawn: withdrawnAdjustmentAnswer(ledger, p.answer!.answerId) };
-  if (gesture === 'refuse') return { gesture, write: refuseAdjustment(ledger, today, p.subject as AdjustmentSubject) };
+  if (gesture === 'refuse') return { gesture, write: refuseAdjustment(ledger, today, p.subject as RefusableSubject) };
   const write = acceptAdjustment(ledger, today, p.subject, gesture === 'raiseTarget' ? { gesture, target: target ?? NaN } : { gesture });
   return { gesture, write, message: acceptedText([{ p, write, ...(gesture === 'raiseTarget' ? { target: target! } : {}) }]) };
 }
@@ -92,7 +94,7 @@ const choiceOption = (p: RealProposal): AdjustmentOption | undefined => (p.answe
 /** Les propositions qui se cochent, et celles qui se contredisent : deux qui portent sur le même besoin. La marge sous le coussin n'en est pas : elle se lit après les autres. */
 export function readAdjustmentChoices(ledger: Ledger, today: ISODate, proposals: readonly RealProposal[] = readRealProposals(ledger, today)): AdjustmentChoice[] {
   const known = new Map(ledger.needs.map((n) => [n.id, n]));
-  const names = new Map(ledger.tirelires.map((t) => [t.id, t.name]));
+  const tirelires = new Map(ledger.tirelires.map((t) => [t.id, t]));
   const read = proposals.map((p) => ({ key: proposalKey(p.subject), option: choiceOption(p), needs: new Set<Id>() }));
   proposals.forEach((p, i) => {
     if (!read[i]!.option || p.code === 'cushionCut') return;
@@ -107,7 +109,7 @@ export function readAdjustmentChoices(ledger: Ledger, today: ISODate, proposals:
       const id = other.key === key ? undefined : [...needs].find((n) => other.needs.has(n));
       if (!id) return [];
       const n = known.get(id)!;
-      return [{ key: other.key, reason: `Ne se coche pas avec l’autre proposition cochée : les deux portent sur le même besoin, « ${n.name ?? names.get(n.tirelireId) ?? n.id} ».` }];
+      return [{ key: other.key, reason: `Ne se coche pas avec l’autre proposition cochée : les deux portent sur le même besoin, « ${needName(n, tirelires.get(n.tirelireId)) || n.id} ».` }];
     }),
   }));
 }
@@ -159,7 +161,7 @@ export function acceptAdjustments(ledger: Ledger, today: ISODate, keys: readonly
   proposals.forEach((read, i) => {
     const { key } = choices[i]!;
     if (!keys.includes(key)) return;
-    const step = read.code === 'cushionCut' ? cushionStep(ledger, cur, today, read) : readAgain(ledger, cur, today, read);
+    const step = read.code === 'cushionCut' ? cushionStep(cur, today, read) : readAgain(ledger, cur, today, read);
     outcomes.push({ key, ...step.outcome });
     if (!step.write) return;
     const { d } = draft(cur, today);
@@ -191,28 +193,11 @@ function readAgain(base: Ledger, cur: Ledger, today: ISODate, read: RealProposal
   return { p, outcome: { outcome: 'written' }, write: acceptAdjustment(cur, today, p.subject, { gesture: option.gesture as 'accept' | 'stop' }) };
 }
 
-/** La marge déclarée d'une période : revenus − charges fixes − dotations demandées, comme `cushionProposal` la lit. */
-const declaredMargin = (ledger: Ledger, period: Period, today: ISODate): Cents => {
-  const { incomes, fixedCharges, requested } = readBudgetPeriod(ledger, period, today).plan.totals;
-  return incomes - fixedCharges - requested;
-};
-
-/**
- * La marge sous le coussin, sur ce que les autres choix laissent. Une période commencée ne change plus (D50) : ses
- * baisses commencent à la suivante, où les autres choix changent la marge ; ce qu'ils y rendent, ou y prennent, se
- * retire de l'écart à combler, ou s'y ajoute.
- */
-function cushionStep(base: Ledger, cur: Ledger, today: ISODate, read: CushionCutAlert): Step {
-  const { plan } = readBudgetPeriod(cur, read.period, today);
-  const now = cushionProposal(plan);
-  let cuts: CushionCut[] = [];
-  let remaining = 0;
-  if (now && (cur === base || read.period.start > today)) ({ cuts, remaining } = now);
-  else if (now) {
-    const next = nextPeriod(read.period, cur.settings.periodStartDay);
-    const gap = now.gap - (declaredMargin(cur, next, today) - declaredMargin(base, next, today));
-    if (gap > 0) ({ cuts, remaining } = cutsFor(readBudgetPeriod(cur, next, today).plan, gap));
-  }
+/** La marge sous le coussin, relue sur ce que les autres choix laissent. */
+function cushionStep(cur: Ledger, today: ISODate, read: CushionCutAlert): Step {
+  const now = upcomingCushionProposal(readBudgetPeriod(cur, read.period, today).plan, today);
+  const cuts: CushionCut[] = now?.cuts ?? [];
+  let remaining = now?.remaining ?? 0;
   if (cuts.length === 0 && remaining === 0) return { p: read, outcome: { outcome: 'settled', message: REGLE } };
   const needs = cutNeeds(cur, cuts, read.from);
   if (needs.length === 0) return { p: read, outcome: { outcome: 'nothingLeft', message: 'Après vos autres choix, aucune dotation ne peut plus être baissée : elle n’écrit rien.' } };
@@ -361,6 +346,10 @@ function writtenText(p: RealProposal, target?: Cents, cuts?: CushionCut[]): stri
       return `La part de « ${p.needName} » passe de ${formatCents(p.declaredPart)} à ${formatCents(p.proposedPart)} par période à partir du ${shortDate(p.from)}${p.season ? `, et le total de l’année de « ${p.season.flowName} » à ${formatCents(p.season.proposedAnnualTotal)}` : ''}.`;
     case 'deficitCatchUp':
       return `Un lissage de ${formatCents(p.deficit)} rattrape le déficit de « ${p.tirelireName} » le ${shortDate(p.date)}.`;
+    case 'bufferFull':
+      return `La part de « ${p.needName} » s’arrête à partir du ${shortDate(p.from)}.`;
+    case 'bufferSpent':
+      return `La part de « ${p.needName} », ${formatCents(p.part)}, reprend à partir du ${shortDate(p.from)}.`;
     case 'cushionCut':
       return `Des dotations baissent à partir du ${shortDate(p.from)} : ${cutsText(cuts ?? p.cuts)}.`;
     case 'recurringAdjustment':

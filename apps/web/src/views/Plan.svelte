@@ -11,13 +11,26 @@
   import LibelleACopier from '../lib/LibelleACopier.svelte';
   import MotifReconnu from '../lib/MotifReconnu.svelte';
   import ExplicationSuite from '../lib/ExplicationSuite.svelte';
+  import AnneeDesMatelas from '../lib/AnneeDesMatelas.svelte';
   import BudgetParPeriode from '../lib/BudgetParPeriode.svelte';
-  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, PLAN_WARNING_CODES, unknownBalanceProposals, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, BALANCE_WARNING_CODES, type Period, type PlanTransfer, type AllocationLine } from '@tirelire/core';
+  import BarrePartagee from '../lib/graphiques/BarrePartagee.svelte';
+  import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
+  import { gesteDuPlan } from '../lib/avertissements';
+  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
   /** La base porte-t-elle quelque chose de l'utilisateur ? Au cœur (`hasUserData`, #545). */
   const hasData = $derived(hasUserData(app.ledger));
+  /** Ni tirelire, ni besoin, ni flux prévu, ni lissage décidé (#39) : lu au cœur, à chaque changement des données. */
+  const sansBudget = $derived(readBilanOpening(app.ledger, app.asOf).withoutBudget);
+  const avecOperations = $derived(alive(app.ledger.operations).length > 0);
+  /** Le Bilan, ouvert sur « Ce qui a été dépensé » (#39, point 2). */
+  function voirLesDepenses() {
+    app.groupeDuBilan = { groupe: 'depense' };
+    app.go('review');
+    window.scrollTo(0, 0);
+  }
 
   /*
    * Deux dates, à ne pas confondre (D52). La **date de lecture** (`app.asOf`) dit jusqu'où les
@@ -26,7 +39,9 @@
    * aux autres écrans qu'on lit à une autre date. Le curseur se remet en place tout seul quand la
    * date de lecture le fait sortir de la fenêtre affichée.
    */
-  let choisie = $state<Period | undefined>(undefined);
+  // Au retour d'un écran qu'un avertissement a ouvert, la période qui était regardée (#548, point 4).
+  let choisie = $state<Period | undefined>(app.periodeAuPlan);
+  app.periodeAuPlan = undefined;
 
   /** La carte du compte qu'un geste du rapport a nommé, dans la période en cours (#629, point 7). */
   const compteDemande = app.compteAuPlan;
@@ -45,13 +60,14 @@
 
   /*
    * Les alertes de la période regardée, lues au cœur (#463) : la date de lecture, et la période
-   * regardée pour seule période lue. Ses avertissements, dans l'ordre du plan, sauf les trois qui se
-   * lisent sur un solde et que le Bilan montre (#473, point 6) ; les virements qui peuvent devenir un
-   * ordre. Les échéances en manque, les soldes prévus et les attendus non reçus sont au Bilan (#473).
+   * regardée pour seule période lue. Ses avertissements, sauf les trois qui se lisent sur un solde et
+   * que le Bilan montre (#473, point 6), chacun avec le geste qui mène à ce qui le corrige (#548) ; les
+   * virements qui peuvent devenir un ordre. Les échéances en manque, les soldes prévus et les attendus
+   * non reçus sont au Bilan (#473).
    */
-  const auPlan = PLAN_WARNING_CODES.filter((c) => !(BALANCE_WARNING_CODES as readonly string[]).includes(c));
-  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf, from: periode.start }, [...auPlan, 'transferToOrder']));
-  const avertissements = $derived(alertes.filter((a) => (auPlan as readonly string[]).includes(a.code)));
+  const alertes = $derived(readAlerts(app.ledger, { today: app.asOf, from: periode.start }, ['transferToOrder']));
+  const avertissements = $derived(readPlanScreenWarnings(app.ledger, app.asOf, periode.start));
+  const geste = (a: PlanWarningAlert) => gesteDuPlan(a, plan, periode);
 
   const virtualLines = $derived(plan.lines.filter((l) => l.virtual));
   const transferLines = $derived(plan.lines.filter((l) => !l.virtual));
@@ -150,6 +166,20 @@
 
 </script>
 
+{#snippet soldesASaisir()}
+  {#if aSaisir.length}
+    <!-- Les comptes au solde inconnu (#535, point 3) : une proposition par compte, qui ne bloque rien. -->
+    <div class="card solde-inconnu">
+      {#each aSaisir as id (id)}
+        <div class="row">
+          <div class="label">{nomDuCompte(id)} · Solde inconnu<span class="sub">Saisissez le solde de ce compte à une date, ou importez ses opérations : sans lui, rien ne se calcule sur son solde.</span></div>
+          <div class="actions" style="margin:0"><button class="btn small" onclick={() => app.saisirSoldeDuCompte(id)}>Saisir le solde</button></div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+{/snippet}
+
 {#if !hasData}
   <div class="card accent">
     <h2 style="margin-top:0">Bienvenue dans Tirelire</h2>
@@ -159,7 +189,31 @@
       <button class="btn" onclick={() => app.loadExample()}>Charger l'exemple</button>
       <button class="btn" onclick={() => app.go('settings')}>Importer une sauvegarde</button>
     </div>
+    <!-- L'autre usage d'une base vide (U5, #39) : importer et classer, sans budget. -->
+    <p>Vous voulez seulement suivre vos dépenses ? Importez vos relevés et classez-les par catégorie : ni budget ni tirelire n'est nécessaire.</p>
+    <div class="actions" style="margin-bottom:0">
+      <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
+    </div>
   </div>
+{:else if sansBudget}
+  <!-- Sans budget (U5, #39), le Plan n'a rien à montrer : il dit ce que l'usage fait, puis ce qu'un budget ajouterait. -->
+  <div class="card accent" data-sans-budget>
+    <h2 style="margin-top:0">Pas de budget pour l'instant</h2>
+    {#if avecOperations}
+      <p>Vos opérations se classent et s'analysent sans budget. Si vous en construisez un, le Plan dira, période par période, ce qu'il faut mettre de côté et virer.</p>
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn primary" onclick={voirLesDepenses}>Voir ce qui a été dépensé</button>
+        <button class="btn" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
+      </div>
+    {:else}
+      <p>Si vous en construisez un, le Plan dira, période par période, ce qu'il faut mettre de côté et virer.</p>
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
+        <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
+      </div>
+    {/if}
+  </div>
+  {@render soldesASaisir()}
 {:else}
   <div class="actions" style="margin-top:0">
     {#each periods as p (p.key)}
@@ -180,26 +234,11 @@
       <div class="k">Marge{plan.totals.cushion ? ` (minimum ${money(plan.totals.cushion)})` : ''}</div>
     </div>
   </div>
+  <BarrePartagee totaux={plan.totals} legende />
 
-  {#if avertissements.length}
-    <div class="warnings">
-      {#each avertissements as w}
-        <div>{w.message}</div>
-      {/each}
-    </div>
-  {/if}
+  <AvertissementsDuBudget {avertissements} {geste} />
 
-  {#if aSaisir.length}
-    <!-- Les comptes au solde inconnu (#535, point 3) : une proposition par compte, qui ne bloque rien. -->
-    <div class="card solde-inconnu">
-      {#each aSaisir as id (id)}
-        <div class="row">
-          <div class="label">{nomDuCompte(id)} · Solde inconnu<span class="sub">Saisissez le solde de ce compte à une date, ou importez ses opérations : sans lui, rien ne se calcule sur son solde.</span></div>
-          <div class="actions" style="margin:0"><button class="btn small" onclick={() => app.saisirSoldeDuCompte(id)}>Saisir le solde</button></div>
-        </div>
-      {/each}
-    </div>
-  {/if}
+  {@render soldesASaisir()}
 
   {#if cartes.length || plan.transfers.length === 0}<h2>Virements permanents depuis le compte principal</h2>{/if}
   {#if plan.transfers.length === 0}
@@ -386,5 +425,7 @@
     <div class="row total"><div class="label">Total</div><div class="num">{money(-plan.totals.fixedCharges)}</div></div>
   </div>
 
-  <BudgetParPeriode />
+  <AnneeDesMatelas date={periodeAsOf} />
+
+  <BudgetParPeriode {geste} />
 {/if}

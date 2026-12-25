@@ -7,7 +7,7 @@
 -->
 <script lang="ts">
   import type { Snippet } from 'svelte';
-  import { divideCents, isOnce, monthsOf, flowRemovalQuestionText, needQuestionText, removalQuestionText, tirelireQuestionText, tirelireRemovalQuestionText, onceReadingOf, openingTotal, todayISO, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
+  import { bufferPart, divideCents, isOnce, monthsOf, flowRemovalQuestionText, needQuestionText, removalQuestionText, tirelireQuestionText, tirelireRemovalQuestionText, onceReadingOf, openingTotal, todayISO, validityState, type Cents, type Need, type NeedKind, type Tirelire } from '@tirelire/core';
   import { money, centsToInput, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import EnTeteDesBesoins from './EnTeteDesBesoins.svelte';
@@ -54,7 +54,7 @@
   } = $props();
 
   const perPeriod = (amount: Cents, months: number) => divideCents(amount, Math.max(1, months));
-  const ORDRE: NeedKind[] = ['recurring', 'dueDate', 'goal', 'payout'];
+  const ORDRE: NeedKind[] = ['recurring', 'dueDate', 'buffer', 'goal', 'payout'];
   const groupes = $derived(ORDRE.map((kind) => ({ kind, lignes: besoins.filter((n) => n.kind === kind) })).filter((g) => g.lignes.length > 0));
   /** Les échéances dont la carte règle le prélèvement : la première de celles qui se répètent, pour la tirelire, et chaque dépense unique, pour elle-même (#592). */
   const aPrelever = $derived([...besoins.filter((n) => n.kind === 'dueDate' && !isOnce(n)).slice(0, 1), ...besoins.filter(isOnce)]);
@@ -128,11 +128,12 @@
     {/if}
     <button class="btn small danger" title="Retirer cette tirelire" onclick={retirerTirelire}>×</button>
   </div>
+  {#if s.reportAVenir(t)}<p class="muted small">{s.reportAVenir(t)}</p>{/if}
   {#if s.questionDeSuppression(t)}
     <QuestionPasse texte={tirelireRemovalQuestionText(s.questionDeSuppression(t)!)} reponses={reponsesDeRetrait({}, (r) => s.removeTirelire(t, r))} annuler={() => s.abandonnerReport(t.id)} />
   {/if}
   {#if s.questionDuReport(t)}
-    <QuestionPasse texte={tirelireQuestionText(s.questionDuReport(t)!)} reponses={reponsesDeReport((r) => s.repondreAuReport(t, r))} annuler={() => s.abandonnerReport(t.id)} />
+    <QuestionPasse texte={tirelireQuestionText(s.questionDuReport(t)!)} reponses={reponsesDeReport(s.questionDuReport(t)!, (r) => s.repondreAuReport(t, r))} annuler={() => s.abandonnerReport(t.id)} />
   {/if}
   {#if s.soldeSurPlusieursComptes(t)}
     <p class="muted small" id={`plusieurs-${t.id}`}>Déjà de côté sur plusieurs comptes : il se modifie par le formulaire de la tirelire, dans l’écran Tirelires (« Modifier »).</p>
@@ -142,7 +143,7 @@
     {#if entetes}<EnTeteDesBesoins {kind} />{/if}
     {#each lignes as n (n.id)}
       {#if kind === 'recurring'}
-        <div class="ligne ligne-courant">
+        <div class="ligne ligne-courant" data-besoin={n.id}>
           {@render quoi(n, 'Par période')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <span class="vide"></span>
@@ -150,7 +151,7 @@
         </div>
       {:else if kind === 'dueDate'}
         {@const unique = onceReadingOf(n)}
-        <div class="ligne ligne-echeance">
+        <div class="ligne ligne-echeance" data-besoin={n.id}>
           {@render quoi(n, 'La facture')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Montant" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label={isOnce(n) ? 'Date de la dépense' : 'Prochaine échéance'} onchange={(e) => { s.editNeedDueDate(n, e.currentTarget.value); if (s.refusDuBesoin[n.id]) e.currentTarget.value = n.periodicity?.anchorDate ?? ''; }} />
@@ -166,14 +167,28 @@
           </p>
         </div>
       {:else if kind === 'goal'}
-        <div class="ligne ligne-epargne">
+        <div class="ligne ligne-epargne" data-besoin={n.id}>
           {@render quoi(n, 'Par période, et la cible')}
           <input class="mt" value={centsToInput(s.vu(n).monthlyAmount ?? 0)} inputmode="decimal" aria-label="Par période" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <input class="mt" value={s.vu(n).amount ? centsToInput(s.vu(n).amount) : ''} inputmode="decimal" placeholder="cible" aria-label="Cible" onchange={(e) => s.editNeedTarget(n, e.currentTarget.value)} />
           {@render suiteBesoin(n)}
         </div>
+      {:else if kind === 'buffer'}
+        {@const couvertes = s.chargesCouvertes(n)}
+        {@const etat = validityState(n, s.asOf)}
+        <div class="ligne ligne-courant">
+          {@render quoi(n, 'Matelas')}
+          <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Pour l’année" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
+          <span class="vide"></span>
+          {@render suiteBesoin(n)}
+          {#if s.refusDuBesoin[n.id]}<div class="err suite" role="alert">{s.refusDuBesoin[n.id]}</div>{/if}
+          <p class="muted small suite" data-matelas={n.id}>
+            {#if !entetes}Pour l’année. {/if}{n.monthlyAmount === 0 ? 'Sa part est arrêtée : il ne demande plus rien.' : `${money(bufferPart(s.vu(n).amount ?? 0))} à mettre de côté par période.`}
+            {#if couvertes.length}<br />{etat === 'upcoming' ? 'Couvrira' : etat === 'closed' ? 'Couvrait' : 'Couvre'} : {couvertes.map((c) => `${c.name} (${c.kind === 'dueDate' ? 'échéance' : 'charge fixe'})`).join(', ')}.{:else if etat !== 'closed'}<br />Ne couvre encore aucune charge : une charge fixe s’y rattache depuis Flux prévus.{/if}
+          </p>
+        </div>
       {:else}
-        <div class="ligne ligne-echeance">
+        <div class="ligne ligne-echeance" data-besoin={n.id}>
           {@render quoi(n, 'La réserve')}
           <input class="mt" value={centsToInput(s.vu(n).amount ?? 0)} inputmode="decimal" aria-label="Montant à reverser" onchange={(e) => s.editNeedAmount(n, e.currentTarget.value)} />
           <input class="date" type="date" value={s.vu(n).periodicity?.anchorDate ?? todayISO()} aria-label="Depuis le" onchange={(e) => s.editNeedDueDate(n, e.currentTarget.value)} />

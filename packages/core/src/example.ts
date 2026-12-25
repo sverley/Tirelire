@@ -5,8 +5,8 @@
  *
  * Il porte aussi des **changements datés** (D51) : une révision déjà appliquée, deux à venir, un
  * besoin qui apparaît et une charge qui s'arrête. Tous sont placés hors de la période en cours,
- * si bien que le plan du 6 septembre est celui de l'analyse, inchangé ; c'est en avançant de
- * période en période qu'on les voit prendre effet.
+ * si bien que le plan du 6 septembre est celui de l'analyse, au matelas près (D98 : 5 € de plus par
+ * période) ; c'est en avançant de période en période qu'on les voit prendre effet.
  */
 import type { ISODate, Ledger } from './model.js';
 import { emptyLedger, shortfallAnswerId } from './model.js';
@@ -59,17 +59,20 @@ export function exampleLedger(): Ledger {
     { id: 'env-auto', name: 'Assurance auto', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(300) }], openingDate: '2026-08-27' },
     { id: 'env-vac', name: 'Vacances', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(400) }], openingDate: '2026-08-27' },
     { id: 'env-precaution', name: 'Épargne de précaution', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(3200) }], openingDate: '2026-08-27' },
-    { id: 'env-alim', name: 'Alimentation', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: { mode: 'none' } },
-    { id: 'env-essence', name: 'Essence', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: { mode: 'none' } },
-    { id: 'env-divers', name: 'Divers et sorties', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: { mode: 'none' } },
-    { id: 'env-enfants', name: 'Enfants et loisirs', placement: [{ accountId: 'acc-enfants', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: { mode: 'unlimited' } },
-    { id: 'env-sante', name: 'Santé', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: { mode: 'none' } },
+    { id: 'env-alim', name: 'Alimentation', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
+    { id: 'env-essence', name: 'Essence', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
+    { id: 'env-divers', name: 'Divers et sorties', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
+    { id: 'env-enfants', name: 'Enfants et loisirs', placement: [{ accountId: 'acc-enfants', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'unlimited' }] },
+    { id: 'env-sante', name: 'Santé', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
   );
 
   const monthlyNeed = (anchor: string) => ({ interval: 1, unit: 'month' as const, anchorDate: anchor });
   l.needs.push(
     { id: 'need-tf', tirelireId: 'env-tf', kind: 'dueDate', amount: euros(1200), periodicity: { interval: 12, unit: 'month' as const, anchorDate: '2026-10-15' }, priority: 10 },
     { id: 'need-auto', tirelireId: 'env-auto', kind: 'dueDate', amount: euros(600), periodicity: { interval: 12, unit: 'month' as const, anchorDate: '2027-03-05' }, priority: 10 },
+    // Le matelas (D98) : 60 € pour l'année, 5 € par période, pour les aléas de deux assurances — l'échéance de cette
+    // tirelire, et l'assurance habitation, charge fixe mensuelle qu'on lui rattache (`flow-assur-hab`).
+    { id: 'need-matelas', tirelireId: 'env-auto', kind: 'buffer', amount: euros(60), periodicity: { interval: 12, unit: 'month' as const, anchorDate: '2026-08-28' }, priority: 15 },
     { id: 'need-vac', tirelireId: 'env-vac', kind: 'dueDate', amount: euros(2400), periodicity: { interval: 12, unit: 'month' as const, anchorDate: '2027-07-01' }, priority: 10 },
     { id: 'need-essence', tirelireId: 'env-essence', kind: 'recurring', amount: euros(200), periodicity: monthlyNeed('2026-08-28'), priority: 20 },
     { id: 'need-enfants', tirelireId: 'env-enfants', kind: 'recurring', amount: euros(200), periodicity: monthlyNeed('2026-08-28'), priority: 20 },
@@ -208,6 +211,7 @@ export function exampleLedger(): Ledger {
       action: { categoryId: 'cat-assurance' },
       periodicity: monthly('2026-09-10'),
       dateWindowDays: 3,
+      bufferTirelireId: 'env-auto',
     },
     {
       id: 'flow-internet',
@@ -239,8 +243,8 @@ export function exampleLedger(): Ledger {
        * variable, qui prend le reste (300 € sur 600 €). La part de Vacances est enregistrée à 150 €
        * quand le budget lui en demande 200 : le plan signale aussi cet écart, au-delà du pas
        * d'arrondi ; la part variable, flottante, ne se compare pas (D60).
-       * Il est volontairement **décalé** : la banque vire 600 €, le budget en demande 650 (les
-       * dotations des quatre tirelires du livret : 100 + 50 + 200 + 300). Le plan affiche donc les
+       * Il est volontairement **décalé** : la banque vire 600 €, le budget en demande 655 (les
+       * dotations des quatre tirelires du livret : 100 + 50 + 5 de matelas + 200 + 300). Le plan affiche donc les
        * deux montants côte à côte et dit d'aller modifier l'ordre — c'est ce qu'on vient voir, et
        * cela ne se verrait pas sur un ordre déjà juste. L'écart grandit encore en janvier, quand
        * l'épargne de précaution reprend la mensualité du crédit (D51).
@@ -363,8 +367,8 @@ export function exampleLedger(): Ledger {
    * au 15 octobre, et la croisière de 100 € n'en réunit que 200 sur les deux périodes restantes : il
    * manquerait 100 €. Rien ne se lisse d'office ; l'exemple porte donc la réponse de l'utilisateur,
    * le lissage proposé et accepté tel quel — 50 € au 28 août, 50 € au 28 septembre —, qui donne ce
-   * que donnait le rattrapage d'avant : 150 € demandés dans chacune des deux périodes, si bien que le
-   * plan du 6 septembre reste celui de l'analyse. La saisie ne change pas le compte : elle fait passer
+   * que donnait le rattrapage d'avant : 150 € demandés dans chacune des deux périodes, comme dans
+   * l'analyse. La saisie ne change pas le compte : elle fait passer
    * chaque part du non affecté à la tirelire, à sa date (I2).
    */
   const lissage = 'Lissage — Taxe foncière';

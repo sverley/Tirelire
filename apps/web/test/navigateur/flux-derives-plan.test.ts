@@ -12,7 +12,7 @@
  * Arbitrage de Simon (10 septembre, PR #19) : le virement permanent s'affiche comme **une somme**,
  * celle des dotations mensuelles des tirelires placées sur le compte, avec un bouton « Détail » qui
  * montre la part de chaque tirelire et permet de diviser le virement en plusieurs. Les tirelires du
- * Livret A et leurs dotations viennent de l'exemple (Taxe foncière 100 €, Assurance auto 50 €,
+ * Livret A et leurs dotations viennent de l'exemple (Taxe foncière 100 €, Assurance auto 50 € et 5 € de matelas,
  * Vacances 200 €, Épargne de précaution 300 €).
  *
  * Les montants ne sont pas figés : ce que le budget demande est relu à l'écran avant chaque geste.
@@ -67,7 +67,7 @@ async function carte(page: Page): Promise<Carte> {
 
 const ligne = (c: Carte, début: string) => c.lignes.find((l) => l.libellé.startsWith(début));
 const alertesÀlÉcran = (page: Page) =>
-  page.evaluate(() => [...document.querySelectorAll('.warnings > div')].map((d) => d.textContent?.trim() ?? '').filter((t) => t.includes('ordre permanent')));
+  page.evaluate(() => [...document.querySelectorAll('.warnings .texte')].map((d) => d.textContent?.trim() ?? '').filter((t) => t.includes('ordre permanent')));
 
 async function cliquerDansCarte(page: Page, texte: string): Promise<boolean> {
   const ok = await page.evaluate(
@@ -163,7 +163,7 @@ describe('[niveau 1] I3 (U2) · harnais du registre : l’ordre permanent à l�
 
     it('le Plan montre les deux montants dès l’exemple, et dit lequel changer', async () => {
       // Le jeu d'exemple porte un ordre volontairement décalé (D60) : la banque vire 600 €, le
-      // budget en demande 650. La comparaison est donc là sans qu'on ait rien saisi.
+      // budget en demande 655. La comparaison est donc là sans qu'on ait rien saisi.
       const c = await carte(page);
       expect(c.visible, `carte « ${COMPTE} » absente du Plan`).toBe(true);
       const permanent = ligne(c, 'Virement permanent');
@@ -200,7 +200,7 @@ describe('[niveau 1] I3 (U2) · harnais du registre : l’ordre permanent à l�
       const lignes = await lignesTirelires();
       expect(lignes.map((l) => l.label).sort()).toEqual([...TIRELIRES].sort());
       const parTirelire = Object.fromEntries(lignes.map((l) => [l.label, centimes(l.num)]));
-      expect(parTirelire).toEqual({ 'Taxe foncière': 10000, 'Assurance auto': 5000, Vacances: 20000, 'Épargne de précaution': 30000 });
+      expect(parTirelire).toEqual({ 'Taxe foncière': 10000, 'Assurance auto': 5500, Vacances: 20000, 'Épargne de précaution': 30000 });
       expect(Object.values(parTirelire).reduce((a, b) => a + b, 0)).toBe(demandé);
 
       // Refermer, pour que la suite parte de la carte telle qu'elle s'ouvre.

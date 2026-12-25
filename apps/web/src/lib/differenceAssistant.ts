@@ -7,8 +7,30 @@
  * qui en distingue les deux versions — vient du cœur (`differenceDeLAssistant`, #546) ; seules les
  * phrases sont ici. Sans Svelte ni navigateur : le résumé de l'assistant l'affiche.
  */
-import { TABLES, differenceDeLAssistant, ordresTouches, type CleTableBudget, type ConflitBudget, type Designation, type DifferenceBudget, type LigneModele, type OrdreTouche, type PlannedFlow } from '@tirelire/core';
-import { money } from './format';
+import {
+  TABLES,
+  automationLabel,
+  differenceDeLAssistant,
+  ordresTouches,
+  type Automation,
+  type AutomationAction,
+  type AutomationSelection,
+  type ClassementDOperation,
+  type CleTableBudget,
+  type ConflitBudget,
+  type DatedRollover,
+  type Designation,
+  type DifferenceBudget,
+  type Ledger,
+  type LigneModele,
+  type OperationReclassee,
+  type OrdreTouche,
+  type PartDeClassement,
+  type PlaceRelative,
+  type PlannedFlow,
+} from '@tirelire/core';
+import { NOMS_DES_REGLAGES, reportLisible } from './enMots';
+import { money, shortDate } from './format';
 import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 
 /** Le nom de chaque partie, tel que l'assistant l'emploie. */
@@ -18,6 +40,7 @@ export const NOMS_DES_PARTIES: Record<CleTableBudget, string> = {
   needs: 'Besoins',
   categories: 'Catégories',
   plannedFlows: 'Flux prévus',
+  automations: 'Automatismes',
 };
 
 /** Ce que dit chaque colonne, par propriété du modèle. */
@@ -51,14 +74,11 @@ const CHAMPS: Record<string, string> = {
   labelPattern: 'libellé reconnu',
   variable: 'montant variable',
   action: 'action',
-};
-
-/** Les réglages, par clé. */
-const REGLAGES: Record<string, string> = {
-  periodStartDay: 'Jour de début de période',
-  principalCushion: 'Marge minimum',
-  transferThreshold: 'Seuil des virements',
-  orderRounding: 'Arrondi des ordres',
+  place: 'place',
+  selection: 'opérations retenues',
+  validFrom: 'début',
+  validTo: 'fin',
+  bufferTirelireId: 'matelas',
 };
 
 const MONTANTS = new Set(['amount', 'openingBalance', 'monthlyAmount', 'settlementThreshold', 'principalCushion', 'transferThreshold', 'orderRounding']);
@@ -67,14 +87,82 @@ const MONTANTS = new Set(['amount', 'openingBalance', 'monthlyAmount', 'settleme
 function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: string) => string | undefined): string {
   // Le solde initial d'un compte peut ne pas être saisi (#535) : il se dit tel.
   if ((v === undefined || v === null) && (prop === 'openingBalance' || prop === 'openingDate')) return 'non saisi';
+  // Le report, chacun avec sa date (#680, point 10) ; non déclaré, il est illimité.
+  if (prop === 'rollover') return reportLisible(v as DatedRollover[] | null | undefined);
   if (v === undefined || v === null || v === '') return 'vide';
   if (MONTANTS.has(prop) && typeof v === 'number') return money(v);
   // Le solde initial d'une tirelire, par compte (#483, point 7) : chaque montant avec le nom de son compte.
   if (prop === 'openingBalances' && Array.isArray(v)) return soldeInitialLisible(commeSoldeInitial(v) ?? [], (id) => nommer('accountId', id));
   if (typeof v === 'boolean') return v ? 'oui' : 'non';
+  // Une charge fixe et la tirelire dont le matelas la couvre (D98).
+  if (prop === 'bufferTirelireId' && typeof v === 'string') return nommer('tirelireId', v) ?? v;
   if (typeof v === 'string' && prop.endsWith('Id')) return nommer(prop, v) ?? v;
   if (typeof v === 'object') return 'réglé';
   return String(v);
+}
+
+type Nommer = (prop: string, id: string) => string | undefined;
+
+/** Rend le nom d'une ligne désignée — une tirelire, une catégorie, un compte —, même retirée, dans ce grand livre. */
+export const nommerDans =
+  (l: Ledger): Nommer =>
+  (prop, id) =>
+    (prop === 'tirelireId' ? l.tirelires : prop === 'categoryId' || prop === 'parentId' ? l.categories : l.accounts).find((x) => x.id === id)?.name;
+
+/** Ce qu'un automatisme retient, en clair (#761). */
+function selectionLisible(s: AutomationSelection, nommer: Nommer): string {
+  const bornes = (min: string | undefined, max: string | undefined, de: string, a: string): string[] => (min || max ? [[min ? `${de} ${min}` : '', max ? `${a} ${max}` : ''].filter(Boolean).join(' ')] : []);
+  const montant = (c: number | undefined) => (c === undefined ? undefined : money(c));
+  const date = (d: string | undefined) => (d ? shortDate(d) : undefined);
+  const parts = [
+    ...(s.labelPattern ? [`libellé « ${s.labelPattern} »`] : []),
+    ...(s.accountId ? [`compte « ${nommer('accountId', s.accountId) ?? s.accountId} »`] : []),
+    ...bornes(montant(s.amountMin), montant(s.amountMax), 'montant à partir de', s.amountMin === undefined ? 'montant jusqu’à' : 'jusqu’à'),
+    ...bornes(date(s.dateFrom), date(s.dateTo), 'à partir du', 'jusqu’au'),
+  ];
+  return parts.join(', ') || 'toutes';
+}
+
+/** Les parts d'un classement, en clair : seule, une part ne dit pas ce qu'elle prend. */
+function partsLisibles(parts: PartDeClassement[], nommer: Nommer): string {
+  const dire = (p: PartDeClassement): string => {
+    const quoi = [
+      ...(p.categoryId ? [nommer('categoryId', p.categoryId) ?? p.categoryId] : []),
+      ...(p.tirelireId ? [`tirelire ${nommer('tirelireId', p.tirelireId) ?? p.tirelireId}`] : []),
+    ].join(' · ');
+    const prise = p.share.kind === 'fixed' ? money(p.share.amount) : p.share.kind === 'percent' ? `${String(p.share.pct).replace('.', ',')} %` : parts.length > 1 ? 'le reste' : '';
+    const dedans = p.parts?.length ? ` (${partsLisibles(p.parts, nommer)})` : '';
+    return `${quoi || 'sans catégorie ni tirelire'}${prise ? ` : ${prise}` : ''}${dedans}`;
+  };
+  return parts.map(dire).join(' ; ');
+}
+
+/** Ce que pose un automatisme, en clair (#761). */
+function actionLisible(a: AutomationAction, nommer: Nommer): string {
+  const parts = a.allocation ?? (a.categoryId || a.tirelireId ? [{ ...(a.categoryId ? { categoryId: a.categoryId } : {}), ...(a.tirelireId ? { tirelireId: a.tirelireId } : {}), share: { kind: 'variable' as const } }] : []);
+  const etat = { lock: 'verrouille', reconcile: 'classe', none: 'ne change pas l’état', unlock: 'déverrouille' }[a.state ?? 'none'];
+  return [parts.length ? partsLisibles(parts, nommer) : undefined, a.oneOff === undefined ? undefined : a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire', etat].filter(Boolean).join(', ');
+}
+
+/** La place d'un automatisme (#761) : son numéro, ou sa place par rapport à un autre quand le numéro ne change pas. */
+const placeLisible = (p: number | PlaceRelative): string => (typeof p === 'number' ? String(p) : `${p.position === 'before' ? 'avant' : 'après'} « ${p.label} »`);
+
+/** Une opération qu'un geste reclasse (#761, #802), à afficher : son classement avant et après, en clair. */
+export interface OperationDite {
+  id: string;
+  date: string;
+  libelle: string;
+  montant: number;
+  avant: string;
+  apres: string;
+}
+
+const ETATS: Record<ClassementDOperation['state'], string> = { untreated: 'non traitée', reconciled: 'classée', locked: 'verrouillée' };
+
+/** Les opérations qu'un geste reclasse (`apercuDesOperations`, `removeAutomation`), dites. La marque se dit du mot de l'écran Opérations. */
+export function direReclassees(operations: OperationReclassee[], nommer: Nommer): OperationDite[] {
+  const dire = (c: ClassementDOperation) => [c.parts.length ? partsLisibles(c.parts, nommer) : 'sans catégorie ni tirelire', ...(c.oneOff ? ['dépense ponctuelle'] : []), ETATS[c.state]].join(', ');
+  return operations.map((o) => ({ id: o.operationId, date: o.date, libelle: o.label, montant: o.amount, avant: dire(o.before), apres: dire(o.after) }));
 }
 
 /** Une ligne de la différence, à afficher. */
@@ -143,11 +231,22 @@ export function direDifference(
   designations: Designation[] = [],
 ): DifferenceDite {
   const v = differenceDeLAssistant(difference, conflits, ordres, designations);
+  /** Une valeur d'une ligne ; celles d'un automatisme se disent en clair (#761). */
+  const valeur = (cle: CleTableBudget, prop: string, x: unknown): string =>
+    cle === 'automations' && prop === 'selection' && x
+      ? selectionLisible(x as AutomationSelection, nommer)
+      : cle === 'automations' && prop === 'action' && x
+        ? actionLisible(x as AutomationAction, nommer)
+        : cle === 'automations' && prop === 'place' && x
+          ? placeLisible(x as number | PlaceRelative)
+          : valeurLisible(prop, x, nommer);
   const nomDe = (cle: CleTableBudget, l: LigneModele): string => {
+    if (cle === 'automations') return `« ${automationLabel(l as unknown as Automation)} »`;
     const nom = typeof l['name'] === 'string' && l['name'] ? (l['name'] as string) : undefined;
     if (nom) return `« ${nom} »`;
     if (cle === 'needs' && typeof l['tirelireId'] === 'string') {
       const t = nommer('tirelireId', l['tirelireId'] as string);
+      if (l['kind'] === 'buffer') return t ? `le matelas de « ${t} »` : 'un matelas';
       return t ? `le besoin de « ${t} »` : 'un besoin';
     }
     return `« ${l.id} »`;
@@ -168,7 +267,7 @@ export function direDifference(
     ajouts: ajouts.map((l) => ({ texte: nomDe(cle, l) })),
     modifications: modifications.map((m) => ({
       texte: nomDe(cle, m.avant['name'] !== m.apres['name'] ? m.apres : m.avant),
-      detail: m.colonnes.map((c) => `${CHAMPS[c.prop] ?? c.prop} : ${valeurLisible(c.prop, c.avant, nommer)} → ${valeurLisible(c.prop, c.apres, nommer)}`).join(' ; '),
+      detail: m.colonnes.map((c) => `${CHAMPS[c.prop] ?? c.prop} : ${valeur(cle, c.prop, c.avant)} → ${valeur(cle, c.prop, c.apres)}`).join(' ; '),
     })),
     retraits: retraits.map((l) => ({ texte: nomDe(cle, l), ...direDesignation(encoreDesignees.find((d) => d.id === l.id)) })),
     entreesRetirees: entreesRetirees.map((l) => ({
@@ -177,7 +276,7 @@ export function direDifference(
     })),
   }));
   const reglages = v.reglages.map((r) => ({
-    texte: REGLAGES[r.cle] ?? r.cle,
+    texte: NOMS_DES_REGLAGES[r.cle] ?? r.cle,
     detail: `${valeurLisible(r.cle, r.avant, nommer)} → ${valeurLisible(r.cle, r.apres, nommer)}`,
   }));
 
@@ -185,7 +284,7 @@ export function direDifference(
     if (!c.cle) {
       const val = (l: LigneModele | null) => valeurLisible(c.id, l?.['value'], nommer);
       return {
-        texte: REGLAGES[c.id] ?? c.id,
+        texte: NOMS_DES_REGLAGES[c.id] ?? c.id,
         detail: `retenu : ${val(c.retenue)} ; écarté : ${val(c.ecartee)}`,
       };
     }
@@ -196,7 +295,7 @@ export function direDifference(
     const decrire = (l: LigneModele | null, cote: 'kept' | 'discarded'): string => {
       if (!l) return 'retirée';
       const props = c.differences.columns.filter((x) => x[cote] !== null).map((x) => prop(x.column));
-      return props.map((p) => `${CHAMPS[p] ?? p} ${valeurLisible(p, l[p], nommer)}`).join(', ') || 'identique';
+      return props.map((p) => `${CHAMPS[p] ?? p} ${valeur(cle, p, l[p])}`).join(', ') || 'identique';
     };
     return {
       texte: `${NOMS_DES_PARTIES[cle]} : ${nomDe(cle, ligne)}`,

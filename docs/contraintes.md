@@ -36,7 +36,11 @@ Service worker (hors ligne, installation), chiffrement du navigateur et caméra 
 `localhost`. Une page ouverte directement depuis un fichier n'a pas de service worker, et Chrome
 comme Edge y refusent les modules JavaScript et le WebAssembly chargés à part : une version à
 ouvrir d'un double-clic devrait tout embarquer dans la page. Une page en HTTPS ne peut pas appeler
-un service en HTTP : un relais se sert en HTTPS.
+un service en HTTP : un relais se sert en HTTPS. Une exception : un service qui tourne sur la machine
+même (`localhost`, `127.0.0.1`), que Chromium laisse appeler en HTTP, après avoir demandé à
+l'utilisateur la permission d'accéder à la machine quand la page vient d'Internet. Dans tous les cas,
+la page ne lit la réponse d'un service d'une autre adresse que si ce service accepte la sienne (règles
+d'origine).
 
 *Portée : les webapps, le relais PHP seul, le relais Node.* *Découle de I7, I8, I9.*
 

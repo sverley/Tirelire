@@ -41,9 +41,13 @@ import {
   importBundle,
   memoryTransportPair,
   rankBetween,
+  relayRoomAt,
   runSync,
+  sealMessage,
 } from '@tirelire/core';
 import { relaySync } from '../src/lib/relay';
+import { RelaisEnMemoire } from './relaisEnMemoire';
+import { relie } from './jeuDEssai';
 
 const SQL = await initSqlJs();
 const AUJOURD_HUI = '2026-09-06';
@@ -57,7 +61,7 @@ type Ligne = Record<string, unknown> & { id: string };
 
 /** Une instance neuve, ou ouverte depuis un fichier. Jamais d'identité imposée : c'est au dépôt. */
 function instance(bytes?: Uint8Array): Promise<LedgerStore> {
-  return LedgerStore.create({ sqlJs: SQL, ...(bytes ? { bytes } : {}) });
+  return relie({ sqlJs: SQL, ...(bytes ? { bytes } : {}) });
 }
 
 function lignes(store: LedgerStore, cle: Cle): Ligne[] {
@@ -149,27 +153,7 @@ async function parFichier(a: LedgerStore, b: LedgerStore): Promise<[unknown, unk
   return [ra, rb];
 }
 
-const RELAIS = { url: 'https://relais.exemple.invalid/tirelire', room: 'salon-196', passphrase: 'phrase du foyer 196' };
-
-/** Un relais en mémoire, au contrat de `apps/hebergement/serveur/relais.php`. */
-function relaisFactice() {
-  const depots: Array<Record<string, unknown> & { id: number; site?: unknown }> = [];
-  const repondre = (corps: unknown) => new Response(JSON.stringify(corps), { status: 200, headers: { 'content-type': 'application/json' } });
-  const faux = async (entree: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof entree === 'string' ? entree : entree instanceof URL ? entree.href : entree.url);
-    if ((init?.method ?? 'GET').toUpperCase() === 'POST') {
-      const corps = JSON.parse(String(init?.body)) as Record<string, unknown>;
-      const id = depots.length + 1;
-      depots.push({ ...corps, id });
-      return repondre({ id });
-    }
-    const site = url.searchParams.get('site') ?? '';
-    const apres = Number(url.searchParams.get('after') ?? 0);
-    return repondre({ records: depots.filter((r) => r.id > apres && r.site !== site) });
-  };
-  vi.stubGlobal('fetch', faux);
-  return depots;
-}
+const RELAIS = { url: 'https://relais.exemple.invalid/tirelire' };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -404,7 +388,7 @@ describe('[niveau 0] I8, C8 · harnais du registre : le fichier est un état, sy
       const a = await instance();
       semer(a);
       const b = await instance();
-      relaisFactice();
+      new RelaisEnMemoire().brancher();
       await parRelais(a, b);
       verifierConvergence(a, b);
       horsLigne(a, b);
@@ -611,9 +595,9 @@ describe('[niveau 0] I8, C8 · harnais du registre : le fichier est un état, sy
   /** Le chiffrement du relais tel que main le fait avant #196. */
   async function depotAncien(texte: string): Promise<{ iv: string; blob: string }> {
     const enc = new TextEncoder();
-    const base = await webcrypto.subtle.importKey('raw', enc.encode(RELAIS.passphrase), 'PBKDF2', false, ['deriveKey']);
+    const base = await webcrypto.subtle.importKey('raw', enc.encode('phrase du foyer 196'), 'PBKDF2', false, ['deriveKey']);
     const cle = await webcrypto.subtle.deriveKey(
-      { name: 'PBKDF2', salt: enc.encode('tirelire:' + RELAIS.room), iterations: 200_000, hash: 'SHA-256' },
+      { name: 'PBKDF2', salt: enc.encode('tirelire:salon-196'), iterations: 200_000, hash: 'SHA-256' },
       base,
       { name: 'AES-GCM', length: 256 },
       false,
@@ -653,14 +637,16 @@ describe('[niveau 0] I8, C8 · harnais du registre : le fichier est un état, sy
       verifierRienEcrit(avant, contenu(a.export()));
     });
 
-    it('par le relais : un dépôt d’une instance de main arrête la synchronisation, et rien n’est reçu', async () => {
+    it('par le relais : un dépôt d’une instance de main se passe en le disant, et rien n’en est reçu (#673)', async () => {
       const a = await instance();
       semer(a);
-      const depots = relaisFactice();
-      const { iv, blob } = await depotAncien(JSON.stringify(paquetAncien(lignes(a, 'accounts')[0]!.id)));
-      depots.push({ id: 1, site: 'ancien0000', upTo: 1, iv, blob, at: '2026-09-24T00:00:00Z' });
+      const relais = new RelaisEnMemoire().brancher();
+      const ancien = paquetAncien(lignes(a, 'accounts')[0]!.id);
+      const salon = relayRoomAt(a, RELAIS.url).url;
+      relais.ranger(salon, 'ancien0000', await depotAncien(JSON.stringify(ancien)));
+      relais.ranger(salon, 'ancien0000', await sealMessage(a, ancien));
       const avant = JSON.stringify(etat(a));
-      verifierRefus(await issue(() => relaySync(a, RELAIS), 10_000));
+      expect(await relaySync(a, RELAIS)).toMatchObject({ skipped: 2, pulledBundles: 0, applied: 0, conflicts: [], heard: [] });
       verifierRienEcrit(avant, JSON.stringify(etat(a)));
     });
   });

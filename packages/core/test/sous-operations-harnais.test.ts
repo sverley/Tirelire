@@ -66,6 +66,7 @@ import {
   type SubOperation,
   type Tirelire,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const LECTURE = '2026-09-06';
@@ -238,7 +239,7 @@ describe('#297 · 3. tout ce qui lit la ventilation la lit à tous les niveaux, 
     const choisir = <T>(xs: T[]): T => xs[Math.floor(hasard() * xs.length)]!;
     const compte = (id: string, kind: Account['kind']): Account => ({ id, name: id, kind, openingBalance: euros(1000), openingDate: '2026-01-01' });
     // Sans besoin ni libération en fin de période : seules les opérations font bouger composantes et non affecté.
-    const pot = (id: string, compteId: string): Tirelire => ({ id, name: id, placement: [{ accountId: compteId, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01', rollover: { mode: 'unlimited' } });
+    const pot = (id: string, compteId: string): Tirelire => ({ id, name: id, placement: [{ accountId: compteId, share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-01-01', rollover: [{ mode: 'unlimited' }] });
     const ledger = emptyLedger();
     ledger.accounts.push(compte('cc', 'principal'), compte('livret', 'epargne'));
     ledger.tirelires.push(pot('t1', 'cc'), pot('t2', 'livret'), pot('t3', 'cc'));
@@ -363,7 +364,8 @@ describe('#297 · 3. tout ce qui lit la ventilation la lit à tous les niveaux, 
     const periode = budgetPeriodContaining(op.date, ledger.settings.periodStartDay);
     const resto = reviewCategories(ledger, [periode]).find((r) => r.categoryId === RESTAURANT)!;
     expect(resto.periods[0]!.spent).toBe(euros(100));
-    expect(resto.periods[0]!.count).toBe(2);
+    // Ses deux parts sont d'une même opération : elle compte une fois (#566, point 4).
+    expect(resto.periods[0]!.count).toBe(1);
   });
 
   it('[niveau 2] le solde prévu d’une période à venir lit une saisie future divisée (D52)', () => {
@@ -519,7 +521,7 @@ describe('#297 · 6. modifier un niveau garde ce que contiennent les autres', ()
 
 describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se synchronisent', () => {
   async function instance(site: string): Promise<LedgerStore> {
-    const s = await LedgerStore.create({ sqlJs: SQL, siteId: site });
+    const s = await relie({ sqlJs: SQL, siteId: site });
     const { ledger, op } = exempleDuPoint3();
     for (const a of alive(ledger.accounts)) s.upsert('accounts', a);
     for (const e of ledger.tirelires) s.upsert('tirelires', e);
@@ -548,7 +550,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 0] un fichier sauvegardé se restaure avec tous les niveaux', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B', bytes: a.export() });
+    const b = await relie({ sqlJs: SQL, siteId: 'B', bytes: a.export() });
     expect(b.load().subOperations.map((x) => [x.id, x.parentId]).sort()).toEqual([
       ['s-reste', undefined],
       ['s-resto', 's-vac'],
@@ -560,7 +562,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 1] deux instances qui modifient deux niveaux différents d’une même opération convergent, sans conflit', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     expect(await synchroniser(a, b)).toEqual([]);
     ecrire(a, editDivision(a.load(), 'op-297', [{ id: 's-vac', tirelireId: VACANCES, categoryId: RESTAURANT, share: fixe(-70) }, { id: 's-reste', share: variable }]));
     ecrire(b, editDivision(b.load(), 'op-297', [{ id: 's-resto', categoryId: RESTAURANT, share: fixe(-25) }, { id: 's-sans', share: variable }], {}, 's-vac'));
@@ -571,7 +573,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 1] après synchronisation, aucune sous-opération ne reste sans le niveau qui la contient', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     await synchroniser(a, b);
     // A retire « Vacances » et ce qu'elle contient ; B, sans le savoir, la divise davantage.
     ecrire(a, editDivision(a.load(), 'op-297', [{ id: 's-reste', share: variable }]));
@@ -601,7 +603,7 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
   it('[niveau 1] un paquet par fichier porte tous les niveaux', async () => {
     const a = await instance('A');
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     importBundle(b, exportBundle(a));
     expect(vivantes(b)).toEqual(vivantes(a));
   });
@@ -609,19 +611,19 @@ describe('#297 · 7. les sous-opérations se sauvegardent, se restaurent et se s
 
 describe('#297 · 8. le format change de version : la précédente est refusée en le disant, et le code ne garde rien d’elle', () => {
   it('[niveau 0] un fichier de la version précédente est refusé, sans rien ouvrir ni écrire', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
     const db = new SQL.Database(a.export());
     db.run(`UPDATE meta SET value = '3' WHERE key = 'format_version'`);
     const avant = db.export();
     db.close();
     const copie = avant.slice();
-    await expect(LedgerStore.create({ sqlJs: SQL, siteId: 'A', bytes: avant })).rejects.toBeInstanceOf(FormatRefused);
+    await expect(relie({ sqlJs: SQL, siteId: 'A', bytes: avant })).rejects.toBeInstanceOf(FormatRefused);
     expect(Buffer.from(avant).equals(Buffer.from(copie))).toBe(true);
   });
 
   it('[niveau 1] un paquet de la version précédente est refusé, sans rien écrire', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'B' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
+    const b = await relie({ sqlJs: SQL, siteId: 'B' });
     a.upsert('categories', { id: RESTAURANT, name: 'Restaurant', nature: 'expense' });
     const avant = Buffer.from(b.export());
     expect(() => importBundle(b, { ...exportBundle(a), version: 3 })).toThrow(/version antérieure/);
@@ -630,7 +632,7 @@ describe('#297 · 8. le format change de version : la précédente est refusée 
   });
 
   it('[niveau 2] un fichier neuf n’a que la table des sous-opérations : aucune table de la ventilation à un niveau', async () => {
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'A' });
+    const a = await relie({ sqlJs: SQL, siteId: 'A' });
     const db = new SQL.Database(a.export());
     const tables = db.exec(`SELECT name FROM sqlite_master WHERE type = 'table'`)[0]!.values.map((v) => String(v[0]));
     const colonnes = db.exec(`PRAGMA table_info(sub_operations)`)[0]!.values.map((v) => String(v[1]));

@@ -1,6 +1,9 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { ouverture as patronDOuverture } from '../lib/rapport/patrons.svelte';
   import { app } from '../lib/state.svelte';
+  import { montrerLaCible } from '../lib/actions';
+  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import BilanSituation from '../lib/BilanSituation.svelte';
   import BilanAjuster from '../lib/BilanAjuster.svelte';
@@ -8,6 +11,8 @@
   import { seriesProposees } from '../lib/seriesEcartees.svelte';
   import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
   import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, proposalKey, readAdoption, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import BarreEtCible from '../lib/graphiques/BarreEtCible.svelte';
+  import BarresParPeriode from '../lib/graphiques/BarresParPeriode.svelte';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
 
   /*
@@ -22,6 +27,11 @@
   // Ou ouvert par un geste du rapport, sur le groupe et la durée qu'il nomme (#629, point 7).
   const duRapport = auRetour ? undefined : app.groupeDuBilan;
   app.groupeDuBilan = undefined;
+  // Ouvert par un avertissement du Plan (#548) : le focus est sur le groupe qu'il nomme, à cette ouverture-là
+  // seulement, pas quand on revient au Bilan d'un autre écran.
+  const demande = app.aCorriger;
+  app.aCorriger = undefined;
+  onMount(() => montrerLaCible('data-groupe', demande?.quoi === 'ajuster' ? 'ajuster' : undefined));
   let groupe = $state<Groupe>(auRetour ? 'depense' : (duRapport?.groupe ?? 'situation'));
 
   /*
@@ -83,6 +93,14 @@
   /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
   const comparaison = $derived(readBudgetComparison(app.ledger, periods, periods.length, app.asOf));
   const rows = $derived(comparaison.lines.filter((l) => reviewRowShown(l.review, showIncome)));
+  /*
+   * Les barres des lignes (#475, point 8) : la moyenne d'une dépense, si elle est positive, à une seule échelle pour
+   * toutes les lignes, cibles comprises ; la cible en repère, quand la ligne se compare au budget.
+   */
+  const enBarre = (l: BudgetLine) => l.review.nature === 'expense' && l.verdict !== 'none-classified' && l.average > 0;
+  const cibleDe = (l: BudgetLine) => (l.gap !== undefined ? l.review.target : undefined);
+  const barres = $derived(rows.filter(enBarre));
+  const haut = $derived(Math.max(1, ...barres.flatMap((l) => [l.average, cibleDe(l) ?? 0])));
   const provisions = $derived(reviewProvisionsAt(app.ledger, app.asOf));
   /** Les charges à montant variable, l'année face au total déclaré (#624, point 5). */
   const chargesVariables = $derived(reviewVariableCharges(app.ledger, app.asOf));
@@ -101,7 +119,7 @@
   const nbTirelires = $derived(seriesLues ? propositionsProposees(readTirelireProposals(app.ledger, app.asOf, seriesLues).proposals).length : 0);
   const nbAAjuster = $derived(aAjuster.count + nbSeries + nbTirelires);
 
-  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}`; };
+  const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}|${r.withoutSubcategory ?? ''}`; };
   const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
 
   /**
@@ -160,6 +178,7 @@
   </div>
 {/snippet}
 
+{#if app.ouvertDuPlan}<RetourConfiguration />{/if}
 <h1 style="margin-bottom:10px">Bilan</h1>
 
 {#if !ouverture.showsGroups}
@@ -167,6 +186,7 @@
     <p style="margin-top:0">Le Bilan lira votre budget, période par période, dès qu’il y en aura un ; et ce que vous avez dépensé dès qu’il y aura des opérations, importées ou saisies.</p>
     <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
+      <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
     </div>
   </div>
   {@render entreeDuRapport()}
@@ -174,7 +194,7 @@
   {@render entreeDuRapport()}
   <div class="actions groupes" style="margin-top:0" data-groupes>
     <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => choisirGroupe('situation')}>Où j’en suis</button>
-    <button class="btn" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => choisirGroupe('ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
+    <button class="btn" data-groupe="ajuster" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => choisirGroupe('ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
     <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => choisirGroupe('depense')}>Ce qui a été dépensé</button>
   </div>
 
@@ -204,11 +224,14 @@
       <label class="btn small" style="display:flex;gap:6px;align-items:center"><input type="checkbox" bind:checked={showIncome} /> revenus</label>
     </div>
 
+  {#if barres.length}
+    <p class="small muted" data-legende-barres>{barres.some((l) => cibleDe(l) !== undefined) ? 'La barre est la moyenne dépensée par période ; le trait vertical, la cible.' : 'La barre est la moyenne dépensée par période.'} Toutes les lignes ont la même échelle.</p>
+  {/if}
   <div class="card" style="padding:0">
     {#each rows as l (keyOf(l))}
       {@const r = l.review}
       {@const g = l.gap}
-      <div style="padding:10px 16px;border-bottom:1px solid var(--line)">
+      <div class="ligne-bilan" style:--crans={r.level - 1} data-niveau={r.level}>
         <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:0" onclick={() => (openKey = openKey === keyOf(l) ? undefined : keyOf(l))}>
           <div class="label">
             <strong>{r.name}</strong>
@@ -223,6 +246,10 @@
           </div>
           {#if l.verdict !== 'none-classified'}<div class="num" style="font-size:17px">{money(r.last)}</div>{/if}
         </button>
+        {#if enBarre(l)}
+          {@const cible = cibleDe(l)}
+          <div class="barre-de-ligne"><BarreEtCible nom="{r.name} : {money(l.average)} dépensés en moyenne par période{cible !== undefined ? `, pour une cible de ${money(cible)}` : ''}" moyenne={l.average} {cible} {haut} /></div>
+        {/if}
         {#if l.attachment && r.tirelireId}
           {@const a = l.attachment}
           {@const id = r.tirelireId}
@@ -239,6 +266,9 @@
           </div>
         {/if}
         {#if openKey === keyOf(l)}
+          {#if r.nature === 'expense' && l.verdict !== 'none-classified' && r.periods.length > 1}
+            <BarresParPeriode nom="Dépensé, « {r.name} », par période" series={[{ nom: 'Dépensé', motif: 'plein' }]} groupes={r.periods.map((p) => ({ cle: p.key, label: p.label, montants: [p.spent] }))} />
+          {/if}
           <div class="tbl" style="margin-top:8px">
             <table>
               <thead><tr><th>Période</th><th class="n">Dépensé</th><th class="n">dont ponctuel</th><th class="n">Opérations</th></tr></thead>
@@ -337,4 +367,6 @@
 <style>
   .entree-rapport { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; text-align: left; cursor: pointer; }
   .entree-rapport .sub { display: block; }
+  /* La barre d'une sous-catégorie part du même bord que celle d'une catégorie principale : une même longueur dit partout le même montant. */
+  .barre-de-ligne { margin-left: calc(-1 * min(var(--crans, 0), 3) * 20px); }
 </style>

@@ -8,7 +8,7 @@
 import type { Cents, Id, ISODate, Ledger, NeedKind } from './model.js';
 import { alive } from './model.js';
 import { indexLedger } from './balances.js';
-import { computePlan, periodReadingDate, type LineStatus, type Plan } from './plan.js';
+import { computePlan, periodReadingDate, type LineStatus, type Plan, type PlanLine } from './plan.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { dueDateShortfalls, type DueDateShortfall } from './shortfall.js';
 
@@ -68,6 +68,19 @@ export function hasBudget(ledger: Ledger): boolean {
   return alive(ledger.needs).some((n) => tirelires.has(n.tirelireId)) || indexLedger(ledger).smoothingByTirelire.size > 0;
 }
 
+/** Une ligne du Plan, telle que la lecture du budget la rend. */
+export const budgetLineReading = (l: PlanLine): BudgetNeedReading => ({
+  ...(l.needId ? { needId: l.needId } : { smoothing: l.smoothing }),
+  tirelireId: l.tirelireId,
+  name: l.name,
+  tirelireName: l.tirelireName,
+  ...(l.kind ? { kind: l.kind } : {}),
+  requested: l.requested,
+  funded: l.funded,
+  uncovered: l.kind === 'payout' ? 0 : l.requested - l.funded,
+  status: l.status,
+});
+
 /**
  * Une période lue comme l'écran Plan la lit (D52) : son plan, calculé à la date où le Plan le lit —
  * `today` dans la période qui la contient, son premier jour ailleurs —, les soldes étant connus
@@ -77,19 +90,7 @@ export function hasBudget(ledger: Ledger): boolean {
 export function readBudgetPeriod(ledger: Ledger, period: Period, today: ISODate): { plan: Plan; reading: BudgetPeriodReading } {
   const asOf = periodReadingDate(period, today);
   const plan = computePlan(ledger, asOf, today);
-  const needs = plan.lines.map(
-    (l): BudgetNeedReading => ({
-      ...(l.needId ? { needId: l.needId } : { smoothing: l.smoothing }),
-      tirelireId: l.tirelireId,
-      name: l.name,
-      tirelireName: l.tirelireName,
-      ...(l.kind ? { kind: l.kind } : {}),
-      requested: l.requested,
-      funded: l.funded,
-      uncovered: l.kind === 'payout' ? 0 : l.requested - l.funded,
-      status: l.status,
-    }),
-  );
+  const needs = plan.lines.map(budgetLineReading);
   const { incomes, fixedCharges, requested, funded, margin } = plan.totals;
   return {
     plan,

@@ -16,7 +16,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive } from '@tirelire/core';
-import { allerA, app, attendre, cliquer, ouvrirLApplication, rendu, saisir, t, tous } from './ecran';
+import { allerA, app, attendre, cliquer, ouvrirLApplication, ouvrirLesSignaux, rendu, saisir, t, tous } from './ecran';
 
 /** Les formes du tutoiement qu'un texte vouvoyé ne porte pas (D85). */
 const TUTOIEMENT = /\b(tu|te|toi|ton|ta|tes)\b|\bimporte un\b|\bsaisis\b/i;
@@ -24,7 +24,7 @@ const TUTOIEMENT = /\b(tu|te|toi|ton|ta|tes)\b|\bimporte un\b|\bsaisis\b/i;
 const VOUVOIEMENT = /\b(vous|votre|vos)\b/i;
 
 /** Le bandeau des opérations anciennes, s'il paraît. */
-const bandeau = () => tous('main .card.warn').find((c) => t(c).includes('Dernière opération connue'));
+const bandeau = () => tous('main .card.warn').find((c) => t(c).includes('Dernière opération le'));
 
 describe('#420 · #321 point 4 — les textes que la tâche écrit vouvoient, sans navigateur', () => {
   it('[niveau 2] #321 point 4, D85 (table #420, import 1) — les textes que la tâche écrit vouvoient : Opérations sans opération, ce que l’import apporte, le bandeau', async () => {
@@ -46,6 +46,7 @@ describe('#420 · #321 point 4 — les textes que la tâche écrit vouvoient, sa
     expect(bandeau(), 'lu au 6 septembre, l’exemple n’a pas d’opérations anciennes').toBeUndefined();
     await saisir(document.querySelector('header input[type=date]') as HTMLInputElement, '2026-10-20');
     expect(app.asOf).toBe('2026-10-20');
+    await ouvrirLesSignaux();
     lus['le bandeau des opérations anciennes'] = t(bandeau());
 
     for (const [ou, texte] of Object.entries(lus)) {

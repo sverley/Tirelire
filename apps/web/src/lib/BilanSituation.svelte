@@ -2,7 +2,7 @@
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
   cours, ou l'une des trois suivantes —, le solde réel et le solde prévu des comptes et des tirelires,
   leur manque et les virements qui le couvrent (#590), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
-  date de lecture ; ce que chaque saison a donné (#626) ; les attendus non reçus ; l'état des occurrences des ordres. Ce que le Plan montrait,
+  date de lecture ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
 
   Le choix de la période est un curseur de ce groupe : il ne déplace pas la date de lecture (D52).
@@ -12,10 +12,14 @@
   import { money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
   import { centsToInput, inputToCents } from './format';
+  import CourbeEnEscalier from './graphiques/CourbeEnEscalier.svelte';
+  import BarreVersMontant from './graphiques/BarreVersMontant.svelte';
+  import Objectifs from './rapport/Objectifs.svelte';
   import AttendusNonRecus from './AttendusNonRecus.svelte';
+  import BilanMatelas from './BilanMatelas.svelte';
   import RemedeManque from './RemedeManque.svelte';
   import { supprimerOperations } from './suppression';
-  import { applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
+  import { alive, applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
 
   const periodes = $derived(bilanPeriods(app.ledger, app.asOf));
   let choisie = $state<string | undefined>(undefined);
@@ -25,6 +29,8 @@
   const f = $derived(situation.forecast);
   /** La dernière saison commencée de chaque revenu saisonnier, à la date de lecture. */
   const saisons = $derived(reviewSeasons(app.ledger, app.asOf));
+  /** L'avancement des objectifs (#475, point 4) : à la date de lecture, quelle que soit la période choisie. */
+  const objectifs = $derived(readGoalProgress(app.ledger, app.asOf));
   const ordres = $derived(situation.plan.transfers.filter((t) => t.occurrences?.length));
 
   /*
@@ -43,6 +49,7 @@
     releve: 'relevé',
     ouverture: 'solde initial',
   };
+  const avecTirelire = $derived(alive(app.ledger.tirelires).length > 0);
   const tirelireNom = $derived(new Map(app.ledger.tirelires.map((t) => [t.id, t.name])));
   /** Les besoins d'une tirelire dans la période, avec ce qu'elle en retient (« retenu ») au début de la période. */
   const besoinsDe = (tirelireId: string) => situation.plan.lines.filter((l) => l.needId && l.tirelireId === tirelireId);
@@ -174,6 +181,14 @@
       </div>
     {/if}
     {#if deplies.includes(cle)}
+      {@const chemin = situation.paths.find((c) => c.accountId === a.id)}
+      {#if chemin}
+        <!-- Son solde prévu jour par jour (#475, point 3) : le point le plus bas, quand il est négatif, est le manque dit au-dessus. -->
+        <div data-solde-prevu={a.id}>
+          <p class="small" style="margin:4px 0" class:neg={chemin.lowest.amount < 0}>Au plus bas : <span class="num">{money(chemin.lowest.amount)}</span> le {shortDate(chemin.lowest.date)}</p>
+          <CourbeEnEscalier nom={a.name} from={chemin.from} to={chemin.to} points={chemin.points.map((p) => ({ date: p.date, montant: p.amount }))} bas={{ date: chemin.lowest.date, montant: chemin.lowest.amount }} />
+        </div>
+      {/if}
       {@render mouvements(a.movements, cle)}
       {#if a.hosted.length}
         <div class="orders">
@@ -210,7 +225,7 @@
       {#if besoins.length}
         <div class="orders">
           {#each besoins as l (l.needId)}
-            <div class="row"><div class="label">{l.name}<span class="sub">besoin de la tirelire</span></div><div class="num">retenu <span class={l.held < 0 ? 'neg' : ''}>{money(l.held)}</span></div></div>
+            <div class="row"><div class="label">{l.name}<span class="sub">besoin de la tirelire · au début de la période</span></div><div class="num">retenu <span class={l.held < 0 ? 'neg' : ''}>{money(l.held)}</span></div></div>
           {/each}
         </div>
       {/if}
@@ -219,23 +234,41 @@
 </div>
 {/if}
 
-{#if situation.principalUnknown}
-  <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
-{:else}
-  <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+<!-- Sans tirelire, le non affecté est le solde, que la carte du compte montre déjà (#39). -->
+{#if avecTirelire}
+  {#if situation.principalUnknown}
+    <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
+  {:else}
+    <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+  {/if}
 {/if}
+
+{#if objectifs}
+  <h2>Objectifs</h2>
+  <p class="muted small">Au {shortDate(app.asOf)}, quelle que soit la période choisie.</p>
+  <div class="card" data-objectifs>
+    {#if objectifs.status === 'read'}
+      <Objectifs bloc={{ values: objectifs.values, missing: objectifs.missing, options: {} }} />
+    {:else}
+      {#each objectifs.missing as m (m.needId)}<p class="small" style="margin:4px 0;overflow-wrap:anywhere">{m.message}</p>{/each}
+    {/if}
+  </div>
+{/if}
+
+<BilanMatelas />
 
 {#if saisons.length}
   <h2>Revenus saisonniers</h2>
   <div class="card">
     {#each saisons as x (x.flowId)}
-      <div class="row" data-saison={x.flowId}>
+      <div class="row" style="border-bottom:0" data-saison={x.flowId}>
         <div class="label">
           {x.name}, {x.season.label}
           <span class="sub">{x.payments === 0 ? 'aucun versement' : `${x.payments} versement${x.payments > 1 ? 's' : ''}`}{x.toConfirm ? `, dont ${x.toConfirm} à confirmer` : ''}{x.expected > 0 ? ` · ${money(x.expected)} encore attendus` : ''}</span>
         </div>
         <div class="num">{money(x.received)} sur {money(x.declared)}</div>
       </div>
+      <div style="padding-bottom:10px"><BarreVersMontant nom="{x.name}, {x.season.label} : {money(x.received)} reçus sur {money(x.declared)}" montant={x.received} sur={x.declared} /></div>
     {/each}
   </div>
 {/if}

@@ -11,8 +11,11 @@
   puis un résumé qui ne valide qu'elle ; le reste de l'assistant est celui de l'assistant complet.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte';
+  import { tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
+  import { montrerLaCible } from '../lib/actions';
+  import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
+  import { gesteDuResume } from '../lib/avertissements';
   import Manque from '../lib/Manque.svelte';
   import SectionTirelires from '../lib/SectionTirelires.svelte';
   import SectionComptes from '../lib/SectionComptes.svelte';
@@ -27,9 +30,11 @@
   import { SectionCategories as SectionDesCategories } from '../lib/sectionCategories.svelte';
   import { SectionRevenusCharges as SectionDesFlux } from '../lib/sectionRevenusCharges.svelte';
   import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, tirelireEnregistree, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
-  import { direDifference } from '../lib/differenceAssistant';
+  import { direDifference, nommerDans } from '../lib/differenceAssistant';
+  import OperationsReclassees from '../lib/OperationsReclassees.svelte';
   import { saveFile } from '../lib/platform';
   import {
+    apercuDesOperations,
     avantDeValider,
     budgetDefiniEnJson,
     debutDeLaPeriode,
@@ -121,11 +126,11 @@
   const totals = $derived(plan.totals);
   /**
    * Ce que le Plan de la période en cours annoncera une fois l'assistant validé : ses annonces, et ses
-   * échéances en manque, lues comme le Plan les lit (`Plan.svelte`) mais sur ce que l'assistant montre.
+   * échéances en manque, lues comme le Plan les lit (`Plan.svelte`) mais sur ce que la validation laissera.
    * Le résumé les dit toutes : rien ne se cache (principe 4), et il ne dit « Tout est finançable » que
    * si le Plan n'en annonce aucune.
    */
-  const resume = $derived(planDuResume(app.assistantLedger, app.asOf, plan));
+  const resume = $derived(planDuResume(app.assistantValide, app.asOf, plan));
   const manques = $derived(resume.manques);
   const nbAnnonces = $derived(resume.annonces);
 
@@ -149,6 +154,17 @@
     step = s;
     brouillon.etape = s;
     semer(s);
+  }
+  /**
+   * Mène, depuis un avertissement du résumé, à l'étape et au champ qui le corrigent (#548, point 6). Le brouillon
+   * n'en change pas : une étape jamais visitée ne se garnit pas des raccourcis de l'exemple, ni alors ni plus tard,
+   * mais les offre toujours (D46).
+   */
+  async function corrigerIci(etape: Step, attribut: string, valeur: string, champ: string) {
+    if (!brouillon.semees.includes(etape)) brouillon.semees.push(etape);
+    goStep(etape);
+    await tick();
+    montrerLaCible(attribut, valeur, champ);
   }
   function next() {
     if (stepIndex < STEPS.length - 1) goStep(STEPS[stepIndex + 1]!.id);
@@ -318,15 +334,18 @@
   const aValider = $derived.by(() => {
     const { difference, preparation } = preparerValidation(app.ledger, brouillon);
     const montre = app.assistantLedger;
-    const nommer = (prop: string, id: string): string | undefined => {
-      const table = prop === 'tirelireId' ? montre.tirelires : prop === 'categoryId' || prop === 'parentId' ? montre.categories : montre.accounts;
-      return (table as Array<{ id: string; name?: string }>).find((l) => l.id === id)?.name;
-    };
+    const nommer = nommerDans(montre);
     // Les ordres enregistrés que la validation laisse en place, tels que l'assistant les montre (#407, point 7).
     const enregistres = ordresEnregistresLaisses(app.ledger, montre, mainAccountId());
     const designations = preparation.ok ? designationsDesRetraits(difference, app.ledger, preparation) : [];
-    return direDifference(difference, preparation.ok ? preparation.conflits : [], nommer, enregistres, designations);
+    return {
+      ...direDifference(difference, preparation.ok ? preparation.conflits : [], nommer, enregistres, designations),
+      // Les opérations que les automatismes changés reclasseront, avant et après (#761, D23), lues au cœur.
+      operations: preparation.ok ? apercuDesOperations(difference, montre, app.ledger) : [],
+    };
   });
+  /** L'aperçu des opérations est-il ouvert ? Un premier import de règles peut en changer des milliers : elles ne se posent dans la page qu'ouvertes. */
+  let apercuOuvert = $state(false);
 
   /**
    * Enregistre le brouillon sur l'appareil, en budget JSON version 2, nommé avec la date (#379,
@@ -525,13 +544,7 @@
     <div class="row total"><div class="label">Marge{totals.cushion ? ` (minimum ${money(totals.cushion)})` : ''}</div><div class="num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div></div>
   </div>
 
-  {#if resume.avertissements.length}
-    <div class="warnings">
-      {#each resume.avertissements as w}
-        <div>{w.message}</div>
-      {/each}
-    </div>
-  {/if}
+  <AvertissementsDuBudget avertissements={resume.signales} geste={valide ? undefined : (a) => gesteDuResume(a, app.assistantLedger, resume.plan, corrigerIci)} />
 
   {#if manques.length}
     <h3>Échéances en manque</h3>
@@ -553,7 +566,7 @@
     <ExplicationVentilation />
     {#each ordres as f (f.id)}
       {@const c = carte(f)}
-      <div class="card ordre">
+      <div class="card ordre" data-ordre={f.id}>
         <div class="row">
           <div class="label">
             <strong>{f.name}</strong>
@@ -636,6 +649,7 @@
     <p class="muted small">
       Pour le reprendre plus tard ou sur un autre appareil, sans rien valider :
       <button class="btn small" onclick={enregistrerBrouillon}>Enregistrer ce brouillon (JSON)</button>
+      {#if brouillon.fichier.tables.automations?.length}Le fichier contient aussi vos automatismes et les libellés qu’ils reconnaissent.{/if}
     </p>
     {#if enregistrement}<p class="small" role="status">{enregistrement}</p>{/if}
   {/if}
@@ -700,6 +714,16 @@
       </ul>
     {/if}
   </div>
+{/if}
+{#if aValider.operations.length}
+  <!-- L'aperçu des automatismes changés (#761, D23, I10) : replié, pour que le parcours simple reste court (I4). -->
+  <details class="card reclassees" bind:open={apercuOuvert}>
+    <summary style="cursor:pointer;padding:10px 0;min-height:44px;box-sizing:border-box">{aValider.operations.length === 1 ? '1 opération changera de classement' : `${aValider.operations.length} opérations changeront de classement`}</summary>
+    {#if apercuOuvert}
+      <p class="muted small">Les automatismes se rejouent à la validation. Une opération verrouillée ne change jamais.</p>
+      <OperationsReclassees operations={aValider.operations} ledger={app.assistantLedger} />
+    {/if}
+  </details>
 {/if}
 {#if aValider.conflits.length}
   <div class="card warn" role="status">

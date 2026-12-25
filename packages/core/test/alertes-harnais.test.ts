@@ -171,12 +171,13 @@ function portes(a: Alert): { nombres: Set<string>; dates: Set<string> } {
 }
 
 /**
- * L'exemple, son coussin relevé à 700 € : sa marge du 20 octobre, 630 €, est dessous. Depuis #477,
- * l'exemple seul n'y est plus, Enfants et loisirs ne rattrapant plus ses 36 €.
+ * L'exemple, son coussin relevé à 805 € : sa marge du 20 octobre est dessous, et celle de la période qui
+ * suit aussi, 730 € — la seule qui propose de baisser des dotations (#755). Depuis #477, l'exemple seul n'y
+ * est plus, Enfants et loisirs ne rattrapant plus ses 36 €.
  */
 function coussinReleve(): Ledger {
   const l = exampleLedger();
-  l.settings.principalCushion = euros(700);
+  l.settings.principalCushion = euros(805);
   return l;
 }
 
@@ -194,7 +195,7 @@ function fichiersDeTousLesGenres(): Array<{ nom: string; l: Ledger; today: strin
   const vacancesRetirees = exampleLedger();
   vacancesRetirees.tirelires.find((t) => t.id === 'env-vac')!.deletedAt = '2026-09-01T00:00:00.000Z';
   return [
-    { nom: 'coussin relevé', l: coussinReleve(), today: '2026-10-20', count: 1 },
+    { nom: 'coussin relevé', l: coussinReleve(), today: '2026-10-20', count: 2 },
     { nom: 'exemple', l: exampleLedger(), today: '2026-09-06', count: 3 },
     { nom: 'exemple, plus tard', l: exampleLedger(), today: '2027-01-10', count: 1 },
     { nom: 'exemple sans réponse', l: exempleSansReponse(), today: '2026-09-06', count: 2 },
@@ -213,7 +214,7 @@ describe('#463 · 3. ce que porte une alerte', () => {
 
   it('chaque genre est porté par un des fichiers [niveau 4]', () => {
     expect(new Set(lues.map((x) => x.a.code))).toEqual(
-      new Set(['staleHistory', 'orphanTirelire', 'untreatedOperations', 'matchProposal', 'transferToOrder', 'dueDateShortfall', 'payoutAdjustment', 'placementAdjustment', 'flowAdjustment', 'noIncome', 'negativeMargin', 'belowCushion', 'unfunded', 'reduced', 'payoutShort', 'principalOverdrawn', 'settlementBlocked', 'bankOrderDrift', 'bankOrderPartDrift', 'forecastShortfall', 'cushionCut', 'missingFlow']),
+      new Set(['staleHistory', 'orphanTirelire', 'untreatedOperations', 'matchProposal', 'transferToOrder', 'dueDateShortfall', 'payoutAdjustment', 'placementAdjustment', 'flowAdjustment', 'noIncome', 'negativeMargin', 'belowCushion', 'unfunded', 'reduced', 'payoutShort', 'principalOverdrawn', 'settlementBlocked', 'bankOrderDrift', 'bankOrderPartDrift', 'forecastShortfall', 'cushionCut', 'missingFlow', 'bufferFull']),
     );
   });
 
@@ -542,7 +543,7 @@ describe('#463 · 11. avertissements du plan, selon leur code', () => {
 
   it('bankOrderDrift : le compte d’accueil, l’ordre enregistré, ce que le budget demande (zéro quand il ne demande plus rien), et si le compte est retiré [niveau 2]', () => {
     const [a] = readAlerts(exampleLedger(), septembre, ['bankOrderDrift']);
-    expect(a && [a.accountId, a.accountName, a.recorded, a.requested, a.accountRetired]).toEqual(['acc-livret', 'Livret A', euros(600), euros(650), false]);
+    expect(a && [a.accountId, a.accountName, a.recorded, a.requested, a.accountRetired]).toEqual(['acc-livret', 'Livret A', euros(600), euros(655), false]);
     const retire = exampleLedger();
     retire.accounts.find((x) => x.id === 'acc-livret')!.deletedAt = '2026-09-01T00:00:00.000Z';
     const [b] = readAlerts(retire, septembre, ['bankOrderDrift']);

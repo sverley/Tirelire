@@ -8,8 +8,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { FORMAT_VERSION, LedgerStore, exportBundleFor, type OpeningPart } from '../src/index.js';
+import { FORMAT_VERSION, LedgerStore, makeBundleFile, type OpeningPart } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { relie, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
@@ -24,7 +25,7 @@ async function jouer(args: string[], cwd: string) {
 
 /** L'application, avec le cas du point 2 : la tirelire et son solde initial, 400 € sur le livret et 50 € sur le compte principal. */
 async function application(openingBalances: OpeningPart[]) {
-  const app = await LedgerStore.create({ sqlJs: SQL });
+  const app = await relie({ sqlJs: SQL });
   app.upsert('accounts', { id: P, name: 'Compte principal', kind: 'principal', openingBalance: 1_000_000, openingDate: '2025-12-31' });
   app.upsert('accounts', { id: L, name: 'Livret', kind: 'epargne', openingBalance: 100_000, openingDate: '2025-12-31' });
   app.upsert('tirelires', {
@@ -92,7 +93,8 @@ describe('[niveau 4] #483 · la ligne de commande et le solde initial par compte
     const t = app.load().tirelires[0]!;
     app.upsert('tirelires', { ...t, openingBalances: [{ accountId: L, amount: 40_000 }, { accountId: P, amount: 5_000 }] });
     const paquet = join(dossier, 'app.json');
-    writeFileSync(paquet, JSON.stringify(exportBundleFor(app, undefined, 'Téléphone')));
+    writeFileSync(paquet, (await makeBundleFile(app, undefined, 'Téléphone')).text);
+    await relierLeFichier(fichier);
     const args = ['recevoir-paquet', fichier, '--paquet', paquet];
     const p = await jouer(args, dossier);
     expect(p.code, p.erreur).toBe(0);

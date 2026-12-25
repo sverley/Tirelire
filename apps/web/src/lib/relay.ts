@@ -1,133 +1,214 @@
 /**
- * Client du relais : dépose chiffré ce que le relais n'a pas encore reçu de nous, tire et applique
- * ce que les autres y ont déposé (delta d'état, D58). Chiffrement AES-GCM avec une clé dérivée
- * (PBKDF2) de la phrase du foyer ; le relais ne voit jamais la phrase ni le contenu. Les curseurs
- * sont propres à l'instance : ils ne sont pas dans le fichier.
+ * Client du relais : tire ce que les autres instances y ont déposé, puis y dépose, sous enveloppe, ce que le
+ * cœur dit de déposer (`receiveDeposits`, `nextDeposit`, #741). Le salon vient de la clé du jeu (#740) :
+ * l'utilisateur ne donne que l'adresse, et le relais ne voit ni la clé, ni le contenu, ni l'identité de
+ * l'instance. Le contrat du relais est dans `docs/synchronisation.md` (#673) : une réponse qui ne le tient pas
+ * arrête l'échange avant que rien n'en soit écrit.
  */
-import { checkBundle, checkSameDataset, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE, exportBundle, importBundle, type ClockAhead, type Conflict, type Knowledge, type LedgerStore, type StateBundle } from '@tirelire/core';
+import {
+  keyId, needsNewInvitation, nextDeposit, noteDeposit, openDeposits, pendingKeyNotices, receiveDeposits, relayAddressProblem, relayRoomAt, roomCursor, roomRestarted, sealMessage, setRelayAddress,
+  type DepositsResult, type Envelope, type LedgerStore, type RelayRoom, type RoomReading,
+} from '@tirelire/core';
 
 export interface RelayConfig {
   url: string;
-  room: string;
-  passphrase: string;
 }
 
-const enc = new TextEncoder();
-const dec = new TextDecoder();
-
-async function deriveKey(passphrase: string, room: string): Promise<CryptoKey> {
-  const base = await crypto.subtle.importKey('raw', enc.encode(passphrase), 'PBKDF2', false, ['deriveKey']);
-  return crypto.subtle.deriveKey(
-    { name: 'PBKDF2', salt: enc.encode('tirelire:' + room), iterations: 200_000, hash: 'SHA-256' },
-    base,
-    { name: 'AES-GCM', length: 256 },
-    false,
-    ['encrypt', 'decrypt'],
-  );
-}
-
-function b64(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s);
-}
-function unb64(s: string): Uint8Array {
-  return Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
-}
-
-async function encrypt(key: CryptoKey, text: string): Promise<{ iv: string; blob: string }> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
-  const ct = await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, enc.encode(text));
-  return { iv: b64(iv), blob: b64(new Uint8Array(ct)) };
-}
-
-async function decrypt(key: CryptoKey, iv: string, blob: string): Promise<string> {
-  const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(iv) as BufferSource }, key, unb64(blob) as BufferSource);
-  return dec.decode(pt);
-}
-
-export function newRoomId(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(18));
-  return b64(bytes).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-export interface RelayResult {
+/** Ce qu'a donné l'échange ; d'une lecture interrompue, `recu` a déjà rendu le détail. */
+export interface RelayResult extends Omit<DepositsResult, 'bundles'> {
+  /** Lignes déposées, nos réponses aux demandes des autres comprises. */
   pushed: number;
   pulledBundles: number;
-  applied: number;
-  /** Lignes modifiées des deux côtés : la version retenue et l'écartée. */
-  conflicts: Conflict[];
-  /** Les instances dont un paquet a été reçu, dans l'ordre, chacune avec son heure si elle était très en avance. */
-  heard: Array<{ site: string; clockAhead?: ClockAhead }>;
+}
+
+const PAS_UN_RELAIS = 'Relais : cette adresse ne répond pas comme un relais Tirelire à jour. Vérifiez-la, ou mettez le relais à jour.';
+
+/** Au-delà, un relais qui se tait n'est plus attendu, en millisecondes. */
+export const SILENCE = 10_000;
+/**
+ * Le temps laissé à un dépôt de `taille` octets, en millisecondes. Le navigateur ne dit pas où en est l'envoi :
+ * la limite croît avec lui, pour ne pas couper une connexion lente, à 4 Ko par seconde, qui avance.
+ */
+export const delaiDuDepot = (taille: number) => 30_000 + taille / 4;
+
+/** Le relais s'est tu trop longtemps. */
+class SansReponse extends Error {}
+
+/** La réponse à une requête et son texte. `delai` : le temps laissé au relais pour commencer à répondre. */
+async function appeler(url: string, init: RequestInit, delai: number): Promise<{ res: Response; texte: string }> {
+  const coupe = new AbortController();
+  const arreter = () => coupe.abort(init.signal!.reason);
+  let minuteur: ReturnType<typeof setTimeout> | undefined;
+  /** Attend `p`, `ms` au plus. */
+  const attendre = <T>(p: Promise<T>, ms: number): Promise<T> => {
+    clearTimeout(minuteur);
+    minuteur = setTimeout(() => coupe.abort(new SansReponse()), ms);
+    return Promise.race([p, coupure]);
+  };
+  const coupure = new Promise<never>((_, non) => coupe.signal.addEventListener('abort', () => non(coupe.signal.reason)));
+  coupure.catch(() => undefined);
+  init.signal?.addEventListener('abort', arreter);
+  if (init.signal?.aborted) arreter();
+  try {
+    const res = await attendre(fetch(url, { ...init, signal: coupe.signal }), delai);
+    if (!res.ok || !res.body) return { res, texte: '' };
+    // Une longue réponse sur une connexion lente se lit jusqu'au bout : seul un silence l'arrête.
+    const lecteur = res.body.getReader();
+    const decodeur = new TextDecoder();
+    let texte = '';
+    for (;;) {
+      const { done, value } = await attendre(lecteur.read(), SILENCE);
+      if (done) return { res, texte: texte + decodeur.decode() };
+      texte += decodeur.decode(value, { stream: true });
+    }
+  } finally {
+    clearTimeout(minuteur);
+    init.signal?.removeEventListener('abort', arreter);
+  }
+}
+
+/** Une réponse JSON du relais ; un refus, une page web ou un silence se disent. `suite` : ce qui vaut alors. */
+async function demander(url: string, init: RequestInit, suite: string, delai = SILENCE): Promise<Record<string, unknown>> {
+  let res: Response;
+  let texte: string;
+  try {
+    ({ res, texte } = await appeler(url, init, delai));
+  } catch (err) {
+    if (init.signal?.aborted) throw err;
+    if (err instanceof SansReponse) throw new Error(`Le relais n’a pas répondu à temps : vérifiez son adresse et la connexion, ou réessayez plus tard. ${suite}`);
+    throw new Error(`Relais injoignable : vérifiez son adresse et la connexion (${err instanceof Error ? err.message : String(err)}). ${suite}`);
+  }
+  if (!res.ok) throw new Error(`Relais : ${res.status}. Il n’a pas accepté la demande : vérifiez son adresse, ou réessayez plus tard. ${suite}`);
+  let lu: unknown;
+  try {
+    lu = JSON.parse(texte);
+  } catch {
+    // Une page web, par exemple : dit ci-dessous.
+  }
+  if (!lu || typeof lu !== 'object') throw new Error(`${PAS_UN_RELAIS} ${suite}`);
+  return lu as Record<string, unknown>;
+}
+
+const estUnNumero = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
+const estUneGeneration = (v: unknown): v is string => typeof v === 'string' && v !== '';
+
+type Lecture = RoomReading & { records: Array<{ id: number; envelope: unknown }> };
+
+/** Les dépôts des autres au-delà de `after`. Une réponse qui ne tient pas le contrat se refuse en entier. */
+async function lire({ url, site }: RelayRoom, after: number, signal: AbortSignal | undefined): Promise<Lecture> {
+  const suite = 'Rien n’a été écrit ni déposé.';
+  const { generation, oldest, latest, records } = await demander(`${url}?site=${encodeURIComponent(site)}&after=${after}`, { signal: signal ?? null }, suite);
+  const vide = latest === 0 && generation === undefined && oldest === undefined;
+  const garni = estUnNumero(latest) && estUneGeneration(generation) && (oldest === undefined || (estUnNumero(oldest) && oldest <= latest));
+  let avant = Math.max(after, (oldest as number | undefined ?? Infinity) - 1);
+  const suivis =
+    Array.isArray(records) &&
+    records.every((r: { id?: unknown; envelope?: unknown } | null) => {
+      const suit = estUnNumero(r?.id) && r.id > avant && r.id <= (latest as number) && typeof r.envelope === 'object' && r.envelope !== null;
+      if (suit) avant = r!.id as number;
+      return suit;
+    });
+  if (!(vide || garni) || !suivis) throw new Error(`${PAS_UN_RELAIS} ${suite}`);
+  return { room: url, latest: latest as number, records: records as Lecture['records'], ...(garni ? { generation: generation as string } : {}), ...(oldest !== undefined ? { oldest: oldest as number } : {}) };
+}
+
+/** Dépose une enveloppe ; rend le numéro et la génération qu'elle a reçus. */
+async function deposer({ url, site }: RelayRoom, envelope: Envelope, signal?: AbortSignal): Promise<{ id: number; generation: string }> {
+  const suite = 'Ce qui restait à déposer partira à la prochaine synchronisation.';
+  const body = JSON.stringify({ site, envelope });
+  const { id, generation } = await demander(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: signal ?? null }, suite, delaiDuDepot(body.length));
+  if (!estUnNumero(id) || !estUneGeneration(generation)) throw new Error(`${PAS_UN_RELAIS} ${suite}`);
+  return { id, generation };
 }
 
 /**
- * Un aller-retour complet : déposer nos nouveautés, tirer et appliquer celles des autres. `arret`
- * l'interrompt : plus rien ne se reçoit ni ne se dépose, et un prochain échange le reprend.
+ * Dit aux anciens salons que la clé a été remplacée, s'il en reste à prévenir (#742). Un relais qui ne répond
+ * pas n'est pas une erreur : son annonce part à une synchronisation suivante. Rend faux s'il en reste.
  */
-export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<RelayResult> {
-  const base = cfg.url.replace(/\/+$/, '') + '/r/' + encodeURIComponent(cfg.room);
-  const key = await deriveKey(cfg.passphrase, cfg.room);
-
-  // Tirer d'abord, tout vérifier avant de rien appliquer : un dépôt d'un autre format arrête
-  // l'échange, et rien n'est reçu ni déposé ; un dépôt d'un autre jeu de données aussi (D100).
-  const after = Number(store.getLocal(CLE_RELAIS_RETIRE) ?? 0);
-  const res = await fetch(`${base}?site=${encodeURIComponent(store.siteId)}&after=${after}`, { signal: arret ?? null });
-  if (!res.ok) throw new Error(`Relais : ${res.status}`);
-  const { records } = (await res.json()) as { records: Array<{ id: number; site: string; iv: string; blob: string }> };
-  const bundles: StateBundle[] = [];
-  let last = after;
-  for (const r of records) {
-    let text: string;
+export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
+  let toutes = true;
+  for (const { room, seal, accepted } of pendingKeyNotices(store, deviceName)) {
     try {
-      text = await decrypt(key, r.iv, r.blob);
+      const enveloppe = await seal();
+      arret?.throwIfAborted();
+      await deposer(room, enveloppe, AbortSignal.timeout(SILENCE));
+      arret?.throwIfAborted();
+      accepted();
     } catch {
-      throw new Error('Phrase de chiffrement incorrecte (ou paquet corrompu).');
+      toutes = false;
     }
-    let b: unknown;
-    try {
-      b = JSON.parse(text);
-    } catch {
-      throw new Error('Paquet du relais illisible. Rien n’a été reçu.');
-    }
-    checkBundle(b);
-    bundles.push(b);
-    last = Math.max(last, r.id);
   }
-  arret?.throwIfAborted();
-  checkSameDataset(store, bundles);
-  let applied = 0;
-  const conflicts: Conflict[] = [];
-  const heard: RelayResult['heard'] = [];
-  // Tous les paquets, ou aucun : une ligne illisible dans l'un ne laisse rien des autres, ni leur jeu.
-  store.toutOuRien(() => {
-    for (const b of bundles) {
-      const r = importBundle(store, b);
-      applied += r.applied;
-      conflicts.push(...r.conflicts);
-      heard.push({ site: b.site, ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}) });
-    }
-    store.setLocal(CLE_RELAIS_RETIRE, String(last));
-  });
-
-  // Déposer ce que le relais n'a pas encore reçu de nous.
-  const pushed = readKnowledge(store.getLocal(CLE_RELAIS_DEPOSE));
-  const bundle = exportBundle(store, pushed, deviceName);
-  if (bundle.rows.length) {
-    const { iv, blob } = await encrypt(key, JSON.stringify(bundle));
-    arret?.throwIfAborted();
-    const res2 = await fetch(base, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site: store.siteId, iv, blob }), signal: arret ?? null });
-    if (!res2.ok) throw new Error(`Relais : ${res2.status}`);
-    store.setLocal(CLE_RELAIS_DEPOSE, JSON.stringify(bundle.knowledge));
-  }
-  return { pushed: bundle.rows.length, pulledBundles: records.length, applied, conflicts, heard };
+  return toutes;
 }
 
-function readKnowledge(json: string | undefined): Knowledge {
-  try {
-    const k = JSON.parse(json ?? '{}') as Knowledge;
-    return k && typeof k === 'object' ? k : {};
-  } catch {
-    return {};
+/** Au-delà, un salon qui change à chaque échange n'est pas un relais sur qui compter. */
+const TOURS = 3;
+
+/**
+ * Un aller-retour complet : tirer et appliquer les dépôts des autres, puis déposer nos nouveautés, notre
+ * demande s'il nous manque quelque chose, et nos réponses aux leurs. `arret` l'interrompt : plus rien ne se
+ * reçoit ni ne se dépose, et un prochain échange le reprend. Sans la clé du jeu, rien ne part ; si elle a été
+ * remplacée, plus rien ne se lit ni ne se dépose dans son salon (#742).
+ *
+ * Un salon vidé, ou remis à une copie plus ancienne, se relit depuis le début, et tout notre état s'y redépose, même s'il
+ * change entre la lecture et le dépôt (#673). `recu` reçoit ce que chaque lecture a donné, avant tout dépôt :
+ * c'est écrit, même si le dépôt échoue ensuite (I10). `annoncer` : dire d'abord aux anciens salons que la clé a
+ * été remplacée ; faux quand on relit souvent, pour qu'un ancien relais muet ne retarde rien (#31).
+ */
+export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true): Promise<RelayResult> {
+  const refus = relayAddressProblem(cfg.url);
+  if (refus) throw new Error(refus);
+  const salon = relayRoomAt(store, cfg.url);
+  const kid = keyId(store);
+  if (annoncer) await announceKeyChange(store, deviceName, arret);
+  /** Ce qui vient de ce salon, ou y part, ne vaut que pour sa clé : elle a pu changer pendant une attente. */
+  const continuer = () => {
+    arret?.throwIfAborted();
+    if (keyId(store) !== kid) throw new Error('La clé a changé pendant l’échange : synchronisez de nouveau.');
+  };
+  continuer();
+  const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: true, skipped: 0, tooRecent: false };
+  if (needsNewInvitation(store)) return total;
+
+  /** Lit le salon, et écrit ce qu'il apporte. */
+  const tirer = async (change: boolean) => {
+    const curseur = change ? 0 : roomCursor(store, salon.url);
+    let lu = await lire(salon, curseur, arret);
+    continuer();
+    const restart = change || roomRestarted(store, lu);
+    if (restart && curseur > 0) lu = await lire(salon, 0, arret);
+    const deposits = await openDeposits(store, lu.records);
+    continuer();
+    const r = receiveDeposits(store, deposits, { ...lu, restart });
+    total.pulledBundles += r.bundles;
+    total.applied += r.applied;
+    total.conflicts.push(...r.conflicts);
+    total.heard.push(...r.heard);
+    total.asking.push(...r.asking);
+    total.skipped += r.skipped;
+    total.keyReplaced = r.keyReplaced;
+    total.tooRecent = r.tooRecent;
+    recu?.(r);
+  };
+  /** Dépose tout ce qui reste à déposer. Rend faux si le salon n'est plus celui qui vient d'être lu. */
+  const pousser = async (): Promise<boolean> => {
+    for (let depot = nextDeposit(store, deviceName); depot; depot = nextDeposit(store, deviceName)) {
+      const { message, accepted } = depot;
+      const enveloppe = await sealMessage(store, message);
+      continuer();
+      const range = await deposer(salon, enveloppe, arret);
+      continuer();
+      const suivi = store.toutOuRien(() => noteDeposit(store, range) && (accepted(range.id), true));
+      if (!suivi) return false;
+      if (message.type === 'lignes') total.pushed += message.rows.length;
+    }
+    return true;
+  };
+  await tirer(false);
+  for (let tour = 1; !(await pousser()); tour++) {
+    if (tour === TOURS) throw new Error('Le relais ne garde pas ce qu’il reçoit : ses dépôts disparaissent pendant l’échange. Vos données ne changent pas ; synchronisez de nouveau, ou changez de relais.');
+    await tirer(true);
   }
+  setRelayAddress(store, cfg.url);
+  return total;
 }

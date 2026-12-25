@@ -5,17 +5,19 @@
  * Une règle est un automatisme, pas de la vérité : le moteur repart chaque fois des opérations
  * non verrouillées et recalcule ce qu'elles portent, plutôt que d'accumuler des effets. Deux
  * passages sur le même grand livre donnent donc le même résultat, et retirer une règle défait ce
- * qu'elle avait posé — ce qu'un moteur incrémental ne saurait pas faire.
+ * qu'elle avait posé — ce qu'un moteur incrémental ne saurait pas faire. Une opération que l'import avait établie
+ * revient alors à ce que sa source lui donne (D33, #802) : le geste qui retire la règle le demande, un passage non.
  *
  * Les règles s'appliquent du rang le plus élevé au rang 1 : la plus prioritaire écrit en dernier,
  * chaque champ renseigné écrasant ce qu'une règle moins prioritaire avait posé, les champs vides
  * laissant en place. Il n'y a pas de détection de conflit ; le rang tranche.
  */
+import { copiesByOperation, lectureUnie, surLectureUnie } from './copies.js';
 import { liveSubOperations } from './suboperations.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
 import { signedAllocation } from './ventilation-ordre.js';
 import { alive, isLocked } from './model.js';
-import { emptyPatch, readLabelPattern, type Patch } from './matching.js';
+import { emptyPatch, readLabelPattern, sourceVentilation, type Patch } from './matching.js';
 import { partKey, uuidv7 } from './ids.js';
 
 // ---------------------------------------------------------------------------
@@ -130,8 +132,18 @@ export interface Outcome {
    * reste telle qu'elle est, à tous ses niveaux.
    */
   keepsVentilation: boolean;
+  /**
+   * L'opération revient à ce que sa source lui donne (D33, #802) : cette ventilation, à tous ses niveaux, dont
+   * `allocation` est la première division.
+   */
+  restored?: SubOperation[];
   /** Règles ayant écrit quelque chose, du rang le plus élevé au rang 1. */
   by: Id[];
+}
+
+/** Une part, sans ce qui l'identifie. */
+function lineOf(a: SubOperation): AllocationLine {
+  return { ...(a.categoryId ? { categoryId: a.categoryId } : {}), ...(a.tirelireId ? { tirelireId: a.tirelireId } : {}), share: a.share };
 }
 
 function stateAfter(current: OperationState, action: AutomationStateAction | undefined): OperationState {
@@ -188,17 +200,19 @@ export function flowAllocation(f: Pick<PlannedFlow, 'kind' | 'amount' | 'action'
  *
  * Le calcul repart à chaque passage de ce que l'import a établi (D33) : une opération qui en reprend
  * une autre (D88) ou appariée en virement interne garde cet acquis, les autres partent vierges. Sans
- * cela, le moteur effacerait le travail que le pipeline vient de faire.
+ * cela, le moteur effacerait le travail que le pipeline vient de faire. Celle qui rapproche sa copie d'une
+ * autre source garde de même ce qu'elle en a pris (`takenOver`, #577) ; sans rien à prendre, elle part vierge.
+ *
+ * La marque « dépense ponctuelle » n'est jamais établie par l'import (#793) : elle vient d'une règle, ou,
+ * si aucune ne se prononce et que l'opération garde le classement de sa copie, de celle-ci (`copyOneOff`).
  */
-export function outcomeFor(op: Operation, automations: Automation[], categories: Map<Id, Category>, base: SubOperation[] = []): Outcome {
-  const fromImport = !!op.plannedFlowId || !!op.resumedOperationId || !!op.transferAccountId;
+export function outcomeFor(op: Operation, automations: Automation[], categories: Map<Id, Category>, base: SubOperation[] = [], copyOneOff = false): Outcome {
+  const fromImport = !!op.plannedFlowId || !!op.resumedOperationId || !!op.transferAccountId || !!op.takenOver;
   const out: Outcome = {
     operationId: op.id,
     state: fromImport ? 'reconciled' : 'untreated',
-    oneOff: !!op.oneOff,
-    allocation: fromImport
-      ? base.map((a) => ({ ...(a.categoryId ? { categoryId: a.categoryId } : {}), ...(a.tirelireId ? { tirelireId: a.tirelireId } : {}), share: a.share }))
-      : [],
+    oneOff: !!op.takenOver && copyOneOff,
+    allocation: fromImport ? base.map(lineOf) : [],
     keepsVentilation: fromImport,
     by: [],
   };
@@ -291,42 +305,112 @@ function replaceVentilation(patch: Patch, operationId: Id, existing: SubOperatio
 }
 
 /**
+ * Rend à une opération la ventilation de sa source, à tous ses niveaux (#802). Une part de la première division garde
+ * l'identifiant de celle qu'elle remplace, comme dans `replaceVentilation` : la même si elle est là, sinon une que la
+ * source n'établit pas ; les autres prennent leur identité établie. Rien ne dépend de l'ordre des lignes : deux
+ * instances écrivent les mêmes (I2, I8).
+ */
+function restoreVentilation(patch: Patch, existing: SubOperation[], source: SubOperation[]): void {
+  const etablies = new Set(source.map((s) => s.id));
+  const premieres = new Set(existing.filter((s) => !s.parentId).map((s) => s.id));
+  const libres = [...premieres].filter((id) => !etablies.has(id)).sort();
+  const ids = new Map(source.map((s) => [s.id, s.parentId || premieres.has(s.id) ? s.id : (libres.shift() ?? s.id)]));
+  patch.subOperations.push(...source.map((s) => ({ ...s, id: ids.get(s.id)!, ...(s.parentId ? { parentId: ids.get(s.parentId)! } : {}) })));
+  const gardees = new Set(ids.values());
+  patch.removedSubOperations!.push(...existing.filter((s) => !gardees.has(s.id)).map((s) => s.id));
+}
+
+/** Les deux ventilations disent-elles la même chose, à tous leurs niveaux, identifiants et ordre des parts mis à part ? */
+function sameVentilation(a: SubOperation[], b: SubOperation[]): boolean {
+  const lire = (subs: SubOperation[], parent?: Id): string[] =>
+    subs
+      .filter((s) => s.parentId === parent)
+      .map((s) => JSON.stringify([s.categoryId ?? null, s.tirelireId ?? null, s.share.kind, s.share.kind === 'fixed' ? s.share.amount : s.share.kind === 'percent' ? s.share.pct : null, s.replenishment ?? null, s.date ?? null, lire(subs, s.id)]))
+      .sort();
+  return a.length === b.length && JSON.stringify(lire(a)) === JSON.stringify(lire(b));
+}
+
+/** Une de ces règles classe-t-elle l'opération : elle la retient et pose une catégorie, une tirelire ou une ventilation (#802) ? */
+function classedBy(rules: Automation[], op: Operation): boolean {
+  return rules.some((r) => (r.action.allocation || r.action.categoryId || r.action.tirelireId) && automationApplies(r, op));
+}
+
+/**
  * Aperçu : ce que donnerait l'application des règles sur les opérations non verrouillées.
  * `extra` permet d'essayer une règle qui n'est pas encore enregistrée, ce que l'interface fait
  * avant validation — l'aperçu est obligatoire (D23), donc il doit être calculable sans écrire.
+ *
+ * `previous` : les automatismes d'avant, quand le geste en retire ou en modifie (#802). Une opération que l'un d'eux
+ * classait, et que plus aucun ne classe, revient à ce que sa source lui donne aujourd'hui (`sourceVentilation`). Sans
+ * lui, un passage ne revient jamais à la source : un flux corrigé réécrirait ses opérations (D24).
  */
-export function previewAutomations(ledger: Ledger, extra?: Automation): AutomationDiff[] {
+export function previewAutomations(ledger: Ledger, extra?: Automation, previous?: Automation[]): AutomationDiff[] {
+  return preview(lectureUnie(ledger), ledger, extra, previous);
+}
+
+/** L'aperçu, sur le grand livre uni ; les copies, qui ne sont que dans celui du fichier, `file`, donnent leur marque et leur ventilation. */
+function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Automation[]): AutomationDiff[] {
+  const copies = copiesByOperation(file);
+  const before = previous && alive(previous);
   const rules = extra ? [...automationsByRank(ledger), extra].sort((a, b) => (a.rank < b.rank ? 1 : a.rank > b.rank ? -1 : b.id.localeCompare(a.id))) : automationsByRank(ledger);
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
-  const subsByOp = subOperationsByOperation(ledger);
-  const out: AutomationDiff[] = [];
-  for (const op of alive(ledger.operations)) {
-    if (isLocked(op)) continue;
-    const subs = subsByOp.get(op.id) ?? [];
-    const before = { state: op.state, oneOff: !!op.oneOff, allocation: subs.filter((s) => !s.parentId), subOperations: subs };
-    const after = outcomeFor(op, rules, categories, before.allocation);
-    const ventilationChanged = !after.keepsVentilation && (subs.length !== before.allocation.length || !sameAllocation(before.allocation, after.allocation));
-    const changed = before.state !== after.state || before.oneOff !== after.oneOff || ventilationChanged;
-    out.push({ operation: op, before, after, changed });
-  }
-  return out;
+  const subsByOp = subOperationsByOperation(file);
+  const parts = (id: Id): SubOperation[] => subsByOp.get(id) ?? [];
+  const libres = new Map(alive(ledger.operations).flatMap((o) => (isLocked(o) ? [] : [[o.id, o] as const])));
+  const lus = new Map<Id, AutomationDiff | undefined>();
+  const lire = (op: Operation): AutomationDiff | undefined => {
+    if (lus.has(op.id)) return lus.get(op.id);
+    lus.set(op.id, undefined); // une saisie qui se rapprocherait elle-même se lit telle qu'elle est
+    const subs = parts(op.id);
+    const now = { state: op.state, oneOff: !!op.oneOff, allocation: subs.filter((s) => !s.parentId), subOperations: subs };
+    const copy = copies.get(op.id)?.[0];
+    const after = outcomeFor(op, rules, categories, now.allocation, !!copy?.oneOff);
+    if (after.keepsVentilation && before && classedBy(before, op)) {
+      const source = sourceVentilation(ledger, op, copy, partsApres);
+      if (!sameVentilation(subs, source)) Object.assign(after, { keepsVentilation: false, restored: source, allocation: source.filter((s) => !s.parentId).map(lineOf) });
+    }
+    const ventilationChanged = !!after.restored || (!after.keepsVentilation && (subs.length !== now.allocation.length || !sameAllocation(now.allocation, after.allocation)));
+    const changed = now.state !== after.state || now.oneOff !== after.oneOff || ventilationChanged;
+    const diff = { operation: op, before: now, after, changed };
+    lus.set(op.id, diff);
+    return diff;
+  };
+  /**
+   * Les parts d'une opération du fichier après ce passage : une saisie déverrouillée y passe aussi, et ce qu'une règle
+   * retirée lui avait mis ne doit pas revenir par elle (#802). Une copie, hors du grand livre uni, n'y passe pas.
+   */
+  const partsApres = (id: Id): SubOperation[] => {
+    const op = libres.get(id);
+    const after = op && lire(op)?.after;
+    if (!after || after.keepsVentilation) return parts(id);
+    if (after.restored) return after.restored;
+    const patch = emptyPatch();
+    replaceVentilation(patch, id, parts(id), after.allocation, 'automation');
+    return patch.subOperations;
+  };
+  return [...libres.values()].map((op) => lire(op)!);
 }
 
 /**
  * Applique les règles : recalcule les opérations non verrouillées. Les identifiants de lignes
  * sont réutilisés dans l'ordre pour ne pas faire enfler le journal de changements quand seule la
- * catégorie bouge.
+ * catégorie bouge. `previous` : les automatismes d'avant, comme pour `previewAutomations`, qui montre ce que ceci écrit.
  */
-export function applyAutomations(ledger: Ledger): Patch {
+export function applyAutomations(ledger: Ledger, previous?: Automation[]): Patch {
+  return surLectureUnie(ledger, (uni) => automatiser(uni, ledger, previous));
+}
+
+function automatiser(ledger: Ledger, file: Ledger, previous?: Automation[]): Patch {
   const patch = emptyPatch();
-  for (const d of previewAutomations(ledger)) {
+  for (const d of preview(ledger, file, undefined, previous)) {
     if (!d.changed) continue;
     const next: Operation = { ...d.operation, state: d.after.state };
     if (d.after.oneOff) next.oneOff = true;
     else delete next.oneOff;
     patch.operations.push(next);
     // Gardée, la division de l'opération se réécrit à l'identique, et ce qu'elle contient reste.
-    if (d.after.keepsVentilation) patch.subOperations.push(...d.before.allocation);
+    if (d.after.restored) restoreVentilation(patch, d.before.subOperations, d.after.restored);
+    else if (d.after.keepsVentilation) patch.subOperations.push(...d.before.allocation);
     else replaceVentilation(patch, d.operation.id, d.before.subOperations, d.after.allocation, 'automation');
   }
   return patch;
@@ -342,6 +426,10 @@ export function applyAutomations(ledger: Ledger): Patch {
  * verrouille par défaut — c'est un geste de l'utilisateur, donc de la vérité (D22).
  */
 export function applyBulkAction(ledger: Ledger, operationIds: Id[], action: AutomationAction): Patch {
+  return surLectureUnie(ledger, (l) => appliquerAuGroupe(l, operationIds, action));
+}
+
+function appliquerAuGroupe(ledger: Ledger, operationIds: Id[], action: AutomationAction): Patch {
   const patch = emptyPatch();
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const wanted = new Set(operationIds);

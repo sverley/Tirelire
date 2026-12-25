@@ -1,7 +1,7 @@
 /**
  * Le budget JSON (#366, #378) : un fichier qui **définit** les parties du budget qu'il contient —
- * chacune des tables `accounts`, `tirelires`, `needs`, `categories`, `planned_flows`, et chaque clé
- * de `settings`. Une partie présente se définit entièrement : une ligne qu'elle ne nomme pas n'existe
+ * chacune des tables `accounts`, `tirelires`, `needs`, `categories`, `planned_flows`, `automations`, et
+ * chaque clé de `settings`. Une partie présente se définit entièrement : une ligne qu'elle ne nomme pas n'existe
  * pas dans l'état qu'elle définit ; une partie absente n'est pas définie. Le fichier se lit seul,
  * sans le projet (`lireBudgetJson`). Ce n'est pas un second stockage : le fichier SQLite reste la
  * vérité (D08, D58, D93). Le format est décrit dans `docs/format-budget-json.md`, et libre de changer
@@ -17,32 +17,57 @@
  * `true` ou `false`. Une ligne retirée qu'une ligne qu'il porte désigne encore s'y écrit comme dans le
  * fichier, avec sa colonne `deleted_at` (#409) : il se lit seul, et relire ce qu'il a écrit redonne
  * les mêmes lignes.
+ *
+ * Les automatismes (#761) n'y portent pas leur clé de rang : l'ordre de leur liste est leur rang, le
+ * premier l'emporte (D23, D31). La clé se donne à l'application (`rang-automatismes.ts`).
  */
-import type { Ledger, Settings } from './model.js';
+import type { Automation, Ledger, Need, Settings } from './model.js';
 import { MAIN_ACCOUNT_ID } from './model.js';
 import { CLES_REGLAGES, settingProblem, referencesDe } from './formes.js';
+import { automationLabel, automationsByRank } from './automations.js';
 import { sha256Hex } from './ids.js';
+import { clesDeRang, deplaces, passage, placeChangee } from './rang-automatismes.js';
 import { rowProblem, TABLES, type ColumnDef, type TableDef } from './schema.js';
 import type { LedgerStore } from './store.js';
+import { secondBufferRefusal } from './matelas.js';
 import { messageDeRefus, verifierLiens, type LigneLue, type Probleme } from './verification.js';
 
 /** Le nom du format, que porte la clé `format` du JSON. */
 export const BUDGET_JSON_FORMAT = 'tirelire-budget';
 /** La version du format que cette application lit et écrit, que porte la clé `version` (D30). */
-export const BUDGET_JSON_VERSION = 8;
+export const BUDGET_JSON_VERSION = 11;
 
 /** Les tables du budget, dans l'ordre où elles se lisent, par clé de `Ledger`. */
-export const CLES_TABLES_BUDGET = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows'] as const;
+export const CLES_TABLES_BUDGET = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'automations'] as const;
 const CLES_TABLES = CLES_TABLES_BUDGET;
 export type CleTableBudget = (typeof CLES_TABLES)[number];
 type CleTable = CleTableBudget;
 
-/** Le début d'un identifiant déduit du nom, par table : `acc-`, `env-`, `need-`, `cat-`, `flow-`. */
-export const PREFIXES_IDENTIFIANT: Record<CleTable, string> = { accounts: 'acc', tirelires: 'env', needs: 'need', categories: 'cat', plannedFlows: 'flow' };
+/** Le début d'un identifiant déduit du nom, par table : `acc-`, `env-`, `need-`, `cat-`, `flow-`, `auto-`. */
+export const PREFIXES_IDENTIFIANT: Record<CleTable, string> = { accounts: 'acc', tirelires: 'env', needs: 'need', categories: 'cat', plannedFlows: 'flow', automations: 'auto' };
+
+/** Les colonnes d'une table que le budget JSON porte : toutes, sauf la clé de rang d'un automatisme, que dit l'ordre de la liste (#761). */
+const colonnesDuBudget = (t: TableDef): ColumnDef[] => (t === TABLES['automations'] ? t.columns.filter((c) => c.col !== 'rank') : t.columns);
+
+/** La place d'un automatisme dans la liste vivante, à partir de 1 : une colonne de la différence, jamais du fichier (#761). */
+export const COLONNE_PLACE = 'place';
+
+/**
+ * La place d'un automatisme par rapport à un autre, avant ou après lui : ce que dit la colonne `place` d'un
+ * automatisme déplacé dont le numéro reste le même, un autre étant entré ou parti devant lui (#761).
+ */
+export interface PlaceRelative {
+  position: 'before' | 'after';
+  automationId: string;
+  label: string;
+}
+
+/** Une clé de rang valable, pour vérifier une ligne qui n'en a pas encore, et pour celle qui entre retirée : elle ne s'applique jamais. */
+const RANG_SANS_PLACE = 'h';
 
 /** Les colonnes acceptées par table, par nom SQL, `deleted_at` comprise (#409) ; les réglages sous `settings`. */
 export const COLONNES_BUDGET_JSON: Record<string, string[]> = {
-  ...Object.fromEntries(CLES_TABLES.map((k) => [TABLES[k]!.name, TABLES[k]!.columns.map((c) => c.col)])),
+  ...Object.fromEntries(CLES_TABLES.map((k) => [TABLES[k]!.name, colonnesDuBudget(TABLES[k]!).map((c) => c.col)])),
   settings: [...CLES_REGLAGES],
 };
 
@@ -315,7 +340,7 @@ function lireLigne(
   for (const col of Object.keys(ligne))
     if (!acceptees.includes(col)) problemes.push({ table: t.name, id: nomLigne, colonne: col, message: `La colonne « ${t.name}.${col} » n’est pas du budget JSON.` });
   const v: Valeurs = {};
-  for (const c of t.columns) {
+  for (const c of colonnesDuBudget(t)) {
     if (c.col === 'id') continue;
     let x = ligne[c.col];
     if (x === undefined || x === null) {
@@ -332,6 +357,7 @@ function lireLigne(
       continue;
     }
     if ((c.col === 'placement' || c.col === 'opening_balances') && Array.isArray(x)) x = x.map((p) => (estObjet(p) ? { ...p, accountId: versProjet(p['accountId']) } : p));
+    if (c.col === 'selection' && estObjet(x) && x['accountId'] !== undefined) x = { ...x, accountId: versProjet(x['accountId']) };
     if ((c.type === 'integer' || c.type === 'real') && typeof x !== 'number') {
       problemes.push({ table: t.name, id: nomLigne, colonne: c.col, message: `${t.name}.${c.col} vaut ${decrire(x)}, qui n’est pas un nombre.` });
       continue;
@@ -346,7 +372,7 @@ function lireLigne(
   // Seule la ligne du compte principal prend son identité : un identifiant n'est unique que dans sa table.
   const id = (t.name === 'accounts' && ligne['kind'] === 'principal' ? MAIN_ACCOUNT_ID : t.name === 'accounts' ? versProjet(idLigne) : idLigne) as string;
   if (problemes.length === nombre) {
-    const pb = rowProblem(t, id, v);
+    const pb = rowProblem(t, id, k === 'automations' ? { ...v, rank: RANG_SANS_PLACE } : v);
     if (pb) {
       const m = new RegExp(`^${t.name}\\.(\\w+)`).exec(pb);
       problemes.push({ table: t.name, id: nomLigne, ...(m ? { colonne: m[1]! } : {}), message: pb });
@@ -374,7 +400,9 @@ export function etatLuDuProjet(projet: Ledger, parties: readonly PartieBudget[] 
     if ((CLES_TABLES as readonly string[]).includes(p)) {
       const k = p as CleTable;
       const t = TABLES[k]!;
-      tables[k] = (projet[k] as unknown as Array<Record<string, unknown>>).map((r) => ({ id: r['id'] as string, v: enValeurs(t, r) }));
+      // Les automatismes dans leur ordre, le premier au rang 1 (D31) ; ceux que le projet a retirés, après.
+      const lignes = k === 'automations' ? [...automationsByRank(projet), ...projet.automations.filter((a) => a.deletedAt)] : projet[k];
+      tables[k] = (lignes as unknown as Array<Record<string, unknown>>).map((r) => ({ id: r['id'] as string, v: valeursDuBudget(t, r) }));
     } else if (CLES_REGLAGES.includes(p)) settings[p] = projet.settings[p as keyof Settings];
   }
   return { tables, settings: settings as BudgetDefini['settings'] };
@@ -391,7 +419,7 @@ export function etatDuProjet(projet: Ledger, parties: readonly PartieBudget[] = 
 }
 
 /**
- * Le budget JSON, en version 8, des parties choisies d'un projet — toutes par défaut : une valeur JSON,
+ * Le budget JSON, dans la version du format, des parties choisies d'un projet — toutes par défaut : une valeur JSON,
  * prête à `JSON.stringify`. Une colonne vide n'est pas écrite. Relu, il redonne les mêmes lignes.
  */
 export function ecrireBudgetJson(projet: Ledger, parties: readonly PartieBudget[] = TOUTES_PARTIES): Record<string, unknown> {
@@ -399,7 +427,7 @@ export function ecrireBudgetJson(projet: Ledger, parties: readonly PartieBudget[
 }
 
 /**
- * Le budget JSON, en version 8, d'un budget défini — ses parties, et elles seules : une valeur JSON,
+ * Le budget JSON, dans la version du format, d'un budget défini — ses parties, et elles seules : une valeur JSON,
  * prête à `JSON.stringify` (#379 : le brouillon de l'assistant s'enregistre ainsi). Il porte, dans
  * chaque table, les lignes vivantes et les lignes retirées qu'une ligne portée désigne (#409, point 1).
  */
@@ -436,7 +464,7 @@ export interface ModificationLigne {
   id: string;
   avant: LigneModele;
   apres: LigneModele;
-  /** Les colonnes changées, par nom SQL. */
+  /** Les colonnes changées, par nom SQL ; `place` pour un automatisme déplacé (#761). */
   colonnes: string[];
 }
 
@@ -450,6 +478,8 @@ export interface DifferenceTable {
    * de lignes vivantes. Absente quand il n'y en a pas.
    */
   entreesRetirees?: LigneModele[];
+  /** Pour les automatismes (#761) : les identifiants vivants du fichier, dans son ordre. */
+  ordre?: string[];
 }
 
 export interface DifferenceBudget {
@@ -458,7 +488,48 @@ export interface DifferenceBudget {
 }
 
 const memesValeurs = (a: Valeurs, b: Valeurs): boolean => Object.keys({ ...a, ...b }).every((c) => (a[c] ?? null) === (b[c] ?? null));
-const colonnesChangees = (t: TableDef, a: Valeurs, b: Valeurs): string[] => t.columns.filter((c) => c.col !== 'id' && (a[c.col] ?? null) !== (b[c.col] ?? null)).map((c) => c.col);
+/**
+ * Les colonnes qui changent. Un fichier préparé ailleurs peut écrire les champs d'une sélection ou d'une
+ * action dans un autre ordre : la règle est la même (#761).
+ */
+const colonnesChangees = (t: TableDef, a: Valeurs, b: Valeurs): string[] =>
+  colonnesDuBudget(t)
+    .filter((c) => {
+      if (c.col === 'id') return false;
+      const [x, y] = [a[c.col] ?? null, b[c.col] ?? null];
+      return x !== y && !(t === TABLES['automations'] && c.type === 'json' && typeof x === 'string' && typeof y === 'string' && enOrdre(x) === enOrdre(y));
+    })
+    .map((c) => c.col);
+/** Un texte JSON, les clés de ses objets triées. */
+const enOrdre = (texte: string): string =>
+  JSON.stringify(JSON.parse(texte), (_cle, v: unknown) => (estObjet(v) ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : 1))) : v));
+/** Les identifiants des lignes vivantes, dans l'ordre de la liste. */
+const vivantes = (lignes: readonly LigneBudget[]): string[] => lignes.filter((l) => !estRetiree(l.v)).map((l) => l.id);
+/** Une ligne du modèle avec sa place dans une liste d'identifiants ; sans place, telle quelle. */
+const avecPlace = (l: LigneModele, ordre: readonly string[]): LigneModele => (ordre.includes(l.id) ? { ...l, [COLONNE_PLACE]: ordre.indexOf(l.id) + 1 } : l);
+/**
+ * Les deux versions d'un automatisme déplacé, avec leur place dans chaque liste. Au même numéro des deux
+ * côtés, il a changé d'ordre avec un autre : chaque version dit sa place par rapport à celui-là
+ * (`PlaceRelative`), pour ne jamais montrer deux fois le même numéro (#761).
+ */
+function avecPlaces(
+  avant: LigneModele,
+  apres: LigneModele,
+  ordreAvant: readonly string[],
+  ordreApres: readonly string[],
+  regle: (id: string) => LigneModele,
+  sauf?: ReadonlySet<string>,
+): [LigneModele, LigneModele] {
+  const lignes: [LigneModele, LigneModele] = [avecPlace(avant, ordreAvant), avecPlace(apres, ordreApres)];
+  if (lignes[0][COLONNE_PLACE] !== lignes[1][COLONNE_PLACE]) return lignes;
+  const p = passage(apres.id, ordreAvant, ordreApres, sauf);
+  if (!p) return lignes;
+  const relative = (position: PlaceRelative['position']): PlaceRelative => ({ position, automationId: p.autre, label: automationLabel(regle(p.autre) as unknown as Automation) });
+  return [
+    { ...avant, [COLONNE_PLACE]: relative(p.sens === 'before' ? 'after' : 'before') },
+    { ...apres, [COLONNE_PLACE]: relative(p.sens) },
+  ];
+}
 const jsonEgal = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
 
 /**
@@ -472,6 +543,10 @@ const jsonEgal = (a: unknown, b: unknown): boolean => JSON.stringify(a ?? null) 
  * soient ses colonnes ; absente de l'état lu, elle entre retirée (`entreesRetirees`). Une ligne de
  * l'état lu déjà retirée que le fichier ne nomme pas ne fait pas de différence non plus. Une ligne
  * vivante du fichier se diffère comme une ligne que l'état lu ne porte pas vivante.
+ *
+ * Un automatisme que le fichier met à une autre place parmi ceux que l'état lu porte aussi est modifié
+ * (#761) : sa colonne `place` change, et chaque automatisme de la différence dit la sienne, en numéro, ou par
+ * rapport à un autre quand le numéro reste le même. En ajouter ou en retirer un n'en déplace pas d'autre.
  */
 export function differenceBudget(fichier: BudgetDefini, etatLu: BudgetDefini): DifferenceBudget {
   const tables: DifferenceBudget['tables'] = {};
@@ -483,6 +558,10 @@ export function differenceBudget(fichier: BudgetDefini, etatLu: BudgetDefini): D
     const d: DifferenceTable = { ajouts: [], modifications: [], retraits: [] };
     const entrees: LigneModele[] = [];
     const nommees = new Set<string>();
+    const ordonnee = k === 'automations';
+    const [ordreLu, ordre] = ordonnee ? [vivantes(etatLu.tables[k] ?? []), vivantes(venues)] : [[], []];
+    const bouges = deplaces(ordreLu, ordre);
+    const regle = (id: string) => versModele(t, venues.find((l) => l.id === id)!);
     for (const l of venues) {
       const avant = lues.get(l.id);
       if (estRetiree(l.v)) {
@@ -491,11 +570,19 @@ export function differenceBudget(fichier: BudgetDefini, etatLu: BudgetDefini): D
         continue; // vivante dans l'état lu : un retrait, comme si le fichier ne la nommait pas
       }
       nommees.add(l.id);
-      if (!avant || estRetiree(avant.v)) d.ajouts.push(versModele(t, l));
-      else if (!memesValeurs(avant.v, l.v)) d.modifications.push({ id: l.id, avant: versModele(t, avant), apres: versModele(t, l), colonnes: colonnesChangees(t, avant.v, l.v) });
+      if (!avant || estRetiree(avant.v)) d.ajouts.push(avecPlace(versModele(t, l), ordre));
+      else {
+        const colonnes = memesValeurs(avant.v, l.v) ? [] : colonnesChangees(t, avant.v, l.v);
+        if (bouges.has(l.id)) colonnes.push(COLONNE_PLACE);
+        if (!colonnes.length) continue;
+        const lignes = [versModele(t, avant), versModele(t, l)] as const;
+        const [dAvant, dApres] = bouges.has(l.id) ? avecPlaces(...lignes, ordreLu, ordre, regle, bouges) : [avecPlace(lignes[0], ordreLu), avecPlace(lignes[1], ordre)];
+        d.modifications.push({ id: l.id, avant: dAvant, apres: dApres, colonnes });
+      }
     }
-    for (const [id, l] of lues) if (!nommees.has(id) && !estRetiree(l.v) && !(k === 'accounts' && id === MAIN_ACCOUNT_ID)) d.retraits.push(versModele(t, l));
+    for (const [id, l] of lues) if (!nommees.has(id) && !estRetiree(l.v) && !(k === 'accounts' && id === MAIN_ACCOUNT_ID)) d.retraits.push(avecPlace(versModele(t, l), ordreLu));
     if (entrees.length) d.entreesRetirees = entrees;
+    if (ordonnee) d.ordre = ordre;
     tables[k] = d;
   }
   const reglages: DifferenceBudget['reglages'] = [];
@@ -525,6 +612,8 @@ export interface ConflitBudget {
   id: string;
   retenue: LigneModele | null;
   ecartee: LigneModele | null;
+  /** Un automatisme que la différence déplace et que le projet a déplacé aussi (#761). */
+  place?: true;
 }
 
 /**
@@ -556,6 +645,8 @@ export function preparerApplication(difference: DifferenceBudget, etatLu: Budget
     if (!d) continue;
     const t = TABLES[k]!;
     const lues = new Map((etatLu.tables[k] ?? []).filter((l) => !estRetiree(l.v)).map((l) => [l.id, l.v]));
+    const ordreLu = k === 'automations' ? vivantes(etatLu.tables[k] ?? []) : [];
+    const ordreCourant = k === 'automations' ? automationsByRank(projet).map((a) => a.id) : [];
     const toutes = projet[k] as unknown as Array<Record<string, unknown>>;
     const courantes = new Map(toutes.filter((r) => !r['deletedAt']).map((r) => [r['id'] as string, r]));
     const dejaRetirees = new Set(toutes.filter((r) => r['deletedAt']).map((r) => r['id'] as string));
@@ -563,15 +654,22 @@ export function preparerApplication(difference: DifferenceBudget, etatLu: Budget
       const lu = lues.get(id);
       const r = courantes.get(id);
       if (!lu || !r) return !lu !== !r;
-      return !memesValeurs(lu, enValeurs(t, r));
+      return colonnesChangees(t, lu, valeursDuBudget(t, r)).length > 0;
     };
     const ecartee = (id: string): LigneModele | null => {
       const r = courantes.get(id);
-      return r ? versModele(t, { id, v: enValeurs(t, r) }) : null;
+      return r ? avecPlace(versModele(t, { id, v: valeursDuBudget(t, r) }), ordreCourant) : null;
     };
+    const deplacees = new Set(d.modifications.filter((m) => m.colonnes.includes(COLONNE_PLACE)).map((m) => m.id));
     for (const ligne of [...d.ajouts, ...d.modifications.map((m) => m.apres)]) {
-      if (aChange(ligne.id)) conflits.push({ table: t.name, id: ligne.id, retenue: ligne, ecartee: ecartee(ligne.id) });
-      ecritures.push({ cle: k, ligne });
+      const place = deplacees.has(ligne.id) && placeChangee(ligne.id, ordreLu, ordreCourant);
+      if (aChange(ligne.id) || place) {
+        const autre = ecartee(ligne.id);
+        const regle = (id: string) => versModele(t, { id, v: valeursDuBudget(t, courantes.get(id)!) });
+        const [e, r] = place ? avecPlaces(autre!, ligne, ordreCourant, d.ordre ?? [], regle) : [autre, avecPlace(ligne, d.ordre ?? [])];
+        conflits.push({ table: t.name, id: ligne.id, retenue: r, ecartee: e, ...(place ? { place } : {}) });
+      }
+      if (k !== 'automations') ecritures.push({ cle: k, ligne });
     }
     for (const ligne of d.retraits) {
       if (aChange(ligne.id)) conflits.push({ table: t.name, id: ligne.id, retenue: null, ecartee: ecartee(ligne.id) });
@@ -587,8 +685,9 @@ export function preparerApplication(difference: DifferenceBudget, etatLu: Budget
         retraits.push({ cle: k, id: ligne.id });
         continue;
       }
-      ecritures.push({ cle: k, ligne });
+      ecritures.push({ cle: k, ligne: k === 'automations' ? { ...ligne, rank: RANG_SANS_PLACE } : ligne });
     }
+    if (k === 'automations') ecritures.push(...ecrituresDesAutomatismes(d, projet).map((ligne) => ({ cle: k, ligne })));
   }
   const reglages: Record<string, unknown> = {};
   for (const r of difference.reglages) {
@@ -602,6 +701,43 @@ export function preparerApplication(difference: DifferenceBudget, etatLu: Budget
   const problemes = verifierResultat(projet, ecritures, retraits, reglages);
   if (problemes.length) return refus(problemes, 'Ce budget ne s’applique pas');
   return { ok: true, ecritures, retraits, reglages: reglages as ApplicationBudget['reglages'], conflits };
+}
+
+/**
+ * Les automatismes que la différence écrit sur le projet du moment, chacun avec sa clé de rang (D31,
+ * #761) : ceux qu'elle ajoute ou modifie, et, seulement quand deux automatismes du projet partageaient la
+ * même clé et que rien ne se glisse entre eux, un voisin qui en change. Un automatisme qu'elle ne déplace
+ * pas garde la clé que le projet lui donne maintenant ; celui qu'elle place vient juste après celui qui
+ * le précède dans le fichier. L'application et ce que l'assistant montre passent par ici.
+ */
+export function ecrituresDesAutomatismes(d: DifferenceTable, projet: Ledger): LigneModele[] {
+  const ecrites = new Map([...d.ajouts, ...d.modifications.map((m) => m.apres)].map((l) => [l.id, l]));
+  const partis = new Set([...d.retraits, ...(d.entreesRetirees ?? [])].map((l) => l.id));
+  const courants = new Map(automationsByRank(projet).map((a) => [a.id, a]));
+  const aPlacer = new Set([
+    ...d.ajouts.map((l) => l.id),
+    ...d.modifications.filter((m) => m.colonnes.includes(COLONNE_PLACE) || !courants.has(m.id)).map((m) => m.id),
+  ]);
+  const liste = [...courants.keys()].filter((id) => !partis.has(id) && !aPlacer.has(id));
+  const ordre = d.ordre ?? [];
+  ordre.forEach((id, i) => {
+    if (!aPlacer.has(id)) return;
+    const avant = ordre.slice(0, i).reverse().find((x) => liste.includes(x));
+    const suivants = new Set(ordre.slice(i + 1));
+    const premier = liste.findIndex((x) => suivants.has(x));
+    liste.splice(avant !== undefined ? liste.indexOf(avant) + 1 : premier >= 0 ? premier : 0, 0, id);
+  });
+  const cles = clesDeRang(liste.map((id) => ({ id, rank: aPlacer.has(id) ? undefined : courants.get(id)!.rank })));
+  return liste.flatMap((id) => {
+    const rank = cles.get(id)!;
+    const ecrite = ecrites.get(id);
+    if (ecrite) {
+      const { [COLONNE_PLACE]: _place, ...ligne } = ecrite;
+      return [{ ...ligne, id, rank }];
+    }
+    const courant = courants.get(id)!;
+    return courant.rank === rank ? [] : [{ ...courant, rank } as unknown as LigneModele];
+  });
 }
 
 /**
@@ -660,6 +796,14 @@ function verifierResultat(projet: Ledger, ecritures: ApplicationBudget['ecriture
   const liens: Probleme[] = [];
   verifierLiens(lignesApres(projet, ecritures, retraits), liens);
   problemes.push(...liens.filter((p) => !dejaLa.has(cleDe(p))));
+  // Un second matelas en vigueur le même jour dans la même tirelire (D98) : la règle des écrans, que le format ne porte pas.
+  const ecrits = new Map(ecritures.filter((e) => e.cle === 'needs').map((e) => [e.ligne.id, e.ligne as unknown as Need]));
+  const retires = new Set(retraits.filter((r) => r.cle === 'needs').map((r) => r.id));
+  const needs = [...projet.needs.filter((n) => !ecrits.has(n.id) && !retires.has(n.id)), ...ecrits.values()];
+  for (const n of ecrits.values()) {
+    const message = secondBufferRefusal({ needs, tirelires: projet.tirelires }, n);
+    if (message) problemes.push({ table: 'needs', id: n.id, colonne: 'kind', message });
+  }
   return problemes;
 }
 
@@ -688,23 +832,24 @@ export function designationsDesRetraits(difference: DifferenceBudget, projet: Le
   if (!retirees.size) return [];
 
   const apres = lignesApres(projet, application.ecritures, application.retraits);
-  const vivantes = (table: string) => (apres.get(table) ?? []).filter((l) => !estRetiree(l.v));
+  const dansLeFichier = (table: string) => (apres.get(table) ?? []).filter((l) => !estRetiree(l.v));
   const designees = (t: TableDef, l: LigneLue) =>
     new Set(referencesDeLaLigne(t, l).flatMap((r) => retirees.get(`${r.table}\u0000${r.id}`) ?? []));
 
-  const operations = new Set(vivantes(TABLES['operations']!.name).map((l) => l.id));
+  const operations = new Set(dansLeFichier(TABLES['operations']!.name).map((l) => l.id));
   for (const key of ['operations', 'subOperations']) {
     const t = TABLES[key]!;
-    for (const l of vivantes(t.name)) {
+    for (const l of dansLeFichier(t.name)) {
       const operation = key === 'operations' ? l.id : String(l.v['operation_id']);
       if (operations.has(operation)) for (const d of designees(t, l)) d.parOperation.add(operation);
     }
   }
   const automatismes = TABLES['automations']!;
-  for (const l of vivantes(automatismes.name)) for (const d of designees(automatismes, l)) d.automatismes += 1;
+  for (const l of dansLeFichier(automatismes.name)) for (const d of designees(automatismes, l)) d.automatismes += 1;
   for (const k of CLES_TABLES) {
+    if (k === 'automations') continue; // comptés ci-dessus, chacun une seule fois (#761)
     const t = TABLES[k]!;
-    for (const l of vivantes(t.name)) for (const d of designees(t, l)) d.lignes.push({ cle: k, ligne: versModele(t, l) });
+    for (const l of dansLeFichier(t.name)) for (const d of designees(t, l)) d.lignes.push({ cle: k, ligne: versModele(t, l) });
   }
 
   return [...retirees.values()]
@@ -759,6 +904,13 @@ function enValeurs(t: TableDef, r: Record<string, unknown>): Valeurs {
   return v;
 }
 
+/** Une ligne du modèle, aux seules valeurs que le budget JSON porte (`colonnesDuBudget`). */
+function valeursDuBudget(t: TableDef, r: Record<string, unknown>): Valeurs {
+  const v = enValeurs(t, r);
+  if (t === TABLES['automations']) delete v['rank'];
+  return v;
+}
+
 /** Une valeur du modèle, telle qu'elle s'écrit dans sa colonne du fichier. */
 function toSql(c: ColumnDef, x: unknown): string | number | null {
   if (x === undefined || x === null) return null;
@@ -781,7 +933,7 @@ function fromRow(t: TableDef, v: Record<string, string | number | null>): Record
 
 /** Une ligne du modèle, en ligne du budget (valeurs du fichier, sa suppression logique comprise) : ce que le brouillon de l'assistant garde (#379). */
 export function ligneBudgetDuModele(cle: CleTable, r: Record<string, unknown> & { id: string }): LigneBudget {
-  return { id: r.id, v: enValeurs(TABLES[cle]!, r) };
+  return { id: r.id, v: valeursDuBudget(TABLES[cle]!, r) };
 }
 
 /** Une ligne du budget, rendue au modèle (#379). */

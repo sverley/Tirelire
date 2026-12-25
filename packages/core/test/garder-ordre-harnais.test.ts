@@ -21,6 +21,7 @@ import {
   type Ledger,
   type PlannedFlow,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const CC = 'acc-principal';
@@ -162,21 +163,21 @@ describe('[niveau 2] #205 · 7. le choix cesse quand l’ordre est confirmé ou 
 describe('[niveau 0] #205 · 8. le choix est une donnée : fichier, budget JSON, synchronisation', () => {
   it('il survit à la réouverture du fichier, à l’export et à l’import du budget JSON, et passe par la synchronisation', async () => {
     const g = garder(budget());
-    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
+    const a = await relie({ sqlJs: SQL, siteId: 'a' });
     for (const x of budget().accounts) a.upsert('accounts', x);
     for (const x of budget().tirelires) a.upsert('tirelires', x);
     a.upsert('plannedFlows', g);
-    const rouvert = await LedgerStore.create({ sqlJs: SQL, bytes: a.export() });
+    const rouvert = await relie({ sqlJs: SQL, bytes: a.export() });
     expect(rouvert.load().plannedFlows.find((f) => f.id === 'o')!.kept).toEqual(g.kept);
 
     const json = ecrireBudgetJson(a.load());
-    const vierge = await LedgerStore.create({ sqlJs: SQL, siteId: 'c' });
+    const vierge = await relie({ sqlJs: SQL, siteId: 'c' });
     const lu = importerBudgetJson(JSON.stringify(json), vierge.load());
     expect(lu.ok).toBe(true);
     if (lu.ok) appliquerBudget(vierge, lu.application);
     expect(vierge.load().plannedFlows.find((f) => f.id === 'o')!.kept).toEqual(g.kept);
 
-    const b = await LedgerStore.create({ sqlJs: SQL, siteId: 'b' });
+    const b = await relie({ sqlJs: SQL, siteId: 'b' });
     importBundle(b, exportBundle(a));
     expect(b.load().plannedFlows.filter((f) => f.id === 'o')).toEqual([g]);
   });
