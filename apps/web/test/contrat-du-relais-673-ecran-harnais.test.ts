@@ -21,6 +21,12 @@ const page = () => t(document.body);
 async function synchroniser() {
   [...document.querySelectorAll('button')].find((x) => x.textContent?.trim() === 'Synchroniser maintenant')!.click();
   await rendu();
+  // Une ligne modifiée des deux côtés se montre avant que rien ne s'écrive (#224) : l'échange attend « Continuer ».
+  await vi.waitFor(() => expect(app.aLire || !page().includes('Échange…')).toBeTruthy());
+  if (app.aLire) {
+    [...document.querySelectorAll('button')].find((x) => x.textContent?.trim() === 'Continuer')!.click();
+    await rendu();
+  }
   await vi.waitFor(() => expect(page()).not.toContain('Échange…'));
   await rendu();
 }

@@ -67,6 +67,7 @@ export class WebRtcPeer {
   private pc: RTCPeerConnection;
   private channel: RTCDataChannel | undefined;
   private onMsg: ((recu: unknown) => void) | undefined;
+  private onEnd: (() => void) | undefined;
   private parts = new Map<string, Array<string | undefined>>();
   readonly connected: Promise<void>;
   private resolveConnected!: () => void;
@@ -91,7 +92,7 @@ export class WebRtcPeer {
     this.channel = ch;
     ch.addEventListener('open', () => this.resolveConnected());
     ch.addEventListener('message', (e) => this.receive(String(e.data)));
-    ch.addEventListener('close', () => undefined);
+    ch.addEventListener('close', () => this.onEnd?.());
   }
 
   /** Côté qui invite : produit l'offre. */
@@ -134,6 +135,9 @@ export class WebRtcPeer {
       onMessage: (cb) => {
         this.onMsg = cb;
       },
+      onClose: (cb) => {
+        this.onEnd = cb;
+      },
       close: () => this.close(),
     };
   }
@@ -166,6 +170,7 @@ export class WebRtcPeer {
   close(aussitot = false): void {
     // Ce qui arriverait encore ne se reçoit plus.
     this.onMsg = undefined;
+    this.onEnd = undefined;
     // Le canal finit d'envoyer ce qu'il a reçu à envoyer — la fin de l'échange, un refus à dire à l'autre — avant de se fermer.
     const { channel, pc } = this;
     if (aussitot || channel?.readyState !== 'open') return pc.close();
