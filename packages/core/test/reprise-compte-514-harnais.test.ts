@@ -107,7 +107,9 @@ describe('[niveau 2] #514 · l’exemple', () => {
   it('20. au solde inconnu : 60 € sans part, « Eau » à −60 €, 80 € d’après les virements', async () => {
     const { lu, apres } = await reprendre(livre({ ouvre: '2026-09-01', soldeConnu: false }));
     expect([parts(lu), ligne(lu)!.withoutPart, lu.missing]).toEqual([[['eau', 12000]], 6000, 6000]);
-    expect(lu.balances.map((b) => [b.tirelireId, b.after])).toEqual([['eau', -6000], ['assurance', 8000]]);
+    // Dans l'ordre où le fichier relu range ses tirelires (#879).
+    const rang = (id: string) => apres.tirelires.findIndex((t) => t.id === id);
+    expect(lu.balances.map((b) => [b.tirelireId, b.after])).toEqual(([['eau', -6000], ['assurance', 8000]] as Array<[string, number]>).sort(([a], [b]) => rang(a) - rang(b)));
     expect(lu.toReturn).toEqual({ total: 8000, parts: [{ tirelireId: 'assurance', tirelireName: 'Assurance', amount: 8000 }], unallocated: 0, estimated: true, enterBalance: [{ accountId: CHARGES, accountName: 'Charges' }] });
     expect(apres.accounts.find((a) => a.id === CHARGES)!.openingBalance).toBeUndefined();
   });

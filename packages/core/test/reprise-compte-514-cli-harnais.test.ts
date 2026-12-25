@@ -39,12 +39,25 @@ const etat = (l: Ledger) => ({
   flux: l.plannedFlows.map((f) => [f.id, f.activeTo, f.deletedAt]),
   reponses: (l.adjustmentAnswers ?? []).map((a) => [a.kind, a.response, a.magnitude]),
 });
-async function relire(cwd: string) {
+/** Le fichier relu par le cœur : ses lignes dans l'ordre où la commande les lit (#879). */
+async function charger(cwd: string): Promise<Ledger> {
   const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(join(cwd, 'budget.sqlite'))) });
-  const lu = etat(s.load());
+  const lu = s.load();
   s.close();
   return lu;
 }
+const relire = async (cwd: string) => etat(await charger(cwd));
+/** La même valeur, chaque liste rangée par son contenu : elle ne garde que ce qui n'est pas de l'ordre. */
+const sansOrdre = (v: unknown): unknown => {
+  if (Array.isArray(v)) return v.map((x) => JSON.stringify(sansOrdre(x))).sort();
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).sort(([a], [b]) => a.localeCompare(b)).map(([k, x]) => [k, sansOrdre(x)]));
+  return v;
+};
+/** Ce que le panneau montre, sans ce qu'il écrirait. */
+const panneau = (l: Ledger, choix: ConsolidationChoices) => {
+  const { write: _w, ...montre } = readConsolidation(l, CHARGES, JOUR, choix)!;
+  return JSON.parse(JSON.stringify(montre)) as object;
+};
 
 describe('[niveau 1] #514 · 23. la ligne de commande', () => {
   it.each<[string, string[], ConsolidationChoices]>([
@@ -54,12 +67,14 @@ describe('[niveau 1] #514 · 23. la ligne de commande', () => {
     ['aucun retour', ['--retours', 'aucun'], { returns: { retour: { checked: false }, divers: { checked: false } } }],
   ])('%s : montre ce que montre le panneau, n’écrit rien sans --valider, puis écrit la même chose', async (_, args, choix) => {
     const d = await poser();
-    const attendue = readConsolidation(L, CHARGES, JOUR, choix)!;
-    const { write: _w, ...montree } = attendue;
+    const lu = await charger(d);
+    const attendue = readConsolidation(lu, CHARGES, JOUR, choix)!;
+    // Écrire puis relire ne change que l'ordre des lignes (#879) : ni ligne perdue, ni montant changé.
+    expect(sansOrdre(panneau(lu, choix))).toEqual(sansOrdre(panneau(L, choix)));
     const avant = readFileSync(join(d, 'budget.sqlite'));
     const p = await jouer(d, 'reprendre-compte', '--compte', 'Charges', ...args);
     expect(p.code, p.erreur).toBe(0);
-    expect(p.json()).toMatchObject(JSON.parse(JSON.stringify(montree)));
+    expect(p.json()).toMatchObject(panneau(lu, choix));
     expect(readFileSync(join(d, 'budget.sqlite')).equals(avant)).toBe(true);
     const v = await jouer(d, 'reprendre-compte', '--compte', 'Charges', ...args, '--valider', p.json()['proposal']);
     expect(v.code, v.erreur).toBe(0);
