@@ -240,7 +240,7 @@ de son test.
   reste quand il est retiré ; seuls l'essai et les messages envoyés font partir une requête (#617).
   Témoin rouge : « témoin rouge · une application où une proposition s’écrit dès que le copilote la fait »
 - **Vérification manuelle** · `VM-I3-u10-copilote` — Si la PR touche ce que le copilote lit, propose
-  ou montre, ou à la fin de `v0.8` et de chaque version qui la suit (`docs/versions.md`) : (U10)
+  ou montre, ou à la fin de `v0.7` et de chaque version qui la suit (`docs/versions.md`) : (U10)
   avec un vrai LLM et des données inventées seulement, sur une base vide, constater qu'aucun bouton
   « Copilote » ne paraît ; importer un relevé inventé de plusieurs mois, renseigner le copilote,
   lire l'avertissement, l'accepter et l'essayer ; lui demander tour à tour d'examiner ses comptes,
