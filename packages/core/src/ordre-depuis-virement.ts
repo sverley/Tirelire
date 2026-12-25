@@ -5,8 +5,8 @@
  * devenir l'ordre que le plan propose pour ce compte (D21, D57, D60) : au montant constaté, ventilé
  * comme le plan le propose pour ce montant (#393, point 9). L'opération en est la première
  * occurrence, qu'elle reprend (D88). Aucun calcul propre (principe 13) : l'ordre est celui que
- * l'écran Plan enregistre (`standingTransferFlow`), son motif celui que l'écran Opérations propose
- * pour un automatisme créé depuis une opération (`suggestPattern`), et la reprise celle d'une
+ * l'écran Plan enregistre (`standingTransferFlow`), son motif tiré des champs du libellé
+ * (`transferOrderPattern`, #873), et la reprise celle d'une
  * occurrence confirmée (`applyMatch`). Rien ne s'écrit ici (I10) : les fonctions rendent ce que
  * l'application écrira au geste de l'utilisateur.
  */
@@ -14,8 +14,9 @@ import { lectureUnie } from './copies.js';
 import type { Cents, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
 import { alive, standingOrderTarget } from './model.js';
 import { computePlan, standingTransferFlow, type PlanTransfer } from './plan.js';
-import { applyMatch, readLabelPattern, resumesSomething, type Patch } from './matching.js';
+import { applyMatch, labelMatcher, readLabelPattern, resumesSomething, type Patch } from './matching.js';
 import { suggestPattern } from './automations.js';
+import { readCounterpart, readFieldPatterns } from './contrepartie.js';
 
 /**
  * Le compte d'accueil vers lequel l'opération `op` peut devenir un ordre permanent, sans encore lire
@@ -72,14 +73,56 @@ export function transfersToOrder(ledger: Ledger, today: ISODate): Map<Id, Id> {
 }
 
 /**
+ * Le motif de libellé proposé pour un ordre fait du virement `op` qu'aucune série ne fonde (#873 ; D60) :
+ * son motif de paiement, avec sa contrepartie quand un débit importé du compte principal vers une autre
+ * contrepartie porte le même ; sinon la contrepartie d'un champ `POUR:` ou `VERS:` ; sinon, ou si ce
+ * motif ne le reconnaît pas, le motif que propose un automatisme (`suggestPattern`, D39). Rien ne
+ * s'écrit (I10).
+ */
+export function transferOrderPattern(ledger: Ledger, op: Operation, principalId: Id): string | undefined {
+  const lu = readFieldPatterns(op);
+  let motif = lu.payment?.pattern;
+  if (motif && lu.counterpart) {
+    const contrepartie = readCounterpart(op).counterpart;
+    const reconnait = labelMatcher(motif);
+    const autre = alive(ledger.operations).some((o) => {
+      if (o.id === op.id || o.origin !== 'imported' || o.accountId !== principalId || o.amount >= 0 || !reconnait(o)) return false;
+      const c = readCounterpart(o).counterpart;
+      return c !== undefined && c !== contrepartie;
+    });
+    if (autre) {
+      // Dans l'ordre du libellé.
+      const { payment, counterpart } = lu;
+      const avant = counterpart.text === payment!.text && payment!.from < counterpart.from;
+      motif = (avant ? [payment!, counterpart] : [counterpart, payment!]).map((p) => p.pattern).join('.*');
+    }
+  } else if (!motif && lu.addressee) motif = lu.counterpart!.pattern;
+  return motif && labelMatcher(motif)(op) ? motif : readLabelPattern(suggestPattern(op));
+}
+
+/**
+ * Le motif proposé pour un ordre fait de plusieurs virements qu'aucune série ne fonde (#873) : celui de
+ * chacun (`transferOrderPattern`) quand c'est le même et qu'il les reconnaît tous ; sinon la contrepartie
+ * d'un champ `POUR:` ou `VERS:` qu'ils ont en commun ; `undefined` sinon.
+ */
+export function transfersOrderPattern(ledger: Ledger, ops: Operation[], principalId: Id): string | undefined {
+  const commun = (motifs: (string | undefined)[]) =>
+    motifs[0] && motifs.every((m) => m?.toUpperCase() === motifs[0]!.toUpperCase()) && ops.every(labelMatcher(motifs[0])) ? motifs[0] : undefined;
+  return (
+    commun(ops.map((o) => transferOrderPattern(ledger, o, principalId))) ??
+    commun(ops.map((o) => { const lu = readFieldPatterns(o); return lu.addressee ? lu.counterpart!.pattern : undefined; }))
+  );
+}
+
+/**
  * L'ordre permanent que le plan propose de faire du virement importé `operationId` (#434, points 1
  * à 3), lu au plan de `today`, comme l'écran Plan de la période en cours (D52) ; `undefined` si
  * l'opération ne peut pas en devenir un (`transferToOrder`). C'est l'ordre que l'écran Plan
  * enregistre pour un compte sans ordre (`standingTransferFlow`), sauf sur quatre points : son
  * montant, celui de l'opération en positif, ou `amount` que l'utilisateur valide ; sa ventilation,
  * celle que le plan propose pour ce montant ; son ancrage, la date de l'opération, qui en est la
- * première occurrence (D60, D88) ; son motif de libellé, tiré du libellé de l'opération comme celui
- * d'un automatisme créé depuis elle (`suggestPattern`, D24, D39), qui la reconnaît. Rien ne s'écrit (I10).
+ * première occurrence (D60, D88) ; son motif de libellé, tiré du libellé de l'opération
+ * (`transferOrderPattern`, D60, #873), qui la reconnaît. Rien ne s'écrit (I10).
  */
 export function orderFromTransfer(ledger: Ledger, operationId: Id, today: ISODate, id: Id, amount?: Cents): PlannedFlow | undefined {
   const lu = transferToOrder(ledger, operationId, today);
@@ -88,7 +131,7 @@ export function orderFromTransfer(ledger: Ledger, operationId: Id, today: ISODat
   if (montant <= 0) return undefined;
   const flow = standingTransferFlow(lu.plan, lu.transfer, lu.principalId, id, montant);
   if (!flow) return undefined;
-  const motif = readLabelPattern(suggestPattern(lu.op));
+  const motif = transferOrderPattern(lectureUnie(ledger), lu.op, lu.principalId);
   const next: PlannedFlow = { ...flow, periodicity: { ...flow.periodicity, anchorDate: lu.op.date } };
   if (motif) next.labelPattern = motif;
   else delete next.labelPattern;

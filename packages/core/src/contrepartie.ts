@@ -72,6 +72,12 @@ function significant(text: string, refs = false): string | undefined {
 /** Un mot-clé de champ, deux-points collés ou non : « DE: », « POUR : », « MOTIF: », « REF: »… */
 const KEYWORD = /(?<![A-Z0-9])([A-Z]+)\s*:/g;
 
+/** La suite des mots d'un champ, par les positions dans `words(upper(texte))` : de `from` compris à `to` exclu. */
+interface Span {
+  from: number;
+  to: number;
+}
+
 /** Ce qu'un texte porte : le champ de sa contrepartie s'il a un marqueur, son motif de paiement, son prêt, et ses mots hors du motif. */
 interface TextReading {
   marked: boolean;
@@ -81,6 +87,10 @@ interface TextReading {
   words?: string;
   /** Un texte qui répète `MOTIF:` sans donner de contrepartie : celle que porte son premier motif, et le motif de paiement (#850, point 2). */
   repeated?: { counterpart: string; payment: string };
+  /** Le champ de la contrepartie marquée, et son mot-clé ; les deux champs d'un motif répété ; le champ du motif de paiement. */
+  markedSpan?: Span & { key: string };
+  motifSpans: Span[];
+  paymentSpan?: Span;
 }
 
 /**
@@ -107,21 +117,29 @@ function readText(raw: string): TextReading {
   const keys = [...text.matchAll(KEYWORD)].map((m) => ({ key: m[1]!, start: m.index!, end: m.index! + m[0].length }));
   // Chaque champ va de son mot-clé au mot-clé suivant.
   const field = (k: (typeof keys)[number], i: number) => text.slice(k.end, keys[i + 1]?.start ?? text.length);
-  const out: TextReading = { marked: false };
+  const out: TextReading = { marked: false, motifSpans: [] };
+  const span = (k: (typeof keys)[number], i: number): Span => ({ from: words(text.slice(0, k.end)).length, to: words(text.slice(0, keys[i + 1]?.start ?? text.length)).length });
   let sansMotif = text;
   const motifs: string[] = [];
   let horsMotifs = text.slice(0, keys[0]?.start ?? text.length);
   keys.forEach((k, i) => {
     if (!out.marked && (k.key === 'DE' || k.key === 'POUR' || k.key === 'VERS')) {
       out.marked = true;
+      out.markedSpan = { ...span(k, i), key: k.key };
       const c = significant(field(k, i));
       if (c) out.counterpart = c;
     }
-    if (k.key === 'MOTIF') motifs.push(field(k, i));
+    if (k.key === 'MOTIF') {
+      motifs.push(field(k, i));
+      out.motifSpans.push(span(k, i));
+    }
     else horsMotifs += ' ' + text.slice(k.start, keys[i + 1]?.start ?? text.length);
     if (k.key === 'MOTIF' && out.payment === undefined) {
       const p = significant(field(k, i));
-      if (p) out.payment = p;
+      if (p) {
+        out.payment = p;
+        out.paymentSpan = span(k, i);
+      }
       sansMotif = text.slice(0, k.start) + ' ' + text.slice(keys[i + 1]?.start ?? text.length);
     }
   });
@@ -174,6 +192,107 @@ function lireContrepartie(op: Operation): CounterpartReading {
   else counterpart = l.loan ?? l.words;
   const payment = l.payment ?? d?.payment;
   return { ...(counterpart ? { counterpart } : {}), ...(payment ? { payment } : {}) };
+}
+
+/**
+ * Les mots d'un texte tels que la banque les écrit, un par mot de `words(upper(texte))` : la casse et les
+ * accents restent.
+ */
+function rawWords(raw: string): string[] {
+  return (raw.normalize('NFC').match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).flatMap((t) => {
+    const ws = words(upper(t));
+    return ws.length === 1 ? [t] : ws;
+  });
+}
+
+/**
+ * Les mots gardés d'un champ (#873, point 1), réunis comme un motif : sans ce qui varie ; un mot du
+ * vocabulaire bancaire ou une lettre seule se garde entre deux mots gardés ou au bout du champ, et se
+ * retire quand il touche un mot retiré. Les mots qui se suivent se joignent par une espace, les autres
+ * par « .* ». `excluded` : des mots du champ qui n'en font pas partie, et comptent comme retirés.
+ * `undefined` s'il ne reste aucun mot qui distingue.
+ */
+function fieldPattern(raw: string, span: Span, excluded: ReadonlySet<number> = new Set()): { pattern: string; from: number } | undefined {
+  const ws = words(upper(raw));
+  const written = rawWords(raw);
+  const at: number[] = [];
+  for (let i = span.from; i < span.to; i++) at.push(i);
+  const removed = new Set(at.filter((i) => excluded.has(i) || isVariable(ws, i)));
+  const weak = (i: number) => NOISE.has(ws[i]!) || (ws[i]!.length === 1 && !isLoanNumber(ws, i));
+  // Un mot faible retiré fait retirer à son tour celui qui le touche.
+  for (let changed = true; changed; ) {
+    changed = false;
+    for (const i of at) {
+      if (removed.has(i) || !weak(i) || !(removed.has(i - 1) || removed.has(i + 1))) continue;
+      removed.add(i);
+      changed = true;
+    }
+  }
+  const kept = at.filter((i) => !removed.has(i));
+  if (!kept.some((i) => !weak(i))) return undefined;
+  return { pattern: kept.map((i, k) => (k === 0 ? '' : i === kept[k - 1]! + 1 ? ' ' : '.*') + written[i]!).join(''), from: kept[0]! };
+}
+
+/** Les motifs tirés des champs d'un libellé (#873), chacun avec le texte d'où il vient et la position de son premier mot. */
+export interface FieldPatterns {
+  payment?: { pattern: string; from: number; text: string };
+  counterpart?: { pattern: string; from: number; text: string };
+  /** La contrepartie vient d'un champ `POUR:` ou `VERS:`. */
+  addressee?: boolean;
+}
+
+/**
+ * Le motif de paiement et la contrepartie d'une opération, lus comme `readCounterpart` (D95), mais avec
+ * les mots tels que la banque les écrit et dans leur ordre (#873, points 1 à 3).
+ */
+export function readFieldPatterns(op: Operation): FieldPatterns {
+  const texts = [op.label, ...(op.details ? [op.details] : [])].map((raw) => ({ raw, read: readText(raw) }));
+  const [l, d] = texts;
+  const lue = readCounterpart(op);
+  const out: FieldPatterns = {};
+  const set = (key: 'payment' | 'counterpart', text: string, f: ReturnType<typeof fieldPattern>) => {
+    if (f) out[key] = { ...f, text };
+  };
+  const repeating = !l!.read.marked && d?.read.marked ? d : l!;
+  if (repeating.read.repeated && !isCardOperation(op)) {
+    // Le dernier motif donne le motif de paiement, les mots que le premier porte en plus la contrepartie.
+    const spans = repeating.read.motifSpans;
+    const first = spans[0]!;
+    const last = spans[spans.length - 1]!;
+    const ws = words(upper(repeating.raw));
+    const excluded = new Set<number>();
+    for (const w of repeating.read.repeated.payment.split(' ')) {
+      for (let i = first.from; i < first.to; i++) {
+        if (ws[i] !== w || excluded.has(i)) continue;
+        excluded.add(i);
+        break;
+      }
+    }
+    set('payment', repeating.raw, fieldPattern(repeating.raw, last));
+    set('counterpart', repeating.raw, fieldPattern(repeating.raw, first, excluded));
+    return out;
+  }
+  const paying = l!.read.payment ? l! : d;
+  if (paying?.read.paymentSpan) set('payment', paying.raw, fieldPattern(paying.raw, paying.read.paymentSpan));
+  if (!lue.counterpart) return out;
+  const marked = texts.find((t) => t.read.marked);
+  if (marked) {
+    const span = marked.read.markedSpan!;
+    set('counterpart', marked.raw, fieldPattern(marked.raw, span));
+    if (out.counterpart && (span.key === 'POUR' || span.key === 'VERS')) out.addressee = true;
+    return out;
+  }
+  // Sans marqueur : le prêt, ou les mots du libellé hors de son motif de paiement.
+  const ws = words(upper(l!.raw));
+  const loan = ws.findIndex((_, i) => isLoanNumber(ws, i));
+  if (l!.read.loan && loan >= 0) set('counterpart', l!.raw, fieldPattern(l!.raw, { from: loan - (ws[loan - 1] === 'PRET' ? 1 : 2), to: loan + 1 }));
+  else {
+    const excluded = new Set<number>();
+    const s = l!.read.paymentSpan;
+    if (s) for (let i = s.from - 1; i < s.to; i++) excluded.add(i);
+    set('counterpart', l!.raw, fieldPattern(l!.raw, { from: 0, to: ws.length }, excluded));
+  }
+  return out;
 }
 
 /** Point 4 : une opération par carte — son libellé de la banque commence par « CARTE » ou « CB ». */
