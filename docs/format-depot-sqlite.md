@@ -160,6 +160,9 @@ Chacune est dite ici une fois ; les tableaux de colonnes n'y renvoient que par l
   a elle aussi un identifiant calculé, `flow_` ou `need_` suivi de 16 hexadécimaux, de la ligne
   remplacée et du jour où elle s'ouvre : deux instances qui corrigent la même ligne pour la même
   période écrivent la même version, et la fusion montre le conflit au lieu de la compter deux fois (D58).
+  Un besoin et le jour où sa suite s'ouvre désignent une seule ligne, vivante ou supprimée (#855) :
+  réviser reprend la ligne supprimée, et arrêter le besoin à la fin de la période en cours écrit cette
+  ligne supprimée, `deleted_at` valant ce jour à minuit UTC.
   **Le fichier admet comme identifiant d'une ligne créée tout
   texte non vide, unique dans sa table** : l'application écrit des UUID v7, mais un fichier fabriqué
   peut en choisir d'autres, comme les identifiants lisibles de l'exemple minimal. Trois identifiants

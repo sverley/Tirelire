@@ -18,7 +18,7 @@ import { touchedPast, touchedPastText, type TouchedFlow } from './passe-flux.js'
 import { flowRemovalQuestionText, type FlowRemovalQuestion, type FlowRemovalWrite } from './ecran-flux.js';
 import { readAlerts, tirelireShelfAccount } from './alertes.js';
 import { closeNeed, correctOnce, dueDateFlowsOf, firstPeriodFrom, isOnce, onceDueDateFlow, onceValidity, readOnce, type OnceReading } from './depense-unique.js';
-import { newNeedVersionId } from './version-besoin.js';
+import { newNeedVersionId, writeNeed } from './version-besoin.js';
 import { isSeasonal } from './saison.js';
 import { incomesOfReserve, returnedIncomes, stillPays, stopSpreadAfter, withoutReserve, type CutIncome, type ReturnedIncomes } from './revenu-reparti.js';
 import { closeFlow } from './version-flux.js';
@@ -745,12 +745,12 @@ export class TirelireSection {
     if (second) return nonEcrit(second);
     if (!question) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
-      this.#d.upsert('needs', proposed);
+      writeNeed(this.#d, n, proposed);
       return { ok: true };
     }
     if (!answer) return { ok: false, message: needQuestionText(question), question };
     if (answer === 'aussi-le-passe') {
-      this.#d.upsert('needs', proposed);
+      writeNeed(this.#d, n, proposed);
       return { ok: true };
     }
     const { from } = question;
@@ -977,7 +977,7 @@ export class TirelireSection {
     const saisons = new Set(revenus.filter((f) => isSeasonal(this.#d.ledger, f)).map((f) => f.id));
     const premiere = firstPeriodFrom(n.activeFrom ? maxDate(n.activeFrom, t.openingDate) : t.openingDate, this.#d.ledger.settings.periodStartDay);
     if (premiere.start > end) this.#d.remove('needs', n.id);
-    else this.#d.upsert('needs', closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, end) : end));
+    else writeNeed(this.#d, n, closeNeed(this.#d.ledger, n, n.activeTo ? minDate(n.activeTo, end) : end));
     for (const f of revenus) {
       if (saisons.has(f.id)) this.#d.upsert('plannedFlows', { ...f, activeTo: end });
       else {

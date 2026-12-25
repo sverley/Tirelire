@@ -16,7 +16,7 @@ import { directPartReader, reservePartsReader } from './plan.js';
 import { isOnce } from './depense-unique.js';
 import { closedAccountRefusal, type SectionTarget } from './ecran-configuration.js';
 import { newTirelire, reviseNeed, tirelirePlaceeSur } from './ecran-tirelires.js';
-import { newNeedVersionId } from './version-besoin.js';
+import { newNeedVersionId, writeNeed } from './version-besoin.js';
 import {
   DEFAULT_PRIORITY,
   alive,
@@ -401,16 +401,16 @@ function followIncome(d: SpreadTarget, tirelire: Tirelire, n: Need, f: PlannedFl
   if (!veille && !hasPaid(d.ledger, tirelire, d.asOf)) {
     const unique = payoutsOf(d.ledger, tirelire.id).length === 1;
     const nouveau = payoutStart(d.ledger, f, reserveStart(d.ledger, tirelire, d.asOf), tirelire.id);
-    return d.upsert('needs', unique && nouveau && debutDonne && nouveau !== firstPaid(d.ledger, tirelire, n) ? { ...suivi, activeFrom: nouveau } : suivi);
+    return writeNeed(d, n, unique && nouveau && debutDonne && nouveau !== firstPaid(d.ledger, tirelire, n) ? { ...suivi, activeFrom: nouveau } : suivi);
   }
   const date = veille ?? d.asOf;
   const { end } = currentPeriod(d.ledger, date);
   // Sur place aussi, ce qui ne change aucune période passée : une version à venir, la seule fin, ou la seule date d'un montant sans reste d'arrondi (D29).
   const memePart = n.amount === attendu.amount && sameRhythm(n.periodicity, attendu.periodicity);
   const sansReste = needCruise(suivi) * attendu.periodicity.interval === attendu.amount;
-  if (firstPaid(d.ledger, tirelire, n) > end || (memePart && (sansReste || sameDate(n.periodicity, attendu.periodicity)))) return d.upsert('needs', suivi);
+  if (firstPaid(d.ledger, tirelire, n) > end || (memePart && (sansReste || sameDate(n.periodicity, attendu.periodicity)))) return writeNeed(d, n, suivi);
   const { closed, opened } = reviseNeed(d.ledger, n, date);
-  if (attendu.activeTo && attendu.activeTo <= end) return d.upsert('needs', { ...n, activeTo: attendu.activeTo });
+  if (attendu.activeTo && attendu.activeTo <= end) return writeNeed(d, n, { ...n, activeTo: attendu.activeTo });
   d.upsert('needs', closed);
   d.upsert('needs', follows(opened, attendu));
 }
@@ -626,7 +626,7 @@ const fedByAnother = (ledger: Ledger, t: Tirelire, f: PlannedFlow, end: ISODate)
 function closePayouts(d: SpreadTarget, t: Tirelire, payouts: Need[], end: ISODate): void {
   for (const n of payouts) {
     if (firstPaid(d.ledger, t, n) > end) d.remove('needs', n.id);
-    else d.upsert('needs', { ...n, activeTo: n.activeTo ? minDate(n.activeTo, end) : end });
+    else writeNeed(d, n, { ...n, activeTo: n.activeTo ? minDate(n.activeTo, end) : end });
   }
 }
 
