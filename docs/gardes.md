@@ -556,8 +556,7 @@ Chemins : `apps/web/src/views/Wizard.svelte`, `apps/web/src/views/Tirelires.svel
   budget » ; domaine assistant et exemple), ou pour l'adaptation proposée quand le train de vie ou
   le budget évolue (#17, #57, #203 à #206) : retrouver le même geste hors de l'assistant, dans l'usage courant, et constater que
   ce que l'assistant a créé se modifie ensuite depuis les écrans ordinaires.
-- **À bâtir** · les deux assistants à venir (domaine assistant et exemple, `docs/domaines/`) ;
-  adaptations proposées quand le train de vie ou le budget évoluent (#17, #57, #203 à #206).
+- **À bâtir** · les deux assistants à venir (domaine assistant et exemple, `docs/domaines/`).
 
 ## I12 · Tout ce que fait l'application se fait aussi par la ligne de commande
 

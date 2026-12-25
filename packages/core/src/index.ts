@@ -40,7 +40,7 @@ export * from './lecture-budget.js';
 export * from './matelas.js';
 export * from './propositions.js';
 export * from './ajustements.js';
-export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, PlacementAdjustmentProposal, RecurringAdjustmentProposal, RefusableCorrection, RefusableProposal } from './contredits.js';
+export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, LifestyleGap, PlacementAdjustmentProposal, RecurringAdjustmentProposal, RefusableCorrection, RefusableProposal } from './contredits.js';
 export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
 export {
@@ -68,6 +68,7 @@ export * from './ecran-import.js';
 export * from './aides.js';
 export * from './ecran-configuration.js';
 export * from './ecran-comptes.js';
+export { closedAccountRemainders, closingTransfer, CLOSING_GESTURE, type ClosedAccountRef, type ClosedAccountRemainder, type ClosingTransfer } from './comptes-clos.js';
 export * from './ecran-flux.js';
 export * from './ecran-tirelires.js';
 export * from './ecran-categories.js';
