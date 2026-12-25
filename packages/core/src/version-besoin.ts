@@ -8,11 +8,15 @@ import { needCruise } from './balances.js';
 import { addDays } from './dates.js';
 import { closeNeed } from './depense-unique.js';
 import { needVersionKey } from './ids.js';
-import { monthsOf, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
+import { budgetPeriodContaining, nextPeriod } from './periods.js';
+import { alive, monthsOf, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 
-/** L'identifiant de la version qui s'ouvre à cette date (#848) : le premier que ne porte encore aucune ligne, retirée comprise. */
+/**
+ * L'identifiant de la version qui s'ouvre à cette date (#848) : le premier que ne porte aucune ligne vivante. Une
+ * version refaite reprend ainsi la ligne supprimée de celle d'avant (#855).
+ */
 export function newNeedVersionId(ledger: Ledger, needId: Id, from: ISODate): Id {
-  const pris = new Set(ledger.needs.map((n) => n.id));
+  const pris = new Set(alive(ledger.needs).map((n) => n.id));
   let rang = 0;
   while (pris.has(needVersionKey(needId, from, rang))) rang++;
   return needVersionKey(needId, from, rang);
@@ -26,6 +30,29 @@ export function newNeedVersionId(ledger: Ledger, needId: Id, from: ISODate): Id 
 export function newVersion(ledger: Ledger, n: Need, from: ISODate, changes: Partial<Need>, id: Id = newNeedVersionId(ledger, n.id, from)): Need[] {
   if (n.activeFrom && n.activeFrom >= from) return [{ ...n, ...changes }];
   return [closeNeed(ledger, n, addDays(from, -1)), { ...n, id, activeFrom: from, ...changes }];
+}
+
+/**
+ * Arrêter un besoin à la fin de la période en cours écrit la ligne de la suite qu'il n'aura pas, supprimée à la date
+ * où elle se serait ouverte (#855) : la révision du même besoin sur une autre instance écrit la même ligne, et la
+ * fusion montre le conflit (D58). Cette date, plutôt que l'heure du geste, fait que deux arrêts écrivent la même
+ * ligne. Rien à écrire quand `after` n'arrête pas `before` ce jour-là, ou que la suite vit.
+ */
+export function stoppedSuccessor(ledger: Ledger, asOf: ISODate, before: Need, after: Need): Need | undefined {
+  const { periodStartDay } = ledger.settings;
+  const current = budgetPeriodContaining(asOf, periodStartDay);
+  if (after.activeTo !== current.end || (before.activeTo && before.activeTo <= current.end)) return undefined;
+  const from = nextPeriod(current, periodStartDay).start;
+  const id = needVersionKey(before.id, from);
+  if (alive(ledger.needs).some((n) => n.id === id)) return undefined;
+  return { ...before, id, activeFrom: from, deletedAt: `${from}T00:00:00.000Z` };
+}
+
+/** Écrit la ligne d'un besoin, et, quand elle l'arrête, la suite supprimée (`stoppedSuccessor`). */
+export function writeNeed(d: { readonly ledger: Ledger; readonly asOf: ISODate; upsert(key: 'needs', row: Need): void }, before: Need, after: Need): void {
+  const stopped = stoppedSuccessor(d.ledger, d.asOf, before, after);
+  if (stopped) d.upsert('needs', stopped);
+  d.upsert('needs', after);
 }
 
 /** Le montant déclaré qui donne `cruise` par période à un besoin récurrent, pour son rythme, au centime (D89). */

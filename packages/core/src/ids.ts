@@ -144,7 +144,7 @@ export function flowVersionKey(flowId: string, from: ISODate, rank = 0): string 
 /**
  * Identité de la version d'un besoin qui succède à une autre (D50, D51, #848) : `need_` suivi des 16 premiers
  * hexadécimaux du SHA-256 de l'identifiant du besoin qu'elle remplace, du jour où elle s'ouvre et d'un rang — 0,
- * sauf si une ligne porte déjà cet identifiant —, séparés par U+001F. Deux instances qui révisent le même besoin
+ * sauf si une ligne vivante porte déjà cet identifiant —, séparés par U+001F. Deux instances qui révisent le même besoin
  * pour la même période écrivent ainsi la même ligne, et la fusion montre le conflit (D58).
  */
 export function needVersionKey(needId: string, from: ISODate, rank = 0): string {

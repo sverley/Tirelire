@@ -145,9 +145,15 @@ déduplication, chaque import double les dépenses.
 
 Amendé le 25 décembre 2026 (#676, #848) : la version qui succède à un flux (#676) ou à un besoin n'est pas
 une création libre : elle remplace une ligne connue, le jour où elle s'ouvre. Son identifiant se calcule de
-la ligne remplacée et de ce jour — et d'un rang, quand une ligne porte déjà cet identifiant. Deux appareils
+la ligne remplacée et de ce jour — et d'un rang, quand une ligne vivante porte déjà cet identifiant. Deux appareils
 qui corrigent hors ligne la même ligne pour la même période écrivent ainsi la même version, et la fusion
 retient la dernière écrite et montre le conflit (D58), au lieu de compter les deux.
+
+Amendé le 25 décembre 2026 (#855) : un besoin et le jour où sa suite s'ouvre désignent une seule ligne,
+qu'elle vive ou qu'elle soit supprimée. Réviser reprend la ligne supprimée. Arrêter un besoin à la fin de
+la période en cours, sans lui donner de suite, écrit cette ligne comme supprimée, à la date où la suite se
+serait ouverte : un arrêt sur un appareil et une révision sur un autre sont alors une suppression contre
+une modification, donc un conflit (D58), et deux arrêts écrivent la même ligne.
 
 ### D10 · Ventilation : lignes catégorie + tirelire
 
@@ -2666,6 +2672,18 @@ comme la série.
   porté par le budget et sort de la liste, comme toute série que le budget porte (#458, point 7) ;
   aucune règle de rassemblement ne s'ajoute (principe 13).
 
+**Ce que le budget porte** (#458 ; précisé par #849). Un flux enregistré vivant, de son compte et de
+son sens, dont le motif de libellé reconnaît toutes les opérations d'une série, la porte : elle ne se
+propose plus, quels que soient ses montants et ses dates. Sauf quand elle est **une autre charge** : le
+montant du flux ne la reconnaît pas (D12), et ce flux a déjà, à des occurrences de ses opérations
+(à sa fenêtre près), d'autres opérations à lui — des opérations importées qui le rapprochent, ou de son
+libellé et de son montant. Arrêtée ou non, elle suit la même règle.
+
+- **Deux charges d'un même créancier.** Deux prélèvements de même libellé, le même jour, que seul leur
+  montant distingue, sont deux flux : garder l'un ne fait pas disparaître l'autre.
+- **Un montant qui change reste porté.** Un loyer gardé puis revalorisé n'a pas, aux mêmes
+  occurrences, une autre opération à l'ancien montant : le proposer à nouveau le compterait deux fois.
+
 Amendé le 22 décembre 2026 (#513) : une série mensuelle peut sauter les mêmes mois deux années de suite.
 Ses opérations tombent chacune, à 5 jours près, à la date suivante du rythme mensuel restreint aux mois
 que portent les dates qu'elles rapprochent, et chaque mois sauté tombe au moins deux fois entre la
@@ -2675,6 +2693,39 @@ est un trou, qui coupe la série : une fois ne dit pas que le mois est sauté (p
 une opération d'un autre montant à la date du rythme n'est pas sauté, sauf si cette opération est d'une
 série de son propre montant : un montant qui varie certains mois reste celui d'une seule série, variable.
 L'arrêt (#532) se lit sur ces mêmes dates : un mois sauté n'est pas une occurrence manquante.
+
+Amendé le 25 décembre 2026 (#850) : quatre cas où un flux régulier se lisait coupé, absent ou mêlé à un autre.
+Aucune de ces règles ne touche les opérations par carte.
+
+- **Le versement avancé ne fixe pas les dates.** La plus ancienne opération fixe les dates de la série, sauf quand la
+  même série — le même écart —, partie de l'opération suivante, va plus loin. Une paie de décembre versée six jours
+  avant le 25 coupe toujours la série, dont elle n'est pas ; mais prise pour départ de la suivante, elle en décalait
+  toutes les dates, et un salaire toujours versé se disait arrêté. Les mois d'avant la coupure restent une série à part.
+- **Un motif répété porte la contrepartie.** Quand un libellé répète `MOTIF:` et ne donne pas de contrepartie, le
+  dernier donne le motif de paiement, et les mots que le premier porte en plus donnent la contrepartie :
+  `VT VERS : 900 … MOTIF: PROVISIONS M. DUPONT REF: 900 MOTIF: PROVISIONS` se lit `PROVISIONS`, à `DUPONT`, comme la
+  forme `POUR: M. DUPONT`. Il faut que le premier reprenne tous les mots du dernier : c'est la banque qui, en répétant
+  le motif, montre ce qui n'en est pas ; un seul motif, ou deux motifs différents, ne disent aucun nom (principe 1.3).
+- **Un motif qui change ne sépare pas ce qui se suit comme un seul flux.** Des opérations de même compte, même sens,
+  même contrepartie lue et même montant, au centime, dont les motifs de paiement diffèrent, forment une seule série
+  quand, prises toutes ensemble, elles se suivent à un écart régulier. Celui qui paie écrit le motif et peut le
+  changer d'un mois à l'autre. Si une seule n'y tombe pas, les motifs les séparent : un loyer le 5 et un garage le 20,
+  au même montant, sont deux flux. Et quand l'une est, sans cette règle, d'une autre série, celle des deux qui
+  prolonge l'autre l'emporte ; à défaut, la plus longue. Une série en prolonge une autre quand, au même écart, elle en
+  reprend toutes les opérations depuis sa propre première, et va plus loin : un loyer augmenté puis au motif changé,
+  ou l'inverse, est en cours, et l'ancien est une série arrêtée. Mais un virement ponctuel, du montant qu'une série
+  variable portait un an plus tôt, ne lui retire pas une opération pour en faire une paire annuelle.
+- **Le libellé entier avant le montant.** Les opérations d'un groupe au même libellé entier forment la série qu'elles
+  formeraient seules quand elles se suivent toutes à un écart régulier, même si d'autres opérations du groupe tombent
+  entre elles, le jour de la première et celui de la dernière compris ; les séries du reste se cherchent ensuite, sans
+  elles. Deux contrats du même assureur ne diffèrent que par leur numéro, que la lecture retire ; le libellé entier
+  les distingue, même quand le montant change. Mais un libellé peut aussi ne différer que par un mois, qui revient
+  chaque année : là aussi, la série plus longue l'emporte, sauf si l'autre la prolonge, et une paie mensuelle au
+  libellé `PAIE DE MARS` ne se défait pas en paires annuelles.
+
+Le même jour, les opérations se rangent par leur montant, puis leur libellé, leur libellé complet et leur compte,
+avant leur identifiant, qui change à chaque import et ne départage que des opérations en tout semblables : le même
+relevé donne les mêmes séries, aux mêmes montants, dans le même ordre.
 
 ### D96 · Le budget se déclare, le réel propose
 

@@ -15,6 +15,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -79,7 +80,7 @@ function banc(asOf: ISODate = LE_5, startDay = 1) {
   const s = new IncomeChargesSection(cible as never);
   const tirelires = new TirelireSection(cible as never);
   const prime = () => l.plannedFlows.find((f) => f.name.startsWith('Prime'))!;
-  const versements = () => l.needs.filter((x) => x.kind === 'payout').sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
+  const versements = () => alive(l.needs).filter((x) => x.kind === 'payout').sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
   const marges = (n = 12, de: ISODate = asOf) => Array.from({ length: n }, (_, i) => computePlan(l, addMonths(de, i)).totals.margin / 100);
   return { l, cible, s, tirelires, prime, versements, marges, lire: () => s.repartition(prime()) };
 }
@@ -411,7 +412,7 @@ describe('[niveau 2] #587, point 18 — recocher reprend la réserve d’avant',
       b.s.repartir(b.prime(), false);
       expect(b.lire()).toMatchObject({ status: 'offered', perPeriod: euros(200) });
       recocher(b);
-      expect(b.l).toEqual(avant);
+      expect({ ...b.l, needs: alive(b.l.needs) }).toEqual(avant);
     }
     expect(b.marges(12, '2026-03-10')).toEqual(Array(12).fill(3200));
   });
@@ -523,7 +524,7 @@ describe('[niveau 2] #587, point 18 — recocher reprend la réserve d’avant',
     avantDeValider(l, b, '2026-03-10');
     const montre = montrerLeBrouillon(l, b);
     expect(montre.tirelires).toEqual(l.tirelires);
-    expect(montre.needs).toEqual(l.needs);
+    expect(alive(montre.needs)).toEqual(l.needs); // sans la suite supprimée de l’arrêt (#855)
     expect(computePlan(montre, '2026-03-10').totals.margin).toBe(euros(3200));
   });
 });
