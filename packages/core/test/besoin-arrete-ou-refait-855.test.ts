@@ -4,9 +4,13 @@ import { describe, expect, it } from 'vitest';
 import {
   TirelireSection,
   alive,
+  brouillonDUnBudget,
+  budgetDefiniEnJson,
   budgetPeriodContaining,
+  cibleDuBrouillon,
   ecrireDansLeBrouillon,
   exampleLedger,
+  fichierAEnregistrer,
   memoryTransportPair,
   needPanelFields,
   nouveauBrouillon,
@@ -19,7 +23,6 @@ import {
   type LedgerStore,
   type Need,
 } from '../src/index.js';
-import { writeNeed } from '../src/version-besoin.js';
 import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
@@ -139,13 +142,39 @@ describe('[niveau 4] #855 · refaire une révision', () => {
 });
 
 describe('[niveau 4] #855 · dans l’assistant', () => {
-  it('la suite supprimée écrite dans le brouillon arrive au projet à la validation', async () => {
+  /** Le brouillon où « Eau » est arrêté, tel quel ou enregistré en budget JSON puis repris. */
+  function arrete(a: LedgerStore, repris: boolean) {
+    const projet = a.load();
+    const b = nouveauBrouillon(projet);
+    expect(new TirelireSection(cibleDuBrouillon(projet, b, LE_20, () => uuidv7())).removeNeed(besoin(a), 'arreter')).toMatchObject({ ok: true });
+    if (!repris) return b;
+    const lu = brouillonDUnBudget(projet, JSON.stringify(budgetDefiniEnJson(fichierAEnregistrer(projet, b))));
+    if (!lu.ok) throw new Error(lu.message);
+    return lu.brouillon;
+  }
+  it.each([false, true])('arrêter puis valider (brouillon enregistré et repris : %s) écrit les mêmes lignes que le geste direct, et montre le conflit', async (repris) => {
+    const [a, b] = await deux();
+    const [temoin] = await deux();
+    arreter(temoin);
+    validerLeBrouillon(a, a.load(), arrete(a, repris));
+    expect(a.load().needs).toEqual(temoin.load().needs);
+    expect(a.load().needs).toHaveLength(2);
+    reviser(b, 7000);
+    conflitVuEtEtatCommun(a, b, await direct(a, b), [7000]);
+  });
+  it('une suite révisée dans le projet pendant que le brouillon attend n’est pas supprimée (point 6)', async () => {
     const [a] = await deux();
-    const b = nouveauBrouillon(a.load());
-    writeNeed({ ledger: a.load(), asOf: LE_20, upsert: (k, row) => ecrireDansLeBrouillon(b, k, row) }, besoin(a), { ...besoin(a), activeTo: '2026-01-31' });
+    const b = arrete(a, false);
+    const suite = reviser(a, 7000);
     validerLeBrouillon(a, a.load(), b);
-    const lignes = a.load().needs;
-    expect(lignes).toHaveLength(2);
-    expect(lignes.find((n) => n.id !== EAU)).toMatchObject({ activeFrom: '2026-02-01', deletedAt: '2026-02-01T00:00:00.000Z' });
+    expect(besoin(a, suite)).toMatchObject({ amount: 7000 });
+  });
+  it('arrêter, rouvrir, valider n’écrit aucune ligne', async () => {
+    const [a] = await deux();
+    const projet = a.load();
+    const b = arrete(a, false);
+    ecrireDansLeBrouillon(b, 'needs', besoin(a));
+    validerLeBrouillon(a, projet, b);
+    expect(a.load().needs).toEqual(projet.needs);
   });
 });
