@@ -53,6 +53,7 @@ import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
 import { checkOrderCorrection, withOrderAllocation, type OrderPartInput, type PartNames } from './ventilation-ordre.js';
+import { designateTransfersWithSplits, type TransferSplit } from './virement-cumule.js';
 import { partsFromOtherSide, transferRepartitions, type TransferRepartition } from './virement-partage.js';
 
 // ── L'écriture d'un geste ─────────────────────────────────────────────────────────────────────
@@ -652,6 +653,8 @@ export interface BulkTransferLine {
   pairedWith?: { operationId: Id; label: string; date: ISODate };
   /** Les autres comptes qui lui sont proposés, le plus probable d'abord. */
   otherAccounts: Array<{ accountId: Id; accountName: string }>;
+  /** Sa répartition entre les tirelires, à montrer avant d'écrire (#877) ; absente quand rien ne se propose, ou décochée. */
+  split?: TransferSplit;
 }
 
 export interface BulkTransferPlan {
@@ -661,8 +664,13 @@ export interface BulkTransferPlan {
   lines: BulkTransferLine[];
   /** Les cibles que le compte ne concerne pas : elles ne changent pas. */
   notConcerned: Id[];
-  /** Ce qu'« Appliquer » écrit : les opérations concernées et non décochées. */
+  /** Ce qu'« Appliquer » écrit : les opérations concernées et non décochées ; toutes non affectées quand une répartition se propose. */
   patch: Patch;
+  /**
+   * Présent quand une ligne au moins a une répartition (#877, points 9 et 10) : ce qu'« Appliquer » écrit si l'utilisateur
+   * les répartit comme montré, ou le refus, qui nomme l'opération.
+   */
+  distributed?: { ok: true; patch: Patch } | { ok: false; message: string };
 }
 
 /**
@@ -670,9 +678,10 @@ export interface BulkTransferPlan {
  * l'aperçu nomme et ce qu'« Appliquer » écrit, d'un même calcul. Le grand livre est celui qu'on obtient
  * en confirmant une à une (`confirmTransferAccount`) les opérations non décochées, de la plus ancienne à
  * la plus récente : chacune désignée virement avec le compte, verrouillée (D22), appariée à l'autre côté
- * s'il est seul candidat (D11). `excluded` : les opérations retirées du groupe.
+ * s'il est seul candidat (D11). `excluded` : les opérations retirées du groupe. `today`, la date de lecture : la
+ * répartition de chacune s'y lit, les précédentes validées (#877) ; sans elle, aucune ne se lit.
  */
-export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, excluded: ReadonlySet<Id> = new Set()): BulkTransferPlan {
+export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, excluded: ReadonlySet<Id> = new Set(), today?: ISODate): BulkTransferPlan {
   const cibles = new Set(targets);
   const doutes = new Map(transferDoubts(ledger).filter((d) => cibles.has(d.operationId) && d.proposals.some((p) => p.accountId === accountId)).map((d) => [d.operationId, d]));
   const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
@@ -690,8 +699,12 @@ export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, e
     for (const x of patch.operations) ecrites.set(x.id, x);
     courant = applyPatchToLedger(courant, patch);
   }
+  // Le même jour, un virement se lit avant un retour, comme dans « Virements à répartir » (#823).
+  const gestes = [...retenues].sort((a, b) => a.date.localeCompare(b.date) || Number(a.amount > 0) - Number(b.amount > 0));
+  const reparties = today === undefined ? undefined : designateTransfersWithSplits(ledger, gestes.map((o) => o.id), accountId, today, reconnues);
   const parId = new Map(ledger.operations.map((o) => [o.id, o]));
   const lines = concernees.map((o) => {
+    const split = reparties?.splits.get(o.id);
     const autre = parId.get(ecrites.get(o.id)?.transferOperationId ?? '');
     return {
       operationId: o.id,
@@ -706,6 +719,7 @@ export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, e
         .get(o.id)!
         .proposals.filter((p) => p.accountId !== accountId)
         .map((p) => ({ accountId: p.accountId, accountName: nom(p.accountId) })),
+      ...(split ? { split } : {}),
     };
   });
   return {
@@ -714,6 +728,7 @@ export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, e
     lines,
     notConcerned: [...cibles].filter((id) => !doutes.has(id)),
     patch: { ...emptyPatch(), operations: [...ecrites.values()] },
+    ...(reparties?.splits.size ? { distributed: reparties.refusal === undefined ? { ok: true as const, patch: reparties.patch } : { ok: false as const, message: reparties.refusal } } : {}),
   };
 }
 

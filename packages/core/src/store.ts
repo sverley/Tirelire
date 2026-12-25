@@ -57,7 +57,7 @@ import {
   type TableDef,
 } from './schema.js';
 import { lireBase, messageDeRefus, type Completion, type Lecture, type Probleme } from './verification.js';
-import { convertir, PREVIOUS_FORMAT, PREVIOUS_VERSION, PREVIOUS_VERSION_ORIGIN, type Takeover } from './version-precedente.js';
+import { convertir, LECTURE_FORMAT_11, FORMAT_11, FORMAT_11_ORIGIN, type Takeover } from './format-11.js';
 
 /** Pour chaque instance, la plus grande horloge vue d'elle (D58). */
 export type Knowledge = Record<string, string>;
@@ -157,9 +157,9 @@ export class VentilationProtegee extends RowRefused {
 export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   illisible: 'Ce fichier n’est pas une base de données : ce n’est pas un fichier Tirelire.',
   etranger: 'Ce fichier est une base de données, mais pas un fichier Tirelire : il n’en porte pas le marqueur de format.',
-  ancien: `Ce fichier vient d’une version antérieure de Tirelire, dont le format n’est plus lu : cette version ouvre ses fichiers et ceux de la ${PREVIOUS_VERSION.name}.${LIEU.fichierAncien}`,
-  'a-reprendre': `Ces données viennent de ${PREVIOUS_VERSION_ORIGIN} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`,
-  recent: `Ce fichier vient d’une version plus récente de Tirelire, dont le format n’est pas encore lu ici : ${LIEU.mettezAJourPourUnFichier}.`,
+  ancien: `Ce fichier, écrit par une version antérieure de Tirelire, est d’un format qui n’est plus lu : cette version ouvre le format ${FORMAT_VERSION}, et le ${FORMAT_11.format}, celui de Tirelire ${FORMAT_11.release}.${LIEU.fichierAncien}`,
+  'a-reprendre': `Ces données sont ${FORMAT_11_ORIGIN} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`,
+  recent: `Ce fichier est d’un format plus récent que le ${FORMAT_VERSION}, celui de cette version de Tirelire : ${LIEU.mettezAJourPourUnFichier}.`,
   invalide: 'Ce fichier Tirelire ne s’ouvre pas, il ne respecte pas le format.',
   'autre-jeu':
     'Ce sont deux jeux de données différents, celui de cet appareil et celui de l’autre : ils ne se mélangent pas. Rien n’a été écrit. Pour rejoindre l’autre jeu, demandez une invitation à l’autre appareil (« Inviter un autre appareil »), puis rejoignez-le avec elle ici (Synchronisation, « Rejoindre ») : elle l’ouvre à côté, sans toucher à vos données.',
@@ -189,7 +189,7 @@ export interface StoreOptions {
    * il est vérifié en entier, et ce qui lui manque et se déduit se complète (#198). Sans cette option,
    * le fichier que l'application tient déjà ne passe que par le contrôle du format.
    *
-   * Un fichier de la version précédente ne se reprend qu'avec elle (D30, #818) ; sans elle, il est refusé
+   * Un fichier au format 11 ne se reprend qu'avec elle (D30, #818) ; sans elle, il est refusé
    * (`a-reprendre`) : ce que l'application tient ne se convertit pas sans un geste.
    */
   verifier?: boolean;
@@ -273,7 +273,7 @@ export class LedgerStore {
    * les a trouvées (D100, #43) : elles restent gardées, et le fichier s'ouvre.
    */
   readonly gardees: Probleme[] = [];
-  /** Ce que l'ouverture a repris d'un fichier de la version précédente (#818) ; absent pour un autre. */
+  /** Ce que l'ouverture a repris d'un fichier au format 11 (#818) ; absent pour un autre. */
   readonly takeover?: Takeover;
   /** Les lignes d'une table connue qui restent gardées à part, par `cleDe`. */
   private readonly aPart = new Set<string>();
@@ -384,7 +384,7 @@ export class LedgerStore {
   }
 
   /**
-   * Achève la reprise d'un fichier de la version précédente (#818) : les opérations importées qui s'y ressemblent se
+   * Achève la reprise d'un fichier au format 11 (#818) : les opérations importées qui s'y ressemblent se
    * disent distinctes. Rien n'y sépare deux achats d'un double venu d'une synchronisation ; elles comptaient toutes.
    */
   private takeOver(devices: string[]): void {
@@ -1146,7 +1146,7 @@ function bornWithMainAccount(db: Database): void {
  * Ouvre un fichier seulement si cette version sait le lire (D30, D100) : pas plus ancien que la plus ancienne qu'elle
  * lit, et lisible par elle s'il vient d'une plus récente (`format_min`). Rien n'est écrit dans le fichier
  * refusé : sql.js travaille sur une copie, et l'appelant n'enregistre rien tant que l'ouverture
- * n'a pas réussi. `previous` : il est de la version précédente, et se lit pour être repris (#818).
+ * n'a pas réussi. `previous` : il est de la `v0.4`, et se lit pour être repris (#818).
  */
 function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; version: number; min: number; previous?: true } {
   let db: Database;
@@ -1175,7 +1175,7 @@ function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; versi
     throw refused(earlier && format === undefined ? 'ancien' : 'etranger');
   }
   const version = Number(meta.get('format_version'));
-  if (version === PREVIOUS_VERSION.format) return { db, version, min: FORMAT_MIN, previous: true };
+  if (version === FORMAT_11.format) return { db, version, min: FORMAT_MIN, previous: true };
   const brut = meta.get(FORMAT_MIN_KEY) ?? null;
   const min = brut === null ? version : Number(brut);
   // Une version plus grande ne refuse pas à elle seule : seul `format_min` dit si celle-ci peut lire (D100).
@@ -1190,9 +1190,9 @@ function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; versi
   return { db, version, min };
 }
 
-/** La vérification entière d'un fichier que l'utilisateur ouvre ; `devices`, s'il est de la version précédente, qui se convertit (#818). */
+/** La vérification entière d'un fichier que l'utilisateur ouvre ; `devices`, s'il est au format 11, qui se convertit (#818). */
 function lireEnEntier({ db, version, previous }: ReturnType<typeof openChecked>): { lecture: Lecture; devices?: string[] } {
-  return previous ? convertir(lireBase(db, { format: PREVIOUS_FORMAT })) : { lecture: lireBase(db, { plusRecent: version > FORMAT_VERSION }) };
+  return previous ? convertir(lireBase(db, { format: LECTURE_FORMAT_11 })) : { lecture: lireBase(db, { plusRecent: version > FORMAT_VERSION }) };
 }
 
 /** Une base vide, au format de cette version ; `drawDatasetId` lui donne son identité. */
@@ -1230,7 +1230,7 @@ function rebuild(SQL: SqlJsStatic, lecture: Lecture, min: number): Database {
 
 /** Ce que l'ouverture d'un fichier répondrait, sans rien ouvrir ni écrire (#198, point 5). */
 export type Verdict =
-  | { ouvre: true; completion: Completion; /** Ce que le fichier garde sans que cette version puisse s'en servir (D100). */ gardees: Probleme[]; /** Il vient de la version précédente : l'ouverture le reprend (#818). */ previous?: true }
+  | { ouvre: true; completion: Completion; /** Ce que le fichier garde sans que cette version puisse s'en servir (D100). */ gardees: Probleme[]; /** Il vient de la `v0.4` : l'ouverture le reprend (#818). */ previous?: true }
   | { ouvre: false; message: string; reason: RefusalReason; problemes: Probleme[] };
 
 /**
