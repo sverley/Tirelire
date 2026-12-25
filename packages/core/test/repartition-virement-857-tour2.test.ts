@@ -7,6 +7,7 @@ import {
   applyAutomations, applyBulkAction, applyPatchToLedger, designateTransfer, editDivision, emptyLedger, entryPart, divisionLevel, indexLedger, previewAutomations, saveEntry, tirelireBalance, transferRepartitionDoubts, transferRepartitions,
   type Automation, type Ledger, type Operation, type Patch, type SubOperation,
 } from '../src/index.js';
+import { classerDapresFichier } from '../src/classement-fichier.js';
 
 type Part = [tirelireId: string | undefined, amount?: number | undefined, plus?: Partial<SubOperation>];
 
@@ -162,6 +163,19 @@ describe('[niveau 4] #857, tour 2 : la Saisie corrige la répartition du viremen
     const l = virement([['epargne', undefined, { fromNewer: { inconnu: 1 } }]], [], MANUEL, MANUEL);
     expect(saisie(l, 'c', 'vacances')).toMatchObject({ ok: false, message: expect.stringContaining('version plus récente') });
     expect(saisie(l, 'c', 'epargne')).toMatchObject({ ok: true });
+  });
+});
+
+describe('[niveau 4] #857, tour 3 : classer d’après le relevé', () => {
+  it('[niveau 4] la tirelire que propose la catégorie ne remplace pas la répartition de l’autre ligne ; sans répartition, elle se pose', () => {
+    for (const [debit, attendu] of [[[['epargne']], 'epargne 50000'], [[], 'vacances 50000']] as Array<[Part[], string]>) {
+      const l = virement(debit, []);
+      l.categories = [{ id: 'frais', name: 'Frais', nature: 'income', tirelireId: 'vacances' }];
+      const { patch, bilan } = classerDapresFichier(l, [{ operationId: 'c', row: { suggestedCategory: 'Frais' } }]);
+      expect(bilan.classified).toBe(1);
+      expect(patch.subOperations).toMatchObject([{ operationId: 'c', categoryId: 'frais' }]);
+      expect(lue(applyPatchToLedger(l, patch))).toBe(attendu);
+    }
   });
 });
 
