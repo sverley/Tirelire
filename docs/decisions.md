@@ -2007,7 +2007,14 @@ la division d'un virement en plusieurs ordres (issue #25).
 Un ordre déjà enregistré garde son ancrage quand on corrige son montant : le déplacer ferait perdre
 la reconnaissance des virements déjà passés. Un ordre nouveau s'ancre sur la période en cours, et
 non sur celle qu'on regarde — le Plan se feuillette, et un ordre enregistré en lisant décembre vire
-dès ce mois-ci. Un ordre fait d'un virement importé s'ancre sur la date de ce virement, qui en est la
+dès ce mois-ci — ; amendé le 25 décembre 2026 (#28) : quand le relevé connu montre déjà que le
+virement de la période n'a pas eu lieu, il s'ancre sur la période suivante, et la carte du Plan le dit
+avant tout geste. Le relevé le montre quand, l'ordre commençant à la période en cours, son occurrence
+serait « attendue, non reçue » à la date de lecture (D12), et qu'aucun débit importé du compte
+principal, qui ne rapproche encore rien, ne peut être ce virement : ni par son libellé, daté de la
+période jusqu'à la date de lecture (D11), ni par son montant, daté dans la fenêtre. Sans cette
+exception, l'ordre qu'on venait de poser chez sa banque était aussitôt dit non reçu, à une date où il
+n'existait pas, et proposé à l'arrêt (D96). Un ordre fait d'un virement importé s'ancre sur la date de ce virement, qui en est la
 première occurrence (#40, #434). Un flux fait d'opérations importées, un ordre compris, s'ancre sur la
 plus ancienne occurrence que l'utilisateur valide, un virement seul étant sa propre plus ancienne
 occurrence (#456).
