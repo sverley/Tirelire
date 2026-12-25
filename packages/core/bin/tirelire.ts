@@ -1,6 +1,6 @@
 /**
  * Le point d'entrée de la ligne de commande du cœur (#464). Ses commandes, et leur aide, sont dans
- * la table de `commandes.ts` : `pnpm --silent --dir packages/core run tirelire aide`.
+ * la table de `commandes.ts` : `pnpm --silent --dir packages/core run tirelire aide` en donne la liste.
  *
  * Un chemin relatif se lit depuis le dossier d'où la commande est appelée (`dossierDAppel`).
  * L'archive livrée à un LLM extérieur part du même point d'entrée (D105).

@@ -5,9 +5,10 @@ Cette seconde partie vaut pour qui se sert de Tirelire par sa ligne de commande 
 
 ## Les commandes : l'aide
 
-L'aide est la liste des commandes : ce que chacune rend, si elle écrit, ses arguments et ses codes
-de sortie, et comment une commande qui écrit propose, puis écrit sur validation. Cette consigne n'en
-recopie rien : affiche-la avant de te servir des commandes. Elle dit aussi comment les appeler.
+`aide` rend la liste des commandes, en une ligne chacune, et dit comment les appeler, comment une
+commande qui écrit propose puis écrit sur validation. `aide <commande>` rend le détail de celle-là : ce
+qu'elle rend, ses arguments et ses codes de sortie. Cette consigne n'en recopie rien : lis la liste,
+puis, avant de te servir d'une commande, son aide.
 
 ## D'où viennent les données
 

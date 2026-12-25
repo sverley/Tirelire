@@ -17,7 +17,7 @@ describe('[niveau 2] #612 · ce que dit l’archive de la ligne de commande, et 
     const texte = lire(archive, 'LISEZ-MOI.txt');
     assert.doesNotMatch(texte, /\{\{|undefined/);
     assert.match(texte, /Node 22 ou plus récent/);
-    const { sortie: aide } = lancer(['aide']);
+    const { sortie: aide } = lancer(['aide', 'tout']);
     for (const t of [texte, aide]) {
       assert.ok(t.includes('Version : Tirelire, version de développement : main, commit a1b2c3d.'));
       assert.match(t, /node tirelire-ligne-de-commande\/tirelire\.mjs aide/);
@@ -40,7 +40,7 @@ describe('[niveau 2] #612 · ce que dit l’archive de la ligne de commande, et 
   });
 
   test('4 · les mêmes commandes et la même aide que le clone, au lieu près', () => {
-    const [a, c] = [lancer(['aide']).sortie, duClone(['aide']).sortie];
+    const [a, c] = [lancer(['aide', 'tout']).sortie, duClone(['aide', 'tout']).sortie];
     assert.deepEqual(commandesDe(a), commandesDe(c));
     assert.ok(commandesDe(a).length > 60);
     // Au lieu près : les deux aides ne diffèrent que par ce qui nomme le clone ou l'archive.
@@ -59,7 +59,7 @@ describe('[niveau 2] #612 · ce que dit l’archive de la ligne de commande, et 
   });
 
   test('7 · ni l’aide ni les textes ne parlent du clone ; un format d’une autre version dit quoi mettre à jour', async () => {
-    const textes = { aide: lancer(['aide']).sortie, ...Object.fromEntries(readdirSync(archive).filter((f) => /\.(txt|md)$/.test(f) && f !== 'LICENCES.txt').map((f) => [f, lire(archive, f)])) };
+    const textes = { liste: lancer(['aide']).sortie, aide: lancer(['aide', 'tout']).sortie, ...Object.fromEntries(readdirSync(archive).filter((f) => /\.(txt|md)$/.test(f) && f !== 'LICENCES.txt').map((f) => [f, lire(archive, f)])) };
     for (const [nom, t] of Object.entries(textes)) assert.deepEqual(t.match(/\bclones?\b|dépôt git|\bpnpm\b|\bskills?\b|docs\/|packages\/|apps\/|github|du dépôt\b(?! du relais)/gi), null, nom);
     assert.deepEqual(lire(archive, 'tirelire.mjs').match(/clone du dépôt|pnpm --silent|docs\/format/g), null);
 

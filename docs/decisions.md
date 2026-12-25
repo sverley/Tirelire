@@ -3446,7 +3446,8 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
 
 - **La même interface que la ligne de commande.** L'archive en a toutes les commandes et leur aide,
   produites par la même table (I12, principe 13) : une forme livrée, et non une seconde interface. Ni MCP, ni
-  serveur de calcul ; le relais reste aveugle. La webapp reste la voie de tous (C1).
+  serveur de calcul ; le relais reste aveugle. La webapp reste la voie de tous (C1). L'aide se lit commande par
+  commande, comme celle du copilote (D103) : la liste d'abord, puis l'aide de la commande à appeler (#611).
 - **Node seul** : rien à installer, pas de réseau, une seule commande, la même sous Linux, macOS et Windows.
   L'archive dit sa version, celle de l'application pour la même construction ; elle ne se met pas à jour
   seule, et un format qu'elle ne lit pas se refuse en disant quoi mettre à jour (D30, C8).

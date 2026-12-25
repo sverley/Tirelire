@@ -139,8 +139,8 @@ aussi (I12), et ce sont les webapps qui garantissent les autres usages.
 | U6 · Couple aux revenus inégaux | à venir | à venir | sans objet | sans objet |
 | U7 · Colocation | à venir | à venir | sans objet | sans objet |
 | U8 · Vacances entre amis | à venir | à venir | sans objet | sans objet |
-| U9 · Un LLM se sert du moteur | sans objet | sans objet | sans objet | à venir |
+| U9 · Un LLM se sert du moteur | sans objet | sans objet | sans objet | **prioritaire** |
 | U10 · Un LLM aide dans l'application | à venir | à venir | sans objet | sans objet |
 
-U9 est « à venir » tant que son parcours (I3) n'est pas vert. Il n'a pas de version à lui : la ligne de
+U9 est « prioritaire » : son parcours (I3) le garantit. Il n'a pas de version à lui : la ligne de
 commande avance avec chaque version (porteur, 22/12, #609).

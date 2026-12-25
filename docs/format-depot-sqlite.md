@@ -845,7 +845,7 @@ envoyer. Son appel, ses arguments et ses codes de sortie sont dans l'aide de la 
 qui s'affiche depuis la racine d'un clone du dépôt :
 
 ```sh
-pnpm --silent --dir packages/core run tirelire aide
+pnpm --silent --dir packages/core run tirelire aide verifier-fichier
 ```
 
 Un fichier qui s'ouvre le dit, puis nomme ce que l'ouverture complète, un complément par ligne. Voici

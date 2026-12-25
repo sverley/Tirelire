@@ -18,7 +18,7 @@ describe('[niveau 1] I9 · l’archive de la ligne de commande lit et écrit com
   });
 
   test('I9 · chaque lecture de l’archive, sans rien installer, rend la même sortie et le même code que le clone (point 4)', () => {
-    const lectures = commandesDe(lancer(['aide']).sortie).filter((c) => c.appel.includes('--exemple'));
+    const lectures = commandesDe(lancer(['aide', 'tout']).sortie).filter((c) => c.appel.includes('--exemple'));
     assert.ok(lectures.length > 20);
     const commandes = lectures.flatMap(({ nom, appel }) => ['--exemple', 'budget.sqlite'].map((s) => [nom, s, ...(appel.includes('--date') ? ['--date', DATE] : [])]));
     commandes.push(['verifier-fichier', 'budget.sqlite'], ['reglages', 'budget.sqlite'], ['plan', 'absent.sqlite'], ['verifier-fichier', 'releve.csv'], ['operation', 'budget.sqlite', '--operation', 'inconnue']);
