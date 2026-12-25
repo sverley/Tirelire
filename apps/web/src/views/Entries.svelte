@@ -52,7 +52,8 @@
    * ses parts telles quelles (#297).
    */
   const lineOf = (id: string | undefined) => entryPart(app.ledger, id);
-  const reparti = $derived(lineOf(editingId)?.repartition);
+  /** La répartition du virement que porte l'autre ligne, tant que la saisie en cours ne défait pas ce virement (#857). */
+  const reparti = $derived(entryPart(app.ledger, editingId, form)?.repartition);
   const divided = $derived(topOf(editingId).length > 1);
   const accountName = (id: string | undefined) => accounts.find((a) => a.id === id)?.name ?? '?';
   /** Une saisie neuve ne vise pas un compte clos (D56) ; celui déjà choisi reste offert. */
@@ -90,7 +91,8 @@
   }
 
   function onCategoryPick() {
-    // Quand on choisit une catégorie liée à un budget, proposer la tirelire correspondante.
+    // Quand on choisit une catégorie liée à un budget, proposer la tirelire correspondante ; pas sur un virement déjà réparti (#857).
+    if (reparti) return;
     const t = categoryTirelire(app.ledger, form.categoryId);
     if (t && !form.tirelireId) form.tirelireId = t;
   }

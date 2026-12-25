@@ -963,15 +963,16 @@ export interface EntryPart {
 
 /**
  * La seule part d'une saisie, si elle n'en a qu'une : celle dont la Saisie règle la catégorie et la tirelire (#297).
- * Sur la ligne d'un virement dont l'autre porte la répartition, la tirelire est celle du virement (#857, point 7).
+ * Sur la ligne d'un virement dont l'autre porte la répartition, la tirelire est celle du virement (#857, point 7) —
+ * sauf si `form`, ce que la Saisie s'apprête à enregistrer, défait ce virement.
  */
-export function entryPart(ledger: Ledger, operationId: Id | undefined): EntryPart | undefined {
+export function entryPart(ledger: Ledger, operationId: Id | undefined, form?: EntryTransferFields): EntryPart | undefined {
   if (!operationId) return undefined;
   const top = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === operationId && !s.parentId);
   if (top.length > 1) return undefined;
   const seule = top[0];
   const lue = ledger.operations.some((o) => o.transferOperationId && (o.id === operationId || o.transferOperationId === operationId)) ? transferRepartitions(ledger).get(operationId) : undefined;
-  if (!lue?.carrierId || lue.carrierId === operationId) return seule;
+  if (!lue?.carrierId || lue.carrierId === operationId || (form && transferUndoneBy(ledger, operationId, form).length)) return seule;
   return {
     ...(seule ? { id: seule.id } : {}),
     ...(seule?.categoryId ? { categoryId: seule.categoryId } : {}),
@@ -1053,6 +1054,28 @@ export interface EntryFields {
   transferAccountId?: Id;
 }
 
+type EntryTransferFields = Pick<EntryFields, 'accountId' | 'nature' | 'transferAccountId'>;
+
+/** Le sens d'une saisie : un virement qu'elle porte du côté où l'argent arrive, comme celui qui comble un compte clos (#12), garde le sien. */
+function entrySign(avant: Operation | undefined, form: EntryTransferFields): 1 | -1 {
+  const arrive = form.nature === 'transfer' && !!avant && avant.amount > 0 && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId;
+  return form.nature === 'income' || arrive ? 1 : -1;
+}
+
+/**
+ * L'autre ligne du virement que la saisie `editingId` ne forme plus avec elle, sa nature ou l'un des comptes changés
+ * (#857) : libérée, comme par `unpairTransfer`. Vide si la saisie n'est pas appariée, ou le reste. Un lien que l'autre
+ * ligne est seule à porter compte aussi : désigner alors son compte ne le défait pas.
+ */
+function transferUndoneBy(ledger: Ledger, editingId: Id, form: EntryTransferFields): Operation[] {
+  const avant = alive(ledger.operations).find((o) => o.id === editingId);
+  if (!avant) return [];
+  const libres = unpairTransfer(ledger, editingId).operations.filter((o) => o.id !== editingId);
+  const vers = form.nature === 'transfer' ? form.transferAccountId : undefined;
+  const memeContrepartie = vers === avant.transferAccountId || (!avant.transferAccountId && libres.every((o) => o.accountId === vers));
+  return avant.accountId === form.accountId && memeContrepartie && avant.amount * entrySign(avant, form) >= 0 ? [] : libres;
+}
+
 /**
  * « Enregistrer » de la Saisie : l'opération saisie, verrouillée (D22), de signe selon sa nature, et sa
  * seule part, variable, qui garde son identifiant et ce qu'elle porte ; une saisie divisée garde ses
@@ -1061,7 +1084,8 @@ export interface EntryFields {
  * le disant.
  *
  * Donner, changer ou retirer la tirelire d'une ligne d'un virement apparié corrige la répartition du virement (#857,
- * point 7), que porte ensuite cette seule ligne ; sans y toucher, elle reste ce qu'elle est. Refusé si une ventilation
+ * point 7), que porte ensuite cette seule ligne ; sans y toucher, elle reste ce qu'elle est. Changer sa nature ou l'un
+ * de ses comptes défait le virement des deux côtés. Refusé si une ventilation
  * venue d'une version plus récente changerait (D100).
  */
 export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, closedOn?: ISODate): { ok: true; operation: Operation; ecriture: Ecriture } | Refused {
@@ -1076,9 +1100,8 @@ export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, clo
   const { category, created } = categoryNamed(ledger, form.newCategory, form.nature === 'income' ? 'income' : 'expense');
   const categoryId = category?.id ?? form.categoryId;
   const id = editingId ?? uuidv7();
-  // Un virement que la saisie porte du côté où l'argent arrive, comme celui qui comble un compte clos (#12), garde son sens.
   const avant = editingId === undefined ? undefined : ledger.operations.find((o) => o.id === editingId);
-  const arrive = form.nature === 'transfer' && !!avant && avant.amount > 0 && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId;
+  const libres = editingId === undefined ? [] : transferUndoneBy(ledger, editingId, form);
   const operation: Operation = {
     id,
     accountId: form.accountId,
@@ -1086,18 +1109,18 @@ export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, clo
     date: form.date,
     label: form.label.trim(),
     normalizedLabel: normalizeLabel(form.label),
-    amount: form.nature === 'income' || arrive ? abs : -abs,
+    amount: entrySign(avant, form) * abs,
     // Une saisie manuelle est de la vérité : elle naît verrouillée (D22).
     state: 'locked',
     ...(form.nature === 'transfer' ? { transferAccountId: form.transferAccountId! } : {}),
     // Modifiée entre les mêmes comptes, elle reste appariée à l'autre ligne du virement (#857).
     ...(form.nature === 'transfer' && avant?.transferOperationId && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId ? { transferOperationId: avant.transferOperationId } : {}),
   };
-  const ecriture: Ecriture = { operations: [operation], subOperations: [], ...(created ? { categories: [created] } : {}) };
+  const ecriture: Ecriture = { operations: [operation, ...libres], subOperations: [], ...(created ? { categories: [created] } : {}) };
   const top = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === id && !s.parentId);
   const lue = entryPart(ledger, editingId);
   const inchangee = top.length > 1 || (form.tirelireId || '') === (lue?.tirelireId ?? '');
-  const virement = editingId === undefined ? undefined : transferReader(applyPatchToLedger(ledger, { ...emptyPatch(), operations: [operation] })).read(id);
+  const virement = editingId === undefined ? undefined : transferReader(applyPatchToLedger(ledger, { ...emptyPatch(), operations: ecriture.operations })).read(id);
   if (top.length <= 1) {
     // La seule part garde son identifiant, donc ce qu'elle contient, et redevient « le reste » (D27, #297 point 11).
     const existing = top[0];

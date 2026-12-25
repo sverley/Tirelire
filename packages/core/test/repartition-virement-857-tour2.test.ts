@@ -7,6 +7,7 @@ import {
   applyAutomations, applyBulkAction, applyPatchToLedger, designateTransfer, editDivision, emptyLedger, entryPart, divisionLevel, indexLedger, previewAutomations, saveEntry, tirelireBalance, transferRepartitionDoubts, transferRepartitions,
   type Automation, type Ledger, type Operation, type Patch, type SubOperation,
 } from '../src/index.js';
+import { classerDapresFichier } from '../src/classement-fichier.js';
 
 type Part = [tirelireId: string | undefined, amount?: number | undefined, plus?: Partial<SubOperation>];
 
@@ -125,10 +126,56 @@ describe('[niveau 4] #857, tour 2 : la Saisie corrige la répartition du viremen
     for (const [id, tirelire] of [['c', 'epargne'], ['d', 'epargne']] as const) expect(transferRepartitionDoubts(ecrit(doute, saisie(doute, id, tirelire)))).toHaveLength(1);
   });
 
+  it('[niveau 4] changer la nature ou un compte défait le virement des deux côtés, lien d’un seul côté compris ; le reste ne le défait pas', () => {
+    const solde = (l: Ledger, id: string) => tirelireBalance(l.tirelires.find((t) => t.id === id)!, indexLedger(l), '2026-12-31');
+    const sansLien = { transferAccountId: undefined, transferOperationId: undefined } as unknown as Partial<Operation>;
+    for (const lien of ['deux', 'd', 'c']) {
+      const neuf = () => {
+        const l = virement([['epargne']], [], { ...MANUEL, ...(lien === 'c' ? sansLien : {}) }, lien === 'd' ? sansLien : {});
+        l.accounts.push({ id: 'autre', name: 'Autre', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01' });
+        return l;
+      };
+      const l = neuf();
+      expect(transferRepartitions(l).size).toBe(2);
+      for (const plus of [{ nature: 'expense' as const }, { nature: 'income' as const }, { transferAccountId: 'autre' }, { accountId: 'autre', transferAccountId: 'livret' }]) {
+        if (lien === 'c' && plus.nature === 'expense') continue; // Elle se lisait déjà comme une dépense.
+        const apres = ecrit(l, saisie(l, 'd', 'vacances', plus));
+        expect(transferRepartitions(apres).size, `${lien} ${JSON.stringify(plus)}`).toBe(0);
+        const c = apres.operations.find((o) => o.id === 'c')!;
+        expect([c.transferAccountId, c.transferOperationId, c.state]).toEqual([undefined, undefined, 'reconciled']);
+        if (plus.nature === 'expense') expect([solde(apres, 'epargne'), solde(apres, 'vacances')]).toEqual([0, -50000]);
+      }
+      // Le libellé, la date, ou le compte que l'autre ligne désignait déjà : le virement demeure.
+      expect(transferRepartitions(ecrit(l, saisie(l, 'd', 'epargne', { label: 'Autre', transferAccountId: 'livret' }))).size).toBe(2);
+      if (lien === 'c') expect(transferRepartitions(ecrit(l, saisie(l, 'd', 'epargne', { nature: 'expense' }))).size).toBe(2);
+    }
+  });
+
+  it('[niveau 4] la répartition de l’autre ligne ne se lit plus quand la saisie en cours défait le virement', () => {
+    const l = virement([['epargne', 40000], ['vacances', 10000]], [], MANUEL, MANUEL);
+    const form = { accountId: 'livret', nature: 'transfer' as const, transferAccountId: 'courant' };
+    expect(entryPart(l, 'c', form)?.repartition).toBeDefined();
+    expect(entryPart(l, 'c', { ...form, nature: 'income' })).toBeUndefined();
+    expect(entryPart(l, 'c', { ...form, transferAccountId: 'autre' })).toBeUndefined();
+  });
+
   it('[niveau 4] une ventilation venue d’une version plus récente, sur l’autre ligne, fait refuser', () => {
     const l = virement([['epargne', undefined, { fromNewer: { inconnu: 1 } }]], [], MANUEL, MANUEL);
     expect(saisie(l, 'c', 'vacances')).toMatchObject({ ok: false, message: expect.stringContaining('version plus récente') });
     expect(saisie(l, 'c', 'epargne')).toMatchObject({ ok: true });
+  });
+});
+
+describe('[niveau 4] #857, tour 3 : classer d’après le relevé', () => {
+  it('[niveau 4] la tirelire que propose la catégorie ne remplace pas la répartition de l’autre ligne ; sans répartition, elle se pose', () => {
+    for (const [debit, attendu] of [[[['epargne']], 'epargne 50000'], [[], 'vacances 50000']] as Array<[Part[], string]>) {
+      const l = virement(debit, []);
+      l.categories = [{ id: 'frais', name: 'Frais', nature: 'income', tirelireId: 'vacances' }];
+      const { patch, bilan } = classerDapresFichier(l, [{ operationId: 'c', row: { suggestedCategory: 'Frais' } }]);
+      expect(bilan.classified).toBe(1);
+      expect(patch.subOperations).toMatchObject([{ operationId: 'c', categoryId: 'frais' }]);
+      expect(lue(applyPatchToLedger(l, patch))).toBe(attendu);
+    }
   });
 });
 
