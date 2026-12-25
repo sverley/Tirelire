@@ -11,7 +11,6 @@ import type { Account, AllocationLine, Cents, Id, ISODate, Ledger, NeedKind, Pla
 import { activeAt, alive, monthsOf, needActive, needName, realizedOccurrence, standingOrderTarget } from './model.js';
 import { formatCents } from './money.js';
 import {
-  homeAccount,
   placementGaps,
   periodDemand,
   dotationAccount,
@@ -20,15 +19,17 @@ import {
   indexLedger,
   needCruise,
   placementShares,
-  settledForTirelire,
   periodSnapshot,
+  placementInForce,
+  closedAccountIds,
+  withoutGap,
   settlementBalance,
   accountBalanceStart,
   unallocated,
   type LedgerIndex,
 } from './balances.js';
 import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPeriod, type Period } from './periods.js';
-import { addDays, addMonths, diffDays } from './dates.js';
+import { addDays, addMonths, diffDays, longDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
 import { occurrenceDatesById } from './correspondance.js';
 import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
@@ -40,6 +41,7 @@ import { flowAllocation } from './automations.js';
 import { signedAllocation } from './ventilation-ordre.js';
 import { countedLines, resolveShares } from './suboperations.js';
 import { gapsWithPayments, pairGaps, readUpcomingPayments } from './retours-echeance.js';
+import { budgetDeclared, closedAccountRemainders, closedAccountUses, type ClosedAccountRef, type ClosedAccountRemainder } from './comptes-clos.js';
 
 export interface PlanFlowLine {
   flowId: Id;
@@ -193,6 +195,11 @@ export interface PlanTransfer {
    */
   accountRetired?: true;
   /**
+   * La date de clôture d'un compte clos vers lequel au moins un ordre enregistré va encore (#12) : comme vers
+   * un compte retiré, le budget n'y demande rien, et l'ordre est plus demandé, à tout montant.
+   */
+  accountClosedOn?: ISODate;
+  /**
    * Les libellés du virement permanent vers ce compte (D11, D21 ; domaine plan et flux, hypothèse 3) :
    * ceux des ordres enregistrés que le plan compare, chacun une fois, dans l'ordre des ordres — un
    * ordre sans motif de libellé n'en donne aucun ; sans ordre comparé, le libellé tiré du nom actuel
@@ -305,6 +312,9 @@ export const PLAN_WARNING_CODES = [
   'payoutShort',
   'bankOrderDrift',
   'bankOrderPartDrift',
+  'closedAccountPlacement',
+  'closedAccountFlow',
+  'closedAccountBalance',
 ] as const;
 
 export interface PlanWarning {
@@ -313,6 +323,11 @@ export interface PlanWarning {
   tirelireId?: Id;
   needId?: Id;
   accountId?: Id;
+  flowId?: Id;
+  /** Les comptes clos que désigne la ligne du budget que nomment `closedAccountPlacement` et `closedAccountFlow` (#12). */
+  closedAccounts?: ClosedAccountRef[];
+  /** Ce qu'il reste sur un compte clos (`closedAccountBalance`, #12) ; il se lit au Bilan. */
+  remainder?: ClosedAccountRemainder;
   /**
    * Le montant que l'avertissement dit sans qu'une autre partie du plan le porte (#463, point 11) :
    * pour `negativeMargin`, ce qui manque aux revenus, charges fixes déduites, pour couvrir les
@@ -394,7 +409,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
    * (occurrences d'un ordre, non affecté) se lit toujours sur le grand livre reçu.
    */
   const prevu = upcoming ? withPlannedOperations(ledger, today, period.end) : undefined;
-  const idx = indexLedger(prevu?.ledger ?? ledger);
+  const idx = indexLedger(prevu?.ledger ?? ledger, asOf);
   const warnings: PlanWarning[] = [];
   const principal = idx.principal;
   // Au-delà d'aujourd'hui, aucun relevé ne dit ce que les comptes portent : ce qui se lit sur le
@@ -481,7 +496,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     }
     // Un excédent sur un compte doit rejoindre un compte où il manque (D38) : on apparie les deux.
     const excess = (upcoming ? demandGaps(e, idx, asOf) : placementGaps(e, idx, asOf)).filter(
-      (g) => !settledForTirelire(e, idx.accountsById.get(g.accountId)),
+      (g) => !withoutGap(e, g.accountId, idx),
     );
     gaps.push(...pairGaps(e, excess, threshold));
   }
@@ -525,7 +540,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
   // Sans aucune tirelire (U5), le budget ne parle que des comptes qui ont une part des charges : ailleurs, aucun ordre ne se compare (D60).
   const aDesTirelires = alive(ledger.tirelires).length > 0;
   // Un import seul ne fait naître aucun virement (U5, #589) : il faut une tirelire, un revenu ou une charge fixe déclarés.
-  const aUnBudget = aDesTirelires || alive(ledger.plannedFlows).some((f) => f.kind === 'income' || f.kind === 'fixedCharge');
+  const aUnBudget = budgetDeclared(ledger);
   const transfers: PlanTransfer[] = [];
   /*
    * Ce que le budget demande vient d'être calculé ; ce que la banque exécute, lui, ne se devine
@@ -533,15 +548,15 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
    * au-delà du pas d'arrondi, dans un sens comme dans l'autre — c'est le seul endroit du plan qui
    * demande un geste hors de l'application. Rien ne s'y réécrit (I10).
    */
-  const lireOrdres = (a: Account, ordres: PlannedFlow[], permanent: Cents, breakdown: PlanTransfer['breakdown'], compteRetire = false) => {
+  const lireOrdres = (a: Account, ordres: PlannedFlow[], permanent: Cents, breakdown: PlanTransfer['breakdown'], ferme?: 'retired' | 'clos') => {
     const bankOrder = (aDesTirelires || permanent > 0) && ordres.length > 0 ? compareOrders(ordres, permanent, breakdown, ledger, ledger.settings.orderRounding) : undefined;
     // Un ordre gardé tel quel reste lisible, à surveiller : il ne compte plus parmi les avertissements (#205, D20).
     if (bankOrder && ordres.length === 1 && keptOrderHolds(ordres[0]!, bankOrder, permanent, ledger.settings.orderRounding)) bankOrder.kept = true;
     if (bankOrder?.signaled && !bankOrder.kept)
       warnings.push({
         code: 'bankOrderDrift',
-        message: compteRetire
-          ? `L'ordre permanent de ${formatCents(bankOrder.amount)} vers « ${a.name} », un compte retiré, n'est plus demandé par le budget : à supprimer chez votre banque, puis ici.`
+        message: ferme
+          ? `L'ordre permanent de ${formatCents(bankOrder.amount)} vers « ${a.name} », un compte ${ferme === 'clos' ? `clos le ${longDate(a.activeTo!)}` : 'retiré'}, n'est plus demandé par le budget : à supprimer chez votre banque, puis ici.`
           : permanent === 0
             ? `L'ordre permanent de ${formatCents(bankOrder.amount)} vers « ${a.name} » n'est plus demandé par le budget : à supprimer chez votre banque, puis ici.`
             : `L'ordre permanent vers « ${a.name} » est enregistré à ${formatCents(bankOrder.amount)}, le budget en demande ${formatCents(permanent)} : à modifier chez votre banque, puis à confirmer ici.`,
@@ -566,7 +581,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     return { bankOrder, occurrences, labels: [...new Set(ordres.flatMap((f) => { const motif = readLabelPattern(f.labelPattern); return motif ? [motif] : []; }))] };
   };
   for (const a of idx.accountsById.values()) {
-    if (principal && a.id === principal.id) continue;
+    if ((principal && a.id === principal.id) || idx.closedAccounts.has(a.id)) continue;
     const sansReel = !upcoming && (principalInconnu || soldeInconnu(a.id));
     const orders: StandingOrder[] = [];
     for (const e of idx.tireliresById.values()) {
@@ -665,22 +680,23 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     });
   }
   /*
-   * Un compte retiré vers lequel un ordre enregistré est encore en vigueur (#407, point 6) : l'ordre
+   * Un compte retiré, ou clos (#12), vers lequel un ordre enregistré est encore en vigueur (#407, point 6) : l'ordre
    * reste ce que l'utilisateur a validé (D60, I10), et le plan le montre comme un ordre plus demandé,
-   * sous le nom du compte, marqué comme retiré. Le budget n'y demande rien, même si une tirelire y est
+   * sous le nom du compte, marqué comme retiré ou clos. Le budget n'y demande rien, même si une tirelire y est
    * encore placée : aucun ordre ne s'y propose, aucune position de compte ne s'y lit.
    */
   if (principal)
     for (const a of ledger.accounts) {
-      if (!a.deletedAt || a.id === principal.id || idx.accountsById.has(a.id)) continue;
+      const clos = idx.closedAccounts.has(a.id);
+      if (!clos && (!a.deletedAt || a.id === principal.id || idx.accountsById.has(a.id))) continue;
       const ordres = standingOrderFlows(ledger.plannedFlows, principal.id, a.id, asOf);
-      const lu = lireOrdres(a, ordres, 0, [], true);
+      const lu = lireOrdres(a, ordres, 0, [], clos ? 'clos' : 'retired');
       if (!lu.bankOrder) continue;
       transfers.push({
         accountId: a.id,
         accountName: a.name,
         accountKind: a.kind,
-        accountRetired: true,
+        ...(clos ? { accountClosedOn: a.activeTo! } : { accountRetired: true as const }),
         labels: lu.labels,
         orders: [],
         standing: 0,
@@ -695,6 +711,13 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       });
     }
   transfers.sort((x, y) => Math.abs(y.net) - Math.abs(x.net));
+
+  // Ce qui désigne encore un compte clos (#12, D56), sauf un ordre que sa carte dit déjà plus demandé ; puis ce qu'il
+  // en reste, qui se lit sur le réel : dans la période qui contient la date de lecture.
+  const dits = new Set(transfers.flatMap((t) => (t.accountClosedOn ? (t.bankOrder?.flowIds ?? []) : [])));
+  for (const { accounts, ...u } of closedAccountUses(ledger, idx, asOf, dits)) warnings.push({ ...u, accountId: accounts[0]!.accountId, closedAccounts: accounts });
+  if (!upcoming && today <= period.end)
+    for (const r of closedAccountRemainders(ledger, known)) warnings.push({ code: 'closedAccountBalance', message: r.message, accountId: r.accountId, amount: r.balance, remainder: r });
 
   const principalUnallocated = principal ? unallocated(principal, ledger, upcoming ? indexLedger(ledger) : idx, known) : 0;
   if (principal && principalUnallocated < 0 && !upcoming && !principalInconnu)
@@ -805,13 +828,14 @@ export function readPeriodBudget(ledger: Ledger, idx: LedgerIndex, period: Perio
     if (!snap) continue;
     lissageParTirelire.set(e.id, snap.smoothing);
     const needs = idx.needsByTirelire.get(e.id) ?? [];
+    const compteVoulu = placementInForce(e, idx)[0]?.accountId;
     const commun = {
       tirelireId: e.id,
       tirelireName: e.name,
-      accountId: homeAccount(e) ?? dotationAccount(e, idx),
+      accountId: compteVoulu ?? dotationAccount(e, idx),
       balance: snap.balanceBefore,
       funded: 0,
-      virtual: idx.principal !== undefined && homeAccount(e) === idx.principal.id,
+      virtual: idx.principal !== undefined && compteVoulu === idx.principal.id,
       status: 'ok' as const,
     };
     for (const s of snap.needs) {
@@ -1343,7 +1367,7 @@ export function principalNetOutLeftAside(ledger: Ledger, plan: Plan): Id[] {
   const inconnus = plan.unknownBalances ?? [];
   if (plan.simulated || inconnus.length === 0) return [];
   const principalId = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
-  const comptes = plan.transfers.filter((t) => inconnus.includes(t.accountId)).map((t) => t.accountId);
+  const comptes = plan.transfers.filter((t) => !t.accountClosedOn && inconnus.includes(t.accountId)).map((t) => t.accountId);
   return principalId && inconnus.includes(principalId) ? [principalId, ...comptes] : comptes;
 }
 
@@ -1447,10 +1471,11 @@ export type { LedgerIndex };
  * d'importer les opérations (#535, point 3), dans l'ordre du grand livre, chacun une fois : ceux qui
  * hébergent une composante de tirelire à la date du plan, ou vers lesquels le plan propose un
  * virement — un ordre que le budget demande, ou un montant à virer dans la période. La proposition
- * ne bloque rien.
+ * ne bloque rien. Un compte clos n'en a pas (#12).
  */
 export function unknownBalanceProposals(ledger: Ledger, plan: Plan): Id[] {
-  const inconnus = plan.unknownBalances ?? [];
+  const clos = closedAccountIds(ledger, plan.asOf);
+  const inconnus = (plan.unknownBalances ?? []).filter((id) => !clos.has(id));
   if (inconnus.length === 0) return [];
   const idx = indexLedger(ledger);
   const lu = plan.simulated ? plan.today : plan.asOf;

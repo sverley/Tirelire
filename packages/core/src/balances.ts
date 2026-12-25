@@ -131,6 +131,8 @@ export interface LedgerIndex {
   principal: Account | undefined;
   /** Les comptes au solde inconnu (#535) : aucun écart ne s'y propose, et l'argent s'y prend en dernier (D38). */
   unknownBalances: Set<Id>;
+  /** Les comptes clos à la date que lit l'index (#12, `closedAccountIds`) ; vide quand il n'en reçoit pas. */
+  closedAccounts: ReadonlySet<Id>;
   startDay: number;
   /** Mémo des chronologies par tirelire (dotations et libérations), étendues à la demande. */
   timelines: Map<Id, PeriodSnapshot[]>;
@@ -145,7 +147,20 @@ export interface LedgerIndex {
   ledger: Ledger;
 }
 
-export function indexLedger(ledger: Ledger): LedgerIndex {
+/**
+ * Les comptes clos à `date` (#12, D56) : vivants, autres que le compte principal, dont la clôture est avant
+ * ce jour ; le jour de la clôture, un compte est encore ouvert.
+ */
+export function closedAccountIds(ledger: Ledger, date: ISODate): Set<Id> {
+  return new Set(alive(ledger.accounts).filter((a) => a.kind !== 'principal' && validityState(a, date) === 'closed').map((a) => a.id));
+}
+
+/**
+ * Le grand livre indexé. `placementDate` : la date à laquelle se lisent les placements — une part qui vise un
+ * compte clos ce jour-là ne place rien (#12) ; sans elle, chaque part compte. Les soldes et les
+ * composantes n'en dépendent pas.
+ */
+export function indexLedger(ledger: Ledger, placementDate?: ISODate): LedgerIndex {
   const accountsById = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
   const tireliresById = new Map(alive(ledger.tirelires).map((e) => [e.id, e]));
   const needsByTirelire = new Map<Id, Need[]>();
@@ -178,6 +193,7 @@ export function indexLedger(ledger: Ledger): LedgerIndex {
     entriesByTirelire: new Map(),
     principal,
     unknownBalances: new Set(unknownBalanceAccounts(ledger).map((a) => a.id)),
+    closedAccounts: placementDate === undefined ? new Set() : closedAccountIds(ledger, placementDate),
     startDay: ledger.settings.periodStartDay,
     timelines: new Map(),
     smoothingByTirelire: new Map(),
@@ -288,6 +304,11 @@ function smoothingOnly(s: NeedSnapshot, kind: NeedKind, smoothing: Cents): NeedS
 /** Compte de repli d'une tirelire : le premier compte de son placement voulu (D38). */
 export function homeAccount(e: Tirelire): Id | undefined {
   return e.placement[0]?.accountId;
+}
+
+/** Le placement voulu, sans les parts qui visent un compte clos (D38, D56, #12) : elles ne placent rien. */
+export function placementInForce(e: Tirelire, idx: Pick<LedgerIndex, 'closedAccounts'>): PlacementPart[] {
+  return idx.closedAccounts.size ? e.placement.filter((p) => !idx.closedAccounts.has(p.accountId)) : e.placement;
 }
 
 /** Compte qui reçoit les dotations : le compte principal, sinon le premier compte du placement. */
@@ -716,6 +737,11 @@ export function settledForTirelire(e: Tirelire, a: Account | undefined): boolean
   return !!a?.tracksSettlement && !e.placement.some((p) => p.accountId === a.id);
 }
 
+/** Aucun écart de placement ne se propose avec ce compte pour cette tirelire : il est clos (#12), ou son règlement couvre tout (`settledForTirelire`). */
+export function withoutGap(e: Tirelire, accountId: Id, idx: LedgerIndex): boolean {
+  return idx.closedAccounts.has(accountId) || settledForTirelire(e, idx.accountsById.get(accountId));
+}
+
 /**
  * Répartition voulue d'une position donnée (D38, #586), dont la somme ne change pas. Séparée de
  * `wantedComponents` pour servir aussi bien à la position réelle qu'à la demande d'une période,
@@ -727,12 +753,13 @@ export function settledForTirelire(e: Tirelire, a: Account | undefined): boolean
  * ce que rien ne réclame, et le déficit que rien ne comble, restent où ils sont.
  */
 function resolvePlacement(e: Tirelire, real: Components, idx: LedgerIndex): Components {
-  if (e.placement.length === 0) return real;
+  const placement = placementInForce(e, idx);
+  if (placement.length === 0) return real;
   const total = [...real.values()].reduce((s, v) => s + v, 0);
   const out: Components = new Map();
   let used = 0;
   let rest: Id | undefined;
-  for (const part of total > 0 ? e.placement : []) {
+  for (const part of total > 0 ? placement : []) {
     if (part.share.kind === 'variable') {
       if (rest === undefined) rest = part.accountId;
       continue;
@@ -746,7 +773,7 @@ function resolvePlacement(e: Tirelire, real: Components, idx: LedgerIndex): Comp
   if (rest !== undefined) add(out, rest, total - used);
 
   // Le plus grand écart d'abord, l'identifiant ensuite ; un compte où le plan ne propose aucun écart passe en dernier.
-  const silent = (id: Id) => idx.unknownBalances.has(id) || settledForTirelire(e, idx.accountsById.get(id));
+  const silent = (id: Id) => idx.unknownBalances.has(id) || withoutGap(e, id, idx);
   const ecarts = [...new Set([...real.keys(), ...out.keys()])]
     .map((accountId) => ({ accountId, amount: (real.get(accountId) ?? 0) - (out.get(accountId) ?? 0), last: silent(accountId) }))
     .sort((x, y) => Number(x.last) - Number(y.last) || Math.abs(y.amount) - Math.abs(x.amount) || (x.accountId < y.accountId ? -1 : 1));

@@ -305,11 +305,17 @@
     const f = flows.find((x) => x.id === id);
     if (f) etatsVisibles[validityState(f, app.asOf)] = true;
   }
-  if (demande?.quoi === 'ordre') montrerLEtat(demande.id);
+  if (demande?.quoi === 'ordre' || demande?.quoi === 'flux') montrerLEtat(demande.id);
+  // Un flux qui désigne un compte clos (#12) : un revenu ou une charge fixe se corrige sur sa ligne, un autre dans son panneau.
+  if (demande?.quoi === 'flux') {
+    const f = flows.find((x) => x.id === demande.id);
+    if (f && !estDeLaSection(f.kind)) startEdit(f);
+  }
   if (demande?.quoi === 'revenu') ouvrirAjout('income');
   onMount(() => {
     if (demande?.quoi === 'revenu') montrerLaCible('data-ajout', 'income', 'input');
     if (demande?.quoi === 'ordre') montrerLaCible('data-flux', demande.id);
+    if (demande?.quoi === 'flux') montrerLaCible('data-flux', demande.id, 'select.cpt');
   });
 </script>
 

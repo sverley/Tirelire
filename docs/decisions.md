@@ -822,6 +822,9 @@ versement (D48) reprend ne se prend que sur ce que la tirelire contient ; au-del
 de cette limite, une tirelire au solde positif ou nul demande la même chose qu'avant, une part fixe restant un
 plafond de position.
 
+Amendé le 25 décembre 2026 (#12) : une part qui vise un compte clos ne place rien, et le reste du placement se
+lit comme si elle n'y était pas (D56).
+
 ### D39 · Une règle s'appelle un automatisme, et se crée depuis la recherche
 
 Le mot « règle » laissait croire à une contrainte ; ce sont des automatismes, qu'on ajoute et
@@ -1545,6 +1548,9 @@ Amendé le 23 décembre 2026 (#590) : dans la période où l'on lit, les écarts
 paiement à venir ne se lisent plus sur le seul réel : ils comptent ce paiement comme fait (D20). Pour une période
 à venir, ce que le budget demande et vire ne change pas.
 
+Amendé le 25 décembre 2026 (#12) : vers un compte clos, les deux côtés de l'invariant sont nuls, et rien de ce qui
+se lit sur le réel ne s'y propose à virer (D56).
+
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 
 Reprise du signalement « le jeu d'exemple ne contient aucun besoin ». Le défaut
@@ -1715,15 +1721,34 @@ seconde branche, allumer « Clos » ne montrerait rien — le budget clos d'hier
 bien en vigueur. Quand le filtre vide une carte de ses besoins, la ligne le dit et compte ceux qu'il
 range.
 
-**Ce que la clôture d'un compte ne fait pas.** Le suivi continue de calculer les écarts de placement
-à partir des placements déclarés (D20, D96), et le budget de répartir la dotation vers ce compte : ni
-l'un ni l'autre n'a appris à lire les dates d'un compte, et une tirelire qui vise un compte clos
-produira donc encore un virement. Ajouter cette lecture demanderait
-de décider ce que devient l'argent qui y dort, ce qui est une autre décision. En attendant, deux
-garde-fous d'interface : les menus ne proposent plus un compte clos — en gardant celui qu'une ligne
-existante désigne déjà, sans quoi le menu s'ouvrirait vide et l'enregistrement suivant effacerait le
-compte sans le dire — et la carte d'un compte clos affiche ce qui le retient encore : « compte clos,
-encore désigné par : Vacances, Assurance habitation ».
+**Ce que la clôture d'un compte fait.** Amendé le 25 décembre 2026 (#12). « Clos » : un compte vivant, autre
+que le compte principal, dont la date de clôture est avant la date à laquelle se lit le plan de la période
+(D52) ; le jour de la clôture, il est encore ouvert. Plus aucun virement ne se demande vers ou depuis lui ;
+ce qui le désigne encore se signale, sans rien corriger d'office ni bloquer (D20), et ce qu'il porte reste où
+il est jusqu'à ce que l'utilisateur dise où il est allé.
+
+- **Le budget n'y demande rien**, comme vers un compte retiré : ni ordre permanent, ni part des charges. Une
+  part de placement qui le vise ne place rien, et le reste du placement se lit comme si elle n'y était pas
+  (D38). Les dotations, les charges fixes, leurs totaux et la marge ne changent pas. Un ordre permanent
+  enregistré vers lui se dit plus demandé, à tout montant (D60).
+- **Le Plan nomme chaque ligne qui le désigne encore**, avec de quoi la corriger : une tirelire placée là,
+  même en partie, sauf une tirelire close ; un flux en vigueur ou à venir dont il est le compte ou la
+  contrepartie, sauf l'ordre déjà dit plus demandé. La carte du compte, à l'écran Comptes, nomme les mêmes
+  lignes et l'ordre. Le placement, le flux et l'ordre ne changent que par un geste (I10).
+- **Le suivi ne propose aucun virement avec lui** : ni complément, ni non affecté à rapatrier, ni tirelires
+  non couvertes, ni écart entre comptes, ni retour avant une échéance, ni règlement d'un compte tiers ; et
+  aucune proposition de placement ne part de lui ni n'y mène (D96).
+- **« À ajuster » dit ce qu'il en reste**, dans la période qui contient la date de lecture : son solde et la
+  part de chaque tirelire, quand l'un d'eux atteint le seuil des virements. Un geste enregistre le **virement
+  de fermeture** : une saisie ordinaire, entre ce compte et le compte principal, de son solde, avec la part
+  entière de chaque tirelire. Elle est datée de la clôture ou, si c'est plus tard, du premier jour où elle
+  compte pour le compte et pour ces tirelires, donc après une libération de fin de période (D29) qu'elle
+  déplacerait. Un compte vide où des tirelires gardent une part a un virement de fermeture à ventiler : le
+  point y mène. D'un compte tiers clos, le point dit le solde à régler (D04). Un solde inconnu (D52), ou
+  l'absence de budget, ne fait rien dire.
+
+Les menus ne proposent plus un compte clos, en gardant celui qu'une ligne existante désigne déjà, sans quoi
+le menu s'ouvrirait vide et l'enregistrement suivant effacerait le compte sans le dire.
 
 **L'exemple porte le cas**, comme D51 l'a fait pour les dates de validité : un « Livret jeune »
 clos le 30 juin, vidé, jamais désigné, donc sans un centime d'effet sur le plan — un test le
@@ -2089,6 +2114,9 @@ quel que soit le signe écrit, partout où l'application lit les parts d'un ordr
 
 Amendé le 24 décembre 2026 (#575) : quand la banque exécute l'ordre à un autre montant que celui enregistré, l'enregistrer
 à ce montant se propose (D96).
+
+Amendé le 25 décembre 2026 (#12) : le budget ne demande aucun ordre vers un compte clos ; un ordre enregistré vers
+lui est signalé comme plus demandé, à tout montant (D56).
 
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
