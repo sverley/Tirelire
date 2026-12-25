@@ -11,6 +11,7 @@
   puis un résumé qui ne valide qu'elle ; le reste de l'assistant est celui de l'assistant complet.
 -->
 <script lang="ts">
+  import { etatEnMots } from '../lib/etatOrdre';
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { montrerLaCible } from '../lib/actions';
@@ -38,7 +39,7 @@
     avantDeValider,
     budgetDefiniEnJson,
     debutDeLaPeriode,
-    demandeVersLeCompte,
+    ordreAuResume,
     jourDuPlusGrosRevenu,
     nomDuBrouillon,
     ordreDeLExemple,
@@ -269,8 +270,6 @@
   const enregistre = (id: string): boolean => ordreEnregistre(app.ledger, id);
   /** Ce que montre la carte d'un ordre — ses comptes, ses parts, retirés compris et marqués (#407, point 8 ; #409, points 5 et 7). */
   const carte = (f: PlannedFlow) => carteDeLOrdre(app.ledger, app.assistantLedger, brouillon, f, mainAccountId());
-  /** Ce que le budget de l'assistant demande comme ordre permanent vers ce compte (D60) : un calcul, relu à chaque lecture. */
-  const demandeVers = (accountId?: string) => demandeVersLeCompte(app.assistantPlan, accountId);
   /**
    * Les ordres à poser chez la banque (#13, points 1 à 4) : pour chaque compte d'accueil vers lequel
    * le budget que l'assistant montre demande un ordre, et vers lequel aucun ordre n'est montré, l'ordre
@@ -566,6 +565,7 @@
     <ExplicationVentilation />
     {#each ordres as f (f.id)}
       {@const c = carte(f)}
+      {@const lu = ordreAuResume(app.assistantPlan, f, app.assistantLedger.settings.orderRounding)}
       <div class="card ordre" data-ordre={f.id}>
         <div class="row">
           <div class="label">
@@ -580,7 +580,11 @@
         </div>
         <VentilationOrdre {...c.ventilation} />
         <p class="muted small" style="margin:4px 0 0">
-          Votre budget demande <strong class="num">{money(demandeVers(f.counterpartAccountId))}</strong> par période pour {c.vers}.
+          {#if lu.pourLui}
+            Votre budget demande <strong class="num">{money(lu.demande)}</strong> par période à cet ordre : {etatEnMots(lu.etat, lu.demande)}.
+          {:else}
+            Votre budget demande <strong class="num">{money(lu.demande)}</strong> par période pour {c.vers}.
+          {/if}
         </p>
       </div>
     {/each}

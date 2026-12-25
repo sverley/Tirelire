@@ -23,7 +23,7 @@ import { amountWithinTolerance, correctPlannedOperation, flowOccurrences, labelR
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { isSeasonal } from './saison.js';
 import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
-import { keepStandingOrder, PLAN_WARNING_CODES, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
+import { keepStandingOrder, occurrenceRequest, PLAN_WARNING_CODES, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type AccountCharges, type Plan, type PlanTransfer } from './plan.js';
 import { withdrawnAnswer, type AnswerWrite, type DueDateShortfall, type SmoothingPart } from './shortfall.js';
 import type { LedgerStore } from './store.js';
 import { orderAllocation } from './automations.js';
@@ -175,10 +175,37 @@ export function orderPostponement(ledger: Ledger, plan: Plan, t: PlanTransfer, a
 
 // ── La carte d'un compte ──────────────────────────────────────────────────────────────────────
 
-/** L'ordre enregistré d'un compte qui en a exactement un. */
+/**
+ * Les ordres du compte de `t`, chacun lu pour lui-même (D60, #844) : une carte par ordre, de la forme de
+ * celle d'un compte qui n'en a qu'un — `permanent`, `breakdown` et `charges` sont ce que le budget lui
+ * demande, `bankOrder`, `proposal` et `occurrences` les siens —, si bien que tout ce qui se lit ou se fait
+ * sur un ordre seul vaut pour lui, sans toucher aux autres. Ce qui reste à virer dans la période reste
+ * celui du compte. Un compte qui se lit en somme, ou qui a au plus un ordre, est sa propre carte.
+ */
+export function orderCards(t: PlanTransfer): PlanTransfer[] {
+  if (!t.perOrder) return [t];
+  const { perOrder, ranged: _ranged, inNoOrder: _inNoOrder, inSeveralOrders: _inSeveralOrders, proposal: _proposal, charges, occurrences, ...compte } = t;
+  return perOrder.map((o) => ({
+    ...compte,
+    permanent: o.permanent,
+    breakdown: o.breakdown,
+    ...(o.charges && charges ? { charges } : {}),
+    bankOrder: o.bankOrder,
+    ...(o.proposal ? { proposal: o.proposal } : {}),
+    ...(occurrences ? { occurrences: occurrences.filter((x) => x.flowId === o.flowId) } : {}),
+  }));
+}
+
+/** L'ordre enregistré d'un compte qui en a exactement un, ou celui d'une carte d'ordre (`orderCards`). */
 export function soleOrder(ledger: Ledger, t: PlanTransfer): PlannedFlow | undefined {
   const id = t.bankOrder?.flowId;
   return id ? ledger.plannedFlows.find((f) => f.id === id) : undefined;
+}
+
+/** La part des charges que sert l'ordre proposé sur la carte : au montant d'une occurrence de l'ordre enregistré dont il est l'évolution (D47, #844). */
+export function proposedCharges(ledger: Ledger, t: PlanTransfer): AccountCharges | undefined {
+  const seul = soleOrder(ledger, t);
+  return seul ? occurrenceRequest(t, seul.periodicity).charges : t.charges;
 }
 
 /** Les ordres enregistrés vers le compte, dans l'ordre du plan. */
@@ -186,9 +213,12 @@ export function recordedOrders(ledger: Ledger, t: PlanTransfer): PlannedFlow[] {
   return (t.bankOrder?.flowIds ?? []).map((id) => ledger.plannedFlows.find((f) => f.id === id)).filter((f): f is PlannedFlow => !!f);
 }
 
-/** Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire (#394, point 6). */
+/**
+ * Les parts fixes dont l'écart se signale, avec ce que le budget demande pour leur tirelire (#394, point 6) :
+ * par mois, ou par occurrence pour un ordre seul qui n'est pas mensuel, comme ses parts (#844).
+ */
 export function signaledPartRequests(t: PlanTransfer): Map<Id, Cents> {
-  return new Map((t.bankOrder?.parts ?? []).filter((p) => p.signaled).map((p) => [p.tirelireId, p.requested]));
+  return new Map((t.bankOrder?.parts ?? []).filter((p) => p.signaled).map((p) => [p.tirelireId, p.requestedPerOccurrence ?? p.requested]));
 }
 
 /** L'écart de l'ordre — montant ou part fixe — se signale-t-il ? */
@@ -222,18 +252,18 @@ export type BankOrderStatus =
   | { kind: 'notRequested' }
   | { kind: 'atBudget' }
   | { kind: 'withinRounding' }
-  /** L'écart se signale : le montant auquel passer l'ordre chez la banque, au pas d'arrondi au-dessus de ce que le budget demande. */
+  /** L'écart se signale : le montant auquel passer l'ordre chez la banque, au pas d'arrondi au-dessus de ce que le budget demande ; celui de son occurrence pour un ordre seul (#844). */
   | { kind: 'toChange'; amount: Cents };
 
-/** L'état de l'ordre chez la banque, comparé à ce que le budget demande (D60, #205). `undefined` sans ordre. */
+/** L'état de l'ordre chez la banque, comparé à ce que le budget demande (D60, #205). `undefined` sans ordre, ou quand chaque ordre du compte a le sien (`orderCards`). */
 export function bankOrderStatus(t: PlanTransfer, step: Cents): BankOrderStatus | undefined {
   const b = t.bankOrder;
-  if (!b) return undefined;
+  if (!b || t.perOrder) return undefined;
   if (b.kept) return { kind: 'kept', notRequested: t.permanent === 0 };
   if (t.permanent === 0) return { kind: 'notRequested' };
   if (b.drift === 0) return { kind: 'atBudget' };
   if (!b.signaled) return { kind: 'withinRounding' };
-  return { kind: 'toChange', amount: roundOrderUp(t.permanent, step) };
+  return { kind: 'toChange', amount: (b.flowId && t.proposal?.amount) || roundOrderUp(t.permanent, step) };
 }
 
 /** Les gestes qu'une carte du Plan offre, par leurs boutons. */
@@ -251,7 +281,8 @@ export type PlanCardGesture = keyof typeof PLAN_CARD_GESTURES;
 /**
  * Les gestes que la carte du compte de `t` offre (#545, « Tranché ») : ce que l'écran montre comme
  * boutons, et ce que la ligne de commande fait ; ailleurs, elle refuse. Un compte qui a plusieurs
- * ordres ne se voit proposer aucun enregistrement (#393, point 10).
+ * ordres ne se voit proposer aucun enregistrement (#393, point 10) : quand chacun se lit pour lui-même,
+ * les gestes sont ceux de sa carte (`orderCards`, #844).
  */
 export function planCardGestures(ledger: Ledger, t: PlanTransfer): PlanCardGesture[] {
   if (!(t.permanent > 0 || t.exceptional > 0 || t.bankOrder)) return [];
