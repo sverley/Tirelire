@@ -224,10 +224,11 @@ qu'elle donne est clos (D95).
 
 ## Étiquette
 
-Ce qui classe une sous-opération. **Exclusive** — compte réel, tirelire, catégorie, personne : une
-seule valeur ; en porter plusieurs, c'est diviser le montant. **Libre** : autant qu'on veut, sans
-diviser le montant. Une sous-opération à qui il en manque une prend celle de l'opération qui la
-contient (D88).
+Ce qui classe une opération ou une sous-opération. Le **compte réel** est celle de l'opération : elle
+en a un seul, et ses sous-opérations n'en portent pas d'autre. Celles d'une sous-opération sont de deux
+sortes. **Exclusive** — tirelire, catégorie, personne : une seule valeur ; en porter plusieurs, c'est
+diviser le montant. **Libre** : autant qu'on veut, sans diviser le montant. Une
+sous-opération à qui il en manque une prend celle de l'opération qui la contient (D88).
 
 ## Personne
 
