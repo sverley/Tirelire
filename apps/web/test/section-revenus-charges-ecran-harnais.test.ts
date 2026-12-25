@@ -59,8 +59,6 @@ const raccourcisSous = (groupe: string): string[] => {
   return e?.classList.contains('propositions') ? tous('.prop .n', e).map((n) => t(n).replace(/^\+\s*/, '')) : [];
 };
 const flux = (): PlannedFlow[] => alive(projet().plannedFlows);
-/** Par date de début : deux versions qu'un même clic crée au même instant n'ont que leur identifiant pour ordre (#879). */
-const parDebut = <T extends { activeFrom?: string }>(xs: T[]): T[] => [...xs].sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
 async function completerAvecLAssistant() {
   const a = tous<HTMLAnchorElement>('main a').find((x) => t(x) === 'Compléter avec l’assistant');
   expect(a, 'pas de « Compléter avec l’assistant »').toBeTruthy();
@@ -83,8 +81,8 @@ describe('[niveau 1] #364 · 6, I5 — sur une base vide, l’écran porte les r
     expect(tous('main a').map(t)).toContain('Compléter avec l’assistant');
 
     expect(await cliquer('+ Salaire')).toBe(true);
-    const salaires = parDebut(flux().filter((f) => f.name === 'Salaire'));
-    const versions = parDebut(exemple.incomes.filter((f) => f.name === 'Salaire'));
+    const salaires = flux().filter((f) => f.name === 'Salaire');
+    const versions = exemple.incomes.filter((f) => f.name === 'Salaire');
     expect(salaires).toHaveLength(versions.length);
     expect(salaires.map((f) => [f.amount, f.labelPattern, f.dateWindowDays, f.amountTolerance, !!f.variable, f.activeFrom, f.activeTo, f.accountId])).toEqual(
       versions.map((v) => [v.amount, v.labelPattern, v.dateWindowDays, v.amountTolerance, !!v.variable, v.activeFrom, v.activeTo, MAIN_ACCOUNT_ID]),
@@ -225,9 +223,9 @@ describe('[niveau 2] #364 · 5 — l’ajout dans l’écran', () => {
     await saisir(champ('Combien ?').el, '3 400,00');
     expect(await cliquerExactement('Ajouter')).toBe(true);
     expect(document.querySelector('main form.edit'), 'le formulaire reste ouvert').toBeNull();
-    const salaires = parDebut(flux().filter((f) => f.name === 'Salaire'));
+    const salaires = flux().filter((f) => f.name === 'Salaire');
     expect(salaires.map((f) => [f.amount, f.activeFrom, f.activeTo, f.labelPattern])).toEqual(
-      parDebut(exemple.incomes.filter((f) => f.name === 'Salaire')).map((f) => [f.amount, f.activeFrom, f.activeTo, f.labelPattern]),
+      exemple.incomes.filter((f) => f.name === 'Salaire').map((f) => [f.amount, f.activeFrom, f.activeTo, f.labelPattern]),
     );
   });
 

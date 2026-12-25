@@ -2,7 +2,7 @@
  * L'ordre où se lisent les lignes du fichier (#879) : il se déduit de ce qu'elles portent, jamais de l'ordre où elles
  * y sont arrivées, pour que deux instances au même état montrent les mêmes listes (I8). D'abord l'instant de création
  * que porte leur identifiant (UUID v7, D09), celles qui n'en portent pas avant les autres ; puis leur nom, dans l'ordre
- * alphabétique français ; puis leur identifiant. Un tri propre à une liste — la date, la priorité — passe avant : les
+ * alphabétique français ; puis, pour un flux ou un besoin, sa date d'ouverture, sans date d'abord ; puis leur identifiant. Un tri propre à une liste — la date, la priorité — passe avant : les
  * tris sont stables, et celui-ci départage ce qu'ils laissent à égalité. La version qui remplace un flux ou un besoin
  * (D24, D50, D51) garde sa place : elle se range par la première ligne de la suite, puis après elle, par ouverture.
  */
@@ -90,9 +90,9 @@ function inReadingOrder(key: LedgerKey, rows: Line[]): Line[] {
     .map((row) => {
       const first = firsts?.get(row.id);
       const line = first ?? row;
-      return { row, principal: key === 'accounts' && row.kind === 'principal' ? 0 : 1, instant: instantOf(line.id), place: places.get(name(line))!, line: line.id, version: first ? 1 : 0, from: first ? (row.activeFrom ?? '') : '' };
+      return { row, principal: key === 'accounts' && row.kind === 'principal' ? 0 : 1, instant: instantOf(line.id), place: places.get(name(line))!, opening: versions ? (line.activeFrom ?? '') : '', line: line.id, version: first ? 1 : 0, from: first ? (row.activeFrom ?? '') : '' };
     })
-    .sort((a, b) => a.principal - b.principal || compare(a.instant, b.instant) || a.place - b.place || compare(a.line, b.line) || a.version - b.version || compare(a.from, b.from) || compare(a.row.id, b.row.id))
+    .sort((a, b) => a.principal - b.principal || compare(a.instant, b.instant) || a.place - b.place || compare(a.opening, b.opening) || compare(a.line, b.line) || a.version - b.version || compare(a.from, b.from) || compare(a.row.id, b.row.id))
     .map((x) => x.row);
 }
 
