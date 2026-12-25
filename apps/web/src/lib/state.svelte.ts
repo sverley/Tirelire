@@ -905,7 +905,7 @@ class AppState {
   }
 
   /** Mène, depuis un avertissement du Plan, à l'écran qui le corrige, ouvert sur ce qu'il nomme (#548) ; le retour ramène à `periode`. Rien ne s'écrit (I10). */
-  corriger(view: View, periode: Period, cible?: ACorriger): void {
+  corriger(view: View, periode?: Period, cible?: ACorriger): void {
     this.aCorriger = cible;
     this.go(view, periode);
     window.scrollTo(0, 0);

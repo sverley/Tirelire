@@ -68,6 +68,12 @@ Ce qui reste d'un compte réel une fois retirées les composantes qu'il héberge
 pour chaque compte, solde bancaire = composantes hébergées + non affecté (I2). C'est un solde, à une
 date : il se lit dans le **suivi**, jamais comme un montant de la période (D96).
 
+## Train de vie
+
+Ce que l'utilisateur dépense réellement, par période, pour ce que ses besoins récurrents portent. À ne pas
+confondre avec la **dotation**, ce que le budget en compte. Quand une dotation a changé et que les dépenses la
+dépassent, le Bilan dit le train de vie à tenir (D96).
+
 ## Dotation
 
 Ce que le budget compte d'un besoin, chaque période : sa croisière, plus son reste d'arrondi dans la
