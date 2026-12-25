@@ -52,14 +52,14 @@ describe('[niveau 1] I12 · #742 · 8. changer-cle', () => {
     expect(cle(invitation)).toBe(nouvelle);
   });
 
-  it('avec une adresse de relais, dit de réinviter les autres ; hors du dépôt et du fichier ; une invitation qui ne s’écrit pas se dit', async () => {
+  it('avec une adresse de relais, dit que synchroniser prévient les autres, à réinviter (#562) ; hors du dépôt et du fichier ; une invitation qui ne s’écrit pas se dit', async () => {
     const { cwd, fichier, jouer, instance } = await dossier();
     await jouer('inviter', fichier);
     const i = JSON.parse(instance());
     i.instance.local.relay_address = 'https://relais.exemple.invalid';
     writeFileSync(cheminInstance(fichier), JSON.stringify(i));
     const p = await jouer('changer-cle', fichier);
-    expect(p.json()).toMatchObject({ relay: 'https://relais.exemple.invalid', notice: expect.stringMatching(/n’apprendront pas d’eux-mêmes.*Réinvitez/) });
+    expect(p.json()).toMatchObject({ relay: 'https://relais.exemple.invalid', notice: expect.stringMatching(/C’est la commande synchroniser, à lancer ensuite, qui prévient les autres appareils.*Réinvitez/) });
     for (const mauvais of [fichier, cheminInstance(fichier), join(import.meta.dirname, 'x.txt')]) expect((await jouer('changer-cle', fichier, '--sortie', mauvais)).code).toBe(2);
     const absent = join(cwd, 'un-dossier');
     mkdirSync(absent);

@@ -10,7 +10,7 @@ import { CLE, relier } from './jeu-d-essai.js';
 
 export const SQL = await initSqlJs();
 /** Les commandes hors de portée (point 1) ; les trois dernières touchent à la clé ou à l'invitation. */
-export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'changer-cle'];
+export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'changer-cle', 'synchroniser', 'arreter-relais'];
 export const PORTEE = COMMANDES.filter((c) => !HORS.includes(c.nom));
 export const JOUR = JOUR_DE_L_EXEMPLE;
 export const SITE = 'abcdef012345';

@@ -6,8 +6,8 @@ partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du je
 | Transport | Où | Serveur | État |
 |---|---|---|---|
 | Paquet (fichier JSON, chiffré) | Réglages, et la ligne de commande | aucun | sur `main` |
-| Relais (`apps/hebergement`), en PHP, servi avec la PWA par un hébergement mutualisé ; messages chiffrés côté client | Plus → Synchronisation, « Inviter un autre appareil » (adresse proposée d'office) | hébergement web Apache + PHP, sans VPS | sur `main`, testé avec le serveur intégré de PHP (voir `docs/hebergement-web.md`) |
-| Le même relais, seul (`apps/relay`) | Plus → Synchronisation, « Utiliser une autre adresse » | Node sans dépendance | sur `main`, testé de bout en bout |
+| Relais (`apps/hebergement`), en PHP, servi avec la PWA par un hébergement mutualisé ; messages chiffrés côté client | Plus → Synchronisation, « Inviter un autre appareil » (adresse proposée d'office), et la ligne de commande | hébergement web Apache + PHP, sans VPS | sur `main`, testé avec le serveur intégré de PHP (voir `docs/hebergement-web.md`) |
+| Le même relais, seul (`apps/relay`) | Plus → Synchronisation, « Utiliser une autre adresse », et la ligne de commande | Node sans dépendance | sur `main`, testé de bout en bout |
 | Direct WebRTC, messages chiffrés, mise en relation par l'invitation et une réponse, en QR code ou en texte | Plus → Synchronisation, « Relier sans relais » | aucun dépôt (un STUN public aide les deux appareils à se trouver, sans recevoir de donnée) | sur `main`, testé entre deux navigateurs |
 
 ## Protocole
@@ -79,7 +79,8 @@ Si `base` n'est pas couvert, il se refuse en demandant un paquet de toutes les d
 ### Par le relais
 
 Synchroniser, c'est lire tous les dépôts des autres depuis la dernière lecture, puis déposer
-(`packages/core/src/depots.ts`).
+(`packages/core/src/depots.ts`). Un seul client parle au relais, `packages/core/src/relais.ts`, le même pour
+l'application et la ligne de commande (#562, D89).
 
 - **Lire.** Tous les dépôts lus ensemble comptent : un paquet que les autres rendent applicable s'applique.
   Un paquet reste **en attente** si son `base` n'est toujours pas couvert et que son `knowledge` dépasse ce
@@ -105,6 +106,20 @@ Synchroniser, c'est lire tous les dépôts des autres depuis la dernière lectur
 
 Un dépôt perdu se découvre ainsi au dépôt suivant de la même instance, et se comble par le relais seul,
 même par une troisième instance si la première n'est jamais rouverte.
+
+**Par la ligne de commande** (#562), `synchroniser` fait le même échange, depuis un fichier de la machine ; un
+appareil du groupe peut donc être une ligne de commande. C'est sa seule commande qui sort de la machine (I7).
+
+- Elle propose d'abord, sans aucune requête : l'adresse, l'avertissement de l'écran, ce que l'instance a à déposer
+  et où. Ce qui sera reçu ne s'y montre pas : il faudrait interroger le relais. L'échange se fait une fois la
+  proposition validée, à chaque synchronisation, et à l'heure où il se fait. Une redirection du relais ne s'y suit
+  pas : rien ne part à une adresse que la proposition n'a pas dite.
+- Ce qui est reçu s'écrit à la fin de l'échange. Si le relais lâche en route, ce qui a été reçu et déposé avant
+  s'écrit, et la synchronisation suivante reprend ; la commande tuée, le fichier est celui d'avant, et la suivante
+  retrouve tout. Si le fichier, ou ce qui décrit l'instance, a changé pendant l'échange, elle n'écrit pas par-dessus et
+  demande de relancer (D58).
+- Rien ne tourne en arrière-plan : la relancer remplace les lectures répétées de l'écran. `arreter-relais` fait
+  « Arrêter le relais ».
 
 ### Le contrat du relais
 
@@ -217,7 +232,9 @@ Synchronisation, quitte l'adresse et l'historique de la page, et attend « Rejoi
 l'invitation lit et modifie toutes les données du jeu** : l'écran le dit.
 
 Rien ne part et rien ne change avant ce geste. Il prend la clé, puis synchronise aussitôt, par le relais ou en
-direct ; « Rejoindre sans relais », ou la commande `rejoindre`, prend la clé et n'envoie rien :
+direct ; « Rejoindre sans relais » prend la clé et n'envoie rien. La commande `rejoindre` n'envoie rien non plus : quand
+l'invitation porte un relais, c'est la première `synchroniser` qui dépose la demande par laquelle l'autre voit
+l'appareil arriver ; `--sans-relais` fait « Rejoindre sans relais ». Selon ce que tient l'instance :
 
 - l'instance qui tient déjà ce jeu en prend la clé, et l'adresse du relais si l'invitation en porte une ; ses
   données ne sont pas remplacées ;
@@ -294,7 +311,8 @@ n'ouvre rien de ce qui s'échange ensuite, et rien de ce qu'elle dépose ne parv
 **L'ancien salon l'apprend.** L'instance y dépose un `cle_remplacee`, dans une enveloppe fermée avec l'ancienne
 clé ; il ne porte ni la nouvelle clé ni rien qui y mène. Sans relais enregistré, rien ne part. Si le relais ne
 répond pas, la clé change quand même, et l'annonce part à une synchronisation suivante, à la même adresse ;
-l'instance oublie alors l'ancienne clé. La ligne de commande ne passe pas encore par le relais (#562).
+l'instance oublie alors l'ancienne clé. La commande `changer-cle` n'envoie rien : c'est `synchroniser`, à lancer
+ensuite, qui dépose l'annonce, puis tout l'état dans le nouveau salon.
 
 **Qui le lit** applique ce qui le précède, rien de ce qui le suit, et ne dépose rien. Elle dit qu'il faut une
 nouvelle invitation, le redit à chaque synchronisation sans plus rien lire ni déposer dans ce salon, et
@@ -392,7 +410,7 @@ appareil dont l'heure a été corrigée. L'échange aboutit, et rien n'est corri
 
 Un appareil n'a qu'un signal, celui du dernier message reçu de lui ; « J'ai vu » le retire. Comme un
 conflit, il ne vit que la session et n'est gardé nulle part (D58). La ligne de commande le rend à la
-réception d'un paquet (#604).
+réception d'un paquet (#604) et après `synchroniser` (#562).
 
 ## Ce qui reste à l'instance
 

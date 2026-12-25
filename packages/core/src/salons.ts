@@ -48,6 +48,20 @@ export function roomCursor(store: LedgerStore, room: string): number {
   return Number(duSalon(store, room, CLE_RELAIS_RETIRE) ?? 0) || 0;
 }
 
+/** Ce que les dépôts ordinaires de l'instance ont déjà porté dans ce salon, sans y entrer. */
+export function roomDeposited(store: LedgerStore, room: string): string | undefined {
+  return duSalon(store, room, CLE_RELAIS_DEPOSE);
+}
+
+/** La demande telle qu'elle serait dans ce salon, sans y entrer : ce qui manque manque partout, ce qui est déposé l'est dans un salon. */
+export function roomRequest(store: LedgerStore, room: string): PendingRequest {
+  const ici = store.getLocal(CLE_RELAIS_SALON);
+  const request = readRequest(store);
+  if (ici === undefined || ici === room) return request;
+  const { id: _id, knowledge: _knowledge, at: _at, ...need } = request;
+  return { ...need, ...lesAutres(store)[room]?.asked };
+}
+
 /**
  * Le salon n'est-il plus celui que l'instance connaissait : vidé, ou remis à une copie plus ancienne ? Il se
  * relit alors depuis le début, et elle y redépose tout son état.

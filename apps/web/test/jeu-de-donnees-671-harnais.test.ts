@@ -18,7 +18,7 @@ import {
   type InstanceState,
   type StateBundle,
 } from '@tirelire/core';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { dansSonJeu, rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 

@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAIN_ACCOUNT_ID } from '@tirelire/core';
 import { UneSeulePage, type Canal, type Navigateur, type Verrous } from '../src/lib/uneSeulePage';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { relier } from './jeuDEssai';
 
 vi.mock('sql.js/dist/sql-wasm.wasm?url', async () => {

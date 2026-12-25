@@ -1,17 +1,23 @@
 /**
- * Client du relais : tire ce que les autres instances y ont déposé, puis y dépose, sous enveloppe, ce que le
- * cœur dit de déposer (`receiveDeposits`, `nextDeposit`, #741). Le salon vient de la clé du jeu (#740) :
+ * Client du relais, le même pour l'application et la ligne de commande (#562, D89) : tire ce que les autres
+ * instances y ont déposé, puis y dépose, sous enveloppe, ce que `depots.ts` dit de déposer (#741). Il n'emploie
+ * que ce que Node et les navigateurs ont en commun. Le salon vient de la clé du jeu (#740) :
  * l'utilisateur ne donne que l'adresse, et le relais ne voit ni la clé, ni le contenu, ni l'identité de
  * l'instance. Le contrat du relais est dans `docs/synchronisation.md` (#673) : une réponse qui ne le tient pas
  * arrête l'échange avant que rien n'en soit écrit.
  */
-import {
-  keyId, needsNewInvitation, nextDeposit, noteDeposit, openDeposits, pendingKeyNotices, receiveDeposits, relayAddressProblem, relayRoomAt, roomCursor, roomRestarted, sealMessage, setRelayAddress,
-  type DepositsResult, type Envelope, type LedgerStore, type RelayRoom, type RoomReading,
-} from '@tirelire/core';
+import { pendingKeyNotices } from './changer-cle.js';
+import { nextDeposit, openDeposits, receiveDeposits, type DepositsResult } from './depots.js';
+import { keyId, needsNewInvitation, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
+import { relayAddressProblem, setRelayAddress } from './invitation.js';
+import { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
+import type { LedgerStore } from './store.js';
+import type { DataMessage } from './sync.js';
 
 export interface RelayConfig {
   url: string;
+  /** Ce que devient une redirection ; sans lui, elle se suit. `manual` : rien ne part à une autre adresse, le relais n'a pas accepté la demande. */
+  redirect?: 'manual' | undefined;
 }
 
 /** Ce qu'a donné l'échange ; d'une lecture interrompue, `recu` a déjà rendu le détail. */
@@ -95,9 +101,9 @@ const estUneGeneration = (v: unknown): v is string => typeof v === 'string' && v
 type Lecture = RoomReading & { records: Array<{ id: number; envelope: unknown }> };
 
 /** Les dépôts des autres au-delà de `after`. Une réponse qui ne tient pas le contrat se refuse en entier. */
-async function lire({ url, site }: RelayRoom, after: number, signal: AbortSignal | undefined): Promise<Lecture> {
+async function lire({ url, site }: RelayRoom, after: number, init: RequestInit): Promise<Lecture> {
   const suite = 'Rien n’a été écrit ni déposé.';
-  const { generation, oldest, latest, records } = await demander(`${url}?site=${encodeURIComponent(site)}&after=${after}`, { signal: signal ?? null }, suite);
+  const { generation, oldest, latest, records } = await demander(`${url}?site=${encodeURIComponent(site)}&after=${after}`, init, suite);
   const vide = latest === 0 && generation === undefined && oldest === undefined;
   const garni = estUnNumero(latest) && estUneGeneration(generation) && (oldest === undefined || (estUnNumero(oldest) && oldest <= latest));
   let avant = Math.max(after, (oldest as number | undefined ?? Infinity) - 1);
@@ -113,25 +119,28 @@ async function lire({ url, site }: RelayRoom, after: number, signal: AbortSignal
 }
 
 /** Dépose une enveloppe ; rend le numéro et la génération qu'elle a reçus. */
-async function deposer({ url, site }: RelayRoom, envelope: Envelope, signal?: AbortSignal): Promise<{ id: number; generation: string }> {
+async function deposer({ url, site }: RelayRoom, envelope: Envelope, init: RequestInit): Promise<{ id: number; generation: string }> {
   const suite = 'Ce qui restait à déposer partira à la prochaine synchronisation.';
   const body = JSON.stringify({ site, envelope });
-  const { id, generation } = await demander(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body, signal: signal ?? null }, suite, delaiDuDepot(body.length));
+  const { id, generation } = await demander(url, { ...init, method: 'POST', headers: { 'content-type': 'application/json' }, body }, suite, delaiDuDepot(body.length));
   if (!estUnNumero(id) || !estUneGeneration(generation)) throw new Error(`${PAS_UN_RELAIS} ${suite}`);
   return { id, generation };
 }
+
+/** Ce que toutes les requêtes d'un échange ont en commun. */
+const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirect']): RequestInit => ({ signal: signal ?? null, ...(redirect ? { redirect } : {}) });
 
 /**
  * Dit aux anciens salons que la clé a été remplacée, s'il en reste à prévenir (#742). Un relais qui ne répond
  * pas n'est pas une erreur : son annonce part à une synchronisation suivante. Rend faux s'il en reste.
  */
-export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
+export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal, redirect?: RelayConfig['redirect']): Promise<boolean> {
   let toutes = true;
   for (const { room, seal, accepted } of pendingKeyNotices(store, deviceName)) {
     try {
       const enveloppe = await seal();
       arret?.throwIfAborted();
-      await deposer(room, enveloppe, AbortSignal.timeout(SILENCE));
+      await deposer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect));
       arret?.throwIfAborted();
       accepted();
     } catch {
@@ -153,14 +162,16 @@ const TOURS = 3;
  * Un salon vidé, ou remis à une copie plus ancienne, se relit depuis le début, et tout notre état s'y redépose, même s'il
  * change entre la lecture et le dépôt (#673). `recu` reçoit ce que chaque lecture a donné, avant tout dépôt :
  * c'est écrit, même si le dépôt échoue ensuite (I10). `annoncer` : dire d'abord aux anciens salons que la clé a
- * été remplacée ; faux quand on relit souvent, pour qu'un ancien relais muet ne retarde rien (#31).
+ * été remplacée ; faux quand on relit souvent, pour qu'un ancien relais muet ne retarde rien (#31). `depose` reçoit
+ * chaque message que le relais a accepté dans ce salon.
  */
-export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true): Promise<RelayResult> {
+export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true, depose?: (message: DataMessage) => void): Promise<RelayResult> {
   const refus = relayAddressProblem(cfg.url);
   if (refus) throw new Error(refus);
   const salon = relayRoomAt(store, cfg.url);
   const kid = keyId(store);
-  if (annoncer) await announceKeyChange(store, deviceName, arret);
+  const init = reglage(arret, cfg.redirect);
+  if (annoncer) await announceKeyChange(store, deviceName, arret, cfg.redirect);
   /** Ce qui vient de ce salon, ou y part, ne vaut que pour sa clé : elle a pu changer pendant une attente. */
   const continuer = () => {
     arret?.throwIfAborted();
@@ -173,10 +184,10 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   /** Lit le salon, et écrit ce qu'il apporte. */
   const tirer = async (change: boolean) => {
     const curseur = change ? 0 : roomCursor(store, salon.url);
-    let lu = await lire(salon, curseur, arret);
+    let lu = await lire(salon, curseur, init);
     continuer();
     const restart = change || roomRestarted(store, lu);
-    if (restart && curseur > 0) lu = await lire(salon, 0, arret);
+    if (restart && curseur > 0) lu = await lire(salon, 0, init);
     const deposits = await openDeposits(store, lu.records);
     continuer();
     const r = receiveDeposits(store, deposits, { ...lu, restart });
@@ -196,11 +207,12 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
       const { message, accepted } = depot;
       const enveloppe = await sealMessage(store, message);
       continuer();
-      const range = await deposer(salon, enveloppe, arret);
+      const range = await deposer(salon, enveloppe, init);
       continuer();
       const suivi = store.toutOuRien(() => noteDeposit(store, range) && (accepted(range.id), true));
       if (!suivi) return false;
       if (message.type === 'lignes') total.pushed += message.rows.length;
+      depose?.(message);
     }
     return true;
   };
