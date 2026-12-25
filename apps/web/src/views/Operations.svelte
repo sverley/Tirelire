@@ -9,7 +9,7 @@
   import RepriseOccurrence from '../lib/RepriseOccurrence.svelte';
   import RepartitionVirement from '../lib/RepartitionVirement.svelte';
   import RepartitionsEnsemble from '../lib/RepartitionsEnsemble.svelte';
-  import { texteRepartition } from '../lib/repartitionLue';
+  import { lignesRepartition, texteRepartition } from '../lib/repartitionLue';
   import { montrerLaCible, revealed } from '../lib/actions';
   import { texteSaisie } from '../lib/saisieLue';
   import {
@@ -49,6 +49,7 @@
     unlock,
     type SubOperationDraft,
     type MatchProposal,
+    type Ledger,
     type Operation,
     type OperationState,
     flowFromOperations,
@@ -61,6 +62,8 @@
     confirmTransferAccount,
     acceptTransferSplit,
     acceptTransferSplits,
+    acceptTransferGesture,
+    transferGestureSplit,
     leaveTransferUnallocated,
     type TransferSplitChoice,
     type TransferPairProposalAlert,
@@ -160,6 +163,8 @@
   let bulkAccount = $state('');
   /** Les opérations que l'utilisateur a retirées du groupe (#637, point 4). Ne se conserve pas. */
   let retirees = $state<Set<string>>(new Set());
+  /** Répartir comme montré les virements confirmés ensemble, ou les laisser tous non affectés (#877, point 9) ; vide : rien n'est choisi d'avance. */
+  let bulkReponse = $state<'' | 'repartir' | 'laisser'>('');
   /**
    * Le panneau ouvert sous une ligne pour y reprendre une occurrence d'un flux, sans ouvrir
    * l'opération (#445, point 5) ; son titre, figé à l'ouverture, nomme l'opération (D59).
@@ -287,6 +292,44 @@
     repartitionOuverte = undefined;
     if (editingId === id) editingId = undefined;
   }
+
+  /**
+   * Un geste qui écrit un virement, dont la répartition se propose (#877) : rien n'est écrit avant la réponse. `ligne` :
+   * l'opération d'où il part ; `lignes` : celles qui restent à l'écran ; `dit` : le virement ; `faire` : ce que le geste écrit.
+   */
+  interface GesteVirement {
+    ligne: string;
+    lignes: string[];
+    dit: string;
+    faire: (l: Ledger) => Patch;
+  }
+  let gesteVirement = $state.raw<GesteVirement | undefined>(undefined);
+  const repartitionDuGeste = $derived(gesteVirement && transferGestureSplit(app.ledger, gesteVirement.faire(app.ledger), gesteVirement.ligne, app.asOf));
+
+  /** Montrer la répartition du virement que ce geste écrirait ; sans elle, l'écrire aussitôt, comme avant (#877, point 1). */
+  function ecrireVirement(g: GesteVirement) {
+    refus = [];
+    gesteVirement = g;
+    if (!repartitionDuGeste) laisserLeGeste(g);
+  }
+  /** « Laisser non affecté » : le virement s'écrit seul. */
+  function laisserLeGeste(g: GesteVirement) {
+    gesteVirement = undefined;
+    for (const id of g.lignes) garderALEcran(id); // elle ne quitte pas l'écran : si elle se propose alors, sa proposition s'y lit (#435, point 2)
+    app.applyPatch(g.faire(app.ledger));
+  }
+  /** « Valider la répartition » : le virement et sa répartition s'écrivent ensemble, ou rien avec le refus. */
+  function repartirLeGeste(g: GesteVirement, choix: TransferSplitChoice) {
+    const r = acceptTransferGesture(app.ledger, g.faire(app.ledger), g.ligne, app.asOf, choix);
+    refus = r.ok ? [] : [r.message];
+    if (!r.ok) return;
+    for (const id of g.lignes) garderALEcran(id);
+    if (!app.applyEcriture(r.patch)) return;
+    gesteVirement = undefined;
+    repartitionOuverte = undefined;
+    if (editingId !== undefined && g.lignes.includes(editingId)) editingId = undefined;
+  }
+
   /** Les opérations dont la ligne porte le geste « Reprendre une occurrence » (#445, point 5) ; dans un projet sans flux, aucune (U5). */
   const avecGeste = $derived(operationsOfferedAFlow(app.ledger));
   /**
@@ -644,15 +687,16 @@
    */
   const bulkComptes = $derived(bulkOpen ? bulkTransferAccounts(app.ledger, targets) : []);
   const bulkCompteChoisi = $derived(!bulkFlowChoisi && bulkComptes.some((c) => c.accountId === bulkAccount) ? bulkAccount : '');
-  // Changer de compte ou de cibles recoche tout.
+  // Changer de compte ou de cibles recoche tout, et repose la question de la répartition.
   const groupeVise = $derived(`${bulkCompteChoisi} ${targets.join(' ')}`);
   $effect(() => {
     void groupeVise;
     untrack(() => {
       if (retirees.size) retirees = new Set();
+      bulkReponse = '';
     });
   });
-  const bulkVirements = $derived(bulkCompteChoisi ? bulkTransferPlan(app.ledger, targets, bulkCompteChoisi, retirees) : undefined);
+  const bulkVirements = $derived(bulkCompteChoisi ? bulkTransferPlan(app.ledger, targets, bulkCompteChoisi, retirees, app.asOf) : undefined);
   const aConfirmer = $derived(bulkVirements ? bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).length : 0);
   function retirerDuGroupe(id: string) {
     const next = new Set(retirees);
@@ -687,13 +731,19 @@
   /** « Appliquer » avec un compte choisi : les virements que montre l'aperçu, cochés, et eux seuls (#637). */
   function applyBulkVirements() {
     if (!bulkVirements || !aConfirmer) return;
+    const { distributed } = bulkVirements;
+    if (distributed && !bulkReponse) return;
+    const reparties = distributed && bulkReponse === 'repartir' ? distributed : undefined;
+    refus = reparties && !reparties.ok ? [`${reparties.message} Rien n’a été écrit.`] : [];
+    if (refus.length) return;
     const n = aConfirmer;
     const nom = bulkVirements.accountName;
     if (n > 20 && !confirm(`Confirmer ${n} virements avec « ${nom} » ?`)) return;
     const confirmes = bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).map((l) => l.operationId);
-    const patch = bulkVirements.patch;
+    const patch = reparties?.ok ? reparties.patch : bulkVirements.patch;
     restent = new Set([...restent, ...confirmes]);
     if (!app.applyPatch(patch)) return;
+    bulkReponse = '';
     saved = `${n} virement(s) confirmé(s) avec « ${nom} ».`;
     bulkAccount = '';
     clearSelection();
@@ -794,24 +844,22 @@
     editingId = undefined;
   }
 
-  function markTransfer(op: Operation, accountId: string) {
+  /** Désigner un virement est une modification manuelle : elle verrouille (D22), et s'apparie à l'autre côté s'il est seul candidat (#488, point 4). */
+  function markTransfer(op: Operation, liste: HTMLSelectElement) {
+    const accountId = liste.value;
     if (!accountId) return;
-    garderALEcran(op.id); // elle ne quitte pas l'écran : si elle se propose alors, sa proposition s'y lit (#435, point 2)
-    // Désigner un virement est une modification manuelle : elle verrouille (D22), et s'apparie à l'autre côté s'il est seul candidat (#488, point 4).
-    app.applyPatch(designateTransfer(app.ledger, op.id, accountId));
+    liste.value = ''; // fermer le panneau, puis choisir le même compte, reste un choix
+    ecrireVirement({ ligne: op.id, lignes: [op.id], dit: `Virement ${op.amount > 0 ? 'depuis' : 'vers'} ${accountName(accountId)}`, faire: (l) => designateTransfer(l, op.id, accountId) });
   }
 
   /** « Virement depuis … » : l'utilisateur lève le doute, l'opération est désignée et se verrouille (#533, point 5 ; D22). Elle reste à l'écran. */
-  function confirmerCompte(op: Operation, accountId: string) {
-    garderALEcran(op.id);
-    app.applyPatch(confirmTransferAccount(app.ledger, op.id, accountId));
+  function confirmerCompte(op: Operation, c: { accountId: string; accountName: string; direction: string }) {
+    ecrireVirement({ ligne: op.id, lignes: [op.id], dit: `Virement ${c.direction} ${c.accountName}`, faire: (l) => confirmTransferAccount(l, op.id, c.accountId) });
   }
 
-  /** « Apparier » : les deux côtés se lient et se verrouillent (#488, point 3 ; D22). Ils restent à l'écran. */
-  function apparier(p: TransferPairProposalAlert) {
-    garderALEcran(p.debitId);
-    garderALEcran(p.creditId);
-    app.applyPatch(acceptInternalTransfer(app.ledger, { debitId: p.debitId, creditId: p.creditId }));
+  /** « Apparier » : les deux côtés se lient et se verrouillent (#488, point 3 ; D22). Ils restent à l'écran. `op` : la ligne d'où part le geste. */
+  function apparier(p: TransferPairProposalAlert, op: Operation, autre: { label: string; date: string; accountId: string }) {
+    ecrireVirement({ ligne: op.id, lignes: [p.debitId, p.creditId], dit: `Virement ${op.amount > 0 ? 'depuis' : 'vers'} ${accountName(autre.accountId)}, apparié à « ${autre.label} » du ${shortDate(autre.date)}`, faire: (l) => acceptInternalTransfer(l, { debitId: p.debitId, creditId: p.creditId }) });
   }
 
   /** « Même opération » : l'une rapproche l'autre et compte à sa place (#578, point 5) ; `gardee` porte le classement gardé, quand il faut choisir. Les deux restent à l'écran. */
@@ -1173,15 +1221,25 @@
             <div class="label">{l.label}
               <span class="sub">{shortDate(l.date)} · {l.accountName} · {sensVirement(l)}</span>
               {#if l.pairedWith}<span class="sub appariement">S’appariera avec « {l.pairedWith.label} » du {shortDate(l.pairedWith.date)}</span>{/if}
+              {#if l.split}
+                {#each lignesRepartition(l.split) as ligne}<span class="sub repartition-apercue">{ligne}</span>{/each}
+              {/if}
               {#if l.otherAccounts.length}<span class="sub autres-comptes">Aussi proposée : {l.otherAccounts.map((a) => a.accountName).join(', ')}</span>{/if}
             </div>
-            <div class="num {l.amount > 0 ? 'pos' : ''}">{money(l.amount)}</div>
+            <div class="num {l.amount > 0 ? 'pos' : ''}" style="white-space:nowrap">{money(l.amount)}</div>
           </div>
         {/each}
         {#if bulkVirements.notConcerned.length}
           <p class="sub non-concernees" style="margin-bottom:0">{bulkVirements.notConcerned.length} opération(s) non concernée(s) par ce compte : elles ne changent pas.</p>
         {/if}
       </div>
+      {#if bulkVirements.distributed}
+        <fieldset class="reponse-repartition" style="border:0;margin:0;padding:0;min-width:0">
+          <legend class="sub" style="padding:0">Ces virements peuvent se répartir entre les tirelires du compte. Pour en corriger un, décochez-le et confirmez-le seul.</legend>
+          <label class="f check"><input type="radio" name="reponse-repartition" value="repartir" bind:group={bulkReponse} /><span>Les répartir comme montré</span></label>
+          <label class="f check"><input type="radio" name="reponse-repartition" value="laisser" bind:group={bulkReponse} /><span>Les laisser tous non affectés</span></label>
+        </fieldset>
+      {/if}
     {:else if bulkFlowChoisi}
       <!-- Pour chaque cible, l'occurrence qu'elle prendra, avec l'écart, ou pourquoi elle n'en prend aucune (#445, point 6). -->
       <div class="card apercu-reprises">
@@ -1213,7 +1271,7 @@
     <label class="f">Nom de l’automatisme (facultatif) <input bind:value={automationName} placeholder="Courses du supermarché" /></label>
     {/if}
     <div class="actions" style="margin:0">
-      <button class="btn primary" type="submit" disabled={!!bulkCompteChoisi && !aConfirmer}>Appliquer maintenant{bulkCompteChoisi ? ` : confirmer ${aConfirmer} virement(s)` : ''}</button>
+      <button class="btn primary" type="submit" disabled={!!bulkCompteChoisi && (!aConfirmer || (!!bulkVirements?.distributed && !bulkReponse))}>Appliquer maintenant{bulkCompteChoisi ? ` : confirmer ${aConfirmer} virement(s)` : ''}</button>
       {#if !bulkFlowChoisi && !bulkCompteChoisi}<button class="btn primary" type="button" onclick={saveAutomation} disabled={!selectionActive}>Enregistrer l’automatisme</button>{/if}
       <button class="btn" type="button" onclick={() => { bulkOpen = false; bulkAccount = ''; }}>Fermer</button>
     </div>
@@ -1293,11 +1351,11 @@
       {/if}
       {#each comptesProposes.get(op.id) ?? [] as c (c.accountId)}
         <!-- Un compte du foyer que le libellé désigne (#533, point 8) : un bouton par compte, le plus probable d'abord. -->
-        <button class="btn small confirmer-compte" type="button" onclick={() => confirmerCompte(op, c.accountId)}>Virement {c.direction} {c.accountName}</button>
+        <button class="btn small confirmer-compte" type="button" onclick={() => confirmerCompte(op, c)}>Virement {c.direction} {c.accountName}</button>
       {/each}
       {#each pairesProposees.get(op.id) ?? [] as { p, autre } (autre.id)}
         <!-- Une paire de virement interne à confirmer (#488, point 3) : un bouton par candidat, à part du bouton de la ligne. -->
-        <button class="btn small apparier" type="button" aria-label="Apparier avec « {autre.label} » du {shortDate(autre.date)} sur {accountName(autre.accountId)}" onclick={() => apparier(p)}>Apparier</button>
+        <button class="btn small apparier" type="button" aria-label="Apparier avec « {autre.label} » du {shortDate(autre.date)} sur {accountName(autre.accountId)}" onclick={() => apparier(p, op, autre)}>Apparier</button>
       {/each}
       {#if memesProposees.has(op.id)}
         {@const { p } = memesProposees.get(op.id)!}
@@ -1316,7 +1374,15 @@
         <button class="btn small reprendre-occurrence" type="button" aria-expanded={repriseLigne?.id === op.id} onclick={() => basculerRepriseLigne(op)}>Reprendre une occurrence</button>
       {/if}
 
-      {#if repartitionOuverte === op.id && repartitions.has(op.id)}
+      {#if gesteVirement?.ligne === op.id && repartitionDuGeste}
+        <!-- Le geste qui écrit un virement montre sa répartition avant d'écrire (#877, point 5). -->
+        {@const g = gesteVirement}
+        {#key g}
+          <div class="repartition-du-geste" style="width:100%" use:revealed>
+            <RepartitionVirement split={repartitionDuGeste} virement={g.dit} onvalider={(choix) => repartirLeGeste(g, choix)} onlaisser={() => laisserLeGeste(g)} onfermer={() => (gesteVirement = undefined)} />
+          </div>
+        {/key}
+      {:else if repartitionOuverte === op.id && repartitions.has(op.id)}
         <RepartitionVirement split={repartitions.get(op.id)!} onvalider={(choix) => repartir(op.id, choix)} onlaisser={() => laisserNonAffecte(op.id)} onfermer={() => (repartitionOuverte = undefined)} />
       {/if}
 
@@ -1480,7 +1546,7 @@
           {#if error}<div class="err">{error}</div>{/if}
           <div class="actions" style="margin:0">
             <button class="btn primary" type="submit">Enregistrer</button>
-            <select class="btn" onchange={(e) => markTransfer(op, (e.target as HTMLSelectElement).value)}>
+            <select class="btn" onchange={(e) => markTransfer(op, e.currentTarget)}>
               <option value="">Virement interne vers…</option>
               {#each accounts.filter((a) => a.id !== op.accountId) as a}<option value={a.id}>{a.name}</option>{/each}
             </select>
