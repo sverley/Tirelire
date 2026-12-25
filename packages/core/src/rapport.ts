@@ -19,7 +19,7 @@ import { formatCents } from './money.js';
 import { alive, needActive, needName, realizedOccurrence, standingOrderTarget, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import { flowPartsReader, scopeOf, SCOPE_KINDS, type FlowPart, type Scope, type ScopeElements, type ScopeKind } from './perimetre.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, type Period } from './periods.js';
-import { computePlan, monthlyEquivalent, surplusReading, unknownBalanceProposals, type AccountCharges, type Plan, type PlanTransfer, type SurplusReading } from './plan.js';
+import { computePlan, monthlyEquivalent, unknownBalanceProposals, type AccountCharges, type Plan, type PlanTransfer, type SurplusReading } from './plan.js';
 import { completePeriods, dropLoneOwnRows, historyStart, isTirelireLine, MIN_CALIBRATION_PERIODS, readBudgetComparison, reviewAverage, reviewCategories, reviewedLines, type AttachmentGap, type BudgetVerdict, type PeriodSpend, type ToClassify } from './review.js';
 import { accountTransfers, savingReader, type AccountTransfer, type TransferPart } from './virements-comptes.js';
 
@@ -382,30 +382,35 @@ const sumOf = (parts: ReadonlyArray<{ amount: Cents }>): Cents => parts.reduce((
  * Un virement à faire une seule fois. `kind` : `exceptional`, le complément d'une tirelire, au-delà de son ordre
  * permanent ; `settlement`, le règlement d'un compte tiers ; `toReturn`, `uncovered` et `negativeBalance`, ce que
  * dit le non affecté d'un compte (`surplusReading`) ; `back`, ce qui est à ramener (D20) ; `betweenAccounts`, un
- * autre écart entre deux comptes.
+ * autre écart entre deux comptes. Deux ne sont pas à faire (#845) : `waitingSplit`, un virement déjà passé dont la
+ * répartition attend, et que les autres lignes lisent comme réparti ; `advance`, ce qui a été viré en avance.
  */
 export interface OneOffTransfer {
-  kind: 'exceptional' | 'settlement' | SurplusReading['kind'] | 'back' | 'betweenAccounts';
+  kind: 'exceptional' | 'settlement' | SurplusReading['kind'] | 'back' | 'betweenAccounts' | 'waitingSplit' | 'advance';
   fromAccountId: Id;
   toAccountId: Id;
   amount: Cents;
-  /** `watch` : un petit écart, à surveiller. */
+  /** `watch` : un petit écart, à surveiller ; toujours pour `waitingSplit` et `advance`, qui ne sont pas à faire. */
   status: 'todo' | 'watch';
   tirelireId?: Id;
+  /** Pour `waitingSplit` : l'opération qui attend sa répartition, sa date et son libellé. */
+  operationId?: Id;
+  date?: ISODate;
+  label?: string;
   /** La date limite, avant un paiement à venir ; `late` : elle est passée. */
   before?: ISODate;
   late?: true;
 }
 
 function oneOffTransfers(c: Context): Reading<{ transfers: OneOffTransfer[] }> | undefined {
-  const { ledger, scope } = c;
-  const { plan, accounts, back, otherGaps } = c.toAdjust().transfers;
+  const { scope } = c;
+  const { plan, accounts, back, otherGaps, waiting, advances, surplusReadings } = c.toAdjust().transfers;
   const principal = c.idx().principal?.id ?? '';
   const ofAccount = (id: Id) => !scope || scope.account(id);
   const ofTirelire = (id: Id) => !scope || scope.tirelire(id);
   const transfers: OneOffTransfer[] = [];
   /** Positif : du compte principal vers ce compte. */
-  const add = (accountId: Id, amount: Cents, x: Pick<OneOffTransfer, 'kind' | 'status' | 'tirelireId' | 'before' | 'late'>) =>
+  const add = (accountId: Id, amount: Cents, x: Omit<OneOffTransfer, 'fromAccountId' | 'toAccountId' | 'amount'>) =>
     transfers.push({ ...x, fromAccountId: amount > 0 ? principal : accountId, toAccountId: amount > 0 ? accountId : principal, amount: Math.abs(amount) });
   for (const t of accounts) {
     for (const o of t.orders) {
@@ -416,13 +421,18 @@ function oneOffTransfers(c: Context): Reading<{ transfers: OneOffTransfer[] }> |
     }
     if (!ofAccount(t.accountId)) continue;
     if (t.settlement !== 0) add(t.accountId, t.settlement, { kind: 'settlement', status: 'todo' });
-    const surplus = surplusReading(ledger, plan, t);
+    const surplus = surplusReadings[t.accountId];
     if (surplus) add(t.accountId, -t.surplus, surplus);
   }
   for (const [kind, gaps] of [['back', back], ['betweenAccounts', otherGaps]] as const)
     for (const g of gaps)
       if (ofTirelire(g.tirelireId))
         transfers.push({ kind, fromAccountId: g.fromAccountId, toAccountId: g.toAccountId, amount: g.amount, status: g.status, tirelireId: g.tirelireId, ...(g.before ? { before: g.before } : {}), ...(g.late ? { late: g.late } : {}) });
+  for (const { accountId, splits } of waiting)
+    for (const s of splits)
+      if (ofAccount(accountId) || s.parts.some((p) => p.amount > 0 && ofTirelire(p.tirelireId)))
+        add(accountId, s.takenBack ? -s.amount : s.amount, { kind: 'waitingSplit', status: 'watch', operationId: s.operationId, date: s.date, label: s.operationLabel });
+  for (const x of advances) if (ofTirelire(x.tirelireId)) add(x.accountId, x.amount, { kind: 'advance', status: 'watch', tirelireId: x.tirelireId });
   const missing = unknownBalances(c, plan);
   if (!transfers.length) return missing.length ? inconclusive(missing) : undefined;
   return read({ transfers }, { missing, actions: transfers.filter((x) => x.status !== 'watch').length });
@@ -915,8 +925,8 @@ export const REPORT_BLOCKS = [
     id: 'oneOffTransfers',
     part: 'bank',
     name: 'À faire une seule fois',
-    reads: 'Les virements d’« À ajuster » : compléments exceptionnels, règlements, trop-pleins, manques à couvrir, sommes à ramener, autres écarts entre deux comptes.',
-    shownWhen: 'Un tel virement est à faire, ou un solde inconnu empêche de le dire.',
+    reads: 'Les virements d’« À ajuster » : compléments exceptionnels, règlements, trop-pleins, manques à couvrir, sommes à ramener, autres écarts entre deux comptes ; et, sans être à faire, les virements dont la répartition attend et ce qui a été viré en avance.',
+    shownWhen: 'Un tel virement est à faire, une répartition attend, de l’argent a été viré en avance, ou un solde inconnu empêche de le dire.',
     inconclusiveWhen: 'Aucun virement ne se lit et un solde est inconnu : il nomme les comptes dont le solde est à renseigner.',
     options: {},
     acceptsScope: true,

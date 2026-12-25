@@ -13,6 +13,7 @@ import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlert
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
 import { occurrenceDateOf } from './correspondance.js';
+import { shortDate } from './dates.js';
 import { EditError, editDivision, manualEdit, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
@@ -1056,9 +1057,47 @@ export interface EntryFields {
 
 type EntryTransferFields = Pick<EntryFields, 'accountId' | 'nature' | 'transferAccountId'>;
 
+/** Le montant qui dit le sens d'une saisie : le sien, ou, nul — elle masque une occurrence —, celui du flux qu'elle rapproche. */
+function sensDe(ledger: Ledger, op: Operation): Cents {
+  return op.amount || (ledger.plannedFlows.find((f) => f.id === op.plannedFlowId)?.amount ?? 0);
+}
+
+/** La nature d'une saisie, telle que la Saisie l'ouvre et que `saisir --saisie` la reprend. */
+export function entryNature(ledger: Ledger, op: Operation): EntryNature {
+  return op.transferAccountId ? 'transfer' : sensDe(ledger, op) < 0 ? 'expense' : 'income';
+}
+
+/** Le rapprochement qu'« Enregistrer » défera : le flux, la date de l'occurrence, et la phrase qui le dit. */
+export interface EntryUnlink {
+  flowId: Id;
+  flowName?: string;
+  occurrenceDate: ISODate;
+  message: string;
+}
+
+/**
+ * Ce que la saisie `editingId` ne rapprochera plus, enregistrée avec `form` (#866) : sa nature, son compte ou, pour
+ * un virement, son compte de contrepartie changés, elle ne peut plus être ce que le flux attendait, et
+ * l'occurrence redevient libre. Rien d'autre ne défait le rapprochement. `undefined` : elle n'en perd aucun.
+ */
+export function entryUnlinks(ledger: Ledger, editingId: Id | undefined, form: EntryTransferFields): EntryUnlink | undefined {
+  const avant = editingId === undefined ? undefined : alive(ledger.operations).find((o) => o.id === editingId);
+  if (!avant?.plannedFlowId || !avant.plannedDate) return undefined;
+  const nature = entryNature(ledger, avant);
+  if (form.accountId === avant.accountId && form.nature === nature && (nature !== 'transfer' || form.transferAccountId === avant.transferAccountId)) return undefined;
+  const flowName = ledger.plannedFlows.find((f) => f.id === avant.plannedFlowId)?.name;
+  const occurrenceDate = occurrenceDateOf(ledger, avant)!;
+  return {
+    flowId: avant.plannedFlowId,
+    ...(flowName ? { flowName } : {}),
+    occurrenceDate,
+    message: `Enregistrée ainsi, cette saisie ne rapproche plus l’opération prévue « ${flowName ?? '?'} » du ${shortDate(occurrenceDate)}, qui redevient libre.`,
+  };
+}
+
 /** Le sens d'une saisie : un virement qu'elle porte du côté où l'argent arrive, comme celui qui comble un compte clos (#12), garde le sien. */
-function entrySign(avant: Operation | undefined, form: EntryTransferFields): 1 | -1 {
-  const arrive = form.nature === 'transfer' && !!avant && avant.amount > 0 && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId;
+function entrySign(ledger: Ledger, avant: Operation | undefined, form: EntryTransferFields): 1 | -1 {
+  const arrive = form.nature === 'transfer' && !!avant && sensDe(ledger, avant) > 0 && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId;
   return form.nature === 'income' || arrive ? 1 : -1;
 }
 
@@ -1073,7 +1112,7 @@ function transferUndoneBy(ledger: Ledger, editingId: Id, form: EntryTransferFiel
   const libres = unpairTransfer(ledger, editingId).operations.filter((o) => o.id !== editingId);
   const vers = form.nature === 'transfer' ? form.transferAccountId : undefined;
   const memeContrepartie = vers === avant.transferAccountId || (!avant.transferAccountId && libres.every((o) => o.accountId === vers));
-  return avant.accountId === form.accountId && memeContrepartie && avant.amount * entrySign(avant, form) >= 0 ? [] : libres;
+  return avant.accountId === form.accountId && memeContrepartie && avant.amount * entrySign(ledger, avant, form) >= 0 ? [] : libres;
 }
 
 /**
@@ -1087,6 +1126,8 @@ function transferUndoneBy(ledger: Ledger, editingId: Id, form: EntryTransferFiel
  * point 7), que porte ensuite cette seule ligne ; sans y toucher, elle reste ce qu'elle est. Changer sa nature ou l'un
  * de ses comptes défait le virement des deux côtés. Refusé si une ventilation
  * venue d'une version plus récente changerait (D100).
+ *
+ * Une saisie modifiée reste ponctuelle, et garde l'occurrence qu'elle rapproche, sauf ce que dit `entryUnlinks` (#866).
  */
 export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, closedOn?: ISODate): { ok: true; operation: Operation; ecriture: Ecriture } | Refused {
   const abs = form.amount;
@@ -1109,9 +1150,11 @@ export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, clo
     date: form.date,
     label: form.label.trim(),
     normalizedLabel: normalizeLabel(form.label),
-    amount: entrySign(avant, form) * abs,
+    amount: entrySign(ledger, avant, form) * abs,
     // Une saisie manuelle est de la vérité : elle naît verrouillée (D22).
     state: 'locked',
+    ...(avant?.oneOff ? { oneOff: true } : {}),
+    ...(avant?.plannedFlowId && avant.plannedDate && !entryUnlinks(ledger, editingId, form) ? { plannedFlowId: avant.plannedFlowId, plannedDate: avant.plannedDate } : {}),
     ...(form.nature === 'transfer' ? { transferAccountId: form.transferAccountId! } : {}),
     // Modifiée entre les mêmes comptes, elle reste appariée à l'autre ligne du virement (#857).
     ...(form.nature === 'transfer' && avant?.transferOperationId && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId ? { transferOperationId: avant.transferOperationId } : {}),
