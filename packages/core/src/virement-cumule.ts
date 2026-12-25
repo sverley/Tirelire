@@ -1,5 +1,6 @@
 /**
- * Répartir un virement importé entre les tirelires de son compte d'accueil (D21, amendée par #817).
+ * Répartir un virement importé entre les tirelires de son compte d'accueil (D21, amendée par #817), ou un
+ * retour de ce compte vers le compte principal (#823).
  *
  * Quand un virement du compte principal vers un compte qui héberge des tirelires n'est pas au montant de
  * l'ordre, l'application propose combien va à chacune : d'abord les charges fixes du compte, sans part ;
@@ -10,11 +11,15 @@
  * Sur un compte au solde inconnu (#535), le suivi ne lit pas le retard : il se compte sur les ordres non
  * reçus, sans dépasser ce que le suivi lirait d'un solde de départ de 0 €, et le surplus ne se dit pas avance.
  *
+ * Un retour se prend sur ce que le suivi dit à rapatrier, sans part ; puis sur ce qu'il dit à ramener de chaque
+ * tirelire ; puis sur ce qu'elles tiennent encore là, la dernière financée d'abord. Aucune ne cède plus que
+ * ce qu'elle tient sur le compte.
+ *
  * Rien ne s'écrit ici (I10) : les gestes rendent ce que l'application écrira. Le résultat se fige sur
  * l'opération, qui se verrouille (D22, D27) ; une avance ne change le solde d'aucune tirelire (D29).
  */
 import { lectureUnie, surLectureUnie, withoutLinks } from './copies.js';
-import { accountBalanceStart } from './balances.js';
+import { accountBalanceStart, indexLedger, tirelireComponents } from './balances.js';
 import { flowAllocation } from './automations.js';
 import { shortDate } from './dates.js';
 import { DivisionProtegee, editDivision, manualEdit, type SubOperationDraft } from './edit.js';
@@ -29,21 +34,24 @@ import {
   hasKnownBalance,
   occurrenceKey,
   occurrenceProposals,
+  proposalsByOccurrence,
   proposeMatches,
   recognizedDestinations,
   resumesSomething,
   tracksOperations,
+  withProposalsOf,
   type MatchProposal,
+  type OccurrenceProposal,
   type Patch,
 } from './matching.js';
 import type { Account, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, SubOperation, Tirelire } from './model.js';
 import { alive, isLocked, standingOrderTarget } from './model.js';
 import { formatCents } from './money.js';
 import { occurrenceDateOf } from './correspondance.js';
-import { budgetPeriodContaining } from './periods.js';
-import { computePlan, financingOrder, remainingToTransfer } from './plan.js';
+import { budgetPeriodContaining, nextPeriod } from './periods.js';
+import { computePlan, financingOrder, remainingToTransfer, type Plan } from './plan.js';
 import { MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
-import { transferDoubts } from './retours-virement.js';
+import { operationsAsRead, readPartAs, transferDoubts } from './retours-virement.js';
 import { REMAINDER_SUFFIX, countedLines, liveSubOperations, resolveShares } from './suboperations.js';
 
 /** Ce que la répartition donne à une tirelire placée sur le compte, en positif. */
@@ -58,6 +66,10 @@ export interface TransferSplitPart {
   advance: Cents;
   /** Ce qui lui manque encore, une fois sa part reçue ; au moins, si `unknownBalanceNote` est là. */
   missing: Cents;
+  /** Sur un retour : ce que le suivi disait à ramener du compte pour elle, au jour du retour (D20) ; les trois montants ci-dessus y sont nuls. */
+  toReturn?: Cents;
+  /** Sur un retour : ce qu'elle tient sur le compte, au plus bas du jour du retour à la date de lecture ; sa part ne le dépasse pas. */
+  held?: Cents;
 }
 
 /** Une occurrence d'un ordre vers le compte que le virement couvre. */
@@ -75,7 +87,7 @@ export interface TransferSplitOccurrence {
   already?: true;
 }
 
-/** La répartition proposée d'un virement ; tous les montants sont en positif. */
+/** La répartition proposée d'un virement, ou d'un retour (`takenBack`) ; tous les montants sont en positif. */
 export interface TransferSplit {
   operationId: Id;
   operationLabel: string;
@@ -97,6 +109,14 @@ export interface TransferSplit {
   unknownBalanceNote?: string;
   /** Présente seulement sur un compte clos après le virement (#12, point 17) : la proposition ne dit que les parts, ni avance, ni manque. */
   closedAccount?: true;
+  /**
+   * Présente seulement sur un retour vers le compte principal (#823) ; `accountId` est alors le compte d'où l'argent
+   * revient. `unallocated` en est la somme : ce qui revient de l'argent non affecté du compte, et ce que ses
+   * tirelires ne peuvent pas donner.
+   */
+  takenBack?: { fromUnallocated: Cents; uncovered: Cents };
+  /** Sur un retour dont une part dépasse ce qui était à ramener, ce qu'il faut en savoir ; jamais sur un compte clos. */
+  beyondReturnNote?: string;
 }
 
 /** Une part corrigée ; `amount` absent : le montant ne se lit pas. */
@@ -105,14 +125,18 @@ export interface TransferSplitInput {
   amount: Cents | undefined;
 }
 
-export type TransferSplitReading = { ok: true; unallocated: Cents; forCharges: Cents } | { ok: false; message: string };
+/** `beyondReturnNote` : celle de la proposition (`TransferSplit`), relue sur ces parts. */
+export type TransferSplitReading = { ok: true; unallocated: Cents; forCharges: Cents; beyondReturnNote?: string } | { ok: false; message: string };
 
 /** Le virement, ses deux côtés quand l'autre est importé, et les tirelires qu'il peut servir. */
 interface Virement {
   op: Operation;
   autre: Operation | undefined;
+  /** Le compte qui héberge les tirelires : celui où l'argent arrive, ou d'où il revient. */
   compte: Account;
+  /** Sur un retour, celles qui y sont placées ; celles qui y tiennent encore quelque chose s'y ajoutent à la lecture. */
   tirelires: Tirelire[];
+  retour: boolean;
 }
 
 /** Une occurrence couverte, et ce qu'il faut pour la reprendre. */
@@ -122,6 +146,8 @@ interface Couverte extends TransferSplitOccurrence {
 }
 
 interface Proposee {
+  /** Le grand livre réduit au compte, avec le virement, où la proposition s'est lue. */
+  reduit: Ledger;
   split: TransferSplit;
   virement: Virement;
   couvertes: Couverte[];
@@ -129,28 +155,29 @@ interface Proposee {
   protegee?: true;
 }
 
-/** Les virements dont la répartition peut se proposer, du plus ancien au plus récent, avant de lire leurs parts. */
+/** Les virements et les retours dont la répartition peut se proposer, du plus ancien au plus récent, un retour après les virements de son jour, avant de lire leurs parts. */
 function virements(l: Ledger, today: ISODate): Virement[] {
   const comptes = new Map(alive(l.accounts).map((a) => [a.id, a]));
   const principal = [...comptes.values()].find((a) => a.kind === 'principal');
   const placees = new Map<Id, Tirelire[]>();
   for (const e of alive(l.tirelires)) for (const id of new Set(e.placement.map((p) => p.accountId))) placees.set(id, [...(placees.get(id) ?? []), e]);
-  if (!principal || !placees.size) return [];
+  if (!principal || !alive(l.tirelires).length) return [];
   const ops = new Map(alive(l.operations).map((o) => [o.id, o]));
   // Remise à zéro, une opération n'est plus écrite comme virement : le libellé de l'ordre la fait reconnaître, comme à l'import (D11).
   let reconnues: Map<Id, Id> | undefined;
   const destination = (o: Operation) => o.transferAccountId ?? (o.state === 'untreated' && !resumesSomething(o) ? (reconnues ??= recognizedDestinations(l)).get(o.id) : undefined);
   const out: Virement[] = [];
   for (const op of ops.values()) {
-    if (op.origin !== 'imported' || op.accountId !== principal.id || op.amount >= 0 || isLocked(op) || op.date > today) continue;
+    if (op.origin !== 'imported' || op.accountId !== principal.id || op.amount === 0 || isLocked(op) || op.date > today) continue;
     const vers = destination(op);
     const compte = vers === undefined || vers === principal.id ? undefined : comptes.get(vers);
     if (!compte || compte.tracksSettlement) continue;
     const tirelires = (placees.get(compte.id) ?? []).filter((e) => e.openingDate <= op.date);
-    if (!tirelires.length) continue;
-    out.push({ op, autre: op.transferOperationId ? ops.get(op.transferOperationId) : undefined, compte, tirelires });
+    const retour = op.amount > 0;
+    if (retour ? !!compte.activeTo && op.date > compte.activeTo : !tirelires.length) continue;
+    out.push({ op, autre: op.transferOperationId ? ops.get(op.transferOperationId) : undefined, compte, tirelires, retour });
   }
-  return out.sort((a, b) => a.op.date.localeCompare(b.op.date) || (a.op.id < b.op.id ? -1 : 1));
+  return out.sort((a, b) => a.op.date.localeCompare(b.op.date) || Number(a.retour) - Number(b.retour) || (a.op.id < b.op.id ? -1 : 1));
 }
 
 /** Ce que chaque tirelire a déjà du virement, en positif, et ce qui n'a pas de part ; `verrouille` : l'autre côté porte des parts que l'utilisateur a arrêtées. */
@@ -204,18 +231,18 @@ const ordresVers = (l: Ledger, { op, compte }: Virement) => alive(l.plannedFlows
 
 const couverte = (flow: PlannedFlow, date: ISODate, amount: Cents, gesture: TransferSplitOccurrence['gesture']): Couverte => ({ key: occurrenceKey(flow.id, date), gesture, flowId: flow.id, flowName: flow.name, date, amount: Math.abs(amount), flow });
 
-/** Les occurrences des ordres vers le compte, « non reçues » à la date de lecture, de l'ouverture de ses tirelires au virement, de la plus ancienne à la plus récente. */
-function occurrencesNonRecues(l: Ledger, v: Virement, today: ISODate): Couverte[] {
+/** Les occurrences des ordres vers le compte, « non reçues » à la date de lecture, de l'ouverture de ses tirelires au virement, de la plus ancienne à la plus récente. `parOccurrence` : ce qui se propose à chacune. */
+function occurrencesNonRecues(l: Ledger, v: Virement, today: ISODate, parOccurrence: () => Map<string, OccurrenceProposal[]>): Couverte[] {
   const { op, tirelires } = v;
   const depuis = tirelires.reduce((d, e) => (e.openingDate < d ? e.openingDate : d), op.date);
   return ordresVers(l, v)
     .filter((f) => tracksOperations(l, f.accountId))
-    .flatMap((f) => flowOccurrences(l, f, depuis, op.date, today).flatMap((o) => (o.status === 'nonRecue' ? [couverte(f, o.date, f.amount, 'hidden')] : [])))
+    .flatMap((f) => flowOccurrences(l, f, depuis, op.date, today, parOccurrence()).flatMap((o) => (o.status === 'nonRecue' ? [couverte(f, o.date, f.amount, 'hidden')] : [])))
     .sort((a, b) => a.date.localeCompare(b.date) || a.flowId.localeCompare(b.flowId));
 }
 
 /** Les occurrences que le virement couvre (#817, point 4 ; #835), parmi elles des « non reçues ». */
-function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[]): Couverte[] {
+function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[], propositions: MatchProposal[]): Couverte[] {
   const { op, autre } = v;
   const montant = -op.amount;
   const cotes = [op, ...(autre ? [autre] : [])];
@@ -224,7 +251,7 @@ function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[]): Co
   const reprise = ((): Couverte | undefined => {
     const deja = dejaReprise(l, v);
     if (deja) return { ...couverte(deja.flow, deja.date, deja.amount, 'resumed'), already: true };
-    const proposees = proposeMatches(l, '0000-01-01', '9999-12-31').filter((m) => cotes.some((c) => c.id === m.operationId));
+    const proposees = propositions.filter((m) => cotes.some((c) => c.id === m.operationId));
     const flow = proposees.length === 1 ? ordres.find((f) => f.id === proposees[0]!.flowId) : undefined;
     // La seule occurrence proposée se reprend, le virement fût-il plus petit que l'ordre et hors tolérance (#835).
     if (flow) return { ...couverte(flow, proposees[0]!.expectedDate, flow.amount, 'resumed'), match: proposees[0]! };
@@ -283,21 +310,186 @@ function prorata(surplus: Cents, rangs: Array<{ tirelireId: Id; cruise: Cents }>
   return new Map(parts.map((p) => [p.id, p.amount]));
 }
 
-/** La répartition du virement, lue sur un grand livre où ceux d'avant sont répartis ; rien quand elle ne se propose pas. */
-function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today: ISODate): Proposee | undefined {
-  const { op, compte, tirelires } = v;
-  const montant = -op.amount;
-  const actuel = dejaReparti(v, parts);
-  if (actuel.verrouille || actuel.reste === 0) return undefined;
-  const reprise = dejaReprise(l, v);
-  if (reprise && Math.abs(reprise.flow.amount) === montant) return undefined;
+/** Les tirelires que concerne le compte : placées là, dont une écriture ou le solde initial y porte une part, ou que paie un flux de ce compte. */
+function hebergees(l: Ledger, compte: Id, tirelires: (f: PlannedFlow) => Id[]): Set<Id> {
+  const out = new Set(alive(l.tirelires).flatMap((e) => (e.placement.some((p) => p.accountId === compte) || e.openingBalances.some((o) => o.accountId === compte) ? [e.id] : [])));
+  const surLeCompte = new Set(l.operations.flatMap((o) => (o.accountId === compte || o.transferAccountId === compte ? [o.id] : [])));
+  for (const s of l.subOperations) if (s.tirelireId && surLeCompte.has(s.operationId)) out.add(s.tirelireId);
+  for (const f of alive(l.plannedFlows)) if (f.accountId === compte) for (const id of tirelires(f)) out.add(id);
+  return out;
+}
 
+/**
+ * Le grand livre réduit à ce que les calculs lisent d'un seul compte d'accueil (#823, point 15) : ses tirelires ; les
+ * flux et les opérations qui les touchent, ou qui touchent le compte, telles que tout le grand livre les lit (`lues`) ;
+ * ce qui se propose à ces flux (`propositions`) ; et la dernière importée de chaque compte. Le plan qui s'y calcule est celui de tous
+ * (principe 13) ; seul ce qu'il dit de ce compte et des besoins de ses tirelires s'y lit.
+ */
+function reduitAuCompte(l: Ledger, compte: Id, propositions: OccurrenceProposal[], lues: Map<Id, Operation>): Ledger {
+  const categories = new Map(alive(l.categories).map((c) => [c.id, c]));
+  const tirelires = (f: PlannedFlow) => (flowAllocation(f, categories) ?? []).flatMap((x) => (x.tirelireId ? [x.tirelireId] : []));
+  const siennes = hebergees(l, compte, tirelires);
+  const flux = new Set(
+    l.plannedFlows.flatMap((f) =>
+      f.accountId === compte || f.counterpartAccountId === compte || tirelires(f).some((id) => siennes.has(id)) ? [f.id] : [],
+    ),
+  );
+  const parts = new Set(l.subOperations.flatMap((s) => (s.tirelireId && siennes.has(s.tirelireId) ? [s.operationId] : [])));
+  const seProposent = new Set(propositions.flatMap((p) => (flux.has(p.flowId) ? [p.operationId] : [])));
+  const dernieres = dernieresImportees(l);
+  const gardees = new Set(
+    l.operations.flatMap((o) =>
+      o.accountId === compte || o.transferAccountId === compte || parts.has(o.id) || (o.plannedFlowId && flux.has(o.plannedFlowId)) || seProposent.has(o.id) || lues.get(o.id)?.transferAccountId === compte || dernieres.has(o) ? [o.id] : [],
+    ),
+  );
+  // Ce qu'une opération gardée reprend, ce qui la reprend, et l'autre côté de son virement, restent avec elle.
+  for (let avant = -1; avant !== gardees.size; ) {
+    avant = gardees.size;
+    for (const o of l.operations)
+      for (const lien of [o.resumedOperationId, o.transferOperationId]) {
+        if (!lien) continue;
+        if (gardees.has(o.id)) gardees.add(lien);
+        else if (gardees.has(lien)) gardees.add(o.id);
+      }
+  }
+  const operations = l.operations.filter((o) => gardees.has(o.id));
+  for (const o of operations) if (o.plannedFlowId) flux.add(o.plannedFlowId);
+  return {
+    ...l,
+    tirelires: l.tirelires.filter((e) => siennes.has(e.id)),
+    plannedFlows: l.plannedFlows.filter((f) => flux.has(f.id)),
+    operations,
+    subOperations: l.subOperations.filter((s) => gardees.has(s.operationId)),
+  };
+}
+
+/** Ce que la proposition dit d'un retour d'un compte au solde inconnu (#823, point 13). */
+const retourInconnuDit = (compte: string): string => `Le solde de départ de « ${compte} » n’est pas connu : ce qui y était déjà n’est pas compté, et aurait pu revenir d’abord.`;
+
+/** La phrase d'un retour qui prend à une tirelire plus que ce qui était à ramener (#823, point 10), sur ces parts ; rien sur un compte clos. */
+function auDelaDuRetour(split: Pick<TransferSplit, 'parts' | 'closedAccount'>, parts: Map<Id, Cents>): { beyondReturnNote?: string } {
+  const noms = split.parts.filter((p) => (parts.get(p.tirelireId) ?? 0) > (p.toReturn ?? 0)).map((p) => `« ${p.tirelireName} »`);
+  if (!noms.length || split.closedAccount) return {};
+  return { beyondReturnNote: `Ce retour prend plus que ce qui était à ramener pour ${noms.join(', ')} : ${noms.length > 1 ? 'ces tirelires ne contiennent' : 'cette tirelire ne contient'} pas moins, et ce qui n’était pas à ramener se lira de nouveau comme à virer.` };
+}
+
+/** Ce qu'une tirelire tient sur le compte, au plus bas des jours de `depuis` à `jusqua` : les jours où une écriture ou un début de période le change. */
+function tenuAuPlusBas(idx: ReturnType<typeof indexLedger>, e: Tirelire, compte: Id, depuis: ISODate, jusqua: ISODate): Cents {
+  const jours = new Set([depuis]);
+  for (const { date } of idx.entriesByTirelire.get(e.id) ?? []) if (date > depuis && date <= jusqua) jours.add(date);
+  for (let p = nextPeriod(budgetPeriodContaining(depuis, idx.startDay), idx.startDay); p.start <= jusqua; p = nextPeriod(p, idx.startDay)) jours.add(p.start);
+  return Math.max(0, Math.min(...[...jours].map((d) => tirelireComponents(e, idx, d).get(compte) ?? 0)));
+}
+
+/** L'occurrence qu'un retour reprend (#823, point 12) : la sienne, ou la seule qui se propose, d'un flux de virement qui revient de ce compte. */
+function occurrenceDuRetour(l: Ledger, v: Virement, propositions: MatchProposal[]): Couverte[] {
+  const { op, autre, compte } = v;
+  const deja = dejaReprise(l, v);
+  if (deja) return [{ ...couverte(deja.flow, deja.date, deja.amount, 'resumed'), already: true }];
+  const revient = alive(l.plannedFlows).filter(
+    (f) => f.kind === 'transfer' && ((f.accountId === compte.id && f.counterpartAccountId === op.accountId && f.amount < 0) || (f.accountId === op.accountId && f.counterpartAccountId === compte.id && f.amount > 0)),
+  );
+  if (!revient.length) return [];
+  const proposees = propositions.filter((m) => m.operationId === op.id || m.operationId === autre?.id);
+  const flow = proposees.length === 1 ? revient.find((f) => f.id === proposees[0]!.flowId) : undefined;
+  return flow ? [{ ...couverte(flow, proposees[0]!.expectedDate, flow.amount, 'resumed'), match: proposees[0]! }] : [];
+}
+
+/** La répartition d'un retour (#823, point 8), lue au jour du retour, sans lui (`nu`), sur un grand livre où ceux d'avant sont répartis. */
+function repartirRetour(l: Ledger, nu: Ledger, v: Virement, actuel: Map<Id, Cents>, propositions: MatchProposal[], today: ISODate): Proposee | undefined {
+  const { op, compte } = v;
   const inconnu = !hasKnownBalance(l, compte);
-  const livre = inconnu ? soldeDeDepartNul(sans(l, v), compte.id) : sans(l, v);
+  const livre = inconnu ? soldeDeDepartNul(nu, compte.id) : nu;
+  const idx = indexLedger(livre);
+  const placees = new Set(v.tirelires.map((e) => e.id));
+  const tirelires = alive(livre.tirelires).filter((e) => e.openingDate <= op.date);
+  const tenus = new Map(tirelires.map((e) => [e.id, tenuAuPlusBas(idx, e, compte.id, op.date, today)]));
+  const concernees = tirelires.filter((e) => placees.has(e.id) || tenus.get(e.id)! > 0);
+  if (!concernees.length) return undefined;
+
   const plan = computePlan(livre, op.date);
   const transfer = plan.transfers.find((t) => t.accountId === compte.id);
-  const nonRecues = occurrencesNonRecues(l, v, today);
-  const couvertes = occurrencesCouvertes(l, v, nonRecues);
+  const ordre = (id: Id) => transfer?.orders.find((o) => o.tirelireId === id);
+  const rangs = financingOrder(concernees.map((e) => ({ tirelireId: e.id, tirelireName: e.name, toReturn: ordre(e.id)?.back ?? 0, before: ordre(e.id)?.back ? ordre(e.id)?.before : undefined })), plan.lines);
+  const fromUnallocated = Math.min(op.amount, Math.max(0, transfer?.surplus ?? 0));
+  let reste = op.amount - fromUnallocated;
+  const parts = new Map<Id, Cents>();
+  const prendre = (id: Id, auPlus: Cents) => {
+    const deja = parts.get(id) ?? 0;
+    const pris = Math.min(reste, auPlus, tenus.get(id)! - deja);
+    parts.set(id, deja + pris);
+    reste -= pris;
+  };
+  // Ce qui est à ramener avant une date limite d'abord, la plus proche en tête ; le tri garde l'ordre de financement à égalité.
+  for (const r of [...rangs].sort((a, b) => (a.before ?? '9999-12-31').localeCompare(b.before ?? '9999-12-31'))) prendre(r.tirelireId, r.toReturn);
+  for (const r of [...rangs].reverse()) prendre(r.tirelireId, reste);
+
+  if ([...new Set([...parts.keys(), ...actuel.keys()])].every((id) => (parts.get(id) ?? 0) === (actuel.get(id) ?? 0))) return undefined;
+  const couvertes = occurrenceDuRetour(l, v, propositions);
+  const clos = !!compte.activeTo && compte.activeTo < today;
+  const lignes = rangs.map((r): TransferSplitPart => ({ tirelireId: r.tirelireId, tirelireName: r.tirelireName, amount: parts.get(r.tirelireId)!, filled: 0, advance: 0, missing: 0, toReturn: r.toReturn, held: tenus.get(r.tirelireId)! }));
+  return {
+    reduit: l,
+    virement: v,
+    couvertes,
+    split: {
+      operationId: op.id,
+      operationLabel: op.label,
+      date: op.date,
+      amount: op.amount,
+      accountId: compte.id,
+      accountName: compte.name,
+      parts: lignes,
+      unallocated: fromUnallocated + reste,
+      forCharges: 0,
+      occurrences: couvertes.map(sansFlux),
+      ...(inconnu ? { unknownBalanceNote: retourInconnuDit(compte.name) } : {}),
+      ...(clos ? { closedAccount: true as const } : {}),
+      oneOff: ponctuelle(couvertes, op.amount),
+      takenBack: { fromUnallocated, uncovered: reste },
+      ...auDelaDuRetour({ parts: lignes, ...(clos ? { closedAccount: true as const } : {}) }, parts),
+    },
+  };
+}
+
+const sansFlux = ({ flow: _flow, match: _match, ...o }: Couverte): TransferSplitOccurrence => o;
+
+/** Le virement reprend une occurrence, plus grand que son flux et hors de sa tolérance (D96, #835). */
+function ponctuelle(couvertes: Couverte[], montant: Cents): boolean {
+  const flow = couvertes.find((o) => o.gesture === 'resumed')?.flow;
+  return !!flow && montant > Math.abs(flow.amount) && !amountWithinTolerance(flow, Math.sign(flow.amount) * montant).ok;
+}
+
+/** Ce qui se propose sur tout le grand livre, et ne se relit pas tant qu'aucun virement réparti ne le change (#823, point 15). */
+interface Lectures {
+  /** Ce qui se propose aux flux (`proposeMatches`). */
+  propositions: () => MatchProposal[];
+  /** Les mêmes, par occurrence (`proposalsByOccurrence`). */
+  parOccurrence: () => Map<string, OccurrenceProposal[]>;
+}
+
+/** La répartition du virement, lue sur un grand livre où ceux d'avant sont répartis ; rien quand elle ne se propose pas. `lectures` : ce qui s'y propose aux flux. */
+function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { propositions, parOccurrence }: Lectures, today: ISODate): Proposee | undefined {
+  const { op, compte, tirelires } = v;
+  const montant = Math.abs(op.amount);
+  const actuel = dejaReparti(v, parts);
+  if (actuel.verrouille || actuel.reste === 0) return undefined;
+  const reprise = dejaReprise(tout, v);
+  if (reprise && Math.abs(reprise.flow.amount) === montant) return undefined;
+  // Le plan se calcule sans le virement : ce qui se propose alors aux flux, et les virements qu'un libellé fait supposer, se lisent sur tout le grand livre.
+  const sansLui = sans(tout, v);
+  const seProposentSansLui = proposalsByOccurrence(sansLui, proposeMatches(pourLesFlux(sansLui), '0000-01-01', '9999-12-31'));
+  const lues = new Map(operationsAsRead(sansLui).flatMap((o, i) => (o === sansLui.operations[i] ? [] : [[o.id, o] as const])));
+  const l = reduitAuCompte(tout, compte.id, [...parOccurrence().values(), ...seProposentSansLui.values()].flat(), lues);
+  const nu = readPartAs(withProposalsOf(sans(l, v), seProposentSansLui), lues);
+  if (v.retour) return repartirRetour(l, nu, v, actuel.parTirelire, propositions(), today);
+
+  const inconnu = !hasKnownBalance(l, compte);
+  const livre = inconnu ? soldeDeDepartNul(nu, compte.id) : nu;
+  const plan = computePlan(livre, op.date);
+  const transfer = plan.transfers.find((t) => t.accountId === compte.id);
+  const nonRecues = occurrencesNonRecues(l, v, today, parOccurrence);
+  const couvertes = occurrencesCouvertes(l, v, nonRecues, propositions());
   const debut = budgetPeriodContaining(op.date, l.settings.periodStartDay).start;
   const charges = (transfer?.charges?.remaining ?? 0) + (transfer?.charges?.amount ?? 0) * couvertes.filter((o) => o.date < debut).length;
   if (actuel.reste > 0 && actuel.reste <= charges) return undefined;
@@ -305,17 +497,22 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
   // Clos depuis, le compte se lit à sa clôture (#12) : le plan n'y demande plus rien après elle, mais les parts restent celles d'avant.
   const clos = !!compte.activeTo && op.date <= compte.activeTo && compte.activeTo < today;
   const lu = clos ? compte.activeTo! : today;
-  const lecture = lu === op.date ? transfer : computePlan(livre, lu).transfers.find((t) => t.accountId === compte.id);
+  const sien = (plan: Plan) => plan.transfers.find((t) => t.accountId === compte.id);
+  // Rien ne manque au jour du virement : rien n'est à comparer à la date de lecture, et le plan ne s'y calcule pas (#823, point 15).
+  const manqueQuelquePart = tirelires.some((e) => transfer && remainingToTransfer(transfer, e.id));
+  const lecture = lu === op.date || !manqueQuelquePart ? transfer : sien(computePlan(livre, lu));
   // Au solde inconnu, le retard se compte sur les ordres non reçus des périodes passées, celui que le virement reprend compris.
   const enRetard = inconnu ? partsDesOrdres(l, [...new Map([...nonRecues, ...couvertes].filter((o) => o.date < debut).map((o) => [o.key, o])).values()]) : undefined;
-  // La part permanente est celle que le plan donne sur le solde inconnu ; un plan de plus seulement quand elle peut différer (point 16).
-  const permanente = inconnu && paieUneDepense(l, compte.id) ? computePlan(sans(l, v), op.date).transfers.find((t) => t.accountId === compte.id) : transfer;
+  // La part permanente est celle que le plan donne sur le solde inconnu ; un plan de plus seulement quand elle peut différer, et compter (point 16 ; #823, point 15).
+  let permanente = paieUneDepense(l, compte.id) ? undefined : { t: transfer };
   const manque = (id: Id) => {
     const lire = (t: typeof transfer) => Math.max(0, (t && remainingToTransfer(t, id)?.amount) ?? 0);
     const lue = Math.min(lire(transfer), lire(lecture));
-    if (!enRetard) return lue;
     // Un pourcentage négatif, qu'aucun geste n'écrit, ne retire rien à la tirelire.
-    return Math.min(lue, (permanente?.orders.find((o) => o.tirelireId === id)?.standing ?? 0) + Math.max(0, enRetard.get(id) ?? 0));
+    const retard = Math.max(0, enRetard?.get(id) ?? 0);
+    if (!enRetard || lue <= retard) return lue;
+    permanente ??= { t: sien(computePlan(nu, op.date)) };
+    return Math.min(lue, (permanente.t?.orders.find((o) => o.tirelireId === id)?.standing ?? 0) + retard);
   };
   const forCharges = Math.min(montant, charges);
   let reste = montant - forCharges;
@@ -334,8 +531,8 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
   });
   const proposees = new Map(lignes.map((p) => [p.tirelireId, p.amount]));
   if ([...new Set([...proposees.keys(), ...actuel.parTirelire.keys()])].every((id) => (proposees.get(id) ?? 0) === (actuel.parTirelire.get(id) ?? 0))) return undefined;
-  const reprend = couvertes.find((o) => o.gesture === 'resumed');
   return {
+    reduit: l,
     virement: v,
     couvertes,
     split: {
@@ -348,32 +545,48 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
       parts: lignes,
       unallocated: montant - lignes.reduce((s, p) => s + p.amount, 0),
       forCharges,
-      occurrences: couvertes.map(({ flow: _flow, match: _match, ...o }) => o),
+      occurrences: couvertes.map(sansFlux),
       ...(inconnu ? { unknownBalanceNote: soldeInconnuDit(compte.name, lignes.some((p) => p.advance > 0)) } : {}),
       ...(clos ? { closedAccount: true as const } : {}),
-      oneOff: !!reprend && montant > Math.abs(reprend.flow.amount) && !amountWithinTolerance(reprend.flow, Math.sign(reprend.flow.amount) * montant).ok,
+      oneOff: ponctuelle(couvertes, montant),
     },
   };
+}
+
+/** Le grand livre sans les opérations qu'aucun flux ne lit : verrouillées, elles ne reprennent rien et rien ne les reprend. */
+function pourLesFlux(l: Ledger): Ledger {
+  const reprises = new Set(l.operations.flatMap((o) => (o.resumedOperationId ? [o.resumedOperationId] : [])));
+  return { ...l, operations: l.operations.filter((o) => !isLocked(o) || resumesSomething(o) || reprises.has(o.id)), subOperations: [] };
+}
+
+/** Les montants des opérations qui se proposent seulement comme virement : l'autre côté peut en être une du même montant. */
+function montantsDouteux(l: Ledger): Set<Cents> {
+  const doutes = new Set(transferDoubts(l).map((d) => d.operationId));
+  return doutes.size ? new Set(alive(l.operations).flatMap((o) => (doutes.has(o.id) ? [Math.abs(o.amount)] : []))) : new Set();
+}
+
+/** La dernière opération importée de chaque compte, qui dit jusqu'où il est connu. */
+function dernieresImportees(l: Ledger): Set<Operation> {
+  const out = new Map<Id, Operation>();
+  for (const o of alive(l.operations)) if (o.origin === 'imported' && o.date > (out.get(o.accountId)?.date ?? '')) out.set(o.accountId, o);
+  return new Set(out.values());
 }
 
 /**
  * Le grand livre réduit aux opérations que lisent les calculs d'une répartition, pour ne pas en relire des années
  * à chaque virement : les virements à répartir ; celles qui portent un lien, un virement ou une part de tirelire ; celles qui se proposent à un
  * flux ou comme virement, avec les montants qui peuvent en être l'autre côté ; et la dernière importée de chaque
- * compte, qui dit jusqu'où il est connu. Les autres ne pèsent que sur le solde des comptes, que rien n'en lit ici.
+ * compte, qui dit jusqu'où il est connu ; et celles d'un compte d'où revient un retour, dont le solde se lit. Les autres
+ * ne pèsent que sur le solde des comptes, que rien n'en lit ici.
  */
 function allege(l: Ledger, candidats: Virement[]): Ledger {
   const gardees = new Set([...candidats.map((v) => v.op.id), ...[...occurrenceProposals(l).values()].flatMap((ps) => ps.map((p) => p.operationId))]);
   const tirelires = new Set(l.subOperations.flatMap((s) => (s.tirelireId ? [s.operationId] : [])));
-  const doutes = new Set(transferDoubts(l).map((d) => d.operationId));
-  const montantsDouteux = new Set<Cents>();
-  const dernieres = new Map<Id, Operation>();
-  for (const o of alive(l.operations)) {
-    if (doutes.has(o.id)) montantsDouteux.add(Math.abs(o.amount));
-    if (o.origin === 'imported' && o.date > (dernieres.get(o.accountId)?.date ?? '')) dernieres.set(o.accountId, o);
-  }
+  const doutes = montantsDouteux(l);
+  const dernieres = dernieresImportees(l);
+  const rendent = new Set(candidats.flatMap((v) => (v.retour ? [v.compte.id] : [])));
   const operations = l.operations.filter(
-    (o) => o.origin === 'manual' || !!o.transferAccountId || resumesSomething(o) || gardees.has(o.id) || tirelires.has(o.id) || montantsDouteux.has(Math.abs(o.amount)) || dernieres.get(o.accountId) === o,
+    (o) => o.origin === 'manual' || !!o.transferAccountId || resumesSomething(o) || gardees.has(o.id) || tirelires.has(o.id) || doutes.has(Math.abs(o.amount)) || dernieres.has(o) || rendent.has(o.accountId),
   );
   const ids = new Set(operations.map((o) => o.id));
   return { ...l, operations, subOperations: l.subOperations.filter((s) => ids.has(s.operationId)) };
@@ -387,12 +600,20 @@ function proposees(l: Ledger, today: ISODate, jusqua?: Id): Proposee[] {
   const parts = new Map<Id, SubOperation[]>();
   for (const s of liveSubOperations(l.subOperations)) parts.set(s.operationId, [...(parts.get(s.operationId) ?? []), s]);
   let suite = allege(l, candidats);
+  let lues: MatchProposal[] | undefined;
+  let rangees: Map<string, OccurrenceProposal[]> | undefined;
+  // Les propositions des flux ne se relisent qu'une fois un virement réparti.
+  const propositions = () => (lues ??= proposeMatches(pourLesFlux(suite), '0000-01-01', '9999-12-31'));
+  const lectures: Lectures = { propositions, parOccurrence: () => (rangees ??= proposalsByOccurrence(suite, propositions())) };
   for (const v of candidats) {
-    const p = repartir(suite, v, parts, today);
-    const patch = p && ecrire(suite, p, montants(p.split), new Set());
+    const p = repartir(suite, v, parts, lectures, today);
+    // Désigner un compte apparie sur tout le grand livre ; le reste ne touche que ce qui est réduit au compte.
+    const patch = p && ecrire(v.op.transferAccountId ? p.reduit : suite, p, montants(p.split), new Set());
     if (p) out.push(patch ? p : { ...p, protegee: true });
     if (v.op.id === jusqua) break;
-    if (patch) suite = applyPatchToLedger(suite, patch);
+    if (!patch) continue;
+    suite = applyPatchToLedger(suite, patch);
+    lues = rangees = undefined;
   }
   return out;
 }
@@ -400,7 +621,7 @@ function proposees(l: Ledger, today: ISODate, jusqua?: Id): Proposee[] {
 const montants = (split: TransferSplit): Map<Id, Cents> => new Map(split.parts.map((p) => [p.tirelireId, p.amount]));
 
 /**
- * Les virements importés dont la répartition se propose à la date de lecture `today` (#817), du plus ancien
+ * Les virements et les retours importés dont la répartition se propose à la date de lecture `today` (#817, #823), du plus ancien
  * au plus récent, chacun lu comme si les précédents étaient validés tels que proposés. Rien ne s'écrit (I10).
  */
 export function transferSplits(ledger: Ledger, today: ISODate): TransferSplit[] {
@@ -420,9 +641,13 @@ export function checkTransferSplit(split: TransferSplit, inputs: TransferSplitIn
     if (p.amount < 0) return { ok: false, message: `La part de « ${t.tirelireName} » est négative : indiquez un montant à partir de zéro.` };
     somme += p.amount;
   }
+  for (const p of split.takenBack ? inputs : []) {
+    const t = split.parts.find((x) => x.tirelireId === p.tirelireId)!;
+    if (p.amount! > t.held!) return { ok: false, message: `« ${t.tirelireName} » ne tient que ${formatCents(t.held!)} sur « ${split.accountName} » : sa part ne peut pas les dépasser.` };
+  }
   if (somme > split.amount) return { ok: false, message: `Les parts font ${formatCents(somme)}, plus que les ${formatCents(split.amount)} du virement.` };
   const unallocated = split.amount - somme;
-  return { ok: true, unallocated, forCharges: Math.min(unallocated, split.forCharges) };
+  return { ok: true, unallocated, forCharges: Math.min(unallocated, split.forCharges), ...(split.takenBack ? auDelaDuRetour(split, new Map(inputs.map((p) => [p.tirelireId, p.amount!]))) : {}) };
 }
 
 export interface TransferSplitChoice {
@@ -461,6 +686,38 @@ export function acceptTransferSplit(ledger: Ledger, operationId: Id, today: ISOD
   if (!ecrite) return protegee;
   const refus = patch.refus?.[0];
   return refus ? { ok: false, message: refus.message } : { ok: true, split: p.split, patch };
+}
+
+/**
+ * Valider ensemble plusieurs répartitions proposées (#823, partie A), telles quelles : celles que `operationIds`
+ * nomme, dans leur ordre, de la plus ancienne à la plus récente, chacune comme `transferSplits` la rend. Celles
+ * qui ne sont pas nommées ne sont pas touchées, et ne changent pas les parts des autres. Tout, ou rien avec le refus, qui
+ * nomme l'opération.
+ */
+export function acceptTransferSplits(ledger: Ledger, operationIds: Id[], today: ISODate): { ok: true; splits: TransferSplit[]; patch: Patch } | { ok: false; message: string } {
+  if (!operationIds.length) return { ok: false, message: 'Aucune répartition n’est choisie.' };
+  const choisies = new Set(operationIds);
+  const retenues = proposees(lectureUnie(ledger), today).filter((p) => choisies.has(p.split.operationId));
+  const nommer = (label: string, date: ISODate, amount: Cents) => `« ${label} » du ${shortDate(date)}, de ${formatCents(Math.abs(amount))}`;
+  if (retenues.length < choisies.size) {
+    const absente = operationIds.find((id) => !retenues.some((p) => p.split.operationId === id));
+    const op = ledger.operations.find((o) => o.id === absente);
+    return { ok: false, message: op ? `Aucune répartition ne se propose pour ${nommer(op.label, op.date, op.amount)}.` : PLUS_PROPOSEE };
+  }
+  let refus: string | undefined;
+  const patch = surLectureUnie(ledger, (l) => {
+    let w = l;
+    for (const p of retenues) {
+      const ecrit = p.protegee ? undefined : ecrire(w, p, montants(p.split), new Set());
+      if (!ecrit || ecrit.refus?.length) {
+        refus = `${nommer(p.split.operationLabel, p.split.date, p.split.amount)} : ${ecrit?.refus?.[0]?.message ?? MESSAGE_PROTEGEE}`;
+        return emptyPatch();
+      }
+      w = applyPatchToLedger(w, ecrit);
+    }
+    return difference(l, w);
+  });
+  return refus === undefined ? { ok: true, splits: retenues.map((p) => p.split), patch } : { ok: false, message: refus };
 }
 
 /** « Laisser non affecté » (#817, point 9) : l'opération garde les parts qu'elle a, se verrouille, et ne se propose plus (D22). */
@@ -510,7 +767,7 @@ function ecrire(l: Ledger, { split, couvertes }: Proposee, parts: Map<Id, Cents>
     if (amount === 0) return [];
     // La part que la tirelire avait déjà reste la même ligne, avec sa catégorie (D09).
     const x = avant.find((s) => s.tirelireId === tirelireId && !s.parentId && !avant.some((y) => y.parentId === s.id));
-    return [{ ...(x ? { id: x.id, ...(x.categoryId ? { categoryId: x.categoryId } : {}) } : {}), tirelireId, share: { kind: 'fixed', amount: -amount } }];
+    return [{ ...(x ? { id: x.id, ...(x.categoryId ? { categoryId: x.categoryId } : {}) } : {}), tirelireId, share: { kind: 'fixed', amount: Math.sign(op.amount) * amount } }];
   });
   try {
     appliquer(editDivision(w, op.id, drafts, gardee && split.oneOff ? { oneOff: true } : {}));

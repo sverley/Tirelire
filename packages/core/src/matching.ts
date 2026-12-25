@@ -447,9 +447,8 @@ const parId = (a: Operation, b: Operation) => (a.id < b.id ? -1 : a.id > b.id ? 
 function occurrenceTakers(ledger: Ledger): Map<string, Operation[]> {
   const out = new Map<string, Operation[]>();
   const dates = occurrenceDatesById(ledger);
-  for (const o of [...alive(ledger.operations)].sort(parId)) {
-    if (!o.plannedFlowId || !o.plannedDate) continue;
-    const key = occurrenceKey(o.plannedFlowId, dates.get(o.id)!);
+  for (const o of ledger.operations.filter((x) => !x.deletedAt && x.plannedFlowId && x.plannedDate).sort(parId)) {
+    const key = occurrenceKey(o.plannedFlowId!, dates.get(o.id)!);
     out.set(key, [...(out.get(key) ?? []), o]);
   }
   return out;
@@ -458,7 +457,7 @@ function occurrenceTakers(ledger: Ledger): Map<string, Operation[]> {
 /** Pour chaque saisie reprise, les opérations vivantes qui la reprennent, rangées par identifiant. */
 function entryResumers(ledger: Ledger): Map<Id, Operation[]> {
   const out = new Map<Id, Operation[]>();
-  for (const o of [...alive(ledger.operations)].sort(parId)) if (o.resumedOperationId) out.set(o.resumedOperationId, [...(out.get(o.resumedOperationId) ?? []), o]);
+  for (const o of ledger.operations.filter((x) => !x.deletedAt && x.resumedOperationId).sort(parId)) out.set(o.resumedOperationId!, [...(out.get(o.resumedOperationId!) ?? []), o]);
   return out;
 }
 
@@ -752,13 +751,28 @@ export function labelRecognizer(motif: string): (op: Operation) => LabelRecognit
     return () => undefined;
   }
   const parts = literalParts(motif)?.map(labelWords);
-  return (op) => {
+  const lire = (op: Operation): LabelRecognition => {
     if (re.test(op.label) || re.test(op.normalizedLabel) || re.test(op.details ?? '')) return 'exact';
     if (!parts) return undefined;
     // Chaque partie, sur le libellé ou le libellé complet, sa fin seule pouvant manquer ; la plus faible décide.
     const score = Math.min(...parts.map((p) => Math.max(cutScore(p, motsDuTexte(op.label)), op.details ? cutScore(p, motsDuTexte(op.details)) : 0)));
     return score >= LABEL_SCORE_MIN ? 'souple' : undefined;
   };
+  return (op) => {
+    const lues = reconnaissancesDe(op);
+    if (!lues.has(motif)) lues.set(motif, lire(op));
+    return lues.get(motif);
+  };
+}
+
+/** Ce que les motifs déjà lus reconnaissent d'une opération, tant que ses libellés sont les mêmes : une répartition relit les mêmes à chaque virement (#823, point 15). */
+const reconnaissances = new WeakMap<Operation, { label: string; normalizedLabel: string; details: string | undefined; lues: Map<string, LabelRecognition> }>();
+function reconnaissancesDe(op: Operation): Map<string, LabelRecognition> {
+  const vu = reconnaissances.get(op);
+  if (vu && vu.label === op.label && vu.normalizedLabel === op.normalizedLabel && vu.details === op.details && vu.lues.size < 256) return vu.lues;
+  const lues = new Map<string, LabelRecognition>();
+  reconnaissances.set(op, { label: op.label, normalizedLabel: op.normalizedLabel, details: op.details, lues });
+  return lues;
 }
 
 /**
@@ -1663,14 +1677,17 @@ function parNote(a: { score: number }, b: { score: number }): number {
 }
 
 const toutesDates = { from: '0000-01-01' as ISODate, to: '9999-12-31' as ISODate };
-const proposalsCache = new WeakMap<Operation[], { empreinte: string; byKey: Map<string, OccurrenceProposal[]> }>();
+const proposalsCache = new WeakMap<Operation[], { empreinte: unknown[]; byKey: Map<string, OccurrenceProposal[]> }>();
 
-/** Ce que lit `proposeMatches`, en une chaîne : le cache de `occurrenceProposals` ne sert que sur la même. */
-function empreinteDesPropositions(ledger: Ledger): string {
-  const ops = ledger.operations.map((o) =>
-    [o.id, o.date, o.amount, o.state, o.origin, o.accountId, o.label, o.normalizedLabel, o.details, o.plannedFlowId, o.plannedDate, o.resumedOperationId, o.transferAccountId, o.deletedAt].join('|'),
-  );
-  return `${ops.join('\n')}\n${JSON.stringify(ledger.plannedFlows)}\n${JSON.stringify(ledger.accounts)}`;
+/** Ce que lit `proposeMatches`, champ par champ : le cache de `occurrenceProposals` ne sert que sur le même. */
+function empreinteDesPropositions(ledger: Ledger): unknown[] {
+  // Des comptes, seuls comptent ceux qui vivent, leur nom et leur nature (`transferRecognitions`).
+  const lus: unknown[] = [JSON.stringify(ledger.plannedFlows), JSON.stringify(ledger.accounts.map((a) => [a.id, a.name, a.kind, a.deletedAt]))];
+  // Verrouillée et sans reprise, une opération ne se propose à rien et ne prend aucune occurrence.
+  for (const o of ledger.operations)
+    if (!isLocked(o) || resumesSomething(o))
+      lus.push(o.id, o.date, o.amount, o.state, o.origin, o.accountId, o.label, o.normalizedLabel, o.details, o.plannedFlowId, o.plannedDate, o.resumedOperationId, o.transferAccountId, o.deletedAt);
+  return lus;
 }
 
 /**
@@ -1686,10 +1703,23 @@ export function occurrenceProposals(ledger: Ledger): Map<string, OccurrencePropo
   ledger = lectureUnie(ledger);
   const empreinte = empreinteDesPropositions(ledger);
   const c = proposalsCache.get(ledger.operations);
-  if (c && c.empreinte === empreinte) return c.byKey;
+  if (c && c.empreinte.length === empreinte.length && c.empreinte.every((x, i) => x === empreinte[i])) return c.byKey;
+  const byKey = proposalsByOccurrence(ledger, proposeMatches(ledger, toutesDates.from, toutesDates.to));
+  proposalsCache.set(ledger.operations, { empreinte, byKey });
+  return byKey;
+}
+
+/** `partie`, une partie d'un grand livre, se lira avec ce qui s'y propose, `byKey`, plutôt que de le relire (#823, point 15). */
+export function withProposalsOf(partie: Ledger, byKey: Map<string, OccurrenceProposal[]>): Ledger {
+  proposalsCache.set(partie.operations, { empreinte: empreinteDesPropositions(partie), byKey });
+  return partie;
+}
+
+/** `occurrenceProposals`, de propositions déjà lues sur tout le grand livre (`proposeMatches`). */
+export function proposalsByOccurrence(ledger: Ledger, matches: MatchProposal[]): Map<string, OccurrenceProposal[]> {
   const ops = new Map(ledger.operations.map((o) => [o.id, o]));
   const toutes: OccurrenceProposal[] = [];
-  for (const m of proposeMatches(ledger, toutesDates.from, toutesDates.to)) {
+  for (const m of matches) {
     if (m.resumedOperationId) continue;
     const op = ops.get(m.operationId)!;
     toutes.push({ ...m, operationDate: op.date, operationAmount: op.amount, retained: false });
@@ -1701,7 +1731,6 @@ export function occurrenceProposals(ledger: Ledger): Map<string, OccurrencePropo
     byKey.set(key, [...(byKey.get(key) ?? []), { ...p, retained: retenues.has(p) }]);
   }
   for (const l of byKey.values()) l.sort(parNoteDecroissante);
-  proposalsCache.set(ledger.operations, { empreinte, byKey });
   return byKey;
 }
 
