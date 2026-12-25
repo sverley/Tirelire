@@ -27,7 +27,7 @@ const OPTIONS: Record<string, Genre | null> = {
   '--tirelire': 'tirelire', '--tirelires': 'tirelire',
   '--compte': 'compte', '--comptes': 'compte', '--sur-compte': 'compte', '--compte-cible': 'compte', '--contrepartie': 'compte', '--attend-sur': 'compte',
   '--flux': 'flux', '--charges': 'flux', '--ordre': 'flux',
-  '--operation': null, '--operations': null, '--autre': null, '--garder': null, '--niveau': null, '--saisie': null, '--debit': null, '--credit': null, '--reprendre': null,
+  '--operation': null, '--operations': null, '--autre': null, '--garder': null, '--niveau': null, '--saisie': null, '--debit': null, '--credit': null, '--reprendre': null, '--retours': null,
   '--besoin': null, '--patron': null, '--profil': null, '--suit': null, '--depuis': null, '--automatisme': null,
 };
 const CHAMPS: Record<string, Genre> = { categoryId: 'categorie', tirelireId: 'tirelire', accountId: 'compte' };
@@ -46,6 +46,8 @@ function essais(c: Commande, a: Argument): Array<{ valeur: string; nomme: string
   // Un ordre désigne ses tirelires, et l'ordre enregistré, par leur identifiant ou leur nom (#25).
   if (`${c.nom} ${option}` === 'diviser-ordre --ordres')
     return refusees('tirelire', true).map((v) => ({ valeur: JSON.stringify([{ tirelires: [v] }]), nomme: v })).concat(refusees('flux', true).map((v) => ({ valeur: JSON.stringify([{ flowId: v }]), nomme: v })));
+  // De l'identifiant d'un retour à celui de sa tirelire (#514).
+  if (`${c.nom} ${option}` === 'reprendre-compte --tirelires-des-retours') return refusees('tirelire', false).map((v) => ({ valeur: JSON.stringify({ retour: v }), nomme: v }));
   if (/<json>|\.json>/.test(a.forme)) {
     const champs = Object.keys(CHAMPS).filter((k) => a.dit.includes(`« ${k} »`));
     if (!champs.length) return null;

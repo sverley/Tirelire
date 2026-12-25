@@ -233,6 +233,9 @@ Amendé le 22 décembre 2026 (#637) : plusieurs propositions vers un même compt
 une seule action groupée (D26), chacune nommée à l'aperçu et retirable avant le geste ; elle vaut la
 confirmation de chacune.
 
+Amendé le 25 décembre 2026 (#877) : quand la répartition d'un virement qu'on confirme, désigne ou apparie se propose, le
+geste la montre et attend la réponse avant de l'écrire (D21).
+
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
 
@@ -583,6 +586,16 @@ La validation d'ensemble écrit en une fois les répartitions cochées, telles q
 récente : en décocher une ne change pas les autres, et si l'une est refusée, rien n'est écrit. Elle ne corrige rien, ne se
 garde pas et ne se rejoue pas : c'est un geste, sur des opérations nommées.
 
+Amendé le 25 décembre 2026 (#877) : cette répartition se propose aussi **dans le geste** qui fait d'une opération un
+virement et la verrouille — confirmer le compte que son libellé désigne, choisir ce compte à la main, apparier deux
+lignes, confirmer plusieurs virements à la fois (D11). Quand elle se proposerait si l'opération n'était pas
+verrouillée, le geste la montre et n'écrit rien avant la réponse : valider, telle quelle ou corrigée, écrit le virement
+et sa répartition ensemble ; laisser non affecté écrit le virement seul, et rien ne se repropose ; fermer n'écrit rien.
+Une opération verrouillée qui porte déjà une part de tirelire n'est pas interrogée. Pour plusieurs à la fois, chaque
+répartition se lit une fois les précédentes validées, et une seule réponse, jamais choisie d'avance, vaut pour toutes.
+La question se pose avant d'écrire parce que « confirmé sans répartition » et « laissé non affecté » s'écrivent de même :
+un virement déjà confirmé ne se repropose pas.
+
 Amendé le 25 décembre 2026 (#25) : quand les ordres du compte sont rangés (D60) et que l'on sait lequel a fait le
 virement — il en reprend une occurrence, déjà validée ou seule à se proposer, ou son libellé est celui de cet ordre
 seul (D11) —, sa répartition ne va qu'aux tirelires que cet ordre nomme, ne couvre que des occurrences de cet ordre, et
@@ -930,6 +943,22 @@ plafond de position.
 
 Amendé le 25 décembre 2026 (#12) : une part qui vise un compte clos ne place rien, et le reste du placement se
 lit comme si elle n'y était pas (D56).
+
+Amendé le 25 décembre 2026 (#514) : **les tirelires d'un compte se reprennent sur le compte principal**, en un
+geste, depuis l'écran Comptes ou la ligne de commande. Le geste se propose pour tout autre compte qu'un compte
+tiers (D04), tant qu'il y reste une tirelire placée ou un retour à répartir ; rien ne le signale ailleurs.
+
+- **Ce qui s'écrit**, d'un seul tenant et après l'avoir montré, pour ce que l'utilisateur garde coché : la part
+  de chaque tirelire sur ce compte passe au compte principal, et ses autres parts ne changent pas ; chaque virement
+  confirmé de ce compte vers le compte principal que rien ne répartit reprend à sa tirelire ce qu'elle tient sur
+  ce compte, jamais plus, et la facture qu'il rembourse va à cette tirelire ; un ordre permanent que le budget
+  ne demande plus s'arrête la veille, ou se supprime s'il n'a pas de passé (D60).
+- **Ce qui ne se réécrit pas** : l'histoire. Les virements vers ce compte gardent leurs parts, et l'argent qui y
+  dort encore y reste, à ramener (D20, D52), jusqu'à ce qu'il soit viré. Ni montant, ni dotation, ni besoin, ni
+  catégorie ne change, et aucun solde de départ ne se déduit : sur un compte au solde inconnu, ce qui est à
+  ramener se dit d'après les seuls virements.
+- **Le geste vaut refus** de remettre sur ce compte une tirelire qu'on vient d'en reprendre, puisque l'argent y
+  dort encore (D96, « corriger ce placement ») ; ce refus se retire comme les autres.
 
 ### D39 · Une règle s'appelle un automatisme, et se crée depuis la recherche
 
@@ -3103,6 +3132,8 @@ elle attend de nouveau une réponse :
   et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
 
+Reprendre sur le compte principal les tirelires d'un compte (D38, #514) écrit ce refus pour leur placement.
+
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
 aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le
 refus ; seul un constat le fait. Accepter une proposition dont le refus ne tient plus le retire.
@@ -3158,7 +3189,8 @@ Dans le panneau d'une opération, un choix fermé écrit aussitôt la division d
 que le panneau la montre, et l'opération se verrouille au premier choix écrit (D22) ; un choix que le
 cœur refuse n'écrit rien. Un champ libre attend « Enregistrer » ; « Fermer » n'a rien à défaire. Ne
 sont pas écrits au clic : « Montant fixe » et « Pourcentage », qui vont avec la valeur à taper, et
-« Ajouter une ligne ». La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
+« Ajouter une ligne ». Le compte d'un virement n'y est pas écrit au clic non plus quand une répartition s'y propose, puisqu'elle va
+avec des montants à lire et à corriger (#877, D21). La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
 proposé ; tant que le panneau reste ouvert, il suit la catégorie et la tirelire de la première ligne,
 le motif corrigé s'écrit à « Enregistrer », et décocher la case le supprime.
 
