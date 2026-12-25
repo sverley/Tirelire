@@ -966,7 +966,7 @@
 <div class="card" style="margin-top:8px" data-sans-operation>
   <p style="margin-top:0">
     Aucune opération pour l'instant : votre budget et votre plan se tiennent sans elles ; des
-    opérations, importées d'un relevé ou saisies, les confronteront au réel.{readBilanOpening(app.ledger, app.asOf).withoutBudget ? " Sans budget, elles se classent et s'analysent par catégorie." : ''}
+    opérations, importées d'un relevé ou saisies, les confronteront au réel{readBilanOpening(app.ledger, app.asOf).withoutBudget ? " ; sans budget, elles se classent et s'analysent par catégorie" : ''}.
   </p>
   <div class="actions" style="margin:0">
     <button class="btn primary" onclick={() => app.switchTab('import')}>Importer un relevé</button>
