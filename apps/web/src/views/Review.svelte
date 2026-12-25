@@ -156,7 +156,7 @@
   }
 
   function adopt(r: CategoryReview) {
-    const a = adoptSuggestion(app.ledger, r, app.asOf, app.newId());
+    const a = adoptSuggestion(app.ledger, r, app.asOf);
     if (!a.ok) return;
     const rythme = a.interval === 1 ? 'par période' : `tous les ${a.interval} mois`;
     if (!confirm(`Réviser « ${a.need.name ?? tirelireName(r.tirelireId)} » à ${money(a.amount)} ${rythme} à partir du ${shortDate(a.effectiveFrom)} ?`)) return;
