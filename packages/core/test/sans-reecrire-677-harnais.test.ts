@@ -49,6 +49,7 @@ function banc({ ouverte = '2026-01-01', asOf = LE_10, besoins }: { ouverte?: str
     periodStart: () => budgetPeriodContaining(cible.asOf, 1).start,
     mainAccountId: () => 'acc-principal',
     upsert(key: (typeof LEDGER_KEYS)[number], row: { id: string }) {
+      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       const t = lignes(key);
       const i = t.findIndex((x) => x.id === row.id);
       if (i < 0) t.push(row);

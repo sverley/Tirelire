@@ -288,7 +288,7 @@ describe('[niveau 1] #848 · 3 — les mêmes gestes par la ligne de commande, �
 });
 
 describe('[niveau 1] #848 · 4 — sur un seul appareil', () => {
-  it('réviser, supprimer la version ouverte, réviser de nouveau pour la même période : une ligne neuve, la supprimée reste supprimée', async () => {
+  it('réviser, supprimer la version ouverte, réviser de nouveau pour la même période : la ligne supprimée est reprise (#855)', async () => {
     const [a] = await appareils(1);
     GESTES['« Réviser »']!(a!, 7000);
     const premiere = ouvertes(a!)[0]!.id;
@@ -297,6 +297,6 @@ describe('[niveau 1] #848 · 4 — sur un seul appareil', () => {
     a!.upsert('needs', rouvert);
     GESTES['« Réviser »']!(a!, 7500);
     expect(ouvertes(a!).map((n) => [n.activeFrom, n.amount])).toEqual([['2026-02-01', 7500]]);
-    expect(ouvertes(a!)[0]!.id).not.toBe(premiere);
+    expect(ouvertes(a!)[0]!.id).toBe(premiere);
   });
 });

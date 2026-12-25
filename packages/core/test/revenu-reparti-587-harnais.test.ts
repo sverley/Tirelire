@@ -63,6 +63,7 @@ function banc(asOf: ISODate = LE_5, startDay = 1) {
     ledger: l,
     asOf,
     upsert: (k: keyof Ledger, row: { id: string }) => {
+      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       const t = l[k] as unknown as Array<{ id: string }>;
       const i = t.findIndex((x) => x.id === row.id);
       if (i < 0) t.push(row);
@@ -523,7 +524,7 @@ describe('[niveau 2] #587, point 18 — recocher reprend la réserve d’avant',
     avantDeValider(l, b, '2026-03-10');
     const montre = montrerLeBrouillon(l, b);
     expect(montre.tirelires).toEqual(l.tirelires);
-    expect(montre.needs).toEqual(l.needs);
+    expect(montre.needs.filter((x) => !x.deletedAt)).toEqual(l.needs); // sans la suite supprimée de l’arrêt (#855)
     expect(computePlan(montre, '2026-03-10').totals.margin).toBe(euros(3200));
   });
 });

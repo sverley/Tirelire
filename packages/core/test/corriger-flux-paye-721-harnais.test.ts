@@ -69,6 +69,7 @@ function banc(flux: PlannedFlow[] = [LOYER], besoin: Partial<Need> = {}, fluxEnr
     mainAccountId: () => P,
     ...(fluxEnregistre ? { fluxEnregistre } : {}),
     upsert(key: keyof Ledger, row: { id: string }) {
+      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       l = { ...l, [key]: [...(l[key] as unknown as Array<{ id: string }>).filter((x) => x.id !== row.id), row] };
     },
     remove(key: keyof Ledger, id: string) {

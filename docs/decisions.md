@@ -145,9 +145,15 @@ déduplication, chaque import double les dépenses.
 
 Amendé le 25 décembre 2026 (#676, #848) : la version qui succède à un flux (#676) ou à un besoin n'est pas
 une création libre : elle remplace une ligne connue, le jour où elle s'ouvre. Son identifiant se calcule de
-la ligne remplacée et de ce jour — et d'un rang, quand une ligne porte déjà cet identifiant. Deux appareils
+la ligne remplacée et de ce jour — et d'un rang, quand une ligne vivante porte déjà cet identifiant. Deux appareils
 qui corrigent hors ligne la même ligne pour la même période écrivent ainsi la même version, et la fusion
 retient la dernière écrite et montre le conflit (D58), au lieu de compter les deux.
+
+Amendé le 25 décembre 2026 (#855) : un besoin et le jour où sa suite s'ouvre désignent une seule ligne,
+qu'elle vive ou qu'elle soit supprimée. Réviser reprend la ligne supprimée. Arrêter un besoin à la fin de
+la période en cours, sans lui donner de suite, écrit cette ligne comme supprimée, à la date où la suite se
+serait ouverte : un arrêt sur un appareil et une révision sur un autre sont alors une suppression contre
+une modification, donc un conflit (D58), et deux arrêts écrivent la même ligne.
 
 ### D10 · Ventilation : lignes catégorie + tirelire
 

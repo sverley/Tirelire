@@ -80,6 +80,7 @@ function banc(asOf: ISODate = LE_5, startDay = 1) {
     ledger: l,
     asOf,
     upsert: (k: keyof Ledger, row: { id: string }) => {
+      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       const t = l[k] as unknown as Array<{ id: string }>;
       const i = t.findIndex((x) => x.id === row.id);
       if (i < 0) t.push(row);

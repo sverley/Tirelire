@@ -426,8 +426,8 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
 - **Harnais** · `packages/core/test/besoin-revise-deux-fois-848-harnais.test.ts` — un besoin révisé, ou clos et
   rouvert par un autre geste, sur deux ou trois instances pour la même période reste un seul besoin : la
   dernière écrite est retenue et le conflit se montre, par fichier, en direct et par le relais, de même par
-  la ligne de commande ; sur un seul appareil, réviser après avoir supprimé la version ouverte ne reprend pas
-  la ligne supprimée (#848).
+  la ligne de commande ; sur un seul appareil, réviser après avoir supprimé la version ouverte reprend la
+  ligne supprimée (#848, #855).
   Témoin rouge : « témoin rouge · une version révisée sous un identifiant que chaque appareil tire au hasard »
 - **Harnais** · `packages/core/test/horloge-en-avance-604-harnais.test.ts` — avec une instance dont
   l'heure est très en avance, le compteur de l'horloge passe sa limite sans qu'aucune instance cesse

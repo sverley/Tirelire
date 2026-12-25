@@ -59,6 +59,7 @@ function banc(flux: PlannedFlow[] = [], asOf = LE_10) {
     periodStart: () => budgetPeriodContaining(cible.asOf, 1).start,
     mainAccountId: () => P,
     upsert(key: keyof Ledger, row: { id: string }) {
+      if ((row as { deletedAt?: string }).deletedAt) return; // la suite supprimée d'un arrêt (#855) ne se lit nulle part
       const t = (l[key] as unknown as Array<{ id: string }>).filter((x) => x.id !== row.id);
       l = { ...l, [key]: [...t, row] };
     },
