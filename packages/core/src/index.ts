@@ -56,6 +56,7 @@ export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
+export { direLaissees, MESSAGE_PROTEGEE } from './protection.js';
 export * from './adresse.js';
 export * from './copilote.js';
 export * from './ecran-reglages.js';

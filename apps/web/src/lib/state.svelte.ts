@@ -71,6 +71,8 @@ import {
   type Duration,
   type UnclassifiedRestriction,
   type Ecriture,
+  direLaissees,
+  VentilationProtegee,
   writeEcriture,
 } from '@tirelire/core';
 import type { LedgerKey } from '@tirelire/core';
@@ -483,6 +485,8 @@ class AppState {
 
   /** Le refus d'un budget JSON porté par l'adresse d'ouverture (#367) : il se montre à l'ouverture, jusqu'à ce qu'on le ferme. */
   refusAdresse = $state<string | undefined>(undefined);
+  /** Ce qu'un geste a refusé ou laissé d'une ventilation venue d'une version plus récente (D100). */
+  avisVentilation = $state<string | undefined>(undefined);
 
   /**
    * Lit un budget JSON (#366) sur le projet : accepté, il ouvre l'assistant sur son résumé, avec le
@@ -869,6 +873,7 @@ class AppState {
     if (!brouillon) return;
     try {
       validerLeBrouillon(this.store, this.ledger, brouillon);
+      this.direLesLaissees();
     } finally {
       this.reload();
     }
@@ -956,30 +961,42 @@ class AppState {
     if (!this.back() && this.view !== 'plan') this.switchTab('plan');
   }
 
-  /** Écrit un patch (opérations + ventilations) d'un seul coup. */
-  applyPatch(patch: Patch): void {
-    for (const o of patch.operations) this.store.upsert('operations', o);
-    for (const a of patch.subOperations) this.store.upsert('subOperations', a);
-    for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
-    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
-    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
-    if (patch.operations.length || patch.subOperations.length || patch.removedSubOperations?.length || patch.distinctPairs?.length || patch.removedDistinctPairs?.length) this.reload();
+  /** Écrit un patch (opérations + ventilations) d'un seul coup ; faux si le dépôt le refuse (`avisVentilation`). */
+  applyPatch(patch: Patch): boolean {
+    return this.applyEcriture(patch);
   }
 
-  /** Écrit ce qu'un geste du cœur compose (`Ecriture`, #527), puis relit. */
-  applyEcriture(e: Ecriture): void {
-    if (writeEcriture(this.store, e)) this.reload();
+  /**
+   * Écrit ce qu'un geste du cœur compose (`Ecriture`, #527), puis relit. Une ventilation d'une version plus récente ne se
+   * redécoupe pas ici (D100) : le geste qui le ferait n'écrit rien, rend faux, et l'avis le dit.
+   */
+  applyEcriture(e: Ecriture): boolean {
+    this.avisVentilation = undefined;
+    try {
+      if (writeEcriture(this.store, e)) this.reload();
+      this.direLesLaissees();
+      return true;
+    } catch (err) {
+      if (!(err instanceof VentilationProtegee)) throw err;
+      this.avisVentilation = err.message;
+      return false;
+    }
   }
 
   /** Applique un patch sans recharger (pour enchaîner), puis rend le grand livre relu. */
   applyPatchQuiet(patch: Patch): Ledger {
-    for (const o of patch.operations) this.store.upsert('operations', o);
-    for (const a of patch.subOperations) this.store.upsert('subOperations', a);
-    for (const id of patch.removedSubOperations ?? []) this.store.remove('subOperations', id);
-    for (const p of patch.distinctPairs ?? []) this.store.upsert('distinctPairs', p);
-    for (const id of patch.removedDistinctPairs ?? []) this.store.remove('distinctPairs', id);
+    writeEcriture(this.store, patch);
+    this.direLesLaissees();
     this.ledger = this.store.load();
     return this.ledger;
+  }
+
+  /** Dit combien d'opérations le geste a laissées telles quelles, leur ventilation venant d'une version plus récente (D100). */
+  direLesLaissees(): void {
+    const n = this.store.laissees.size;
+    if (!n) return;
+    this.avisVentilation = direLaissees(n);
+    this.store.laissees.clear();
   }
 
   /**
@@ -1310,7 +1327,7 @@ class AppState {
     this.copieGardee = undefined;
     this.assistant = this.assistantDemande = undefined;
     this.versionAssistant++;
-    this.refusAdresse = this.importEnAttente = this.compteASaisir = undefined;
+    this.refusAdresse = this.avisVentilation = this.importEnAttente = this.compteASaisir = undefined;
     seriesEcartees.cles = [];
     propositionsEcartees.cles = [];
     automatismesEcartes.cles = [];

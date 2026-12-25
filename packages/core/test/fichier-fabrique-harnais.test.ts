@@ -320,7 +320,10 @@ describe('[niveau 2] #198 · 2. est refusé, sans rien ouvrir, un fichier où…
       expect((await verifierFichier(octets, { sqlJs: SQL })).ouvre).toBe(false);
       if (!v.lie) {
         const dest = await relie({ sqlJs: SQL, siteId: 'destinataire' });
-        expect(() => dest.receive([recue(v)], { senderKnowledge: {} })).toThrow(FormatRefused);
+        const recevoir = () => dest.receive([recue(v)], { senderKnowledge: {} });
+        // Un nom inconnu ne se refuse plus à la réception : il se garde (#43, D100).
+        if (v.cas.endsWith('qui n’est pas du format')) expect(recevoir().applied).toBe(1);
+        else expect(recevoir).toThrow(FormatRefused);
       }
     });
   }

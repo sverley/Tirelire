@@ -35,6 +35,11 @@ export interface Patch {
    * vide quand rien n'est refusé.
    */
   refus?: Refus[];
+  /**
+   * Les opérations que le geste laisse telles quelles, leur ventilation venant d'une version plus récente (D100) :
+   * absent ou vide quand il n'en laisse aucune. Qui écrit le dit (`LedgerStore.laissees`).
+   */
+  protegees?: Id[];
 }
 
 /** Un rapprochement refusé : l'opération qui l'aurait fait, et l'opération qui rapproche déjà ce qu'il visait. */
@@ -1429,6 +1434,8 @@ function repartirDeLImport(ledger: Ledger, operationId: Id, operations: Operatio
   patch.subOperations.push(...automated.subOperations.filter((s) => s.operationId === operationId));
   const own = new Set(subOperationsOf(ledger, operationId).map((s) => s.id));
   patch.removedSubOperations!.push(...(automated.removedSubOperations ?? []).filter((id) => own.has(id)));
+  // Repartir de l'import retire sa ventilation : venue d'une version plus récente, le dépôt refuse alors le geste (D100).
+  if (automated.protegees?.includes(operationId)) patch.removedSubOperations!.push(...own);
   return patch;
 }
 
@@ -1917,7 +1924,11 @@ export function applyPatchToLedger(ledger: Ledger, patch: Patch): Ledger {
   const ops = new Map(ledger.operations.map((o) => [o.id, o]));
   for (const o of patch.operations) ops.set(o.id, o);
   const subs = new Map(ledger.subOperations.map((a) => [a.id, a]));
-  for (const a of patch.subOperations) subs.set(a.id, a);
+  for (const a of patch.subOperations) {
+    // Le fichier garde ce qu'une part a d'inconnu, qui que ce soit qui la réécrive (D100).
+    const inconnu = a.fromNewer ?? subs.get(a.id)?.fromNewer;
+    subs.set(a.id, inconnu && !a.fromNewer ? { ...a, fromNewer: inconnu } : a);
+  }
   for (const id of patch.removedSubOperations ?? []) subs.delete(id);
   const next: Ledger = { ...ledger, operations: [...ops.values()], subOperations: [...subs.values()] };
   if (!patch.distinctPairs?.length && !patch.removedDistinctPairs?.length) return next;

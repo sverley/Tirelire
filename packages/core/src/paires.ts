@@ -329,6 +329,12 @@ class Livre {
     }
   }
 
+  /** L'accord remplacerait-il une ventilation d'une version plus récente (D100) ? */
+  remplaceProtegee(headId: Id, thereId: Id): boolean {
+    const there = this.ops.get(thereId)!;
+    return !isLocked(this.ops.get(headId)!) && (this.parts.get(headId) ?? []).some((s) => s.fromNewer) && (there.state !== 'untreated' || !!this.parts.get(thereId)?.length);
+  }
+
   patch(): Patch {
     return { operations: [...this.ecrites].map((id) => this.ops.get(id)!), subOperations: [...this.posees.values()], removedSubOperations: [...this.retirees] };
   }
@@ -374,11 +380,19 @@ export function acceptSamePairs(ledger: Ledger, pairs: ReadonlyArray<readonly [I
     choisies.add(p);
   }
   const retenues = toutes.filter((p) => choisies.has(p));
+  const protegees: Id[] = [];
+  const headIds: Id[] = [];
   for (const { firstId, secondId, headId } of retenues) {
-    livre.rapprocher(headId, headId === firstId ? secondId : firstId);
+    const thereId = headId === firstId ? secondId : firstId;
+    if (livre.remplaceProtegee(headId, thereId)) {
+      protegees.push(headId);
+      continue;
+    }
+    livre.rapprocher(headId, thereId);
     livre.automatiser([headId]);
+    headIds.push(headId);
   }
-  return { ok: true, headIds: retenues.map((p) => p.headId), patch: livre.patch() };
+  return { ok: true, headIds, patch: { ...livre.patch(), ...(protegees.length ? { protegees } : {}) } };
 }
 
 /** Les lignes du mouvement d'une opération : elle, celles qui la rapprochent et leurs copies d'autres sources. */

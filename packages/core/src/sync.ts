@@ -14,8 +14,9 @@
  * l'échange s'arrête. Par fichier, le paquet est un `lignes`. Par des dépôts que chacun lit à son heure,
  * les règles sont dans `depots.ts`.
  *
- * Chaque message porte son format, sa version et la plus ancienne qui sait le lire (`min`) : un message
- * qu'on ne sait pas lire arrête l'échange en le disant, avant que rien ne soit écrit (C8).
+ * Chaque message porte son format, sa version et la plus ancienne qui sait le lire (`min`, le `format_min` du
+ * fichier) : une version plus grande ne refuse rien à elle seule, et ce qu'elle a d'inconnu se garde (D100). Un
+ * message qu'on ne sait pas lire arrête l'échange en le disant, avant que rien ne soit écrit (C8).
  *
  * Il porte aussi l'identité du jeu de données de son émetteur (D100). Deux jeux ne se mélangent pas :
  * l'échange s'arrête de même. L'identité d'un jeu ne se prend que par une invitation (`invitation.ts`).
@@ -27,7 +28,7 @@ import { hasDatasetKey, noKey, openMessage, sealMessage, type Envelope } from '.
 import { parseTimestamp } from './hlc.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
-import { FORMAT_VERSION } from './schema.js';
+import { FORMAT_VERSION, OLDEST_READ } from './schema.js';
 import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
 
 /** Marqueur des messages et des paquets de synchronisation. */
@@ -37,7 +38,7 @@ export const SYNC_FORMAT = 'tirelire-etat';
 interface Header {
   format: typeof SYNC_FORMAT;
   version: number;
-  /** La plus ancienne version qui peut lire ce message ; celle qui l'écrit, jusqu'à #43. */
+  /** La plus ancienne version qui peut lire et modifier ce qu'il porte : le `format_min` du fichier de l'émetteur (D100). */
   min: number;
   /** L'identité du jeu de données de l'émetteur (D100). */
   dataset: string;
@@ -126,7 +127,7 @@ export function checkSyncFormat(msg: unknown): void {
     const exige = typeof min === 'number' ? min : version;
     if (typeof exige === 'number' && exige > FORMAT_VERSION)
       throw new FormatRefused('recent', `Le paquet vient d’une version plus récente de Tirelire (format ${String(version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur cet appareil. Rien n’a été écrit.`);
-    if (typeof version !== 'number' || version < FORMAT_VERSION)
+    if (typeof version !== 'number' || version < OLDEST_READ)
       throw new FormatRefused('ancien', `Le paquet vient d’une version antérieure de Tirelire (format ${String(version)}, ici ${FORMAT_VERSION}) : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.`);
     // Les messages d'avant #741 ont le même numéro de format, et pas de `min`.
     if (typeof min !== 'number') throw new FormatRefused('ancien', ANCIEN_FORMAT);
@@ -153,6 +154,13 @@ function estUnSavoir(v: unknown): v is Knowledge {
   });
 }
 
+/** Un message d'un type que cette version ne connaît pas, et qu'elle peut lire : il se passe (D100). */
+export function isUnknownMessage(msg: unknown): boolean {
+  checkSyncFormat(msg);
+  const { type } = msg as { type?: unknown };
+  return typeof type === 'string' && !['demande', 'lignes', 'bye', 'cle_remplacee'].includes(type);
+}
+
 /** Vérifie un message de données reçu — en-tête, forme — sans rien écrire. */
 export function checkDataMessage(msg: unknown): asserts msg is DataMessage {
   checkSyncFormat(msg);
@@ -162,7 +170,7 @@ export function checkDataMessage(msg: unknown): asserts msg is DataMessage {
 }
 
 function header(store: LedgerStore, name?: string): Header {
-  return { format: SYNC_FORMAT, version: FORMAT_VERSION, min: FORMAT_VERSION, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString(), ...(name ? { name } : {}) };
+  return { format: SYNC_FORMAT, version: FORMAT_VERSION, min: store.formatMin, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString(), ...(name ? { name } : {}) };
 }
 
 /** Ce que l'instance sait, avec la demande du reste. */
@@ -274,7 +282,10 @@ export function runSync(store: LedgerStore, transport: Transport, opts: { name?:
       outgoing.then(() => fail(err), fail);
     };
     const receive = (msg: SyncMessage) => {
-      checkSyncFormat(msg);
+      if (isUnknownMessage(msg)) return;
+      // L'autre ne sait pas lire ce que porte ce fichier (D100) : c'est lui qu'il faut mettre à jour.
+      if (msg.version < store.formatMin)
+        throw new FormatRefused('ancien', `L’autre appareil a une version de Tirelire trop ancienne pour ces données (format ${msg.version}, il faut ${store.formatMin}) : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.`);
       ahead = daysAhead(store, msg);
       if (msg.type === 'bye') {
         if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
@@ -369,7 +380,7 @@ export function bundleCovered(store: LedgerStore, bundle: StateBundle): boolean 
  */
 export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Knowledge): ReceiveResult {
   return store.toutOuRien(() => {
-    const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, learn: bundle.knowledge, dataset: bundle.dataset, base: bundle.base });
+    const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, learn: bundle.knowledge, dataset: bundle.dataset, base: bundle.base, min: bundle.min });
     store.notePeer(bundle.site, bundle.knowledge, bundle.name);
     const { missing, ...request } = readRequest(store);
     const still = missing && !knowledgeCovers(store.getKnowledge(), missing);

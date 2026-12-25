@@ -22,21 +22,23 @@ garde ce qu'une ligne a remplacé. Il porte :
   `planned_flows`, `operations`, `sub_operations`, `shortfall_answers`, `adjustment_answers`,
   `distinct_pairs`, `automations`, `import_profiles`, `report_templates` ;
 - `settings`, les réglages du foyer ;
-- `meta`, qui dit que c'est un fichier Tirelire, de quelle version du format et de quel jeu de données.
+- `meta`, qui dit que c'est un fichier Tirelire, de quelle version du format et de quel jeu de données ;
+- `extra_rows`, les lignes venues d'une version plus récente (« Ce qui se garde »).
 
-Chaque table du format porte en plus une colonne `hlc`, l'horloge de la ligne ; `settings` aussi
-(voir « Les conventions »).
+Chaque table du format porte en plus une colonne `extra`, ce que la ligne a d'une version plus récente, et
+une colonne `hlc`, l'horloge de la ligne ; `settings` aussi (voir « Les conventions »).
 
-Ce que ce document ne décrit pas fait refuser le fichier : une table ou une colonne hors de ce qui
-suit, une clé de `meta` autre que celles de la table `meta`. Un fichier s'ouvre en entier ou il
-est refusé ; l'application n'en écarte jamais une partie.
+Ce que ce document ne décrit pas fait refuser un fichier de cette version, ou d'une plus ancienne : une
+table ou une colonne hors de ce qui suit, un réglage ou un champ JSON inconnu, une clé de `meta` autre que
+celles de la table `meta`. Un fichier s'ouvre en entier ou il est refusé ; l'application n'en écarte jamais
+une partie. Dans un fichier d'une version plus récente, que cette version peut lire, ces noms se gardent.
 
 ### La version du format
 
-La version du format décrite ici est **16** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `16`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
-format peut changer d'une version à la suivante sans migration, et un fichier d'une autre version est
-refusé en le disant (D30, D91) : ce document décrit la version 16, et un test le tient juste. La
+La version du format décrite ici est **17** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `17`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+format peut changer d'une version à la suivante sans migration, et un fichier d'une version antérieure est
+refusé en le disant (D30, D91) : ce document décrit la version 17, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
@@ -50,8 +52,53 @@ garde à part la catégorie et la sous-catégorie que propose la source, `sugges
 `suggested_subcategory`, et la forme « colonnes » d'un profil d'import porte `tirelire` et
 `transferAccount` (#487) ; elle garde aussi la date de comptabilisation d'une opération importée,
 `posting_date`, `resumed_operation_id` peut y désigner une opération importée (#577), et
-`distinct_pairs` y garde les paires d'opérations dites distinctes (#578) ; un fichier de la version 15
-est refusé comme toute autre version.
+`distinct_pairs` y garde les paires d'opérations dites distinctes (#578) ; la version 17 garde ce qu'une
+version plus récente a écrit et qu'elle ne comprend pas : `format_min` dans `meta`, la colonne `extra` de
+chaque table et la table `extra_rows` (#43) ; un fichier de la version 16 est refusé.
+
+**Trois nombres** disent quelle version lit quoi (D100). Ils sont dans `packages/core/src/schema.ts`, et
+une version qui change le format les change là :
+
+- `FORMAT_VERSION`, la version qui écrit : elle monte à chaque changement du format ;
+- `FORMAT_MIN`, la plus ancienne version qui peut lire **et modifier** ce que celle-ci écrit sans rien
+  fausser. Ajouter une table, une colonne facultative, un réglage ou un champ JSON facultatif ne la change pas, si
+  l'ignorer ne fausse aucun montant. Ajouter une valeur à une énumération, rendre une colonne obligatoire,
+  changer un sens la relève ;
+- `OLDEST_READ`, la plus ancienne version que celle-ci lit.
+
+Avant `v1`, un changement du format monte les trois ensemble : aucune version antérieure n'est lue. À partir de `v1`,
+`OLDEST_READ` ne bouge plus.
+
+Le fichier porte le premier, `format_version`, et le sien, `format_min` : le plus grand entre `FORMAT_MIN` de
+la version qui l'écrit et ceux des paquets qu'il a reçus. Il ne baisse jamais. À l'ouverture :
+
+- `format_min` au-delà de la version de l'application : refusé, en demandant de mettre à jour l'application ;
+- `format_version` au-dessous de `OLDEST_READ` : refusé, comme une version antérieure ;
+- sinon, le fichier s'ouvre, d'une version plus grande aussi, et s'écrit ensuite dans la version qui l'a ouvert.
+
+### Ce qui se garde
+
+Une version plus ancienne garde ce qu'une plus récente a écrit et qu'elle ne comprend pas (D100) : dans le
+fichier qu'elle ouvre comme dans un paquet qu'elle reçoit.
+
+- **Dans la colonne `extra`** de la ligne : un objet JSON, nom de colonne → valeur, un texte ou un nombre. Y vont une
+  colonne inconnue, et une colonne JSON connue dont un champ est inconnu : `extra` porte alors sa valeur entière,
+  telle que reçue, et la colonne ce que cette version en comprend. `extra` est vide quand il n'y a rien à garder. Il
+  ne porte jamais `id`, `hlc` ni `extra`.
+- **Dans la table `extra_rows`** : une ligne d'une table inconnue ; un réglage inconnu, sous le nom de table
+  `settings` ; une clé de `meta` inconnue, sous `meta`. Cette dernière ne voyage pas et n'a pas d'horloge.
+
+Ce rangement est propre au fichier : dans un paquet, une ligne porte sa table et toutes ses colonnes à plat, et
+rien n'y dit ce que l'émetteur en comprenait. Les lignes gardées comptent dans ce que l'instance sait, voyagent, et
+se comparent dans un conflit comme les autres.
+
+À l'ouverture, ce qui est gardé et dont le nom est devenu connu reprend sa place, sans changer ni l'horloge ni la
+valeur de la ligne. Une valeur gardée qui ne passe pas la vérification — hors de sa forme, ou qui désigne une ligne
+absente — reste gardée : le fichier s'ouvre, et `verifier-fichier` la nomme, avec sa table, sa ligne et sa colonne.
+
+Modifier une ligne garde son `extra`. Une colonne JSON se modifie champ par champ : les champs inconnus restent, ceux des
+éléments de liste conservés compris. Un élément est conservé s'il désigne les mêmes lignes ; plusieurs qui désignent les
+mêmes se suivent dans l'ordre ; un élément qui n'en désigne aucune l'est s'il est inchangé.
 
 ## Les conventions
 
@@ -124,6 +171,7 @@ ensemble (#535).
 | `active_from` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Ouverture réelle du compte (D56), distincte de `opening_date`. |
 | `active_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Clôture réelle du compte (D56) : clore n'est pas supprimer, le compte garde ses opérations. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `tirelires`
@@ -140,6 +188,7 @@ un ou plusieurs comptes réels (glossaire). Les besoins qui la font vivre sont d
 | `opening_date` | TEXT | oui | non | saisie | date `AAAA-MM-JJ` | — | Date du solde d'ouverture. |
 | `rollover` | TEXT | non | oui | saisie | JSON, forme « report » | — | Sort de l'excédent en fin de période (D05, D29). Absent, le report est illimité. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `needs`
@@ -164,6 +213,7 @@ chacune avant de se synchroniser gardent les deux. Une contrainte de la table,
 | `active_from` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Premier jour de validité du besoin (D50), bornes incluses. |
 | `active_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Dernier jour de validité du besoin (D50). |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `categories`
@@ -178,6 +228,7 @@ Les catégories qui classent les sous-opérations, en arbre.
 | `tirelire_id` | TEXT | non | oui | saisie | texte | `tirelires` | Tirelire par défaut de la catégorie (D32). |
 | `nature` | TEXT | oui | non | saisie | `expense`, `income` | — | Dépense ou revenu. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `planned_flows`
@@ -209,6 +260,7 @@ permanent (D57, D60). Une contrainte de la table, `planned_flows.action` : l'ét
 | `kept` | TEXT | non | oui | saisie | JSON, forme « garde » | — | Sur un ordre permanent gardé tel quel (#205, D20) : ce que le budget demandait au geste. Absent : l'écart de l'ordre est à faire. |
 | `buffer_tirelire_id` | TEXT | non | oui | saisie | texte | `tirelires` | La tirelire dont le matelas couvre cette charge fixe (D98) : son montant prévu reste payé par le budget, et ce qui le dépasse se prend sur la tirelire quand une opération rapproche l'occurrence. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `operations`
@@ -240,6 +292,7 @@ rapproche au plus une autre (D88). Les colonnes d'une opération saisie à la ma
 | `transfer_account_id` | TEXT | non | oui | établie | texte | `accounts` | Virement interne : le compte de contrepartie. |
 | `transfer_operation_id` | TEXT | non | oui | établie | texte | `operations` | Virement interne : l'opération de contrepartie. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 Pour une opération importée, un fichier fabriqué écrit `origin` `imported`, `state` `untreated` et
@@ -265,6 +318,7 @@ variable sans classement.
 | `replenishment` | TEXT | non | oui | saisie | `internal`, `external` | — | La sous-opération renfloue la tirelire (D49) : `internal`, l'argent était déjà chez le foyer ; `external`, un cadeau, un remboursement, une vente. |
 | `date` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | Date propre d'une part de lissage (D88) : elle compte à cette date dans la tirelire et la catégorie, alors que le compte réel bouge à la date de l'opération. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `shortfall_answers`
@@ -281,6 +335,7 @@ de l'échéance, si bien que deux instances qui répondent à la même échéanc
 | `due_date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | Date de l'échéance à laquelle la réponse répond. |
 | `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie du lissage retenu ; vide pour un refus. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `adjustment_answers`
@@ -312,6 +367,7 @@ proposition d'ajustement.
 | `date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | La date de lecture au geste. |
 | `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie d'une acceptation écrite comme un lissage ; vide pour un refus ou une acceptation écrite comme une nouvelle version d'un besoin. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `distinct_pairs`
@@ -331,6 +387,7 @@ même ligne. Un fichier sans cette table s'ouvre sans paire distincte.
 | `first_operation_id` | TEXT | oui | non | établie | texte | `operations` | La première des deux opérations, dans l'ordre du texte de leurs identifiants. |
 | `second_operation_id` | TEXT | oui | non | établie | texte | `operations` | La seconde. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique : la paire n'est plus dite distincte. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `automations`
@@ -349,6 +406,7 @@ aux opérations que la sélection retient. Les flux prévus, qui sont aussi des 
 | `valid_from` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Premier jour des opérations que l'automatisme peut retenir. |
 | `valid_to` | TEXT | non | oui | saisie | date `AAAA-MM-JJ` | — | Dernier jour des opérations que l'automatisme peut retenir : archivé, il ne sélectionne plus rien après. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `import_profiles`
@@ -370,6 +428,7 @@ colonnes, le format des dates (`docs/formats-import.md` décrit les relevés).
 | `account_map` | TEXT | oui | non | saisie | JSON, forme « comptes » | — | Valeur de la colonne compte du relevé → compte de Tirelire. |
 | `account_id` | TEXT | non | oui | saisie | texte | `accounts` | Le compte cible quand le relevé n'a pas de colonne compte. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `report_templates`
@@ -388,6 +447,7 @@ jamais les deux, ni aucun ; `description` ne va qu'avec `blocks`.
 | `blocks` | TEXT | non | oui | saisie | JSON, forme « blocs » | — | Patron personnel : ses blocs, dans l'ordre. |
 | `scope` | TEXT | non | oui | saisie | JSON, forme « périmètre » | — | Ce que le rapport lit ; vide, tout le projet. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
 
 ### Table `settings`
@@ -399,24 +459,38 @@ tables du format. Sa colonne `hlc` suit la même convention.
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `key` | TEXT | oui | non | saisie | la clé d'un réglage | — | Le nom du réglage ; unique dans la table. |
 | `value` | TEXT | non | oui | saisie | JSON | — | La valeur du réglage, en JSON (`28`). Vide, le réglage prend sa valeur par défaut. |
+| `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
 | `hlc` | TEXT | non | oui | établie | horloge | — | L'horloge de la ligne. |
+
+### Table `extra_rows`
+
+Les lignes venues d'une version plus récente que cette version ne comprend pas (« Ce qui se garde »). Un fichier fabriqué
+n'en a pas besoin : la table peut manquer. Sa clé est le couple `table`, `id`.
+
+| Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| `table` | TEXT | oui | non | établie | texte | — | La table d'où vient la ligne ; `settings` pour un réglage, `meta` pour une clé de `meta`. |
+| `id` | TEXT | oui | non | établie | texte | — | L'identifiant de la ligne ; la clé, pour un réglage ou une clé de `meta`. |
+| `data` | TEXT | oui | non | établie | JSON | — | Ses colonnes, un objet nom → valeur ; `{"value": …}` pour un réglage ou une clé de `meta`. |
+| `hlc` | TEXT | oui | non | établie | horloge | — | L'horloge de la ligne ; un texte vide pour une clé de `meta`. |
 
 ### Table `meta`
 
-Le marqueur, la version du format et l'identité du jeu de données. Elle ne se synchronise pas et ne
-porte que les trois clés ci-dessous. Elle ne peut pas manquer : sans elle, le fichier n'est pas reconnu comme un fichier
+Le marqueur, les deux versions du format et l'identité du jeu de données. Elle ne se synchronise pas et ne
+porte que les quatre clés ci-dessous. Elle ne peut pas manquer : sans elle, le fichier n'est pas reconnu comme un fichier
 Tirelire. Ses deux colonnes, `key` et `value`, doivent y être : une table `meta` à laquelle l'une manque
 fait refuser le fichier, la colonne nommée.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `key` | TEXT | oui | non | établie | `format`, `format_version`, `dataset_id` | — | Le nom de la clé ; unique dans la table. |
-| `value` | TEXT | non | non | établie | texte | — | Sa valeur : sans celle de `format` ou de `format_version`, le fichier n'est pas reconnu ; sans celle de `dataset_id`, l'ouverture la complète. |
+| `key` | TEXT | oui | non | établie | `format`, `format_version`, `format_min`, `dataset_id` | — | Le nom de la clé ; unique dans la table. |
+| `value` | TEXT | non | non | établie | texte | — | Sa valeur : sans celle de `format` ou de `format_version`, le fichier n'est pas reconnu ; sans `format_min`, c'est `format_version` qui vaut ; sans celle de `dataset_id`, l'ouverture la complète. |
 
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `16` | La version du format que ce document décrit, écrite comme le texte `16`. |
+| `format_version` | `17` | La version du format que ce document décrit, écrite comme le texte `17`. |
+| `format_min` | `17` | La plus ancienne version qui peut lire et modifier ce fichier, un entier écrit en texte ; absente, `format_version`. Un fichier fabriqué peut l'omettre. |
 | `dataset_id` | un UUID v4 en minuscules, comme `3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c` | L'identité du jeu de données (glossaire, D100), tirée à sa création et gardée par toutes ses copies. |
 
 **Un fichier fabriqué peut omettre `dataset_id`** : clé absente, `NULL` ou texte vide. L'ouverture la
@@ -825,7 +899,7 @@ l'instance qui ouvre date les lignes ; l'identité du jeu de données se tire à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '16');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '17');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

@@ -77,6 +77,7 @@ export function emptyEcriture(): Ecriture {
 export function writeEcriture(store: LedgerStore, e: Ecriture): boolean {
   return store.toutOuRien(() => {
     let n = 0;
+    for (const id of e.protegees ?? []) store.laissees.add(id);
     for (const t of e.tirelires ?? []) (store.upsert('tirelires', t), n++);
     for (const b of e.needs ?? []) (store.upsert('needs', b), n++);
     for (const c of e.categories ?? []) (store.upsert('categories', c), n++);
@@ -124,6 +125,7 @@ function suite(...ecritures: Ecriture[]): Ecriture {
     ...(porte('removedOperations') ? { removedOperations: [...new Set(ecritures.flatMap((e) => e.removedOperations ?? []))] } : {}),
     ...(porte('distinctPairs') ? { distinctPairs: par((e) => e.distinctPairs) } : {}),
     ...(refus.length ? { refus } : {}),
+    ...(porte('protegees') ? { protegees: [...new Set(ecritures.flatMap((e) => e.protegees ?? []))] } : {}),
   };
 }
 

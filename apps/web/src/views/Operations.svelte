@@ -631,8 +631,9 @@
     }
     const n = targets.length;
     if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;
-    app.applyPatch(applyBulkAction(app.ledger, targets, bulkActionValue()));
-    saved = `${n} opération(s) modifiée(s).`;
+    const patch = applyBulkAction(app.ledger, targets, bulkActionValue());
+    if (!app.applyPatch(patch)) return;
+    saved = `${n - (patch.protegees?.length ?? 0)} opération(s) modifiée(s).`;
     clearSelection();
   }
 

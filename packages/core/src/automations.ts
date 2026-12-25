@@ -12,6 +12,7 @@
  * chaque champ renseigné écrasant ce qu'une règle moins prioritaire avait posé, les champs vides
  * laissant en place. Il n'y a pas de détection de conflit ; le rang tranche.
  */
+import { memeStructure, ventilationsProtegees } from './protection.js';
 import { copiesByOperation, lectureUnie, surLectureUnie } from './copies.js';
 import { liveSubOperations } from './suboperations.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
@@ -246,6 +247,8 @@ export interface AutomationDiff {
   before: { state: OperationState; oneOff: boolean; allocation: SubOperation[]; subOperations: SubOperation[] };
   after: Outcome;
   changed: boolean;
+  /** Elle changerait, et reste telle quelle : sa ventilation vient d'une version plus récente (D100). */
+  leftAsIs?: true;
 }
 
 function sameAllocation(before: SubOperation[], after: Outcome['allocation']): boolean {
@@ -358,6 +361,7 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
   const parts = (id: Id): SubOperation[] => subsByOp.get(id) ?? [];
   const libres = new Map(alive(ledger.operations).flatMap((o) => (isLocked(o) ? [] : [[o.id, o] as const])));
   const lus = new Map<Id, AutomationDiff | undefined>();
+  const protegees = ventilationsProtegees(file.subOperations);
   const lire = (op: Operation): AutomationDiff | undefined => {
     if (lus.has(op.id)) return lus.get(op.id);
     lus.set(op.id, undefined); // une saisie qui se rapprocherait elle-même se lit telle qu'elle est
@@ -371,7 +375,8 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
     }
     const ventilationChanged = !!after.restored || (!after.keepsVentilation && (subs.length !== now.allocation.length || !sameAllocation(now.allocation, after.allocation)));
     const changed = now.state !== after.state || now.oneOff !== after.oneOff || ventilationChanged;
-    const diff = { operation: op, before: now, after, changed };
+    const diff: AutomationDiff = { operation: op, before: now, after, changed };
+    if (changed && protegees.has(op.id) && !after.keepsVentilation && !memeStructure(subs, ventilationApres(diff).subOperations)) Object.assign(diff, { changed: false, leftAsIs: true });
     lus.set(op.id, diff);
     return diff;
   };
@@ -381,8 +386,9 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
    */
   const partsApres = (id: Id): SubOperation[] => {
     const op = libres.get(id);
-    const after = op && lire(op)?.after;
-    if (!after || after.keepsVentilation) return parts(id);
+    const lu = op && lire(op);
+    const after = lu?.after;
+    if (!after || lu!.leftAsIs || after.keepsVentilation) return parts(id);
     if (after.restored) return after.restored;
     const patch = emptyPatch();
     replaceVentilation(patch, id, parts(id), after.allocation, 'automation');
@@ -400,18 +406,28 @@ export function applyAutomations(ledger: Ledger, previous?: Automation[]): Patch
   return surLectureUnie(ledger, (uni) => automatiser(uni, ledger, previous));
 }
 
+/** Ce qu'un passage pose et retire de la ventilation d'une opération. */
+function ventilationApres(d: AutomationDiff): Patch {
+  const patch = emptyPatch();
+  // Gardée, la division de l'opération se réécrit à l'identique, et ce qu'elle contient reste.
+  if (d.after.restored) restoreVentilation(patch, d.before.subOperations, d.after.restored);
+  else if (d.after.keepsVentilation) patch.subOperations.push(...d.before.allocation);
+  else replaceVentilation(patch, d.operation.id, d.before.subOperations, d.after.allocation, 'automation');
+  return patch;
+}
+
 function automatiser(ledger: Ledger, file: Ledger, previous?: Automation[]): Patch {
   const patch = emptyPatch();
   for (const d of preview(ledger, file, undefined, previous)) {
+    if (d.leftAsIs) (patch.protegees ??= []).push(d.operation.id);
     if (!d.changed) continue;
     const next: Operation = { ...d.operation, state: d.after.state };
     if (d.after.oneOff) next.oneOff = true;
     else delete next.oneOff;
     patch.operations.push(next);
-    // Gardée, la division de l'opération se réécrit à l'identique, et ce qu'elle contient reste.
-    if (d.after.restored) restoreVentilation(patch, d.before.subOperations, d.after.restored);
-    else if (d.after.keepsVentilation) patch.subOperations.push(...d.before.allocation);
-    else replaceVentilation(patch, d.operation.id, d.before.subOperations, d.after.allocation, 'automation');
+    const { subOperations, removedSubOperations } = ventilationApres(d);
+    patch.subOperations.push(...subOperations);
+    patch.removedSubOperations!.push(...(removedSubOperations ?? []));
   }
   return patch;
 }
@@ -434,6 +450,7 @@ function appliquerAuGroupe(ledger: Ledger, operationIds: Id[], action: Automatio
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const wanted = new Set(operationIds);
   const subsByOp = subOperationsByOperation(ledger);
+  const protegees = ventilationsProtegees(ledger.subOperations);
   for (const op of alive(ledger.operations)) {
     if (!wanted.has(op.id)) continue;
     const next: Operation = { ...op, state: stateAfter(op.state, action.state ?? 'lock') };
@@ -441,10 +458,19 @@ function appliquerAuGroupe(ledger: Ledger, operationIds: Id[], action: Automatio
       if (action.oneOff) next.oneOff = true;
       else delete next.oneOff;
     }
-    patch.operations.push(next);
     const lines = actionAllocation(action, categories);
-    if (!lines) continue;
-    replaceVentilation(patch, op.id, subsByOp.get(op.id) ?? [], lines, 'user');
+    if (lines) {
+      const subs = subsByOp.get(op.id) ?? [];
+      const ventilation = emptyPatch();
+      replaceVentilation(ventilation, op.id, subs, lines, 'user');
+      if (protegees.has(op.id) && !memeStructure(subs, ventilation.subOperations)) {
+        (patch.protegees ??= []).push(op.id);
+        continue;
+      }
+      patch.subOperations.push(...ventilation.subOperations);
+      patch.removedSubOperations!.push(...ventilation.removedSubOperations!);
+    }
+    patch.operations.push(next);
   }
   return patch;
 }

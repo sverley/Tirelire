@@ -660,7 +660,12 @@ version lit les formats publiés depuis `v1` : un changement de format fournit u
 rétrocompatible. Une migration s'écrit quand un format publié depuis `v1` l'exige, et seulement
 alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retirée d'un tel format
 n'est plus lue qu'à cette occasion. L'écart entre deux instances de versions différentes se tolère
-selon D100 (`format_min`), à partir de `v1`.
+selon D100 (`format_min`).
+
+Trois nombres le disent (#43) : la version qui écrit, la plus ancienne qui peut lire et modifier ce qu'elle
+écrit, et la plus ancienne qu'elle lit. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
+`v1`, la dernière ne bouge plus. Une version plus grande que celle de l'application ne refuse donc rien à elle
+seule : seul `format_min` le fait.
 
 ### D31 · Rang d'une règle = clé triable
 
@@ -1836,10 +1841,11 @@ d'autres il y a ; la commande `verifier-fichier` du cœur rend le même verdict 
 sur la machine, chaque problème nommé. Le format est documenté dans
 `docs/format-depot-sqlite.md` pour pouvoir être fabriqué depuis l'extérieur.
 
-Amendé le 23 décembre 2026 (#667, D100), à coder avant `v1` (dette : #43). Le fichier dit son
-jeu de données (#671). À partir de `v1`, une table ou une colonne inconnue ne fait plus refuser un fichier
-d'une version plus récente que l'application peut lire : elle se garde, à part, et se retransmet ; c'est
-la seule place que le format fait à ce qu'une version ne comprend pas. Deux
+Amendé le 23 décembre 2026 (#667, D100, #43). Le fichier dit son
+jeu de données (#671). Une table, une colonne, un réglage, un champ JSON ou une clé de `meta` inconnus ne font pas refuser un
+fichier d'une version plus récente que l'application peut lire : ils se gardent, à part (`extra`, `extra_rows`), et se
+retransmettent, sauf la clé de `meta` ; c'est la seule place que le format fait à ce qu'une version ne comprend pas. Ce qui
+est gardé et dont le nom est devenu connu, sans passer la vérification, reste gardé et se dit, sans faire refuser. Deux
 instances ouvertes depuis un même fichier fabriqué, sans identité de jeu, sont deux jeux : l'une invite
 l'autre.
 
@@ -2999,8 +3005,8 @@ tout automatisme (D36, D39), ou s'écarte.
 Avant le verrou du format (D91), ce que le multi-appareil, le foyer à plusieurs et le pot commun
 entre amis (U6 à U8) demandent aux données et aux échanges est posé, pour que leur codage après `v1`
 ne casse ni les fichiers ni la synchronisation (porteur, 23 décembre 2026, #667). L'application en
-tient l'identité du jeu (#671), sa clé et son invitation (#740), et plusieurs jeux dans un même navigateur (#299), et rien encore du reste (dette : #43 avant `v1` ; #298 et les
-versions d'U6 à U8, #300, ensuite). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
+tient l'identité du jeu (#671), sa clé et son invitation (#740), plusieurs jeux dans un même navigateur (#299) et la tolérance entre versions (#43), et rien encore du reste (dette : #298 et les
+versions d'U6 à U8, #300, après `v1`). Le protocole, sa clé et ses messages sont dans `docs/synchronisation.md`.
 
 **Un jeu de données, une clé, un groupe de personnes.** Qui a la clé d'un jeu y lit et y modifie
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
@@ -3081,8 +3087,8 @@ ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte 
 - Continuer chacun de son côté, après une séparation, c'est copier le jeu sous un nouveau
   `dataset_id` et une nouvelle clé.
 
-**La tolérance entre versions, à partir de `v1`** (C8, #43). Une version plus ancienne garde ce
-qu'elle ne comprend pas.
+**La tolérance entre versions** (C8, #43). Une version plus ancienne garde ce
+qu'elle ne comprend pas. Elle sert à partir de `v1` : jusque-là, chaque changement du format refuse le précédent (D30, D91).
 
 - Le fichier et les paquets portent deux nombres : `format_version`, la version qui les a écrits, et
   `format_min`, la plus ancienne qui peut les lire **et les modifier** sans rien fausser. Celui d'un
@@ -3091,11 +3097,14 @@ qu'elle ne comprend pas.
   l'exigence d'un plus récent.
 - Seul `format_min` fait refuser : s'il dépasse la version de l'application, elle demande de mettre
   à jour **cet** appareil. Une version récente accepte toujours les paquets d'une plus ancienne,
-  depuis `v1`.
+  depuis `v1`. En direct, une instance dont l'autre ne saurait pas lire le fichier le dit : c'est **l'autre**
+  appareil qu'il faut mettre à jour.
 - **Garder l'inconnu.** Une table, une colonne, un réglage ou un champ JSON inconnus sont gardés et
   retransmis. Une clé de `meta` inconnue se garde dans le fichier et ne voyage pas : ce qui doit
   voyager est un réglage. Dans le fichier, une colonne inconnue va dans la colonne `extra` (JSON) de
-  sa ligne, une ligne d'une table inconnue dans la table `extra_rows` (clé `table`, `id`). Un champ
+  sa ligne, une ligne d'une table inconnue dans la table `extra_rows` (clé `table`, `id`),
+  un réglage inconnu aussi, sous `settings`, et une clé de `meta`, sous `meta`. D'un champ JSON inconnu, `extra` porte sous
+  le nom de la colonne la valeur entière, telle que reçue ; la colonne garde ce que cette version en comprend. Un champ
   d'en-tête inconnu s'ignore, un type de message inconnu se passe.
 - **Une seule forme en voyage.** Dans un paquet, une ligne porte toujours sa table d'origine et ses
   colonnes à plat ; `extra` et `extra_rows` ne sont qu'un rangement local. Dans un paquet, un nom
@@ -3104,13 +3113,20 @@ qu'elle ne comprend pas.
   autres, et `extra` compte dans la comparaison d'un conflit.
 - **Ranger.** À chaque ouverture et à chaque réception, l'application met à leur place les noms
   qu'elle connaît. Une valeur gardée qui ne passerait pas la vérification reste dans `extra`, voyage
-  telle quelle et se signale. Ranger ne change ni l'horloge ni la valeur d'une ligne, et ne rend
+  telle quelle et se signale : l'ouverture vérifiée et `verifier-fichier` la nomment (dette : la première version qui
+  ajoute un nom la montre aussi à l'écran, et dit ce qu'elle fait d'une telle valeur **reçue** ; `v1` n'a aucun nom de
+  ce genre). Ranger ne change ni l'horloge ni la valeur d'une ligne, et ne rend
   jamais illisible un fichier déjà tenu.
 - **Modifier** une ligne garde son `extra`. Une valeur JSON se modifie champ par champ : les champs
-  inconnus restent, y compris dans les éléments de liste conservés.
+  inconnus restent, y compris dans les éléments de liste conservés. Un élément est conservé s'il désigne les mêmes lignes ;
+  plusieurs qui désignent les mêmes se suivent dans l'ordre ; un élément qui n'en désigne aucune l'est s'il est
+  inchangé.
 - **Ne pas défaire une ventilation qu'on ne comprend pas.** Une ventilation dont une part porte un
   `extra` non vide ne se remplace ni ne se découpe, ni à la main ni par un automatisme :
-  l'application le dit et demande de se mettre à jour. Sinon, reventiler sur un vieil appareil un
+  l'application le dit et demande de se mettre à jour. À la main, le geste est refusé, et rien ne s'écrit ; un automatisme,
+  un import ou une action groupée laisse l'opération telle quelle, fait le reste et dit combien il en a laissées. Cela
+  vaut pour le nombre des parts, leur répartition et leur niveau : corriger leur catégorie, leur tirelire ou leur date
+  reste possible, comme supprimer l'opération entière et recevoir une ventilation plus récente. Sinon, reventiler sur un vieil appareil un
   restaurant partagé en quatre le ferait porter à une seule personne, sans rien dire.
 - Un fichier de sa propre version ou d'une plus ancienne, que l'utilisateur ouvre, reste refusé s'il
   porte un nom inconnu hors d'`extra` : c'est une erreur de fabrication (D58).

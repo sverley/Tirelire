@@ -377,9 +377,11 @@ export function shortfallGestures(s: DueDateShortfall): ShortfallGesture[] {
 
 /** Écrit un lissage accepté (#184) : la saisie divisée en parts datées, puis la réponse qui la désigne. */
 export function writeSmoothingAnswer(store: LedgerStore, w: AnswerWrite): void {
-  for (const o of w.patch.operations) store.upsert('operations', o);
-  for (const a of w.patch.subOperations) store.upsert('subOperations', a);
-  store.upsert('shortfallAnswers', w.answer);
+  store.toutOuRien(() => {
+    for (const o of w.patch.operations) store.upsert('operations', o);
+    for (const a of w.patch.subOperations) store.upsert('subOperations', a);
+    store.upsert('shortfallAnswers', w.answer);
+  });
 }
 
 /** Enregistre la réponse à une proposition d'ajustement (D96) : ce que l'accepter change du budget, un lissage remplacé en moins, puis la réponse ; sans réponse quand elle accepte ce que le réel contredit (#574). */
@@ -407,14 +409,18 @@ export function writeAdjustment(store: Pick<LedgerStore, 'upsert' | 'remove'>, w
 
 /** Retire la réponse à une proposition d'ajustement, et son lissage s'il y en a un : la proposition revient. */
 export function writeWithdrawnAdjustment(store: LedgerStore, w: ReturnType<typeof withdrawnAdjustmentAnswer>): void {
-  for (const id of w.subOperationIds) store.remove('subOperations', id);
-  if (w.operationId) store.remove('operations', w.operationId);
-  store.remove('adjustmentAnswers', w.answerId);
+  store.toutOuRien(() => {
+    for (const id of w.subOperationIds) store.remove('subOperations', id);
+    if (w.operationId) store.remove('operations', w.operationId);
+    store.remove('adjustmentAnswers', w.answerId);
+  });
 }
 
 /** Retire une réponse (#184) : les parts du lissage, sa saisie, puis la réponse ; la proposition revient. */
 export function writeWithdrawnAnswer(store: LedgerStore, w: ReturnType<typeof withdrawnAnswer>): void {
-  for (const id of w.subOperationIds) store.remove('subOperations', id);
-  if (w.operationId) store.remove('operations', w.operationId);
-  store.remove('shortfallAnswers', w.answerId);
+  store.toutOuRien(() => {
+    for (const id of w.subOperationIds) store.remove('subOperations', id);
+    if (w.operationId) store.remove('operations', w.operationId);
+    store.remove('shortfallAnswers', w.answerId);
+  });
 }

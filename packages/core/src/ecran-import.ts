@@ -465,6 +465,7 @@ export function ecrireImport(
   const appliquer =
     opts.appliquer ??
     ((p: Patch) => {
+      for (const id of p.protegees ?? []) store.laissees.add(id);
       for (const o of p.operations) store.upsert('operations', o);
       for (const a of p.subOperations) store.upsert('subOperations', a);
       for (const id of p.removedSubOperations ?? []) store.remove('subOperations', id);

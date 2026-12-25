@@ -25,20 +25,29 @@
  * écriture : seule une instance vierge prend l'identité d'un autre jeu, par une invitation (#740).
  */
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
-import { settingProblem } from './formes.js';
+import { estUnReglage, settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { MESSAGE_PROTEGEE } from './protection.js';
+import { aPlat, aRelire, ecrireExtra, lireExtra, ranger, reecrire, type Rangee } from './rangement.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
+  EXTRA_COLUMN,
+  EXTRA_ROWS_TABLE,
   FILE_FORMAT,
+  FORMAT_MIN,
+  FORMAT_MIN_KEY,
   FORMAT_VERSION,
   HLC_COLUMN,
   LEDGER_KEYS,
+  META_KEYS,
+  OLDEST_READ,
   rowProblem,
   SYSTEM_SQL,
+  tableByName,
   TABLES,
   type ColumnDef,
   type LedgerKey,
@@ -52,7 +61,10 @@ export type Knowledge = Record<string, string>;
 /** Valeur SQL d'une colonne, telle qu'elle voyage. */
 export type SqlValue = string | number | null;
 
-/** Une ligne telle qu'elle voyage entre instances : table SQL, identifiant, horloge, colonnes. */
+/**
+ * Une ligne telle qu'elle voyage entre instances : table SQL, identifiant, horloge, colonnes. Elle est **à plat** :
+ * une table ou une colonne que cette version ne connaît pas y est comme les autres (D100, #43).
+ */
 export interface RowState {
   t: string;
   id: string;
@@ -130,6 +142,14 @@ export class RowRefused extends Error {
   }
 }
 
+/** Un geste qui remplacerait, redécouperait ou retirerait une ventilation d'une version plus récente (D100, #43). */
+export class VentilationProtegee extends RowRefused {
+  constructor() {
+    super(PARTS_TABLE, MESSAGE_PROTEGEE);
+    this.name = 'VentilationProtegee';
+  }
+}
+
 export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   illisible: 'Ce fichier n’est pas une base de données : ce n’est pas un fichier Tirelire.',
   etranger: 'Ce fichier est une base de données, mais pas un fichier Tirelire : il n’en porte pas le marqueur de format.',
@@ -195,6 +215,8 @@ export interface ReceiveOptions {
    * qu'elle a et celles-ci : elles se refusent (`incomplet`), pour que le fichier n'ait jamais de trou (#741).
    */
   base?: Knowledge;
+  /** La plus ancienne version qui peut lire et modifier ces lignes : le fichier la prend si elle dépasse la sienne (D100). */
+  min?: number;
 }
 
 export interface ReceiveResult {
@@ -239,6 +261,22 @@ export class LedgerStore {
   private local: Record<string, string>;
   /** Ce que l'ouverture a complété dans un fichier vérifié ; rien pour un autre. */
   readonly completion: Completion = { tables: [], colonnes: [], horloges: [], comptePrincipal: false, identite: false };
+  /**
+   * Les valeurs gardées dont cette version connaît le nom et qui ne passent pas la vérification, telles que l'ouverture
+   * les a trouvées (D100, #43) : elles restent gardées, et le fichier s'ouvre.
+   */
+  readonly gardees: Probleme[] = [];
+  /** Les lignes d'une table connue qui restent gardées à part, par `cleDe`. */
+  private readonly aPart = new Set<string>();
+  /** Les opérations dont la ventilation vient d'une version plus récente ; relu après chaque geste et chaque réception. */
+  private protegees: Set<string> | undefined;
+  /**
+   * Les opérations que des gestes ont laissées telles quelles, leur ventilation venant d'une version plus récente
+   * (D100) : qui les a faits le dit (`direLaissees`), puis la vide.
+   */
+  readonly laissees = new Set<string>();
+  /** Les ventilations protégées que touche le geste en cours, telles qu'il les a trouvées. */
+  private readonly structures = new Map<string, string>();
 
   private constructor(
     private readonly db: Database,
@@ -270,19 +308,34 @@ export class LedgerStore {
     const SQL = opts.sqlJs ?? (await initSqlJs(opts.locateFile ? { locateFile: opts.locateFile } : {}));
     let db: Database;
     let lecture: Lecture | undefined;
+    let tenue: Lecture | undefined;
     if (opts.bytes && opts.verifier) {
-      const lu = openChecked(SQL, opts.bytes);
+      const { db: lu, version, min } = openChecked(SQL, opts.bytes);
       try {
-        lecture = lireBase(lu);
+        lecture = lireBase(lu, { plusRecent: version > FORMAT_VERSION });
       } finally {
         lu.close();
       }
       if (lecture.problemes.length) throw new FichierRefuse(lecture.problemes);
-      db = rebuild(SQL, lecture);
+      db = rebuild(SQL, lecture, min);
     } else if (opts.bytes) {
-      db = openChecked(SQL, opts.bytes);
-      for (const sql of SYSTEM_SQL) db.run(sql);
-      for (const t of Object.values(TABLES)) db.run(createTableSQL(t));
+      const { db: lu, version, min } = openChecked(SQL, opts.bytes);
+      if (version === FORMAT_VERSION && !aRanger(lu)) {
+        db = lu;
+        for (const sql of SYSTEM_SQL) db.run(sql);
+        for (const t of Object.values(TABLES)) db.run(createTableSQL(t));
+        writeFormatMin(db, min);
+      } else {
+        // Écrit par une autre version, ou une valeur gardée peut reprendre sa place (D100) : le fichier se réécrit au
+        // format de celle-ci. Un lien perdu, qu'un échange à venir peut combler, ne l'empêche pas de s'ouvrir.
+        try {
+          tenue = lireBase(lu, { plusRecent: version > FORMAT_VERSION });
+        } finally {
+          lu.close();
+        }
+        if (tenue.horsLiens.length) throw new FichierRefuse(tenue.horsLiens);
+        db = rebuild(SQL, tenue, min);
+      }
     } else {
       db = newDatabase(SQL);
     }
@@ -293,6 +346,8 @@ export class LedgerStore {
     const instance: InstanceState = opts.instance ?? { siteId: opts.siteId ?? newSiteId() };
     const store = new LedgerStore(db, instance, opts.now ?? (() => Date.now()), identiteTiree);
     if (lecture) store.complete(lecture.completion);
+    for (const l of (lecture ?? tenue)?.inconnues ?? []) if (tableByName(l.table) || (l.table === SETTINGS_TABLE && estUnReglage(l.id))) store.aPart.add(cleDe(l.table, l.id));
+    store.gardees.push(...((lecture ?? tenue)?.gardees ?? []));
     return store;
   }
 
@@ -305,8 +360,9 @@ export class LedgerStore {
     if (!completion.horloges.length) return;
     this.transaction(() => {
       for (const { table, id } of completion.horloges) {
-        const key = table === SETTINGS_TABLE ? 'key' : 'id';
-        this.db.run(`UPDATE ${table} SET ${HLC_COLUMN} = ? WHERE ${key} = ?`, [this.tick(), id]);
+        const h = this.tick();
+        if (table === SETTINGS_TABLE || tableByName(table)) this.db.run(`UPDATE ${table} SET ${HLC_COLUMN} = ? WHERE ${table === SETTINGS_TABLE ? 'key' : 'id'} = ?`, [h, id]);
+        this.db.run(`UPDATE ${EXTRA_ROWS_TABLE} SET ${HLC_COLUMN} = ? WHERE "table" = ? AND id = ?`, [h, table, id]);
       }
     });
   }
@@ -326,6 +382,11 @@ export class LedgerStore {
   /** L'identité du jeu de données que porte le fichier (D100). */
   get datasetId(): string {
     return readDatasetId(this.db)!;
+  }
+
+  /** La plus ancienne version qui peut lire et modifier ce fichier (D100) : chaque message et chaque paquet la porte. */
+  get formatMin(): number {
+    return Number(this.db.exec(`SELECT value FROM meta WHERE key = ?`, [FORMAT_MIN_KEY])[0]!.values[0]![0]);
   }
 
   /** L'identité du fichier a-t-elle été tirée à cette ouverture — une base neuve, un fichier qui l'omet ? */
@@ -402,12 +463,19 @@ export class LedgerStore {
     const problem = rowProblem(t, r['id'], v);
     if (problem) throw new RowRefused(t.name, problem);
     this.refuserPaireOrpheline(t.name, v);
+    if (t.name === PARTS_TABLE) {
+      if (!this.enSuspens) return this.toutOuRien(() => this.upsert(key, row));
+      this.toucherVentilation(r['id'] as string, v['operation_id'] ?? null);
+    }
     const existing = this.readRowState(t.name, r['id'] as string);
-    if (existing && sameValues(existing.v, v)) return;
-    this.transaction(() => this.writeRow({ t: t.name, id: r['id'] as string, hlc: this.tick(), v }));
+    // La copie d'une part d'une version plus récente en garde l'inconnu (D100).
+    const inconnu = existing && !isDeleted(existing) ? undefined : (r['fromNewer'] as Record<string, SqlValue> | undefined);
+    const plat = inconnu ? reecrire(t, ranger(t, inconnu), v) : existing ? reecrire(t, existing.rangee, v) : v;
+    if (existing && sameValues(existing.v, plat)) return;
+    this.transaction(() => this.writeRow({ t: t.name, id: r['id'] as string, hlc: this.tick(), v: plat }));
     // Changer un placement retire le refus de le corriger (#748) : il gardait celui d'avant, et sa ligne, qui ne
     // désigne que la tirelire, ne dirait pas entre quels comptes.
-    if (key === 'tirelires' && existing && existing.v['placement'] !== v['placement']) this.remove('adjustmentAnswers', adjustmentAnswerId('placementAdjustment', r['id'] as string));
+    if (key === 'tirelires' && existing && existing.v['placement'] !== plat['placement']) this.remove('adjustmentAnswers', adjustmentAnswerId('placementAdjustment', r['id'] as string));
     this.notify();
   }
 
@@ -419,12 +487,17 @@ export class LedgerStore {
     const t = TABLES[key]!;
     const col = t.columns.find((c) => c.prop === 'deletedAt');
     if (!col) throw new Error(`${t.name} ne supporte pas la suppression logique`);
+    if (t.name === PARTS_TABLE) {
+      if (!this.enSuspens) return this.toutOuRien(() => this.remove(key, id));
+      this.toucherVentilation(id, null);
+    }
     const existing = this.readRowState(t.name, id);
     if (!existing || existing.v[col.col]) return;
-    const v = { ...existing.v, [col.col]: new Date(this.now()).toISOString() };
-    const problem = rowProblem(t, id, v);
+    const deletedAt = new Date(this.now()).toISOString();
+    const v = { ...existing.v, [col.col]: deletedAt };
+    const problem = rowProblem(t, id, { ...existing.rangee.cols, [col.col]: deletedAt });
     if (problem) throw new RowRefused(t.name, problem);
-    this.transaction(() => this.writeRow({ ...existing, hlc: this.tick(), v }));
+    this.transaction(() => this.writeRow({ t: t.name, id, hlc: this.tick(), v }));
     this.notify();
   }
 
@@ -433,7 +506,8 @@ export class LedgerStore {
     if (jsonEq(this.readSettings()[key], value)) return;
     const problem = settingProblem(key, value === undefined ? null : JSON.stringify(value));
     if (problem) throw new RowRefused(SETTINGS_TABLE, problem);
-    this.transaction(() => this.writeRow({ t: SETTINGS_TABLE, id: key, hlc: this.tick(), v: { value: JSON.stringify(value) } }));
+    const existing = this.readRowState(SETTINGS_TABLE, key);
+    this.transaction(() => this.writeRow({ t: SETTINGS_TABLE, id: key, hlc: this.tick(), v: { ...existing?.v, value: JSON.stringify(value) } }));
     this.notify();
   }
 
@@ -446,9 +520,15 @@ export class LedgerStore {
     if (!rows.length) return;
     this.toutOuRien(() => {
       for (const { t, id, v } of rows) {
-        const problem = t === SETTINGS_TABLE ? settingProblem(id, v['value'] ?? null) : rowProblem(tableByName(t)!, id, v);
+        const def = tableByName(t);
+        const { cols, extra } = ranger(def, v);
+        const problem = def ? rowProblem(def, id, cols) : settingProblem(id, v['value'] ?? null);
         if (problem) throw new RowRefused(t, problem);
-        this.writeRow({ t, id, hlc: this.tick(), v });
+        if (t === PARTS_TABLE) this.toucherVentilation(id, cols['operation_id'] ?? null);
+        // Ce que le fichier garde et que ces lignes ne portent pas reste (D100).
+        const existing = this.readRowState(t, id);
+        const plat = !existing ? v : def ? { ...reecrire(def, existing.rangee, cols), ...extra } : { ...existing.v, ...v };
+        this.writeRow({ t, id, hlc: this.tick(), v: plat });
       }
       for (const { t, v } of rows) this.refuserPaireOrpheline(t, v);
       this.notify();
@@ -472,37 +552,81 @@ export class LedgerStore {
     return h;
   }
 
-  private writeRow(row: RowState): void {
-    if (row.t === SETTINGS_TABLE) {
-      this.db.run(
-        `INSERT INTO settings (key, value, ${HLC_COLUMN}) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, ${HLC_COLUMN} = excluded.${HLC_COLUMN}`,
-        [row.id, row.v['value'] ?? null, row.hlc],
-      );
-      return;
+  /** Écrit une ligne à plat : chaque colonne que cette version comprend à sa place, le reste gardé (D100, #43). */
+  private writeRow({ t: table, id, hlc, v }: RowState): void {
+    const t = tableByName(table);
+    if (!t && !(table === SETTINGS_TABLE && estUnReglage(id))) return this.garderAPart(table, id, hlc, v);
+    const rangee = ranger(t, v);
+    if (this.gardees.length) this.laisserGardees(t, id, v, rangee);
+    if (this.aPart.has(cleDe(table, id))) {
+      if (t ? rowProblem(t, id, rangee.cols) : settingProblem(id, v['value'] ?? null)) return this.garderAPart(table, id, hlc, v);
+      this.db.run(`DELETE FROM ${EXTRA_ROWS_TABLE} WHERE "table" = ? AND id = ?`, [table, id]);
+      this.aPart.delete(cleDe(table, id));
     }
-    const t = tableByName(row.t)!;
-    const cols = t.columns.filter((c) => c.col !== 'id');
-    const names = [...cols.map((c) => c.col), HLC_COLUMN];
-    const values: SqlValue[] = [row.id, ...cols.map((c) => row.v[c.col] ?? null), row.hlc];
+    const cle = t ? 'id' : 'key';
+    const cols = t ? t.columns.filter((c) => c.col !== 'id').map((c) => c.col) : ['value'];
+    const names = [...cols, EXTRA_COLUMN, HLC_COLUMN];
+    const values: SqlValue[] = [id, ...cols.map((c) => rangee.cols[c] ?? null), ecrireExtra(rangee.extra), hlc];
     this.db.run(
-      `INSERT INTO ${t.name} (id, ${names.join(', ')}) VALUES (${values.map(() => '?').join(', ')}) ` +
-        `ON CONFLICT(id) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`).join(', ')}`,
+      `INSERT INTO ${table} (${cle}, ${names.join(', ')}) VALUES (${values.map(() => '?').join(', ')}) ` +
+        `ON CONFLICT(${cle}) DO UPDATE SET ${names.map((n) => `${n} = excluded.${n}`).join(', ')}`,
       values,
     );
   }
 
-  private readRowState(table: string, id: string): RowState | undefined {
-    if (table === SETTINGS_TABLE) {
-      const r = this.db.exec(`SELECT value, ${HLC_COLUMN} FROM settings WHERE key = ?`, [id])[0]?.values[0];
-      return r ? { t: table, id, hlc: (r[1] as string | null) ?? '', v: { value: r[0] as SqlValue } } : undefined;
+  private garderAPart(table: string, id: string, hlc: string, v: Record<string, SqlValue>): void {
+    this.db.run(
+      `INSERT INTO ${EXTRA_ROWS_TABLE} ("table", id, data, ${HLC_COLUMN}) VALUES (?, ?, ?, ?) ON CONFLICT("table", id) DO UPDATE SET data = excluded.data, ${HLC_COLUMN} = excluded.${HLC_COLUMN}`,
+      [table, id, JSON.stringify(v), hlc],
+    );
+  }
+
+  /** Une valeur gardée parce qu'elle ne passe pas la vérification reste gardée tant qu'elle ne change pas (D100). */
+  private laisserGardees(t: TableDef | undefined, id: string, v: Record<string, SqlValue>, rangee: Rangee): void {
+    const avant = t && this.readRowState(t.name, id)?.rangee;
+    for (const c of avant ? t.columns : [])
+      if (avant!.extra[c.col] !== undefined && avant!.extra[c.col] === v[c.col]) {
+        rangee.cols[c.col] = avant!.cols[c.col] ?? null;
+        rangee.extra[c.col] = v[c.col]!;
+      }
+  }
+
+  /** La ligne que tient le fichier : à plat, et telle qu'il la range. */
+  private readRowState(table: string, id: string): LigneTenue | undefined {
+    const t = tableByName(table);
+    if (this.aPart.has(cleDe(table, id)) || (!t && !(table === SETTINGS_TABLE && estUnReglage(id)))) {
+      const r = this.db.exec(`SELECT data, ${HLC_COLUMN} FROM ${EXTRA_ROWS_TABLE} WHERE "table" = ? AND id = ?`, [table, id])[0]?.values[0];
+      if (!r) return undefined;
+      const v = JSON.parse(r[0] as string) as Record<string, SqlValue>;
+      return { t: table, id, hlc: r[1] as string, v, rangee: ranger(t, v) };
     }
-    const t = tableByName(table)!;
-    const cols = t.columns.filter((c) => c.col !== 'id');
-    const r = this.db.exec(`SELECT ${[...cols.map((c) => c.col), HLC_COLUMN].join(', ')} FROM ${t.name} WHERE id = ?`, [id])[0]?.values[0];
-    if (!r) return undefined;
-    const v: Record<string, SqlValue> = {};
-    cols.forEach((c, i) => (v[c.col] = (r[i] as SqlValue) ?? null));
-    return { t: table, id, hlc: (r[cols.length] as string | null) ?? '', v };
+    const cols = t ? t.columns.filter((c) => c.col !== 'id').map((c) => c.col) : ['value'];
+    const r = this.db.exec(`SELECT ${[...cols, EXTRA_COLUMN, HLC_COLUMN].join(', ')} FROM ${table} WHERE ${t ? 'id' : 'key'} = ?`, [id])[0]?.values[0];
+    return r && ligneTenue(table, id, cols, r as SqlValue[]);
+  }
+
+  /** Le geste en cours écrit cette part : si la ventilation de son opération est protégée, elle se retient telle qu'elle est. */
+  private toucherVentilation(partId: string, operationId: SqlValue): void {
+    this.protegees ??= new Set(
+      this.db.exec(`SELECT DISTINCT operation_id FROM ${PARTS_TABLE} WHERE ${EXTRA_COLUMN} IS NOT NULL AND deleted_at IS NULL`)[0]?.values.map((r) => r[0] as string) ?? [],
+    );
+    if (!this.protegees.size) return;
+    const actuelle = this.db.exec(`SELECT operation_id FROM ${PARTS_TABLE} WHERE id = ?`, [partId])[0]?.values[0]?.[0] as string | undefined;
+    for (const op of [actuelle, operationId]) if (typeof op === 'string' && this.protegees.has(op) && !this.structures.has(op)) this.structures.set(op, this.structureDe(op));
+  }
+
+  /** Le nombre de parts d'une opération, leur mode de répartition et leur niveau : ce qu'un geste d'ici ne change pas dans une ventilation protégée. */
+  private structureDe(operationId: string): string {
+    return JSON.stringify(this.db.exec(`SELECT id, parent_id, share FROM ${PARTS_TABLE} WHERE operation_id = ? AND deleted_at IS NULL ORDER BY id`, [operationId])[0]?.values ?? []);
+  }
+
+  /** Refuse le geste qui a changé la structure d'une ventilation protégée ; supprimer l'opération entière reste possible. */
+  private verifierVentilations(): void {
+    for (const [op, avant] of this.structures) {
+      if (this.structureDe(op) === avant) continue;
+      if (this.db.exec(`SELECT 1 FROM ${TABLES.operations!.name} WHERE id = ? AND deleted_at IS NOT NULL`, [op])[0]?.values.length) continue;
+      throw new VentilationProtegee();
+    }
   }
 
   // -------------------------------------------------------------------------
@@ -518,35 +642,29 @@ export class LedgerStore {
     const out: RowState[] = [];
     const isNewer = (row: RowState): boolean => !covers(known, row.hlc);
     for (const row of this.allRows()) if (row.t !== PARTS_TABLE && isNewer(row)) out.push(row);
-    for (const division of byDivision(this.allRows([TABLES.subOperations!], false)).values()) if (division.some(isNewer)) out.push(...division.filter((row) => row.hlc));
+    for (const division of byDivision(this.allRows([TABLES.subOperations!])).values()) if (division.some(isNewer)) out.push(...division.filter((row) => row.hlc));
     return out;
   }
 
-  private *allRows(tables: TableDef[] = Object.values(TABLES), settings = true): Generator<RowState> {
-    for (const t of tables) {
-      const cols = t.columns.filter((c) => c.col !== 'id');
-      const stmt = this.db.prepare(`SELECT id, ${[...cols.map((c) => c.col), HLC_COLUMN].join(', ')} FROM ${t.name}`);
+  /** Toutes les lignes du fichier qui voyagent, à plat : celles des tables demandées, ou toutes, réglages et lignes gardées à part compris. */
+  *allRows(tables?: TableDef[]): Generator<RowState> {
+    const lues: Array<{ nom: string; cle: string; cols: string[] }> = (tables ?? Object.values(TABLES)).map((t) => ({ nom: t.name, cle: 'id', cols: t.columns.filter((c) => c.col !== 'id').map((c) => c.col) }));
+    if (!tables) lues.push({ nom: SETTINGS_TABLE, cle: 'key', cols: ['value'] });
+    for (const { nom, cle, cols } of lues) {
+      const stmt = this.db.prepare(`SELECT ${[cle, ...cols, EXTRA_COLUMN, HLC_COLUMN].join(', ')} FROM ${nom}`);
       try {
         while (stmt.step()) {
-          const r = stmt.get();
-          const v: Record<string, SqlValue> = {};
-          cols.forEach((c, i) => (v[c.col] = (r[i + 1] as SqlValue) ?? null));
-          yield { t: t.name, id: r[0] as string, hlc: (r[cols.length + 1] as string | null) ?? '', v };
+          const [id, ...r] = stmt.get() as SqlValue[];
+          const { t, id: i, hlc, v } = ligneTenue(nom, id as string, cols, r);
+          yield { t, id: i, hlc, v };
         }
       } finally {
         stmt.free();
       }
     }
-    if (!settings) return;
-    const stmt = this.db.prepare(`SELECT key, value, ${HLC_COLUMN} FROM settings`);
-    try {
-      while (stmt.step()) {
-        const r = stmt.get();
-        yield { t: SETTINGS_TABLE, id: r[0] as string, hlc: (r[2] as string | null) ?? '', v: { value: (r[1] as SqlValue) ?? null } };
-      }
-    } finally {
-      stmt.free();
-    }
+    // Les clés de `meta` gardées ne voyagent pas : elles sont du fichier.
+    for (const [t, id, data, hlc] of this.db.exec(`SELECT "table", id, data, ${HLC_COLUMN} FROM ${EXTRA_ROWS_TABLE} WHERE "table" <> 'meta' ORDER BY "table", id`)[0]?.values ?? [])
+      if (!tables || tables.some((x) => x.name === t)) yield { t: t as string, id: id as string, hlc: hlc as string, v: JSON.parse(data as string) as Record<string, SqlValue> };
   }
 
   /**
@@ -580,12 +698,13 @@ export class LedgerStore {
             const senderSawLocal = !local.hlc || (opts.senderKnowledge[siteOf(local.hlc)] ?? '') >= local.hlc;
             const weSawIncoming = (this.knowledge[siteOf(row.hlc)] ?? '') >= row.hlc;
             if (!senderSawLocal && !weSawIncoming) {
+              const { rangee: _, ...ici } = local;
               const conflict: Conflict = {
                 id: uuidv7(),
                 table: row.t,
                 rowId: row.id,
-                kept: incomingWins ? row : local,
-                discarded: incomingWins ? local : row,
+                kept: incomingWins ? row : ici,
+                discarded: incomingWins ? ici : row,
                 at: new Date().toISOString(),
               };
               result.conflicts.push(conflict);
@@ -608,14 +727,17 @@ export class LedgerStore {
           for (const row of rows) this.learnOne(row.hlc);
           for (const h of Object.values(opts.learn)) this.learnOne(h);
         }
+        if (opts.min !== undefined && opts.min > this.formatMin) writeFormatMin(this.db, opts.min);
         this.lastHlc = this.hlc.etat();
       });
     } catch (err) {
       this.hlc.restore(before.hlc);
       this.knowledge = before.knowledge;
       this.lastHlc = before.lastHlc;
+      this.relireAPart();
       throw err;
     }
+    this.protegees = undefined;
     this.notify();
     return result;
   }
@@ -668,7 +790,7 @@ export class LedgerStore {
    */
   private receiveDivisions(rows: RowState[], senderKnowledge: Knowledge, result: ReceiveResult): void {
     if (!rows.length) return;
-    const ours = byDivision(this.allRows([TABLES.subOperations!], false));
+    const ours = byDivision(this.allRows([TABLES.subOperations!]));
     for (const [division, incoming] of byDivision(rows)) {
       const local = new Map((ours.get(division) ?? []).map((row) => [row.id, row]));
       const remote = new Map(incoming.map((row) => [row.id, row]));
@@ -720,7 +842,7 @@ export class LedgerStore {
   private partConflictsAsKept(conflicts: Conflict[], senderKnowledge: Knowledge): Conflict[] {
     return conflicts.flatMap((c) => {
       if (c.table !== PARTS_TABLE) return [c];
-      const kept = this.readRowState(c.table, c.rowId)!;
+      const { rangee: _, ...kept } = this.readRowState(c.table, c.rowId)!;
       if (!isDeleted(kept) || !isDeleted(c.discarded)) return [{ ...c, kept }];
       return covers(senderKnowledge, c.kept.hlc) && covers(this.knowledge, c.kept.hlc) ? [] : [{ ...c, kept, discarded: c.kept }];
     });
@@ -741,7 +863,7 @@ export class LedgerStore {
       if (!orphans?.length) return;
       for (const [id, deletedAt] of orphans) {
         const row = this.readRowState(t.name, id as string)!;
-        this.writeRow({ ...row, hlc: this.tick(), v: { ...row.v, deleted_at: deletedAt as SqlValue } });
+        this.writeRow({ t: t.name, id: id as string, hlc: this.tick(), v: { ...row.v, deleted_at: deletedAt as SqlValue } });
       }
     }
   }
@@ -765,7 +887,7 @@ export class LedgerStore {
       for (const [table, id] of [...subs.map(([id]) => [TABLES.subOperations!.name, id as string] as const), [TABLES.operations!.name, discarded] as const]) {
         const row = this.readRowState(table, id);
         if (!row || row.v['deleted_at'] != null) continue;
-        this.writeRow({ ...row, hlc: this.tick(), v: { ...row.v, deleted_at: deletedAt } });
+        this.writeRow({ t: table, id, hlc: this.tick(), v: { ...row.v, deleted_at: deletedAt } });
       }
     }
   }
@@ -804,7 +926,7 @@ export class LedgerStore {
 
   private scanKnowledge(): Knowledge {
     const k: Knowledge = {};
-    const names = [...Object.values(TABLES).map((t) => t.name), SETTINGS_TABLE];
+    const names = [...Object.values(TABLES).map((t) => t.name), SETTINGS_TABLE, EXTRA_ROWS_TABLE];
     for (const name of names) {
       const r = this.db.exec(`SELECT ${HLC_COLUMN} FROM ${name} WHERE ${HLC_COLUMN} IS NOT NULL AND ${HLC_COLUMN} <> ''`)[0];
       for (const [h] of r?.values ?? []) {
@@ -861,6 +983,7 @@ export class LedgerStore {
     try {
       this.transaction(() => {
         rendu = f();
+        this.verifierVentilations();
       });
     } catch (err) {
       this.hlc.restore(avant.hlc);
@@ -868,12 +991,24 @@ export class LedgerStore {
       this.knowledge = avant.knowledge;
       this.peers = avant.peers;
       this.local = avant.local;
+      this.relireAPart();
+      this.laissees.clear();
       throw err;
     } finally {
       this.enSuspens = undefined;
+      this.structures.clear();
+      this.protegees = undefined;
     }
     if (suspens.change) this.notify();
     return rendu;
+  }
+
+  /** Après un essai défait, ce que le fichier garde à part est ce qu'il gardait. */
+  private relireAPart(): void {
+    if (!this.aPart.size && !this.gardees.length) return;
+    this.aPart.clear();
+    for (const [t, id] of this.db.exec(`SELECT "table", id FROM ${EXTRA_ROWS_TABLE}`)[0]?.values ?? [])
+      if (tableByName(t as string) || (t === SETTINGS_TABLE && estUnReglage(id as string))) this.aPart.add(cleDe(t as string, id as string));
   }
 
   private notify(): void {
@@ -909,6 +1044,42 @@ export class LedgerStore {
 
 // ---------------------------------------------------------------------------
 
+/** Une ligne du fichier, à plat et telle qu'il la range. */
+type LigneTenue = RowState & { rangee: Rangee };
+
+const cleDe = (table: string, id: string) => `${table}\u0000${id}`;
+
+/** La ligne dont `r` porte les colonnes `cols`, puis `extra`, puis l'horloge. */
+function ligneTenue(t: string, id: string, noms: string[], r: SqlValue[]): LigneTenue {
+  const cols: Record<string, SqlValue> = {};
+  noms.forEach((c, i) => (cols[c] = r[i] ?? null));
+  const rangee: Rangee = { cols, extra: lireExtra(r[noms.length]).valeurs ?? {} };
+  return { t, id, hlc: (r[noms.length + 1] as string | null) ?? '', v: aPlat(rangee), rangee };
+}
+
+/** Un fichier de cette version porte-t-il une valeur ou une ligne gardée dont elle connaît le nom, ou n'a-t-il pas où garder (D100) ? */
+function aRanger(db: Database): boolean {
+  for (const t of Object.values(TABLES)) {
+    const colonnes = (db.exec(`PRAGMA table_info(${t.name})`)[0]?.values ?? []).map((r) => r[1] as string);
+    if (!colonnes.length) continue;
+    if (!colonnes.includes(EXTRA_COLUMN)) return true;
+    const cols = t.columns.map((c) => c.col).filter((c) => c !== 'id' && colonnes.includes(c));
+    for (const r of db.exec(`SELECT ${[...cols, EXTRA_COLUMN].join(', ')} FROM ${t.name} WHERE ${EXTRA_COLUMN} IS NOT NULL`)[0]?.values ?? [])
+      if (aRelire(t, ligneTenue(t.name, '', cols, r as SqlValue[]).rangee)) return true;
+  }
+  const reglages = (db.exec(`PRAGMA table_info(${SETTINGS_TABLE})`)[0]?.values ?? []).map((r) => r[1] as string);
+  if (reglages.length && !reglages.includes(EXTRA_COLUMN)) return true;
+  if (!db.exec(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = '${EXTRA_ROWS_TABLE}'`)[0]) return false;
+  return (db.exec(`SELECT "table", id FROM ${EXTRA_ROWS_TABLE}`)[0]?.values ?? []).some(
+    ([t, id]) => !!tableByName(t as string) || (t === SETTINGS_TABLE && estUnReglage(id as string)) || (t === 'meta' && META_KEYS.includes(id as string)),
+  );
+}
+
+/** Pose la plus ancienne version qui peut lire et modifier le fichier (D100) ; jamais sous celle que demande cette version. */
+function writeFormatMin(db: Database, min: number): void {
+  db.run(`INSERT INTO meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, [FORMAT_MIN_KEY, String(Math.max(min, FORMAT_MIN))]);
+}
+
 function readDatasetId(db: Database): string | undefined {
   return (db.exec(`SELECT value FROM meta WHERE key = ?`, [DATASET_ID_KEY])[0]?.values[0]?.[0] as string | null | undefined) || undefined;
 }
@@ -937,11 +1108,12 @@ function bornWithMainAccount(db: Database): void {
 }
 
 /**
- * Ouvre un fichier seulement s'il est au format de cette version. Rien n'est écrit dans le fichier
+ * Ouvre un fichier seulement si cette version sait le lire (D30, D100) : pas plus ancien que la plus ancienne qu'elle
+ * lit, et lisible par elle s'il vient d'une plus récente (`format_min`). Rien n'est écrit dans le fichier
  * refusé : sql.js travaille sur une copie, et l'appelant n'enregistre rien tant que l'ouverture
  * n'a pas réussi.
  */
-function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): Database {
+function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; version: number; min: number } {
   let db: Database;
   let tables: Set<string>;
   try {
@@ -968,11 +1140,18 @@ function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): Database {
     throw refused(earlier && format === undefined ? 'ancien' : 'etranger');
   }
   const version = Number(meta.get('format_version'));
-  if (version !== FORMAT_VERSION) {
+  const brut = meta.get(FORMAT_MIN_KEY) ?? null;
+  const min = brut === null ? version : Number(brut);
+  // Une version plus grande ne refuse pas à elle seule : seul `format_min` dit si celle-ci peut lire (D100).
+  if (!Number.isFinite(version) || version < OLDEST_READ || min > FORMAT_VERSION) {
     db.close();
-    throw refused(Number.isFinite(version) && version > FORMAT_VERSION ? 'recent' : 'ancien');
+    throw refused(Number.isFinite(version) && version >= OLDEST_READ ? 'recent' : 'ancien');
   }
-  return db;
+  if (brut !== null && !/^\d+$/.test(String(brut))) {
+    db.close();
+    throw new FichierRefuse([{ table: 'meta', id: FORMAT_MIN_KEY, colonne: 'value', message: `meta « ${FORMAT_MIN_KEY} » vaut « ${String(brut)} », qui n’est pas une version du format.` }]);
+  }
+  return { db, version, min };
 }
 
 /** Une base vide, au format de cette version ; `drawDatasetId` lui donne son identité. */
@@ -980,7 +1159,7 @@ function newDatabase(SQL: SqlJsStatic): Database {
   const db = new SQL.Database();
   for (const sql of SYSTEM_SQL) db.run(sql);
   for (const t of Object.values(TABLES)) db.run(createTableSQL(t));
-  db.run(`INSERT INTO meta (key, value) VALUES ('format', ?), ('format_version', ?)`, [FILE_FORMAT, String(FORMAT_VERSION)]);
+  db.run(`INSERT INTO meta (key, value) VALUES ('format', ?), ('format_version', ?), ('${FORMAT_MIN_KEY}', ?)`, [FILE_FORMAT, String(FORMAT_VERSION), String(FORMAT_MIN)]);
   return db;
 }
 
@@ -988,16 +1167,19 @@ function newDatabase(SQL: SqlJsStatic): Database {
  * Le fichier ouvert, réécrit au format de cette version depuis ce qu'en a lu la vérification : les
  * tables et les colonnes absentes y sont, vides ; rien d'autre que le fichier n'y entre (#198).
  */
-function rebuild(SQL: SqlJsStatic, lecture: Lecture): Database {
+function rebuild(SQL: SqlJsStatic, lecture: Lecture, min: number): Database {
   const db = newDatabase(SQL);
   try {
     if (lecture.identite) db.run(`INSERT INTO meta (key, value) VALUES (?, ?)`, [DATASET_ID_KEY, lecture.identite]);
+    writeFormatMin(db, min);
+    for (const [cle, valeur] of lecture.meta) db.run(`INSERT INTO meta (key, value) VALUES (?, ?)`, [cle, valeur]);
     for (const t of Object.values(TABLES)) {
-      const names = ['id', ...t.columns.filter((c) => c.col !== 'id').map((c) => c.col), HLC_COLUMN];
+      const names = ['id', ...t.columns.filter((c) => c.col !== 'id').map((c) => c.col), EXTRA_COLUMN, HLC_COLUMN];
       const sql = `INSERT INTO ${t.name} (${names.join(', ')}) VALUES (${names.map(() => '?').join(', ')})`;
-      for (const l of lecture.lignes.get(t.name) ?? []) db.run(sql, [l.id, ...names.slice(1, -1).map((n) => l.v[n] ?? null), l.hlc]);
+      for (const l of lecture.lignes.get(t.name) ?? []) db.run(sql, [l.id, ...names.slice(1, -2).map((n) => l.v[n] ?? null), ecrireExtra(l.extra ?? {}), l.hlc]);
     }
-    for (const l of lecture.lignes.get(SETTINGS_TABLE) ?? []) db.run(`INSERT INTO settings (key, value, ${HLC_COLUMN}) VALUES (?, ?, ?)`, [l.id, l.v['value'] ?? null, l.hlc]);
+    for (const l of lecture.lignes.get(SETTINGS_TABLE) ?? []) db.run(`INSERT INTO settings (key, value, ${EXTRA_COLUMN}, ${HLC_COLUMN}) VALUES (?, ?, ?, ?)`, [l.id, l.v['value'] ?? null, ecrireExtra(l.extra ?? {}), l.hlc]);
+    for (const l of lecture.inconnues) db.run(`INSERT INTO ${EXTRA_ROWS_TABLE} ("table", id, data, ${HLC_COLUMN}) VALUES (?, ?, ?, ?)`, [l.table, l.id, JSON.stringify(l.data), l.hlc]);
   } catch (err) {
     db.close();
     throw err;
@@ -1007,7 +1189,7 @@ function rebuild(SQL: SqlJsStatic, lecture: Lecture): Database {
 
 /** Ce que l'ouverture d'un fichier répondrait, sans rien ouvrir ni écrire (#198, point 5). */
 export type Verdict =
-  | { ouvre: true; completion: Completion }
+  | { ouvre: true; completion: Completion; /** Ce que le fichier garde sans que cette version puisse s'en servir (D100). */ gardees: Probleme[] }
   | { ouvre: false; message: string; reason: RefusalReason; problemes: Probleme[] };
 
 /**
@@ -1017,55 +1199,50 @@ export type Verdict =
  */
 export async function verifierFichier(bytes: Uint8Array, opts: { sqlJs?: SqlJsStatic } = {}): Promise<Verdict> {
   const SQL = opts.sqlJs ?? (await initSqlJs());
-  let db: Database;
+  let ouvert: ReturnType<typeof openChecked>;
   try {
-    db = openChecked(SQL, bytes);
+    ouvert = openChecked(SQL, bytes);
   } catch (err) {
     if (err instanceof FormatRefused) return { ouvre: false, message: err.message, reason: err.reason, problemes: err instanceof FichierRefuse ? err.problemes : [] };
     throw err;
   }
   let lecture: Lecture;
   try {
-    lecture = lireBase(db);
+    lecture = lireBase(ouvert.db, { plusRecent: ouvert.version > FORMAT_VERSION });
   } finally {
-    db.close();
+    ouvert.db.close();
   }
   if (lecture.problemes.length) return { ouvre: false, message: messageDeRefus(lecture.problemes), reason: 'invalide', problemes: lecture.problemes };
-  return { ouvre: true, completion: lecture.completion };
+  return { ouvre: true, completion: lecture.completion, gardees: lecture.gardees };
 }
 
 function refused(reason: RefusalReason): FormatRefused {
   return new FormatRefused(reason, REFUSAL_MESSAGES[reason]);
 }
 
-function tableByName(name: string): TableDef | undefined {
-  return Object.values(TABLES).find((t) => t.name === name);
-}
-
-/** Une ligne reçue est-elle lisible par ce format ? Sinon le paquet est refusé en entier. */
+/**
+ * Une ligne reçue s'écrit-elle ici ? Sinon le paquet est refusé en entier. Une table, une colonne, un réglage ou un champ
+ * JSON inconnu ne la refuse pas : il se garde (D100). Une valeur invalide d'une colonne connue la refuse, et de même ce
+ * qui ne voyage pas : `meta`, et le rangement de ce qui se garde.
+ */
 function checkRow(row: RowState): void {
-  const bad = (why: string) => new FormatRefused('etranger', `Ligne reçue illisible (${why}) : ce paquet n’est pas au format de cette version de Tirelire. Rien n’a été écrit.`);
-  if (!row || typeof row !== 'object' || typeof row.id !== 'string' || !row.id || typeof row.hlc !== 'string' || !row.v || typeof row.v !== 'object')
+  const bad = (why: string) => new FormatRefused('etranger', `Ligne reçue illisible (${why}) : ce paquet n’est pas au format de Tirelire. Rien n’a été écrit.`);
+  if (!row || typeof row !== 'object' || typeof row.t !== 'string' || !row.t || typeof row.id !== 'string' || !row.id || typeof row.hlc !== 'string' || !row.v || typeof row.v !== 'object')
     throw bad('forme');
   try {
     parseTimestamp(row.hlc);
   } catch {
     throw bad(`horloge ${String(row.hlc)}`);
   }
-  if (row.t === SETTINGS_TABLE) {
-    if (Object.keys(row.v).some((k) => k !== 'value')) throw bad('réglage');
-    const problem = settingProblem(row.id, row.v['value'] ?? null);
-    if (problem) throw new FormatRefused('etranger', `Ligne reçue refusée : ${problem} Rien n’a été écrit.`);
-    return;
+  if (row.t === 'meta' || row.t === EXTRA_ROWS_TABLE) throw bad(`table ${row.t}`);
+  for (const [k, val] of Object.entries(row.v)) {
+    if (k === 'id' || k === HLC_COLUMN || k === EXTRA_COLUMN || (row.t === SETTINGS_TABLE && k === 'key')) throw bad(`colonne ${row.t}.${k}`);
+    if (val !== null && typeof val !== 'string' && typeof val !== 'number') throw bad(`valeur ${row.t}.${k}`);
   }
   const t = tableByName(row.t);
-  if (!t) throw bad(`table ${String(row.t)}`);
-  const known = new Set(t.columns.map((c) => c.col));
-  for (const [k, val] of Object.entries(row.v)) {
-    if (!known.has(k) || k === 'id') throw bad(`colonne ${t.name}.${k}`);
-    if (val !== null && typeof val !== 'string' && typeof val !== 'number') throw bad(`valeur ${t.name}.${k}`);
-  }
-  const problem = rowProblem(t, row.id, row.v);
+  let problem: string | undefined;
+  if (t) problem = rowProblem(t, row.id, ranger(t, row.v).cols);
+  else if (row.t === SETTINGS_TABLE && (row.id === 'siteId' || estUnReglage(row.id))) problem = settingProblem(row.id, row.v['value'] ?? null);
   if (problem) throw new FormatRefused('etranger', `Ligne reçue refusée : ${problem} Rien n’a été écrit.`);
 }
 
@@ -1134,6 +1311,7 @@ function fromRow(t: TableDef, raw: Row): Row {
         out[col.prop] = v;
     }
   }
+  if (t.name === PARTS_TABLE && raw[EXTRA_COLUMN]) out['fromNewer'] = lireExtra(raw[EXTRA_COLUMN]).valeurs;
   return out;
 }
 
