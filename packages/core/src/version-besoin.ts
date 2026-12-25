@@ -7,15 +7,23 @@
 import { needCruise } from './balances.js';
 import { addDays } from './dates.js';
 import { closeNeed } from './depense-unique.js';
-import { uuidv7 } from './ids.js';
+import { needVersionKey } from './ids.js';
 import { monthsOf, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
+
+/** L'identifiant de la version qui s'ouvre à cette date (#848) : le premier que ne porte encore aucune ligne, retirée comprise. */
+export function newNeedVersionId(ledger: Ledger, needId: Id, from: ISODate): Id {
+  const pris = new Set(ledger.needs.map((n) => n.id));
+  let rang = 0;
+  while (pris.has(needVersionKey(needId, from, rang))) rang++;
+  return needVersionKey(needId, from, rang);
+}
 
 /**
  * Une nouvelle version du besoin à partir de `from` (D50, D51) : la version en cours close la veille,
  * une copie ouverte à `from`, qui garde la fin de l'ancienne. Une version qui commence à `from` ou
  * après — aucune période commencée ne la lit — change en place.
  */
-export function newVersion(ledger: Ledger, n: Need, from: ISODate, changes: Partial<Need>, id: Id = uuidv7()): Need[] {
+export function newVersion(ledger: Ledger, n: Need, from: ISODate, changes: Partial<Need>, id: Id = newNeedVersionId(ledger, n.id, from)): Need[] {
   if (n.activeFrom && n.activeFrom >= from) return [{ ...n, ...changes }];
   return [closeNeed(ledger, n, addDays(from, -1)), { ...n, id, activeFrom: from, ...changes }];
 }

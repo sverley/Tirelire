@@ -8,7 +8,7 @@
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
-  import { alive, BETA, nomDeLaCopie, readAlerts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { alive, BETA, nomDeLaCopie, PREVIOUS_VERSION_ORIGIN, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -116,6 +116,18 @@
   {/if}
   {#if app.view === 'jeux'}
     <Jeux />
+  {:else if app.aReprendre}
+    <!-- Ce que la version précédente gardait dans ce navigateur (#818) : rien n'en change avant « Ouvrir mes données ». -->
+    <div class="card accent" role="status">
+      <h2 style="margin-top:0">Vos données viennent de {PREVIOUS_VERSION_ORIGIN}</h2>
+      <p>Elles vont être reprises par celle-ci, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec la version précédente.</p>
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
+        <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
+        {#if app.nomDuJeu}<button class="btn" onclick={() => app.go('jeux')} disabled={app.repriseEnCours}>Jeux de données</button>{/if}
+      </div>
+    </div>
   {:else if app.refused}
     <div class="card warn" role="alert">
       <h2 style="margin-top:0">Ces données ne s'ouvrent pas ici</h2>
@@ -144,6 +156,16 @@
         <div class="actions" style="margin-bottom:0">
           <button class="btn primary" onclick={() => app.repondreImportEnAttente(true)}>Remplacer par ce budget</button>
           <button class="btn" onclick={() => app.repondreImportEnAttente(false)}>Garder mes changements</button>
+        </div>
+      </div>
+    {/if}
+    {#if app.reprise}
+      <!-- Les données viennent d'être reprises de la version précédente (#818) : dit une fois, jusqu'à « J’ai vu ». -->
+      <div class="card accent" role="status">
+        <h2 style="margin-top:0">Vos données sont reprises</h2>
+        {#each takeoverTexts(app.reprise) as texte}<p>{texte}</p>{/each}
+        <div class="actions" style="margin-bottom:0">
+          <button class="btn small" onclick={() => app.dismissReprise()}>J’ai vu</button>
         </div>
       </div>
     {/if}
@@ -216,8 +238,8 @@
           <div>Dernière synchronisation : {texteSynchronisation(app.synchronisation)}</div>
           {#if BETA}
             <p>
-              Version bêta : à la version suivante de Tirelire, un fichier d'aujourd'hui peut ne plus
-              s'ouvrir. La copie que vous enregistrez garde vos données telles quelles.
+              Version bêta : la version suivante de Tirelire ouvrira un fichier d'aujourd'hui ; une version
+              plus lointaine peut le refuser. La copie que vous enregistrez garde vos données telles quelles.
             </p>
           {/if}
           <div class="actions">

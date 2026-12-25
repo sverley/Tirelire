@@ -269,7 +269,7 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
     if (!attendu.ok) throw new Error(attendu.message);
     const p = await memesLignes(A_ADOPTER, ['adopter-suggestion', '--date', ADOPTION, '--categorie', 'Alimentation'], (ledger, store, nouvelId) => {
       const r = ligneAlim(ledger);
-      const a = adoptSuggestion(ledger, r, ADOPTION, nouvelId());
+      const a = adoptSuggestion(ledger, r, ADOPTION);
       if (!a.ok) throw new Error(a.message);
       store.upsert('needs', a.closed);
       store.upsert('needs', a.opened);

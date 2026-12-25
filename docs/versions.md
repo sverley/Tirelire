@@ -108,7 +108,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   3. **le porteur**, sur chacune des deux cibles, a fait `VM-I3-u1-parcours`, `VM-I3-u2-ordres`,
      `VM-I3-u3-rapprochement` et `VM-I3-u5-sans-tirelire` ;
   4. **la reprise des fichiers** (D30) : un fichier enregistré par la `v0.4` s'ouvre dans la `v0.5`, et
-     rend les mêmes soldes, le même plan et les mêmes opérations.
+     rend les mêmes soldes, le même plan et les mêmes opérations
+     (`packages/core/test/reprise-version-precedente-818-harnais.test.ts` et
+     `apps/web/test/reprise-version-precedente-818-harnais.test.ts`, au registre sous C8).
 - **Tag** · `v0.5`.
 
 ## v0.6 · Ses comptes sur tous ses appareils
