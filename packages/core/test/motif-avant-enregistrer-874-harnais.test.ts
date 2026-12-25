@@ -186,3 +186,17 @@ describe('[niveau 2] #874 · 1 et 2 — ce qui se montre, et ce qui lui arrivera
     expect(orderPatternReading(l, flux, ['a'], ['a', 'passee']).others).toEqual(lu.others);
   });
 });
+
+describe('[niveau 2] #874 · 2 — un autre ordre, enregistré depuis le dernier import, l’emporte', () => {
+  it('faire-flux nomme ce compte, et ne dit pas que l’opération resterait comme elle est', async () => {
+    const store = await foyer(true, op('b', '2026-08-30', MOTIF_2, -400));
+    store.upsert('accounts', { id: 'autre', name: 'Autre', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-01' });
+    store.upsert('plannedFlows', { id: 'o-autre', name: 'Vers autre', kind: 'transfer', amount: -euros(10), accountId: PRINCIPAL, counterpartAccountId: 'autre', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-01' }, dateWindowDays: 5, labelPattern: 'EPARGNE ETE' });
+    const r = await (await cli(store)).jouer();
+    expect(r.code, r.erreur).toBe(0);
+    expect(r.json()['alsoRecognized']).toMatchObject([{ operationId: 'b', becomesTransfer: false, otherAccountId: 'autre' }]);
+    const dit: string = r.json()['alsoRecognized'][0].says;
+    expect(dit).toContain('deviendrait un virement vers « Autre »');
+    expect(dit).not.toContain('resterait comme elle est');
+  });
+});
