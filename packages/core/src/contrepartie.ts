@@ -57,6 +57,11 @@ function isVariable(ws: string[], i: number): boolean {
   return /\d/.test(w) && !isLoanNumber(ws, i);
 }
 
+/** Le mot `ws[i]` ne distingue-t-il rien seul : un mot du vocabulaire bancaire, ou une lettre seule ? */
+function isWeak(ws: string[], i: number): boolean {
+  return NOISE.has(ws[i]!) || (ws[i]!.length === 1 && !isLoanNumber(ws, i));
+}
+
 /**
  * Les mots qui restent d'un texte, sans ce qui varie, sans le vocabulaire bancaire ni les lettres
  * seules ; `undefined` s'il n'en reste aucun. Avec `refs`, les mots qui mêlent lettres et chiffres
@@ -194,14 +199,21 @@ function lireContrepartie(op: Operation): CounterpartReading {
   return { ...(counterpart ? { counterpart } : {}), ...(payment ? { payment } : {}) };
 }
 
+/** Un mot tel que la banque l'écrit : son texte, son rang, et s'il donne plusieurs mots de `words` (« SŒUR »). */
+interface Written {
+  text: string;
+  token: number;
+  split: boolean;
+}
+
 /**
  * Les mots d'un texte tels que la banque les écrit, un par mot de `words(upper(texte))` : la casse et les
- * accents restent.
+ * accents restent. Une lettre que `words` ne lit pas (« Œ ») ne coupe pas le mot écrit.
  */
-function rawWords(raw: string): string[] {
-  return (raw.normalize('NFC').match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).flatMap((t) => {
-    const ws = words(upper(t));
-    return ws.length === 1 ? [t] : ws;
+function rawWords(raw: string): Written[] {
+  return (raw.normalize('NFC').match(/[\p{L}\p{M}\p{N}]+/gu) ?? []).flatMap((text, token) => {
+    const ws = words(upper(text));
+    return ws.map(() => ({ text, token, split: ws.length > 1 }));
   });
 }
 
@@ -217,8 +229,10 @@ function fieldPattern(raw: string, span: Span, excluded: ReadonlySet<number> = n
   const written = rawWords(raw);
   const at: number[] = [];
   for (let i = span.from; i < span.to; i++) at.push(i);
-  const removed = new Set(at.filter((i) => excluded.has(i) || isVariable(ws, i)));
-  const weak = (i: number) => NOISE.has(ws[i]!) || (ws[i]!.length === 1 && !isLoanNumber(ws, i));
+  // Les morceaux d'un mot coupé ne sont ni faibles ni variables à eux seuls.
+  const variable = (i: number) => (written[i]!.split ? /\d/.test(written[i]!.text) : isVariable(ws, i));
+  const removed = new Set(at.filter((i) => excluded.has(i) || variable(i)));
+  const weak = (i: number) => !written[i]!.split && isWeak(ws, i);
   // Un mot faible retiré fait retirer à son tour celui qui le touche.
   for (let changed = true; changed; ) {
     changed = false;
@@ -230,7 +244,12 @@ function fieldPattern(raw: string, span: Span, excluded: ReadonlySet<number> = n
   }
   const kept = at.filter((i) => !removed.has(i));
   if (!kept.some((i) => !weak(i))) return undefined;
-  return { pattern: kept.map((i, k) => (k === 0 ? '' : i === kept[k - 1]! + 1 ? ' ' : '.*') + written[i]!).join(''), from: kept[0]! };
+  const pattern = kept.map((i, k) => {
+    if (k === 0) return written[i]!.text;
+    if (written[i]!.token === written[kept[k - 1]!]!.token) return '';
+    return (i === kept[k - 1]! + 1 ? ' ' : '.*') + written[i]!.text;
+  });
+  return { pattern: pattern.join(''), from: kept[0]! };
 }
 
 /** Les motifs tirés des champs d'un libellé (#873), chacun avec le texte d'où il vient et la position de son premier mot. */
@@ -287,7 +306,9 @@ export function readFieldPatterns(op: Operation): FieldPatterns {
   const loan = ws.findIndex((_, i) => isLoanNumber(ws, i));
   if (l!.read.loan && loan >= 0) set('counterpart', l!.raw, fieldPattern(l!.raw, { from: loan - (ws[loan - 1] === 'PRET' ? 1 : 2), to: loan + 1 }));
   else {
-    const excluded = new Set<number>();
+    // Sans champ, la contrepartie est celle de D95 : sans le vocabulaire bancaire ni les lettres seules.
+    const written = rawWords(l!.raw);
+    const excluded = new Set(ws.flatMap((_, i) => (!written[i]!.split && isWeak(ws, i) ? [i] : [])));
     const s = l!.read.paymentSpan;
     if (s) for (let i = s.from - 1; i < s.to; i++) excluded.add(i);
     set('counterpart', l!.raw, fieldPattern(l!.raw, { from: 0, to: ws.length }, excluded));

@@ -101,16 +101,23 @@ export function transferOrderPattern(ledger: Ledger, op: Operation, principalId:
 }
 
 /**
- * Le motif proposé pour un ordre fait de plusieurs virements qu'aucune série ne fonde (#873) : celui de
- * chacun (`transferOrderPattern`) quand c'est le même et qu'il les reconnaît tous ; sinon la contrepartie
+ * Le motif proposé pour un ordre fait de plusieurs virements qu'aucune série ne fonde (#873) : un motif
+ * tiré du motif de paiement de l'un d'eux (`transferOrderPattern`) qui les reconnaît tous, le plus long
+ * s'il y en a plusieurs ; sinon le motif que chacun propose, quand c'est le même ; sinon la contrepartie
  * d'un champ `POUR:` ou `VERS:` qu'ils ont en commun ; `undefined` sinon.
  */
 export function transfersOrderPattern(ledger: Ledger, ops: Operation[], principalId: Id): string | undefined {
+  const reconnaitTous = (m: string) => ops.every(labelMatcher(m));
   const commun = (motifs: (string | undefined)[]) =>
-    motifs[0] && motifs.every((m) => m?.toUpperCase() === motifs[0]!.toUpperCase()) && ops.every(labelMatcher(motifs[0])) ? motifs[0] : undefined;
+    motifs[0] && motifs.every((m) => m?.toUpperCase() === motifs[0]!.toUpperCase()) && reconnaitTous(motifs[0]) ? motifs[0] : undefined;
+  const chacun = ops.map((o) => ({ lu: readFieldPatterns(o), motif: transferOrderPattern(ledger, o, principalId) }));
+  const [dePaiement] = chacun
+    .flatMap(({ lu, motif }) => (lu.payment && motif?.includes(lu.payment.pattern) && reconnaitTous(motif) ? [motif] : []))
+    .sort((a, b) => b.length - a.length);
   return (
-    commun(ops.map((o) => transferOrderPattern(ledger, o, principalId))) ??
-    commun(ops.map((o) => { const lu = readFieldPatterns(o); return lu.addressee ? lu.counterpart!.pattern : undefined; }))
+    dePaiement ??
+    commun(chacun.map((c) => c.motif)) ??
+    commun(chacun.map(({ lu }) => (lu.addressee ? lu.counterpart!.pattern : undefined)))
   );
 }
 
