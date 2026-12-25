@@ -31,8 +31,7 @@ Aucune autre clé n'est acceptée. Les noms de tables et de colonnes sont ceux d
 - **montant** : un nombre entier de centimes, signé (`-60000` pour −600,00 €) ;
 - **date** : un texte `AAAA-MM-JJ` qui existe au calendrier ;
 - **booléen** : `true` ou `false` ;
-- **horodatage** : un texte `AAAA-MM-JJTHH:MM:SS.mmmZ`, en UTC, la forme du fichier SQLite
-  (`docs/format-depot-sqlite.md`, « Horodatages ») ;
+- **horodatage** : un texte `AAAA-MM-JJTHH:MM:SS.mmmZ`, en UTC, la forme du fichier SQLite ;
 - **objet JSON** (placement, solde initial d'une tirelire, report, rythme, tolérance, sélection, action) : un objet ou une liste, pas un texte ;
 - une colonne facultative absente ou `null` prend sa valeur par défaut : vide, sauf ce que dit sa
   ligne dans les tables ci-dessous (un report absent vaut illimité).
@@ -134,7 +133,7 @@ reclassées.
 
 **Les conflits.** Une ligne que la différence touche et que le projet a changée depuis l'état lu —
 modifiée, ajoutée ou retirée de part et d'autre — est un conflit. La règle est celle de la
-synchronisation (D58, `docs/synchronisation.md`, « Conflits ») : la version la plus récente, celle de
+synchronisation (D58) : la version la plus récente, celle de
 l'application, est retenue, et le conflit est rendu avec la ligne, la version retenue et l'écartée.
 Un réglage changé des deux côtés l'est de même. La différence et les conflits se lisent avant
 d'appliquer (I10).
@@ -238,7 +237,7 @@ enregistrés.
 | `variable` | non | booléen : un montant variable, dont l'occurrence n'est jamais rapprochée sans confirmation (D12) |
 | `active_from` | non | date : début de validité |
 | `active_to` | non | date : fin de validité |
-| `action` | non | objet : ce que le flux fait de l'opération qui rapproche une occurrence (D24), la forme « action » des automatismes du fichier SQLite (`docs/format-depot-sqlite.md`) — `categoryId`, `tirelireId` (celle qu'une échéance vide), `allocation` (une liste de parts, une seule variable, D27) et `state`, `reconcile` (le défaut) ou `lock` (D22, D23), chacun facultatif. Une part fixe d'`allocation` s'écrit dans le sens d'`amount`, négative pour un flux qui débite ; pour un ordre permanent (`transfer`), l'autre signe se lit de même (D60) |
+| `action` | non | objet : ce que le flux fait de l'opération qui rapproche une occurrence (D24), la forme « action » des automatismes du fichier SQLite — `categoryId`, `tirelireId` (celle qu'une échéance vide), `allocation` (une liste de parts, une seule variable, D27) et `state`, `reconcile` (le défaut) ou `lock` (D22, D23), chacun facultatif. Une part fixe d'`allocation` s'écrit dans le sens d'`amount`, négative pour un flux qui débite ; pour un ordre permanent (`transfer`), l'autre signe se lit de même (D60) |
 | `kept` | non | objet `{ "amount": <montant>, "parts": [{ "tirelireId": <tirelire>, "amount": <montant> }] }`, `parts` facultatif : l'ordre permanent gardé tel quel, et ce que le budget demandait alors (#205) |
 | `buffer_tirelire_id` | non | la tirelire dont le matelas couvre cette charge fixe (D98) ; seulement pour un `fixedCharge` |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
@@ -255,7 +254,7 @@ dire où l'on achète : le fichier le porte en clair.
 | --- | --- | --- |
 | `id` | non | identifiant de la ligne ; absent, déduit du nom |
 | `name` | non | texte : le nom de l'automatisme ; sans `id` ni `name`, la ligne est refusée |
-| `selection` | oui | objet : les opérations retenues, la forme « sélection » du fichier SQLite (`docs/format-depot-sqlite.md`) — `labelPattern`, `accountId`, `amountMin`, `amountMax`, `dateFrom`, `dateTo`, chacun facultatif ; tous les critères renseignés doivent être remplis |
+| `selection` | oui | objet : les opérations retenues, la forme « sélection » du fichier SQLite — `labelPattern`, `accountId`, `amountMin`, `amountMax`, `dateFrom`, `dateTo`, chacun facultatif ; tous les critères renseignés doivent être remplis |
 | `action` | oui | objet : ce qu'il fait de ces opérations, la forme « action » du fichier SQLite — `categoryId`, `tirelireId`, `allocation` (une liste de parts, une seule variable, D27), `oneOff` (dépense exceptionnelle) et `state`, chacun facultatif. Sans `state`, il ne change pas l'état de l'opération, qui reste non traitée si rien d'autre ne la classe ; `reconcile` la dit classée, `lock` la verrouille (D22) |
 | `valid_from` | non | date : le premier jour des opérations qu'il peut retenir |
 | `valid_to` | non | date : le dernier jour des opérations qu'il peut retenir |

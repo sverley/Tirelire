@@ -21,6 +21,7 @@
  * Les automatismes (#761) n'y portent pas leur clé de rang : l'ordre de leur liste est leur rang, le
  * premier l'emporte (D23, D31). La clé se donne à l'application (`rang-automatismes.ts`).
  */
+import { LIEU } from '#lieu';
 import type { Automation, Ledger, Need, Settings } from './model.js';
 import { MAIN_ACCOUNT_ID } from './model.js';
 import { CLES_REGLAGES, settingProblem, referencesDe } from './formes.js';
@@ -149,7 +150,7 @@ export function lireBudgetJson(source: string | unknown): LectureBudgetJson {
       {
         table: 'budget',
         colonne: 'version',
-        message: `version vaut ${decrire(brut['version'])} : cette version de Tirelire ne lit que la version ${BUDGET_JSON_VERSION} du budget JSON (D30).`,
+        message: `version vaut ${decrire(brut['version'])} : cette version de Tirelire ne lit que la version ${BUDGET_JSON_VERSION} du budget JSON (D30).${LIEU.budgetDUneAutreVersion}`,
       },
     ]);
 

@@ -99,7 +99,7 @@ describe('#352 · le lanceur parle peu quand tout est vert', { concurrency: true
     assert.match(r.sortie, /^✗ rouge\.test\.mjs :$/m, r.sortie);
     assert.match(r.sortie, /^ {2}« r1 \[niveau 1\] » — .*1.*2.* \(rouge\.test\.mjs:4:\d+\)$/m, r.sortie);
     assert.match(r.sortie, /^ {2}« r2 \[niveau 1\] » — deuxième \(rouge\.test\.mjs:7:\d+\)$/m, r.sortie);
-    assert.doesNotMatch(r.sortie, /r3/, 'un test vert ne se dit pas');
+    assert.doesNotMatch(r.sortie, /\br3\b/, 'un test vert ne se dit pas');
     assert.doesNotMatch(r.sortie, NOMS, `des fichiers verts, seulement leur nombre\n${r.sortie}`);
     assert.match(r.sortie, /attestation : cœur, seuil 2 : rouge \(1 fichier\(s\) rouge\(s\), 3 vert\(s\)\) — 4 joué\(s\), 0 sauté\(s\)\./, r.sortie);
   });

@@ -28,6 +28,7 @@
  * Tout ce qui reste à faire se garde à côté du fichier : interrompue, l'instance reprend à la
  * synchronisation suivante.
  */
+import { LIEU } from '#lieu';
 import { datasetKey, needsNewInvitation, noteKeyReplaced, openMessage } from './enveloppe.js';
 import { enterRoom, forgetRoom, noteReading, roomDeposited, roomRequest, type RoomReading } from './salons.js';
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
@@ -82,7 +83,7 @@ export function skippedDepositsText(n: number): string {
 
 /** Ce qui se dit devant un dépôt trop récent. */
 export const TOO_RECENT_DEPOSIT_TEXT =
-  'Un autre appareil a une version plus récente de Tirelire : mettez à jour Tirelire sur cet appareil pour recevoir la suite. Elle attend, et rien n’en est perdu.';
+  `Un autre appareil a une version plus récente de Tirelire : ${LIEU.mettezAJour} pour recevoir la suite. Elle attend, et rien n’en est perdu.`;
 
 /** La demande d'une autre instance, à laquelle il reste à répondre. */
 interface ToAnswer {
