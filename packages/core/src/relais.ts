@@ -12,7 +12,7 @@ import { keyId, needsNewInvitation, relayRoomAt, sealMessage, type Envelope, typ
 import { relayAddressProblem, setRelayAddress } from './invitation.js';
 import { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 import type { LedgerStore } from './store.js';
-import type { DataMessage } from './sync.js';
+import { showingConflicts, type DataMessage, type ShowConflicts } from './sync.js';
 
 export interface RelayConfig {
   url: string;
@@ -163,9 +163,10 @@ const TOURS = 3;
  * change entre la lecture et le dépôt (#673). `recu` reçoit ce que chaque lecture a donné, avant tout dépôt :
  * c'est écrit, même si le dépôt échoue ensuite (I10). `annoncer` : dire d'abord aux anciens salons que la clé a
  * été remplacée ; faux quand on relit souvent, pour qu'un ancien relais muet ne retarde rien (#31). `depose` reçoit
- * chaque message que le relais a accepté dans ce salon.
+ * chaque message que le relais a accepté dans ce salon. `montrer` montre les conflits avant que rien de ce qui est
+ * reçu ne s'écrive, ni que rien d'autre ne se dépose (#224) ; sans lui, ils se rendent avec ce qui est écrit.
  */
-export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true, depose?: (message: DataMessage) => void): Promise<RelayResult> {
+export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true, depose?: (message: DataMessage) => void, montrer?: ShowConflicts): Promise<RelayResult> {
   const refus = relayAddressProblem(cfg.url);
   if (refus) throw new Error(refus);
   const salon = relayRoomAt(store, cfg.url);
@@ -181,6 +182,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: true, skipped: 0, tooRecent: false };
   if (needsNewInvitation(store)) return total;
 
+  const recevoir = showingConflicts(store, montrer, arret);
   /** Lit le salon, et écrit ce qu'il apporte. */
   const tirer = async (change: boolean) => {
     const curseur = change ? 0 : roomCursor(store, salon.url);
@@ -189,8 +191,10 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     const restart = change || roomRestarted(store, lu);
     if (restart && curseur > 0) lu = await lire(salon, 0, init);
     const deposits = await openDeposits(store, lu.records);
-    continuer();
-    const r = receiveDeposits(store, deposits, { ...lu, restart });
+    const r = await recevoir(() => {
+      continuer();
+      return receiveDeposits(store, deposits, { ...lu, restart });
+    });
     total.pulledBundles += r.bundles;
     total.applied += r.applied;
     total.conflicts.push(...r.conflicts);
