@@ -62,27 +62,82 @@ export interface Difference {
   apres: unknown;
 }
 
-/** Les éléments d'après, en face de ceux d'avant : par identifiant quand chacun a le sien, sinon par rang. */
-function enFace(avant: unknown[], apres: unknown[]): unknown[] {
-  const id = (x: unknown) => (x as { id?: unknown } | null)?.id;
-  const parId = new Map(apres.map((x) => [id(x), x]));
-  return parId.size === apres.length && [...avant, ...apres].every((x) => id(x) !== undefined) ? avant.map((x) => parId.get(id(x))) : apres;
+/**
+ * Les listes dont le format garde l'ordre (`docs/format-depot-sqlite.md`, `docs/format-budget-json.md`) : les blocs d'un
+ * patron de rapport, les lignes d'une action, les reports d'une tirelire et les automatismes.
+ */
+const ORDONNEES = new Set(['blocks', 'allocation', 'rollover', 'automations']);
+/** Ce qui date un élément, et peut ranger sa liste. */
+const DATES = ['date', 'start', 'key', 'period', 'dueDate', 'expectedDate', 'occurrenceDate'];
+
+/** La seule liste datée que rien ne range : l'alerte des opérations à traiter les donne dans l'ordre du grand livre (`src/alertes.ts`). */
+const sansSuite = (cle: string, dans: object) => cle === 'operations' && (dans as { code?: unknown }).code === 'untreatedOperations';
+
+/** Le sens où ces valeurs se suivent : 1, croissant ; -1, décroissant ; 0, aucun, ou toutes égales. */
+function sens(valeurs: Array<string | number>): number {
+  const pas = new Set(valeurs.slice(1).map((v, i) => (v > valeurs[i]! ? 1 : v < valeurs[i]! ? -1 : 0)));
+  pas.delete(0);
+  return pas.size === 1 ? [...pas][0]! : 0;
+}
+
+/** Une liste rangée par date, ou de nombres, le reste : la suite d'avant et celle d'après, quand son sens est défait. */
+function suitesDefaites(avant: unknown[], apres: unknown[], ou: string): Difference[] {
+  const suite = (liste: unknown[], cle?: string) => {
+    const valeurs = liste.map((x) => (cle ? (x as Record<string, unknown> | null)?.[cle] : x));
+    return valeurs.every((v) => typeof v === 'number' || (typeof v === 'string' && /^\d{4}-\d{2}(-\d{2})?$/.test(v))) ? (valeurs as Array<string | number>) : [];
+  };
+  return [undefined, ...DATES].flatMap((cle) => {
+    const [a, b] = [suite(avant, cle), suite(apres, cle)];
+    return sens(a) && new Set(b).size > 1 && sens(b) !== sens(a) ? [{ ou: `${ou} (ordre${cle ? ` de ${cle}` : ''})`, avant: a, apres: b }] : [];
+  });
 }
 
 /**
- * Ce qui était rendu et ne l'est plus à l'identique, chacun à son endroit ; une clé de plus n'est pas un écart. D'une liste
+ * Les éléments d'après, chacun une fois, en face de ceux d'avant : le rang d'une ligne ne compte pas, rien dans le format ne
+ * le garantit. D'abord les mêmes ; puis, des autres, celui du même identifiant quand chacun a le sien, sinon le plus proche.
+ */
+function enFace(avant: unknown[], apres: unknown[], exact: boolean): unknown[] {
+  const face: unknown[] = avant.map(() => undefined);
+  const restent = [...apres];
+  let cherchent = avant.map((_, i) => i);
+  const placer = (choisir: (x: unknown) => number) => {
+    cherchent = cherchent.filter((i) => {
+      const j = choisir(avant[i]);
+      if (j >= 0) [face[i]] = restent.splice(j, 1);
+      return j < 0;
+    });
+  };
+  const id = (x: unknown) => (x as { id?: unknown } | null)?.id;
+  const ecarts = (x: unknown, y: unknown) => differences(x, y, { exact }).length;
+  placer((x) => restent.findIndex((y) => JSON.stringify(y) === JSON.stringify(x)));
+  placer((x) => restent.findIndex((y) => !ecarts(x, y)));
+  if ([...avant, ...apres].every((x) => id(x) !== undefined)) placer((x) => restent.findIndex((y) => id(y) === id(x)));
+  else
+    placer((x) => {
+      const n = restent.map((y) => ecarts(x, y));
+      return n.indexOf(Math.min(...n));
+    });
+  return face;
+}
+
+/**
+ * Ce qui était rendu et ne l'est plus à l'identique, chacun à son endroit, par son rang d'alors ; une clé de plus n'est pas un
+ * écart, ni le rang d'un élément dans une liste, sauf dans celles que le format ordonne ou qu'une date range. D'une liste
  * plus longue ou plus courte, le reste se compare aussi : inscrire son nombre dans `ecarts.ts` ne tait rien d'autre.
  * `exact`, pour des lignes : les phrases y sont celles de l'utilisateur, et se comparent.
  */
-export function differences(avant: unknown, apres: unknown, { ou = '', exact = false } = {}): Difference[] {
+export function differences(avant: unknown, apres: unknown, { ou = '', exact = false, ordonnee = false, datee = true } = {}): Difference[] {
   if (Object.is(avant, apres)) return [];
   if (typeof avant !== 'object' || typeof apres !== 'object' || !avant || !apres || Array.isArray(avant) !== Array.isArray(apres)) return [{ ou, avant, apres }];
-  const nombre = Array.isArray(avant) && Array.isArray(apres) && avant.length !== apres.length;
-  const face = (nombre ? enFace(avant, apres) : apres) as Record<string, unknown>;
-  return [
-    ...(nombre ? [{ ou: `${ou} (nombre)`, avant: avant.length, apres: apres.length }] : []),
-    ...Object.entries(avant).flatMap(([k, v]) =>
-      !exact && horsDesChiffres(k, avant) ? [] : differences(v, face[k], { ou: Array.isArray(avant) ? `${ou}[${k}]` : ou ? `${ou}.${k}` : k, exact }),
-    ),
-  ];
+  if (Array.isArray(avant) && Array.isArray(apres)) {
+    const face = ordonnee ? apres : enFace(avant, apres, exact);
+    return [
+      ...(avant.length !== apres.length ? [{ ou: `${ou} (nombre)`, avant: avant.length, apres: apres.length }] : []),
+      ...(datee ? suitesDefaites(avant, apres, ou) : []),
+      ...avant.flatMap((v, i) => differences(v, face[i], { ou: `${ou}[${i}]`, exact })),
+    ];
+  }
+  return Object.entries(avant).flatMap(([k, v]) =>
+    !exact && horsDesChiffres(k, avant) ? [] : differences(v, (apres as Record<string, unknown>)[k], { ou: ou ? `${ou}.${k}` : k, exact, ordonnee: ORDONNEES.has(k), datee: !sansSuite(k, avant) }),
+  );
 }

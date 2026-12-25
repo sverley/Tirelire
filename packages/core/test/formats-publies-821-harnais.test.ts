@@ -97,6 +97,30 @@ describe('[niveau 0] #821 · 2 à 5. Chaque référence due se relit', () => {
     ]);
     expect(differences([1, 2], [1, 3, 4]).map((d) => d.ou)).toEqual([' (nombre)', '[1]']);
   });
+
+  it('le rang d’une ligne n’est pas un écart ; une ligne perdue, ajoutée, doublée ou changée, une suite de dates ou un ordre du format défaits en sont', () => {
+    const l = [{ accountId: 'a', n: 1, parts: [{ x: 1 }, { x: 2 }] }, { accountId: 'b', n: 2, parts: [] }, { accountId: 'c', n: 3, parts: [] }];
+    const [a, b, c] = l as [object, object, object];
+    const ou = (avant: unknown, apres: unknown) => differences(avant, apres).map((d) => d.ou);
+    expect(ou({ l }, { l: [c, { ...a, parts: [{ x: 2 }, { x: 1 }], plus: true }, b] })).toEqual([]);
+    expect(ou({ l }, { l: [c, a] })).toEqual(['l (nombre)', 'l[1]']);
+    expect(ou({ l }, { l: [c, a, b, { accountId: 'd', n: 4, parts: [] }] })).toEqual(['l (nombre)']);
+    expect(ou({ l }, { l: [c, a, b, b] })).toEqual(['l (nombre)']);
+    expect(ou({ l }, { l: [c, a, a] })).toContain('l[1].accountId'); // doublée à la place d'une autre
+    expect(ou({ l }, { l: [c, { ...b, n: 5 }, a] })).toEqual(['l[1].n']);
+    // Rangée par date, dans un sens ou dans l'autre, elle le reste ; à la même date, le rang est libre.
+    const jours = [{ date: '2026-03-01', n: 1 }, { date: '2026-03-02', n: 2 }, { date: '2026-03-02', n: 3 }];
+    const [j1, j2, j3] = jours;
+    expect(ou({ jours }, { jours: [j1, j3, j2] })).toEqual([]);
+    for (const dit of [[j2, j1, j3], [j3, j2, j1]]) expect(ou({ jours }, { jours: dit })).toEqual(['jours (ordre de date)']);
+    expect(ou({ jours: [j3, j2, j1] }, { jours })).toEqual(['jours (ordre de date)']);
+    expect(ou(['2026-03', '2026-04'], ['2026-04', '2026-03'])).toEqual([' (ordre)']);
+    // L'alerte des opérations à traiter ne les range pas ; Opérations, si.
+    expect(ou({ code: 'untreatedOperations', operations: jours }, { code: 'untreatedOperations', operations: [j3, j1, j2] })).toEqual([]);
+    expect(ou({ operations: jours }, { operations: [j3, j1, j2] })).toEqual(['operations (ordre de date)']);
+    // Ce que le format ordonne : les blocs d'un patron, les lignes d'une action, les reports, les automatismes.
+    for (const cle of ['blocks', 'allocation', 'rollover', 'automations']) expect(ou({ [cle]: [{ x: 1 }, { x: 2 }] }, { [cle]: [{ x: 2 }, { x: 1 }] })).toEqual([`${cle}[0].x`, `${cle}[1].x`]);
+  });
 });
 
 describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
