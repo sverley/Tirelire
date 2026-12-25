@@ -1,11 +1,12 @@
 /**
  * Une ligne de commande et une instance de l'application se synchronisent par un vrai relais (#562, points 7, 12,
- * 13 et 19). Joué par `synchroniser-562.test.mjs`, dans un programme à part : il lit le cœur dans ses sources
+ * 13 et 19). Joué par `synchroniser-562-harnais.test.mjs`, dans un programme à part : il lit le cœur dans ses sources
  * TypeScript, comme la ligne de commande, et toute connexion hors de la machine y est refusée. Reçoit l'adresse du
- * relais. Entre les deux, un passage sur la machine peut couper. Données inventées (D84).
+ * relais et, pour le témoin rouge, ce qu'il y casse. Entre les deux, un passage sur la machine peut couper. Données inventées (D84).
  */
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,7 @@ const coeur = await import(new URL('src/index.ts', COEUR).href);
 const { cheminInstance, executer } = await import(new URL('bin/commandes.ts', COEUR).href);
 const { LedgerStore, relaySync, createInvitation, readInvitation, joinWithInvitation, setRelayAddress, verifierFichier } = coeur;
 
-const [vraiRelais] = process.argv.slice(2);
+const [vraiRelais, casse] = process.argv.slice(2);
 
 // ── Le passage ──
 /** `coupe` : la lecture passe, le dépôt est coupé ; `retient` : le relais range le dépôt, mais la réponse n'arrive jamais. */
@@ -56,11 +57,15 @@ const synchroniser = (attendu = 0, ...plus) => valider(attendu, 'synchroniser', 
 const regler = (coussin) => valider(0, 'regler', 'budget.sqlite', '--coussin', String(coussin));
 
 const triees = (s) => s.rowsNewerThan({}).sort((x, y) => (x.t + x.id < y.t + y.id ? -1 : 1));
-async function memes() {
+async function lignesDuFichier() {
   const s = await LedgerStore.create({ bytes: new Uint8Array(readFileSync(fichier)), instance: JSON.parse(readFileSync(cheminInstance(fichier), 'utf8')).instance });
-  assert.deepEqual(triees(s), triees(app));
-  s.close();
+  try {
+    return triees(s);
+  } finally {
+    s.close();
+  }
 }
+const memes = async () => assert.deepEqual(await lignesDuFichier(), triees(app));
 
 try {
   // 12 et 19 · l'application invite, la ligne de commande arrive, dans les deux sens.
@@ -88,11 +93,19 @@ try {
   await syncApp();
   await regler(222);
   coupure = 'coupe';
+  const avantCoupure = readFileSync(fichier);
   const coupe = await synchroniser(3);
   assert.deepEqual([coupe.completed, coupe.applied], [false, 1]);
   coupure = undefined;
+  if (casse === 'lignes-non-ecrites') {
+    // Le fichier d'avant, sous l'instance d'après : elle croit avoir ce qui n'est pas écrit.
+    const gardee = JSON.parse(readFileSync(cheminInstance(fichier), 'utf8'));
+    writeFileSync(fichier, avantCoupure);
+    writeFileSync(cheminInstance(fichier), JSON.stringify({ ...gardee, fichier: createHash('sha256').update(avantCoupure).digest('hex') }));
+  }
   assert.equal((await synchroniser()).applied, 0);
   await syncApp();
+  assert.ok((await lignesDuFichier()).some((l) => l.id === 'trois'), 'la ligne « trois » est perdue');
   await memes();
 
   // 7 · tuée en plein échange, par son point d'entrée : le fichier est entier, et la suite retrouve tout.

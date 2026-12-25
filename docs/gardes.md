@@ -349,6 +349,12 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/
   réponse s'affiche comme du texte et ne charge rien ; rien de la conversation n'est gardé, ni dans le
   navigateur, ni dans le fichier, ni dans un paquet (D103, #616).
   Témoin rouge : « témoin rouge · un échange parti sans message »
+- **Harnais** · `packages/core/test/synchroniser-562-harnais.test.ts` — par la ligne de commande, rien ne part
+  vers le relais avant que la synchronisation proposée soit validée, même vers la machine ; validée, rien ne part
+  qu'aux adresses que la proposition a dites, redirection comprise, et seulement `site`, un pseudonyme, et l'enveloppe
+  chiffrée ; tout changement depuis la proposition la refuse sans requête ; aucune sortie, d'erreur comprise, ne
+  porte la clé, le salon ni une invitation (#562).
+  Témoin rouge : « témoin rouge · une synchronisation qui interroge le relais avant d’être validée »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -463,6 +469,12 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   gardé à côté ; une invitation pour un autre jeu l'ouvre à côté, ou lui donne la clé s'il est déjà tenu, sans
   toucher à celui que l'on quitte, dont rien ne part (D88, D100, #299).
   Témoin rouge : « témoin rouge · un autre jeu qui prend la place du premier »
+- **Harnais** · `packages/core/test/synchroniser-562-harnais.test.ts`, `apps/hebergement/synchroniser-562-harnais.test.mjs` — une
+  ligne de commande et une application convergent sans perte par le relais PHP et par le relais Node, dans les deux
+  sens : relais coupé en route, commande tuée en plein échange, clé changée de chaque côté, l'annonce faite même après un
+  ancien relais muet, fichier remplacé par un plus ancien ; un fichier, ou ce qui décrit l'instance, changé pendant
+  l'échange n'est pas écrasé (D58, #562).
+  Témoin rouge : « témoin rouge · une synchronisation coupée qui retient sa lecture sans en écrire les lignes »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
