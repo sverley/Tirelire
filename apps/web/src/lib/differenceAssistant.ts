@@ -21,6 +21,7 @@ import {
   type DatedRollover,
   type Designation,
   type DifferenceBudget,
+  type Ledger,
   type LigneModele,
   type OperationReclassee,
   type OrdreTouche,
@@ -102,6 +103,12 @@ function valeurLisible(prop: string, v: unknown, nommer: (prop: string, id: stri
 
 type Nommer = (prop: string, id: string) => string | undefined;
 
+/** Rend le nom d'une ligne désignée — une tirelire, une catégorie, un compte —, même retirée, dans ce grand livre. */
+export const nommerDans =
+  (l: Ledger): Nommer =>
+  (prop, id) =>
+    (prop === 'tirelireId' ? l.tirelires : prop === 'categoryId' || prop === 'parentId' ? l.categories : l.accounts).find((x) => x.id === id)?.name;
+
 /** Ce qu'un automatisme retient, en clair (#761). */
 function selectionLisible(s: AutomationSelection, nommer: Nommer): string {
   const bornes = (min: string | undefined, max: string | undefined, de: string, a: string): string[] => (min || max ? [[min ? `${de} ${min}` : '', max ? `${a} ${max}` : ''].filter(Boolean).join(' ')] : []);
@@ -140,7 +147,7 @@ function actionLisible(a: AutomationAction, nommer: Nommer): string {
 /** La place d'un automatisme (#761) : son numéro, ou sa place par rapport à un autre quand le numéro ne change pas. */
 const placeLisible = (p: number | PlaceRelative): string => (typeof p === 'number' ? String(p) : `${p.position === 'before' ? 'avant' : 'après'} « ${p.label} »`);
 
-/** Une opération que la validation reclassera (#761), à afficher : son classement avant et après, en clair. */
+/** Une opération qu'un geste reclasse (#761, #802), à afficher : son classement avant et après, en clair. */
 export interface OperationDite {
   id: string;
   date: string;
@@ -152,9 +159,9 @@ export interface OperationDite {
 
 const ETATS: Record<ClassementDOperation['state'], string> = { untreated: 'non traitée', reconciled: 'classée', locked: 'verrouillée' };
 
-/** Les opérations que la validation reclassera (`apercuDesOperations`), dites. */
+/** Les opérations qu'un geste reclasse (`apercuDesOperations`, `removeAutomation`), dites. La marque se dit du mot de l'écran Opérations. */
 export function direReclassees(operations: OperationReclassee[], nommer: Nommer): OperationDite[] {
-  const dire = (c: ClassementDOperation) => [c.parts.length ? partsLisibles(c.parts, nommer) : 'sans catégorie ni tirelire', ...(c.oneOff ? ['dépense exceptionnelle'] : []), ETATS[c.state]].join(', ');
+  const dire = (c: ClassementDOperation) => [c.parts.length ? partsLisibles(c.parts, nommer) : 'sans catégorie ni tirelire', ...(c.oneOff ? ['dépense ponctuelle'] : []), ETATS[c.state]].join(', ');
   return operations.map((o) => ({ id: o.operationId, date: o.date, libelle: o.label, montant: o.amount, avant: dire(o.before), apres: dire(o.after) }));
 }
 
