@@ -13,8 +13,8 @@
  * montant attendu vient de l'issue, calculé à la main, jamais du calcul de l'application.
  *
  * Ce qu'il ne garde pas : ce que montrent les écrans (vérifications manuelles d'I3) ; les dépenses et les
- * revenus irréguliers, que garde `parcours-v04.test.ts` ; les attendus « non reçus » : en janvier et en
- * février, l'application dit à tort non reçus ceux de décembre 2025, d'avant l'ouverture du compte (#830).
+ * revenus irréguliers, que garde `parcours-v04.test.ts` ; les attendus « non reçus », que
+ * garde `attendu-avant-ouverture-830-harnais.test.ts`.
  */
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
