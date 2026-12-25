@@ -233,6 +233,9 @@ Amendé le 22 décembre 2026 (#637) : plusieurs propositions vers un même compt
 une seule action groupée (D26), chacune nommée à l'aperçu et retirable avant le geste ; elle vaut la
 confirmation de chacune.
 
+Amendé le 25 décembre 2026 (#877) : quand la répartition d'un virement qu'on confirme, désigne ou apparie se propose, le
+geste la montre et attend la réponse avant de l'écrire (D21).
+
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
 
@@ -582,6 +585,16 @@ pas lieu. Au solde inconnu, le compte se lit comme parti de 0 €, et la proposi
 La validation d'ensemble écrit en une fois les répartitions cochées, telles que montrées, de la plus ancienne à la plus
 récente : en décocher une ne change pas les autres, et si l'une est refusée, rien n'est écrit. Elle ne corrige rien, ne se
 garde pas et ne se rejoue pas : c'est un geste, sur des opérations nommées.
+
+Amendé le 25 décembre 2026 (#877) : cette répartition se propose aussi **dans le geste** qui fait d'une opération un
+virement et la verrouille — confirmer le compte que son libellé désigne, choisir ce compte à la main, apparier deux
+lignes, confirmer plusieurs virements à la fois (D11). Quand elle se proposerait si l'opération n'était pas
+verrouillée, le geste la montre et n'écrit rien avant la réponse : valider, telle quelle ou corrigée, écrit le virement
+et sa répartition ensemble ; laisser non affecté écrit le virement seul, et rien ne se repropose ; fermer n'écrit rien.
+Une opération verrouillée qui porte déjà une part de tirelire n'est pas interrogée. Pour plusieurs à la fois, chaque
+répartition se lit une fois les précédentes validées, et une seule réponse, jamais choisie d'avance, vaut pour toutes.
+La question se pose avant d'écrire parce que « confirmé sans répartition » et « laissé non affecté » s'écrivent de même :
+un virement déjà confirmé ne se repropose pas.
 
 Amendé le 25 décembre 2026 (#25) : quand les ordres du compte sont rangés (D60) et que l'on sait lequel a fait le
 virement — il en reprend une occurrence, déjà validée ou seule à se proposer, ou son libellé est celui de cet ordre
@@ -3163,7 +3176,8 @@ Dans le panneau d'une opération, un choix fermé écrit aussitôt la division d
 que le panneau la montre, et l'opération se verrouille au premier choix écrit (D22) ; un choix que le
 cœur refuse n'écrit rien. Un champ libre attend « Enregistrer » ; « Fermer » n'a rien à défaire. Ne
 sont pas écrits au clic : « Montant fixe » et « Pourcentage », qui vont avec la valeur à taper, et
-« Ajouter une ligne ». La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
+« Ajouter une ligne ». Le compte d'un virement n'y est pas écrit au clic non plus quand une répartition s'y propose, puisqu'elle va
+avec des montants à lire et à corriger (#877, D21). La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
 proposé ; tant que le panneau reste ouvert, il suit la catégorie et la tirelire de la première ligne,
 le motif corrigé s'écrit à « Enregistrer », et décocher la case le supprime.
 

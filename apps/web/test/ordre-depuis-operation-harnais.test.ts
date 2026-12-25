@@ -125,6 +125,8 @@ describe('#435 · 1 et 2. les opérations qui se proposent, sans chercher', () =
     const choix = ligne.querySelector<HTMLSelectElement>('select.btn')!;
     expect(t(choix.options[0])).toBe('Virement interne vers…');
     await saisir(choix, LIVRET);
+    // Sa répartition se propose : le virement s'écrit à la réponse (#877).
+    await presser(tous<HTMLButtonElement>('.repartition-du-geste button').find((b) => t(b) === 'Laisser non affecté')!);
     const apres = ligneDu(BRUT);
     expect(apres, 'la ligne a quitté l’écran').toBeTruthy();
     expect(apres!.texte).toContain('verrouillée');

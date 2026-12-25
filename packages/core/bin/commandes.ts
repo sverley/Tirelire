@@ -250,6 +250,10 @@ import {
   confirmTransferAccount,
   acceptTransferSplit,
   acceptTransferSplits,
+  acceptTransferGesture,
+  designateTransfersWithSplits,
+  transferGestureSplit,
+  unlockedTransferSplit,
   checkTransferSplit,
   leaveTransferUnallocated,
   keepTransferRepartition,
@@ -1963,6 +1967,47 @@ function partsVirement(ledger: Ledger, lu: Lu): TransferSplitInput[] | undefined
     throw new MalAppelee('--parts attend un tableau JSON de parts, chacune avec « tirelireId » et « amount », en centimes.');
   (v as Array<Record<string, unknown>>).forEach((p, i) => partVivante(ledger, p, `--parts, part ${i + 1}`, undefined));
   return (v as Array<{ tirelireId: Id; amount?: unknown }>).map((p) => ({ tirelireId: p.tirelireId, amount: typeof p.amount === 'number' ? p.amount : undefined }));
+}
+
+/** Les deux réponses à la répartition d'un virement que le geste écrit (#877), et ses corrections pour une seule opération. */
+const REPARTIR: Argument = { forme: '--repartir', dit: 'écrit aussi la répartition que l’écran montre avant d’écrire ; la proposition la rend en entier (« split ») ; refusée quand aucune répartition ne se propose' };
+const LAISSER: Argument = { forme: '--laisser-non-affecte', dit: 'écrit le virement seul, non affecté, quand une répartition se propose' };
+const REPONSE_UNE: readonly Argument[] = [
+  REPARTIR,
+  { forme: '--parts <json>', dit: 'répartir, avec les parts corrigées, en tableau JSON : chacune avec « tirelireId » et « amount », en centimes, en positif ; une tirelire absente n’a rien' },
+  { forme: '--ecarter <cles>', dit: 'répartir, sauf les occurrences à ne pas toucher, par leur « key », séparées par des virgules' },
+  LAISSER,
+];
+const DRAPEAUX_REPONSE = ['--repartir', '--laisser-non-affecte'] as const;
+const SORTIES_REPONSE = { ...SORTIES_ECRITURE, 2: 'la commande est mal appelée, ou une répartition se propose et il faut dire --repartir ou --laisser-non-affecte, ou un fichier ne se lit pas ou ne s’écrit pas sur le disque : rien n’est écrit' };
+const REPONSE_DITE = ' Quand sa répartition entre les tirelires du compte se propose (#817, #823), l’écran la montre avant d’écrire (#877) : la demande dit alors --repartir, telle quelle ou corrigée, ou --laisser-non-affecte ; sans l’un ni l’autre, la commande s’arrête avec le code 2 et n’écrit rien. Répartie, la réponse porte « split », la répartition proposée, « parts », ce qui s’écrit, « unallocated » et « forCharges », ce qui reste non affecté et ce qui en revient aux charges du compte, et « declined », les occurrences écartées.';
+
+/** La réponse demandée, une correction valant répartir ; les deux réponses à la fois sont un mauvais appel. */
+function reponseRepartition(lu: Lu): 'repartir' | 'laisser' | undefined {
+  const repartir = ['--repartir', '--parts', '--ecarter'].some((o) => lu.options.has(o));
+  const laisser = lu.options.has('--laisser-non-affecte');
+  if (repartir && laisser) throw new MalAppelee('Répartir (--repartir, --parts, --ecarter) et --laisser-non-affecte se contredisent : donnez l’un ou l’autre.');
+  return repartir ? 'repartir' : laisser ? 'laisser' : undefined;
+}
+const REPONSE_ATTENDUE = 'Dites --repartir pour l’écrire avec le virement (la proposition la montre en entier), ou --laisser-non-affecte pour écrire le virement seul. Rien n’a été écrit.';
+const RIEN_A_REPARTIR = 'Aucune répartition ne se propose pour ce virement : relancez sans la demander. Rien n’a été écrit.';
+
+/** Ce qu'écrit un geste qui désigne un virement, avec la réponse à sa répartition (#877), et ce que la commande en rend. */
+function virementEtReponse(ledger: Ledger, geste: Patch, operationId: Id, lu: Lu, today: ISODate): { patch: Patch; rendu: Record<string, unknown> } {
+  const reponse = reponseRepartition(lu);
+  const parts = partsVirement(ledger, lu);
+  // Un geste que le cœur refuse n'écrit rien : c'est lui que la commande refuse.
+  if (!geste.operations.length) return { patch: geste, rendu: {} };
+  if (reponse === 'repartir') {
+    const declined = lu.options.get('--ecarter')?.split(',').map((k) => k.trim()).filter(Boolean) ?? [];
+    const r = acceptTransferGesture(ledger, geste, operationId, today, { ...(parts ? { parts } : {}), declined });
+    if (!r.ok) throw new Arret(1, r.split ? `${r.message} Rien n’a été écrit.` : RIEN_A_REPARTIR);
+    const ecrites = parts ?? r.split.parts.map((p) => ({ tirelireId: p.tirelireId, amount: p.amount }));
+    const { unallocated, forCharges } = checkTransferSplit(r.split, ecrites) as { unallocated: number; forCharges: number };
+    return { patch: r.patch, rendu: { split: r.split, parts: ecrites, unallocated, forCharges, declined } };
+  }
+  if (reponse === undefined && transferGestureSplit(ledger, geste, operationId, today)) throw new MalAppelee(`Ce virement peut se répartir entre les tirelires de son compte. ${REPONSE_ATTENDUE}`);
+  return { patch: geste, rendu: {} };
 }
 
 /**
@@ -4157,49 +4202,53 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'apparier',
     portee: { dit: 'Apparie les deux côtés d’un virement interne' },
-    rend: 'le geste « Apparier » d’une paire de virement interne proposée (#488) : les deux côtés se lient et se verrouillent. Les paires proposées se lisent par la commande operation.',
-    arguments: [FICHIER_ECRIT, { forme: '--debit <id>', dit: 'le côté qui sort' }, { forme: '--credit <id>', dit: 'le côté qui entre' }, VALIDER],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, acceptInternalTransfer, writeEcriture],
+    rend: 'le geste « Apparier » d’une paire de virement interne proposée (#488) : les deux côtés se lient et se verrouillent. Les paires proposées se lisent par la commande operation.' + REPONSE_DITE,
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--debit <id>', dit: 'le côté qui sort' }, { forme: '--credit <id>', dit: 'le côté qui entre' }, ...REPONSE_UNE, VALIDER],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, acceptInternalTransfer, transferGestureSplit, acceptTransferGesture, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--debit', e.debit, '--credit', e.credit]; } },
-    lancer: geste(['--debit', '--credit'], ({ store, ledger, lu }) => {
+    lancer: geste(['--debit', '--credit', '--parts', '--ecarter'], ({ store, ledger, lu, today }) => {
       const debitId = operationVivante(ledger, requis(lu, '--debit', 'le côté qui sort')).id;
       const creditId = operationVivante(ledger, requis(lu, '--credit', 'le côté qui entre')).id;
-      ecrire(store, acceptInternalTransfer(ledger, { debitId, creditId }), 'Cette paire de virement interne n’est pas proposée.');
-      return { debitId, creditId };
-    }),
+      const p = acceptInternalTransfer(ledger, { debitId, creditId });
+      const { patch, rendu } = virementEtReponse(ledger, p, debitId, lu, today);
+      ecrire(store, patch, 'Cette paire de virement interne n’est pas proposée.');
+      return { debitId, creditId, ...rendu };
+    }, DRAPEAUX_REPONSE),
   },
   {
     nom: 'designer-virement',
     portee: { dit: 'Désigne une opération comme un virement vers un compte' },
-    rend: 'le geste qui désigne une opération comme virement vers un compte (#488) : elle se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.',
-    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--compte <id>', dit: 'le compte vers lequel elle vire' }, VALIDER],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, designateTransfer, writeEcriture],
+    rend: 'le geste qui désigne une opération comme virement vers un compte (#488) : elle se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.' + REPONSE_DITE,
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, { forme: '--compte <id>', dit: 'le compte vers lequel elle vire' }, ...REPONSE_UNE, VALIDER],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, designateTransfer, transferGestureSplit, acceptTransferGesture, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operation', e.entree, '--compte', e.autreCompte]; } },
-    lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
+    lancer: geste(['--operation', '--compte', '--parts', '--ecarter'], ({ store, ledger, lu, today }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
       const accountId = vivant(ledger, 'compte', requis(lu, '--compte', 'le compte vers lequel elle vire'), '--compte');
       const p = designateTransfer(ledger, op.id, accountId);
-      ecrire(store, p, 'Une opération ne vire pas vers son propre compte.');
-      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
-    }),
+      const { patch, rendu } = virementEtReponse(ledger, p, op.id, lu, today);
+      ecrire(store, patch, 'Une opération ne vire pas vers son propre compte.');
+      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null, ...rendu };
+    }, DRAPEAUX_REPONSE),
   },
   {
     nom: 'confirmer-virement',
     portee: { dit: 'Confirme qu’une opération est un virement avec un compte du foyer' },
-    rend: 'le geste « Virement depuis … » ou « Virement vers … » (#533) : l’utilisateur lève le doute d’une opération proposée comme virement avec un compte du foyer ; elle est désignée virement avec ce compte, se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.',
-    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--compte <id>', dit: 'un compte que la proposition offre' }, VALIDER],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, confirmTransferAccount, writeEcriture],
+    rend: 'le geste « Virement depuis … » ou « Virement vers … » (#533) : l’utilisateur lève le doute d’une opération proposée comme virement avec un compte du foyer ; elle est désignée virement avec ce compte, se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.' + REPONSE_DITE,
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, { forme: '--compte <id>', dit: 'un compte que la proposition offre' }, ...REPONSE_UNE, VALIDER],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, confirmTransferAccount, transferGestureSplit, acceptTransferGesture, writeEcriture],
     ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operation', d.operation, '--compte', d.compte]; } },
-    lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
+    lancer: geste(['--operation', '--compte', '--parts', '--ecarter'], ({ store, ledger, lu, today }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
       const accountId = vivant(ledger, 'compte', requis(lu, '--compte', 'un compte que la proposition offre'), '--compte');
       const p = confirmTransferAccount(ledger, op.id, accountId);
-      ecrire(store, p, 'Ce compte n’est pas proposé pour cette opération.');
-      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
-    }),
+      const { patch, rendu } = virementEtReponse(ledger, p, op.id, lu, today);
+      ecrire(store, patch, 'Ce compte n’est pas proposé pour cette opération.');
+      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null, ...rendu };
+    }, DRAPEAUX_REPONSE),
   },
   {
     nom: 'repartir-virement',
@@ -4289,7 +4338,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'confirmer-virements',
     portee: { dit: 'Confirme en une fois les virements proposés avec un même compte' },
     rend:
-      'le geste « Appliquer » des actions groupées avec un compte choisi dans « Confirmer les virements avec un compte » (#637) : les opérations désignées, ou que la recherche retient, qui se voient proposer ce compte sont désignées virement avec lui, de la plus ancienne à la plus récente, se verrouillent, et s’apparient à l’autre côté s’il est le seul candidat. Retirer une opération, c’est ne pas la désigner. « lines » : l’aperçu de l’écran, chaque opération concernée, son libellé, sa date, son compte, son montant, le sens, l’opération avec laquelle elle s’apparie et les autres comptes proposés ; « notConcerned » : chaque cible que le compte ne concerne pas, qui ne change pas. Ici, --compte est le compte avec lequel confirmer ; le critère « Compte » de la recherche se donne par --sur-compte.',
+      'le geste « Appliquer » des actions groupées avec un compte choisi dans « Confirmer les virements avec un compte » (#637) : les opérations désignées, ou que la recherche retient, qui se voient proposer ce compte sont désignées virement avec lui, de la plus ancienne à la plus récente, se verrouillent, et s’apparient à l’autre côté s’il est le seul candidat. Retirer une opération, c’est ne pas la désigner. « lines » : l’aperçu de l’écran, chaque opération concernée, son libellé, sa date, son compte, son montant, le sens, l’opération avec laquelle elle s’apparie et les autres comptes proposés ; « notConcerned » : chaque cible que le compte ne concerne pas, qui ne change pas. Ici, --compte est le compte avec lequel confirmer ; le critère « Compte » de la recherche se donne par --sur-compte. Quand la répartition de l’une au moins se propose (#817, #823), l’écran la montre avant d’écrire (#877), chacune lue une fois les précédentes validées (« split », sur sa ligne) : la demande dit alors --repartir, toutes comme montré, ou --laisser-non-affecte, toutes non affectées ; sans l’un ni l’autre, la commande s’arrête avec le code 2 et n’écrit rien. Rien ne s’y corrige : confirmer-virement le fait pour une seule. Si l’une est refusée, rien n’est écrit, et le message la nomme.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4297,10 +4346,12 @@ export const COMMANDES: readonly Commande[] = [
       ...RECHERCHE.filter((a) => !a.forme.startsWith('--compte ')),
       { forme: '--sur-compte <id>', dit: 'le critère « Compte » de la recherche : le compte des opérations' },
       { forme: '--compte <id>', dit: 'un compte que la proposition offre à l’une des cibles au moins, avec lequel confirmer' },
+      REPARTIR,
+      LAISSER,
       VALIDER,
     ],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, bulkTransferAccounts, bulkTransferPlan, writeEcriture],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, bulkTransferAccounts, bulkTransferPlan, designateTransfersWithSplits, unlockedTransferSplit, writeEcriture],
     ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operations', d.operation, '--compte', d.compte]; } },
     lancer: geste(
       ['--operations', ...OPTIONS_RECHERCHE, '--sur-compte'],
@@ -4316,11 +4367,16 @@ export const COMMANDES: readonly Commande[] = [
         const c = cibles(ledger, { ...lu, options }, today);
         if (!bulkTransferAccounts(ledger, c.ids).some((a) => a.accountId === accountId))
           throw new Arret(1, 'Ce compte n’est proposé à aucune de ces opérations. Rien n’a été écrit.');
-        const plan = bulkTransferPlan(ledger, c.ids, accountId);
-        ecrire(store, plan.patch, 'Aucun virement à confirmer.');
+        const reponse = reponseRepartition(lu);
+        const plan = bulkTransferPlan(ledger, c.ids, accountId, new Set(), today);
+        const { distributed } = plan;
+        if (reponse === 'repartir' && !distributed) throw new Arret(1, 'Aucune répartition ne se propose pour ces virements : relancez sans --repartir. Rien n’a été écrit.');
+        if (reponse === undefined && distributed) throw new MalAppelee(`La répartition de ${plan.lines.filter((l) => l.split).length} de ces virements se propose. ${REPONSE_ATTENDUE}`);
+        if (reponse === 'repartir' && !distributed!.ok) throw new Arret(1, `${distributed!.message} Rien n’a été écrit.`);
+        ecrire(store, reponse === 'repartir' && distributed?.ok ? distributed.patch : plan.patch, 'Aucun virement à confirmer.');
         return { accountId, targets: c.ids, count: plan.lines.length, lines: plan.lines, notConcerned: plan.notConcerned };
       },
-      DRAPEAUX_RECHERCHE,
+      [...DRAPEAUX_RECHERCHE, ...DRAPEAUX_REPONSE],
     ),
   },
   {
