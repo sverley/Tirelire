@@ -2641,17 +2641,20 @@ Aucune de ces règles ne touche les opérations par carte.
   même contrepartie lue et même montant, au centime, dont les motifs de paiement diffèrent, forment une seule série
   quand, prises toutes ensemble, elles se suivent à un écart régulier. Celui qui paie écrit le motif et peut le
   changer d'un mois à l'autre. Si une seule n'y tombe pas, les motifs les séparent : un loyer le 5 et un garage le 20,
-  au même montant, sont deux flux.
+  au même montant, sont deux flux. Et quand l'une est, sans cette règle, d'une série plus longue, celle-ci l'emporte :
+  un virement ponctuel, du montant qu'une série variable portait un an plus tôt, ne lui retire pas une opération pour
+  en faire une paire annuelle.
 - **Le libellé entier avant le montant.** Les opérations d'un groupe au même libellé entier forment la série qu'elles
   formeraient seules quand elles se suivent toutes à un écart régulier, même si d'autres opérations du groupe tombent
-  entre elles ; les séries du reste se cherchent ensuite, sans elles. Deux contrats du même assureur ne diffèrent que
-  par leur numéro, que la lecture retire ; le libellé entier les distingue, même quand le montant change. Mais un
-  libellé peut aussi ne différer que par un mois, qui revient chaque année : quand une de ses opérations est, sans
-  cette règle, d'une série plus longue, celle-ci l'emporte, et une paie mensuelle au libellé `PAIE DE MARS` ne se
+  entre elles, le jour de la première et celui de la dernière compris ; les séries du reste se cherchent ensuite, sans
+  elles. Deux contrats du même assureur ne diffèrent que par leur numéro, que la lecture retire ; le libellé entier
+  les distingue, même quand le montant change. Mais un libellé peut aussi ne différer que par un mois, qui revient
+  chaque année : là aussi, la série plus longue l'emporte, et une paie mensuelle au libellé `PAIE DE MARS` ne se
   défait pas en paires annuelles.
 
-Le même jour, les opérations se rangent par leur montant, puis leur libellé, puis leur libellé complet, jamais par leur
-identifiant, qui change à chaque import : le même relevé donne les mêmes séries, aux mêmes montants, dans le même ordre.
+Le même jour, les opérations se rangent par leur montant, puis leur libellé, leur libellé complet et leur compte,
+avant leur identifiant, qui change à chaque import et ne départage que des opérations en tout semblables : le même
+relevé donne les mêmes séries, aux mêmes montants, dans le même ordre.
 
 ### D96 · Le budget se déclare, le réel propose
 

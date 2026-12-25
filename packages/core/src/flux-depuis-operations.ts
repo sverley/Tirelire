@@ -154,11 +154,11 @@ const byText = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
 /**
  * Les opérations dans l'ordre des dates ; le même jour, par ce que la banque en écrit — montant, libellé,
- * libellé complet —, pour que le même relevé donne les mêmes séries à chaque import (#850, point 5).
- * L'identifiant ne départage que deux opérations que rien d'autre ne distingue.
+ * libellé complet —, puis par compte, pour que le même relevé donne les mêmes séries à chaque import (#850,
+ * point 5). L'identifiant ne départage que deux opérations que rien d'autre ne distingue.
  */
 const byDate = (a: Operation, b: Operation) =>
-  byText(a.date, b.date) || a.amount - b.amount || byText(a.label, b.label) || byText(a.details ?? '', b.details ?? '') || byText(a.id, b.id);
+  byText(a.date, b.date) || a.amount - b.amount || byText(a.label, b.label) || byText(a.details ?? '', b.details ?? '') || byText(a.accountId, b.accountId) || byText(a.id, b.id);
 
 /**
  * Point 1 : l'opération peut-elle devenir un flux ? Bancaire (importée), vivante, sans reprise (D88),
@@ -317,8 +317,8 @@ function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { acco
  * Les groupes où se cherchent les séries, une fois réuni ce que seul le motif de paiement sépare (#850,
  * point 3) : les opérations de même compte, même sens, même contrepartie et même montant, au centime, que
  * leurs motifs rangent dans plusieurs groupes, forment un groupe à elles quand, prises toutes ensemble,
- * elles font une seule série ; sinon leurs motifs les séparent. Les opérations par carte restent où elles
- * sont.
+ * elles font une seule série, et qu'aucune n'est, sans cette règle, d'une série plus longue
+ * (`withoutShortening`) ; sinon leurs motifs les séparent. Les opérations par carte restent où elles sont.
  */
 function groupsForSeries(ledger: Ledger, principalId: Id | undefined, only?: { accountId: Id; sign: number }): Group[] {
   const groups = seriesGroups(ledger, principalId, only);
@@ -335,17 +335,23 @@ function groupsForSeries(ledger: Ledger, principalId: Id | undefined, only?: { a
       memes.set(key, e);
     }
   }
-  const reunis: Group[] = [];
-  const prises = new Set<Member>();
+  const candidates: FoundSeries[] = [];
+  const touches = new Set<Group>();
   for (const e of memes.values()) {
     if (e.groups.size < 2) continue;
-    const members = e.members.sort((a, b) => byDate(a.op, b.op));
-    if (!wholeSeries(members)) continue;
-    reunis.push({ counterpart: e.counterpart, members });
-    for (const m of members) prises.add(m);
+    const serie = wholeSeries(e.members.sort((a, b) => byDate(a.op, b.op)));
+    if (!serie) continue;
+    candidates.push({ ...serie, counterpart: e.counterpart });
+    for (const g of e.groups) touches.add(g);
   }
-  if (!reunis.length) return groups;
-  return [...groups.map((g) => ({ ...g, members: g.members.filter((m) => !prises.has(m)) })).filter((g) => g.members.length), ...reunis];
+  const reunies = withoutShortening(candidates, () => [...touches].flatMap(seriesOfGroup));
+  if (!reunies.length) return groups;
+  const parOperation = new Map(groups.flatMap((g) => g.members.map((m) => [m.op, m] as const)));
+  const prises = new Set(reunies.flatMap((s) => s.ops));
+  return [
+    ...groups.map((g) => ({ ...g, members: g.members.filter((m) => !prises.has(m.op)) })).filter((g) => g.members.length),
+    ...reunies.map((s) => ({ counterpart: s.counterpart!, members: s.ops.map((o) => parOperation.get(o)!) })),
+  ];
 }
 
 /** Des opérations de même compte, même sens, même contrepartie et même motif de paiement stable (D95). */
@@ -487,33 +493,44 @@ function gather(members: Member[], key: (op: Operation) => Cents | string): Memb
 /** Les montants d'une suite d'opérations, chacun avec ses opérations, dans l'ordre où ils paraissent. */
 const byAmount = (members: Member[]) => gather(members, (o) => o.amount);
 
+/** Une de ces opérations tombe entre la première et la dernière d'une série, leurs deux jours compris : l'ordre d'un même jour ne décide de rien. */
+const fallsWithin = (hors: Operation[], s: Run) => hors.some((o) => o.date >= s.ops[0]!.date && o.date <= s.ops[s.ops.length - 1]!.date);
+
+/**
+ * #850, points 3 et 4 : parmi des séries `candidates` qu'une règle voudrait mettre à part, celles dont
+ * aucune opération n'est, sans cette règle, d'une série plus longue (`sansRegle`) : la plus longue l'emporte.
+ * De la plus longue à la plus courte : une série déjà retenue ne retient plus les autres.
+ */
+function withoutShortening<S extends Run>(candidates: S[], sansRegle: () => Run[]): S[] {
+  if (!candidates.length) return [];
+  const actuelles = new Map<Operation, Run>();
+  for (const s of sansRegle()) for (const o of s.ops) actuelles.set(o, s);
+  const prises = new Set<Operation>();
+  return candidates
+    .sort((a, b) => b.ops.length - a.ops.length)
+    .filter((c) => {
+      const plusLongue = c.ops.some((o) => (actuelles.get(o)?.ops.filter((x) => !prises.has(x)).length ?? 0) > c.ops.length);
+      if (!plusLongue) for (const o of c.ops) prises.add(o);
+      return !plusLongue;
+    });
+}
+
 /**
  * #850, point 4 : les séries que font les opérations au même libellé entier, chacune comme si elles
  * étaient seules, quand toutes s'y suivent à un écart régulier et que d'autres opérations de la suite
  * tombent entre elles — deux contrats du même créancier. Ce que le libellé dit d'un numéro peut aussi
- * n'être qu'un mois, qui revient d'une année à l'autre (« PAIE DE MARS ») : un libellé dont une opération
- * est, sans cette règle, d'une série plus longue ne l'en retire pas.
+ * n'être qu'un mois, qui revient d'une année à l'autre (« PAIE DE MARS ») : la série plus longue l'emporte
+ * (`withoutShortening`).
  */
 function seriesByLabel(members: Member[]): Run[] {
   const candidates = gather(members, (o) => o.label).flatMap((meme) => {
     if (meme.length < 2 || meme.length === members.length) return [];
     const s = wholeSeries(meme);
     if (!s) return [];
-    const [de, a] = [members.indexOf(meme[0]!), members.indexOf(meme[meme.length - 1]!)];
-    return a - de + 1 > meme.length ? [s] : [];
+    const hors = members.filter((m) => m.op.label !== meme[0]!.op.label).map((m) => m.op);
+    return fallsWithin(hors, s) ? [s] : [];
   });
-  if (!candidates.length) return [];
-  const sansLibelle = new Map<Operation, Run>();
-  for (const s of seriesByAmount(members)) for (const o of s.ops) sansLibelle.set(o, s);
-  const prises = new Set<Operation>();
-  // De la plus longue à la plus courte : une série déjà trouvée ne retient plus les autres libellés.
-  return candidates
-    .sort((a, b) => b.ops.length - a.ops.length)
-    .filter((c) => {
-      const plusLongue = c.ops.some((o) => (sansLibelle.get(o)?.ops.filter((x) => !prises.has(x)).length ?? 0) > c.ops.length);
-      if (!plusLongue) for (const o of c.ops) prises.add(o);
-      return !plusLongue;
-    });
+  return withoutShortening(candidates, () => seriesByAmount(members));
 }
 
 /**
@@ -552,11 +569,7 @@ function seriesByAmount(autres: Member[]): Run[] {
   const entremelees = (meme: Member[], aPart: Set<Id>) => {
     if (meme.length < 2) return [];
     const hors = autres.filter((m) => m.op.amount !== meme[0]!.op.amount).map((m) => m.op);
-    return seriesOfRun(meme, hors.filter((o) => !aPart.has(o.id))).filter((s) => {
-      const de = s.ops[0]!.date;
-      const a = s.ops[s.ops.length - 1]!.date;
-      return hors.some((o) => o.date >= de && o.date <= a);
-    });
+    return seriesOfRun(meme, hors.filter((o) => !aPart.has(o.id))).filter((s) => fallsWithin(hors, s));
   };
   const aPart = new Set(montants.flatMap((meme) => entremelees(meme, new Set())).flatMap((s) => s.ops.map((o) => o.id)));
   for (const meme of montants) {
