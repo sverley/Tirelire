@@ -500,7 +500,9 @@ function repartirRetour(l: Ledger, nu: Ledger, v: Virement, actuel: Map<Id, Cent
   const plan = computePlan(livre, op.date);
   const transfer = plan.transfers.find((t) => t.accountId === compte.id);
   const ordre = (id: Id) => transfer?.orders.find((o) => o.tirelireId === id);
-  const rangs = financingOrder(concernees.map((e) => ({ tirelireId: e.id, tirelireName: e.name, toReturn: ordre(e.id)?.back ?? 0, before: ordre(e.id)?.back ? ordre(e.id)?.before : undefined })), plan.lines);
+  // Ce qui est de trop ici, viré en avance ou non (#845) : un retour reprend l'un comme l'autre.
+  const deTrop = (id: Id) => (ordre(id)?.back ?? 0) + (plan.advances ?? []).reduce((s, x) => (x.tirelireId === id && x.accountId === compte.id ? s + x.amount : s), 0);
+  const rangs = financingOrder(concernees.map((e) => ({ tirelireId: e.id, tirelireName: e.name, toReturn: deTrop(e.id), before: ordre(e.id)?.back ? ordre(e.id)?.before : undefined })), plan.lines);
   const fromUnallocated = Math.min(op.amount, Math.max(0, transfer?.surplus ?? 0));
   let reste = op.amount - fromUnallocated;
   const parts = new Map<Id, Cents>();
@@ -729,6 +731,22 @@ const montants = (split: TransferSplit): Map<Id, Cents> => new Map(split.parts.m
  */
 export function transferSplits(ledger: Ledger, today: ISODate): TransferSplit[] {
   return proposees(lectureUnie(ledger), today).flatMap((p) => (p.protegee ? [] : [p.split]));
+}
+
+/**
+ * Ces répartitions, et le grand livre où elles sont validées telles que proposées (#845) : « Virements à faire ce
+ * mois-ci » s'y lit, pour ne pas redemander ce qui est déjà viré. Rien ne s'écrit (I10) ; une répartition qu'on ne
+ * pourrait pas valider n'y compte pas.
+ */
+export function withProposedSplits(ledger: Ledger, today: ISODate): { splits: TransferSplit[]; ledger: Ledger } {
+  const uni = lectureUnie(ledger);
+  const retenues = proposees(uni, today).filter((p) => !p.protegee);
+  let lu = uni;
+  for (const p of retenues) {
+    const patch = ecrire(lu, p, montants(p.split), new Set());
+    if (patch && !patch.refus?.length) lu = applyPatchToLedger(lu, patch);
+  }
+  return { splits: retenues.map((p) => p.split), ledger: retenues.length ? lu : ledger };
 }
 
 /** La part que la correction laisse à chaque tirelire, ou le refus qui dit ce qui ne va pas ; le non affecté se relit (#817, point 9). */

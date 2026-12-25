@@ -508,6 +508,16 @@ a pas.
 - **Jamais plus que ce qu'elle y tient.** Un virement proposé pour une tirelire, sur la période où l'on lit,
   ne retire pas d'un compte plus que ce qu'elle y tient : le reste serait l'argent des autres.
 
+Amendé le 25 décembre 2026 (#845) : une **avance** est « à surveiller », jamais à ramener. Est une avance, pour une
+tirelire et un compte, ce que des virements du compte principal y ont apporté de plus que ce qu'elle avait à y mettre
+au jour de chacun, tant que ses dotations suivantes ne l'ont pas rattrapé ; une dotation réduit l'avance d'abord, et un
+retour reprend d'abord ce qui n'en est pas une. Il n'y a rien à faire : il restera d'autant moins à virer les mois
+suivants. Elle ne compte ni dans le total net à sortir, ni parmi les points d'« À ajuster », et ne fait pas naître la
+proposition de corriger le placement (D96). Ce qu'une dépense payée du compte principal demande de ramener n'est pas une
+avance, ni ce qui est de trop sur un compte où aucune dotation de la tirelire n'ira plus, son placement ou son besoin
+ayant changé : rien ne le rattraperait. Ce qu'elle avait à mettre se lit sur le placement d'aujourd'hui, le seul que le
+fichier garde. Un retour qui a une date limite reste entièrement à ramener.
+
 ### D21 · Virement groupé, ventilé par ses parts
 
 Les écarts vers un même compte d'accueil donnent un **virement permanent unique**, enregistré comme
@@ -1646,6 +1656,12 @@ paiement à venir ne se lisent plus sur le seul réel : ils comptent ce paiement
 
 Amendé le 25 décembre 2026 (#12) : vers un compte clos, les deux côtés de l'invariant sont nuls, et rien de ce qui
 se lit sur le réel ne s'y propose à virer (D56).
+
+Amendé le 25 décembre 2026 (#845) : un virement ou un retour dont la répartition attend (D21) n'est ni à rapatrier, ni à
+virer deux fois. « Virements à faire ce mois-ci » et le total net à sortir se lisent comme si elle était validée telle que
+proposée, et le compte dit qu'elle attend. Ce qu'elle laisse sans part reste à rapatrier, comme ci-dessus. Aucun solde,
+aucun non affecté ni aucune autre lecture ne la suppose, et rien ne s'écrit ; « Laisser non affecté » choisi, elle
+n'attend plus.
 
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
 

@@ -22,10 +22,11 @@ import { doubtedOccurrences, occurrenceKey, type MissingFlow } from './matching.
 import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
 import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
-import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, transfersBack, type PlacementGap, type Plan, type PlanTransfer } from './plan.js';
+import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, surplusReading, transfersBack, type PlacementGap, type Plan, type PlanTransfer, type SurplusReading, type TransferAdvance } from './plan.js';
 import { returnsForPeriod } from './retours-echeance.js';
 import { hasBudget } from './lecture-budget.js';
 import { reviewProvisions, type BudgetLine, type CategoryReview, type ProvisionReview } from './review.js';
+import { withProposedSplits, type TransferSplit } from './virement-cumule.js';
 import { heaviestFirst, recurringAmount } from './version-besoin.js';
 
 // ── Où j'en suis ──────────────────────────────────────────────────────────────────────────────
@@ -228,6 +229,13 @@ export type BalanceWarningAlert = Extract<PlanWarningAlert, { code: (typeof BALA
 
 const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'flowAdjustment', 'cushionCut'] as const;
 
+/** Les répartitions qui attendent sur un compte (#845), de la plus ancienne à la plus récente. */
+export interface WaitingSplits {
+  accountId: Id;
+  accountName: string;
+  splits: TransferSplit[];
+}
+
 export interface ToAdjust {
   /** i. Les échéances en manque, ou déjà répondues, que le plan signale dans l'une des périodes, une fois chacune. */
   dueDates: DueDateShortfallAlert[];
@@ -239,8 +247,11 @@ export interface ToAdjust {
   lifestyle: LifestyleAlert[];
   /** iii. Les propositions que le réel fait au budget. */
   proposals: RealProposal[];
-  /** iv. Pour la période en cours : son plan, les comptes qui ont un virement tiré du réel, le total net, ce qui est à ramener (`transfersBack`, #590), les autres écarts entre deux comptes. */
-  transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; back: PlacementGap[]; otherGaps: PlacementGap[] };
+  /**
+   * iv. Pour la période en cours : son plan, les comptes qui ont un virement tiré du réel, le total net, ce qui est à ramener (`transfersBack`, #590), les autres écarts entre deux comptes.
+   * Quand des répartitions se proposent (#817, #823), tout se lit comme si elles étaient validées telles que proposées (#845) ; `waiting` les nomme, par compte. `advances` : ce qui a été viré en avance, à surveiller. `surplusReadings` : ce que dit le non affecté de chaque compte où il n'est pas nul (`surplusReading`).
+   */
+  transfers: { plan: Plan; accounts: PlanTransfer[]; netOut: Cents; leftAside: Id[]; back: PlacementGap[]; otherGaps: PlacementGap[]; waiting: WaitingSplits[]; advances: TransferAdvance[]; surplusReadings: Record<Id, SurplusReading> };
   /** v. Les avertissements qui se lisent sur un solde, avec leur période. */
   warnings: BalanceWarningAlert[];
   /** Le nombre de points (i à v, les réserves en attente et le train de vie à tenir) ; les séries repérées (vi) et les tirelires proposées (vii) s'y ajoutent à l'écran, qui seul sait lesquelles sont écartées. */
@@ -287,16 +298,22 @@ export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
   const awaitingReserves = readAlerts(ledger, reading, ['awaitingReserve']);
   const lifestyle = readAlerts(ledger, reading, ['lifestyle']);
   const proposals = readRealProposals(ledger, today);
-  const plan = computePlan(ledger, today, today);
+  const { splits, ledger: lu } = withProposedSplits(ledger, today);
+  const plan = computePlan(lu, today, today);
+  const waiting = [...new Map(splits.map((s) => [s.accountId, s.accountName]))].map(([accountId, accountName]): WaitingSplits => ({ accountId, accountName, splits: splits.filter((s) => s.accountId === accountId) }));
   const accounts = plan.transfers.filter(hasRealTransfer);
-  const back = transfersBack(ledger, plan);
-  const otherGaps = gapsBetweenOtherAccounts(ledger, plan).filter((g) => !back.includes(g));
+  const surplusReadings = Object.fromEntries(accounts.flatMap((t) => {
+    const reading = surplusReading(lu, plan, t);
+    return reading ? [[t.accountId, reading]] : [];
+  }));
+  const back = transfersBack(lu, plan);
+  const otherGaps = gapsBetweenOtherAccounts(lu, plan).filter((g) => !back.includes(g));
   // Ce qui revient au compte principal est déjà dans le virement de son compte : il ne compte pas deux fois.
   const entreAutres = back.filter((g) => !accounts.some((t) => t.accountId === g.fromAccountId && t.orders.some((o) => o.tirelireId === g.tirelireId && o.back)));
   const warnings = readAlerts(ledger, reading, BALANCE_WARNING_CODES);
   const count =
-    dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + lifestyle.length + proposals.filter((p) => !p.answer).length + accounts.length + entreAutres.length + otherGaps.length + warnings.length;
-  return { dueDates, shortfalls, awaitingReserves, lifestyle, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(ledger, plan), back, otherGaps }, warnings, count };
+    dueDates.filter((d) => !d.answer).length + shortfalls.length + awaitingReserves.length + lifestyle.length + proposals.filter((p) => !p.answer).length + new Set([...accounts, ...waiting].map((t) => t.accountId)).size + entreAutres.length + otherGaps.length + warnings.length;
+  return { dueDates, shortfalls, awaitingReserves, lifestyle, proposals, transfers: { plan, accounts, netOut: principalNetOut(plan), leftAside: principalNetOutLeftAside(lu, plan), back, otherGaps, waiting, advances: plan.advances ?? [], surplusReadings }, warnings, count };
 }
 
 // ── Les groupes ou l'accueil (#705) ───────────────────────────────────────────────────────────
