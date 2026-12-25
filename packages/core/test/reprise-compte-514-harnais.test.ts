@@ -1,4 +1,8 @@
-/** Tests du codeur de #514 — reprendre sur le compte principal les tirelires d'un compte, au cœur. Les numéros sont ceux du « Fait quand ». Données inventées (D84). */
+/**
+ * Harnais d'audit de #514 — reprendre sur le compte principal les tirelires d'un compte, au cœur. Composé des tests du codeur, complétés ;
+ * les numéros sont ceux du « Fait quand ». La ligne de commande et l'écran, joués autrement, ont chacun leur fichier. Données inventées (D84).
+ * Niveaux (D83) : 1 pour I2 et I10 tels qu'ils sont écrits, 2 pour les règles de D38.
+ */
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
@@ -49,7 +53,7 @@ const placements = (l: Ledger, jour: ISODate) => (readAlerts(l, { today: jour },
 const totaux = (l: Ledger, jour: ISODate) => countedOperations(l.operations).filter((o) => o.date <= jour && !o.transferAccountId).reduce((t, o) => (o.amount < 0 ? { ...t, depenses: t.depenses - o.amount } : { ...t, recettes: t.recettes + o.amount }), { depenses: 0, recettes: 0 });
 const jours = (du: ISODate, au: ISODate) => { const out: ISODate[] = []; for (let d = new Date(`${du}T00:00Z`); d.toISOString().slice(0, 10) <= au; d.setUTCDate(d.getUTCDate() + 1)) out.push(d.toISOString().slice(0, 10)); return out; };
 
-describe('[niveau 4] #514 · l’exemple', () => {
+describe('[niveau 2] #514 · l’exemple', () => {
   it('18. le panneau de « Charges », tout coché', () => {
     const c = lire(livre());
     expect(c.tirelires.map((t) => [t.tirelireName, t.checked, t.proposedPlacement])).toEqual([['Eau', true, reste(PRINCIPAL)], ['Assurance', true, reste(PRINCIPAL)]]);
@@ -60,7 +64,7 @@ describe('[niveau 4] #514 · l’exemple', () => {
     expect([c.missing, c.toConfirm, c.changedOrders, c.flows]).toEqual([0, 0, [], []]);
   });
 
-  it('14, 15, 17 et 19. enregistrée : l’ordre s’arrête la veille, le suivi dit 120 € à ramener, et rien d’autre ne bouge', async () => {
+  it('[niveau 1] 14 (I2), 15, 17 et 19. enregistrée : l’ordre s’arrête la veille, le suivi dit 120 € à ramener, et rien d’autre ne bouge', async () => {
     const avant = livre();
     const { lu, apres } = await reprendre(avant);
     expect(apres.plannedFlows.find((f) => f.id === 'ordre')).toMatchObject({ activeTo: '2026-10-19', amount: -10000 });
@@ -128,14 +132,14 @@ describe('[niveau 4] #514 · l’exemple', () => {
   });
 });
 
-describe('[niveau 4] #514 · où, et le geste', () => {
+describe('[niveau 2] #514 · où, et le geste', () => {
   it('1. ni sur le compte principal, ni sur un compte tiers, ni sans tirelire', () => {
     const l = livre();
     const tiers = { ...l, accounts: l.accounts.map((a) => (a.id === CHARGES ? { ...a, tracksSettlement: true } : a)) };
     for (const [g, id] of [[l, PRINCIPAL], [tiers, CHARGES], [{ ...l, tirelires: [] }, CHARGES]] as Array<[Ledger, string]>) expect([consolidationOffered(g, id, JOUR), readConsolidation(g, id, JOUR)]).toEqual([false, undefined]);
   });
 
-  it('13. rien de coché n’écrit rien ; tout ou rien', async () => {
+  it('[niveau 1] 13 (I10). rien de coché n’écrit rien ; tout ou rien', async () => {
     const l = livre();
     const store = await magasin(l);
     const avant = JSON.stringify(store.load());
@@ -182,7 +186,7 @@ describe('[niveau 4] #514 · où, et le geste', () => {
   });
 });
 
-describe('[niveau 4] #514 · 3. les placements', () => {
+describe('[niveau 2] #514 · 3. les placements', () => {
   const fixe = (accountId: string, amount: number): PlacementPart => ({ accountId, share: { kind: 'fixed', amount } });
   const pct = (accountId: string, p: number): PlacementPart => ({ accountId, share: { kind: 'percent', pct: p } });
   const R = (id: string) => reste(id)[0]!;
@@ -199,7 +203,7 @@ describe('[niveau 4] #514 · 3. les placements', () => {
   });
 });
 
-describe('[niveau 4] #514 · 4 à 7. les retours et leurs factures', () => {
+describe('[niveau 2] #514 · 4 à 7. les retours et leurs factures', () => {
   const avec = (...operations: Parameters<typeof op>[]) => livre({ operations: operations.map((o) => op(...o)) });
   const sansRetour = (l: Ledger): Ledger => ({ ...l, operations: l.operations.filter((o) => o.id !== 'retour' && o.id !== 'facture') });
 
@@ -224,6 +228,8 @@ describe('[niveau 4] #514 · 4 à 7. les retours et leurs factures', () => {
     const datee = (date: ISODate): Ledger => ({ ...l, operations: l.operations.map((o) => (o.id === 'facture' ? { ...o, date } : o)) });
     expect(facture(datee('2026-09-13'))).toEqual(['facture', false, 'eau']);
     expect(facture(datee('2026-09-12'))).toEqual([undefined, false, 'eau']);
+    // Saisie à la main, elle vaut une dépense importée.
+    expect(facture({ ...l, operations: l.operations.map((o) => (o.id === 'facture' ? { ...o, origin: 'manual' as const } : o)) })).toEqual(['facture', false, 'eau']);
     const donnee = (tirelireId: string): Ledger => ({ ...l, subOperations: [...l.subOperations, { id: 's', operationId: 'facture', tirelireId, share: { kind: 'variable' } }] });
     // Déjà donnée à une tirelire du compte : la sienne, sans choix ; d'une tirelire d'ailleurs, ce n'est pas la facture.
     const r = ligne(lire(donnee('assurance')))!;
@@ -276,6 +282,14 @@ describe('[niveau 4] #514 · 4 à 7. les retours et leurs factures', () => {
     expect(parts(lire(l, { returns: { retour: { checked: false } } }), 'second')).toEqual([['eau', 10000]]);
   });
 
+  it('4 et 7. du plus ancien au plus récent ; plusieurs retours ne reprennent jamais plus que la tirelire ne tient, et le panneau dit ce qui s’écrit', async () => {
+    const l = livre({ operations: [retour('tard', '2026-10-18', 9000, 'ASSURANCE'), retour('tot', '2026-10-15', 7000, 'ASSURANCE')] });
+    const { lu, apres } = await reprendre(l);
+    expect(lu.returns.map((r) => [r.operationId, r.parts.map((p) => p.amount), r.withoutPart])).toEqual([['retour', [18000], 0], ['tot', [7000], 0], ['tard', [5000], 4000]]);
+    expect([lu.missing, surCharges(apres, 'eau'), surCharges(apres, 'assurance')]).toEqual([4000, 0, 0]);
+    expect(lu.toReturn.total).toBe(0);
+  });
+
   it('7. ni la facture ni le retour ne perdent leur catégorie', async () => {
     const l = livre({ ouvre: '2026-09-01' });
     const categories = [{ id: 'c-eau', name: 'Eau', nature: 'expense' as const }, { id: 'c-vir', name: 'Virements', nature: 'expense' as const }];
@@ -287,7 +301,7 @@ describe('[niveau 4] #514 · 4 à 7. les retours et leurs factures', () => {
   });
 });
 
-describe('[niveau 4] #514 · 9 à 11. les ordres et les flux', () => {
+describe('[niveau 2] #514 · 9 à 11. les ordres et les flux', () => {
   it('9. un ordre sans passé se supprime ; des charges payées du compte gardent l’ordre, et leur flux se nomme', async () => {
     const l = livre();
     const neuf: Ledger = { ...l, plannedFlows: l.plannedFlows.map((f) => ({ ...f, periodicity: { ...f.periodicity, anchorDate: '2026-11-01' } })), operations: l.operations.filter((o) => !o.id.startsWith('ordre')) };

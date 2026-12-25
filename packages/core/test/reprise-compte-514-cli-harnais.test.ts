@@ -1,4 +1,7 @@
-/** Tests du codeur de #514, point 23 (I12) : la reprise d'un compte par la ligne de commande — la proposition du cœur, les mêmes choix, la même écriture. Données inventées (D84). */
+/**
+ * Harnais d'audit de #514 — point 23 (I12) : la reprise d'un compte par la ligne de commande, la proposition du cœur, les mêmes choix, la même
+ * écriture. Repris du codeur. Données inventées (D84).
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,7 +46,7 @@ async function relire(cwd: string) {
   return lu;
 }
 
-describe('[niveau 4] #514 · 23. la ligne de commande', () => {
+describe('[niveau 1] #514 · 23. la ligne de commande', () => {
   it.each<[string, string[], ConsolidationChoices]>([
     ['sans choix', [], {}],
     ['une tirelire décochée, un retour choisi', ['--tirelires', 'assurance', '--tirelires-des-retours', '{"divers":"assurance"}'], { tirelires: { eau: false }, returns: { divers: { tirelireId: 'assurance' } } }],

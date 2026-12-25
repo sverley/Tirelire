@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Reprendre sur le compte principal les tirelires d'un compte (#514), à l'écran Comptes, sans navigateur : le bouton,
- * le panneau, ce qu'il dit et ce qu'il écrit. L'exemple est celui de l'issue, données inventées (D84).
+ * Harnais d'audit de #514 — reprendre sur le compte principal les tirelires d'un compte, à l'écran Comptes, sans navigateur : le bouton,
+ * le panneau, ce qu'il dit et ce qu'il écrit. L'exemple est celui de l'issue. Repris du codeur ; niveau 1 pour I10 (rien ne s'écrit sans le geste, ni autre chose que ce qui est montré). Données inventées (D84).
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { applyPatchToLedger, editDivision, type Ledger } from '@tirelire/core';
@@ -33,8 +33,8 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #514 · le panneau de l’écran Comptes', () => {
-  it('points 1, 2, 7, 8, 10, 15 et 18 : le bouton, le panneau qui nomme le compte et ce qu’il dit ; « Annuler » n’écrit rien', async () => {
+describe('[niveau 2] #514 · le panneau de l’écran Comptes', () => {
+  it('[niveau 1] points 1, 2, 7, 8, 10, 15 et 18 : le bouton, le panneau qui nomme le compte et ce qu’il dit ; « Annuler » n’écrit rien', async () => {
     await poser(livre());
     expect(bouton(NOM, carte('Compte courant'))).toBeUndefined();
     expect(bouton(NOM, carte('Livret'))).toBeDefined();
@@ -67,7 +67,7 @@ describe('[niveau 4] #514 · le panneau de l’écran Comptes', () => {
     expect(l.subOperations.filter((s) => !s.deletedAt && s.tirelireId === 'eau' && ['facture', 'retour'].includes(s.operationId))).toHaveLength(2);
   });
 
-  it('points 2, 9 et 22 : une tirelire décochée garde l’ordre, dit en regard de la demande ; rien de coché n’écrit rien', async () => {
+  it('[niveau 1] points 2, 9 et 22 : une tirelire décochée garde l’ordre, dit en regard de la demande ; rien de coché n’écrit rien', async () => {
     await ouvrir(livre());
     await presser(caseDe(ligne('data-reprise-tirelire', 'eau')));
     expect(dit('data-reprise-ordre')).toContain('« Virement Charges » : le budget demandera 60,00 €, et l’ordre est de 100,00 €.');
@@ -83,7 +83,7 @@ describe('[niveau 4] #514 · le panneau de l’écran Comptes', () => {
     expect(panneau()).not.toBeNull();
   });
 
-  it('point 13 : les données ont changé depuis l’ouverture, le panneau se relit et le dit avant d’écrire', async () => {
+  it('[niveau 1] point 13 : les données ont changé depuis l’ouverture, le panneau se relit et le dit avant d’écrire', async () => {
     await ouvrir(livre());
     app.store.upsert('operations', retour('autre', '2026-10-18', 2000, 'ASSURANCE'));
     app.reload();
