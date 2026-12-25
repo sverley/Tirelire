@@ -11,7 +11,7 @@ import type { Database, SqlJsStatic } from 'sql.js';
 import { formatDuBudget, formatDuFichier, lignes, tables, type CodeDuFormat, type Format } from './decrire.js';
 import { ECARTS, inscrit, type Ecart } from './ecarts.js';
 import { differences, lire, type Executer, type Lectures } from './lectures.js';
-import { PUBLIES, type Publies } from './publies.js';
+import { PUBLIES, type Publies, type Retiree } from './publies.js';
 
 export type Genre = 'fichier' | 'budget';
 /** Le code d'une version : son cœur et sa ligne de commande. */
@@ -46,13 +46,22 @@ const texte = (o: Uint8Array | undefined, nom: string): string => {
 export const jsonDe = <T>(lecteur: Lecteur, nom: string): T => JSON.parse(texte(lecteur(nom), nom)) as T;
 
 const numeroDuCode = (code: CodeDuFormat, genre: Genre) => (genre === 'fichier' ? code.schema.FORMAT_VERSION : code.coeur.BUDGET_JSON_VERSION);
-const verrouPose = (p: Publies) => p.versions.some((v) => v.nom === p.verrou);
-/** Les versions dont tout doit se lire : depuis le verrou, toutes ; avant lui, la dernière publiée. */
-const versionsLues = (p: Publies) => p.versions.slice(verrouPose(p) ? p.versions.findIndex((v) => v.nom === p.verrou) : -1);
+const rang = (p: Publies, nom: string) => p.versions.findIndex((v) => v.nom === nom);
+const verrouPose = (p: Publies) => rang(p, p.verrou) >= 0;
+const publiesDepuis = (p: Publies, nom: string, genre: Genre) => p.versions.slice(Math.max(rang(p, nom), 0)).flatMap((v) => v[genre] ?? []);
 
-/** Les formats dont la référence est due, celui du code compris (points 7 et 8). */
+/** Ce qui empêche un retrait inscrit de valoir : il vient d'une version d'avant le verrou, et dit son issue et sa raison (D30, #876). */
+function retraitRefuse(p: Publies, r: Retiree): string | undefined {
+  if (r.par === p.verrou || (verrouPose(p) && !(rang(p, r.par) >= 0 && rang(p, r.par) < rang(p, p.verrou)))) return `à partir de la ${p.verrou}, aucune référence publiée ne se retire`;
+  if (!/^#\d+$/.test(r.issue) || !r.raison.trim()) return 'un retrait dit l’issue qui le décide et sa raison';
+  if (!(['fichier', 'budget'] as const).some((g) => publiesDepuis(p, p.premiere, g).some((n) => r.reference === `${g}-${n}`))) return `ce n’est pas la référence d’un format publié depuis la ${p.premiere}`;
+  return undefined;
+}
+
+/** Les formats dont la référence est due (points 7 et 8) : celui du code, et ceux publiés depuis `premiere`, sauf un retrait qui vaut. */
 export function dues(p: Publies, code: CodeDuFormat, genre: Genre): number[] {
-  const publies = versionsLues(p).flatMap((v) => v[genre] ?? []);
+  const retires = new Set(p.retirees.filter((r) => !retraitRefuse(p, r)).map((r) => r.reference));
+  const publies = publiesDepuis(p, p.premiere, genre).filter((n) => !retires.has(`${genre}-${n}`));
   return [...new Set([...publies, numeroDuCode(code, genre)])].sort((a, b) => a - b);
 }
 const quiAPublie = (p: Publies, genre: Genre, n: number) => p.versions.filter((v) => v[genre] === n).map((v) => v.nom);
@@ -61,6 +70,17 @@ const quiAPublie = (p: Publies, genre: Genre, n: number) => p.versions.filter((v
 function ecartsDeFormat(garde: Format, duCode: Format): string[] {
   const noms = [...new Set([...Object.keys(garde), ...Object.keys(duCode)])];
   return noms.flatMap((n) => (garde[n] === duCode[n] ? [] : [garde[n] === undefined ? `${n} est ajouté` : duCode[n] === undefined ? `${n} est retiré` : `${n} change : « ${garde[n]} », ici « ${duCode[n]} »`]));
+}
+
+/** Le code reconnaît-il encore ce format ? Un fichier, ou un budget JSON, qui n'en porte que le numéro : refusé pour ce numéro, non. */
+async function encoreOuvert({ coeur }: CodeDuFormat, sqlJs: SqlJsStatic, reference: string): Promise<boolean> {
+  const [genre, n] = reference.split('-') as [Genre, string];
+  if (genre === 'budget') return Number(n) === coeur.BUDGET_JSON_VERSION;
+  const db = new sqlJs.Database();
+  db.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('format', 'tirelire'), ('format_version', '${n}'), ('format_min', '${n}')`);
+  const verdict = await coeur.verifierFichier(db.export(), { sqlJs });
+  db.close();
+  return verdict.ouvre || verdict.reason !== 'ancien';
 }
 
 /** Les références sont là, intactes, et celle du format du code le décrit (points 7 et 8). */
@@ -81,7 +101,7 @@ export async function verifierLesReferences(code: CodeDuFormat, sqlJs: SqlJsStat
           if (!doivent.includes(format)) continue;
           problemes.push(
             par.length
-              ? `${nom} manque : le format ${format} ${DU[genre]}, publié par la ${par.join(', la ')}, garde sa référence. Remettez ce fichier tel qu’il était.`
+              ? `${nom} manque : le format ${format} ${DU[genre]}, publié par la ${par.join(', la ')}, garde sa référence. Remettez ce fichier tel qu’il était (${MODE}).`
               : `${nom} manque : ${NUMERO[genre]} vaut ${format}, et ce format ${DU[genre]} n’a pas sa référence. Écrivez-la avec ${OUTIL} (${MODE}).`,
           );
         } else if (par.length && !attendue) problemes.push(`${nom} n’a pas d’empreinte : la ${par.join(', la ')} a publié ce format. Inscrivez celle que rend ${OUTIL} dans publies.ts.`);
@@ -98,6 +118,10 @@ export async function verifierLesReferences(code: CodeDuFormat, sqlJs: SqlJsStat
     const quoiFaire = quiAPublie(publies, genre, n).length ? `montez ${NUMERO[genre]}, puis écrivez la référence du nouveau format` : `réécrivez sa référence, que rien n’a encore publiée,`;
     const duCode = genre === 'fichier' ? await formatDuFichier(code, sqlJs) : formatDuBudget(code);
     for (const e of ecartsDeFormat(garde, duCode)) problemes.push(`Format ${n} ${DU[genre]} : ${e}, et son numéro est le même. Si c’est voulu, ${quoiFaire} avec ${OUTIL} (${MODE}).`);
+  }
+  for (const r of publies.retirees) {
+    const refus = retraitRefuse(publies, r) ?? (await encoreOuvert(code, sqlJs, r.reference) ? 'le code ouvre encore ce format' : undefined);
+    if (refus) problemes.push(`publies.ts retire ${r.reference} (${r.par}, ${r.issue}) : ${refus}. Gardez la référence, et ôtez cette ligne (${MODE}).`);
   }
   for (const nom of Object.keys(publies.empreintes)) if (!connus.has(nom)) problemes.push(`publies.ts porte l’empreinte de ${nom}, d’un format qu’aucune version n’a publié : retirez-la, ou inscrivez la version.`);
   return problemes;
@@ -156,7 +180,7 @@ export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES
     if (lu.ecrits.length) problemes.push(`${nomDe(genre, n)}, ${par} : lire a écrit ${lu.ecrits.join(', ')}.`);
   };
   /** Un paquet ou un budget JSON d'une autre version peut se refuser avant le verrou (D30) ; après, jamais. */
-  const doitSeLire = (genre: Genre, n: number) => n === numeroDuCode(code, genre) || (verrouPose(publies) && versionsLues(publies).some((v) => v[genre] === n));
+  const doitSeLire = (genre: Genre, n: number) => n === numeroDuCode(code, genre) || (verrouPose(publies) && publiesDepuis(publies, publies.verrou, genre).includes(n));
 
   for (const n of dues(publies, code, 'fichier')) {
     if (FICHIERS.fichier.some((f) => !lecteur(`fichier-${n}/${f}`))) continue; // dit par `verifierLesReferences`

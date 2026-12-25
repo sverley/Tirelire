@@ -120,8 +120,8 @@ test relit chaque référence due avec le code du moment, et rougit au premier �
 - `budget-<n>/`, pour la version du budget JSON : le budget, les chiffres d'une base vide où il est appliqué, et la
   description de ce qu'il porte.
 
-`publies.ts` dit, et lui seul, quel format chaque version numérotée a publié, à partir de laquelle rien ne se retire, et
-l'empreinte de chaque fichier publié.
+`publies.ts` dit, et lui seul, quel format chaque version numérotée a publié, à partir de laquelle une référence reste due, à
+partir de laquelle rien ne se retire, et l'empreinte de chaque fichier publié.
 
 **Quand le format change**, dans la même PR :
 
@@ -142,10 +142,12 @@ l'empreinte de chaque fichier publié.
 empreintes que l'outil affiche. La référence ne change plus alors d'un seul octet. Une règle de calcul changée exprès ne
 réécrit pas les chiffres d'alors : l'écart s'inscrit dans `ecarts.ts`, avec l'issue qui l'a voulu.
 
-**Celles qui restent** : avant `v1`, la référence de la dernière version numérotée publiée et celle du format du code ; à
-partir de `v1`, celles de tous les formats publiés depuis `v1`, sans exception. Le fichier d'une référence due s'ouvre
-toujours. Son paquet et son budget JSON se lisent si leur version est celle du code ; d'une autre, ils peuvent être
-refusés en le disant avant `v1`, et se lisent à partir de `v1` (D30).
+**Celles qui restent** : celle du format du code, et celle de tout format publié depuis la `v0.5`. Avant `v1`, une
+référence ne part que si le code cesse d'ouvrir ce format, pour une raison dite dans l'issue qui le décide (D30, #876) :
+`publies.ts` l'inscrit alors dans `retirees`, avec la version qui cesse de l'ouvrir, l'issue et la raison. À partir de
+`v1`, aucune ne part. Le fichier d'une référence due s'ouvre toujours. Son paquet et son budget JSON se lisent si leur
+version est celle du code ; d'une autre, ils peuvent être refusés en le disant avant `v1`, et se lisent à partir de `v1`
+(D30).
 
 ### Ce qui se garde
 

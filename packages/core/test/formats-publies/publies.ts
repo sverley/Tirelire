@@ -1,6 +1,6 @@
 /**
- * Les formats publiés (D30, D91, #821) : le seul endroit qui dit quel format chaque version numérotée a publié, et à
- * partir de laquelle rien ne se retire. `docs/format-depot-sqlite.md` (« Les références des formats publiés ») dit quand
+ * Les formats publiés (D30, D91, #821) : le seul endroit qui dit quel format chaque version numérotée a publié, à partir
+ * de laquelle une référence reste due, et à partir de laquelle rien ne se retire. `docs/format-depot-sqlite.md` (« Les références des formats publiés ») dit quand
  * une ligne s'ajoute ici. Les références sont à côté : `fichier-<n>/` et `budget-<n>/`.
  */
 
@@ -11,9 +11,24 @@ export interface VersionPubliee {
   budget?: number;
 }
 
+/** Une référence publiée qui n'est plus due : le code a cessé d'ouvrir ce format, pour une raison (D30, #876). */
+export interface Retiree {
+  /** La référence, par son dossier. */
+  reference: string;
+  /** La version qui cesse d'ouvrir ce format : d'avant le verrou. */
+  par: string;
+  /** L'issue qui le décide, `#n`, et la raison qu'elle en dit. */
+  issue: string;
+  raison: string;
+}
+
 export interface Publies {
   /** Dans l'ordre où elles ont été publiées ; `v1` et les suivantes s'écrivent de même. */
   versions: readonly VersionPubliee[];
+  /** À partir de cette version, la référence de tout format publié est due. */
+  premiere: string;
+  /** Les seules exceptions : celles que des versions d'avant le verrou ont retirées. */
+  retirees: readonly Retiree[];
   /** À partir de cette version, tous les formats publiés se lisent, et aucune référence ne se retire. */
   verrou: string;
   /** Le SHA-256 de chaque fichier des références publiées, que l'outil d'écriture affiche : aucun ne change plus. */
@@ -29,6 +44,8 @@ export const PUBLIES: Publies = {
     { nom: 'v0.4', fichier: 11, budget: 8 },
     { nom: 'v0.5', fichier: 17, budget: 11 },
   ],
+  premiere: 'v0.5',
+  retirees: [],
   verrou: 'v1',
   empreintes: {
     'fichier-17/projet.sql': '33acfb756ecf4c88d4f1f02334f143eed6a772e279c82c2cd39bc808f022a351',

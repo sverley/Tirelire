@@ -147,18 +147,36 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
     }
   });
 
-  it('avant v1, la dernière publiée et celle du code restent, et une plus ancienne peut partir ; à partir de v1, toutes restent', async () => {
+  it('depuis la v0.5, toute référence publiée reste ; avant v1, elle ne part que si le code n’ouvre plus ce format, pour une raison ; à partir de v1, aucune', async () => {
     const v18 = await simuler({ numeros: { FORMAT_VERSION: 18 } });
-    const dit18 = (p: Publies) => verifier(v18, p).then((d) => d.filter((x) => x.includes('fichier-17')));
+    const sansLire17 = await simuler({ numeros: { FORMAT_VERSION: 18, FORMAT_MIN: 18, OLDEST_READ: 18 } });
     const sans17: Lecteur = (nom) => (nom.startsWith('fichier-17') ? undefined : surLeDisque(nom));
-    // La v0.5 est la dernière publiée : son format reste dû quand le code en a changé.
-    expect((await verifier(v18, PUBLIES, sans17)).filter((x) => x.includes('fichier-17'))).toHaveLength(6);
-    expect(await dit18(PUBLIES)).toEqual([]);
-    // Une v0.6 au format 18 : celui de la v0.5 peut partir. Si la v0.5 avait été v1, il resterait.
-    const suivante = { nom: 'v0.6', fichier: 18, budget: 11 };
-    expect((await verifier(v18, { ...PUBLIES, versions: [...PUBLIES.versions, suivante] }, sans17)).filter((x) => x.includes('fichier-17'))).toEqual([]);
-    expect((await verifier(v18, { ...PUBLIES, versions: [...apresV1.versions, { ...suivante, nom: 'v1.1' }, { ...suivante, nom: 'v1.2' }] }, sans17)).filter((x) => x.includes('fichier-17'))).toHaveLength(6);
-  });
+    const suivantes = ['v0.6', 'v0.7'].map((nom) => ({ nom, fichier: 18, budget: 11 }));
+    const v1 = { nom: 'v1', fichier: 18, budget: 11 };
+    const versions = [...PUBLIES.versions, ...suivantes];
+    const retrait = { reference: 'fichier-17', par: 'v0.7', issue: '#1', raison: 'inventée' };
+    const du17 = async (code: Code, p: Partial<Publies>, lecteur: Lecteur = sans17) => (await verifier(code, { ...PUBLIES, ...p }, lecteur)).filter((x) => x.includes('fichier-17'));
+    const manquent = Array.from({ length: 6 }, () => expect.stringMatching(/fichier-17\/.* manque/));
+    // Due tant que rien ne la retire : la v0.5 dernière publiée, suivie de deux versions d'un autre format, ou de v1.
+    expect(await du17(v18, {}, surLeDisque)).toEqual([]);
+    for (const v of [PUBLIES.versions, versions, [...versions, v1]]) expect(await du17(sansLire17, { versions: v })).toEqual(manquent);
+    // Retirée par une version d'avant v1, publiée ou en préparation, dont le code refuse ce format : elle peut partir, et v1 ne la redemande pas.
+    for (const v of [versions, versions.slice(0, -1), [...versions, v1]]) expect(await du17(sansLire17, { versions: v, retirees: [retrait] })).toEqual([]);
+    expect(await relire(sansLire17, sqlJs, { publies: { ...PUBLIES, versions, retirees: [retrait] }, lecteur: sans17 })).toEqual([]);
+    // Un code qui l'ouvre encore ne la retire pas.
+    expect(await du17(v18, { versions, retirees: [retrait] })).toEqual([expect.stringContaining('le code ouvre encore ce format')]);
+    // Sans raison, sans issue, ou à partir de v1 : le retrait ne vaut rien, et la référence reste due.
+    for (const [r, v, dit] of [
+      [{ ...retrait, raison: ' ' }, versions, 'dit l’issue qui le décide et sa raison'],
+      [{ ...retrait, issue: '' }, versions, 'dit l’issue qui le décide et sa raison'],
+      [{ ...retrait, par: 'v1' }, versions, 'à partir de la v1, aucune'],
+      [{ ...retrait, par: 'v1' }, [...versions, v1], 'à partir de la v1, aucune'],
+      [{ ...retrait, par: 'v1.1' }, [...versions, v1], 'à partir de la v1, aucune'],
+      [{ ...retrait, par: 'v1.1' }, [...versions, v1, { ...v1, nom: 'v1.1' }], 'à partir de la v1, aucune'],
+    ] as const) expect(await du17(sansLire17, { versions: v, retirees: [r] }), `${r.par} ${dit}`).toEqual([...manquent, expect.stringContaining(dit)]);
+    // Ce qui n'est pas la référence d'un format publié ne se retire pas.
+    expect(await verifier(ICI, { ...PUBLIES, retirees: [{ ...retrait, reference: 'fichier-16' }] })).toEqual([expect.stringContaining('publié depuis la v0.5')]);
+  }, 60_000);
 
   it('la référence d’un format que rien n’a publié se réécrit ; publiée, elle demande son empreinte', async () => {
     const v18 = await simuler({ numeros: { FORMAT_VERSION: 18 } });
