@@ -289,7 +289,8 @@
     changement = true;
     // Quitter le relais pendant que l'ancien salon est prévenu (#851) : le changement ne reprend pas sur lui.
     app.arreterLesEchangesParLeRelais();
-    const cours = app.signalDuRelais(app.arret);
+    const { arret } = app;
+    const cours = app.signalDuRelais(arret);
     try {
       await repartir();
       const nouvelle = app.changerLaCle();
@@ -305,7 +306,7 @@
       const prevenu = !previent || (await app.prevenirDuChangement(cours.signal));
       if (cours.signal.aborted) {
         // Relais arrêté : rien ne partira. Un autre geste dit lui-même ce qu'il fait.
-        if (!prevenu && cours.signal.reason === RELAIS_ARRETE) direSansEnvoi();
+        if (!prevenu && !arret.aborted && cours.signal.reason === RELAIS_ARRETE) direSansEnvoi();
         return;
       }
       if (!prevenu) msg += ' L’ancien relais n’a pas pu être prévenu : il le sera à une prochaine synchronisation.';
@@ -326,7 +327,8 @@
   /** Le relais arrêté avant que les autres appareils aient été prévenus : rien ne le fera plus de soi-même. */
   function direSansEnvoi() {
     const dit = 'Les autres appareils n’ont peut-être pas été prévenus : réinvitez-les.';
-    if (quitte) app.direLaFin(dit);
+    // Écran quitté : elle attend qu'on y revienne, où qu'on soit.
+    if (quitte) app.finDeLEchange = dit;
     else msg = `${RELAY_STOPPED_TEXT} ${dit}`;
   }
 

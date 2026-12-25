@@ -23,6 +23,18 @@ describe('[niveau 2] #851 · 6. relais arrêté pendant « Changer la clé » : 
         expect(page().includes(PREVENIR)).toBe(!repond || salons === 2); // tous prévenus, rien à redire
         expect(page()).not.toMatch(/prochaine synchronisation|pas encore au relais/);
       });
+
+  it('l’ancien salon échoue pendant qu’un autre écran est affiché : l’avertissement se lit au retour', async () => {
+    const { porte } = await changement(1);
+    await presser('Arrêter le relais');
+    app.switchTab('plan');
+    await rendu();
+    porte.lacher(false);
+    await laisser();
+    app.go('sync');
+    await rendu();
+    expect(page()).toContain(PREVENIR);
+  });
 });
 
 describe('[niveau 2] #851 · pendant « Changer la clé », rien ne relance un échange à la place du changement', () => {
