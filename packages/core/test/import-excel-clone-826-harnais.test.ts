@@ -1,9 +1,10 @@
 /**
- * Tests du codeur pour #826 : la ligne de commande du clone, lancée par Node sans Vitest ni assemblage,
- * importe un classeur dont le montant ou la date se lisent par leur valeur. Classeurs inventés (D84).
+ * Harnais d'audit de #826 : niveau 1 (I12). La ligne de commande du clone, lancée par Node sans Vitest ni
+ * assemblage, importe un classeur dont le montant ou la date se lisent par leur valeur, et refuse toujours
+ * un classeur illisible. Tests du codeur retenus et complétés. Classeurs inventés (D84).
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import * as XLSX from 'xlsx';
@@ -13,12 +14,16 @@ const COEUR = resolve(import.meta.dirname, '..');
 const DOSSIER = mkdtempSync(join(tmpdir(), 'clone-826-'));
 afterAll(() => rmSync(DOSSIER, { recursive: true, force: true }));
 
-function clone(...args: string[]) {
-  const p = spawnSync(
+function lancer(args: string[]) {
+  return spawnSync(
     process.execPath,
     ['--experimental-transform-types', '--no-warnings', '--import', './bin/resolution-ts.mjs', 'bin/tirelire.ts', ...args],
     { cwd: COEUR, env: { PATH: process.env.PATH, INIT_CWD: DOSSIER }, encoding: 'utf8', maxBuffer: 1 << 28 },
   );
+}
+
+function clone(...args: string[]) {
+  const p = lancer(args);
   expect(p.status, p.stderr).toBe(0);
   return JSON.parse(p.stdout) as Record<string, any>;
 }
@@ -40,7 +45,7 @@ function classeur(nom: string, lignes: (string | number | { t: string; v: number
 const importer = (releve: string) => ['importer', 'b.sqlite', '--releve', releve, '--compte-cible', 'acc-principal'];
 const lus = (p: Record<string, any>) => p.rows.map((r: any) => [r.date, r.amount]);
 
-describe('[niveau 4] import d’un classeur par la ligne de commande du clone (#826)', () => {
+describe('[niveau 1] I12 · import d’un classeur par la ligne de commande du clone (#826)', () => {
   beforeAll(() => {
     const p = clone('remplacer-donnees', 'b.sqlite', '--par-exemple');
     clone('remplacer-donnees', 'b.sqlite', '--par-exemple', '--valider', p.proposal);
@@ -67,5 +72,15 @@ describe('[niveau 4] import d’un classeur par la ligne de commande du clone (#
     clone(...importer('v.xlsx'), '--valider', p.proposal);
     const ops = clone('operations', 'b.sqlite', '--date', '2026-10-31', '--filtre', 'all').operations;
     expect(ops.filter((o: any) => o.label === 'CARTE VALIDEE INVENTEE').map((o: any) => [o.date, o.amount])).toEqual([['2026-10-17', -725]]);
+  });
+
+  it('un classeur illisible est toujours refusé, sans rien écrire', () => {
+    classeur('c.xlsx', [['Date', 'Libellé', 'Montant'], ['17/10/2026', 'CARTE M', -1]]);
+    writeFileSync(join(DOSSIER, 'c.xlsx'), readFileSync(join(DOSSIER, 'c.xlsx')).subarray(0, 200));
+    const avant = readFileSync(join(DOSSIER, 'b.sqlite'));
+    const p = lancer(importer('c.xlsx'));
+    expect([p.status, p.stdout]).toEqual([1, '']);
+    expect(p.stderr).toContain('Fichier vide ou illisible.');
+    expect(readFileSync(join(DOSSIER, 'b.sqlite')).equals(avant)).toBe(true);
   });
 });

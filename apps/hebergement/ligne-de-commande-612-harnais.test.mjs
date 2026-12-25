@@ -40,10 +40,10 @@ describe('[niveau 1] I9 · l’archive de la ligne de commande lit et écrit com
     for (const l of ['LIBRAIRIE', 'FLEURISTE', 'MERCERIE', 'KIOSQUE']) assert.ok(lues.sortie.includes(l), `${l} n’est pas importée`);
     assert.deepEqual(lues, duClone(args));
 
-    // Ce qu'elle propose d'écrire est ce que le clone propose, aux identifiants et à l'horloge près, que chacun tire. Sans
-    // l'Excel : le clone refuse un classeur qui porte un nombre (#826), l'archive l'importe.
+    // Ce qu'elle propose d'écrire est ce que le clone propose, aux identifiants et à l'horloge près, que chacun tire. Le
+    // classeur porte une date de type date et un montant en nombre (#826).
     const neutre = ({ code, sortie, erreur }) => ({ code, erreur, sortie: sortie.replace(/"(proposal|hlc|id)": "[^"]*"/g, '"$1": ""').replace(/\b[0-9a-f]{8}-[0-9a-f-]{27}\b/g, 'ID') });
-    for (const [releve, ...reste] of [['releve.csv', '--compte-cible', principal], ['releve.ofx', '--comptes', JSON.stringify({ '000123': principal })]]) {
+    for (const [releve, ...reste] of [['releve.csv', '--compte-cible', principal], ['releve.xlsx', '--compte-cible', principal], ['releve.ofx', '--comptes', JSON.stringify({ '000123': principal })]]) {
       const demande = ['importer', 'budget.sqlite', '--releve', releve, ...reste];
       const [a, c] = [lancer(demande), duClone(demande)].map(neutre);
       assert.equal(a.code, 0, a.erreur);
