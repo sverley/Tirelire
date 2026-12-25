@@ -1,4 +1,4 @@
-/** #857, point 14 — la répartition d'un virement, le doute et son geste, par la ligne de commande (I12). Données inventées (D84). */
+/** Harnais d'audit de #857, point 14 : la répartition d'un virement, le doute et son geste, par la ligne de commande (I12). Données inventées (D84). */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -43,7 +43,7 @@ async function valider(cwd: string, nom: string, ...args: string[]) {
 const lire = async (cwd: string, id: string) => (await jouer(cwd, 'operation', '--date', '2026-10-31', '--operation', id)).json();
 const montants = (r: any) => r.parts.map((p: any) => [p.tirelireId, p.amount]);
 
-describe('[niveau 4] #857 · 14. la ligne de commande', () => {
+describe('[niveau 1] #857 · 14. la ligne de commande', () => {
   it('lit la répartition depuis chaque ligne, et la corrige depuis l’une ou l’autre', async () => {
     const d = await poser([part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)]);
     const credit = await lire(d, 'credit');
@@ -54,7 +54,7 @@ describe('[niveau 4] #857 · 14. la ligne de commande', () => {
     expect(montants((await lire(d, 'debit'))['transferRepartition'])).toEqual([['epargne', -30000], ['vacances', -20000]]);
   });
 
-  it('montre le doute et le lève ; refuse sans doute, et une ventilation d’une version plus récente', async () => {
+  it('montre le doute et le lève ; sans doute, refuse et n’écrit rien', async () => {
     const d = await poser([part('debit', 'epargne', -50000), part('credit', 'vacances', 50000)]);
     expect((await lire(d, 'credit'))['transferRepartitionDoubt']).toMatchObject({ keptId: 'debit' });
     const liste = (await jouer(d, 'operations', '--date', '2026-10-31')).json()['operations'] as Array<Record<string, any>>;
@@ -66,6 +66,17 @@ describe('[niveau 4] #857 · 14. la ligne de commande', () => {
     const avant = readFileSync(join(d, 'budget.sqlite'));
     const r = await jouer(d, 'garder-repartition', '--operation', 'credit');
     expect([r.code, r.erreur]).toEqual([1, expect.stringContaining('Rien n’a été écrit.')]);
+    expect(readFileSync(join(d, 'budget.sqlite')).equals(avant)).toBe(true);
+  });
+
+  it('[niveau 0] 11. refuse de changer, depuis l’autre ligne, une ventilation d’une version plus récente ; rien n’est écrit', async () => {
+    const d = await poser([part('debit', 'epargne', -50000, { fromNewer: { person_id: 'p1' } }), part('credit', 'vacances', 50000)]);
+    const avant = readFileSync(join(d, 'budget.sqlite'));
+    const refus = [
+      await jouer(d, 'garder-repartition', '--operation', 'credit'),
+      await jouer(d, 'ventiler', '--date', '2026-10-31', '--operation', 'credit', '--parts', '[{"kind":"variable","tirelireId":"epargne"}]'),
+    ];
+    for (const r of refus) expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(/version plus récente/)]);
     expect(readFileSync(join(d, 'budget.sqlite')).equals(avant)).toBe(true);
   });
 });

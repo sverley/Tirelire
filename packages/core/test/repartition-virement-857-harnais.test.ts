@@ -1,32 +1,41 @@
 /**
- * #857 — Un virement importé des deux côtés n'a qu'une répartition entre les tirelires (D19, D88).
- * Données inventées (D84).
+ * Harnais d'audit de #857 : un virement importé des deux côtés n'a qu'une répartition entre les tirelires (D19, D88).
+ * Composé des tests du codeur, complétés ; les numéros sont ceux du « Fait quand ». La ligne de commande et l'écran,
+ * deux autres environnements, ont chacun leur fichier. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
   LEDGER_KEYS,
   LedgerStore,
+  REPORT_BLOCKS,
   acceptTransferSplits,
   applyAutomations,
   applyBulkAction,
   applyPatchToLedger,
   bulkPreview,
   computePlan,
+  correctPlannedOperation,
   divisionLevel,
   durationPeriods,
   editDivision,
+  emptyPatch,
   exportBundleFor,
+  findReportPattern,
   importBundle,
   indexLedger,
   keepTransferRepartition,
   leaveTransferUnallocated,
   linesAsRead,
   listedOperations,
+  pairInternalTransfers,
   previewAutomations,
   readDurationTotals,
+  readReport,
   readTirelireYears,
+  reviewReplenishments,
   runPipeline,
+  saveEntry,
   settlementBalance,
   tirelireBalance,
   tirelireComponents,
@@ -89,7 +98,7 @@ function paire(subs: SubOperation[] = [], debit: Partial<Operation> = {}, credit
 const verrou = { state: 'locked' as const };
 const AU_DEBIT = [part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)];
 
-describe('[niveau 4] #857 A · une seule répartition se lit', () => {
+describe('[niveau 2] #857 A · une seule répartition se lit', () => {
   const debits = [op('aout', '2026-08-03', -25000)];
   const credits = [recu('raout', '2026-08-04', 25000)];
   const E = regle({ tirelireId: 'epargne', state: 'reconcile' });
@@ -136,7 +145,7 @@ describe('[niveau 4] #857 A · une seule répartition se lit', () => {
     }
   });
 
-  it('3. à toute date, le virement ne change aucune tirelire, et le lien d’un seul côté suffit', () => {
+  it('[niveau 1] 3. à toute date, le virement ne change aucune tirelire, et le lien d’un seul côté suffit', () => {
     const { transferOperationId: _a, ...sansLien } = op('debit', '2026-10-03', -50000, 'acc-principal', 'VIR EXEMPLE', { transferAccountId: 'livret' });
     for (const subs of [[part('credit', 'epargne', 50000)], AU_DEBIT, [...AU_DEBIT, part('credit', 'vacances', 50000)]]) {
       const l = paire(subs);
@@ -150,7 +159,7 @@ describe('[niveau 4] #857 A · une seule répartition se lit', () => {
     }
   });
 
-  it('3. une ligne rapprochée d’une copie d’une autre source', () => {
+  it('[niveau 1] 3. une ligne rapprochée d’une copie d’une autre source', () => {
     const l = paire([...AU_DEBIT, part('credit', 'vacances', 50000)], verrou);
     const venue = recu('credit2', '2026-10-05', 50000, { label: 'VIR RECU AUTRE SOURCE' });
     const l2 = { ...l, operations: [...l.operations, venue] };
@@ -182,6 +191,21 @@ describe('[niveau 4] #857 A · une seule répartition se lit', () => {
     expect(lire([part('credit', 'epargne', 40000), part('credit', 'vacances', 10000)])).toBe(lire(AU_DEBIT));
   });
 
+  it('5. le rapport lit la même chose, quelle que soit la ligne qui la porte', () => {
+    const lire = (subs: SubOperation[]) => {
+      const l = paire(subs, {}, { date: '2026-10-03' });
+      return JSON.stringify(readReport(l, { ...findReportPattern(l, 'general')!, blocks: REPORT_BLOCKS.map((b) => ({ block: b.id })) }, LU).blocks);
+    };
+    expect(lire([part('credit', 'epargne', 40000), part('credit', 'vacances', 10000)])).toBe(lire(AU_DEBIT));
+  });
+
+  it('1 et 5. un renflouement porté par le débit se lit comme quand un seul relevé est importé', () => {
+    const l = paire([part('debit', 'epargne', -50000, { replenishment: 'internal' })]);
+    const seul = { ...l, operations: [l.operations[0]!] };
+    const octobre = durationPeriods(l, LU, { periods: 1 });
+    expect(reviewReplenishments(l, octobre)).toEqual(reviewReplenishments(seul, octobre));
+  });
+
   it('5. un compte tiers : la part d’une tirelire placée chez lui ne se règle pas, portée par l’une ou l’autre ligne', () => {
     for (const subs of [[part('debit', 'epargne', -20000)], [part('credit', 'epargne', 20000)]]) {
       const l = paire(subs);
@@ -191,7 +215,7 @@ describe('[niveau 4] #857 A · une seule répartition se lit', () => {
   });
 });
 
-describe('[niveau 4] #857 B · les gestes', () => {
+describe('[niveau 2] #857 B · les gestes', () => {
   it('6 et 7. chaque ligne montre la répartition dans son signe ; corriger depuis l’autre la corrige, une seule ligne la porte', () => {
     const l = paire(AU_DEBIT, verrou);
     const r = transferRepartitions(l);
@@ -280,15 +304,63 @@ describe('[niveau 4] #857 B · les gestes', () => {
     expect(lu(passer({ ...laisse, automations: [E, V] }))).toEqual(lu(laisse));
   });
 
-  it('11. une ventilation d’une version plus récente sur l’autre ligne : refus, rien n’est écrit', () => {
-    const l = paire([{ ...part('debit', 'epargne', -50000), fromNewer: { x: 1 } }]);
+  it('[niveau 0] 11. une ventilation d’une version plus récente sur l’autre ligne : chaque geste refuse, et rien n’est écrit', () => {
+    const neuve = { fromNewer: { x: 1 } };
+    const l = paire([{ ...part('debit', 'epargne', -50000), ...neuve }]);
     expect(() => editDivision(l, 'credit', [fixe('vacances', 50000)])).toThrow(/version plus récente/);
     const p = applyBulkAction(l, ['credit'], { tirelireId: 'vacances' });
     expect([p.operations, p.subOperations, p.removedSubOperations, p.protegees]).toEqual([[], [], [], ['debit']]);
+    const deux = paire([{ ...part('debit', 'epargne', -50000), ...neuve }, part('credit', 'vacances', 50000)], verrou, verrou);
+    expect(transferRepartitionDoubts(deux)).toHaveLength(1);
+    expect(keepTransferRepartition(deux, 'credit')).toMatchObject({ ok: false, message: expect.stringMatching(/version plus récente/) });
+    // « Valider » et « Laisser non affecté », sur un virement dont l'autre ligne porte cette ventilation.
+    const l0 = livre([op('aout', '2026-08-03', -25000), op('temoin', '2026-10-20', -1000, 'acc-principal', 'CARTE BOULANGERIE'), op('oct', '2026-10-03', -50000)]);
+    const l1 = importer(l0, [recu('roct', '2026-10-05', 50000)]);
+    const l2: Ledger = { ...l1, subOperations: [...l1.subOperations, { ...part('roct', 'epargne', 10000), ...neuve }, ...(l1.subOperations.some((s) => s.operationId === 'oct') ? [] : [part('oct', 'vacances', -10000)])], operations: l1.operations.map((o) => (o.id === 'oct' ? { ...o, plannedFlowId: 'ordre', plannedDate: '2026-10-01', state: 'reconciled' as const } : o)) };
+    expect(transferRepartitions(l2).get('oct')!.carrierId).toBe('oct');
+    const sans: Ledger = { ...l2, subOperations: l2.subOperations.map(({ fromNewer: _n, ...s }) => s) };
+    expect([acceptTransferSplits(sans, ['oct'], LU).ok, leaveTransferUnallocated(sans, 'oct', LU).ok]).toEqual([true, true]);
+    expect(acceptTransferSplits(l2, ['oct'], LU)).toMatchObject({ ok: false, message: expect.stringMatching(/version plus récente/) });
+    expect(leaveTransferUnallocated(l2, 'oct', LU).ok).toBe(false);
+  });
+
+  it('7. ouvrir l’autre ligne montre aussi ce que la répartition laisse sans tirelire : l’enregistrer telle quelle ne déplace rien', () => {
+    const cat = { categories: [{ id: 'c1', name: 'Frais', nature: 'expense' as const }] };
+    const l = paire([part('debit', undefined, -10000, { categoryId: 'c1' }), { id: 'v', operationId: 'debit', share: { kind: 'variable' }, tirelireId: 'epargne' }], verrou, {}, cat);
+    expect(lu(l).surLivret).toEqual([40000, 0]);
+    expect(lu(applyPatchToLedger(l, editDivision(l, 'credit', divisionLevel(l, 'credit')!.parts))).surLivret).toEqual([40000, 0]);
+  });
+
+  it('7. de même par la Saisie, sur la seconde ligne d’un virement prévu corrigé', () => {
+    const l0 = livre([]);
+    const l = applyPatchToLedger(l0, correctPlannedOperation(l0, 'ordre', '2026-10-01', -25000, '2026-10-02'));
+    const arrivee = l.operations.find((o) => o.accountId === 'livret')!;
+    expect(lu(l).surLivret).toEqual([20000, 5000]);
+    const r = saveEntry(l, { accountId: 'livret', date: arrivee.date, label: arrivee.label, nature: 'transfer', amount: 25000, tirelireId: 'vacances', transferAccountId: 'acc-principal' }, arrivee.id);
+    if (!r.ok) throw new Error(r.message);
+    const apres = applyPatchToLedger(l, { ...emptyPatch(), ...r.ecriture });
+    expect(lu(apres)).toEqual({ changement: [0, 0], surLivret: [0, 25000], nonAffecte: 0 });
+    expect(porteuses(apres)).toEqual([arrivee.id]);
+  });
+
+  it('9. le lien posé d’un seul côté : l’automatisme n’y revient pas davantage', () => {
+    const l0 = paire([], { state: 'untreated' }, {}, { automations: [regle({ tirelireId: 'vacances', state: 'lock' }, 'VIR EXEMPLE')] });
+    const l = { ...l0, operations: l0.operations.map((o) => { if (o.id !== 'debit') return o; const { transferAccountId: _a, transferOperationId: _b, ...nue } = o; return nue; }) };
+    const apres = applyPatchToLedger(l, editDivision(l, 'credit', [fixe('epargne', 50000)]));
+    expect(lu(passer(apres)).surLivret).toEqual([50000, 0]);
+  });
+
+  it('8 et 10. ni un automatisme qui verrouille, ni « ponctuelle » sur l’autre ligne, ne changent la répartition retenue', () => {
+    const subs = [...AU_DEBIT, part('credit', 'epargne', 50000)];
+    const reprise = { plannedFlowId: 'ordre', plannedDate: '2026-10-01' };
+    const l = paire(subs, reprise, verrou, { automations: [regle({ state: 'lock' }, 'VIR EXEMPLE')] });
+    expect(lu(l).surLivret).toEqual([50000, 0]);
+    expect(lu(passer(l)).surLivret).toEqual([50000, 0]);
+    expect(lu(applyPatchToLedger(l, applyBulkAction(l, ['debit'], { oneOff: true }))).surLivret).toEqual([50000, 0]);
   });
 });
 
-describe('[niveau 4] #857 C · deux répartitions décidées', () => {
+describe('[niveau 2] #857 C · deux répartitions décidées', () => {
   const doute = () => paire([...AU_DEBIT, part('credit', 'epargne', 50000)], verrou, verrou);
   it('12. le doute se montre dans « Non traitées » ; garder l’une retire l’autre et le lève', () => {
     const l = doute();
@@ -316,7 +388,7 @@ describe('[niveau 4] #857 C · deux répartitions décidées', () => {
     expect(transferRepartitionDoubts(paire(autre, reprise, verrou, { automations: [regle({ tirelireId: 'epargne' }, 'VIR EXEMPLE')] }))).toEqual([]);
   });
 
-  it('13. deux appareils répartissent chacun leur ligne : les mêmes soldes des deux côtés, et l’écart se voit', async () => {
+  it('[niveau 1] 13. deux appareils répartissent chacun leur ligne : les mêmes soldes des deux côtés, et l’écart se voit', async () => {
     let temps = Date.UTC(2026, 11, 1);
     const now = () => (temps += 1000);
     for (const subs of [[], AU_DEBIT])
@@ -343,5 +415,38 @@ describe('[niveau 4] #857 C · deux répartitions décidées', () => {
         expect(transferRepartitions(la).get('debit')!.parts).toEqual(transferRepartitions(lb).get('debit')!.parts);
         expect(conflits.length + transferRepartitionDoubts(la).length).toBeGreaterThan(0);
       }
+  });
+
+  it('[niveau 1] 13. appariées après coup : les deux appareils lisent la même répartition, et le doute se voit', async () => {
+    let temps = Date.UTC(2026, 11, 1);
+    const now = () => (temps += 1000);
+    for (const premier of ['a', 'b']) {
+      // Chaque ligne désigne le compte de l'autre, sans être encore appariée.
+      const base: Ledger = { ...livre([], []), operations: [op('debit', '2026-10-03', -50000, 'acc-principal', 'VIR EXEMPLE', { transferAccountId: 'livret' }), recu('credit', '2026-10-04', 50000, { transferAccountId: 'acc-principal' })] };
+      const s = await relie({ sqlJs: SQL, siteId: 'fabrique', now });
+      for (const k of LEDGER_KEYS) for (const r of base[k] as never[]) s.upsert(k, r);
+      const bytes = s.export();
+      const [a, b] = await Promise.all(['a', 'b'].map((x) => relie({ sqlJs: SQL, bytes, siteId: `appareil-${x}`, verifier: true, now })));
+      const ecrire = (st: LedgerStore, p: ReturnType<typeof editDivision>) => {
+        for (const o of p.operations) st.upsert('operations', o);
+        for (const x of p.subOperations) st.upsert('subOperations', x);
+        for (const x of p.removedSubOperations ?? []) st.remove('subOperations', x);
+      };
+      const echanger = () => {
+        const [deA, deB] = [exportBundleFor(a!, undefined, 'A'), exportBundleFor(b!, undefined, 'B')].map((x) => JSON.parse(JSON.stringify(x)));
+        importBundle(b!, deA);
+        importBundle(a!, deB);
+      };
+      const gestes = [() => ecrire(a!, editDivision(a!.load(), 'debit', [fixe('epargne', -30000), fixe('vacances', -20000)])), () => ecrire(b!, editDivision(b!.load(), 'credit', [fixe('vacances', 50000)]))];
+      for (const g of premier === 'a' ? gestes : [...gestes].reverse()) g();
+      echanger();
+      ecrire(a!, pairInternalTransfers(a!.load()));
+      echanger();
+      const [la, lb] = [a!.load(), b!.load()];
+      for (const l of [la, lb]) {
+        expect(lu(l)).toEqual({ changement: [0, 0], surLivret: [30000, 20000], nonAffecte: 0 });
+        expect(transferRepartitionDoubts(l)).toMatchObject([{ keptId: 'debit' }]);
+      }
+    }
   });
 });
