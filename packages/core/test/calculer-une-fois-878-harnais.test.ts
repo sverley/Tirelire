@@ -1,9 +1,12 @@
 /**
- * Harnais d'audit de #878 : ce que le cœur garde en mémoire ne rend jamais un état précédent (points 1, 4 et 5).
+ * Harnais d'audit de #878 : ce que le cœur garde en mémoire ne rend jamais un état précédent (points 1, 4 et 5), et
+ * ne croît pas avec le nombre de périodes vues (point 6).
  * Repris des tests du codeur, complétés de ce qui s'écrit dans le fichier, de la réception d'un autre appareil et de
  * suites de gestes tirées au hasard. L'attendu est toujours ce que rend un grand livre neuf, au même contenu, que rien
  * n'a encore lu. Témoins vus rouges : sans comparer le contenu, sans les réglages, sans les comptes, sans la date.
  */
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
@@ -12,6 +15,7 @@ import {
   REPORT_PATTERNS,
   addDays,
   bilanPeriods,
+  budgetPeriodContaining,
   computePlan,
   euros,
   exampleLedger,
@@ -204,4 +208,26 @@ describe('#878 · point 4, jamais un chiffre d’avant', () => {
       }
     }
   }, 20_000);
+});
+
+describe('#878 · point 6, la mémoire gardée est bornée', () => {
+  it('parcourir 60 périodes au Plan et au Bilan sans rien écrire ne garde ni leurs index ni leurs grands livres prévus [niveau 3]', () => {
+    setFlagsFromString('--expose-gc');
+    const ramasser = runInNewContext('gc') as () => void;
+    const occupe = () => (ramasser(), ramasser(), process.memoryUsage().heapUsed / 1e6);
+    const l = decor();
+    // Assez d'opérations pour qu'un index pèse : les garder pour 60 périodes ajoute 16 Mo, les oublier, moins de 2.
+    const modele = l.operations.find((o) => o.id === 'imp-1')!;
+    for (let i = 0; i < 1500; i++) l.operations.push({ ...modele, id: `op-${i}`, date: addDays('2026-09-28', -(i % 700)), amount: -euros(1 + (i % 90)) });
+    const vue = (t: ISODate) => {
+      computePlan(l, t, JOUR);
+      readPlanScreenWarnings(l, JOUR, t);
+      readSituation(l, budgetPeriodContaining(t, l.settings.periodStartDay), JOUR);
+    };
+    vue(JOUR);
+    const ouvert = occupe();
+    for (let i = 1; i <= 60; i++) vue(addDays(JOUR, 30 * i));
+    expect(occupe() - ouvert).toBeLessThan(6);
+    expect(l.operations.length).toBeGreaterThan(1500);
+  }, 60_000);
 });
