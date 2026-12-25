@@ -362,7 +362,7 @@ describe('#458 · cœur · 3 — la profondeur, sur les opérations importées',
 });
 
 describe('#458 · cœur · 13 — sans attente', () => {
-  it('[niveau 3] avec 5 000 opérations importées et 200 flux enregistrés, la liste entière se calcule en moins d’une seconde', () => {
+  it('[niveau 3] avec 5 000 opérations importées et 200 flux enregistrés, la liste entière se calcule en une durée bornée, rapportée à la machine', () => {
     const l = historiqueCoeur();
     for (let i = 0; l.operations.length < 5000; i++) {
       const m = (i % 18) + 1;
@@ -372,9 +372,28 @@ describe('#458 · cœur · 13 — sans attente', () => {
     for (let i = 0; i < 200; i++) {
       l.plannedFlows.push({ id: `f${i}`, name: `Flux ${i}`, kind: 'fixedCharge', amount: -euros(10), accountId: CC, periodicity: { interval: 1, unit: 'month', anchorDate: '2025-01-01' }, dateWindowDays: 5, labelPattern: `FOURNISSEUR${i}\\b` });
     }
-    const t = performance.now();
-    const lu = readDetectedSeries(l, LECTURE);
-    expect(performance.now() - t).toBeLessThan(1000);
-    expect(lu.series.length).toBeGreaterThan(0);
-  });
+    expect(readDetectedSeries(l, LECTURE).series.length).toBeGreaterThan(0);
+    // L'étalon (comme #869) : ranger et grouper les mêmes libellés, sans rien du cœur. Il ralentit avec la machine, comme le repérage.
+    const etalon = () => {
+      let total = 0;
+      for (let k = 0; k < 20; k++) {
+        const groupes = new Map<string, string[]>();
+        for (const o of l.operations) {
+          const cle = `${o.label.toLowerCase().split(' ').slice(k % 4).join('|')}${o.amount}`;
+          groupes.set(cle, [...(groupes.get(cle) ?? []), o.date]);
+        }
+        total += [...groupes.keys()].sort((x, y) => x.localeCompare(y)).length;
+      }
+      return total;
+    };
+    const duree = (f: () => unknown) => {
+      const t = performance.now();
+      f();
+      return performance.now() - t;
+    };
+    // À chaud, et la médiane de cinq paires d'essais prises l'une après l'autre : une pointe de charge ne fait pas rougir. Elle vaut environ 0,5, et environ 2 quand le repérage est quatre fois plus lent.
+    const essais = Array.from({ length: 7 }, () => duree(() => readDetectedSeries(l, LECTURE)) / duree(etalon));
+    const rapports = essais.slice(2).sort((x, y) => x - y);
+    expect(rapports[2]!, rapports.map((x) => x.toFixed(2)).join(' ; ')).toBeLessThan(1.3);
+  }, 60_000);
 });
