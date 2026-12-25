@@ -523,7 +523,7 @@ describe('[niveau 1] harnais du registre · I3 (U2), I10', () => {
     });
   });
 
-  // 8. La division du virement (#25) a ses propres tests : `diviser-ordre-25.test.ts`.
+  // 8. La division du virement (#25) a ses propres tests : `diviser-ordre-25-harnais.test.ts`.
 
   // ---------------------------------------------------------------------------------------------
   // 9. Audit du code (10 septembre, après « codage fini ») : cas limites de `permanent` et de

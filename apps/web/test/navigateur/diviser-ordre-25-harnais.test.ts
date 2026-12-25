@@ -1,5 +1,5 @@
 /**
- * Test du codeur de #25, point 19 : à 375 px, le panneau d'un compte divisé en quatre ordres, avec six éléments, se
+ * Harnais d'audit de #25, point 19 : à 375 px, le panneau d'un compte divisé en quatre ordres, avec six éléments, se
  * lit et se remplit sans débordement. Pour la ligne « Navigateur » de l'issue. Données inventées (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -17,7 +17,7 @@ const SQL = await initSqlJs();
 const pause = (ms = 200) => new Promise((r) => setTimeout(r, ms));
 
 async function pageAvec(site: Site, l: Ledger): Promise<Page> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-25' });
+  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'audit-25' });
   for (const clé of LEDGER_KEYS) for (const r of l[clé]) store.upsert(clé, r as never);
   const octets = store.export();
   store.close();
@@ -55,7 +55,7 @@ describe.skipIf(!navigateur)('#25 · quatre ordres à ranger, à 375 px', () => 
     await site?.fermer();
   });
 
-  it('[niveau 4] point 19 · se lit et se remplit sans débordement', async () => {
+  it('[niveau 3] point 19 · se lit et se remplit sans débordement', async () => {
     const nom = (x: string) => `Provision pour l’entretien et l’équipement ${x}`;
     const l = ranges([
       { id: 'a', nom: nom('de la maison'), demande: 123456, vire: 123500 },

@@ -1,13 +1,20 @@
 /**
- * Tests du codeur de #25 : diviser le virement permanent d'un compte en plusieurs ordres, et les regrouper, au
- * cœur. Un test par point du « Fait quand ». L'écran : `apps/web/test/diviser-ordre-25-ecran.test.ts` ; la ligne
- * de commande : `diviser-ordre-25-cli.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #25 : diviser le virement permanent d'un compte en plusieurs ordres, et les regrouper, au cœur et
+ * par la ligne de commande ; un test par point du « Fait quand ». Niveau 0 : un geste ne touche ni un ordre qui ne
+ * change pas, ni une opération, ni le passé d'un ordre ; niveau 1 : simple par défaut (I4), hors de l'assistant (I11),
+ * par la ligne de commande (I12) ; niveau 2, le reste. L'écran : `apps/web/test/diviser-ordre-25-ecran-harnais.test.ts`.
+ * Exemples inventés (D84).
  */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
-  CHARGES_ELEMENT, addDraftOrder, divisionOffered, divisionStart, flowOccurrences, indexLedger, labelRecognizer, placeElement, planCardGestures, bankOrderStatus, orderCards, readDivision, regroupOrders,
-  tirelireBalance, transferSplits, type DivisionDraft, type Ledger, type PlannedFlow,
+  CHARGES_ELEMENT, LEDGER_KEYS, LedgerStore, MAIN_ACCOUNT_ID, addDraftOrder, checkDivision, nouveauBrouillon, resumeDeLAssistant, divisionOffered, divisionStart, flowOccurrences, indexLedger, labelRecognizer, placeElement, planCardGestures, bankOrderStatus, orderCards, readDivision, regroupOrders,
+  tirelireBalance, transferSplits, type DivisionDraft, type Ledger, type PlannedFlow, type Settings,
 } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
 import { JOUR, LIVRET, MOIS, VACANCES_A_PART, enregistrer, importer, lire, nouveauDe, op, ordre, part, projet, verifier } from './diviser-ordre-25.js';
 
 const division = (l: Ledger, d: DivisionDraft, jour = JOUR) => readDivision(l, lire(l, jour).plan, lire(l, jour).t, d);
@@ -21,8 +28,8 @@ const flux = (l: Ledger, id: string) => l.plannedFlows.find((f) => f.id === id)!
 /** Un ordre par tirelire, de même montant et de même jour. */
 const QUATRE = { taxe: 10000, vacances: 10000, noel: 10000, livre: 10000 };
 
-describe('[niveau 4] #25 · diviser', () => {
-  it('points 1 et 2 : un seul ordre sans rien demander ; diviser s’offre à deux éléments, ou deux ordres', () => {
+describe('[niveau 2] #25 · diviser', () => {
+  it('[niveau 1] points 1 et 2, I4 : un seul ordre sans rien demander ; diviser s’offre à deux éléments, ou deux ordres', () => {
     const sans = projet(undefined, []);
     expect(lire(sans).t.proposal).toMatchObject({ amount: 30000 });
     expect(planCardGestures(sans, lire(sans).t)).toEqual(['record', 'modifyBeforeRecord']);
@@ -65,7 +72,7 @@ describe('[niveau 4] #25 · diviser', () => {
     expect(nouveauDe(apres)).toMatchObject({ name: 'Virement Vacances', amount: -20000, accountId: 'courant', counterpartAccountId: 'livret', labelPattern: 'TIRELIRE VACANCES', action: { allocation: [part('vacances', 20000)] } });
   });
 
-  it('point 6 : un ordre qui ne change pas n’est pas réécrit ; un ordre qui change garde son libellé, sa date, son rythme et son état', () => {
+  it('[niveau 0] point 6 : un ordre qui ne change pas n’est pas réécrit ; un ordre qui change garde son libellé, sa date, son rythme et son état', () => {
     const garde = ordre('noel-ordre', 9000, [{ tirelireId: 'noel', share: { kind: 'percent', pct: 80 } }], { labelPattern: 'NOEL', kept: { amount: 3000 } });
     const trimestre = { ...LIVRET(), amount: -90000, periodicity: { ...MOIS, interval: 3 }, action: { allocation: [part('taxe', 30000), part('vacances', 60000)], state: 'lock' as const } };
     const l = projet({ taxe: 10000, vacances: 20000, noel: 3000 }, [trimestre, garde]);
@@ -131,6 +138,16 @@ describe('[niveau 4] #25 · diviser', () => {
     expect(flowOccurrences(apres, f, '2026-01-01', '2026-04-30', '2026-02-03').map((o) => o.date)).toEqual(['2026-02-28', '2026-03-31', '2026-04-30']);
   });
 
+  it('points 5 et 10 : un ordre nouveau le 31, dans un mois qui n’en a que 30, est au budget dès qu’il est enregistré', () => {
+    const au31 = projet(undefined, [{ ...LIVRET(), periodicity: { ...MOIS, anchorDate: '2026-01-31' } }]);
+    const apres = enregistrer(au31, VACANCES_A_PART);
+    expect(flowOccurrences(apres, nouveauDe(apres), '2026-05-01', '2026-07-31', JOUR).map((o) => o.date)).toEqual(['2026-06-30', '2026-07-31']);
+    const { t } = lire(apres);
+    expect(t.inNoOrder ?? []).toEqual([]);
+    expect(t.bankOrder!.flowIds).toHaveLength(2);
+    expect(orderCards(t).map((c) => bankOrderStatus(c, 500))).toEqual([{ kind: 'atBudget' }, { kind: 'atBudget' }]);
+  });
+
   it('la part des charges se relit dans l’ordre où elle est rangée ; un rangement que les montants ne tiennent pas est refusé', () => {
     const l = projet(undefined, [LIVRET()], 5000);
     const d: DivisionDraft = [{ key: 'livret-ordre', flowId: 'livret-ordre', elements: ['taxe'] }, { key: 'n1', elements: ['vacances', CHARGES_ELEMENT] }];
@@ -147,7 +164,7 @@ describe('[niveau 4] #25 · diviser', () => {
   });
 });
 
-describe('[niveau 4] #25 · à l’import', () => {
+describe('[niveau 2] #25 · à l’import', () => {
   it('point 11 : quatre ordres de même montant et de même jour ; chaque ligne rapproche le sien et sert ses seules tirelires', () => {
     const l = projet(QUATRE, [ordre('livret-ordre', 40000, Object.keys(QUATRE).map((id) => part(id, 10000)))]);
     const d = [['livret-ordre', 'taxe'], ['n1', 'vacances'], ['n2', 'noel'], ['n3', 'livre']].map(([key, e], i) => ({ key: key!, elements: [e!], ...(i ? {} : { flowId: key! }) }));
@@ -188,7 +205,7 @@ describe('[niveau 4] #25 · à l’import', () => {
   });
 });
 
-describe('[niveau 4] #25 · regrouper', () => {
+describe('[niveau 2] #25 · regrouper', () => {
   it('points 13 et 15 : diviser puis regrouper rend un ordre au budget, avec le libellé et la date d’origine', () => {
     const l = projet();
     const divise = enregistrer(l, VACANCES_A_PART);
@@ -199,7 +216,7 @@ describe('[niveau 4] #25 · regrouper', () => {
     expect(bankOrderStatus(lire(apres).t, 500)).toEqual({ kind: 'atBudget' });
   });
 
-  it('point 14 : un ordre vidé s’arrête la veille, et garde son passé ; opérations et soldes ne bougent pas', () => {
+  it('[niveau 0] point 14 : un ordre vidé s’arrête la veille, et garde son passé ; opérations et soldes ne bougent pas', () => {
     const avant = importer(enregistrer(projet(), VACANCES_A_PART, '2026-03-10'), op('v', '2026-04-01', -20000, 'VIR TIRELIRE VACANCES'), op('t', '2026-04-01', -10000, 'VIR TIRELIRE LIVRET'));
     const id = nouveauDe(avant).id;
     expect(avant.operations.find((o) => o.id === 'v')!.plannedFlowId).toBe(id);
@@ -209,12 +226,16 @@ describe('[niveau 4] #25 · regrouper', () => {
     expect(flowOccurrences(apres, flux(apres, id), '2026-01-01', '2027-01-01', JOUR).map((o) => o.date)).toEqual(['2026-04-01', '2026-05-01', '2026-06-01']);
     expect(apres.operations).toBe(avant.operations);
     expect(apres.subOperations).toBe(avant.subOperations);
+    // Relire le relevé après le geste ne reclasse rien.
+    const relu = importer(apres);
+    expect(relu.operations).toEqual(avant.operations);
+    expect(relu.subOperations).toEqual(avant.subOperations);
     const solde = (l: Ledger, e: string) => tirelireBalance(l.tirelires.find((x) => x.id === e)!, indexLedger(l), JOUR);
     for (const e of ['taxe', 'vacances']) expect(solde(apres, e)).toBe(solde(avant, e));
     expect(lire(apres).t.bankOrder!.flowIds).toEqual(['livret-ordre']);
   });
 
-  it('point 14 : sans occurrence avant ce jour, mais reprise par une opération, l’ordre s’arrête sans se supprimer', () => {
+  it('[niveau 0] point 14 : sans occurrence avant ce jour, mais reprise par une opération, l’ordre s’arrête sans se supprimer', () => {
     const divise = enregistrer(projet(), VACANCES_A_PART);
     const id = nouveauDe(divise).id;
     const avec = { ...divise, operations: [op('v', '2026-06-29', -20000, 'VIR', { plannedFlowId: id, plannedDate: '2026-07-01', state: 'locked' })] };
@@ -234,5 +255,101 @@ describe('[niveau 4] #25 · regrouper', () => {
     expect(lire(apres).t.ranged).toBe(true);
     expect(flux(apres, nouveauDe(b).id).deletedAt).toBeDefined();
     expect(flux(apres, nouveauDe(a).id)).toBe(nouveauDe(a));
+  });
+});
+
+const SQL = await initSqlJs();
+
+/** Le compte principal d'un fichier porte l'identifiant que l'application lui donne. */
+const duFichier = (l: Ledger): Ledger => JSON.parse(JSON.stringify(l).replaceAll('"courant"', JSON.stringify(MAIN_ACCOUNT_ID)));
+async function fichier(projete: Ledger): Promise<string> {
+  const l = duFichier(projete);
+  const store = await LedgerStore.create({ sqlJs: SQL });
+  for (const cle of LEDGER_KEYS) for (const r of l[cle]) store.upsert(cle, r as never);
+  for (const k of ['periodStartDay', 'orderRounding'] as const) store.setSetting(k as keyof Settings, l.settings[k] as never);
+  const f = join(mkdtempSync(join(tmpdir(), 'tirelire-25-')), 'livre.sqlite');
+  writeFileSync(f, store.export());
+  return f;
+}
+const relire = async (f: string) => (await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(f)) })).load();
+async function jouer(...args: string[]) {
+  let sortie = '';
+  let erreur = '';
+  const code = await executer(args, { cwd: tmpdir(), sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
+  return { code, erreur, json: () => JSON.parse(sortie) as Record<string, any> };
+}
+/** Propose, puis écrit ce qui est validé. */
+const valider = async (...args: string[]) => jouer(...args, '--valider', (await jouer(...args)).json()['proposal']);
+const VACANCES = JSON.stringify([{ tirelires: ['Vacances'] }]);
+
+describe('[niveau 1] #25 · point 18, par la ligne de commande', () => {
+  it('[niveau 0] divise puis regroupe, comme le panneau ; sans --valider, rien ne s’écrit', async () => {
+    const f = await fichier(projet());
+    const plan = await jouer('plan', f, '--date', JOUR);
+    expect(plan.json()['cards'].find((c: any) => c.accountId === 'livret').divisible).toBe(true);
+    const essai = await jouer('diviser-ordre', f, '--date', JOUR, '--compte', 'livret', '--ordres', VACANCES);
+    expect(essai.code, essai.erreur).toBe(0);
+    expect((await relire(f)).plannedFlows.filter((x) => x.kind === 'transfer')).toHaveLength(1);
+    const d = (await valider('diviser-ordre', f, '--date', JOUR, '--compte', 'livret', '--ordres', VACANCES)).json();
+    const attendu = verifier(projet(), VACANCES_A_PART);
+    expect(d['bank']).toEqual(attendu.ok && attendu.bank.map((b) => expect.objectContaining(b)));
+    const divise = await relire(f);
+    expect(lire(divise).t.ranged).toBe(true);
+    const r = await valider('regrouper-ordres', f, '--date', JOUR, '--compte', 'livret');
+    expect(r.code, r.erreur).toBe(0);
+    expect(r.json()['removedOrders']).toHaveLength(1);
+    const apres = await relire(f);
+    expect(apres.plannedFlows.find((x) => x.id === 'livret-ordre')).toEqual((await relire(await fichier(projet()))).plannedFlows.find((x) => x.id === 'livret-ordre'));
+  });
+
+  it('[niveau 0] point 14 : depuis une période passée, un ordre s’arrête à la date de lecture, ou le geste se refuse ; son passé reste', async () => {
+    // Le second n'a qu'une occurrence passée, le 1er juin, après la période regardée.
+    for (const divise of ['2026-03-10', '2026-05-10']) {
+      const f = await fichier(enregistrer(projet(), VACANCES_A_PART, divise));
+      const avant = nouveauDe(await relire(f));
+      const geste = ['regrouper-ordres', f, '--date', JOUR, '--periode', '2026-05-15', '--compte', 'livret'];
+      const essai = await jouer(...geste);
+      if (essai.code === 0) await valider(...geste);
+      const apres = (await relire(f)).plannedFlows.find((x) => x.id === avant.id);
+      expect(apres && { fin: apres.activeTo, retire: !!apres.deletedAt }, divise).toEqual({ fin: essai.code === 0 ? '2026-06-09' : undefined, retire: false });
+    }
+  });
+
+  it('[niveau 0] rend les refus du panneau, et n’écrit rien', async () => {
+    const f = await fichier(projet());
+    const avant = readFileSync(f);
+    const essais: Array<[string, string]> = [
+      ['[{"flowId":"livret-ordre","tirelires":["taxe"]}]', 'à ranger'],
+      ['[{"tirelires":["vacances"],"label":"TIRELIRE LIVRET VACANCES"}]', 'se confond avec « TIRELIRE LIVRET »'],
+      ['[{"tirelires":["vacances"],"day":40}]', 'de 1 à 31'],
+      ['[{"flowId":"livret-ordre","amount":5000}]', '« Vacances »'],
+      ['[{"tirelires":["vacances"]},{"tirelires":["vacances"]}]', 'deux ordres'],
+      ['[{"flowId":"livret-ordre","label":"AUTRE"}]', 'modifier-flux'],
+    ];
+    for (const [ordres, dit] of essais) {
+      const r = await jouer('diviser-ordre', f, '--date', JOUR, '--compte', 'livret', '--ordres', ordres);
+      expect(r.code, ordres).toBe(1);
+      expect(r.erreur, ordres).toContain(dit);
+    }
+    expect((await jouer('diviser-ordre', f, '--date', JOUR, '--compte', 'livret', '--ordres', '{}')).code).toBe(2);
+    expect(readFileSync(f).equals(avant)).toBe(true);
+    const un = await fichier(projet({ taxe: 10000 }, []));
+    expect((await jouer('regrouper-ordres', un, '--date', JOUR, '--compte', 'livret')).erreur).toContain('pas de quoi se diviser');
+  });
+
+  it('[niveau 2] un panneau ouvert avant un changement des ordres ne s’enregistre pas', () => {
+    const l = projet();
+    const divise = enregistrer(l, VACANCES_A_PART);
+    const { plan, t } = lire(divise);
+    expect(checkDivision(divise, plan, t, regroupOrders(l, lire(l).plan, lire(l).t), () => 'x')).toMatchObject({ ok: false, message: expect.stringContaining('ont changé') });
+  });
+
+  it('I11 : l’assistant montre les ordres divisés tels quels, sans l’ordre arrêté, et n’en réécrit aucun', () => {
+    const l = enregistrer(projet(), VACANCES_A_PART);
+    const vu = (x: Ledger) => resumeDeLAssistant(x, nouveauBrouillon(x, undefined), JOUR);
+    expect(vu(l).ordres.map((o) => [Math.abs(o.ordre.amount), o.demande, o.pourLui])).toEqual([[10000, 10000, true], [20000, 20000, true]]);
+    expect(vu(l).montre.plannedFlows).toEqual(l.plannedFlows);
+    const arrete = { ...l, plannedFlows: l.plannedFlows.map((f) => (f.id.startsWith('neuf') ? { ...f, activeTo: '2026-06-09' } : f)) };
+    expect(vu(arrete).ordres.map((o) => o.ordre.id)).toEqual(['livret-ordre']);
   });
 });

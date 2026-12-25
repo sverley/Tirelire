@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #25, à l'écran, sans navigateur : diviser le virement permanent d'un compte depuis « Détail »,
- * ranger, regrouper. L'écran à 375 px : `navigateur/diviser-ordre-25.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #25, à l'écran, sans navigateur : diviser le virement permanent d'un compte depuis « Détail »,
+ * ranger, regrouper. L'écran à 375 px : `navigateur/diviser-ordre-25-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Ledger } from '@tirelire/core';
@@ -37,8 +37,8 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #25 · le panneau de la carte du Plan', () => {
-  it('points 1 et 2 : rien hors de « Détail » ; le panneau nomme le compte, et Annuler rend l’état d’avant', async () => {
+describe('[niveau 2] #25 · le panneau de la carte du Plan', () => {
+  it('[niveau 1] points 1 et 2, I4 : rien hors de « Détail » ; le panneau nomme le compte, et Annuler rend l’état d’avant', async () => {
     await poser(unSeul());
     expect(t(carte())).not.toContain('Diviser');
     const avant = JSON.stringify(ordres());
@@ -51,7 +51,7 @@ describe('[niveau 4] #25 · le panneau de la carte du Plan', () => {
     expect(JSON.stringify(ordres())).toBe(avant);
   });
 
-  it('points 3 à 5 : ranger, puis Enregistrer dit ce qui est à faire chez la banque avant d’écrire ; le Plan montre les deux ordres au budget', async () => {
+  it('[niveau 1] points 3 à 5 et 13, I10 : ranger, puis Enregistrer dit ce qui est à faire chez la banque avant d’écrire ; le Plan montre les deux ordres au budget', async () => {
     await poser(unSeul());
     await ouvrir();
     await presser(bouton('Ajouter un ordre')!);
@@ -107,5 +107,32 @@ describe('[niveau 4] #25 · le panneau de la carte du Plan', () => {
     await presser(bouton('Tout enregistrer', panneau()!)!);
     expect(document.querySelector('.dans-aucun-ordre')).toBeNull();
     expect(ordres().find((f) => f.id === 'ordre-taxe')!.amount).toBe(-13000);
+  });
+
+  it('point 5 : si le budget change après « Enregistrer », rien ne s’écrit que le panneau n’ait dit', async () => {
+    await poser(unSeul());
+    await ouvrir();
+    await presser(bouton('Ajouter un ordre')!);
+    await saisir(choix('vacances'), 'nouveau-1');
+    await presser(bouton('Enregistrer', panneau()!)!);
+    expect(t(panneau())).toContain('Créer un ordre de 200,00 €');
+    // Une synchronisation apporte une demande plus haute.
+    app.upsert('needs', { ...projet().needs.find((n) => n.tirelireId === 'vacances')!, amount: 25000 });
+    await rendu();
+    if (!t(panneau()).includes('250,00 €')) await presser(bouton('Tout enregistrer', panneau()!)!);
+    expect(ordres().map((f) => f.amount)).not.toContain(-25000);
+  });
+
+  it('point 17 : une tirelire dans deux ordres se dit, et le panneau permet de la ranger', async () => {
+    const l = ranges([{ id: 'taxe', nom: 'Taxe', demande: 10000, vire: 10000 }, { id: 'vacances', nom: 'Vacances', demande: 20000, vire: 20000 }]);
+    l.plannedFlows.push({ ...l.plannedFlows.find((f) => f.id === 'ordre-vacances')!, id: 'ordre-vacances-2', name: 'Virement Vacances 2' });
+    await poser(l);
+    expect(t(carte())).toContain('Cette tirelire est dans plusieurs ordres');
+    await ouvrir();
+    expect(choix('vacances').value).toBe('');
+    await saisir(choix('vacances'), 'ordre-vacances');
+    await presser(bouton('Enregistrer', panneau()!)!);
+    await presser(bouton('Tout enregistrer', panneau()!)!);
+    expect(tous('[data-ordre-plan]').map((e) => t(e).includes('au montant du budget'))).toEqual([true, true]);
   });
 });
