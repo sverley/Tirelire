@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { StandingTransferCard, StandingTransferState } from '@tirelire/core';
   import { centsToInput, money } from '../format';
+  import { demandeEnMots } from '../etatOrdre';
   import { consigneEnMots } from '../consigneOrdre';
   import LibelleACopier from '../LibelleACopier.svelte';
   import MotifReconnu from '../MotifReconnu.svelte';
@@ -22,6 +23,8 @@
   };
   const cartes = $derived([...bloc.values.accounts].sort((a, b) => (a.order ? ETATS[a.order.state].rang : 1) - (b.order ? ETATS[b.order.state].rang : 1)));
   const tirelire = (c: StandingTransferCard, id: string) => c.breakdown.find((b) => b.tirelireId === id)?.tirelireName;
+  /** Le montant enregistré : celui d'un virement quand la carte n'a qu'un ordre, même s'il n'est pas mensuel (#844) ; la somme par mois sinon. */
+  const enregistre = (o: NonNullable<StandingTransferCard['order']>) => (o.recorded.length === 1 ? o.recorded[0]!.amount : o.recordedAmount);
   /** Les consignes de l'ordre : celle de l'ordre à créer, sinon celles des ordres enregistrés, dont le libellé ne change pas. */
   const consignes = (o: NonNullable<StandingTransferCard['order']>) =>
     o.recorded.length
@@ -34,26 +37,28 @@
 <p data-essentiel>
   <strong>{n.toUpdate ? `${n.toUpdate} à mettre à jour` : 'Aucun à mettre à jour'}</strong>, {n.inPlace} en place{n.kept ? `, ${n.kept} gardé${n.kept > 1 ? 's' : ''} tel${n.kept > 1 ? 's' : ''} quel${n.kept > 1 ? 's' : ''}` : ''}.
 </p>
-{#each cartes as c (c.accountId)}
+{#each cartes as c (c.flowId ?? c.accountId)}
   {@const o = c.order}
-  <div class="compte" data-ordre={c.accountId}>
+  <div class="compte" data-ordre={c.accountId} data-flux={c.flowId}>
     <div class="row">
       <div class="label">
-        <strong>{c.accountName}</strong>
+        <strong>{c.accountName}{c.flowName !== undefined ? ` · ${c.flowName}` : ''}</strong>
         {#if !o}<span class="sub">la part que retient le périmètre, sur le virement permanent de ce compte</span>{/if}
         {#if o}<span class="pill {ETATS[o.state].rang ? 'ok' : 'catchUp'}" data-etat={o.state}>{ETATS[o.state].mots}</span>{/if}
         {#if o?.state === 'toChange' && o.proposed && o.recordedAmount !== undefined}
-          <span class="sub">{o.recordedAmount === o.proposed.amount ? 'le montant ne change pas, sa répartition oui' : `de ${money(o.recordedAmount)} à ${money(o.proposed.amount)}`}</span>
+          <span class="sub">{enregistre(o) === o.proposed.amount ? 'le montant ne change pas, sa répartition oui' : `de ${money(enregistre(o)!)} à ${money(o.proposed.amount)}${o.occurrence ? ' par virement' : ''}`}</span>
+          {#if o.occurrence}<span class="sub">le budget demande {demandeEnMots(c.requested, o.occurrence)}</span>{/if}
         {:else if o?.state === 'notRequested'}
           <span class="sub">le budget ne demande plus ce virement : à supprimer à la banque, puis au Plan</span>
         {:else if o?.state === 'kept'}
-          <span class="sub">le budget demande {money(c.requested)}</span>
+          <span class="sub">le budget demande {demandeEnMots(c.requested, o.occurrence)}</span>
         {/if}
+        {#if o?.occurrence && o.state !== 'toChange'}<span class="sub">montant d’un virement, soit {money(o.recordedAmount!)} par mois</span>{/if}
       </div>
-      <div class="num">{money(o?.proposed?.amount ?? o?.recordedAmount ?? c.requested)}</div>
+      <div class="num">{money(o?.proposed?.amount ?? (o && enregistre(o)) ?? c.requested)}</div>
     </div>
     {#if o?.state === 'toChange'}
-      {#each o.signaledParts as p (p.tirelireId)}<p class="small">Le budget demande {money(p.requested)} pour « {tirelire(c, p.tirelireId) ?? 'une tirelire retirée'} ».</p>{/each}
+      {#each o.signaledParts as p (p.tirelireId)}<p class="small">Le budget demande {money(p.requested)}{o.occurrence ? ' par virement' : ''} pour « {tirelire(c, p.tirelireId) ?? 'une tirelire retirée'} ».</p>{/each}
     {/if}
     {#if o}
       {@const aPoser = o.state === 'toCreate' || o.state === 'toChange'}
@@ -71,10 +76,13 @@
       {/each}
     {/if}
     {#if c.breakdown.length || c.charges}
-      <p class="small">Il finance : {[...c.breakdown.map((b) => `${b.tirelireName} ${money(b.cruise)}`), ...(c.charges?.lines ?? []).map((l) => `${l.name} ${money(l.amount)}${l.amount < 0 ? ' (revenu de ce compte)' : ''}`)].join(' · ')}</p>
+      <p class="small">Il finance{o?.occurrence ? ', par mois' : ''} : {[...c.breakdown.map((b) => `${b.tirelireName} ${money(b.cruise)}`), ...(c.charges?.lines ?? []).map((l) => `${l.name} ${money(l.amount)}${l.amount < 0 ? ' (revenu de ce compte)' : ''}`)].join(' · ')}</p>
     {/if}
-    <div class="actions"><button class="btn small" type="button" aria-label="Voir « {c.accountName} » au Plan" onclick={() => gestes.plan(c.accountId)}>Voir au Plan</button></div>
+    <div class="actions"><button class="btn small" type="button" aria-label="Voir « {c.accountName} »{c.flowName !== undefined ? `, ordre « ${c.flowName} »,` : ''} au Plan" onclick={() => gestes.plan(c.accountId)}>Voir au Plan</button></div>
   </div>
+{/each}
+{#each bloc.values.inNoOrder ?? [] as x (`${x.accountId}:${x.tirelireId}`)}
+  <p class="small" data-aucun-ordre={x.tirelireId}>{x.tirelireName} : {money(x.amount)} par mois vers « {x.accountName} », dans aucun ordre.</p>
 {/each}
 
 <style>

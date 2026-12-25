@@ -16,10 +16,10 @@
  */
 import { lectureUnie, surLectureUnie } from './copies.js';
 import type { AllocationLine, Cents, Id, ISODate, Ledger, Operation, Periodicity, PlannedFlow } from './model.js';
-import { alive, monthsOf } from './model.js';
+import { alive } from './model.js';
 import { addDays, addMonths, diffDays, parseDate, shortDate, MONTHS_FR } from './dates.js';
 import { monthCarried, occurrencesBetween } from './periods.js';
-import { computePlan, newStandingOrder, proposedOrderAllocation, type AccountCharges, type Plan, type PlanTransfer } from './plan.js';
+import { computePlan, newStandingOrder, occurrenceRequest, proposedOrderAllocation, type AccountCharges, type Plan } from './plan.js';
 import { amountWithinTolerance, applyMatch, emptyPatch, labelMatcher, readLabelPattern, resumesSomething, type Patch } from './matching.js';
 import { inferSelection, suggestPattern } from './automations.js';
 import { transferTarget } from './ordre-depuis-virement.js';
@@ -706,26 +706,6 @@ function nameFromPattern(pattern: string): string {
 }
 
 /**
- * Ce que le budget demande à chaque occurrence d'un ordre de rythme `rythme` vers le compte de
- * `transfer` : la dotation mensuelle de chaque tirelire et la part des charges du compte (#588), multipliées par l'équivalent en mois du rythme
- * (`monthsOf`, D47) — trois mois pour un trimestre. Le plan compare un ordre par son équivalent mensuel,
- * parts fixes comprises (point 10) : la ventilation qu'il propose pour un ordre de 900 € par trimestre,
- * quand le budget demande 300 € par mois, est d'une part fixe de 900 €, que la comparaison ramène à
- * 300 € par mois, sans écart. Un ordre mensuel, ou sans série, garde ce que le plan propose (#434).
- */
-function perOccurrence(transfer: PlanTransfer, rythme: Periodicity | undefined): PlanTransfer {
-  const mois = rythme ? monthsOf(rythme) : 1;
-  if (mois === 1) return transfer;
-  const parOccurrence = (montant: Cents) => Math.round(montant * mois);
-  const lines = transfer.charges?.lines.map((l) => ({ ...l, amount: parOccurrence(l.amount) }));
-  return {
-    ...transfer,
-    breakdown: transfer.breakdown.map((b) => ({ ...b, cruise: parOccurrence(b.cruise) })),
-    ...(transfer.charges && lines ? { charges: { ...transfer.charges, lines, amount: lines.reduce((s, l) => s + l.amount, 0) } } : {}),
-  };
-}
-
-/**
  * Points 2 à 5 : le flux que proposent des opérations désignées `d`, fondé par `founders` — la série
  * `gap` qui les contient toutes, ou elles. Un seul code pour le flux d'une opération, de plusieurs, et
  * d'une série du repérage (principe 13).
@@ -740,7 +720,7 @@ function perOccurrence(transfer: PlanTransfer, rythme: Periodicity | undefined):
  * - L'ordre (point 5) est décrit comme celui que l'écran Plan enregistre (`newStandingOrder`) : nom,
  *   fenêtre et tolérance d'un ordre que le plan propose, la tolérance du point 4 si elle est plus
  *   large ; sa ventilation, celle que le plan propose pour ce montant si le budget y demande un ordre —
- *   le plan lu à `today` (D52), ce qu'il demande compté par occurrence (`perOccurrence`) —, celle des
+ *   le plan lu à `today` (D52), ce qu'il demande compté par occurrence (`occurrenceRequest`) —, celle des
  *   opérations sinon.
  * - `corrected`, s'il est donné, est le montant que l'utilisateur valide, en positif, du sens des
  *   opérations : la ventilation que le plan propose se recalcule pour lui (#434, point 3).
@@ -758,7 +738,7 @@ function buildProposal(ledger: Ledger, d: Designation, founders: Operation[], ga
     const compte = ledger.accounts.find((a) => a.id === d.target)!;
     const lu = plan();
     const transfer = lu.transfers.find((t) => t.accountId === d.target);
-    const demande = transfer?.proposal ? perOccurrence(transfer, rythme) : undefined;
+    const demande = transfer?.proposal ? (rythme ? occurrenceRequest(transfer, rythme) : transfer) : undefined;
     const allocation = demande ? proposedOrderAllocation(lu, demande, -amount) : ventilation();
     if (demande?.charges) charges = { amount: demande.charges.amount, lines: demande.charges.lines };
     const ordre = newStandingOrder(d.principalId, { id: compte.id, name: compte.name }, id, -amount, anchorDate, allocation, d.pattern);

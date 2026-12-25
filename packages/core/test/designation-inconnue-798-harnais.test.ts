@@ -26,7 +26,7 @@ const OPTIONS: Record<string, Genre | null> = {
   '--categorie': 'categorie', '--categories': 'categorie', '--parente': 'categorie',
   '--tirelire': 'tirelire', '--tirelires': 'tirelire',
   '--compte': 'compte', '--comptes': 'compte', '--sur-compte': 'compte', '--compte-cible': 'compte', '--contrepartie': 'compte', '--attend-sur': 'compte',
-  '--flux': 'flux', '--charges': 'flux',
+  '--flux': 'flux', '--charges': 'flux', '--ordre': 'flux',
   '--operation': null, '--operations': null, '--autre': null, '--garder': null, '--niveau': null, '--saisie': null, '--debit': null, '--credit': null, '--reprendre': null,
   '--besoin': null, '--patron': null, '--profil': null, '--suit': null, '--depuis': null, '--automatisme': null,
 };

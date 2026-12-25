@@ -489,7 +489,8 @@ a pas.
 Les écarts vers un même compte d'accueil donnent un **virement permanent unique**, enregistré comme
 flux de virement avec la ventilation que l'utilisateur a validée (D60) ; le diviser en plusieurs
 ordres est une souplesse sur demande (#25), et plusieurs flux de virement vers le même compte
-s'additionnent. À l'import, la ligne bancaire est reconnue par montant et libellé (D11, D12), et
+s'additionnent dans les soldes et le solde prévu, mais se comparent un par un à ce que le budget demande quand ils
+sont rangés, chacun pour ses tirelires (amendé le 25 décembre 2026, #844 ; D60). À l'import, la ligne bancaire est reconnue par montant et libellé (D11, D12), et
 l'opération qui rapproche l'occurrence prend les parts du flux, comme pour tout automatisme (D24,
 D88). Ce que les parts n'absorbent pas — montant constaté différent, parts fixes qui n'ont pas suivi
 le budget — reste **non affecté** sur le compte d'accueil (D29), visible, et le suivi le dit (D96) ;
@@ -2162,6 +2163,27 @@ Amendé le 24 décembre 2026 (#575) : quand la banque exécute l'ordre à un aut
 
 Amendé le 25 décembre 2026 (#12) : le budget ne demande aucun ordre vers un compte clos ; un ordre enregistré vers
 lui est signalé comme plus demandé, à tout montant (D56).
+
+Amendé le 25 décembre 2026 (#844) : « le plan compare la somme de ces flux, compte par compte » ne vaut plus quand
+les ordres d'un compte sont **rangés** ; chacun se compare alors à ce que le budget lui demande. Un ordre **nomme** une
+tirelire quand sa ventilation, ou son action, la porte, retirée ou non. Les ordres d'un compte sont rangés quand il y en
+a au moins deux en vigueur, qu'aucune tirelire n'est nommée par deux d'entre eux, et que chacun en nomme au moins une ;
+un seul peut n'en nommer aucune, s'il porte la part des charges. Ce que le budget demande à un ordre est la somme de ce
+qu'il demande, sur ce compte, aux tirelires que cet ordre nomme ; la part des charges s'ajoute à un seul, celui dont le
+reste sans part — son montant moins ses parts, en équivalent mensuel — est le plus grand, puis, à égalité, celui au plus
+grand équivalent mensuel, puis le premier par identifiant. La règle de l'écart, la réponse « gardé tel quel » et l'ordre
+plus demandé s'appliquent à chacun, inchangées, et aucun geste sur l'un n'écrit sur un autre. Une tirelire à qui le
+budget demande quelque chose et qu'aucun des ordres rangés ne nomme se dit « dans aucun ordre », et s'avertit au-delà du
+pas d'arrondi ; rien ne la rattache d'office. Des ordres qui ne sont pas rangés gardent la lecture en somme, sans geste
+d'enregistrement ; si deux nomment la même tirelire, la carte la nomme. Vers un compte où le budget ne demande plus rien,
+chaque ordre, rangé ou non, se dit plus demandé et peut se supprimer. Le rangement se lit dans les ventilations
+enregistrées et ne se stocke pas.
+
+Un ordre qui n'est pas mensuel se propose, se confirme et se garde au montant de son occurrence, l'équivalent mensuel
+de ce que le budget demande ramené à son rythme (D47) : 300 € par mois demandés font 900 € par trimestre, dont les
+parts sont pour trois mois. Pour un rythme plus court que le mois, l'arrondi se répète dans le mois : quand l'ordre
+arrondi au pas réglé laisserait encore un écart qui se signale, le pas se réduit — 5 €, puis 1 €, puis 0,10 €, puis le
+montant exact —, et l'ordre s'arrondit au premier qui n'en laisse plus.
 
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
