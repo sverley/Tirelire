@@ -2693,8 +2693,16 @@ montant du flux ne la reconnaît pas (D12), et ce flux a déjà, à des occurren
 (à sa fenêtre près), d'autres opérations à lui — des opérations importées qui le rapprochent, ou de son
 libellé et de son montant. Arrêtée ou non, elle suit la même règle.
 
+Une série que le flux reconnaît par son libellé **et** son montant est aussi une autre charge (#861) quand,
+aux occurrences de la plupart de ses opérations, ce flux a déjà d'autres opérations **rapprochées** de lui,
+et aucune de celles de la série. Sans opération rapprochée à ces occurrences, le flux la porte.
+
 - **Deux charges d'un même créancier.** Deux prélèvements de même libellé, le même jour, que seul leur
-  montant distingue, sont deux flux : garder l'un ne fait pas disparaître l'autre.
+  montant distingue, sont deux flux : garder l'un ne fait pas disparaître l'autre. À un montant proche, dans la
+  tolérance du flux (D12), ou égal, ce sont les opérations déjà rapprochées qui les distinguent : une
+  occurrence qu'une autre opération réalise n'attend pas celle de la série.
+- **La plupart, et non une seule.** Une occurrence isolée rapprochée d'une autre opération — un paiement
+  fait deux fois, une opération désignée à la main — ne fait pas revenir la série du flux.
 - **Un montant qui change reste porté.** Un loyer gardé puis revalorisé n'a pas, aux mêmes
   occurrences, une autre opération à l'ancien montant : le proposer à nouveau le compterait deux fois.
 
