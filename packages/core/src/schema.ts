@@ -533,7 +533,8 @@ export const FILE_FORMAT = 'tirelire';
  * Version du format du fichier et des paquets de synchronisation. Trois nombres disent ce qui se lit (D100, #43) :
  * celui-ci, la version qui écrit ; `FORMAT_MIN`, la plus ancienne qui peut lire et modifier ce qu'elle écrit ;
  * `OLDEST_READ`, la plus ancienne que celle-ci lit. Avant `v1`, un changement du format monte les trois ensemble,
- * et l'ancien format est refusé, sans migration (D30) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
+ * et l'ancien format est refusé, sauf celui de la version numérotée précédente, que l'ouverture d'un fichier
+ * convertit (D30, #818, `version-precedente.ts`) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
  * `FORMAT_MIN` ne monte que si ignorer l'ajout fausserait quelque chose. La version 4 range les
  * sous-opérations à tous les niveaux dans `sub_operations` (D88, #297) ; la version 5 leur donne une
  * date propre et range les réponses aux manques dans `shortfall_answers` (#184) ; la version 6 désigne

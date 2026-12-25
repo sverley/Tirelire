@@ -37,8 +37,10 @@ une partie. Dans un fichier d'une version plus récente, que cette version peut 
 
 La version du format décrite ici est **17** : `meta` la porte sous la clé `format_version`, écrite
 comme le texte `17`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
-format peut changer d'une version à la suivante sans migration, et un fichier d'une version antérieure est
-refusé en le disant (D30, D91) : ce document décrit la version 17, et un test le tient juste. La
+format peut changer d'une version à la suivante. L'application ouvre alors les fichiers de la version
+numérotée précédente, et refuse en le disant ceux d'un format plus ancien, ou d'un format qu'aucune version
+numérotée n'a eu (D30, D91 ; voir « La reprise de la version précédente ») : ce document décrit la version
+17, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
@@ -66,15 +68,44 @@ une version qui change le format les change là :
   changer un sens la relève ;
 - `OLDEST_READ`, la plus ancienne version que celle-ci lit.
 
-Avant `v1`, un changement du format monte les trois ensemble : aucune version antérieure n'est lue. À partir de `v1`,
+Avant `v1`, un changement du format monte les trois ensemble : aucune version antérieure ne se lit telle quelle, et
+la version numérotée précédente se convertit. À partir de `v1`,
 `OLDEST_READ` ne bouge plus.
 
 Le fichier porte le premier, `format_version`, et le sien, `format_min` : le plus grand entre `FORMAT_MIN` de
 la version qui l'écrit et ceux des paquets qu'il a reçus. Il ne baisse jamais. À l'ouverture :
 
 - `format_min` au-delà de la version de l'application : refusé, en demandant de mettre à jour l'application ;
-- `format_version` au-dessous de `OLDEST_READ` : refusé, comme une version antérieure ;
+- `format_version` égal à 11, le format de la `v0.4` : converti ;
+- `format_version` au-dessous de `OLDEST_READ`, 11 excepté : refusé, comme une version antérieure ;
 - sinon, le fichier s'ouvre, d'une version plus grande aussi, et s'écrit ensuite dans la version qui l'a ouvert.
+
+### La reprise de la version précédente
+
+La version numérotée précédente est la `v0.4`, et son format, le **11**. Un fichier de ce format se vérifie d'abord
+en entier contre lui, tables, colonnes, valeurs et liens : un fichier qui ne le respecte pas est refusé, en
+nommant la table, la ligne et la colonne. Il se convertit ensuite, et ce qui en sort se vérifie au format
+décrit ici. Chaque ligne, effacée ou non, garde son identifiant, son horloge et ses valeurs, sauf :
+
+- `tirelires.rollover` : le report, un seul alors, devient une liste d'un report ;
+- `operations.suggested_category` : un texte « A / B », où ` / ` n'est qu'une fois entre deux noms, se sépare en
+  `suggested_category` et `suggested_subcategory` ; tout autre texte reste entier, et ce qui se montre ne
+  change pas ;
+- la table `devices` ne se garde pas : la liste des appareils n'est plus dans le fichier (#484). C'est la seule perte.
+
+La conversion ajoute deux choses. Le jeu reçoit une identité, `dataset_id`, neuve : les appareils qui se
+synchronisaient sous la `v0.4` se relient de nouveau, par une invitation. Et chaque paire d'opérations importées qui
+se ressemblent entre dans `distinct_pairs` : sous la `v0.4`, toutes comptaient, et rien n'y dit lesquelles
+seraient la même. Une paire dite distincte se défait dans l'écran Opérations.
+
+Le fichier choisi ne change jamais. L'application convertit ce qu'elle tenait elle-même quand l'utilisateur le
+demande, et l'enregistre d'un trait ; une lecture par la ligne de commande convertit en mémoire, et
+`remplacer-donnees --par-fichier` écrit un nouveau fichier. Un paquet de synchronisation du format 11 reste refusé.
+
+À la version numérotée suivante, cette reprise se remplace par celle de la version qui la précède : dans
+`packages/core/src/version-precedente.ts`, le nom et le numéro (`PREVIOUS_VERSION`), les tables et colonnes de ce
+format, et la conversion ; cette section ; et le projet d'essai écrit par cette version,
+`packages/core/test/version-precedente/`.
 
 ### Ce qui se garde
 
@@ -381,7 +412,7 @@ proposition d'ajustement.
 ### Table `distinct_pairs`
 
 Les paires d'opérations importées que l'utilisateur a dites distinctes (glossaire, « Réponse » ; D88,
-#578), ou que l'import sait l'être : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
+#578), que l'import sait l'être, ou que la reprise d'un fichier de la version précédente a dites telles (#818) : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
 d'un même mouvement ayant sa paire. Aucune ne se propose plus au
 rapprochement de l'autre. Deux contraintes de la table : `distinct_pairs.ordre`, l'identifiant de la
 première opération vient avant celui de la seconde dans l'ordre du texte, si bien qu'une opération ne fait

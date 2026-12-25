@@ -6,7 +6,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, knownPeers, makeBundleFile, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
+  import { bundleFileName, knownPeers, makeBundleFile, PREVIOUS_VERSION_ORIGIN, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -107,7 +107,8 @@
       if (lu.effet === 'other') {
         noms = nomsProposes(app.jeux);
         autresDonnees = bytes;
-      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?`)) await remplacer(bytes);
+        dePrecedente = lu.previous;
+      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${VIENT_DE_LA_PRECEDENTE}` : ''}`)) await remplacer(bytes);
     } catch (err) {
       refuser(err);
     }
@@ -118,6 +119,9 @@
   const seulement = $derived(app.nomDuJeu ? ' Vos autres jeux de données ne changent pas.' : ' Seul le jeu de données ouvert est touché.');
   /** Le fichier donné est d'un autre jeu, ou ne dit pas duquel : l'ouvrir à côté, ou remplacer ? Rien ne change avant. */
   let autresDonnees = $state.raw<Uint8Array | undefined>(undefined);
+  /** Il vient de la version précédente (#818). */
+  let dePrecedente = $state(false);
+  const VIENT_DE_LA_PRECEDENTE = `Il vient de ${PREVIOUS_VERSION_ORIGIN} : ses données seront reprises, sans rien perdre, et lui ne changera pas.`;
   let noms = $state(nomsProposes(app.jeux));
   let nomsRefuses = $state(false);
   let enCours = $state(false);
@@ -235,6 +239,7 @@
     <div class="card warn" role="alert">
       <h3 style="margin-top:0">Ce fichier porte d'autres données</h3>
       <p class="small">Ce ne sont pas celles qui sont ouvertes{app.nomDuJeu ? ` (« ${app.nomDuJeu} »)` : ''} : elles ne se mélangent pas. Ouvrez-les à côté, dans leur propre jeu de données, et rien ne change ici ; ou remplacez les données ouvertes par celles du fichier : elles sont alors effacées de cet appareil.</p>
+      {#if dePrecedente}<p class="small">{VIENT_DE_LA_PRECEDENTE}</p>{/if}
       <NomsDesJeux bind:noms bind:refuses={nomsRefuses} />
       <div class="actions" style="margin-bottom:0">
         <button class="btn primary" onclick={() => choisir((b) => app.creerJeu(noms, b))} disabled={enCours || nomsRefuses}>Ouvrir à côté</button>

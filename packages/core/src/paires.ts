@@ -136,6 +136,16 @@ export function sameOperationPairs(ledger: Ledger): SamePair[] {
   return proposees(ledger, new Livre(ledger));
 }
 
+/**
+ * Toutes les paires d'opérations importées qui comptent et qui pourraient se proposer, aujourd'hui ou une fois qu'une
+ * autre est dite distincte : ce que la reprise d'un fichier de la version précédente dit distinct (#818).
+ */
+export function resemblingPairs(ledger: Ledger): DistinctPair[] {
+  const { chaine, voisines } = graphe(ledger);
+  const paires = [...voisines].flatMap(([a, v]) => [...v.keys()].flatMap((b) => (a < b ? distinctPairsBetween(chaine(a), chaine(b)) : [])));
+  return [...new Map(paires.map((p) => [p.id, p])).values()].sort((x, y) => (x.id < y.id ? -1 : 1));
+}
+
 function proposees(ledger: Ledger, livre: Livre): SamePair[] {
   const g = graphe(ledger);
   const seule = (id: Id) => g.chaine(id).length === 1;
