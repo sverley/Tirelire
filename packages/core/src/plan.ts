@@ -40,6 +40,7 @@ import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { flowAllocation, orderAllocation as recordedAllocation } from './automations.js';
 import { signedAllocation } from './ventilation-ordre.js';
 import { countedLines, resolveShares } from './suboperations.js';
+import { transferAdvance } from './avance-virement.js';
 import { gapsWithPayments, pairGaps, readUpcomingPayments } from './retours-echeance.js';
 import { budgetDeclared, closedAccountRemainders, closedAccountUses, type ClosedAccountRef, type ClosedAccountRemainder } from './comptes-clos.js';
 
@@ -162,6 +163,20 @@ export interface StandingOrder {
   /** La date limite de ce qui est à virer, ou à ramener, avant un paiement à venir (`PlacementGap`, #590). */
   before?: ISODate;
   late?: true;
+}
+
+/**
+ * Ce qui a été viré en avance pour une tirelire (glossaire, « Avance » ; D20, #845) : de ce qu'elle a de trop sur ce
+ * compte, la part que des virements du compte principal y ont apportée de plus que ce qu'elle avait à y mettre, et
+ * que ses dotations n'ont pas encore rattrapée. À surveiller : rien à faire, il restera d'autant moins à virer.
+ */
+export interface TransferAdvance {
+  tirelireId: Id;
+  tirelireName: string;
+  accountId: Id;
+  accountName: string;
+  /** Positif. */
+  amount: Cents;
 }
 
 /**
@@ -391,9 +406,14 @@ export interface Plan {
   lines: PlanLine[];
   /**
    * Écarts de placement, y compris entre deux comptes hors principal. Dans la période où l'on lit,
-   * aucun ne touche un compte au solde inconnu (#535, point 4).
+   * aucun ne touche un compte au solde inconnu (#535, point 4). Une avance n'en est pas un (`advances`).
    */
   gaps: PlacementGap[];
+  /**
+   * Ce qui a été viré en avance (#845), et ne compte ni dans `gaps`, ni dans `transfers`, ni donc dans le total net à
+   * sortir ; absent quand rien ne l'a été, et d'une période à venir.
+   */
+  advances?: TransferAdvance[];
   /**
    * Les comptes vivants au solde inconnu (#535, `unknownBalanceAccounts`), dans l'ordre du grand
    * livre ; absent quand chaque compte a un solde connu. Sur eux, rien ne se tire du réel : ni
@@ -537,6 +557,19 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     );
     gaps.push(...pairGaps(e, excess, threshold));
   }
+
+  // Ce qui serait à ramener au compte principal et a été viré en avance est à surveiller, pas à faire (D20, #845) ;
+  // un retour qui a une date limite reste entier.
+  const advances: TransferAdvance[] = [];
+  if (!upcoming && !principalInconnu)
+    for (const [i, g] of [...gaps.entries()].reverse()) {
+      if (g.toAccountId !== principal?.id || g.before || soldeInconnu(g.fromAccountId)) continue;
+      const amount = Math.min(g.amount, transferAdvance(idx.tireliresById.get(g.tirelireId)!, idx, g.fromAccountId, known));
+      if (amount <= 0) continue;
+      advances.unshift({ tirelireId: g.tirelireId, tirelireName: g.tirelireName, accountId: g.fromAccountId, accountName: idx.accountsById.get(g.fromAccountId)!.name, amount });
+      const rest = g.amount - amount;
+      gaps.splice(i, 1, ...(rest > 0 ? [{ ...g, amount: rest, status: rest >= threshold ? ('todo' as const) : ('watch' as const) }] : []));
+    }
 
   // Virements par compte (vue principal ↔ compte), règlements des tiers, surplus des autres comptes d'accueil.
   /*
@@ -795,6 +828,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     lines,
     // Un écart qui touche un compte au solde inconnu se lirait sur le réel : il ne se propose pas (#535, point 4).
     gaps: upcoming ? gaps : gaps.filter((g) => !soldeInconnu(g.fromAccountId) && !soldeInconnu(g.toAccountId)),
+    ...(advances.length ? { advances } : {}),
     ...(inconnus.length ? { unknownBalances: inconnus } : {}),
     transfers,
     totals: {

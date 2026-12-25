@@ -35,7 +35,9 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    ensemble, telles que montrées.
 2. Le suivi montre ce qui se lit sur le réel ou à une date : soldes réels et prévus des comptes et
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
-   exceptionnel, à rapatrier, écarts entre comptes, règlements. Ses propositions d'ajustement suivent
+   exceptionnel, à rapatrier, écarts entre comptes, règlements. Un virement dont la répartition attend s'y lit comme
+   réparti tel que proposé, et le compte dit qu'elle attend (D52, #845) ; ce qui a été viré en **avance** (glossaire,
+   D20) est à surveiller, jamais à ramener. Ses propositions d'ajustement suivent
    le seuil de D96 : un écart qui gêne, ou qui dure ; une variation faible et sans impact gênant n'en
    produit pas. Un flux gardé dont la dernière occurrence sort de sa tolérance ou de sa fenêtre, ou n'est pas
    reçue, se propose à corriger ou à arrêter dès la première fois (D96, #575). Une **réserve en attente** (glossaire, D96) n'en produit pas non plus : le suivi dit une
