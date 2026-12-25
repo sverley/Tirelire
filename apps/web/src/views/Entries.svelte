@@ -113,7 +113,7 @@
       editingId,
     );
     if (!r.ok) return void (error = r.message);
-    app.applyEcriture(r.ecriture);
+    if (!app.applyEcriture(r.ecriture)) return;
     showForm = false;
     editingId = undefined;
   }

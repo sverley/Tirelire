@@ -17,6 +17,7 @@ import { EditError, editDivision, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
 import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, resumersOf, resumesSomething, undoOccurrence, undoResumption, unpairTransfer, type Patch } from './matching.js';
+import { gardeInconnu } from './protection.js';
 import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
@@ -102,7 +103,7 @@ function suite(...ecritures: Ecriture[]): Ecriture {
   for (const [i, e] of ecritures.entries()) {
     // Une part retirée puis posée de nouveau reste : `writeEcriture` retire après avoir posé.
     for (const s of e.subOperations) {
-      subOperations.set(s.id, s);
+      subOperations.set(s.id, gardeInconnu(subOperations.get(s.id), s));
       if (i > 0) retirees.delete(s.id);
     }
     for (const id of e.removedSubOperations ?? []) {

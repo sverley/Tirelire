@@ -32,7 +32,7 @@ import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, 
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import { resemblingPairs } from './paires.js';
 import { MESSAGE_PROTEGEE } from './protection.js';
-import { aPlat, aRelire, ecrireExtra, lireExtra, ranger, reecrire, type Rangee } from './rangement.js';
+import { aPlat, aRelire, ecrireExtra, lireExtra, memeJson, ranger, reecrire, type Rangee } from './rangement.js';
 import {
   createTableSQL,
   DATASET_ID_KEY,
@@ -492,8 +492,10 @@ export class LedgerStore {
       this.toucherVentilation(r['id'] as string, v['operation_id'] ?? null);
     }
     const existing = this.readRowState(t.name, r['id'] as string);
-    // La copie d'une part d'une version plus récente en garde l'inconnu (D100).
-    const inconnu = existing && !isDeleted(existing) ? undefined : (r['fromNewer'] as Record<string, SqlValue> | undefined);
+    // La copie d'une part d'une version plus récente en garde l'inconnu, qu'elle prenne ou non la place d'une part vivante
+    // (D100). Une part qui n'en dit rien, ou qui dit le sien, garde celui de sa ligne.
+    const porte = r['fromNewer'] as Record<string, SqlValue> | undefined;
+    const inconnu = existing && !isDeleted(existing) && memeJson(porte ?? existing.rangee.extra, existing.rangee.extra) ? undefined : porte;
     const plat = inconnu ? reecrire(t, ranger(t, inconnu), v) : existing ? reecrire(t, existing.rangee, v) : v;
     if (existing && sameValues(existing.v, plat)) return;
     this.transaction(() => this.writeRow({ t: t.name, id: r['id'] as string, hlc: this.tick(), v: plat }));
@@ -639,9 +641,15 @@ export class LedgerStore {
     for (const op of [actuelle, operationId]) if (typeof op === 'string' && this.protegees.has(op) && !this.structures.has(op)) this.structures.set(op, this.structureDe(op));
   }
 
-  /** Le nombre de parts d'une opération, leur mode de répartition et leur niveau : ce qu'un geste d'ici ne change pas dans une ventilation protégée. */
+  /**
+   * Le nombre de parts d'une opération, leur mode de répartition, leur niveau et ce qu'elles portent d'une version plus
+   * récente : ce qu'un geste d'ici ne change pas dans une ventilation protégée. Une valeur gardée sous le nom d'une
+   * colonne qui se corrige — catégorie, tirelire, date — n'en est pas.
+   */
   private structureDe(operationId: string): string {
-    return JSON.stringify(this.db.exec(`SELECT id, parent_id, share FROM ${PARTS_TABLE} WHERE operation_id = ? AND deleted_at IS NULL ORDER BY id`, [operationId])[0]?.values ?? []);
+    const corrigibles = new Set(TABLES.subOperations!.columns.map((c) => c.col).filter((c) => c !== 'share' && c !== 'parent_id'));
+    const lignes = this.db.exec(`SELECT id, parent_id, share, ${EXTRA_COLUMN} FROM ${PARTS_TABLE} WHERE operation_id = ? AND deleted_at IS NULL ORDER BY id`, [operationId])[0]?.values ?? [];
+    return JSON.stringify(lignes.map(([id, parent, share, extra]) => [id, parent, share, Object.entries(lireExtra(extra).valeurs ?? {}).filter(([k]) => !corrigibles.has(k)).sort(([a], [b]) => (a < b ? -1 : 1))]));
   }
 
   /** Refuse le geste qui a changé la structure d'une ventilation protégée ; supprimer l'opération entière reste possible. */

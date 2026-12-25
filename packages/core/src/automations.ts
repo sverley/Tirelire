@@ -12,7 +12,7 @@
  * chaque champ renseigné écrasant ce qu'une règle moins prioritaire avait posé, les champs vides
  * laissant en place. Il n'y a pas de détection de conflit ; le rang tranche.
  */
-import { memeStructure, ventilationsProtegees } from './protection.js';
+import { gardeInconnu, memeStructure, ventilationsProtegees } from './protection.js';
 import { copiesByOperation, lectureUnie, surLectureUnie } from './copies.js';
 import { liveSubOperations } from './suboperations.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
@@ -323,12 +323,15 @@ function restoreVentilation(patch: Patch, existing: SubOperation[], source: SubO
   patch.removedSubOperations!.push(...existing.filter((s) => !gardees.has(s.id)).map((s) => s.id));
 }
 
-/** Les deux ventilations disent-elles la même chose, à tous leurs niveaux, identifiants et ordre des parts mis à part ? */
+/**
+ * Les deux ventilations disent-elles la même chose, à tous leurs niveaux, identifiants et ordre des parts mis à part, ce
+ * que seule une version plus récente comprend compris (D100) ?
+ */
 function sameVentilation(a: SubOperation[], b: SubOperation[]): boolean {
   const lire = (subs: SubOperation[], parent?: Id): string[] =>
     subs
       .filter((s) => s.parentId === parent)
-      .map((s) => JSON.stringify([s.categoryId ?? null, s.tirelireId ?? null, s.share.kind, s.share.kind === 'fixed' ? s.share.amount : s.share.kind === 'percent' ? s.share.pct : null, s.replenishment ?? null, s.date ?? null, lire(subs, s.id)]))
+      .map((s) => JSON.stringify([s.categoryId ?? null, s.tirelireId ?? null, s.share.kind, s.share.kind === 'fixed' ? s.share.amount : s.share.kind === 'percent' ? s.share.pct : null, s.replenishment ?? null, s.date ?? null, Object.entries(s.fromNewer ?? {}).sort(([x], [y]) => (x < y ? -1 : 1)), lire(subs, s.id)]))
       .sort();
   return a.length === b.length && JSON.stringify(lire(a)) === JSON.stringify(lire(b));
 }
@@ -376,7 +379,7 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
     const ventilationChanged = !!after.restored || (!after.keepsVentilation && (subs.length !== now.allocation.length || !sameAllocation(now.allocation, after.allocation)));
     const changed = now.state !== after.state || now.oneOff !== after.oneOff || ventilationChanged;
     const diff: AutomationDiff = { operation: op, before: now, after, changed };
-    if (changed && protegees.has(op.id) && !after.keepsVentilation && !memeStructure(subs, ventilationApres(diff).subOperations)) Object.assign(diff, { changed: false, leftAsIs: true });
+    if (changed && protegees.has(op.id) && !after.keepsVentilation && !memeStructure(subs, ventilationApres(diff).subOperations, !!after.restored)) Object.assign(diff, { changed: false, leftAsIs: true });
     lus.set(op.id, diff);
     return diff;
   };
@@ -391,8 +394,9 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
     if (!after || lu!.leftAsIs || after.keepsVentilation) return parts(id);
     if (after.restored) return after.restored;
     const patch = emptyPatch();
+    const avant = new Map(parts(id).map((s) => [s.id, s]));
     replaceVentilation(patch, id, parts(id), after.allocation, 'automation');
-    return patch.subOperations;
+    return patch.subOperations.map((s) => gardeInconnu(avant.get(s.id), s));
   };
   return [...libres.values()].map((op) => lire(op)!);
 }

@@ -79,8 +79,7 @@
     if (!correction) return;
     const r = plannedCorrection(app.ledger, correction.flowId, correction.date, inputToCents(correction.montant), correction.jour);
     if (!r.ok) return void (erreurCorrection = r.message);
-    app.applyPatch(r.patch);
-    correction = undefined;
+    if (app.applyPatch(r.patch)) correction = undefined;
   }
 
   function masquer(cle: string, m: ForecastMovement) {

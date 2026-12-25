@@ -82,8 +82,8 @@ function resteInconnu(ancien: unknown, d: Description): Record<string, unknown> 
 
 /**
  * `nouveau`, écrit par cette version, avec les champs inconnus que portait `ancien`. Un élément de liste est conservé
- * quand il désigne les mêmes lignes ; plusieurs qui désignent les mêmes se suivent dans l'ordre ; un élément qui n'en
- * désigne aucune l'est s'il est inchangé.
+ * quand il désigne les mêmes lignes : parmi plusieurs qui désignent les mêmes, un élément inchangé se retrouve d'abord
+ * lui-même, et les autres se suivent dans l'ordre. Un élément qui n'en désigne aucune l'est s'il est inchangé.
  */
 export function fusionner(ancien: unknown, nouveau: unknown, d: Description): unknown {
   if (d.genre === 'liste') {
@@ -93,11 +93,15 @@ export function fusionner(ancien: unknown, nouveau: unknown, d: Description): un
       return refs.length ? refs.sort().join('\u0001') : undefined;
     };
     const libres: Array<{ e: unknown; cle: string | undefined }> = ancien.map((e: unknown) => ({ e, cle: designe(e) }));
-    return nouveau.map((n) => {
-      const cle = designe(n);
-      const i = libres.findIndex((x) => x.cle === cle && (cle !== undefined || memeJson(elaguer(x.e, d.de), n)));
-      if (i < 0) return n;
-      return fusionner(libres.splice(i, 1)[0]!.e, n, d.de);
+    const cles = nouveau.map(designe);
+    const prendre = (trouve: (x: { e: unknown; cle: string | undefined }) => boolean) => {
+      const i = libres.findIndex(trouve);
+      return i < 0 ? undefined : libres.splice(i, 1)[0];
+    };
+    const inchanges = nouveau.map((n, k) => prendre((x) => x.cle === cles[k] && memeJson(elaguer(x.e, d.de), n)));
+    return nouveau.map((n, k) => {
+      const garde = inchanges[k] ?? (cles[k] === undefined ? undefined : prendre((x) => x.cle === cles[k]));
+      return garde ? fusionner(garde.e, n, d.de) : n;
     });
   }
   if (d.genre === 'valeur' || !estObjet(ancien) || !estObjet(nouveau)) return nouveau;
