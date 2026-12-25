@@ -28,6 +28,7 @@
     charges,
     suivre,
     aide,
+    avis,
     onenregistrer,
     onannuler,
   }: {
@@ -41,6 +42,8 @@
     /** Sur une proposition : la ventilation proposée pour un montant (#393, point 9). */
     suivre?: ((montant: Cents) => AllocationLine[]) | undefined;
     aide?: Snippet;
+    /** Ce qu'il y a à savoir avant d'enregistrer ce montant (#28, point 6). */
+    avis?: ((montant: Cents) => string | undefined) | undefined;
     onenregistrer: (montant: Cents, allocation: AllocationLine[]) => void;
     onannuler: () => void;
   } = $props();
@@ -86,6 +89,11 @@
     return v.ok ? v : undefined;
   });
 
+  const lAvis = $derived.by(() => {
+    const c = inputToCents(montant);
+    return c !== undefined && c > 0 ? avis?.(c) : undefined;
+  });
+
   function enregistrer(e: Event) {
     e.preventDefault();
     const v = validerCorrection(montant, parts, noms);
@@ -101,6 +109,7 @@
   <div class="grid">
     <label class="f">Montant de l’ordre permanent (€) <input bind:value={montant} inputmode="decimal" /></label>
   </div>
+  {#if lAvis}<p class="small premier-virement" role="status" style="margin:0">{lAvis}</p>{/if}
   <VentilationOrdre
     montant={inputToCents(montant) ?? 0}
     allocation={allocationDeSaisie(parts)}

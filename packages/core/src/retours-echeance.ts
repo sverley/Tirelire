@@ -10,10 +10,11 @@
  */
 import { actionAllocation } from './automations.js';
 import {
+  closedAccountIds,
   indexLedger,
   placementGaps,
   placementGapsAt,
-  settledForTirelire,
+  withoutGap,
   tirelireComponents,
   type ComponentEffect,
   type LedgerIndex,
@@ -41,6 +42,7 @@ export interface PaymentsReading {
   /** La fin de la période suivante. */
   nextEnd: ISODate;
   tracked: (accountId: Id) => boolean;
+  /** Un compte au solde inconnu, ou clos : aucun retour ne s'y propose. */
   unknown: (accountId: Id) => boolean;
   /** Par tirelire, sur les seuls comptes au solde connu : ceux de la période, et ceux de la suivante. */
   current: Map<Id, UpcomingPayment[]>;
@@ -83,7 +85,10 @@ export function readUpcomingPayments(ledger: Ledger, period: Period, from: ISODa
 
   const reading = period.start <= today;
   const nextEnd = reading ? nextPeriod(period, ledger.settings.periodStartDay).end : period.end;
-  const idx = indexLedger(withPlannedOperations(ledger, today, nextEnd).ledger);
+  // Un ordre enregistré vers ou depuis un compte clos ne se suppose pas exécuté : la position prévue ne le compte pas (#12).
+  const closed = closedAccountIds(ledger, from);
+  const read = closed.size ? { ...ledger, plannedFlows: ledger.plannedFlows.filter((f) => f.kind !== 'transfer' || ![f.accountId, f.counterpartAccountId].some((id) => id && closed.has(id))) } : ledger;
+  const idx = indexLedger(withPlannedOperations(read, today, nextEnd).ledger, from);
   const memo = <T>(f: (id: Id) => T) => {
     const lus = new Map<Id, T>();
     return (id: Id): T => {
@@ -92,7 +97,7 @@ export function readUpcomingPayments(ledger: Ledger, period: Period, from: ISODa
     };
   };
   const tracked = memo((id) => tracksOperations(ledger, id));
-  const unknown = memo((id) => !accounts.has(id) || !hasKnownBalance(ledger, accounts.get(id)!));
+  const unknown = memo((id) => closed.has(id) || !accounts.has(id) || !hasKnownBalance(ledger, accounts.get(id)!));
   const current = new Map<Id, UpcomingPayment[]>();
   const next = new Map<Id, UpcomingPayment[]>();
   for (const e of idx.tireliresById.values()) {
@@ -158,8 +163,8 @@ export function gapsWithPayments(e: Tirelire, lu: PaymentsReading, real: LedgerI
       for (const x of effects) if (x.amount > 0) orders.set(x.accountId, (orders.get(x.accountId) ?? 0) + x.amount);
     }
   } else excess = placementGaps(e, real, from);
-  // Avec un compte tiers hors du placement, le règlement couvre tout (D04, #701).
-  excess = excess.filter((g) => !settledForTirelire(e, idx.accountsById.get(g.accountId)));
+  // Avec un compte tiers hors du placement, le règlement couvre tout (D04, #701) ; avec un compte clos, rien ne se vire (#12).
+  excess = excess.filter((g) => !withoutGap(e, g.accountId, idx));
   if (later.length > 0) {
     const end = at(lu.nextEnd);
     const payers = new Set(later.map((p) => p.accountId));

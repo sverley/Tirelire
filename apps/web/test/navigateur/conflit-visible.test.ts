@@ -25,7 +25,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest
 import initSqlJs from 'sql.js';
 import type { HTTPRequest, Page } from 'puppeteer-core';
 import { createInvitation, LedgerStore, exampleLedger } from '@tirelire/core';
-import { relaySync } from '../../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 import { RelaisEnMemoire } from '../relaisEnMemoire.js';
 

@@ -83,7 +83,7 @@ import {
   type Ledger,
   type Plan,
 } from '@tirelire/core';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 import { relie } from './jeuDEssai';
 

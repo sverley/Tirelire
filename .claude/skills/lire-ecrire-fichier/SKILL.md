@@ -1,6 +1,6 @@
 ---
 name: lire-ecrire-fichier
-description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories), le construire ou le reprendre d'ensemble, comme l'assistant, par le budget JSON, répondre à ce que le plan propose (ordres permanents, opérations prévues, manque d'une échéance), régler la période, le coussin et l'arrondi, sauvegarder le fichier, en remplacer les données —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
+description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, tel que l'application le montrerait — soldes, plan, alertes, opérations —, et y écrit aussi, comme une instance de l'application — importer un relevé, classer, ventiler, rapprocher, saisir, construire et corriger le budget (comptes, revenus et charges fixes, tirelires et besoins, catégories), le construire ou le reprendre d'ensemble, comme l'assistant, par le budget JSON, répondre à ce que le plan propose (ordres permanents, opérations prévues, manque d'une échéance), régler la période, le coussin et l'arrondi, sauvegarder le fichier, en remplacer les données, le synchroniser avec les autres appareils par le relais —, seulement ce que l'utilisateur a validé, par la ligne de commande du cœur ; ce qui a été écrit revient à l'application par le relais ou par un paquet. À charger quand une session doit lire, commenter ou modifier les données d'un fichier de Tirelire.
 ---
 
 # Lire et écrire un fichier de Tirelire
@@ -32,6 +32,7 @@ recopie rien ; affiche-la, depuis la racine d'un clone du dépôt :
 Dis-le à l'utilisateur avant de lire un fichier réel :
 
 - la commande lit le fichier sur la machine où elle tourne, et ne fait partir aucune requête (I7) ;
+  `synchroniser` est la seule qui sorte, vers le relais, et seulement validée ;
 - mais ce que la session lit de sa sortie, le client de la session l'envoie à son fournisseur ;
 - et une session cloud garde le fichier dans son conteneur le temps de la session.
 
@@ -129,13 +130,13 @@ jour avec le clone du dépôt.
 
 ## Ce qui se fait dans l'application
 
-La synchronisation par le relais et en direct ne se fait pas encore par la ligne de commande : elle se
-fait dans l'application. Dis-le à l'utilisateur s'il la demande.
+La synchronisation en direct ne se fait pas encore par la ligne de commande : elle se fait dans
+l'application. Dis-le à l'utilisateur s'il la demande.
 
-## Relier la session à l'application, avant le premier paquet
+## Relier la session à l'application, avant la première synchronisation ou le premier paquet
 
-Un paquet est chiffré avec la clé du jeu de données : sans elle, `faire-paquet` et `recevoir-paquet`
-refusent. Elle vient de l'application, par une invitation :
+Ce qui s'échange est chiffré avec la clé du jeu de données : sans elle, `synchroniser`, `faire-paquet` et
+`recevoir-paquet` refusent. Elle vient de l'application, par une invitation :
 
 1. Demande à l'utilisateur d'inviter depuis l'application : Plus → Synchronisation, « Inviter un autre
    appareil », « Copier l'invitation ». Qui a l'invitation lit et modifie toutes ses données.
@@ -144,12 +145,14 @@ refusent. Elle vient de l'application, par une invitation :
 3. `rejoindre <fichier> --invitation <ce fichier>` propose, puis se valide comme une écriture. Le fichier
    est du même jeu, puisqu'il vient de l'application : la commande n'en prend que la clé. Avant de valider,
    dis à l'utilisateur ce que rend « text » : il dit notamment quand des appareils seront à réinviter.
-4. Dis à l'utilisateur qu'il peut supprimer le fichier de l'invitation.
+4. Dis à l'utilisateur qu'il peut supprimer le fichier de l'invitation, et par où les données viendront
+   (« next ») : si elle portait un relais, par `synchroniser` ; sinon, par un paquet. S'il ne veut pas du
+   relais que porte l'invitation, `--sans-relais`.
 
 **Un fichier par jeu de données.** Un foyer et un pot commun de vacances sont deux jeux : deux fichiers, chacun
 avec ce qui décrit son instance à côté. `rejoindre` sur le fichier d'un autre jeu refuse, code 1. Rejoindre à
 côté, c'est donner un nouveau chemin, où il n'y a pas encore de fichier, dans un dossier qui existe et hors du
-clone du dépôt : la commande y crée le jeu, vierge ; ses données viennent par un paquet de l'application. En
+clone du dépôt : la commande y crée le jeu, vierge ; ses données viennent par `synchroniser` ou par un paquet de l'application. En
 changer, le renommer ou le retirer, c'est changer de fichier, ou renommer ou supprimer le fichier et son
 `.instance.json` ensemble — jamais sans que l'utilisateur l'ait demandé.
 
@@ -165,8 +168,46 @@ sans passer par la conversation, et la colle dans Synchronisation, « Rejoindre 
 `changer-cle <fichier>` exclut quelqu'un, ou un appareil perdu : elle propose, puis se valide, sans toucher aux
 données, et écrit la nouvelle invitation comme `inviter`, à ne pas lire non plus. Avant de valider, dis à
 l'utilisateur ce que rendent « text » et « notice » : chaque autre appareil, son application comprise, ne se
-synchronisera plus sans cette invitation ; la ligne de commande ne le leur apprend pas ; ce que la personne
-exclue a déjà reçu, elle le garde.
+synchronisera plus sans cette invitation ; ce que la personne exclue a déjà reçu, elle le garde. Rien n'est
+encore parti : quand un relais est renseigné, propose ensuite `synchroniser`, qui prévient les autres appareils.
+
+## Synchroniser par le relais
+
+Le relais est un site qui garde un temps les données chiffrées, pour des appareils qui ne sont pas ouverts
+ensemble.
+
+### L'adresse
+
+- L'invitation de l'application apporte la clé et l'adresse. Quand aucun relais n'est renseigné, ou que
+  l'invitation n'en portait pas, demande l'adresse à l'utilisateur, et donne-la par `--relais`. Elle n'est
+  pas un secret ; ne la choisis ni ne la devines jamais.
+- Pour cesser de s'en servir : `arreter-relais`, seulement si l'utilisateur le demande.
+
+### À chaque synchronisation
+
+1. `synchroniser` propose, sans que rien parte. Montre à l'utilisateur la proposition, l'avertissement
+   (« warning ») compris, l'adresse, ce qui sera déposé et où ; dis-lui que ce qui sera reçu s'écrira dans le
+   fichier sans pouvoir être montré d'avance. Attends sa réponse, à chaque fois : un accord ne vaut que pour
+   une synchronisation.
+2. Validée, montre-lui ce qu'elle a rendu : chaque ligne modifiée des deux côtés, l'heure en avance d'un
+   appareil, ce qui est à savoir (« toKnow »), les données qui manquent encore, l'annonce qui reste à faire.
+3. Code 3 : commencée sans aboutir. Dis pourquoi, dans les mots rendus, et propose de relancer.
+
+Rien ne tourne en arrière-plan : pour voir si l'autre appareil est arrivé, ou a répondu, relance
+`synchroniser`, avec l'accord de l'utilisateur.
+
+### Avec une invitation que fait la session
+
+- Synchronise avant d'inviter : l'autre appareil trouve ainsi les données au relais, même si la session
+  s'arrête.
+- Pour un jeu que la session a créé : `inviter`, qui lui donne sa clé ; `synchroniser` avec `--relais` ; puis
+  `inviter` de nouveau : l'invitation porte alors le relais, et c'est celle-là que l'utilisateur prend.
+
+### Sans relais, ou quand il ne répond pas
+
+- Le paquet reste la voie sans relais (« Le retour à l'application »).
+- Dans une session cloud, le réseau peut refuser l'adresse du relais : dis-le à l'utilisateur, et passe par un
+  paquet.
 
 ## Ce qui sort, avant le premier paquet
 
@@ -175,13 +216,14 @@ Dis-le à l'utilisateur avant de faire le premier paquet :
 - le paquet porte les données, chiffrées : seul un appareil qui a la clé du jeu l'ouvre ;
 - il se pose hors du clone du dépôt, à côté du fichier ;
 - une session cloud ne garde le fichier, ce qui décrit son instance et ses paquets que le temps de
-  la session : le paquet se rapporte avant qu'elle finisse, sans quoi ce qui a été écrit reste dans
+  la session : le paquet se rapporte, ou la synchronisation se fait, avant qu'elle finisse, sans quoi ce qui a été écrit reste dans
   le conteneur, et n'arrive jamais dans l'application.
 
 ## Le retour à l'application
 
-- Après avoir écrit, fais un paquet et donne-le à l'utilisateur : il l'importe dans son application,
-  Réglages, « Importer un paquet… ». Ce qu'il a fait dans l'application entre-temps est gardé.
+- Par le relais, s'il y en a un (« Synchroniser par le relais »). Sinon, après avoir écrit, fais un paquet et
+  donne-le à l'utilisateur : il l'importe dans son application, Réglages, « Importer un paquet… ». Ce qu'il a
+  fait dans l'application entre-temps est gardé.
 - Ne fais jamais revenir le fichier par « Importer un fichier… » : il remplace toutes les données, et
   perdrait ce que l'application a fait depuis l'export.
 - Les lignes modifiées des deux côtés, l'application les montre à l'import, écran Synchronisation.

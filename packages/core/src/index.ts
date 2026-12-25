@@ -44,13 +44,14 @@ export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, Pla
 export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
 export {
-  checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, receiveBundleFile, runSync, SYNC_FORMAT,
+  checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, noteArrival, receiveBundleFile, runSync, SYNC_FORMAT,
   type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type DataMessage, type KeyReplacedMessage, type RequestMessage, type StateBundle, type SyncMessage, type SyncResult, type Transport,
 } from './sync.js';
-export { awaitingRest, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
+export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export * from './invitation.js';
+export { announceKeyChange, delaiDuDepot, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
@@ -67,6 +68,7 @@ export * from './ecran-import.js';
 export * from './aides.js';
 export * from './ecran-configuration.js';
 export * from './ecran-comptes.js';
+export { closedAccountRemainders, closingTransfer, CLOSING_GESTURE, type ClosedAccountRef, type ClosedAccountRemainder, type ClosingTransfer } from './comptes-clos.js';
 export * from './ecran-flux.js';
 export * from './ecran-tirelires.js';
 export * from './ecran-categories.js';

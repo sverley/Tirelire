@@ -29,10 +29,10 @@
  * synchronisation suivante.
  */
 import { datasetKey, needsNewInvitation, noteKeyReplaced, openMessage } from './enveloppe.js';
-import { enterRoom, forgetRoom, noteReading, type RoomReading } from './salons.js';
+import { enterRoom, forgetRoom, noteReading, roomDeposited, roomRequest, type RoomReading } from './salons.js';
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_RETIRE } from './sauvegarde.js';
 import { FormatRefused, knowledgeCovers, knowledgeUnion, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult } from './store.js';
-import { applyBundle, bundleCovered, checkDataMessage, checkSameDataset, checkSyncFormat, clockOf, exportBundle, exportRequest, isKeyReplacedMessage, JOUR_MS, readRequest, restNeeded, writeRequest, type ClockAhead, type DataMessage, type KeyReplacedMessage, type StateBundle } from './sync.js';
+import { applyBundle, bundleCovered, checkDataMessage, checkSameDataset, checkSyncFormat, clockOf, exportBundle, exportRequest, isKeyReplacedMessage, JOUR_MS, readRequest, restNeeded, writeRequest, type ClockAhead, type DataMessage, type KeyReplacedMessage, type PendingRequest, type StateBundle } from './sync.js';
 
 /** Un dépôt lu : son numéro, et le message qu'il porte, ou pourquoi son enveloppe ne s'ouvre pas. */
 export interface Deposit {
@@ -247,6 +247,19 @@ export interface DepositToMake {
   accepted(id: number): void;
 }
 
+/** La demande est-elle à déposer ? */
+const requestDue = (request: PendingRequest) => !!request.arrival || (restNeeded(request) && request.id === undefined);
+
+/**
+ * Ce que l'instance a à déposer dans ce salon d'après ce qu'elle en retient, sans rien y lire ni rien changer :
+ * les lignes de ses changements, et si une demande part. La lecture qui précède tout dépôt peut encore y changer
+ * quelque chose. Rien dans le salon d'une clé remplacée.
+ */
+export function depositsDue(store: LedgerStore, room: string): { rows: number; request: boolean } {
+  if (needsNewInvitation(store)) return { rows: 0, request: false };
+  return { rows: store.rowsNewerThan(JSON.parse(roomDeposited(store, room) ?? '{}') as Knowledge).length, request: requestDue(roomRequest(store, room)) };
+}
+
 /**
  * Le prochain dépôt à faire, s'il en reste : d'abord les changements que les dépôts ordinaires n'ont pas
  * encore portés, puis la demande, puis les réponses aux demandes des autres. Rien dans le salon d'une clé remplacée.
@@ -269,7 +282,7 @@ export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | 
     };
 
   const request = readRequest(store);
-  if (request.arrival || (restNeeded(request) && request.id === undefined)) {
+  if (requestDue(request)) {
     const message = exportRequest(store, name);
     const accepted = (id: number) => {
       const { arrival: _arrivee, ...reste } = readRequest(store);

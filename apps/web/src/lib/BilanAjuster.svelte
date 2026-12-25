@@ -13,10 +13,17 @@
   import PropositionsBudget from './PropositionsBudget.svelte';
   import SeriesReperees from './SeriesReperees.svelte';
   import TireliresProposees from './TireliresProposees.svelte';
-  import { remainingToTransfer, surplusReading, type PlanTransfer, type SurplusReading, type ToAdjust } from '@tirelire/core';
+  import { CLOSING_GESTURE, closingTransfer, remainingToTransfer, surplusReading, type BalanceWarningAlert, type PlanTransfer, type SurplusReading, type ToAdjust } from '@tirelire/core';
 
   /** `ouvrir` : la proposition que montre d'abord l'écran, par sa clé (#570, point 12). */
   let { aAjuster, nbPoints, hasImported, ouvrir }: { aAjuster: ToAdjust; nbPoints: number; hasImported: boolean; ouvrir?: string | undefined } = $props();
+
+  type ResteDuCompteClos = Extract<BalanceWarningAlert, { code: 'closedAccountBalance' }>;
+  /** Le virement de fermeture d'un compte clos, tel que le point le dit : une saisie, écrite d'un geste (#12, point 9). */
+  function enregistrerLaFermeture(accountId: string) {
+    const f = closingTransfer(app.ledger, accountId, app.asOf);
+    if (f) app.applyEcriture(f.ecriture);
+  }
 
   /** Les deux blocs qui ouvrent un panneau : un seul à la fois sur l'écran (#458, point 8 ; #459, point 9). */
   let series = $state<ReturnType<typeof SeriesReperees>>();
@@ -165,10 +172,23 @@
   {/if}
 {/if}
 
+<!-- Ce qu'il reste sur un compte clos (#12, points 8 à 11) : son message dit ce que le geste écrira, avant tout clic (I10). -->
+{#snippet gesteDuCompteClos(w: ResteDuCompteClos)}
+  <div class="actions" style="margin:6px 0 0" data-compte-clos={w.accountId}>
+    {#if w.transfer}
+      <button class="btn small primary" type="button" aria-label={`${CLOSING_GESTURE} : « ${w.accountName} »`} onclick={() => enregistrerLaFermeture(w.accountId)}>{CLOSING_GESTURE}</button>
+    {:else if w.kind === 'unallocatedTransfer'}
+      <button class="btn small" type="button" aria-label={`Voir les opérations : « ${w.accountName} »`} onclick={() => app.go('operations')}>Voir les opérations</button>
+    {:else}
+      <button class="btn small" type="button" aria-label={`Ouvrir le compte : « ${w.accountName} »`} onclick={() => app.ouvrirLeCompte(w.accountId)}>Ouvrir le compte</button>
+    {/if}
+  </div>
+{/snippet}
+
 {#if aAjuster.warnings.length}
   <div class="warnings">
     {#each aAjuster.warnings as w, i (i)}
-      <div data-periode-avertie={w.period.key}>{w.message}<span class="sub">{` · ${w.period.label}`}</span></div>
+      <div data-periode-avertie={w.period.key}>{w.message}<span class="sub">{` · ${w.period.label}`}</span>{#if w.code === 'closedAccountBalance'}{@render gesteDuCompteClos(w)}{/if}</div>
     {/each}
   </div>
 {/if}

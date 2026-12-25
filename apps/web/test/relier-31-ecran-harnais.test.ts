@@ -12,7 +12,7 @@ import { createAnswer, createInvitation, joinThroughRelay, joinWithInvitation, m
 import { app, attendre, ouvrirLApplication, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 import { deposes, ecrire, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
 import { CADENCE, LIMITE, relire } from '../src/lib/attente';
-import { relaySync, SILENCE } from '../src/lib/relay';
+import { relaySync, SILENCE } from '@tirelire/core';
 
 let ici: Transport;
 let refuserLaConnexion: ((e: Error) => void) | undefined;
