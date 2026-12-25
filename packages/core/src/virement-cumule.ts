@@ -47,11 +47,11 @@ import {
   type Patch,
 } from './matching.js';
 import type { Account, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, SubOperation, Tirelire } from './model.js';
-import { alive, countedOperations, isLocked, standingOrderTarget } from './model.js';
+import { alive, countedOperations, isLocked, monthsOf, realizedOccurrence, standingOrderTarget } from './model.js';
 import { formatCents } from './money.js';
 import { occurrenceDateOf } from './correspondance.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod } from './periods.js';
-import { computePlan, financingOrder, namedTirelires, requestAllocation, remainingToTransfer, type Plan, type PlanTransfer } from './plan.js';
+import { computePlan, financingOrder, monthlyEquivalent, namedTirelires, occurrenceRequest, requestAllocation, remainingToTransfer, type Plan, type PlanTransfer } from './plan.js';
 import { MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { operationsAsRead, readPartAs, transferDoubts } from './retours-virement.js';
 import { retainedSide, transferPairs, transferReader, uneSeuleRepartition } from './repartition-virement.js';
@@ -276,17 +276,60 @@ function ordreDuVirement(l: Ledger, v: Virement, transfer: PlanTransfer | undefi
   return f && { flowId: f.id, tirelires: namedTirelires(f, l), charges: !!transfer.perOrder!.find((o) => o.flowId === f.id)!.charges };
 }
 
-/** Le jour depuis lequel les ordres du compte sont rangés comme aujourd'hui (#25, point 12) : rien ne le stocke, il se lit au premier virement du plus récent d'entre eux. */
-function rangeDepuis(l: Ledger, transfer: PlanTransfer): ISODate {
-  const departs = transfer.perOrder!.map((o) => {
-    const f = l.plannedFlows.find((x) => x.id === o.flowId)!;
-    return nextOccurrence(f.periodicity, maxDate(f.periodicity.anchorDate, f.activeFrom ?? f.periodicity.anchorDate));
-  });
-  return departs.reduce(maxDate);
+/** L'ordre tel qu'il était quand il a fait un virement d'avant la division (#25, point 12). */
+interface OrdreDAlors extends OrdreDuVirement {
+  flow: PlannedFlow;
+  /** Les ordres nés de lui depuis. */
+  nes: PlannedFlow[];
+  /** Ce que valait chacune de ses occurrences, en positif : la sienne d'aujourd'hui, et la part des ordres nés de lui. */
+  montant: Cents;
 }
 
-/** Les occurrences que le virement couvre (#817, point 4 ; #835), parmi elles des « non reçues » ; celles du seul `flowId`, l'ordre qu'on sait l'avoir fait (#25, point 12). */
-function occurrencesCouvertes(l: Ledger, v: Virement, toutes: Couverte[], propositions: MatchProposal[], flowId?: Id): Couverte[] {
+/** Le premier virement d'un ordre. */
+const premierVirement = ({ periodicity: p, activeFrom }: PlannedFlow): ISODate => nextOccurrence(p, maxDate(p.anchorDate, activeFrom ?? p.anchorDate));
+
+/** Les tirelires que les virements d'un ordre ont servies jusqu'à celui-ci, sans lui ; aucune quand rien n'en reste. */
+function serviesAvant(l: Ledger, { op, autre }: Virement, parts: Map<Id, SubOperation[]>, flowId: Id): Set<Id> {
+  const ops = countedOperations(l.operations).filter((o) => o.id !== op.id && o.id !== autre?.id);
+  const parId = new Map(alive(l.operations).map((o) => [o.id, o]));
+  const siennes = ops.filter((o) => o.date <= op.date && realizedOccurrence(o, parId)?.flowId === flowId);
+  const paires = transferPairs(ops);
+  return new Set(siennes.flatMap((o) => [o.id, paires.get(o.id) ?? '']).flatMap((id) => (parts.get(id) ?? []).flatMap((x) => x.tirelireId ?? [])));
+}
+
+/**
+ * L'ordre d'alors, quand le virement est parti avant que son ordre soit divisé (#25, point 12) : cet ordre, et ceux du
+ * compte qui sont nés de lui depuis. Rien ne stocke la division : elle se lit au premier virement de ces ordres,
+ * postérieur au virement, dans une période d'après l'occurrence `reprise`. Un ordre dont les virements d'avant n'ont
+ * jamais servi les tirelires n'est pas né de lui. Rien quand l'ordre n'a pas changé depuis : le virement est de son
+ * montant, ou n'est que l'avance de son premier.
+ */
+function ordreDAlors(l: Ledger, v: Virement, transfer: PlanTransfer, connu: OrdreDuVirement, reprise: ISODate, parts: Map<Id, SubOperation[]>): OrdreDAlors | undefined {
+  const { op } = v;
+  const flow = l.plannedFlows.find((f) => f.id === connu.flowId)!;
+  if (Math.abs(op.amount) === Math.abs(flow.amount) || premierVirement(flow) > op.date) return undefined;
+  const depuis = budgetPeriodContaining(reprise, l.settings.periodStartDay).end;
+  const suivants = transfer.perOrder!.flatMap((o) => {
+    const f = l.plannedFlows.find((x) => x.id === o.flowId)!;
+    const premier = premierVirement(f);
+    return f.id !== flow.id && premier > op.date && premier > depuis ? [{ f, tirelires: namedTirelires(f, l), charges: !!o.charges }] : [];
+  });
+  if (!suivants.length) return undefined;
+  const servies = serviesAvant(l, v, parts, flow.id);
+  const nes = suivants.filter((x) => !servies.size || !x.tirelires.size || [...x.tirelires].some((id) => servies.has(id)));
+  if (!nes.length) return undefined;
+  return {
+    flowId: flow.id,
+    flow,
+    nes: nes.map((x) => x.f),
+    montant: Math.abs(flow.amount) + Math.round(nes.reduce((s, x) => s + monthlyEquivalent(x.f.amount, x.f), 0) * monthsOf(flow.periodicity)),
+    tirelires: new Set([connu, ...nes].flatMap((x) => [...x.tirelires])),
+    charges: connu.charges || nes.some((x) => x.charges),
+  };
+}
+
+/** Les occurrences que le virement couvre (#817, point 4 ; #835), parmi elles des « non reçues » ; celles du seul `flowId`, l'ordre qu'on sait l'avoir fait (#25, point 12), dont chacune valait `alors` avant la division. */
+function occurrencesCouvertes(l: Ledger, v: Virement, toutes: Couverte[], propositions: MatchProposal[], flowId?: Id, alors = 0): Couverte[] {
   const { op, autre } = v;
   const montant = -op.amount;
   const cotes = [op, ...(autre ? [autre] : [])];
@@ -308,13 +351,14 @@ function occurrencesCouvertes(l: Ledger, v: Virement, toutes: Couverte[], propos
     return undefined;
   })();
   if (!reprise) return [];
-  let reste = montant - reprise.amount;
+  let reste = montant - Math.max(reprise.amount, alors);
   const out = [reprise];
   for (const o of nonRecues) {
     if (o.key === reprise.key || o.date >= op.date) continue;
-    if (o.amount > reste) break;
+    const valait = Math.max(o.amount, alors);
+    if (valait > reste) break;
     out.push(o);
-    reste -= o.amount;
+    reste -= valait;
   }
   return out;
 }
@@ -326,15 +370,16 @@ const soldeDeDepartNul = (l: Ledger, id: Id): Ledger => ({ ...l, accounts: l.acc
 const paieUneDepense = (l: Ledger, id: Id): boolean =>
   alive(l.plannedFlows).some((f) => f.accountId === id && f.kind !== 'transfer' && f.amount < 0) || alive(l.operations).some((o) => o.accountId === id && o.origin === 'manual' && o.amount < 0 && !o.transferAccountId);
 
-/** La part de chaque tirelire dans l'ordre, en positif, additionnée sur ces occurrences : celle qu'il pose à chaque virement (`flowAllocation`), lue dans son sens quel que soit le signe écrit (D60). */
-function partsDesOrdres(l: Ledger, occurrences: Couverte[]): Map<Id, Cents> {
+/** La part de chaque tirelire dans l'ordre, en positif, additionnée sur ces occurrences : celle qu'il pose à chaque virement (`flowAllocation`), lue dans son sens quel que soit le signe écrit (D60) ; celles de l'ordre d'avant la division portent aussi les parts des ordres nés de lui (#25). */
+function partsDesOrdres(l: Ledger, occurrences: Couverte[], alors?: OrdreDAlors): Map<Id, Cents> {
   const out = new Map<Id, Cents>();
   const categories = new Map(alive(l.categories).map((c) => [c.id, c]));
-  for (const { flow } of occurrences) {
+  const portees = occurrences.flatMap(({ flow }) => [{ flow, fois: 1 }, ...(alors?.flowId === flow.id ? alors.nes.map((f) => ({ flow: f, fois: monthsOf(flow.periodicity) / monthsOf(f.periodicity) })) : [])]);
+  for (const { flow, fois } of portees) {
     const lignes = flowAllocation(flow, categories) ?? [];
     const montants = resolveShares(flow.amount, lignes.map((x, i) => ({ id: `p${i}`, operationId: flow.id, share: x.share })));
     lignes.forEach((x, i) => {
-      if (x.tirelireId) out.set(x.tirelireId, (out.get(x.tirelireId) ?? 0) + Math.sign(flow.amount) * (montants.get(`p${i}`) ?? 0));
+      if (x.tirelireId) out.set(x.tirelireId, (out.get(x.tirelireId) ?? 0) + Math.sign(flow.amount) * Math.round(fois * (montants.get(`p${i}`) ?? 0)));
     });
   }
   return out;
@@ -537,11 +582,10 @@ function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { p
   // L'ordre qui l'a fait, s'il en reprend une occurrence, ne sert que ses tirelires (#25, point 12) ; sinon, tout le compte.
   const connu = ordreDuVirement(l, v, transfer, propositions());
   const siennes = connu && occurrencesCouvertes(l, v, nonRecues, propositions(), connu.flowId);
-  // Parti avant que les ordres du compte soient rangés ainsi, il a servi tout le compte, et s'y répartit encore.
-  const range = siennes?.length ? rangeDepuis(l, transfer!) : undefined;
-  const avantLaDivision = range !== undefined && op.date < range && siennes![0]!.date < range;
-  const ordre = range !== undefined && !avantLaDivision ? connu : undefined;
-  const couvertes = ordre ? siennes! : occurrencesCouvertes(l, v, nonRecues, propositions());
+  // Parti avant que son ordre soit divisé, il sert ce que cet ordre servait, et chaque occurrence compte pour ce qu'elle valait.
+  const alors = siennes?.length ? ordreDAlors(l, v, transfer!, connu!, siennes[0]!.date, parts) : undefined;
+  const ordre = alors ?? (siennes?.length ? connu : undefined);
+  const couvertes = alors ? occurrencesCouvertes(l, v, nonRecues, propositions(), alors.flowId, alors.montant) : ordre ? siennes! : occurrencesCouvertes(l, v, nonRecues, propositions());
   const debut = budgetPeriodContaining(op.date, l.settings.periodStartDay).start;
   const charges = ordre && !ordre.charges ? 0 : (transfer?.charges?.remaining ?? 0) + (transfer?.charges?.amount ?? 0) * couvertes.filter((o) => o.date < debut).length;
   if (actuel.reste > 0 && actuel.reste <= charges) return undefined;
@@ -555,7 +599,7 @@ function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { p
   const manqueQuelquePart = tirelires.some((e) => transfer && remainingToTransfer(transfer, e.id));
   const lecture = lu === op.date || !manqueQuelquePart ? transfer : sien(computePlan(livre, lu));
   // Au solde inconnu, le retard se compte sur les ordres non reçus des périodes passées, celui que le virement reprend compris.
-  const enRetard = inconnu ? partsDesOrdres(l, [...new Map([...nonRecues, ...couvertes].filter((o) => o.date < debut).map((o) => [o.key, o])).values()]) : undefined;
+  const enRetard = inconnu ? partsDesOrdres(l, [...new Map([...nonRecues, ...couvertes].filter((o) => o.date < debut).map((o) => [o.key, o])).values()], alors) : undefined;
   // La part permanente est celle que le plan donne sur le solde inconnu ; un plan de plus seulement quand elle peut différer, et compter (point 16 ; #823, point 15).
   let permanente = paieUneDepense(l, compte.id) ? undefined : { t: transfer };
   const manque = (id: Id) => {
@@ -570,8 +614,9 @@ function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { p
   const forCharges = Math.min(montant, charges);
   let reste = montant - forCharges;
   const rangs = financingOrder(tirelires.map((e) => ({ tirelireId: e.id, tirelireName: e.name, cruise: Math.max(0, transfer?.breakdown.find((b) => b.tirelireId === e.id)?.cruise ?? 0) })), plan.lines);
-  // Parti avant la division, il sert d'abord chaque tirelire comme l'ordre d'alors, qui portait toute la demande du compte ; puis ce qui manque.
-  const dAlors = new Map(avantLaDivision && transfer ? requestAllocation({ breakdown: transfer.breakdown.filter((b) => rangs.some((r) => r.tirelireId === b.tirelireId)) }, plan.lines, reste, 1).flatMap((x) => (x.tirelireId && x.share.kind === 'fixed' ? [[x.tirelireId, x.share.amount] as const] : [])) : []);
+  // Parti avant la division, il sert d'abord chaque tirelire comme l'ordre d'alors, qui portait toute leur demande ; puis ce qui manque.
+  const demande = alors && transfer && occurrenceRequest({ permanent: 0, breakdown: transfer.breakdown.filter((b) => rangs.some((r) => r.tirelireId === b.tirelireId)) }, alors.flow.periodicity);
+  const dAlors = new Map((demande ? requestAllocation(demande, plan.lines, reste, 1) : []).flatMap((x) => (x.tirelireId && x.share.kind === 'fixed' ? [[x.tirelireId, x.share.amount] as const] : [])));
   reste -= [...dAlors.values()].reduce((s, x) => s + x, 0);
   const comblees = rangs.map((r) => {
     const du = manque(r.tirelireId);

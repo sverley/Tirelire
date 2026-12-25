@@ -579,10 +579,13 @@ seul (D11) —, sa répartition ne va qu'aux tirelires que cet ordre nomme, ne c
 ne sert la part des charges que s'il la porte. 400 € « TIRELIRE VACANCES » en retard de deux mois vont à Vacances,
 même si Taxe manque de 100 €. Un virement dont l'ordre n'est pas connu se répartit comme avant.
 
-Un virement parti avant la division et importé après se répartit encore entre toutes les tirelires du compte, comme
-l'ordre qui l'a viré : à chacune ce que le budget demande, puis ce qui manque. Le jour de la division ne se stocke pas ;
-il se lit au premier virement du plus récent des ordres du compte. Un virement daté d'avant, qui ne reprend pas non plus
-une occurrence de ce jour ou d'après, est parti avant.
+Un virement parti avant la division et importé après se répartit encore comme l'ordre d'alors : celui qui l'a viré,
+réuni aux ordres du compte nés de lui depuis. Il sert leurs tirelires à tous — à chacune ce que le budget demande, puis
+ce qui manque —, et leur part des charges ; chaque occurrence y compte pour leurs montants réunis : un virement du
+montant d'alors n'en reprend qu'une, et laisse « non reçus » les mois qui manquent. La division ne se stocke pas : un
+ordre est né depuis quand son premier virement est postérieur à celui-ci, et tombe dans une période d'après
+l'occurrence qu'il reprend. Ne compte pas un ordre dont les virements d'avant de celui qui a viré n'ont jamais servi les
+tirelires. Un virement du montant même de l'ordre d'aujourd'hui ne sert que lui.
 
 ### D22 · Trois états d'une opération, la vérité est ce qui est verrouillé
 
