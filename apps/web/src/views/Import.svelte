@@ -12,7 +12,7 @@
     fichierClasse,
     lireReleve,
     messageEchecImport,
-    numeroAMemoriser,
+    numeroAMemoriser, memoriserDOffice,
     preparerReleve,
     profilDuReleve,
     profilsEnregistres,
@@ -306,7 +306,7 @@
         <div class="grid">
           {#each accountKeys as k (k)}
             <label class="f">{k}
-              <select bind:value={profile.accountMap[k]}>
+              <select bind:value={profile.accountMap[k]} onchange={() => (rememberNumber[k] = memoriserDOffice(app.ledger, profile!.accountMap[k] ?? '', k))}>
                 <option value="">— ignorer</option>
                 {#each accounts as a}<option value={a.id}>{a.name}</option>{/each}
               </select>
@@ -354,7 +354,7 @@
     <div class="stat"><div class="v">{prep.counts.exact}</div><div class="k">Déjà connues</div></div>
     <div class="stat"><div class="v">{prep.counts.probable}</div><div class="k">Doublons probables</div></div>
     <div class="stat" data-memes-operations><div class="v">{apercu?.resumed ?? 0}</div><div class="k">Même opération</div></div>
-    <div class="stat"><div class="v">{prep.counts.unmapped}</div><div class="k">Comptes ignorés</div></div>
+    <div class="stat"><div class="v">{prep.counts.unmapped}</div><div class="k">Opérations ignorées</div></div>
   </div>
   {#if prep.unmappedAccounts.length}
     <p class="small muted">Ignoré : {prep.unmappedAccounts.join(', ')}</p>

@@ -300,10 +300,6 @@ function lireInconnues(db: Database, table: string, inconnues: LigneInconnue[], 
 function replacer(lignes: Map<string, LigneLue[]>, meta: Map<string, string | null>, inconnues: LigneInconnue[], gardees: Probleme[]): void {
   const lisibles: Array<{ l: LigneInconnue; t: TableDef; r: Rangee }> = [];
   const restent: LigneInconnue[] = [];
-  const garder = (l: LigneInconnue, message: string) => {
-    gardees.push({ table: l.table, id: l.id, message });
-    restent.push(l);
-  };
   for (const l of inconnues) {
     const t = tableByName(l.table);
     if (t) {
@@ -314,7 +310,7 @@ function replacer(lignes: Map<string, LigneLue[]>, meta: Map<string, string | nu
     } else if (l.table === SETTINGS && estUnReglage(l.id)) {
       const { value = null, ...extra } = l.data;
       const pb = settingProblem(l.id, value);
-      if (pb) garder(l, pb);
+      if (pb) gardees.push({ table: l.table, id: l.id, colonne: 'value', message: pb }), restent.push(l);
       else lignes.get(SETTINGS)!.push({ id: l.id, hlc: l.hlc, v: { value }, ...(Object.keys(extra).length ? { extra } : {}) });
     } else if (l.table === META && META_KEYS.includes(l.id)) meta.set(l.id, l.data['value'] === null || l.data['value'] === undefined ? null : String(l.data['value']));
     else restent.push(l);

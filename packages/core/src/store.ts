@@ -24,6 +24,7 @@
  * fabriqué qui l'omet, à son ouverture. Les lignes d'un autre jeu se refusent toujours, avant toute
  * écriture : seule une instance vierge prend l'identité d'un autre jeu, par une invitation (#740).
  */
+import { LIEU } from '#lieu';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { estUnReglage, settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
@@ -155,9 +156,9 @@ export class VentilationProtegee extends RowRefused {
 export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   illisible: 'Ce fichier n’est pas une base de données : ce n’est pas un fichier Tirelire.',
   etranger: 'Ce fichier est une base de données, mais pas un fichier Tirelire : il n’en porte pas le marqueur de format.',
-  ancien: `Ce fichier vient d’une version antérieure de Tirelire, dont le format n’est plus lu : cette version ouvre ses fichiers et ceux de la ${PREVIOUS_VERSION.name}.`,
+  ancien: `Ce fichier vient d’une version antérieure de Tirelire, dont le format n’est plus lu : cette version ouvre ses fichiers et ceux de la ${PREVIOUS_VERSION.name}.${LIEU.fichierAncien}`,
   'a-reprendre': `Ces données viennent de ${PREVIOUS_VERSION_ORIGIN} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`,
-  recent: 'Ce fichier vient d’une version plus récente de Tirelire, dont le format n’est pas encore lu ici : mettez l’application à jour.',
+  recent: `Ce fichier vient d’une version plus récente de Tirelire, dont le format n’est pas encore lu ici : ${LIEU.mettezAJourPourUnFichier}.`,
   invalide: 'Ce fichier Tirelire ne s’ouvre pas, il ne respecte pas le format.',
   'autre-jeu':
     'Ce sont deux jeux de données différents, celui de cet appareil et celui de l’autre : ils ne se mélangent pas. Rien n’a été écrit. Pour rejoindre l’autre jeu, demandez une invitation à l’autre appareil (« Inviter un autre appareil »), puis rejoignez-le avec elle ici (Synchronisation, « Rejoindre ») : elle l’ouvre à côté, sans toucher à vos données.',

@@ -395,7 +395,7 @@ n'est ni un but, ni une ligne d'une version, ni une unité de travail : le trava
 ## Cible
 
 Une forme sous laquelle l'application se distribue — une webapp sur tel navigateur, le relais seul,
-l'APK… —, active, de côté ou à venir, au catalogue `docs/cibles.md`.
+la ligne de commande, l'APK… —, active, de côté ou à venir, au catalogue `docs/cibles.md`.
 
 ## Version
 

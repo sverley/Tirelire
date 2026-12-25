@@ -1,0 +1,40 @@
+TIRELIRE EN LIGNE DE COMMANDE — À LIRE EN PREMIER
+
+Version : {{VERSION}}.
+
+Ce dossier porte le moteur de calcul de Tirelire, l'application de comptes par tirelires, à lancer sur un
+ordinateur. Il sert à qui tient ses comptes avec l'aide d'un LLM : le moteur calcule, le LLM lit ce qu'il
+rend et propose, l'utilisateur décide.
+
+CE QU'IL FAUT
+
+Node {{NODE}} ou plus récent, sous Linux, macOS ou Windows. Rien d'autre à installer, et pas de réseau.
+« node --version » dit la version de Node.
+
+COMMENT LANCER
+
+Depuis le dossier où l'archive a été ouverte, celui qui contient {{DOSSIER}} :
+
+    {{APPEL}} aide
+
+D'un autre dossier, donner le chemin de tirelire.mjs. Le chemin d'un fichier se lit depuis le dossier où
+l'on se trouve. Pour essayer sans aucun fichier, sur l'exemple de l'application, inventé :
+
+    {{APPEL}} soldes --exemple
+
+QUOI LIRE ENSUITE
+
+1. consigne.txt : la consigne de travail d'un LLM qui se sert de Tirelire. À lire en entier avant de lire ou
+   d'écrire un fichier de l'utilisateur ; elle dit notamment ce qui sort de la machine.
+2. L'aide, par la commande ci-dessus : chaque commande, ce qu'elle rend, ses arguments. C'est leur seule liste.
+3. format-budget-json.md : le format du budget JSON, pour construire ou reprendre un budget d'ensemble.
+
+AUCUNE DONNÉE DANS CE DOSSIER
+
+Se mettre à jour, c'est remplacer ce dossier par celui d'une archive plus récente : {{DOSSIER}}.zip est jointe à
+chaque version publiée de Tirelire. Un fichier de données posé ici se perdrait : le mettre dans un autre dossier.
+
+LE RESTE
+
+tirelire.mjs est le programme, et sql-wasm.wasm ce qui lui fait lire les fichiers SQLite : ils restent ensemble.
+LICENCES.txt porte les mentions de licence des bibliothèques embarquées.

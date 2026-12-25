@@ -9,7 +9,8 @@
  * période lue (`readBudgetPeriod`, lu comme l'écran Plan le lit), les échéances en manque
  * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), les reprises proposées
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
- * virements qui peuvent devenir un ordre (`transfersToOrder`), les propositions que le réel tire du
+ * virements qui peuvent devenir un ordre (`transfersToOrder`), ceux à répartir entre les tirelires de leur
+ * compte (`transferSplits`, #817), les propositions que le réel tire du
  * budget (`dateProposals`, `cushionProposal`, #478, D96) et celles de ce qu'il contredit durablement — un
  * besoin récurrent, une échéance payée, un placement (`contredits.ts`, #574), un flux (`flux-contredits.ts`, #575) —, les réserves en attente (`readReserves`, #665) —, et ses
  * montants et ses dates sont ceux que ce calcul rend, portés à part du message : qui lit l'alerte n'a
@@ -28,11 +29,12 @@ import { PLAN_WARNING_CODES, type Plan, type PlanWarning } from './plan.js';
 import type { ClosedAccountRef, ClosedAccountRemainder } from './comptes-clos.js';
 import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './lecture-budget.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
-import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
+import { doubtedOccurrences, missingFlows, occurrenceKey, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
 import { sameOperationPairs, type SamePair } from './paires.js';
 import { countedLines, liveSubOperations } from './suboperations.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
 import { transferDoubts } from './retours-virement.js';
+import { transferSplits, type TransferSplit } from './virement-cumule.js';
 import {
   dateProposals,
   type CushionProposal,
@@ -134,6 +136,8 @@ export interface MatchProposalAlert extends Said, MatchProposal {
   flowName: string;
   /** Le libellé de la saisie qu'elle reprendrait, quand une saisie corrige ou masque déjà l'occurrence. */
   resumedOperationLabel?: string;
+  /** L'occurrence ne serait pas reçue sans la proposition : la fin de sa fenêtre, close (#836). */
+  windowEnd?: ISODate;
 }
 
 /**
@@ -209,6 +213,11 @@ export interface TransferToOrderAlert extends Said {
   amount: Cents;
   accountId: Id;
   accountName: string;
+}
+
+/** Un virement importé dont le montant n'est pas celui de l'ordre : sa répartition entre les tirelires du compte, à valider (D21, #817). */
+export interface TransferSplitAlert extends Said, TransferSplit {
+  code: 'transferSplit';
 }
 
 /** Une échéance en manque, ou déjà répondue (point 10, principe 1.4, D88, #184). */
@@ -408,6 +417,7 @@ export type Alert =
   | SamePairProposalAlert
   | TransferAccountProposalAlert
   | TransferToOrderAlert
+  | TransferSplitAlert
   | DueDateShortfallAlert
   | AwaitingReserveAlert
   | ProvisionAtTargetAlert
@@ -441,6 +451,7 @@ export const ALERT_CODES = [
   'samePairProposal',
   'transferAccountProposal',
   'transferToOrder',
+  'transferSplit',
   'dueDateShortfall',
   'awaitingReserve',
   'lifestyle',
@@ -502,6 +513,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   if (voulu('samePairProposal')) out.push(...samePairProposals(ledger));
   if (voulu('transferAccountProposal')) out.push(...transferAccountProposals(ledger));
   if (voulu('transferToOrder')) out.push(...transfersToOrderAlerts(ledger, today));
+  if (voulu('transferSplit')) out.push(...transferSplitAlerts(ledger, today));
   if (voulu('dueDateShortfall')) out.push(...dueDateShortfallAlerts(ledger, today, periods));
   // Les réserves des périodes lues et de celles du Bilan, que lisent les propositions : une réserve dont
   // une période se tait a son point (#665).
@@ -528,20 +540,31 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
       if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan, reponses));
     }
   if (voulu('missingFlow')) {
-    const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
-    for (const { proposals, ...m } of missingFlows(ledger, addDays(periods[0]!.start, -ATTENDUS_AVANT), today)) {
-      const n = proposals?.length ?? 0;
-      out.push({
-        code: 'missingFlow',
-        ...m,
-        ...(proposals ? { proposals: proposals.map((p) => ({ ...p, operationLabel: libelles.get(p.operationId) ?? '' })) } : {}),
-        message:
-          `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, n’est pas reçu : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
-          (n ? ` ${n > 1 ? `${n} opérations se proposent` : '1 opération se propose'} encore pour lui.` : ''),
-      });
-    }
+    // La correction qui nomme la seule opération reconnue dit déjà l'occurrence : un seul message (#836).
+    const dites = new Set(flowAdjustments(ledger, today).flatMap((x) => (x.once ? [occurrenceKey(x.flowId, x.occurrenceDate)] : [])));
+    out.push(...missingFlowAlerts(ledger, today, periods[0]!.start).filter((m) => !dites.has(occurrenceKey(m.flowId, m.expectedDate))));
   }
   return out as Array<Extract<Alert, { code: C }>>;
+}
+
+/**
+ * Chaque occurrence attendue, non reçue, depuis `ATTENDUS_AVANT` jours avant `periodStart`, y compris celle dont une
+ * correction du flux parle seule dans `readAlerts` : pour le bloc « Attendu, pas reconnu » du rapport, qui ne change
+ * pas, et pour les gestes qui y répondent (#836).
+ */
+export function missingFlowAlerts(ledger: Ledger, today: ISODate, periodStart: ISODate): MissingFlowAlert[] {
+  const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
+  return missingFlows(ledger, addDays(periodStart, -ATTENDUS_AVANT), today).map(({ proposals, ...m }) => {
+    const n = proposals?.length ?? 0;
+    return {
+      code: 'missingFlow',
+      ...m,
+      ...(proposals ? { proposals: proposals.map((p) => ({ ...p, operationLabel: libelles.get(p.operationId) ?? '' })) } : {}),
+      message:
+        `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, n’est pas reçu : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
+        (n ? ` ${n > 1 ? `${n} opérations se proposent` : '1 opération se propose'} encore pour lui.` : ''),
+    };
+  });
 }
 
 const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent'] as const;
@@ -708,13 +731,13 @@ function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAle
     return (
       `${constate} Il vous est proposé ${change}${x.matchesOperation ? ' ; cette opération sera rapprochée de cette occurrence' : ''}.` +
       (x.standingOrder ? ` Votre banque l’exécute ${ordre ? 'à ce montant' : 'à cette date'} : le changer à la banque reste possible.` : '') +
-      ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».'
+      (x.once ? ' Si ce n’est que cette fois, reprenez cette opération cette fois seulement : le flux ne change pas.' : ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».')
     );
   };
   return flowAdjustments(ledger, today).map((x) => ({
     code: 'flowAdjustment',
     ...x,
-    ...correctionState({ kind: 'flowAdjustment', flowId: x.flowId }, x.stopsOn ? 'Arrêter le flux' : x.standingOrder && x.proposedAmount !== undefined ? 'Enregistrer l’ordre' : undefined),
+    ...correctionState({ kind: 'flowAdjustment', flowId: x.flowId }, x.stopsOn ? 'Arrêter le flux' : x.standingOrder && x.proposedAmount !== undefined ? 'Enregistrer l’ordre' : undefined, x.once),
     message: message(x),
   }));
 }
@@ -808,7 +831,7 @@ export function operationListOrder(a: Pick<Operation, 'date' | 'amount'>, b: Pic
 }
 
 /** Les genres d'alerte qui font la liste « Non traitées » d'Opérations (#435, point 2 ; #488, point 3 ; #464). */
-export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'samePairProposal', 'transferAccountProposal', 'transferToOrder'] as const;
+export const PROCESS_ALERT_CODES = ['untreatedOperations', 'matchProposal', 'transferPairProposal', 'samePairProposal', 'transferAccountProposal', 'transferToOrder', 'transferSplit'] as const;
 
 /** Une opération de la liste « Non traitées », avec ce qui l'y met (#464, point 14). */
 export interface OperationToProcess {
@@ -825,12 +848,14 @@ export interface OperationToProcess {
   transferAccounts?: TransferAccountProposalAlert;
   /** Le virement qu'elle peut devenir en ordre permanent, avec son compte d'accueil. */
   transferToOrder?: TransferToOrderAlert;
+  /** Sa répartition entre les tirelires de son compte d'accueil, à valider (#817). */
+  transferSplit?: TransferSplitAlert;
 }
 
 /**
  * La liste qu'Opérations montre sous son filtre par défaut, « Non traitées », sans recherche ni
  * période, dans son ordre (`operationListOrder`) : les opérations vivantes non traitées, plus celles
- * qui se proposent comme ordre permanent, comme côté d'une paire de virement interne ou comme la même
+ * qui se proposent comme ordre permanent, à répartir entre les tirelires de leur compte (#817), comme côté d'une paire de virement interne ou comme la même
  * opération qu'une autre, quel que soit leur état (#435, point 2 ; #488, point 3 ; #578, point 1). `alerts` : celles que `readAlerts` rend à la date de
  * lecture pour `PROCESS_ALERT_CODES` (ou plus) ; les reprises proposées n'ajoutent rien à la liste,
  * elles disent seulement ce que l'on propose sur une opération qui y est.
@@ -839,6 +864,7 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
   const reprises = new Map<Id, MatchProposalAlert[]>();
   const paires = new Map<Id, TransferPairProposalAlert[]>();
   const ordres = new Map<Id, TransferToOrderAlert>();
+  const repartitions = new Map<Id, TransferSplitAlert>();
   const memes = new Map<Id, SamePairProposalAlert>();
   const comptes = new Map<Id, TransferAccountProposalAlert>();
   for (const a of alerts) {
@@ -847,11 +873,12 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
     else if (a.code === 'transferPairProposal') for (const id of [a.debitId, a.creditId]) paires.set(id, [...(paires.get(id) ?? []), a]);
     else if (a.code === 'samePairProposal') for (const id of [a.firstId, a.secondId]) memes.set(id, a);
     else if (a.code === 'transferToOrder') ordres.set(a.operationId, a);
+    else if (a.code === 'transferSplit') repartitions.set(a.operationId, a);
   }
   // Telles que le fichier les porte, sans la copie d'une autre source, qui ne compte plus (#577).
   const comptent = new Set(lectureUnie(ledger).operations.map((o) => o.id));
   return alive(ledger.operations)
-    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || paires.has(o.id) || memes.has(o.id)))
+    .filter((o) => comptent.has(o.id) && (o.state === 'untreated' || ordres.has(o.id) || repartitions.has(o.id) || paires.has(o.id) || memes.has(o.id)))
     .sort(operationListOrder)
     .map((o) => ({
       operation: o,
@@ -861,6 +888,7 @@ export function operationsToProcess(ledger: Ledger, alerts: readonly Alert[]): O
       ...(memes.has(o.id) ? { samePair: memes.get(o.id)! } : {}),
       ...(comptes.has(o.id) ? { transferAccounts: comptes.get(o.id)! } : {}),
       ...(ordres.has(o.id) ? { transferToOrder: ordres.get(o.id)! } : {}),
+      ...(repartitions.has(o.id) ? { transferSplit: repartitions.get(o.id)! } : {}),
     }));
 }
 
@@ -879,8 +907,11 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
       (Math.abs(a.score - b.score) <= 1e-9 ? 0 : b.score - a.score) ||
       a.expectedDate.localeCompare(b.expectedDate),
   );
+  const premiere = proposees.reduce((d, m) => (m.expectedDate < d ? m.expectedDate : d), today);
+  const douteuses = new Map(proposees.length ? doubtedOccurrences(ledger, premiere, today).map((o) => [occurrenceKey(o.flowId, o.expectedDate), o]) : []);
   return proposees.map((m) => {
     const op = ops.get(m.operationId)!;
+    const douteuse = m.resumedOperationId ? undefined : douteuses.get(occurrenceKey(m.flowId, m.expectedDate));
     const flowName = flows.get(m.flowId)?.name ?? m.flowId;
     const saisie = m.resumedOperationId ? ops.get(m.resumedOperationId) : undefined;
     return {
@@ -891,10 +922,14 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
       operationAmount: op.amount,
       flowName,
       ...(saisie ? { resumedOperationLabel: saisie.label } : {}),
+      ...(douteuse ? { windowEnd: douteuse.windowEnd } : {}),
       message:
         `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut reprendre l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
         (saisie ? `, par la saisie « ${saisie.label} » qui la corrige` : '') +
-        (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.'),
+        (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.') +
+        (douteuse
+          ? ` Si ${douteuse.proposals!.length > 1 ? 'aucune des opérations proposées pour elle n’est' : 'cette opération n’est pas'} la bonne, « ${flowName} » du ${shortDate(m.expectedDate)} n’est pas reçu : sa fenêtre s’est close le ${shortDate(douteuse.windowEnd)}.`
+          : ''),
     };
   });
 }
@@ -1008,6 +1043,17 @@ function transfersToOrderAlerts(ledger: Ledger, today: ISODate): TransferToOrder
         message: `Le virement « ${o.label} » du ${shortDate(o.date)}, de ${formatCents(-o.amount)}, vers « ${accountName} » peut devenir votre ordre permanent vers ce compte.`,
       };
     });
+}
+
+/** Les virements à répartir entre les tirelires de leur compte (#817), du plus ancien au plus récent. */
+function transferSplitAlerts(ledger: Ledger, today: ISODate): TransferSplitAlert[] {
+  return transferSplits(ledger, today).map((x) => ({
+    code: 'transferSplit',
+    ...x,
+    message:
+      `Le virement « ${x.operationLabel} » du ${shortDate(x.date)}, de ${formatCents(x.amount)}, vers « ${x.accountName} » peut se répartir : ` +
+      `${[...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} pour « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} non affectés`] : [])].join(', ')}. ${x.unknownBalanceNote ? `${x.unknownBalanceNote} ` : ''}À confirmer.`,
+  }));
 }
 
 function dueDateShortfallAlerts(ledger: Ledger, today: ISODate, periods: Period[]): DueDateShortfallAlert[] {

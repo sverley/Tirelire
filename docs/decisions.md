@@ -368,6 +368,21 @@ correspondance de D88, et ne se refait pas.
 Amendé le 24 décembre 2026 (#575) : quand la dernière occurrence d'un flux arrive hors de sa tolérance ou de sa fenêtre,
 ou n'est pas reçue, la correction du flux se propose aussi (D96).
 
+Amendé le 25 décembre 2026 (#830) : une occurrence datée d'avant le jour d'ouverture du compte de son flux
+(glossaire, « Solde initial ») n'est jamais « attendue, non reçue », et aucune correction du flux ne se propose
+pour ce motif : un compte n'a pas de passé avant son ouverture. Une opération importée se rapproche encore
+d'elle, ou se propose pour elle, dans sa fenêtre.
+
+Amendé le 25 décembre 2026 (#836) : un manque se dit une fois, et une proposition non acceptée ne le cache pas. Quand
+la correction d'un flux (D96) nomme la seule opération que son motif reconnaît, arrivée hors de la fenêtre,
+l'occurrence ne se dit pas aussi « non reçue » dans les alertes ni au Bilan ; son état ne change pas, et le rapport
+et les gestes qui y répondent la lisent toujours. Il en va autrement quand l'opération date d'avant la fenêtre de
+l'occurrence et qu'une occurrence antérieure du même flux n'est pas reçue : elle la paie plus probablement, et les deux
+se disent « non reçues ». Une occurrence « à confirmer » qui serait « non reçue » sans la
+proposition (fenêtre close, compte connu au-delà) se signale avec elle : le message de la proposition le dit, et « Où
+j'en suis » la montre, « à confirmer », avec les opérations proposées et « Confirmer », sauf ce que le Bilan dit déjà
+(occurrence d'ordre permanent, correction du flux qui nomme la même opération). Ni l'état ni les soldes ne changent.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -400,7 +415,9 @@ retirés, casse uniforme) et tolérant qu'un export ne donne que les derniers ch
 (`matchAccountByNumber`, `importer.ts`). À la lecture d'un fichier multi-comptes, une valeur de
 la colonne compte qui correspond à un numéro déjà mémorisé pré-remplit la correspondance —
 y compris avec un profil nouvellement détecté, contrairement à `profile.accountMap` qui ne vaut
-que pour ce profil. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
+que pour ce profil. À défaut de numéro reconnu, la valeur pré-remplit le seul compte de
+l'application qui porte ce nom, sans tenir compte des majuscules ni des accents ; deux comptes de ce
+nom, ou aucun : aucun n'est choisi. La case n'est alors pas cochée d'office. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
 choisi ; décision explicite, jamais un écrasement silencieux.
 
 ### D19 · Tirelire répartie sur plusieurs comptes
@@ -470,6 +487,34 @@ validation (U2), celle d'un virement importé qui ne rapproche aucune occurrence
 fait un flux (U3, #16) —, que l'utilisateur garde, corrige ou refuse (principe 4.4). Une ventilation calculée depuis
 l'état du plan au jour de l'opération serait une ventilation supposée, ce que U4 interdit ; D27 la
 range parmi les aides, dont le résultat se fige sur l'opération quand il est accepté.
+
+Amendé le 25 décembre 2026 (#817 ; porteur, 25 décembre 2026 : « Il faut gérer les virements cumulé vers un compte
+qui héberge plusieurs tirelires ») : le plan **propose** aussi la répartition d'un virement importé dont le montant
+n'est pas celui de l'ordre, ou qu'aucun ordre n'a réparti — deux mois d'un coup, un virement ponctuel, un montant
+trop petit —, entre les tirelires de son compte d'accueil. Tout se lit à la date du virement, sans lui, et son
+montant va, dans l'ordre :
+
+- aux charges fixes du compte (D60), sans part : ce qui reste à virer pour elles, et leur part mensuelle pour
+  chaque occurrence passée que le virement couvre ;
+- à ce qui manque à chaque tirelire placée là, dans l'ordre de financement (D06) : ce qui reste à virer pour elle
+  (D20, D52), sans dépasser ce qui lui manque encore à la date de lecture ;
+- le surplus, en **avance**, au prorata de ce que le budget demande chaque mois pour chacune sur ce compte (D60),
+  au centime inférieur, le reste d'arrondi à la plus grande part et, à égalité, à la première dans l'ordre de
+  financement ; si le budget ne demande rien, il reste non affecté.
+
+Sur un compte d'accueil au **solde inconnu** (D52, #535), le suivi ne lit pas le retard. Ce qui manque à une tirelire
+est alors la plus petite de deux sommes : ce que la règle donnerait si le solde de départ du compte était de 0 € ; et
+la part permanente qui reste à virer pour elle dans la période du virement, plus sa part dans l'ordre pour chaque
+occurrence d'une période passée non reçue à la date de lecture, ou que ce virement reprend, depuis l'ouverture des
+tirelires du compte. Le surplus se répartit de même, mais se dit « **en plus** », jamais « avance » ; ce qui manque
+encore se dit « au moins » ; et la proposition dit que le solde de départ n'est pas connu. Le suivi, lui, ne change pas.
+
+Une avance ne change pas ce que contient une tirelire (D29) : ce qui reste à virer les mois suivants baisse d'autant.
+La proposition dit aussi l'occurrence que le virement reprend et celles qu'il couvre, qui « n'auront pas lieu »
+(D88) ; reprise hors de la tolérance de l'ordre, l'opération n'est marquée « ponctuelle » (D96) que si elle est plus
+grande que l'ordre (#835) : plus petite, elle laisse proposer la correction de l'ordre. L'utilisateur la
+valide, la corrige, ou laisse non affecté : son geste fige les parts sur l'opération et la verrouille (D22, D27), et
+l'ordre enregistré ne change pas. Rien ne se répartit d'office.
 
 ### D22 · Trois états d'une opération, la vérité est ce qui est verrouillé
 
@@ -2885,6 +2930,10 @@ et un flux « une seule fois » n'en font pas naître.
   qu'au premier jour d'une période (D50), n'a alors pas de proposition.
 - **Aucune réponse ne s'enregistre**, et aucun refus ne s'offre : une exception la fait taire, l'opération marquée
   « ponctuelle » (D22) ou l'occurrence dite « N'aura pas lieu » ; une prime se tait à la paie suivante.
+- **Cette fois seulement** (25 décembre 2026, #836) : quand l'occurrence n'est pas reçue et que la seule opération
+  reconnue est à une autre date, la proposition offre aussi de reprendre cette opération — elle est rapprochée de
+  l'occurrence et marquée « ponctuelle » —, sans changer le flux. C'est le seul cas où une seconde réponse s'offre. Elle ne s'offre pas quand l'opération date d'avant la fenêtre
+  et qu'une occurrence antérieure du flux n'est pas reçue (D12).
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
@@ -3394,9 +3443,10 @@ l'effacent aussi ; changer le modèle ou la clé la garde. Le format ne change p
 
 **La consigne de travail est une seule source** (D78). Ce qui vaut pour tout LLM — le moteur calcule, il
 cite ; l'application propose, l'utilisateur décide ; quoi dire avant chaque geste — s'écrit une fois,
-dans le dépôt, à part de ce qui ne vaut que pour une session sur une machine (le clone, les chemins, les
-paquets). La skill `lire-ecrire-fichier` y renvoie, et l'application l'embarque à sa construction, sans
-la recopier ni la demander à un serveur. Le copilote répond en français et vouvoie (D85).
+dans le dépôt, à part de ce qui ne vaut que par la ligne de commande, sur une machine (les chemins, ce qui
+sort, les relevés, les paquets), écrit une fois lui aussi (D105). La skill `lire-ecrire-fichier` renvoie aux
+deux, l'archive de la ligne de commande les porte, et l'application n'embarque que la première à sa
+construction, sans la recopier ni la demander à un serveur. Le copilote répond en français et vouvoie (D85).
 
 **Les services qu'on peut brancher.** Un seul langage : celui des API dites compatibles OpenAI
 (« chat completions »), appels d'outils compris, que parlent des fournisseurs et des LLM qui tournent
@@ -3421,3 +3471,27 @@ et permettant d'avoir la lecture la plus directe et évidente des informations �
 - **Il se lit sans lui.** Ses chiffres se lisent en texte à côté ou dans le détail, jamais au seul survol ; il a un
   nom pour le lecteur d'écran, qui dit ce qu'il montre et ses valeurs utiles. Deux séries se distinguent par autre
   chose que la teinte.
+
+### D105 · Le moteur se livre à un LLM extérieur en une archive, avec sa consigne
+
+L'usage U9 : « Il faut que l'outil puisse servir de l'extérieur pour fournir un moteur de calcul déterministe
+à un llm qui l'utiliserait » (porteur, 22 décembre 2026, #612). Un LLM qui n'a pas le dépôt reçoit donc, à
+chaque version, « la ligne de commande et sa consigne, et n'a besoin que de Node. Cette archive devient une
+cible à maintenir, construite à chaque push » (question posée au porteur, à laquelle il répond « Oui, une archive
+à chaque version », 25 décembre 2026). C'est la cible « Ligne de commande sur ordinateur » (`cibles.md`).
+
+- **La même interface que la ligne de commande.** L'archive en a toutes les commandes et leur aide,
+  produites par la même table (I12, principe 13) : une forme livrée, et non une seconde interface. Ni MCP, ni
+  serveur de calcul ; le relais reste aveugle. La webapp reste la voie de tous (C1).
+- **Node seul** : rien à installer, pas de réseau, une seule commande, la même sous Linux, macOS et Windows.
+  L'archive dit sa version, celle de l'application pour la même construction ; elle ne se met pas à jour
+  seule, et un format qu'elle ne lit pas se refuse en disant quoi mettre à jour (D30, C8).
+- **Le dossier de l'archive ne reçoit pas de données** : se mettre à jour, c'est le remplacer, et un fichier posé
+  là se perdrait. La ligne de commande y refuse ce qu'elle refuse dans le clone du dépôt, où la raison est
+  autre (D84). Partout ailleurs, elle l'accepte.
+- **Une seule source de consigne** (D78). Elle a deux parties, écrites chacune une fois : ce qui vaut pour tout
+  LLM (D103), puis ce qui vaut pour qui travaille par la ligne de commande sur une machine. L'archive porte les
+  deux ; la skill `lire-ecrire-fichier` y renvoie, et ne garde que ce qui est propre à une session du dépôt ; le
+  copilote ne reçoit que la première.
+- **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie
+  à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel.

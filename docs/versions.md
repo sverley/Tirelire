@@ -92,8 +92,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 - **Fin** · quatre conditions :
   1. **les tests de validation** sont verts : le parcours U5 d'I3, au cœur
      (`packages/core/test/parcours-u5.test.ts`) et par les écrans
-     (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le parcours de la version, à bâtir, qui
-     tient sur une année et un exemple inventé, d'une base vide : un budget et son matelas, les
+     (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le parcours de la version
+     (`packages/core/test/parcours-v05.test.ts`), qui tient sur une année et un exemple inventé,
+     d'une base vide : un budget et son matelas, les
      virements permanents enregistrés, un virement cumulé réparti entre les tirelires de son compte,
      douze relevés importés et classés, une charge au-dessus du
      prévu absorbée par le matelas, chaque tirelire suivie mois par mois — son solde, ce qu'elle a
@@ -119,10 +120,10 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 - **Usage** · ceux de la `v0.5`, sur plusieurs instances d'un même utilisateur (I8).
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur ; Relais PHP seul.
 - **Fin** · trois conditions :
-  1. **les tests de validation** sont verts : les harnais d'I8 au registre, et le parcours de la
-     version, à bâtir : deux instances reliées tiennent ensemble l'année de la `v0.5`, chacune
-     modifie sans voir l'autre, puis les deux rendent les mêmes soldes, le même plan et le même
-     rapport ;
+  1. **les tests de validation** sont verts : les harnais d'I8 au registre, dont le parcours de la
+     version (`packages/core/test/parcours-v06.test.ts`) : deux instances reliées tiennent ensemble
+     l'année de la `v0.5`, lue au 31 août, chacune modifie sans voir l'autre, puis les deux rendent
+     les mêmes soldes, le même plan et le même rapport ;
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
      y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des
      modifications faites des deux côtés ;

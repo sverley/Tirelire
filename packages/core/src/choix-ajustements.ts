@@ -17,6 +17,7 @@ import { bilanPeriods } from './reserves.js';
 import { readBudgetPeriod } from './lecture-budget.js';
 import { type CushionCut } from './propositions.js';
 import { upcomingCushionProposal } from './ajustements.js';
+import { takeFlowOnce } from './flux-contredits.js';
 import { draft } from './flux-contredits.js';
 import type { CorrectionSubject, CorrectionWrite } from './contredits.js';
 import {
@@ -62,6 +63,11 @@ export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, ge
     if (gesture === 'withdraw') throw new EditError('Cette acceptation a changé le budget par une nouvelle version : elle se révise à l’écran Tirelires. Rien n’a été écrit.');
     if (p.answer) throw new EditError('Cette proposition a déjà une réponse : rien n’a été écrit.');
     throw new EditError(`Cette proposition n’offre pas ce geste ; elle offre : ${p.options.map((o) => `« ${o.label} »`).join(', ')}. Rien n’a été écrit.`);
+  }
+  if (gesture === 'once') {
+    if (p.code !== 'flowAdjustment') throw introuvable();
+    const write = takeFlowOnce(ledger, today, p.flowId)!;
+    return { gesture, write, message: `L’opération « ${p.operationLabel} » du ${shortDate(p.observedDate!)} reprend « ${p.flowName} » du ${shortDate(p.occurrenceDate)}, cette fois seulement : le flux ne change pas.` };
   }
   if (gesture === 'withdraw') return { gesture, withdrawn: withdrawnAdjustmentAnswer(ledger, p.answer!.answerId) };
   if (gesture === 'refuse') return { gesture, write: refuseAdjustment(ledger, today, p.subject as RefusableSubject) };

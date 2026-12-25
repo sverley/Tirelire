@@ -1227,35 +1227,44 @@ function compareOrders(ordres: PlannedFlow[], permanent: Cents, breakdown: PlanT
 }
 
 /**
+ * Des tirelires dans l'ordre de financement de D06 : d'abord celles qui portent un besoin à échéance actif,
+ * puis les autres ; dans chaque groupe, par la priorité de leur besoin le plus prioritaire, puis l'échéance
+ * la plus proche, puis le nom. `lines` : les lignes du plan qui les lit.
+ */
+export function financingOrder<T extends { tirelireId: Id; tirelireName: string }>(tirelires: T[], lines: PlanLine[]): T[] {
+  return tirelires
+    .map((b) => {
+      const siennes = lines.filter((l) => l.tirelireId === b.tirelireId);
+      return {
+        b,
+        echeance: siennes.some((l) => l.kind === 'dueDate') ? 0 : 1,
+        priority: Math.min(...siennes.map((l) => l.priority ?? Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER),
+        dueDate: siennes.map((l) => l.dueDate).filter((d): d is ISODate => !!d).sort()[0] ?? '9999-12-31',
+      };
+    })
+    .sort((x, y) => x.echeance - y.echeance || x.priority - y.priority || x.dueDate.localeCompare(y.dueDate) || x.b.tirelireName.localeCompare(y.b.tirelireName, 'fr'))
+    .map((r) => r.b);
+}
+
+/**
  * La ventilation d'un ordre de `amount` (positif) vers un compte, en parts du signe `sign` : une part
  * fixe, sans catégorie, par tirelire placée sur ce compte à qui le budget y demande quelque chose
- * (`breakdown`), chacune jusqu'à sa ligne du détail, dans l'ordre de financement de D06 — d'abord les
- * tirelires qui portent un besoin à échéance actif, puis les autres ; dans chaque groupe, par la
- * priorité de leur besoin le plus prioritaire, puis l'échéance la plus proche, puis le nom —, jusqu'à
+ * (`breakdown`), chacune jusqu'à sa ligne du détail, dans l'ordre de financement (`financingOrder`), jusqu'à
  * épuiser ce que le montant laisse après la part des charges du compte, servie avant elles (D06, D60,
  * #588). Une tirelire qui ne reçoit rien n'a pas de part ; la part des charges, et ce que le montant a de
  * plus que la somme demandée, restent sans part, non affectés sur le compte d'accueil (D21).
  */
 function orderAllocation({ breakdown, charges }: { breakdown: PlanTransfer['breakdown']; charges?: AccountCharges }, lines: PlanLine[], amount: Cents, sign: 1 | -1): AllocationLine[] {
-  const rangs = breakdown
-    .filter((b) => b.cruise > 0)
-    .map((b) => {
-      const siennes = lines.filter((l) => l.tirelireId === b.tirelireId);
-      const echeances = siennes.filter((l) => l.kind === 'dueDate');
-      return {
-        b,
-        echeance: echeances.length > 0 ? 0 : 1,
-        priority: Math.min(...siennes.map((l) => l.priority ?? Number.MAX_SAFE_INTEGER), Number.MAX_SAFE_INTEGER),
-        dueDate: siennes.map((l) => l.dueDate).filter((d): d is ISODate => !!d).sort()[0] ?? '9999-12-31',
-      };
-    })
-    .sort((x, y) => x.echeance - y.echeance || x.priority - y.priority || x.dueDate.localeCompare(y.dueDate) || x.b.tirelireName.localeCompare(y.b.tirelireName, 'fr'));
+  const rangs = financingOrder(
+    breakdown.filter((b) => b.cruise > 0),
+    lines,
+  );
   const out: AllocationLine[] = [];
   let reste = Math.max(0, amount - (charges?.amount ?? 0));
   for (const r of rangs) {
-    const part = Math.min(r.b.cruise, reste);
+    const part = Math.min(r.cruise, reste);
     if (part <= 0) continue;
-    out.push({ tirelireId: r.b.tirelireId, share: { kind: 'fixed', amount: sign * part } });
+    out.push({ tirelireId: r.tirelireId, share: { kind: 'fixed', amount: sign * part } });
     reste -= part;
   }
   return out;

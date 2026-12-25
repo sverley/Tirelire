@@ -55,7 +55,7 @@ export function fichierClasse(profile: Pick<ImportProfile, 'columns'> | undefine
 }
 
 /** Le seul élément vivant de ce nom ; `undefined` si aucun ou plusieurs le portent. */
-function seulDeCeNom<T extends { name: string }>(vivants: T[], nom: string): T | undefined {
+export function seulDeCeNom<T extends { name: string }>(vivants: T[], nom: string): T | undefined {
   const deCeNom = vivants.filter((x) => foldName(x.name) === foldName(nom));
   return deCeNom.length === 1 ? deCeNom[0] : undefined;
 }
