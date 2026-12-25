@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** #857 — un virement importé des deux côtés, à l'écran Opérations : une seule répartition, montrée et corrigée depuis chaque ligne, et le doute (points 6, 7, 8 et 12). Données inventées (D84). */
+/** Harnais d'audit de #857 : un virement importé des deux côtés, à l'écran Opérations : une seule répartition, montrée et corrigée depuis chaque ligne, et le doute (points 6, 7, 8 et 12). Données inventées (D84). */
 import { describe, expect, it } from 'vitest';
 import { normalizeLabel, type Ledger, type Operation, type SubOperation } from '@tirelire/core';
 import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
@@ -33,7 +33,7 @@ async function toutMontrer() {
   await rendu();
 }
 
-describe('[niveau 4] #857 · l’écran Opérations', () => {
+describe('[niveau 2] #857 · l’écran Opérations', () => {
   it('6 et 7. chaque ligne montre la répartition, et la corriger depuis l’autre la déplace', async () => {
     await ouvrir([part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)], 'reconciled');
     await toutMontrer();
@@ -59,5 +59,17 @@ describe('[niveau 4] #857 · l’écran Opérations', () => {
     await presser(garder);
     expect(porteuses()).toEqual(['credit']);
     expect(document.querySelector('.repartition-en-doute')).toBeNull();
+  });
+
+  it('8. l’aperçu de l’action groupée montre la répartition du virement, sur chacune de ses lignes', async () => {
+    await ouvrir([part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)], 'reconciled');
+    await toutMontrer();
+    await presser(tous<HTMLButtonElement>('main button').find((b) => t(b).startsWith('Actions sur'))!);
+    const tirelire = tous<HTMLSelectElement>('form.edit select').find((s) => [...s.options].some((o) => o.value === 'epargne'))!;
+    tirelire.value = 'epargne';
+    tirelire.dispatchEvent(new Event('change', { bubbles: true }));
+    await rendu();
+    const lignes = tous('form.edit .card .row').map((x) => t(x)).concat(tous('.card .row .label').map((x) => t(x))).filter((x) => /→/.test(x));
+    expect(lignes.filter((x) => /« Épargne » 500,00 €/.test(x) && !x.includes('Vacances')).length).toBeGreaterThanOrEqual(2);
   });
 });

@@ -13,17 +13,19 @@ import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlert
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
 import { automationProposals, type AutomationProposal } from './automatismes-proposes.js';
 import { occurrenceDateOf } from './correspondance.js';
-import { EditError, editDivision, type SubOperationDraft } from './edit.js';
+import { EditError, editDivision, manualEdit, type SubOperationDraft } from './edit.js';
 import { flowFromOperations, historyOccurrences, recordFlowFromOperations, rhythmKnown, uncheckedMonthRefusal, type FlowTargetsRefusal, type HistoryOccurrence, type ProposedFlow } from './flux-depuis-operations.js';
 import { normalizeLabel, uuidv7 } from './ids.js';
 import { applyPatchToLedger, designateTransfer, emptyPatch, recognizedDestinations, removalBlockers, removalScope, resumersOf, resumesSomething, undoOccurrence, undoResumption, unpairTransfer, type Patch } from './matching.js';
-import { gardeInconnu } from './protection.js';
+import { gardeInconnu, memeStructure, MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
+import { avecParts, transferReader, uneSeuleRepartition, verrouQuiRenverse } from './repartition-virement.js';
 import { transferDoubts } from './retours-virement.js';
 import {
   activeAt,
   alive,
   crossedResumptions,
   findCategoryByName,
+  isLocked,
   recognizedCategory,
   type AllocationLine,
   type Automation,
@@ -949,10 +951,32 @@ export function manualEntries(ledger: Ledger): Operation[] {
     .sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0));
 }
 
-/** La seule part d'une saisie, si elle n'en a qu'une : celle dont la Saisie règle la catégorie et la tirelire (#297). */
-export function entryPart(ledger: Ledger, operationId: Id | undefined): SubOperation | undefined {
-  const top = operationId ? liveSubOperations(ledger.subOperations).filter((s) => s.operationId === operationId && !s.parentId) : [];
-  return top.length === 1 ? top[0] : undefined;
+/** Ce que la Saisie règle d'une opération saisie : sa catégorie et sa tirelire. */
+export interface EntryPart {
+  /** Sa seule part ; absente si l'opération n'en a pas et se lit de l'autre ligne de son virement. */
+  id?: Id;
+  categoryId?: Id;
+  tirelireId?: Id;
+  /** L'autre ligne du virement en porte la répartition, entre plusieurs tirelires (#857) : celle-ci, en mots. */
+  repartition?: string;
+}
+
+/**
+ * La seule part d'une saisie, si elle n'en a qu'une : celle dont la Saisie règle la catégorie et la tirelire (#297).
+ * Sur la ligne d'un virement dont l'autre porte la répartition, la tirelire est celle du virement (#857, point 7).
+ */
+export function entryPart(ledger: Ledger, operationId: Id | undefined): EntryPart | undefined {
+  if (!operationId) return undefined;
+  const top = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === operationId && !s.parentId);
+  if (top.length > 1) return undefined;
+  const seule = top[0];
+  const lue = ledger.operations.some((o) => o.transferOperationId && (o.id === operationId || o.transferOperationId === operationId)) ? transferRepartitions(ledger).get(operationId) : undefined;
+  if (!lue?.carrierId || lue.carrierId === operationId) return seule;
+  return {
+    ...(seule ? { id: seule.id } : {}),
+    ...(seule?.categoryId ? { categoryId: seule.categoryId } : {}),
+    ...(lue.parts.length === 1 ? { tirelireId: lue.parts[0]!.tirelireId } : { repartition: lue.text }),
+  };
 }
 
 /**
@@ -1035,6 +1059,10 @@ export interface EntryFields {
  * parts (#297). `editingId` : la saisie modifiée. Ce qui manque : le message de l'écran. `closedOn` : une
  * saisie neuve ne vise pas un compte clos à cette date (D56) — l'écran ne lui en offre pas —, refusée en
  * le disant.
+ *
+ * Donner, changer ou retirer la tirelire d'une ligne d'un virement apparié corrige la répartition du virement (#857,
+ * point 7), que porte ensuite cette seule ligne ; sans y toucher, elle reste ce qu'elle est. Refusé si une ventilation
+ * venue d'une version plus récente changerait (D100).
  */
 export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, closedOn?: ISODate): { ok: true; operation: Operation; ecriture: Ecriture } | Refused {
   const abs = form.amount;
@@ -1062,20 +1090,45 @@ export function saveEntry(ledger: Ledger, form: EntryFields, editingId?: Id, clo
     // Une saisie manuelle est de la vérité : elle naît verrouillée (D22).
     state: 'locked',
     ...(form.nature === 'transfer' ? { transferAccountId: form.transferAccountId! } : {}),
+    // Modifiée entre les mêmes comptes, elle reste appariée à l'autre ligne du virement (#857).
+    ...(form.nature === 'transfer' && avant?.transferOperationId && avant.accountId === form.accountId && avant.transferAccountId === form.transferAccountId ? { transferOperationId: avant.transferOperationId } : {}),
   };
   const ecriture: Ecriture = { operations: [operation], subOperations: [], ...(created ? { categories: [created] } : {}) };
   const top = liveSubOperations(ledger.subOperations).filter((s) => s.operationId === id && !s.parentId);
+  const lue = entryPart(ledger, editingId);
+  const inchangee = top.length > 1 || (form.tirelireId || '') === (lue?.tirelireId ?? '');
+  const virement = editingId === undefined ? undefined : transferReader(applyPatchToLedger(ledger, { ...emptyPatch(), operations: [operation] })).read(id);
   if (top.length <= 1) {
     // La seule part garde son identifiant, donc ce qu'elle contient, et redevient « le reste » (D27, #297 point 11).
     const existing = top[0];
+    // Inchangée, la tirelire que porte cette ligne reste, même si l'autre porte la répartition : rien n'est tranché.
+    const tirelireId = virement && inchangee ? existing?.tirelireId : form.tirelireId;
+    const autre = virement && !inchangee && editingId !== undefined ? partsFromOtherSide(ledger)(editingId)?.filter((p) => p.tirelireId) : undefined;
+    const replenishment = existing?.replenishment ?? (autre?.length === 1 ? autre[0]!.replenishment : undefined);
     ecriture.subOperations.push({
       id: existing?.id ?? uuidv7(),
       operationId: id,
       share: { kind: 'variable' },
       ...(categoryId ? { categoryId } : {}),
-      ...(form.tirelireId ? { tirelireId: form.tirelireId } : {}),
-      ...(existing?.replenishment ? { replenishment: existing.replenishment } : {}),
+      ...(tirelireId ? { tirelireId } : {}),
+      ...(replenishment ? { replenishment } : {}),
     });
+  }
+  if (virement && inchangee) {
+    // Le verrou de la saisie ne fait pas prévaloir la répartition que l'autre ligne n'a pas cédée.
+    if (avant && !isLocked(avant) && verrouQuiRenverse(virement.side, virement.other, new Set([id]))) operation.state = avant.state;
+  } else if (virement) {
+    const protegee = (subs: readonly SubOperation[]) => ventilationsProtegees(subs).size > 0;
+    const siennes = virement.parts.get(id)!;
+    const apres = [...new Map([...siennes, ...ecriture.subOperations].map((s) => [s.id, s])).values()];
+    const seule = protegee(siennes) && !memeStructure(siennes, apres) ? undefined : uneSeuleRepartition(avecParts(virement, id, apres), form.tirelireId ? id : undefined, protegee);
+    if (!seule) return { ok: false, message: MESSAGE_PROTEGEE };
+    const ecrites = new Map([...ecriture.subOperations, ...seule.subOperations].map((s) => [s.id, s]));
+    for (const x of seule.removed) ecrites.delete(x);
+    ecriture.subOperations = [...ecrites.values()];
+    ecriture.removedSubOperations = seule.removed;
+    const autre = ledger.operations.find((o) => o.id === virement.other.operation.id)!;
+    if (seule.verrouillees.includes(autre.id) && !isLocked(autre)) ecriture.operations.push(manualEdit(autre, {}));
   }
   return { ok: true, operation, ecriture };
 }

@@ -144,11 +144,14 @@ function partsDeLAutre(t: ReadTransfer): SubOperationDraft[] {
   }
   const montants = new Map(t.lines.get(autre.id)!.map((l) => [l.id, l.amount]));
   const part = (s: SubOperation): Share => {
-    if (s.share.kind === 'variable') return { kind: 'variable' };
+    if (s.share.kind === 'variable' && !fixe) return { kind: 'variable' };
     const amount = -montants.get(s.id)!;
     // L'arrondi d'un pourcentage n'est pas le même dans les deux signes : la part garde alors son montant, au centime.
     return s.share.kind === 'percent' && Math.round((op.amount * s.share.pct) / 100) === amount ? { ...s.share } : { kind: 'fixed', amount };
   };
+  // Une part sans tirelire ni catégorie ne se montre pas : ce qu'elle laisse non affecté ne va pas à la part variable, qui garde alors son montant.
+  const tait = (s: SubOperation) => !s.tirelireId && !seule && s.share.kind !== 'variable';
+  const fixe = siennes.some(tait);
   const drafts = siennes.flatMap((s): SubOperationDraft[] =>
     s.tirelireId || seule
       ? [{ ...(seule ? { categoryId: seule } : {}), ...(s.tirelireId ? { tirelireId: s.tirelireId } : {}), ...(s.replenishment ? { replenishment: s.replenishment } : {}), ...(s.date ? { date: s.date } : {}), share: part(s) }]

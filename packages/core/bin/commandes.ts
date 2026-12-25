@@ -3867,7 +3867,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'saisies',
     portee: { dit: 'Les opérations saisies à la main, de la plus récente à la plus ancienne' },
-    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part ») ; « entry », pour une correction d’opération prévue (« correction » : le flux, la date de l’occurrence, le montant et la date de la saisie, « masked » si elle masque l’occurrence) ou un lissage décidé (« smoothing » : le libellé, les parts et leur somme), ce qu’elle est — l’une et l’autre se décident au Plan (#472). « help » : les aides du formulaire, pour chaque nature (D43, #214).',
+    rend: 'la liste de l’écran Saisie, la plus récente d’abord, dans « entries » : chaque opération saisie, sa date, son libellé, son compte, son montant, son état, et sa seule part s’il n’en a qu’une (« part ») — sur la ligne d’un virement dont l’autre ligne porte la répartition (#857), la tirelire est celle du virement, ou, s’il y en a plusieurs, « repartition » les dit ; « entry », pour une correction d’opération prévue (« correction » : le flux, la date de l’occurrence, le montant et la date de la saisie, « masked » si elle masque l’occurrence) ou un lissage décidé (« smoothing » : le libellé, les parts et leur somme), ce qu’elle est — l’une et l’autre se décident au Plan (#472). « help » : les aides du formulaire, pour chaque nature (D43, #214).',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, manualEntries, entryPart, entryReading, aidesDeSaisie],
@@ -3875,7 +3875,7 @@ export const COMMANDES: readonly Commande[] = [
       help: Object.fromEntries((['expense', 'income', 'transfer'] as const).map((n) => [n, aidesDeSaisie(n)])),
       entries: manualEntries(ledger).map((o) => {
         const part = entryPart(ledger, o.id);
-        return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}) } : null, ...lectureSaisie(ledger, o) };
+        return { ...operationRendue(o), ...(o.transferAccountId ? { transferAccountId: o.transferAccountId } : {}), part: part ? { subOperationId: part.id ?? null, ...(part.categoryId ? { categoryId: part.categoryId } : {}), ...(part.tirelireId ? { tirelireId: part.tirelireId } : {}), ...(part.repartition ? { repartition: part.repartition } : {}) } : null, ...lectureSaisie(ledger, o) };
       }),
     })),
   },
@@ -4473,7 +4473,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'saisir',
     portee: { dit: 'Saisit une opération à la main, ou corrige une saisie' },
     rend:
-      'le geste « Enregistrer » de l’écran Saisie : une saisie neuve, ou modifiée avec --saisie (les champs non donnés restent ceux de la saisie). Elle naît verrouillée (D22), de signe selon sa nature, avec une seule part, variable ; modifiée, sa seule part garde son identifiant et ce qu’elle porte, et une saisie divisée garde ses parts (#297). Un compte manquant, un libellé vide, un montant absent ou non positif, une contrepartie manquante : le message de l’écran ; un compte clos, que l’écran n’offre pas à une saisie neuve (D56), est refusé en le disant. « operation » : la saisie ; « proposedTirelire » : la tirelire que propose la catégorie, si la demande n’en donne pas — elle ne s’écrit pas d’office.',
+      'le geste « Enregistrer » de l’écran Saisie : une saisie neuve, ou modifiée avec --saisie (les champs non donnés restent ceux de la saisie). Elle naît verrouillée (D22), de signe selon sa nature, avec une seule part, variable ; modifiée, sa seule part garde son identifiant et ce qu’elle porte, et une saisie divisée garde ses parts (#297). Sur une ligne d’un virement dont l’autre ligne est aussi dans le fichier, donner une autre tirelire corrige la répartition du virement (#857) : cette ligne la porte seule ; sans tirelire donnée, elle reste ce qu’elle est, et une ventilation venue d’une version plus récente qui changerait est refusée. Un compte manquant, un libellé vide, un montant absent ou non positif, une contrepartie manquante : le message de l’écran ; un compte clos, que l’écran n’offre pas à une saisie neuve (D56), est refusé en le disant. « operation » : la saisie ; « proposedTirelire » : la tirelire que propose la catégorie, si la demande n’en donne pas — elle ne s’écrit pas d’office.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,

@@ -15,7 +15,7 @@
 import { gardeInconnu, memeStructure, ventilationsProtegees } from './protection.js';
 import { copiesByOperation, lectureUnie, surLectureUnie } from './copies.js';
 import { liveSubOperations } from './suboperations.js';
-import { avecParts, deuxDecisions, retainedSide, transferReader, uneSeuleRepartition } from './repartition-virement.js';
+import { avecParts, deuxDecisions, retainedSide, transferReader, uneSeuleRepartition, verrouQuiRenverse, type TransferSide } from './repartition-virement.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
 import { signedAllocation } from './ventilation-ordre.js';
 import { alive, isLocked } from './model.js';
@@ -427,28 +427,49 @@ const tireliresDonnees = (o: Outcome): Id[] => (o.keepsVentilation || o.restored
 /**
  * Un automatisme ne touche pas à la répartition d'un virement que porte l'autre ligne (#857, point 10) : il classe la
  * sienne sans lui donner de tirelire. L'autre ligne la porte si elle est verrouillée avec une répartition, ou si
- * la sienne prévaut après ce passage, un automatisme qui verrouille ne rendant pas sa ligne plus sûre qu'une autre.
+ * la sienne prévaut après ce passage, un automatisme qui verrouille ne rendant pas sa ligne plus sûre qu'une autre :
+ * il ne verrouille pas celle dont le verrou ferait prévaloir une répartition que l'autre ligne n'a pas cédée.
  */
 function sansTirelireDeLAutreLigne(ledger: Ledger, diffs: Map<Id, AutomationDiff>, protegees: Set<Id>): void {
-  if (![...diffs.values()].some((d) => d.operation.transferAccountId && tireliresDonnees(d.after).length)) return;
+  // Le lien peut n'être posé que d'un côté : l'opération à classer ne désigne pas toujours l'autre.
+  if (![...diffs.values()].some((d) => d.after.state === 'locked' || tireliresDonnees(d.after).length)) return;
   const tirelires = new Set(alive(ledger.tirelires).map((t) => t.id));
   const { ids, read } = transferReader(ledger);
+  const apres = ({ operation, repartie }: TransferSide): TransferSide => {
+    const d = diffs.get(operation.id);
+    const lue = !d || d.leftAsIs || d.after.keepsVentilation;
+    return { operation, repartie: lue ? repartie : (d.after.restored ?? d.after.allocation).some((l) => !!l.tirelireId && tirelires.has(l.tirelireId)) };
+  };
+  const relire = (d: AutomationDiff) => {
+    const { before, after } = d;
+    const ventilation = !!after.restored || (!after.keepsVentilation && (before.subOperations.length !== before.allocation.length || !sameAllocation(before.allocation, after.allocation)));
+    d.changed = before.state !== after.state || before.oneOff !== after.oneOff || ventilation;
+    if (d.changed && ventilation && protegees.has(d.operation.id) && !memeStructure(before.subOperations, ventilationApres(d).subOperations, !!after.restored)) Object.assign(d, { changed: false, leftAsIs: true });
+  };
   const aRetirer: AutomationDiff[] = [];
   for (const id of ids) {
     const d = diffs.get(id);
     if (!d || d.leftAsIs || !tireliresDonnees(d.after).length) continue;
     const { side, other } = read(id)!;
-    const autre = diffs.get(other.operation.id);
-    const repartie = autre && !autre.leftAsIs && !autre.after.keepsVentilation ? (autre.after.restored ?? autre.after.allocation).some((l) => !!l.tirelireId && tirelires.has(l.tirelireId)) : other.repartie;
-    if (retainedSide({ operation: side.operation, repartie: true }, { operation: other.operation, repartie })?.id === other.operation.id) aRetirer.push(d);
+    if (retainedSide({ operation: side.operation, repartie: true }, apres(other))?.id === other.operation.id) aRetirer.push(d);
   }
   for (const d of aRetirer) {
     d.after.uncountedTirelires = tireliresDonnees(d.after);
     const sans = d.after.allocation.map(({ tirelireId: _tirelire, ...l }) => l);
     d.after.allocation = sans.some((l) => l.categoryId) ? sans : [];
-    const { before, after } = d;
-    d.changed = before.state !== after.state || before.oneOff !== after.oneOff || before.subOperations.length !== before.allocation.length || !sameAllocation(before.allocation, after.allocation);
-    if (d.changed && protegees.has(d.operation.id) && !memeStructure(before.subOperations, ventilationApres(d).subOperations)) Object.assign(d, { changed: false, leftAsIs: true });
+    relire(d);
+  }
+  const verrouillees = new Set([...diffs.values()].flatMap((d) => (!d.leftAsIs && d.after.state === 'locked' ? [d.operation.id] : [])));
+  if (!verrouillees.size) return;
+  const ecrite = (c: TransferSide): TransferSide => (verrouillees.has(c.operation.id) ? { ...apres(c), operation: { ...c.operation, state: 'locked' } } : apres(c));
+  for (const id of ids) {
+    if (!verrouillees.has(id)) continue;
+    const { side, other } = read(id)!;
+    if (verrouQuiRenverse(ecrite(side), ecrite(other), verrouillees) !== id) continue;
+    const d = diffs.get(id)!;
+    d.after.state = 'reconciled';
+    verrouillees.delete(id);
+    relire(d);
   }
 }
 
@@ -546,7 +567,8 @@ function appliquerAuGroupe(ledger: Ledger, operationIds: Id[], action: Automatio
  * L'action groupée laisse une seule répartition à chaque virement apparié qu'elle vise, par une ligne ou par
  * les deux (#857, point 8). Une tirelire donnée devient celle du virement, portée par la ligne visée, le débit
  * si les deux le sont. Sans tirelire, l'action garde celle du virement — une ligne dont elle remplace les
- * parts perd la sienne, comme toute opération —, et n'en tranche pas deux que l'utilisateur a décidées (point 12).
+ * parts perd la sienne, comme toute opération —, et n'en tranche pas deux que l'utilisateur a décidées (point 12) : elle
+ * ne pose pas le verrou qui ferait prévaloir l'autre.
  * Une ventilation venue d'une version plus récente qui devrait changer laisse les deux lignes telles quelles (D100).
  */
 function uneRepartitionParVirement(ledger: Ledger, ecrites: Map<Id, AuGroupe>, wanted: Set<Id>, action: AutomationAction, lines: AllocationLine[] | undefined, patch: Patch): void {
@@ -563,7 +585,20 @@ function uneRepartitionParVirement(ledger: Ledger, ecrites: Map<Id, AuGroupe>, w
       for (const c of cotes) ecrites.delete(c.operation.id);
       continue;
     }
-    if (!lines && (!verrouille || deuxDecisions(t))) continue;
+    if (!lines && !verrouille) continue;
+    if (!lines && deuxDecisions(t)) {
+      // Rien n'est tranché : un verrou qui ferait prévaloir l'autre répartition ne se pose pas.
+      const verrouillees = new Set(cotes.flatMap((c) => (c.operation.state !== 'locked' && ecrites.has(c.operation.id) ? [c.operation.id] : [])));
+      const [a, b] = cotes.map((c) => ({ ...c, operation: ecrites.get(c.operation.id)?.operation ?? c.operation }));
+      const renverse = verrouQuiRenverse(a!, b!, verrouillees);
+      if (renverse) {
+        const e = ecrites.get(renverse)!;
+        const avant = cotes.find((c) => c.operation.id === renverse)!.operation;
+        e.operation = { ...e.operation, state: avant.state };
+        if (!!e.operation.oneOff === !!avant.oneOff) ecrites.delete(renverse);
+      }
+      continue;
+    }
     const donne = !!lines?.some((l) => l.tirelireId);
     const visees = cotes.filter((c) => ecrites.has(c.operation.id)).map((c) => c.operation);
     const porteuse = donne ? (visees.find((o) => o.amount < 0) ?? visees[0]!).id : lines && t.carrierId && ecrites.has(t.carrierId) ? undefined : t.carrierId;

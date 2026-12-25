@@ -159,6 +159,19 @@ export function deuxDecisions({ side, other, lines }: ReadTransfer): boolean {
   return ici!.size !== la!.size || [...ici!].some(([id, montant]) => la!.get(id) !== -montant);
 }
 
+/**
+ * La ligne dont le verrou, que ce geste ou ce passage vient de poser, ferait prévaloir la répartition sur celle que
+ * portait l'autre (#857, points 8 et 10) ; `undefined` s'il n'en change pas. `a` et `b` : les deux lignes telles
+ * qu'elles seraient écrites ; `verrouillees` : celles que le geste verrouille. Un verrou qui ne dit rien de la
+ * répartition ne la change pas : la ligne rendue ne se verrouille pas.
+ */
+export function verrouQuiRenverse(a: TransferSide, b: TransferSide, verrouillees: { has(id: Id): boolean }): Id | undefined {
+  const sansVerrou = ({ operation, repartie }: TransferSide): TransferSide => ({ operation: verrouillees.has(operation.id) ? { ...operation, state: 'reconciled' } : operation, repartie });
+  const avant = retainedSide(sansVerrou(a), sansVerrou(b))?.id;
+  const apres = retainedSide(a, b)?.id;
+  return apres !== avant ? apres : undefined;
+}
+
 /** L'opération retirée de sa répartition : ses parts sans tirelire si elles portent des catégories, aucune sinon. */
 export function sansRepartition(subs: readonly SubOperation[]): { subOperations: SubOperation[]; removed: Id[] } {
   if (!subs.some((s) => s.tirelireId)) return { subOperations: [], removed: [] };

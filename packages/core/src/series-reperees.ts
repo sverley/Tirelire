@@ -76,50 +76,61 @@ function occurrencesAt(f: PlannedFlow, date: ISODate): ISODate[] {
   return rhythmDates(f.periodicity.anchorDate, f.periodicity, addDays(date, -f.dateWindowDays), addDays(date, f.dateWindowDays));
 }
 
+/** Les opérations à lui d'un flux (#849), sous la date de l'occurrence ; `reprises`, celles qui le rapprochent (#861). */
+interface OwnOperations {
+  toutes: Map<ISODate, Operation[]>;
+  reprises: Map<ISODate, Operation[]>;
+}
+
 /**
  * Les opérations à lui de chaque flux (#849), sous la date de l'occurrence : les opérations importées
  * vivantes qui le rapprochent, à l'occurrence qu'elles réalisent (D88), et, sans reprise, celles de son
  * compte, de son sens, de son libellé et de son montant, aux occurrences de leur date. Calculées une fois
- * par flux, et seulement pour un flux qu'un montant de série contredit.
+ * par flux, et seulement pour un flux qui reconnaît une série.
  */
-function ownOperations(ledger: Ledger): (m: FlowMatcher) => Map<ISODate, Operation[]> {
-  const lus = new Map<PlannedFlow, Map<ISODate, Operation[]>>();
-  let reprises: { o: Operation; reprise: ReturnType<typeof realizedOccurrence> }[] | undefined;
+function ownOperations(ledger: Ledger): (m: FlowMatcher) => OwnOperations {
+  const lus = new Map<PlannedFlow, OwnOperations>();
+  let importees: { o: Operation; reprise: ReturnType<typeof realizedOccurrence> }[] | undefined;
   return ({ f, reconnait }) => {
     let out = lus.get(f);
     if (out) return out;
-    if (!reprises) {
+    if (!importees) {
       const byId = new Map(ledger.operations.map((o) => [o.id, o]));
       const dates = occurrenceDatesById(ledger);
-      reprises = alive(ledger.operations)
+      importees = alive(ledger.operations)
         .filter((o) => o.origin === 'imported')
         .map((o) => ({ o, reprise: realizedOccurrence(o, byId, dates) }));
     }
-    lus.set(f, (out = new Map()));
-    for (const { o, reprise } of reprises) {
-      let ds: ISODate[] = [];
+    lus.set(f, (out = { toutes: new Map(), reprises: new Map() }));
+    const ajouter = (par: Map<ISODate, Operation[]>, d: ISODate, o: Operation) => par.set(d, [...(par.get(d) ?? []), o]);
+    for (const { o, reprise } of importees) {
       if (reprise) {
-        if (reprise.flowId === f.id) ds = [reprise.date];
-      } else if (o.accountId === f.accountId && amountWithinTolerance(f, o.amount).ok && reconnait(o)) ds = occurrencesAt(f, o.date);
-      for (const d of ds) out.set(d, [...(out.get(d) ?? []), o]);
+        if (reprise.flowId !== f.id) continue;
+        ajouter(out.toutes, reprise.date, o);
+        ajouter(out.reprises, reprise.date, o);
+      } else if (o.accountId === f.accountId && amountWithinTolerance(f, o.amount).ok && reconnait(o)) {
+        for (const d of occurrencesAt(f, o.date)) ajouter(out.toutes, d, o);
+      }
     }
     return out;
   };
 }
 
 /**
- * Point 7 de #458, précisé par #849 (D95) : un flux enregistré vivant, de son compte et de son sens, dont
- * le motif de libellé reconnaît toutes les opérations de la série (D24), la porte — sauf quand elle est une
- * autre charge : son montant ne la reconnaît pas (D12) et, aux mêmes occurrences, il a déjà d'autres
- * opérations à lui.
+ * Point 7 de #458, précisé par #849 et #861 (D95) : un flux enregistré vivant, de son compte et de son
+ * sens, dont le motif de libellé reconnaît toutes les opérations de la série (D24), la porte — sauf quand
+ * elle est une autre charge. Elle l'est quand le montant du flux ne la reconnaît pas (D12) et qu'aux mêmes
+ * occurrences il a déjà d'autres opérations à lui ; ou, quel que soit son montant, quand aux occurrences
+ * de la plupart de ses opérations d'autres opérations le rapprochent déjà.
  */
 function carriedByBudget(s: DetectedSeries, matchers: FlowMatcher[], siennes: ReturnType<typeof ownOperations>): boolean {
+  const deLaSerie = new Set(s.operations);
   return matchers.some((m) => {
     if (!recognizedByFlow(s.operations, [m])) return false;
-    const autres = s.operations.filter((o) => !amountWithinTolerance(m.f, o.amount).ok);
-    if (!autres.length) return true;
-    const deLaSerie = new Set(s.operations);
-    return !autres.some((o) => occurrencesAt(m.f, o.date).some((d) => siennes(m).get(d)?.some((x) => !deLaSerie.has(x))));
+    const autresA = (par: Map<ISODate, Operation[]>, o: Operation) => occurrencesAt(m.f, o.date).some((d) => par.get(d)?.some((x) => !deLaSerie.has(x)));
+    const { toutes, reprises } = siennes(m);
+    if (s.operations.some((o) => !amountWithinTolerance(m.f, o.amount).ok && autresA(toutes, o))) return false;
+    return s.operations.filter((o) => autresA(reprises, o)).length * 2 <= s.operations.length;
   });
 }
 
