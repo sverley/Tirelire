@@ -251,7 +251,7 @@
    * d'aujourd'hui. La coupure tombe à la frontière de période, parce qu'une dotation est un tout.
    */
   function reviseNeed(n: Need) {
-    const { closed, opened: copie } = reviser(app.ledger, n, app.asOf, app.newId());
+    const { closed, opened: copie } = reviser(app.ledger, n, app.asOf);
     app.upsert('needs', closed);
     app.upsert('needs', copie);
     section.abandonner(n.id);
