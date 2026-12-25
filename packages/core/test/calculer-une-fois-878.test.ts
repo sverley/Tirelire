@@ -58,8 +58,30 @@ describe('ce qui se garde (#878)', () => {
     garde(l, JOUR);
     garde(l, JOUR);
     expect(n).toBe(5);
-    enLecture(l, () => garde(l, JOUR));
-    expect(n).toBe(5);
+  });
+
+  it('à la fin d’une lecture, un index ou un grand livre prévu est oublié, et d’un plan ne restent que les derniers vus [niveau 4]', () => {
+    const l = decor();
+    const calculs: string[] = [];
+    const index = gardePendantLaLecture((_: Ledger, jour: ISODate) => calculs.push(`index ${jour}`));
+    const plan = gardeParEtat((x: Ledger, jour: ISODate) => [index(x, jour), calculs.push(`plan ${jour}`)]);
+    const jours = Array.from({ length: 60 }, (_, i) => addDays(JOUR, 30 * i));
+    const refaits = (f: () => void): string[] => {
+      calculs.length = 0;
+      f();
+      return [...calculs];
+    };
+    const parcourir = () => jours.forEach((j) => plan(l, j));
+    const deux = (j: ISODate) => [`index ${j}`, `plan ${j}`];
+    // Pendant une même lecture, rien ne s'oublie : 60 périodes vues deux fois se calculent une fois.
+    expect(refaits(() => enLecture(l, () => (parcourir(), parcourir())))).toEqual(jours.flatMap(deux));
+    // Les 12 dernières restent, dans l'ordre où elles ont été vues ; les autres se refont.
+    expect(refaits(() => jours.slice(-12).forEach((j) => plan(l, j)))).toEqual([]);
+    expect(refaits(() => plan(l, jours[0]!))).toEqual(deux(jours[0]!));
+    expect(refaits(() => plan(l, jours.at(-12)!))).toEqual(deux(jours.at(-12)!));
+    expect(refaits(() => plan(l, jours.at(-1)!))).toEqual([]);
+    // D'une lecture à l'autre, l'index se refait toujours.
+    expect(refaits(() => [1, 2].forEach(() => enLecture(l, () => index(l, JOUR))))).toEqual([`index ${JOUR}`, `index ${JOUR}`]);
   });
 
   it('une lecture qui échoue ne garde rien et ne laisse pas de lecture commencée [niveau 4]', () => {

@@ -7,7 +7,9 @@
  * À son début, le contenu du grand livre se compare à la copie prise quand ce qui est gardé a été calculé ;
  * au moindre changement, même fait sur place, tout ce qui en venait est oublié. Pendant la lecture, les
  * grands livres qui en dérivent (la lecture unie, le grand livre prévu, une simulation) se reconnaissent à
- * leurs tableaux, sans se relire.
+ * leurs tableaux, sans se relire. À sa fin, ce qui pèse et se refait vite (un index, un grand livre prévu) est
+ * oublié, et du reste (un plan, des soldes prévus) seul le plus récent se garde : la mémoire ne croît pas avec
+ * le nombre de périodes vues.
  *
  * Ce qui est gardé se partage entre ceux qui le lisent : aucun ne le modifie (I10).
  */
@@ -37,11 +39,14 @@ interface Racine {
 /** Au-delà, les plus anciens s'oublient : des simulations se suivent sur les mêmes opérations, chacune avec son budget. */
 const RACINES_PAR_OPERATIONS = 4;
 const ETATS_PAR_OPERATIONS = 16;
+/** D'un même calcul sur un même grand livre, ce qui se garde après une lecture : de quoi rouvrir le Plan et le Bilan. */
+const GARDEES_APRES_LECTURE = 12;
 
 const racines = new WeakMap<Operation[], Racine[]>();
 /** La dernière copie de chaque tableau : deux grands livres qui partagent leurs opérations n'en gardent qu'une. */
 const copies = new WeakMap<object, unknown>();
-let enCours: Etats | undefined;
+/** La lecture commencée : ce qui vaut encore, et ce qu'elle a consulté, avec ce qu'il en restera à sa fin. */
+let enCours: { etats: Etats; consultees: Map<Gardee, number> } | undefined;
 
 const estObjet = (v: unknown): v is object => typeof v === 'object' && v !== null;
 
@@ -116,40 +121,56 @@ function etatsDe(ledger: Ledger): Etats {
   return r.etats;
 }
 
+/** N'en laisse que les `reste` dernières demandées. */
+function oublier(gardee: Gardee, reste: number): void {
+  for (const cle of gardee.keys()) {
+    if (gardee.size <= reste) return;
+    gardee.delete(cle);
+  }
+}
+
 /**
  * Une lecture de ce grand livre, et de lui seul : `calcul` ne lit aucun autre grand livre qui n'en dérive
  * pas, n'en modifie aucun, et n'attend rien. Dans une lecture déjà commencée, elle en fait partie.
  */
 export function enLecture<R>(ledger: Ledger, calcul: () => R): R {
   if (enCours) return calcul();
-  enCours = etatsDe(ledger);
+  const consultees = new Map<Gardee, number>();
+  enCours = { etats: etatsDe(ledger), consultees };
   try {
     return calcul();
   } finally {
     enCours = undefined;
+    for (const [gardee, reste] of consultees) oublier(gardee, reste);
   }
 }
 
+type Calcul<A extends Cle[], R> = (ledger: Ledger, ...cles: A) => R;
+
+/** Ce calcul, repris de ce qui est gardé dans la lecture en cours ; à sa fin, il en restera `reste`. */
+function reprendre<A extends Cle[], R>(calcul: Calcul<A, R>, reste: number, lecture: NonNullable<typeof enCours>, ledger: Ledger, cles: A): R {
+  const etat = reconnu(listeDe(lecture.etats, ledger), ledger, ETATS_PAR_OPERATIONS, (champs): Etat => ({ champs, ledger: { ...ledger }, lues: new Map() }));
+  let gardee = etat.lues.get(calcul);
+  if (!gardee) etat.lues.set(calcul, (gardee = new Map()));
+  lecture.consultees.set(gardee, reste);
+  const cle = cles.join('|');
+  const connue = gardee.has(cle);
+  const r = connue ? (gardee.get(cle) as R) : calcul(etat.ledger, ...cles);
+  // La dernière demandée se range à la fin : les plus anciennes s'oublient d'abord.
+  if (connue) gardee.delete(cle);
+  gardee.set(cle, r);
+  return r;
+}
+
 /**
- * Le même calcul, fait une seule fois pendant une lecture pour un même grand livre et les mêmes valeurs ;
- * hors d'une lecture, il se refait : reconnaître que rien n'a changé coûterait plus que lui.
+ * Le même calcul, fait une seule fois pendant une lecture pour un même grand livre et les mêmes valeurs, et
+ * oublié à sa fin ; hors d'une lecture, il se refait : reconnaître que rien n'a changé coûterait plus que lui.
  */
-export function gardePendantLaLecture<A extends Cle[], R>(calcul: (ledger: Ledger, ...cles: A) => R): (ledger: Ledger, ...cles: A) => R {
-  return (ledger, ...cles) => {
-    if (!enCours) return calcul(ledger, ...cles);
-    const etat = reconnu(listeDe(enCours, ledger), ledger, ETATS_PAR_OPERATIONS, (champs): Etat => ({ champs, ledger: { ...ledger }, lues: new Map() }));
-    let gardee = etat.lues.get(calcul);
-    if (!gardee) etat.lues.set(calcul, (gardee = new Map()));
-    const cle = cles.join('|');
-    if (gardee.has(cle)) return gardee.get(cle) as R;
-    const r = calcul(etat.ledger, ...cles);
-    gardee.set(cle, r);
-    return r;
-  };
+export function gardePendantLaLecture<A extends Cle[], R>(calcul: Calcul<A, R>): Calcul<A, R> {
+  return (ledger, ...cles) => (enCours ? reprendre(calcul, 0, enCours, ledger, cles) : calcul(ledger, ...cles));
 }
 
 /** Le même, qui commence une lecture quand aucune n'est en cours : ce qu'il rend se garde d'un appel à l'autre. */
-export function gardeParEtat<A extends Cle[], R>(calcul: (ledger: Ledger, ...cles: A) => R): (ledger: Ledger, ...cles: A) => R {
-  const garde = gardePendantLaLecture(calcul);
-  return (ledger, ...cles) => enLecture(ledger, () => garde(ledger, ...cles));
+export function gardeParEtat<A extends Cle[], R>(calcul: Calcul<A, R>): Calcul<A, R> {
+  return (ledger, ...cles) => enLecture(ledger, () => reprendre(calcul, GARDEES_APRES_LECTURE, enCours!, ledger, cles));
 }
