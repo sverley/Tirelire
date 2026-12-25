@@ -37,12 +37,10 @@ une partie. Dans un fichier d'une version plus récente, que cette version peut 
 
 La version du format décrite ici est **17** : `meta` la porte sous la clé `format_version`, écrite
 comme le texte `17`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
-format peut changer d'une version à la suivante. L'application ouvre les fichiers des versions
-numérotées depuis la `v0.4` — ceux de la version numérotée précédente, et les formats qu'elle ouvrait déjà, qui
-ne se retirent que pour une raison —, et refuse en le disant ceux d'un format qui n'a jamais eu de conversion :
-ceux d'avant la `v0.4`, versions numérotées comprises (la `v0.3` écrit le 8), et ceux qu'aucune version numérotée
-n'a eus (12 à 16) (D30, D91 ; voir « La reprise de la v0.4 »). Ce document décrit la version 17, et un test le
-tient juste. La
+format peut changer d'une version à la suivante. L'application ouvre tel quel un fichier au format 17, convertit
+un fichier au format 11, celui de la `v0.4`, et refuse en le disant les autres formats plus anciens,
+jusqu'au 10 et de 12 à 16, faute de conversion (D30, D91 ; voir « La reprise du format 11 »). Ce document
+décrit la version 17, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
@@ -63,28 +61,28 @@ chaque table et la table `extra_rows` (#43) ; un fichier de la version 16 est re
 **Trois nombres** disent quelle version lit quoi (D100). Ils sont dans `packages/core/src/schema.ts`, et
 une version qui change le format les change là :
 
-- `FORMAT_VERSION`, la version qui écrit : elle monte à chaque changement du format ;
-- `FORMAT_MIN`, la plus ancienne version qui peut lire **et modifier** ce que celle-ci écrit sans rien
-  fausser. Ajouter une table, une colonne facultative, un réglage ou un champ JSON facultatif ne la change pas, si
+- `FORMAT_VERSION`, la version du format qui s'écrit : elle monte à chaque changement du format ;
+- `FORMAT_MIN`, la plus ancienne version du format qui suffit pour lire **et modifier** ce qui est écrit
+  sans rien fausser. Ajouter une table, une colonne facultative, un réglage ou un champ JSON facultatif ne la change pas, si
   l'ignorer ne fausse aucun montant. Ajouter une valeur à une énumération, rendre une colonne obligatoire,
   changer un sens la relève ;
-- `OLDEST_READ`, la plus ancienne version que celle-ci lit.
+- `OLDEST_READ`, la plus ancienne version du format qui se lit sans conversion.
 
-Avant `v1`, un changement du format monte les trois ensemble : aucune version antérieure ne se lit telle quelle, et
-le format de la `v0.4` se convertit (D30). À partir de `v1`,
+Avant `v1`, un changement du format monte les trois ensemble : aucun format antérieur ne se lit tel quel, et
+le format 11 se convertit (D30). À partir de `v1`,
 `OLDEST_READ` ne bouge plus.
 
 Le fichier porte le premier, `format_version`, et le sien, `format_min` : le plus grand entre `FORMAT_MIN` de
 la version qui l'écrit et ceux des paquets qu'il a reçus. Il ne baisse jamais. À l'ouverture :
 
 - `format_min` au-delà de la version de l'application : refusé, en demandant de mettre à jour l'application ;
-- `format_version` égal à 11, le format de la `v0.4` : converti ;
+- `format_version` égal à 11 : converti ;
 - `format_version` au-dessous de `OLDEST_READ`, 11 excepté : refusé, comme une version antérieure ;
 - sinon, le fichier s'ouvre, d'une version plus grande aussi, et s'écrit ensuite dans la version qui l'a ouvert.
 
-### La reprise de la v0.4
+### La reprise du format 11
 
-Le format de la `v0.4` est le **11**. Un fichier de ce format se vérifie d'abord
+La `v0.4` écrit le format **11**. Un fichier de ce format se vérifie d'abord
 en entier contre lui, tables, colonnes, valeurs et liens : un fichier qui ne le respecte pas est refusé, en
 nommant la table, la ligne et la colonne. Il se convertit ensuite, et ce qui en sort se vérifie au format
 décrit ici. Chaque ligne, effacée ou non, garde son identifiant, son horloge et ses valeurs, sauf :
@@ -104,8 +102,8 @@ Le fichier choisi ne change jamais. L'application convertit ce qu'elle tenait el
 demande, et l'enregistre d'un trait ; une lecture par la ligne de commande convertit en mémoire, et
 `remplacer-donnees --par-fichier` écrit un nouveau fichier. Un paquet de synchronisation du format 11 reste refusé.
 
-Quand le format change, la conversion depuis le format de la dernière version numérotée s'ajoute, et celles qui
-existent mènent au nouveau format ; aucune ne se retire sans raison (D30).
+Quand le format change, la conversion depuis le dernier format publié s'ajoute, et celles qui
+existent mènent au nouveau ; aucune ne se retire sans raison (D30).
 
 ### Ce qui se garde
 
@@ -419,7 +417,7 @@ proposition d'ajustement.
 ### Table `distinct_pairs`
 
 Les paires d'opérations importées que l'utilisateur a dites distinctes (glossaire, « Réponse » ; D88,
-#578), que l'import sait l'être, ou que la reprise d'un fichier de la `v0.4` a dites telles (#818) : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
+#578), que l'import sait l'être, ou que la reprise d'un fichier au format 11 a dites telles (#818) : deux opérations qui se ressemblent et ne sont pas la même, chacune des lignes
 d'un même mouvement ayant sa paire. Aucune ne se propose plus au
 rapprochement de l'autre. Deux contraintes de la table : `distinct_pairs.ordre`, l'identifiant de la
 première opération vient avant celui de la seconde dans l'ordre du texte, si bien qu'une opération ne fait

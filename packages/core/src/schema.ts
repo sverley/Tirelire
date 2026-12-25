@@ -534,7 +534,7 @@ export const FILE_FORMAT = 'tirelire';
  * celui-ci, la version qui écrit ; `FORMAT_MIN`, la plus ancienne qui peut lire et modifier ce qu'elle écrit ;
  * `OLDEST_READ`, la plus ancienne que celle-ci lit. Avant `v1`, un changement du format monte les trois ensemble,
  * et l'ancien format est refusé, sauf celui de la `v0.4`, que l'ouverture d'un fichier
- * convertit (D30, #818, `version-precedente.ts`) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
+ * convertit (D30, #818, `format-11.ts`) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
  * `FORMAT_MIN` ne monte que si ignorer l'ajout fausserait quelque chose. La version 4 range les
  * sous-opérations à tous les niveaux dans `sub_operations` (D88, #297) ; la version 5 leur donne une
  * date propre et range les réponses aux manques dans `shortfall_answers` (#184) ; la version 6 désigne

@@ -46,11 +46,11 @@ describe('[niveau 2] #818 · points 6 et 7 — un fichier de la v0.4 donné à l
     await donner('Importer un fichier', V04);
     await attendre(() => app.ledger.operations.length > 20 || !!bouton('Remplacer les données ouvertes'), 'la question');
     const dit = [...demandes, page()].join(' ');
-    expect(dit).toContain('Il vient d’une version plus ancienne de Tirelire, la v0.4');
+    expect(dit).toContain('Il est au format 11, celui de Tirelire v0.4');
     expect(dit).toContain('ne changera pas');
     if (bouton('Remplacer les données ouvertes')) await presser('Remplacer les données ouvertes');
     await attendre(() => app.ledger.operations.length > 20, 'les données');
-    for (const texte of ['Vos données sont reprises', 'Le fichier choisi vient d’une version plus ancienne', '5 paires d’opérations']) expect(page()).toContain(texte);
+    for (const texte of ['Vos données sont reprises', 'Le fichier choisi est au format 11, celui de Tirelire v0.4', '5 paires d’opérations']) expect(page()).toContain(texte);
     expect(page()).not.toContain('Inviter un autre appareil');
   });
 
@@ -61,10 +61,10 @@ describe('[niveau 2] #818 · points 6 et 7 — un fichier de la v0.4 donné à l
     await ecran('Réglages');
     await donner('Importer un fichier', V04);
     await attendre(() => !!bouton('Ouvrir à côté'), 'le choix');
-    expect(page()).toContain('Il vient d’une version plus ancienne de Tirelire, la v0.4');
+    expect(page()).toContain('Il est au format 11, celui de Tirelire v0.4');
     await presser('Ouvrir à côté');
     await attendre(() => app.jeu !== 'premier' && app.ready, 'le jeu');
-    expect(page()).toContain('Le fichier choisi vient d’une version plus ancienne');
+    expect(page()).toContain('Le fichier choisi est au format 11, celui de Tirelire v0.4');
     expect(app.ledger.operations.length).toBeGreaterThan(20);
     await app.ouvrirJeu('premier');
     expect(app.ledger.categories.map((c) => c.id)).toEqual(['foyer']);
@@ -79,7 +79,7 @@ describe('[niveau 2] #818 · points 6 et 7 — un fichier de la v0.4 donné à l
     await presser('Créer un jeu de données');
     await donner('Créer depuis un fichier', V04);
     await attendre(() => app.jeu !== 'premier' && app.ready, 'le jeu');
-    expect(page()).toContain('Le fichier choisi vient d’une version plus ancienne');
+    expect(page()).toContain('Le fichier choisi est au format 11, celui de Tirelire v0.4');
     expect(page()).toContain('5 paires d’opérations');
   });
 
