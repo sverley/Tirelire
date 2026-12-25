@@ -218,12 +218,16 @@ describe('[niveau 2] #845 · une avance', () => {
   });
 
   it('9. une avance de plusieurs mois ne propose pas de corriger le placement, même avec une dépense à ramener', () => {
-    const l = vire('grand', '2026-08-04', { epargne: 300000 })(livre([aout]));
-    const connu = { ...l, operations: [...l.operations, op('t9', '2026-09-28', -100, 'acc-principal', 'CARTE A'), op('t10', '2026-10-28', -100, 'acc-principal', 'CARTE B')] };
-    const lus = (x: Ledger) => readRealProposals(x, '2026-10-30', ['placementAdjustment']);
-    expect(readToAdjust(connu, '2026-10-30').transfers.advances).toMatchObject([{ tirelireId: 'epargne', amount: 260000 }]);
-    expect(lus(connu)).toEqual([]);
-    expect(lus(depense(connu, 'imprevu', '2026-10-15', -20000, 'epargne'))).toEqual([]);
+    // Moitié au Livret, le reste au compte courant, 1 000 € déjà de côté : la position reste positive partout, et l'écart se proposerait.
+    const l = livre([op('t8', '2026-08-28', -100, 'acc-principal', 'CARTE 0'), op('t9', '2026-09-28', -100, 'acc-principal', 'CARTE A'), op('t10', '2026-10-28', -100, 'acc-principal', 'CARTE B')], []);
+    const moitie: Ledger = { ...l, tirelires: l.tirelires.map((t): Tirelire => (t.id === 'epargne' ? { ...t, openingBalances: [{ accountId: 'acc-principal', amount: 100000 }], placement: [{ accountId: 'livret', share: { kind: 'percent', pct: 50 } }, { accountId: 'acc-principal', share: { kind: 'variable' } }] } : t)) };
+    const lus = (x: Ledger) => readRealProposals(x, '2026-10-30', ['placementAdjustment']).filter((p) => 'tirelireId' in p && p.tirelireId === 'epargne');
+    const grand = vire('grand', '2026-08-04', { epargne: 110000 })(moitie);
+    expect(lire(grand, '2026-10-30')).toMatchObject({ aRamener: {}, avance: { epargne: 30000 } });
+    expect(lus(grand)).toEqual([]);
+    const avecDepense = depense(grand, 'imprevu', '2026-10-15', -10000, 'epargne');
+    expect(lire(avecDepense, '2026-10-30')).toMatchObject({ aRamener: { epargne: 5000 }, avance: { epargne: 30000 } });
+    expect(lus(avecDepense)).toEqual([]);
   });
 
   it('10. un ordre plus grand que le budget fait une avance, et son écart se signale toujours', () => {
