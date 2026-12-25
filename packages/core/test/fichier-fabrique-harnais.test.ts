@@ -66,6 +66,7 @@ import {
   type LedgerKey,
   type RowState,
 } from '../src/index.js';
+import { ledgerInReadingOrder } from '../src/ordre-des-lignes.js';
 import { rejoint, relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
@@ -459,7 +460,7 @@ describe('[niveau 2] #198 · 8. les lignes de l’exemple, fabriquées dehors, d
 
   it('avec ses réglages, sans aucune horloge : le plan de l’exemple, au centime', async () => {
     const s = await ouvrir(fabriquer(tablesDe(exampleLedger(), { reglages: true })));
-    expect(computePlan(s.load(), asOf)).toEqual(computePlan(exampleLedger(), asOf));
+    expect(computePlan(s.load(), asOf)).toEqual(computePlan(ledgerInReadingOrder(exampleLedger()), asOf));
   });
 
   it('sans réglages ni compte principal, sans aucune horloge : il s’ouvre, avec les réglages par défaut et le compte principal né à son défaut', async () => {
@@ -469,7 +470,7 @@ describe('[niveau 2] #198 · 8. les lignes de l’exemple, fabriquées dehors, d
     const attendu = exampleLedger();
     attendu.settings = { ...DEFAULT_SETTINGS };
     attendu.accounts = attendu.accounts.map((a) => (a.id === MAIN_ACCOUNT_ID ? { id: MAIN_ACCOUNT_ID, name: 'Compte principal', kind: 'principal' } : a));
-    expect(computePlan(s.load(), asOf)).toEqual(computePlan(attendu, asOf));
+    expect(computePlan(s.load(), asOf)).toEqual(computePlan(ledgerInReadingOrder(attendu), asOf));
   });
 });
 
