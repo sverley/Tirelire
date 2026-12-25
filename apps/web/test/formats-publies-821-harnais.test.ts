@@ -4,7 +4,7 @@
  * s'ouvre directement, avec les mêmes chiffres ; un fichier ou un paquet d'un format plus récent est refusé, et rien ne
  * change dans le navigateur. Les références sont celles de `packages/core/test/formats-publies`, inventées (D84).
  */
-import { FORMAT_VERSION, PREVIOUS_VERSION_ORIGIN, sealMessage, exportBundle, LedgerStore } from '@tirelire/core';
+import { FORMAT_11_ORIGIN, FORMAT_VERSION, sealMessage, exportBundle, LedgerStore } from '@tirelire/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { executer } from '../../../packages/core/bin/commandes';
 import { ECARTS, inscrit } from '../../../packages/core/test/formats-publies/ecarts';
@@ -58,7 +58,7 @@ describe('[niveau 0] #821 · 6. Ce que la dernière version publiée tenait dans
     await rouvrirSur(octets);
     expect(app.ready).toBe(true);
     expect(app.refused).toBeUndefined();
-    expect(page()).not.toContain(PREVIOUS_VERSION_ORIGIN);
+    expect(page()).not.toContain(FORMAT_11_ORIGIN);
     expect(demandes).toEqual([]);
     expect(app.store.siteId).toBe(jsonDe<{ siteId: string }>(surLeDisque, reference('instance.json')).siteId);
     expect(projet().operations.length).toBeGreaterThan(30);

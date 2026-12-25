@@ -129,7 +129,7 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
   it('les références dues sont là, intactes, et décrivent le format du code', async () => {
     expect(await verifier()).toEqual([]);
     // Le format que la reprise lit est celui que le registre donne à sa version.
-    const { name, format } = coeur.PREVIOUS_VERSION;
+    const { release: name, format } = coeur.FORMAT_11;
     expect(PUBLIES.versions.find((v) => v.nom === name)?.fichier).toBe(format);
   });
 
