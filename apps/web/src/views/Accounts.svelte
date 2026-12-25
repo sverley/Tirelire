@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { onMount } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { revealed } from '../lib/actions';
   import FiltreEtat from '../lib/FiltreEtat.svelte';
@@ -88,6 +89,17 @@
     const a = accounts.find((x) => x.id === id);
     if (a) startEdit(a, 'Saisir le solde');
   });
+
+  // Venu de « À ajuster », pour un compte tiers clos (#12, point 11) : son panneau s'ouvre, son état allumé (D56).
+  const demande = app.aCorriger;
+  app.aCorriger = undefined;
+  if (demande?.quoi === 'compte') {
+    const a = alive(app.ledger.accounts).find((x) => x.id === demande.id);
+    if (a) {
+      etatsVisibles[validityState(a, app.asOf)] = true;
+      onMount(() => startEdit(a));
+    }
+  }
 
   // Un compte n'a pas de besoins : son état est celui de ses propres dates d'ouverture et de
   // clôture (D56).

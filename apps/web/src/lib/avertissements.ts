@@ -3,7 +3,7 @@
  * l'avertissement nomme. Aucun n'écrit ni ne bloque (I10). Au Plan, il ouvre l'écran ; au résumé de l'assistant, une
  * étape. La marge négative n'en a pas : les besoins non couverts qui la suivent portent chacun le leur.
  */
-import { NEED_KIND_OF_GENRE, alive, recordedOrders, type Ledger, type Need, type Period, type Plan, type PlanWarningAlert } from '@tirelire/core';
+import { NEED_KIND_OF_GENRE, alive, placementsDemandes, recordedOrders, type Ledger, type Need, type Period, type Plan, type PlanWarningAlert } from '@tirelire/core';
 import { montrerLaCible } from './actions';
 import { app } from './state.svelte';
 
@@ -50,12 +50,16 @@ export function gesteDuPlan(a: PlanWarningAlert, plan: Plan, periode: Period): G
       if (premier && autres.length) return geste('Voir ces ordres', () => app.corriger('flows', periode, { quoi: 'ordre', id: premier.id }), nomDeLOrdre(a));
       return geste('Voir cet ordre', () => montrerLaCible('data-compte-plan', a.accountId), nomDeLOrdre(a));
     }
+    case 'closedAccountPlacement':
+      return geste('Modifier son placement', () => app.corriger('tirelires', periode, { quoi: 'placement', id: a.tirelireId }), `« ${a.tirelireName} »`);
+    case 'closedAccountFlow':
+      return geste('Modifier ce flux', () => app.corriger('flows', periode, { quoi: 'flux', id: a.flowId }), `« ${a.flowName} »`);
     default:
       return undefined;
   }
 }
 
-type Etape = 'accounts' | 'income' | 'everyday' | 'periodic' | 'savings' | 'summary';
+type Etape = 'accounts' | 'income' | 'fixed' | 'everyday' | 'periodic' | 'savings' | 'summary';
 const etapeDuBesoin = (n: Need) => (Object.keys(NEED_KIND_OF_GENRE) as Array<keyof typeof NEED_KIND_OF_GENRE>).find((g) => NEED_KIND_OF_GENRE[g] === n.kind);
 
 /** Au résumé de l'assistant, avant la validation : une étape de l'assistant, sur ce qu'il montre (point 6). */
@@ -80,6 +84,15 @@ export function gesteDuResume(
     case 'bankOrderPartDrift': {
       const ordre = ordresVers(montre, plan, a.accountId)[0];
       return ordre ? geste('Voir cet ordre', () => aller('summary', 'data-ordre', ordre.id, 'input.mt'), nomDeLOrdre(a)) : undefined;
+    }
+    case 'closedAccountPlacement': {
+      const demandee = placementsDemandes(montre, app.asOf, app.assistant?.section).some((t) => t.id === a.tirelireId);
+      return demandee ? geste('Modifier son placement', () => aller('summary', 'data-placement', a.tirelireId, 'select'), `« ${a.tirelireName} »`) : undefined;
+    }
+    case 'closedAccountFlow': {
+      const flux = alive(montre.plannedFlows).find((f) => f.id === a.flowId);
+      const etape = flux?.kind === 'income' ? 'income' : flux?.kind === 'fixedCharge' ? 'fixed' : undefined;
+      return etape ? geste('Modifier ce flux', () => aller(etape, 'data-flux', a.flowId, 'select.cpt'), `« ${a.flowName} »`) : undefined;
     }
     default:
       return undefined;
