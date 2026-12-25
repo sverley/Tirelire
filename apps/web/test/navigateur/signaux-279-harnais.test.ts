@@ -60,7 +60,15 @@ async function importer(page: Page, fichier: string): Promise<void> {
   await pause();
   const champ = (await page.$('input[type=file][accept^=".json"]')) as ElementHandle<HTMLInputElement>;
   await champ.uploadFile(fichier);
-  await page.waitForFunction(() => document.body.textContent?.includes('lignes mises à jour') || document.body.textContent?.includes('Import impossible'));
+  const fini = () => page.waitForFunction(() => /lignes mises à jour|Import impossible|Rien n’est encore écrit/.test(document.body.textContent ?? ''));
+  await fini();
+  // Une ligne modifiée des deux côtés se montre avant que rien ne s'écrive (#224) : le bandeau y mène.
+  if (await page.evaluate(() => document.body.textContent!.includes('Rien n’est encore écrit'))) {
+    expect(await cliquer(page, 'Voir')).toBe(true);
+    await pause();
+    expect(await cliquer(page, 'Continuer')).toBe(true);
+    await fini();
+  }
 }
 
 async function cinqSignaux(site: Site, largeur: number, dossier: string): Promise<Page> {
