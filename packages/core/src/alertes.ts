@@ -361,6 +361,20 @@ export type PlanWarningAlert =
       accountRetired: boolean;
       /** La clôture d'un compte clos (#12) ; absente des autres. */
       accountClosedOn?: ISODate;
+      /** L'ordre, quand le compte en a plusieurs et que chacun se lit pour lui-même (#844) : `recorded` et `requested` sont les siens, par mois. */
+      flowId?: Id;
+      flowName?: string;
+      /** Ses parts dont l'écart se signale, par mois (#844). */
+      parts?: Array<{ tirelireId: Id; tirelireName: string; recorded: Cents; requested: Cents; tirelireRetired: boolean }>;
+    }>
+  | InPlan<{
+      code: 'tirelireInNoOrder';
+      accountId: Id;
+      accountName: string;
+      tirelireId: Id;
+      tirelireName: string;
+      /** Ce que le budget lui demande sur ce compte, par mois, et qu'aucun des ordres rangés ne porte (#844). */
+      amount: Cents;
     }>
   | InPlan<{ code: 'closedAccountPlacement'; tirelireId: Id; tirelireName: string; /** Les comptes clos où elle est encore placée (#12). */ accounts: ClosedAccountRef[] }>
   | InPlan<{ code: 'closedAccountFlow'; flowId: Id; flowName: string; /** Les comptes clos que ce flux désigne encore (#12). */ accounts: ClosedAccountRef[] }>
@@ -1110,8 +1124,22 @@ function planWarningAlert(ledger: Ledger, plan: Plan, lu: BudgetPeriodReading, w
       return { code: w.code, ...base, accountId: w.accountId!, accountName: compte(w.accountId), amount: w.amount ?? 0 };
     case 'bankOrderDrift': {
       const t = plan.transfers.find((x) => x.accountId === w.accountId)!;
-      return { code: w.code, ...base, accountId: t.accountId, accountName: t.accountName, recorded: t.bankOrder!.amount, requested: t.permanent, accountRetired: !!t.accountRetired, ...(t.accountClosedOn ? { accountClosedOn: t.accountClosedOn } : {}) };
+      const o = w.flowId ? t.perOrder!.find((x) => x.flowId === w.flowId)! : undefined;
+      const parts = o?.bankOrder.parts.filter((p) => p.signaled).map((p) => ({ tirelireId: p.tirelireId, tirelireName: p.tirelireName, recorded: p.amount, requested: p.requested, tirelireRetired: !!p.retired }));
+      return {
+        code: w.code,
+        ...base,
+        accountId: t.accountId,
+        accountName: t.accountName,
+        recorded: (o?.bankOrder ?? t.bankOrder!).amount,
+        requested: o ? o.permanent : t.permanent,
+        accountRetired: !!t.accountRetired,
+        ...(t.accountClosedOn ? { accountClosedOn: t.accountClosedOn } : {}),
+        ...(o ? { flowId: o.flowId, flowName: o.flowName, parts: parts! } : {}),
+      };
     }
+    case 'tirelireInNoOrder':
+      return { code: w.code, ...base, accountId: w.accountId!, accountName: compte(w.accountId), tirelireId: w.tirelireId!, tirelireName: ledger.tirelires.find((t) => t.id === w.tirelireId)!.name, amount: w.amount! };
     case 'closedAccountPlacement':
       return { code: w.code, ...base, tirelireId: w.tirelireId!, tirelireName: ledger.tirelires.find((t) => t.id === w.tirelireId)!.name, accounts: w.closedAccounts! };
     case 'closedAccountFlow':

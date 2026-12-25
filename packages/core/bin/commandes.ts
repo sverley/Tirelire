@@ -126,6 +126,7 @@ import {
   removalScope,
   newStandingOrder,
   nextPeriod,
+  orderCards,
   orderInstruction,
   orderPanelStart,
   orderAllocation,
@@ -140,6 +141,7 @@ import {
   proposalShown,
   proposedOrder,
   proposedOrderAllocation,
+  proposedCharges,
   readSmoothingParts,
   recordOrderPanel,
   recordProposedOrder,
@@ -554,6 +556,7 @@ import {
   comptePrincipalMontre,
   debutDeLaPeriode,
   demandeVersLeCompte,
+  ordreAuResume,
   differenceBudget,
   differenceDeLAssistant,
   designationsDesRetraits,
@@ -2817,6 +2820,7 @@ async function configurationEssai(dossier: string): Promise<{ date: ISODate; com
 
 const PERIODE: Argument = { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période que l’écran Plan regarde ; sans elle, la date de lecture' };
 const COMPTE_CARTE: Argument = { forme: '--compte <id|nom>', dit: 'le compte de la carte, celui vers lequel va l’ordre' };
+const ORDRE_CARTE: Argument = { forme: '--ordre <id|nom>', dit: 'l’ordre que vise le geste, quand le compte en a plusieurs ; sans lui, la commande refuse alors, et liste ses ordres' };
 
 /** La période que l'écran Plan regarde, et son plan, lus comme l'écran les lit (D52). */
 function planRegarde(ledger: Ledger, lu: Lu, today: ISODate): { period: Period; plan: Plan } {
@@ -2833,6 +2837,23 @@ function carteDe(ledger: Ledger, lu: Lu, today: ISODate): { plan: Plan; t: PlanT
   return { plan, t };
 }
 
+/**
+ * La carte que vise un geste sur un ordre (#844) : celle de l'ordre nommé, quand ceux du compte se lisent un
+ * par un ; celle du compte sinon. Refuse, en listant les ordres, quand le compte en a plusieurs et qu'aucun n'est
+ * nommé.
+ */
+function carteVisee(ledger: Ledger, lu: Lu, today: ISODate): { plan: Plan; t: PlanTransfer } {
+  const { plan, t } = carteDe(ledger, lu, today);
+  const ordres = recordedOrders(ledger, t);
+  const voulu = lu.options.get('--ordre');
+  if (voulu === undefined) {
+    if (ordres.length > 1) refuser(`« ${t.accountName} » a plusieurs ordres permanents : nommez celui que vise le geste, par --ordre. Ses ordres : ${ordres.map((f) => `« ${f.name} » (${f.id})`).join(', ')}.`);
+    return { plan, t };
+  }
+  const f = designer(ordres, voulu, (x) => x.name, 'ordre', '--ordre');
+  return { plan, t: orderCards(t).find((c) => c.bankOrder?.flowId === f.id) ?? t };
+}
+
 /** Refuse un geste que la carte n'offre pas, en disant ceux qu'elle offre (#545, « Tranché »). */
 function gesteOffert(ledger: Ledger, t: PlanTransfer, voulus: readonly PlanCardGesture[]): PlanCardGesture {
   const offerts = planCardGestures(ledger, t);
@@ -2841,6 +2862,9 @@ function gesteOffert(ledger: Ledger, t: PlanTransfer, voulus: readonly PlanCardG
   const dit = offerts.length ? `elle offre : ${offerts.map((o) => `« ${PLAN_CARD_GESTURES[o]} »`).join(', ')}` : 'elle n’offre aucun geste';
   return refuser(`La carte de « ${t.accountName} » n’offre pas ${voulus.map((v) => `« ${PLAN_CARD_GESTURES[v]} »`).join(' ni ')} sur cette période ; ${dit}.`);
 }
+
+/** Ce que l'ordre que la carte propose apporte aux charges fixes du compte : leur part, au montant d'une occurrence de l'ordre (D47, #844). */
+const chargesProposees = (ledger: Ledger, t: PlanTransfer): Cents | undefined => proposedCharges(ledger, t)?.amount;
 
 /** Un ordre tel qu'il s'enregistre ou s'enregistrerait : lui, sa ventilation lue et sa consigne (#545, points 3 et 6). */
 function ordreRendu(f: PlannedFlow, ledger: Ledger, names: PartNames, charges?: Cents) {
@@ -2854,11 +2878,35 @@ function chargesRendues(t: PlanTransfer) {
   return c ? { amount: c.amount, lines: c.lines, remaining: c.remaining > 0 ? { amount: c.remaining, status: c.status } : null } : null;
 }
 
+/** L'ordre d'une carte comparé à ce que le budget demande, et celui que le plan propose ; la somme seule, sans état, quand chaque ordre du compte a le sien (`perOrder`, #844). */
+function ordreCompare(ledger: Ledger, plan: Plan, t: PlanTransfer, names: PartNames) {
+  const montre = !!t.proposal && proposalShown(t);
+  const propose = montre ? proposedOrder(ledger, plan, t) : undefined;
+  const b = t.bankOrder;
+  return {
+    bankOrder: !b
+      ? null
+      : t.perOrder
+        ? { amount: b.amount, drift: b.drift }
+        : { amount: b.amount, drift: b.drift, signaled: b.signaled, kept: !!b.kept, notRequested: t.permanent === 0, status: bankOrderStatus(t, ledger.settings.orderRounding), ...(b.occurrence ? { occurrence: b.occurrence } : {}) },
+    signaledParts: t.perOrder ? [] : [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested })),
+    proposal:
+      montre && t.proposal
+        ? {
+            amount: t.proposal.amount,
+            allocation: readOrderAllocation(t.proposal.amount, t.proposal.allocation, names, chargesProposees(ledger, t)),
+            orderToPlace: propose ? ordreRendu(propose.flow, ledger, names, chargesProposees(ledger, t)) : null,
+            labelAlreadyShown: !!propose?.labelAlreadyShown,
+            ...(propose?.postponed ? { postponed: propose.postponed } : {}),
+          }
+        : null,
+  };
+}
+
 /** Ce que la carte d'un compte montre pour décider (#545, point 1), par les fonctions du cœur que l'écran appelle. */
 function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly Alert[]) {
   const names = nomsDuFichier(ledger);
   const montre = !!t.proposal && proposalShown(t);
-  const propose = montre ? proposedOrder(ledger, plan, t) : undefined;
   return {
     accountId: t.accountId,
     accountKind: t.accountKind,
@@ -2875,21 +2923,22 @@ function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly 
     settlement: t.settlement,
     surplus: t.surplus,
     surplusReading: surplusReading(ledger, plan, t) ?? null,
-    bankOrder: t.bankOrder
-      ? { amount: t.bankOrder.amount, drift: t.bankOrder.drift, signaled: t.bankOrder.signaled, kept: !!t.bankOrder.kept, notRequested: t.permanent === 0, status: bankOrderStatus(t, ledger.settings.orderRounding) }
+    // Chaque ordre du compte pour lui-même, avec sa demande, son état et ses gestes (#844) ; « bankOrder » n'en est alors que la somme.
+    perOrder: t.perOrder
+      ? orderCards(t).map((c) => ({
+          flowId: c.bankOrder!.flowId!,
+          requested: c.permanent,
+          breakdown: c.breakdown,
+          charges: c.charges ? { amount: c.charges.amount, lines: c.charges.lines } : null,
+          ...ordreCompare(ledger, plan, c, names),
+          occurrences: c.occurrences ?? [],
+          gestures: planCardGestures(ledger, c).map((g) => ({ gesture: g, button: PLAN_CARD_GESTURES[g] })),
+        }))
       : null,
-    signaledParts: [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested })),
+    inNoOrder: t.inNoOrder ?? [],
+    inSeveralOrders: t.inSeveralOrders ?? [],
+    ...ordreCompare(ledger, plan, t, names),
     recordedOrders: recordedOrders(ledger, t).map((f) => ordreRendu(f, ledger, names)),
-    proposal:
-      montre && t.proposal
-        ? {
-            amount: t.proposal.amount,
-            allocation: readOrderAllocation(t.proposal.amount, t.proposal.allocation, names, t.charges?.amount),
-            orderToPlace: propose ? ordreRendu(propose.flow, ledger, names, t.charges?.amount) : null,
-            labelAlreadyShown: !!propose?.labelAlreadyShown,
-            ...(propose?.postponed ? { postponed: propose.postponed } : {}),
-          }
-        : null,
     // Sans ordre ni proposition, la carte dit le libellé du virement (#13, points 5 et 6).
     labels: hasOrderInstruction(ledger, t) ? [] : t.labels.map((l) => (isPlainLabel(l) ? { label: l } : { pattern: l })),
     transfersToOrder: montre && !t.bankOrder ? (transfersToOrderByAccount(alerts).get(t.accountId) ?? []).map((v) => ({ operationId: v.operationId, date: v.date, amount: v.amount })) : [],
@@ -3250,6 +3299,10 @@ function resumeRendu(r: ResumeDeLAssistant) {
         to: o.carte.vers,
         registered: o.estEnregistre,
         requested: o.demande,
+        // Les ordres du compte se lisent un par un (#844) : « requested » est alors la demande de cet ordre, par mois, et « status », son état ; « occurrence », ce qu'il demande par virement.
+        requestedForThisOrder: o.pourLui,
+        ...(o.etat ? { status: o.etat } : {}),
+        ...(o.occurrence ? { occurrence: o.occurrence } : {}),
         allocation: ventilation(o.carte.ventilation.montant, o.carte.ventilation.allocation, o.carte.ventilation.noms),
         // Les parts que la validation enregistrera (#395 ; #409, points 5 et 6).
         partsRecorded: o.carte.ventilation.allocation ?? [],
@@ -3455,7 +3508,7 @@ const FORMAT_A_LA_DEMANDE = `D93 ; son format se lit par l’aide « ${AIDE_DU_F
 const rendDuBudget = (format: string, lecteur: string) =>
   `le budget du projet en budget JSON (${format}), dans la version du format que lit ${lecteur} : « budget », pour les parties que couvre l’assistant complet — comptes, tirelires, besoins, catégories, flux prévus, automatismes, jour de début de période, coussin du compte principal —, ou, avec --section, celles que couvre l’assistant ouvert sur elle (D94) ; ses lignes et ses réglages sont ceux que le cœur écrit pour ces parties. Les automatismes y sont dans leur ordre, le premier l’emportant ; leurs motifs de libellé, écrits en clair, peuvent dire où l’on achète. Enregistré tel quel, il s’importe par « Importer un budget » ; c’est aussi la lecture à garder, sans la modifier, pour l’appliquer ensuite (appliquer-budget --lecture). « parts » : ces parties ; « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.`;
 const rendDAppliquerBudget = (ou: string) =>
-  `l’application d’un budget JSON ${ou}, par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les automatismes disent leur place dans la liste (« place », à partir de 1, la première l’emportant), et un automatisme déplacé la dit avant et après — par rapport à un autre (« position », avant ou après lui) quand son numéro reste le même ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « reclassifiedOperations » (quand le budget change les automatismes, les opérations que la validation reclassera en les rejouant tous, de la plus récente à la plus ancienne : chacune avec son classement — état, dépense exceptionnelle, parts avec leur catégorie et leur tirelire — avant et après ; une opération verrouillée ne change jamais, D22), « plan » (ce que le Plan dira de la période en cours une fois le budget validé, ces opérations reclassées : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation et les parts que la validation enregistrera ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».`;
+  `l’application d’un budget JSON ${ou}, par le chemin d’un budget importé dans l’assistant (« Importer un budget », puis « Valider mon budget ») : même lecture et mêmes refus, même résumé, mêmes écritures. Seules les parties que le budget définit changent (D94). L’état lu est, pour chaque partie, celle de la lecture donnée (--lecture), sinon le projet du moment : ce que le projet a changé depuis la lecture et que le budget ne change pas reste ; une ligne changée des deux côtés est un conflit, et la version du budget est écrite. « summary » : ce que le résumé de l’assistant montre avant « Valider mon budget » — « difference » (par partie, les lignes ajoutées, modifiées avec chaque colonne avant et après, retirées — avec, pour celles que d’autres désignent encore (« stillReferenced »), ce qui les désigne et ne change pas : le nombre d’opérations (« operations »), d’automatismes (« automations ») et les lignes du budget (« rows ») —, celles qui entrent retirées ; les automatismes disent leur place dans la liste (« place », à partir de 1, la première l’emportant), et un automatisme déplacé la dit avant et après — par rapport à un autre (« position », avant ou après lui) quand son numéro reste le même ; les réglages changés ; les ordres enregistrés qu’un retrait touche, qui restent tels quels, et le compte où ce qu’ils virent restera sans tirelire ; chaque conflit, avec la version retenue, l’écartée et ce qui les distingue), « reclassifiedOperations » (quand le budget change les automatismes, les opérations que la validation reclassera en les rejouant tous, de la plus récente à la plus ancienne : chacune avec son classement — état, dépense exceptionnelle, parts avec leur catégorie et leur tirelire — avant et après ; une opération verrouillée ne change jamais, D22), « plan » (ce que le Plan dira de la période en cours une fois le budget validé, ces opérations reclassées : totaux, « reservedIncomes » et « fixedChargesPaidByTirelires », le total mis en réserve et le total payé par des tirelires, avec les tirelires, quand il y en a (D96), besoins en vigueur, annonces, échéances en manque), « placements » (où dort chaque tirelire, D38, réponses données comprises : --placements les pose dans le brouillon comme le résumé de l’assistant), « standingOrders » (les ordres permanents montrés, avec leur ventilation, les parts que la validation enregistrera et ce que le budget demande, par mois (« requested »), à cet ordre si « requestedForThisOrder », au compte sinon ; pour un ordre qui n’est pas mensuel, « occurrence », le montant d’un virement et ce que le budget y demande, et le montant de « status » est aussi celui d’un virement ; un ordre de l’exemple ne s’enregistre qu’à la validation, D43, D60), « ordersToPlace » (les ordres à poser chez la banque, avec montant, ventilation et consigne : aucun ne s’enregistre ici). La validation écrit, en une seule écriture, ce qu’écrit « Valider mon budget ».`;
 
 export const COMMANDES: readonly Commande[] = [
   {
@@ -3506,10 +3559,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'plan',
     portee: { dit: 'Le plan d’une période : revenus, charges, dotations des tirelires, virements et ordres permanents' },
     rend:
-      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) — ce qui est à ramener se lit dans « gaps » du plan, avec sa date limite avant un prélèvement à venir (« before », « late », #590), et dans a-ajuster — ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal ; « warningsShown », les avertissements que l’écran montre pour la période, dans son ordre — la marge négative, puis les besoins non couverts, le premier servi d’abord —, chacun avec ce qu’il nomme et ses montants (#548), et ce qui désigne encore un compte clos (#12) : une tirelire qui y est placée (closedAccountPlacement), un flux qui y tombe (closedAccountFlow), avec ces comptes et leur clôture (« accounts »). Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « accountClosedOn », sa clôture, pour un compte clos vers lequel un ordre enregistré va encore (#12), « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer) et pour les charges fixes payées de ce compte (« charges », null sans elles : « amount », leur part, « lines », une ligne par charge, en moins par revenu du compte, et « remaining », ce qu’il en reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue (« unallocated », le non affecté, dont « forCharges », ce qui en sert aux charges fixes du compte) et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus », « surplusReading » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
+      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) — ce qui est à ramener se lit dans « gaps » du plan, avec sa date limite avant un prélèvement à venir (« before », « late », #590), et dans a-ajuster — ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal ; « warningsShown », les avertissements que l’écran montre pour la période, dans son ordre — la marge négative, puis les besoins non couverts, le premier servi d’abord —, chacun avec ce qu’il nomme et ses montants (#548), et ce qui désigne encore un compte clos (#12) : une tirelire qui y est placée (closedAccountPlacement), un flux qui y tombe (closedAccountFlow), avec ces comptes et leur clôture (« accounts »). Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « accountClosedOn », sa clôture, pour un compte clos vers lequel un ordre enregistré va encore (#12), « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer) et pour les charges fixes payées de ce compte (« charges », null sans elles : « amount », leur part, « lines », une ligne par charge, en moins par revenu du compte, et « remaining », ce qu’il en reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant d’un virement auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, par mois, ou par virement quand « bankOrder.occurrence » est là, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue (« unallocated », le non affecté, dont « forCharges », ce qui en sert aux charges fixes du compte) et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « perOrder », quand les ordres du compte se lisent un par un (#844 : aucune tirelire n’est nommée par deux d’entre eux et chacun en nomme une, sauf un seul qui porte les charges ; ou le budget ne demande plus rien vers le compte), chaque ordre avec ce que le budget lui demande (« requested », « breakdown », « charges »), son écart et son état (« bankOrder »), ses parts en écart, l’ordre proposé, ses occurrences et ses gestes, que la commande du geste fait en le nommant par --ordre — « bankOrder » du compte n’en est alors que la somme, et « gestures » du compte est vide —, null sinon ; « bankOrder.occurrence », pour un ordre qui n’est pas mensuel, le montant de son occurrence et ce que le budget y demande ; « inNoOrder », les tirelires à qui le budget demande un montant par mois et qu’aucun de ces ordres ne nomme ; « inSeveralOrders », les tirelires que plusieurs ordres nomment, ce qui fait lire le compte en somme, sans geste ; « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus », « surplusReading » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [orderAllocation, ...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, surplusReading, gapsBetweenOtherAccounts, readAlerts, readPlanScreenWarnings, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, orderPostponement, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
+    fait: [orderAllocation, ...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, surplusReading, gapsBetweenOtherAccounts, readAlerts, readPlanScreenWarnings, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, orderCards, proposedCharges, proposedOrder, orderToPlace, standingTransferFlow, orderPostponement, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
@@ -6024,40 +6077,41 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'enregistrer-ordre',
     portee: { dit: 'Enregistre l’ordre permanent proposé pour un compte, une fois posé chez la banque' },
     rend:
-      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau commence à la période en cours, et non à celle qu’on regarde, ou à la suivante quand le relevé ne montre pas le virement de la période (#28) : « postponed » le dit alors, « missed », la date de ce virement, et « start », celle du premier attendu. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil, dont « forCharges », ce qui en sert aux charges fixes de ce compte ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau commence à la période en cours, et non à celle qu’on regarde, ou à la suivante quand le relevé ne montre pas le virement de la période (#28) : « postponed » le dit alors, « missed », la date de ce virement, et « start », celle du premier attendu. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil, dont « forCharges », ce qui en sert aux charges fixes de ce compte ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, recordProposedOrder, orderPostponement, readOrderAllocation, orderInstruction],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, recordProposedOrder, orderPostponement, readOrderAllocation, orderInstruction],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { plan, t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteVisee(ledger, lu, today);
       const gesture = gesteOffert(ledger, t, ['record', 'confirm']);
       const flow = recordProposedOrder(ledger, plan, t, uuidv7());
       if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
       const postponed = orderPostponement(ledger, plan, t, t.proposal!.amount);
       store.upsert('plannedFlows', flow);
-      return { gesture, ...ordreRendu(flow, ledger, nomsDuFichier(ledger), t.charges?.amount), ...(postponed ? { postponed } : {}) };
+      return { gesture, ...ordreRendu(flow, ledger, nomsDuFichier(ledger), chargesProposees(ledger, t)), ...(postponed ? { postponed } : {}) };
     }),
   },
   {
     nom: 'modifier-ordre',
     portee: { dit: 'Enregistre ou corrige un ordre permanent à un autre montant ou avec d’autres parts' },
     rend:
-      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, « postponed » compris, et « partsAsTyped » : les parts données, lues telles qu’elles sont.',
+      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, « postponed » compris, et « partsAsTyped » : les parts données, lues telles qu’elles sont. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
       COMPTE_CARTE,
+      ORDRE_CARTE,
       PERIODE,
       { forme: '--montant <centimes>', dit: 'le montant de l’ordre, en positif' },
       { forme: '--parts <json>', dit: 'les parts de la ventilation, en positif : un tableau JSON, chacune avec « kind » (fixed et « amount » en centimes, percent et « pct », ou variable — une au plus), « tirelireId » ou « categoryId »' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [orderAllocation, verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, orderPostponement, withOrderAllocation, readOrderAllocation, orderInstruction],
+    fait: [orderAllocation, verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, orderPostponement, withOrderAllocation, readOrderAllocation, orderInstruction],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET, '--montant', '62000'] },
-    lancer: geste(['--compte', '--periode', '--montant', '--parts'], ({ store, ledger, lu, today }) => {
-      const { plan, t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode', '--montant', '--parts'], ({ store, ledger, lu, today }) => {
+      const { plan, t } = carteVisee(ledger, lu, today);
       const gesture = gesteOffert(ledger, t, ['modifyBeforeRecord', 'correct']);
       const surProposition = gesture === 'modifyBeforeRecord';
       const depart = orderPanelStart(ledger, t, surProposition);
@@ -6078,13 +6132,13 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'garder-ordre',
     portee: { dit: 'Garde un ordre permanent tel quel malgré l’écart avec le budget' },
     rend:
-      'le geste « Garder mon ordre tel quel » de la carte d’un compte du Plan (D60, #205) : enregistre avec l’ordre ce que le budget en demande au geste, sans rien changer de son montant ni de sa ventilation. L’écart reste lisible, à surveiller ; la proposition revient s’il change de fond. « kept » : ce qui est enregistré avec l’ordre. Là où la carte ne l’offre pas — un écart qui ne se signale pas, un choix déjà fait —, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+      'le geste « Garder mon ordre tel quel » de la carte d’un compte du Plan (D60, #205) : enregistre avec l’ordre ce que le budget en demande au geste, sans rien changer de son montant ni de sa ventilation. L’écart reste lisible, à surveiller ; la proposition revient s’il change de fond. « kept » : ce qui est enregistré avec l’ordre. Là où la carte ne l’offre pas — un écart qui ne se signale pas, un choix déjà fait —, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, keepOrder, keepStandingOrder],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, keepOrder, keepStandingOrder],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteVisee(ledger, lu, today);
       gesteOffert(ledger, t, ['keep']);
       const garde = keepOrder(ledger, t);
       if (!garde) refuser('L’ordre de ce compte ne se garde pas tel quel.');
@@ -6095,10 +6149,10 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'reprendre-proposition',
     portee: { dit: 'Revient sur le choix de garder un ordre permanent tel quel' },
-    rend: 'le geste « Reprendre la proposition » de la carte d’un compte du Plan (#205) : retire le choix de garder l’ordre tel quel, sans rien changer d’autre ; l’écart se propose de nouveau. Là où l’ordre n’est pas gardé tel quel, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    rend: 'le geste « Reprendre la proposition » de la carte d’un compte du Plan (#205) : retire le choix de garder l’ordre tel quel, sans rien changer d’autre ; l’écart se propose de nouveau. Là où l’ordre n’est pas gardé tel quel, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, resumeOrder, resumeStandingOrderProposal],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, orderCards, resumeOrder, resumeStandingOrderProposal],
     ecrit: {
       essai: async (dossier) => {
         const e = await exempleEssai(dossier, (store, ledger) => {
@@ -6108,8 +6162,8 @@ export const COMMANDES: readonly Commande[] = [
         return ['--date', e.date, '--compte', LIVRET];
       },
     },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteVisee(ledger, lu, today);
       gesteOffert(ledger, t, ['resume']);
       const repris = resumeOrder(ledger, t);
       if (!repris) refuser('L’ordre de ce compte n’est pas gardé tel quel.');
@@ -6120,8 +6174,8 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'supprimer-ordre',
     portee: { dit: 'Retire un ordre permanent que le budget ne demande plus, une fois supprimé chez la banque' },
-    rend: 'le geste « Supprimer l’ordre enregistré » de la carte d’un compte du Plan (D60) : là où le budget ne demande plus d’ordre vers ce compte, l’ordre enregistré se supprime, comme à l’écran. À faire une fois l’ordre supprimé chez la banque : sinon le virement continue d’arriver sans être reconnu. Là où le budget demande encore un ordre, la commande refuse.',
-    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
+    rend: 'le geste « Supprimer l’ordre enregistré » de la carte d’un compte du Plan (D60) : là où le budget ne demande plus d’ordre vers ce compte, l’ordre enregistré se supprime, comme à l’écran. À faire une fois l’ordre supprimé chez la banque : sinon le virement continue d’arriver sans être reconnu. Là où le budget demande encore un ordre, la commande refuse. Vers un compte qui a plusieurs ordres, le geste vise celui que nomme --ordre, et n’écrit que lui (#844).',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, ORDRE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures],
     ecrit: {
@@ -6132,8 +6186,8 @@ export const COMMANDES: readonly Commande[] = [
         return ['--date', e.date, '--compte', 'acc-livret-jeune'];
       },
     },
-    lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
-      const { t } = carteDe(ledger, lu, today);
+    lancer: geste(['--compte', '--ordre', '--periode'], ({ store, ledger, lu, today }) => {
+      const { t } = carteVisee(ledger, lu, today);
       gesteOffert(ledger, t, ['remove']);
       const id = t.bankOrder!.flowId!;
       store.remove('plannedFlows', id);
@@ -6646,6 +6700,7 @@ export const COMMANDES: readonly Commande[] = [
       placementsDemandes,
       ordresMontres,
       demandeVersLeCompte,
+      ordreAuResume,
       ordresAPoserDuResume,
       orderToPlace,
       orderInstruction,
@@ -6852,7 +6907,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'rapport',
     portee: { dit: 'Le rapport du projet selon un patron, bloc par bloc' },
     rend:
-      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
+      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Dans standingTransfers, « requested », « breakdown » et « recordedAmount » sont par mois ; « occurrence », pour un ordre qui n’est pas mensuel, dit le montant d’un virement et ce que le budget y demande, et « signaledParts » et « proposed » sont alors par virement. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
     arguments: [
       ...SOURCE,
       DATE,
@@ -7350,7 +7405,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
       coeur.resumeFirstOccurrence, coeur.transferTarget, coeur.transfersToOrder, coeur.occurrencesBetween,
       coeur.periodsUntil, coeur.previousOccurrence, coeur.previousPeriod, coeur.monthCarried, coeur.withRhythm, coeur.withCheckedMonths, coeur.uncheckedMonthRefusal, coeur.fundByPriority, coeur.financingOrder,
-      coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.newStandingOrder, coeur.standingOrderFlows,
+      coeur.keptOrderHolds, coeur.monthlyEquivalent, coeur.occurrenceRequest, coeur.newStandingOrder, coeur.standingOrderFlows,
       coeur.tirelirePosition, coeur.transferLabel, coeur.cushionProposal, coeur.dateProposals,
       coeur.tirelirePath, coeur.balancePoints, coeur.lowestPoint, coeur.passagesBelowZero, coeur.reserveCycleEnd, coeur.reserveOutlook, coeur.readReserves, coeur.awaitingReserves,
       coeur.canResumeOccurrence, coeur.serveNearest, coeur.historyStart, coeur.recurringPerPeriod,
