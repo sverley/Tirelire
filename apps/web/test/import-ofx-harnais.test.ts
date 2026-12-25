@@ -159,7 +159,7 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       expect(cases[0]!.checked).toBe(true);
       expect(t(cases[0]!.closest('label'))).toContain(`Mémoriser « ${NUMERO} » comme numéro de Compte courant`);
       await cliquer('Vérifier les doublons');
-      expect(stats()).toContainEqual(['Comptes ignorés', '1']);
+      expect(stats()).toContainEqual(['Opérations ignorées', '1']);
       expect(t(document.querySelector('main'))).toContain('Ignoré : 00099999999');
       await cliquer('Importer 3 opérations');
       await fini();
@@ -281,7 +281,7 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       expect(await cliquer('Importer un autre fichier')).toBe(true);
       await choisir('releve.ofx', ofx([{ acct: NUMERO, ops: OPS }]));
       await cliquer('Vérifier les doublons');
-      expect(stats()).toEqual([['Nouvelles', '0'], ['Déjà connues', '3'], ['Doublons probables', '0'], ['Même opération', '0'], ['Comptes ignorés', '0']]);
+      expect(stats()).toEqual([['Nouvelles', '0'], ['Déjà connues', '3'], ['Doublons probables', '0'], ['Même opération', '0'], ['Opérations ignorées', '0']]);
       expect((tous('main button.primary')[0] as HTMLButtonElement).disabled).toBe(true);
       expect(operationsImportees()).toHaveLength(apres);
     });

@@ -65,6 +65,8 @@ export interface FlowAdjustmentProposal {
   standingOrder?: true;
   /** Le besoin que le flux paie, quand il change avec lui (D53). */
   needId?: Id;
+  /** L'occurrence n'était pas reçue, et la seule opération reconnue se propose à une autre date (#836) : elle peut aussi se reprendre cette fois seulement, et « non reçu » se tait. */
+  once?: true;
   /** Le premier jour de la période suivante. */
   from: ISODate;
 }
@@ -209,7 +211,7 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
       ...(principalId && standingOrderTarget(f, principalId) ? { standingOrder: true as const } : {}),
       from: next.start,
     };
-    if (o.status === 'nonRecue') return readMissing(f, o, need, base);
+    if (o.status === 'nonRecue') return readMissing(f, o, need, base, seen.slice(0, -1).some((x) => x.status === 'nonRecue'));
 
     const operation = operations.get(o.status === 'pointee' ? o.operationId! : o.proposals!.find((p) => p.retained)!.operationId)!;
     if (operation.origin !== 'imported' || operation.oneOff) return undefined;
@@ -241,7 +243,7 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
   }
 
   /** Rien n'est arrivé dans la fenêtre : la seule opération reconnue, à une autre date, ou la fin. */
-  function readMissing(f: PlannedFlow, o: FlowOccurrence, need: Need | undefined, base: Base): Found | undefined {
+  function readMissing(f: PlannedFlow, o: FlowOccurrence, need: Need | undefined, base: Base, earlierMissing: boolean): Found | undefined {
     if (o.date < addDays(current.start, -ATTENDUS_AVANT)) return undefined;
     const pattern = readLabelPattern(f.labelPattern);
     const recognizes = pattern ? labelMatcher(pattern) : () => false;
@@ -251,7 +253,9 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
       const operation = recognized[0]!;
       if (operation.oneOff || operation.date > today || !outsideWindow(f, o, operation) || !amountWithinTolerance(f, operation.amount).ok || elsewhere(operation.id, occurrenceKey(f.id, o.date))) return undefined;
       const cut = cutAt(f, o, operation, need);
-      return cut && corrected(f, base, operation, true, undefined, cut, need);
+      const found = cut && corrected(f, base, operation, true, undefined, cut, need);
+      // Arrivée avant la fenêtre quand un manque plus ancien reste : elle paie plus probablement celui-là, « non reçu » se dit (#836).
+      return found && (earlierMissing && operation.date < o.date ? found : { ...found, x: { ...found.x, once: true } });
     }
     if (recognized.length || offered.some((x) => amountWithinTolerance(f, x.amount).ok)) return undefined;
     return { x: { ...base, stopsOn: current.end, ...(need ? { needId: need.id } : {}) }, flow: f, ...(need ? { need } : {}) };
@@ -360,6 +364,20 @@ export function acceptFlowAdjustment(ledger: Ledger, today: ISODate, flowId: Id)
     carryOccurrences(d);
   }
   if (need && cut) for (const n of newVersion(d.ledger, need, x.from, { periodicity: shiftedNeed(need, cut, x.from)! })) d.upsert('needs', n);
+  return written();
+}
+
+/**
+ * « Reprendre cette fois seulement » (#836) : l'opération nommée rapprochée de l'occurrence, comme par « Reprendre une
+ * opération », et marquée « ponctuelle » (D22) ; le flux ne change pas. Rien si la proposition ne se lit pas, ou n'offre
+ * pas ce geste.
+ */
+export function takeFlowOnce(ledger: Ledger, today: ISODate, flowId: Id): FlowAdjustmentWrite | undefined {
+  const found = findAdjustments(ledger, today).find(({ x }) => x.flowId === flowId && x.once);
+  if (!found) return undefined;
+  const { d, patch, written } = draft(ledger, today);
+  patch(match(ledger, found.x, found.operation!));
+  d.upsert('operations', { ...d.ledger.operations.find((o) => o.id === found.x.operationId)!, oneOff: true });
   return written();
 }
 

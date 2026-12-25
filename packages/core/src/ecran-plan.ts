@@ -26,6 +26,7 @@ import { alive, type AllocationLine, type Cents, type Id, type ISODate, type Led
 import { keepStandingOrder, PLAN_WARNING_CODES, resumeStandingOrderProposal, roundOrderUp, standingTransferFlow, type Plan, type PlanTransfer } from './plan.js';
 import { withdrawnAnswer, type AnswerWrite, type DueDateShortfall, type SmoothingPart } from './shortfall.js';
 import type { LedgerStore } from './store.js';
+import { orderAllocation } from './automations.js';
 import { signedAllocation, withOrderAllocation, type OrderPartInput } from './ventilation-ordre.js';
 
 // ── La base ───────────────────────────────────────────────────────────────────────────────────
@@ -300,7 +301,7 @@ export function recordProposedOrder(ledger: Ledger, plan: Plan, t: PlanTransfer,
  */
 export function orderPanelStart(ledger: Ledger, t: PlanTransfer, onProposal: boolean): { amount: Cents; allocation: AllocationLine[] | undefined } {
   const existant = onProposal ? undefined : soleOrder(ledger, t);
-  if (existant) return { amount: Math.abs(existant.amount), allocation: existant.action?.allocation };
+  if (existant) return { amount: Math.abs(existant.amount), allocation: orderAllocation(existant, ledger.categories) };
   return { amount: t.proposal?.amount ?? roundOrderUp(t.permanent, ledger.settings.orderRounding), allocation: t.proposal?.allocation };
 }
 

@@ -490,6 +490,13 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   ancien relais muet, fichier remplacé par un plus ancien ; un fichier, ou ce qui décrit l'instance, changé pendant
   l'échange n'est pas écrasé (D58, #562).
   Témoin rouge : « témoin rouge · une synchronisation coupée qui retient sa lecture sans en écrire les lignes »
+- **Harnais** · `packages/core/test/parcours-v06.test.ts` — « parcours v0.6 · la même année tenue sur deux appareils » :
+  un second appareil vide rejoint par une invitation et rend les mêmes soldes, plan et rapport ; hors ligne, l'un
+  importe un relevé et refuse une proposition, l'autre corrige une tirelire, les deux importent le même relevé suivant
+  et renomment le même flux ; synchronisés, ils rendent les mêmes soldes au centime, le même plan et le même rapport,
+  chaque opération une fois, le dernier nom donné, et la proposition refusée ne revient pas — par le relais, en
+  direct et par fichier, quel que soit l'appareil qui commence, et coupés à chaque étape puis repris (#820).
+  Témoin rouge : « témoin rouge · un relevé dont chaque appareil tire au hasard l’identité des opérations compte août deux fois »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
