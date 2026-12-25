@@ -7,7 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InstanceState, LedgerStore } from '../src/index.js';
 import { JEU } from './jeu-d-essai.js';
-import { ancienne, chezLAncienne, direct, DIVISEE, enLigneDeCommande, essayer, etat, fichier, intermediaire, ligne, modifie, now, ouvrir, paquet, poser, preparer, recente, relais, remplir, SQL } from './versions-43-scene.js';
+import { ancienne, chezLAncienne, direct, DIVISEE, enLigneDeCommande, essayer, etat, fichier, intermediaire, ligne, modifie, now, operation, ouvrir, paquet, parts, poser, preparer, recente, recu, relais, remplir, SQL } from './versions-43-scene.js';
 import { version } from './versions-simulees.js';
 
 beforeAll(preparer, 60_000);
@@ -217,7 +217,7 @@ describe('[niveau 0] #43 · 7 et 9. Le fichier qui s’ouvre', () => {
       const m = await recente.coeur.LedgerStore.create({ sqlJs: SQL, now, bytes: octets, verifier, instance: a.instanceState() });
       expect(etat(m)).toEqual(etat(a));
       const dits = m.gardees.map((g) => [g.table, g.id, g.colonne]).sort();
-      expect(dits).toEqual([['accounts', 'livret', 'off_bank'], ['accounts', 'livret', 'person_id'], ['persons', 'p9', 'name'], ['settings', 'datasetName', undefined]].sort());
+      expect(dits).toEqual([['accounts', 'livret', 'off_bank'], ['accounts', 'livret', 'person_id'], ['persons', 'p9', 'name'], ['settings', 'datasetName', 'value']].sort());
       // Elle ne sert pas, et reste quand la ligne se réécrit.
       const livret = m.load().accounts.find((x) => x.id === 'livret')! as unknown as Record<string, unknown>;
       expect(livret['personId']).toBeUndefined();
@@ -254,6 +254,22 @@ describe('[niveau 0] #43 · 10 et 11. Les gestes gardent l’inconnu', () => {
     expect(action()).toMatchObject({ personId: 'p1', state: 'lock', allocation: [{ personId: 'p1' }, { personId: 'p2' }] });
     a.upsert('automations', { ...auto, action: { allocation: [{ tirelireId: 'tir', share: { kind: 'variable' } }] } });
     expect(action()).toEqual({ personId: 'p1', allocation: [{ tirelireId: 'tir', share: { kind: 'variable' } }] });
+  });
+
+  it('10. de deux éléments de même catégorie, retirer ou déplacer le premier laisse au second sa personne ; deux éléments changés se suivent dans l’ordre', async () => {
+    const a = await chezLAncienne();
+    const auto = a.load().automations.find((x) => x.id === 'auto')!;
+    const [quarante, reste] = auto.action.allocation! as [never, never];
+    const personnes = (allocation: unknown[]) => {
+      a.upsert('automations', { ...auto, action: { allocation } } as never);
+      return (JSON.parse(ligne(a, 'automations', 'auto').v['action'] as string) as { allocation: Array<{ personId?: string }> }).allocation.map((x) => x.personId);
+    };
+    expect(personnes([reste, quarante])).toEqual(['p2', 'p1']);
+    expect(personnes([quarante, reste])).toEqual(['p1', 'p2']);
+    expect(personnes([{ categoryId: 'cat', share: { kind: 'percent', pct: 10 } }, { categoryId: 'cat', share: { kind: 'percent', pct: 20 } }])).toEqual(['p1', 'p2']);
+    expect(personnes([quarante, reste])).toEqual(['p1', 'p2']);
+    expect(personnes([{ categoryId: 'cat', share: { kind: 'percent', pct: 10 } }, reste])).toEqual(['p1', 'p2']);
+    expect(personnes([reste])).toEqual(['p2']);
   });
 
   it('10. par le budget JSON', async () => {
@@ -305,6 +321,87 @@ describe('[niveau 0] #43 · 10 et 11. Les gestes gardent l’inconnu', () => {
     a.upsert('operations', { ...a.load().operations.find((o) => o.id === DIVISEE)!, id: 'op-copie' });
     for (const s of copie) a.upsert('subOperations', s);
     expect(ligne(a, 'sub_operations', copie[0]!.id).v).toMatchObject({ operation_id: 'op-copie', person_id: 'p2' });
+  });
+});
+
+describe('[niveau 0] #43 · 1, 10 et 11. Une part qui prend l’identifiant d’une autre porte ce qu’elle recopie', () => {
+  /** `une`, ventilée par `source`, rapprochée par `x`, que la règle « x » classe en une part. */
+  const rapprochee = (source: Array<Record<string, unknown>>, deX: Record<string, unknown> = {}) =>
+    recu((r) => {
+      poser(r, 'operations', operation('une'));
+      source.forEach((p, i) => poser(r, 'subOperations', { id: `u-${i}`, operationId: 'une', ...p }));
+      poser(r, 'operations', operation('x', { resumedOperationId: 'une' }));
+      poser(r, 'subOperations', { id: 'x-0', operationId: 'x', categoryId: 'autre', share: { kind: 'variable' }, ...deX });
+      poser(r, 'automations', { id: 'regle', selection: { labelPattern: '^X$' }, rank: 'm', action: { categoryId: 'autre' } });
+    });
+  const retirer = (a: LedgerStore) => {
+    const g = ancienne.coeur.removeAutomation(a.load(), 'regle');
+    if (!g.ok) throw new Error(g.message);
+    ancienne.coeur.writeEcriture(a, g.ecriture);
+  };
+
+  it('retirer un automatisme rend à l’opération les deux parts de sa source, chacune avec sa personne', async () => {
+    const a = await rapprochee([{ categoryId: 'cat', share: { kind: 'fixed', amount: -2500 }, personId: 'p1' }, { categoryId: 'cat', share: { kind: 'variable' }, personId: 'p2' }]);
+    retirer(a);
+    expect(parts(a, 'x')).toEqual([['cat', 'p1', 'fixed'], ['cat', 'p2', 'variable']]);
+    expect(parts(a, 'x')).toEqual(parts(a, 'une'));
+    expect(a.laissees.size).toBe(0);
+  });
+
+  it('la source ne diffère que par la personne : elle revient aussi', async () => {
+    const a = await rapprochee([{ categoryId: 'autre', share: { kind: 'variable' }, personId: 'p1' }]);
+    retirer(a);
+    expect(parts(a, 'x')).toEqual([['autre', 'p1', 'variable']]);
+  });
+
+  it('la part remplacée porte une autre personne : l’opération reste telle quelle, et se compte', async () => {
+    const a = await rapprochee([{ categoryId: 'cat', share: { kind: 'variable' }, personId: 'p1' }], { personId: 'p2' });
+    const avant = etat(a).filter((x) => x.v['operation_id'] === 'x');
+    retirer(a);
+    expect(etat(a).filter((x) => x.v['operation_id'] === 'x')).toEqual(avant);
+    expect([...a.laissees]).toEqual(['x']);
+  });
+
+  it('au dépôt : une part vivante prend l’inconnu de celle qu’elle recopie, garde le sien si le geste n’en dit rien, et ne le perd pas dans une ventilation protégée', async () => {
+    const a = await rapprochee([{ categoryId: 'cat', share: { kind: 'variable' }, personId: 'p1' }]);
+    const x = () => a.load().subOperations.find((s) => s.id === 'x-0')!;
+    a.upsert('subOperations', { ...x(), fromNewer: { person_id: 'p1' } });
+    expect(ligne(a, 'sub_operations', 'x-0').v['person_id']).toBe('p1');
+    const { fromNewer: _, ...sans } = x();
+    a.upsert('subOperations', { ...sans, categoryId: 'cat' });
+    expect(ligne(a, 'sub_operations', 'x-0').v).toMatchObject({ person_id: 'p1', category_id: 'cat' });
+    expect(() => a.upsert('subOperations', { ...x(), fromNewer: { person_id: 'p2' } })).toThrow(/version plus récente/);
+    expect(ligne(a, 'sub_operations', 'x-0').v['person_id']).toBe('p1');
+  });
+
+  it('« même opération », puis un automatisme qui corrige la catégorie : la personne de la part recopiée reste', async () => {
+    const a = await recu((r) => {
+      poser(r, 'operations', operation('la', { date: '2026-01-06', label: 'MARCHE FICTIF 12', normalizedLabel: 'MARCHE FICTIF 12' }));
+      poser(r, 'subOperations', { id: 'la-0', operationId: 'la', categoryId: 'cat', share: { kind: 'variable' }, personId: 'p1' });
+      poser(r, 'operations', operation('neuve', { label: 'MARCHE FICTIF', normalizedLabel: 'MARCHE FICTIF', state: 'untreated' }));
+      poser(r, 'automations', { id: 'regle', selection: { labelPattern: '^MARCHE FICTIF$' }, rank: 'm', action: { categoryId: 'autre' } });
+    });
+    const g = ancienne.coeur.acceptSamePair(a.load(), 'la', 'neuve');
+    if (!g.ok) throw new Error(g.message);
+    expect(g.headId).toBe('neuve');
+    ancienne.coeur.writeEcriture(a, g.patch);
+    expect(parts(a, 'neuve')).toEqual([['autre', 'p1', 'variable']]);
+  });
+
+  it('la saisie d’une charge à matelas, dont une part porte une personne, se recopie avec elle au lieu de se recalculer du flux', async () => {
+    const a = await recu((r) => {
+      poser(r, 'needs', { id: 'matelas', tirelireId: 'tir', name: 'Matelas', kind: 'buffer', amount: 12000, periodicity: { unit: 'month', interval: 12, anchorDate: '2026-01-01' }, priority: 9 });
+      poser(r, 'plannedFlows', { id: 'charge', name: 'Eau', kind: 'fixedCharge', amount: -2000, accountId: 'acc-principal', bufferTirelireId: 'tir', periodicity: { unit: 'month', interval: 1, anchorDate: '2026-01-05' }, dateWindowDays: 3, action: { categoryId: 'cat' } });
+    });
+    const c = ancienne.coeur;
+    c.writeEcriture(a, c.correctPlannedOperation(a.load(), 'charge', '2026-01-05', -2000, '2026-01-05'));
+    const saisie = a.load().operations.find((o) => o.origin === 'manual')!;
+    const part = a.load().subOperations.find((s) => s.operationId === saisie.id)!;
+    a.upsert('subOperations', { ...part, fromNewer: { person_id: 'p1' } });
+    poser(a, 'operations', operation('banque', { state: 'untreated' }));
+    c.writeEcriture(a, c.resumeEntry(a.load(), 'banque', saisie.id));
+    expect(parts(a, 'banque')).toEqual(parts(a, saisie.id));
+    expect(parts(a, 'banque').map((p) => p[1])).toEqual(['p1']);
   });
 });
 

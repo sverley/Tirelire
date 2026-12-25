@@ -125,3 +125,22 @@ export async function enLigneDeCommande(f: (dossier: string, ecrire: (v: Version
     rmSync(dossier, { recursive: true });
   }
 }
+
+/** Une opération importée du 5 janvier, à −30 €. */
+export const operation = (id: string, plus: Record<string, unknown> = {}) => ({ id, accountId: 'acc-principal', origin: 'imported', date: '2026-01-05', label: id.toUpperCase(), normalizedLabel: id.toUpperCase(), amount: -3000, state: 'reconciled', ...plus });
+/** Les parts vivantes d'une opération : catégorie, personne, genre de répartition. */
+export const parts = (s: LedgerStore, op: string) =>
+  etat(s).filter((x) => x.t === 'sub_operations' && x.v['operation_id'] === op && !x.v['deleted_at']).map((x) => [x.v['category_id'] ?? null, x.v['person_id'] ?? null, JSON.parse(x.v['share'] as string).kind]).sort((a, b) => (JSON.stringify(a) < JSON.stringify(b) ? -1 : 1));
+/** Ce que la récente écrit, tel que l'ancienne le reçoit. */
+export async function recu(ecrire: (r: LedgerStore) => void): Promise<LedgerStore> {
+  const r = await ouvrir(recente);
+  remplir(r);
+  r.remove('automations', 'auto');
+  r.remove('operations', 'op-simple');
+  r.remove('operations', DIVISEE);
+  poser(r, 'categories', { id: 'autre', name: 'Loisirs', nature: 'expense' });
+  ecrire(r);
+  const a = await ouvrir(ancienne);
+  await fichier([r, recente], [a, ancienne]);
+  return a;
+}

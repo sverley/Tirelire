@@ -5,7 +5,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { Database } from 'sql.js';
 import type { Automation, LedgerStore, RowState } from '../src/index.js';
-import { ancienne, chezLAncienne, DIVISEE, essayer, etat, fichier, modifie, ouvrir, paquet, poser, preparer, recente, remplir, SQL } from './versions-43-scene.js';
+import { ancienne, chezLAncienne, DIVISEE, essayer, etat, fichier, modifie, operation, ouvrir, paquet, parts, poser, preparer, recente, recu, remplir, SQL } from './versions-43-scene.js';
 
 beforeAll(preparer, 60_000);
 
@@ -27,7 +27,8 @@ describe('[niveau 2] #43 · 6 et 8. Ce qui se refuse encore', () => {
     ];
     for (const [nom, mauvaise] of mauvaises) {
       expect((await essayer(() => ancienne.coeur.importBundle(a, { ...bundle, rows: [...bundle.rows, mauvaise] })))?.name, nom).toBe('FormatRefused');
-      expect(a.export(), nom).toEqual(avant);
+      // D'un seul coup : « toEqual » les compare un à un, une demi-seconde par cas.
+      expect(Buffer.compare(a.export(), avant), nom).toBe(0);
     }
     expect(ancienne.coeur.importBundle(a, bundle).applied).toBe(bundle.rows.length);
   });
@@ -107,5 +108,44 @@ describe('[niveau 2] #43 · 11. Ce qui se laisse et se compte', () => {
     expect(parts('double').map((x) => x.v['person_id']).sort()).toEqual(['p1', 'p2']);
     expect(parts('neuve')).toHaveLength(2);
     expect([...a.laissees]).toEqual(['double']);
+  });
+});
+
+describe('[niveau 2] #43 · 11. Relier une catégorie et « même opération » comptent ce qu’ils laissent', () => {
+  it('relier une catégorie laisse la ventilation protégée à laquelle il faudrait une part, fait le reste, et ne la compte pas', async () => {
+    const a = await recu((r) => {
+      for (const id of ['protegee', 'libre', 'entiere']) poser(r, 'operations', operation(id));
+      poser(r, 'subOperations', { id: 'niveau', operationId: 'protegee', categoryId: 'autre', share: { kind: 'variable' }, personId: 'p1' });
+      poser(r, 'subOperations', { id: 'dedans', operationId: 'protegee', parentId: 'niveau', tirelireId: 'tir', share: { kind: 'fixed', amount: -1000 } });
+      poser(r, 'subOperations', { id: 'libre-0', operationId: 'libre', categoryId: 'autre', share: { kind: 'variable' } });
+      poser(r, 'subOperations', { id: 'entiere-0', operationId: 'entiere', categoryId: 'autre', share: { kind: 'variable' }, personId: 'p2' });
+    });
+    const avant = etat(a).filter((x) => x.id === 'protegee' || x.v['operation_id'] === 'protegee');
+    let n = 0;
+    const lier = (past: boolean) => ancienne.coeur.linkCategories(a.load(), '2026-01-20', { tirelireId: 'tir', categoryIds: ['autre'], past }, () => `neuf-${n++}`);
+    expect(lier(false)).toMatchObject({ ok: true, count: 0, left: 3 });
+    const lien = lier(true);
+    if (!lien.ok) throw new Error(lien.message);
+    expect(lien).toMatchObject({ count: 2, total: 6000, left: 0, ecriture: { protegees: ['protegee'] } });
+    expect(lien.parts.map((p) => p.operationId).sort()).toEqual(['entiere', 'libre']);
+    ancienne.coeur.writeEcriture(a, lien.ecriture);
+    expect(etat(a).filter((x) => x.id === 'protegee' || x.v['operation_id'] === 'protegee')).toEqual(avant);
+    expect(a.load().categories.find((c) => c.id === 'autre')!.tirelireId).toBe('tir');
+    expect(a.load().subOperations.filter((s) => s.tirelireId === 'tir').map((s) => s.id).sort()).toEqual(['dedans', 'entiere-0', 'libre-0']);
+    expect([...a.laissees]).toEqual(['protegee']);
+  });
+
+  it('un accord « même opération », seul ou groupé, compte ce que l’automatisme laisse', async () => {
+    for (const groupe of [false, true]) {
+      const a = await chezLAncienne();
+      a.remove('operations', 'op-simple');
+      poser(a, 'operations', operation('double', { date: '2026-01-04', label: 'ACHAT FICTIF', normalizedLabel: 'ACHAT FICTIF', state: 'untreated' }));
+      const l = a.load();
+      const g = groupe ? ancienne.coeur.acceptSamePairs(l, [[DIVISEE, 'double']]) : ancienne.coeur.acceptSamePair(l, DIVISEE, 'double');
+      if (!g.ok) throw new Error(g.message);
+      ancienne.coeur.writeEcriture(a, g.patch);
+      expect(parts(a, 'double').map((p) => p[1]).sort()).toEqual(['p1', 'p2']);
+      expect([...a.laissees]).toEqual(['double']);
+    }
   });
 });

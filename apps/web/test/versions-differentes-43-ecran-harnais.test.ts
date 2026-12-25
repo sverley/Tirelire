@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 /**
  * Harnais d'audit de #43, l'écran : ce qu'une version plus récente a mis dans une ventilation ne s'y perd pas (point 11),
- * et un conflit sur une donnée inconnue se montre sans erreur (point 12). Données inventées (D84).
+ * un refus n'annonce rien, et un conflit sur une donnée inconnue se montre sans erreur (point 12). Données inventées (D84).
  */
-import { expect, it } from 'vitest';
-import { applyBulkAction, editDivision, resetOperation, type RowState } from '@tirelire/core';
-import { app, attendre, cliquer, ouvrirLApplication } from './ecran';
+import { describe, expect, it } from 'vitest';
+import { applyBulkAction, editDivision, emptyLedger, resetOperation, type Ledger, type RowState } from '@tirelire/core';
+import { allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 const texte = () => document.body.textContent!.replace(/\s+/g, ' ');
 const HLC = (n: number) => `17880000000${String(n).padStart(2, '0')}:0000:recente`;
@@ -48,4 +48,60 @@ it('[niveau 2] #43 · 11 et 12. le refus, le nombre laissé et le conflit inconn
   app.go('sync');
   await attendre(() => texte().includes('Modifiées des deux côtés'), 'les conflits');
   expect(texte()).toMatch(/persons « Alex ».*retenu : Alex.*écarté : Alix/);
+});
+
+function donnees(): Ledger {
+  const l = emptyLedger({ periodStartDay: 1 });
+  l.accounts.push({ id: 'acc-principal', name: 'Compte principal', kind: 'principal', openingBalance: 900000, openingDate: '2020-01-01' });
+  l.tirelires.push({ id: 'tir', name: 'Courses', placement: [], openingBalances: [], openingDate: '2020-01-01' });
+  l.needs.push({ id: 'n', tirelireId: 'tir', kind: 'recurring', amount: 60000, periodicity: { interval: 1, unit: 'month', anchorDate: '2020-01-01' }, priority: 1 });
+  l.categories.push({ id: 'ca', name: 'Alimentation', nature: 'expense' });
+  for (const [id, date] of [['protegee', '2026-08-11'], ['simple', '2026-08-12']] as const) l.operations.push({ id, accountId: 'acc-principal', origin: 'imported', date, label: id, normalizedLabel: id.toUpperCase(), amount: -13000, state: 'locked' });
+  l.subOperations.push({ id: 'simple-0', operationId: 'simple', categoryId: 'ca', share: { kind: 'variable' } });
+  return l;
+}
+const part = (id: string, v: Record<string, string>): RowState => ({ t: 'sub_operations', id, hlc: '1788000000001:0000:recente', v: { operation_id: 'protegee', ...v } });
+const ligne = () => tous('main .card > div').find((d) => t(d).startsWith('Budget « Courses »'))!;
+const bouton = (texte: string, dans: ParentNode = ligne()) => tous<HTMLButtonElement>('button', dans).find((b) => t(b).startsWith(texte))!;
+const panneau = () => document.querySelector<HTMLFormElement>('form.relier-categories');
+const page = () => t(document.body);
+
+async function ouvrirLePanneau() {
+  await ouvrirLApplication();
+  await app.replaceWith(donnees());
+  app.store.receive([part('niveau', { category_id: 'ca', share: '{"kind":"variable"}', person_id: 'p' }), part('dedans', { parent_id: 'niveau', tirelire_id: 'tir', share: '{"kind":"fixed","amount":-1000}' })], { senderKnowledge: {} });
+  app.reload();
+  await rendu();
+  await allerAuBilan('Ce qui a été dépensé');
+  if (!bouton('Relier une catégorie')) await presser(ligne().querySelector('button')!); // déplier la ligne
+  await presser(bouton('Relier une catégorie'));
+  await presser(tous<HTMLInputElement>('.choix-categories input', panneau()!)[0]!);
+}
+async function valider() {
+  panneau()!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+  await rendu();
+}
+
+describe('[niveau 2] #43 · 11. relier une catégorie', () => {
+  it('relier une catégorie : la ventilation protégée est laissée, hors de l’aperçu et du message', async () => {
+    await ouvrirLePanneau();
+    expect(t(panneau()!.querySelector('[data-apercu]'))).toMatch(/1 opération sera rattachée, pour 130,00 €/);
+    await valider();
+    expect(page()).toMatch(/Enregistré : « Alimentation » reliée à la tirelire « Courses »\. 1 opération rattachée, pour 130,00 €/);
+    expect(page()).toContain('1 opération laissée telle quelle');
+    expect(app.ledger.categories[0]!.tirelireId).toBe('tir');
+    // Il ne reste que celle-là à rattacher : rien ne s'écrit, et rien ne s'annonce.
+    await presser(bouton('Les rattacher'));
+    await valider();
+    expect(page()).not.toContain('Enregistré');
+    expect(page()).toContain('1 opération laissée telle quelle');
+  });
+
+  it('un refus du dépôt laisse le panneau ouvert, sans « Enregistré »', async () => {
+    await ouvrirLePanneau();
+    app.applyEcriture = () => false;
+    await valider();
+    expect(panneau()).not.toBeNull();
+    expect(page()).not.toContain('Enregistré');
+  });
 });
