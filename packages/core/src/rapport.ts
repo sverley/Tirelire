@@ -383,7 +383,7 @@ const sumOf = (parts: ReadonlyArray<{ amount: Cents }>): Cents => parts.reduce((
  * permanent ; `settlement`, le règlement d'un compte tiers ; `toReturn`, `uncovered` et `negativeBalance`, ce que
  * dit le non affecté d'un compte (`surplusReading`) ; `back`, ce qui est à ramener (D20) ; `betweenAccounts`, un
  * autre écart entre deux comptes. Deux ne sont pas à faire (#845) : `waitingSplit`, un virement déjà passé dont la
- * répartition attend, et que les autres lignes lisent comme réparti ; `advance`, ce qui a été viré d’avance.
+ * répartition attend, et que les autres lignes lisent comme réparti ; `advance`, ce qui a été viré en avance.
  */
 export interface OneOffTransfer {
   kind: 'exceptional' | 'settlement' | SurplusReading['kind'] | 'back' | 'betweenAccounts' | 'waitingSplit' | 'advance';
@@ -926,7 +926,7 @@ export const REPORT_BLOCKS = [
     part: 'bank',
     name: 'À faire une seule fois',
     reads: 'Les virements d’« À ajuster » : compléments exceptionnels, règlements, trop-pleins, manques à couvrir, sommes à ramener, autres écarts entre deux comptes ; et, sans être à faire, les virements dont la répartition attend et ce qui a été viré en avance.',
-    shownWhen: 'Un tel virement est à faire, une répartition attend, de l’argent a été viré d’avance, ou un solde inconnu empêche de le dire.',
+    shownWhen: 'Un tel virement est à faire, une répartition attend, de l’argent a été viré en avance, ou un solde inconnu empêche de le dire.',
     inconclusiveWhen: 'Aucun virement ne se lit et un solde est inconnu : il nomme les comptes dont le solde est à renseigner.',
     options: {},
     acceptsScope: true,
