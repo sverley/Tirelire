@@ -213,8 +213,9 @@ describe('[niveau 2] #850 · 5 et 6. le même résultat, et la durée', () => {
       f();
       return performance.now() - t;
     };
-    // La meilleure de trois paires d'essais, prises l'une après l'autre : une pointe de charge ne fait pas rougir. Le rapport vaut environ 2 : trois fois plus lent, il rougit.
-    const rapports = [1, 2, 3].map(() => duree(() => detectSeries(l, LECTURE)) / duree(etalon));
-    expect(Math.min(...rapports), rapports.map((x) => x.toFixed(2)).join(' ; ')).toBeLessThan(6);
+    // À chaud, et la médiane de cinq paires d'essais prises l'une après l'autre : une pointe de charge ne fait pas rougir. Elle vaut de 1,5 à 2, et plus de 7 quand le repérage est quatre fois plus lent.
+    const essais = Array.from({ length: 7 }, () => duree(() => detectSeries(l, LECTURE)) / duree(etalon));
+    const rapports = essais.slice(2).sort((x, y) => x - y);
+    expect(rapports[2]!, rapports.map((x) => x.toFixed(2)).join(' ; ')).toBeLessThan(4);
   });
 });
