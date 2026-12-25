@@ -34,7 +34,8 @@ describe('[niveau 2] #671 · 5 à 10. par le relais', () => {
     await relaySync(a, RELAIS);
     a.upsert('categories', { id: 'plus', name: 'Plus', nature: 'expense' });
     const vraies = a.rowsNewerThan.bind(a);
-    a.rowsNewerThan = (k) => vraies(k).map((r) => ({ ...r, t: 'inconnue' }));
+    // `meta` n'est pas de ce qui voyage ; une table inconnue, elle, se garde (D100, #43).
+    a.rowsNewerThan = (k) => vraies(k).map((r) => ({ ...r, t: 'meta' }));
     await relaySync(a, RELAIS);
     expect(await relaySync(v, RELAIS)).toMatchObject({ skipped: 1, pulledBundles: 1, applied: 1 });
     expect(lignes(v).map((r) => r.id)).toEqual(['cat-a']);

@@ -138,14 +138,14 @@ const TOUTES = Object.values(TABLES);
 describe('[niveau 2] #199 · 8. les tables et les colonnes du document sont celles du format', () => {
   it('chaque table du format a sa section, et le document n’en décrit aucune autre', () => {
     const titres = [...DOC.matchAll(/^### Table `([^`]+)`$/gm)].map((m) => m[1]!);
-    expect(titres.sort()).toEqual([...TOUTES.map((t) => t.name), 'settings', 'meta'].sort());
+    expect(titres.sort()).toEqual([...TOUTES.map((t) => t.name), 'settings', 'meta', 'extra_rows'].sort());
   });
 
   for (const t of TOUTES) {
     it(`${t.name} : les colonnes, leurs types, leur caractère obligatoire, leurs valeurs et leurs références`, () => {
       const rangees = tableau(section(`### Table \`${t.name}\``));
       const doc = new Map(rangees.map((r) => [codes(r['Colonne']!)[0]!, r]));
-      expect([...doc.keys()].sort(), `colonnes de ${t.name}`).toEqual([...t.columns.map((c) => c.col), 'hlc'].sort());
+      expect([...doc.keys()].sort(), `colonnes de ${t.name}`).toEqual([...t.columns.map((c) => c.col), 'extra', 'hlc'].sort());
       for (const col of t.columns) verifierColonne(t, col, doc.get(col.col)!);
       // L'horloge n'est jamais obligatoire dans un fichier fabriqué : elle se date à l'ouverture.
       const hlc = doc.get('hlc')!;
@@ -177,13 +177,13 @@ describe('[niveau 2] #199 · 8. les tables et les colonnes du document sont cell
     if (col.shape) expect(NOMMEES.get(/« ([^»]+) »/.exec(valeurs)![1]!), `${nom} : forme JSON désignée`).toBe(col.shape);
   }
 
-  it('settings et meta : leurs colonnes, types et caractère obligatoire sont ceux de leur CREATE TABLE', () => {
+  it('settings, meta et extra_rows : leurs colonnes, types et caractère obligatoire sont ceux de leur CREATE TABLE', () => {
     const db = new SQL.Database();
     for (const sql of SYSTEM_SQL) db.run(sql);
-    for (const nom of ['settings', 'meta']) {
+    for (const nom of ['settings', 'meta', 'extra_rows']) {
       const reel = (db.exec(`PRAGMA table_info(${nom})`)[0]?.values ?? []).map((r) => ({ col: r[1] as string, type: r[2] as string, notnull: r[3] === 1 }));
       const doc = tableau(section(`### Table \`${nom}\``));
-      const attendues = nom === 'settings' ? reel.filter((c) => c.col !== 'hlc') : reel;
+      const attendues = nom !== 'meta' ? reel.filter((c) => c.col !== 'hlc') : reel;
       const dites = doc.filter((r) => codes(r['Colonne']!)[0] !== 'hlc');
       expect(dites.map((r) => codes(r['Colonne']!)[0]).sort(), `colonnes de ${nom}`).toEqual(attendues.map((c) => c.col).sort());
       for (const c of attendues) {
@@ -194,7 +194,7 @@ describe('[niveau 2] #199 · 8. les tables et les colonnes du document sont cell
         // Une colonne de `meta` ne peut jamais manquer : le fichier est alors refusé (#199, point 11).
         expect(oui(r['Peut manquer']), `${nom}.${c.col} : peut manquer`).toBe(nom === 'meta' ? false : !c.notnull);
       }
-      if (nom === 'settings') expect(doc.find((r) => codes(r['Colonne']!)[0] === 'hlc'), 'settings.hlc').toBeDefined();
+      if (nom !== 'meta') expect(doc.find((r) => codes(r['Colonne']!)[0] === 'hlc'), `${nom}.hlc`).toBeDefined();
     }
     db.close();
   });

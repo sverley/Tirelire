@@ -37,8 +37,7 @@
   function retirer() {
     if (!retrait) return;
     try {
-      app.applyEcriture(retrait.ecriture);
-      aRetirer = undefined;
+      if (app.applyEcriture(retrait.ecriture)) aRetirer = undefined;
     } catch (err) {
       refus = `Rien n’a été écrit, l’automatisme est toujours là : ${err instanceof Error ? err.message : String(err)}`;
     }

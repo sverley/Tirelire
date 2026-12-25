@@ -61,7 +61,7 @@ const vu = (v: unknown): string => {
   }
 };
 
-const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+export const estObjet = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
 /** Une date `AAAA-MM-JJ` qui existe au calendrier. */
 export function estDate(v: unknown): boolean {
@@ -346,12 +346,17 @@ export function feuillesDe(nom: string, d: Description): Array<{ chemin: string;
 // ---------------------------------------------------------------------------
 
 /** Ce que chaque réglage du format attend. `siteId` n'en est pas un : il décrit l'instance (D58). */
-const REGLAGES: Record<string, Feuille> = {
+export const REGLAGES: Record<string, Feuille> = {
   periodStartDay: valeur((x) => estEntier(x) && (x as number) >= 1 && (x as number) <= 31, 'un jour du mois, de 1 à 31'),
   principalCushion: centimes,
   transferThreshold: centimes,
   orderRounding: valeur((x) => estEntier(x) && (x as number) >= 0, 'un montant entier positif en centimes'),
 };
+
+/** Cette version connaît-elle ce réglage ? Un inconnu, venu d'une version plus récente, se garde à part (D100, #43). */
+export function estUnReglage(cle: string): boolean {
+  return Object.hasOwn(REGLAGES, cle);
+}
 
 /** Les clés des réglages du format, celles de `DEFAULT_SETTINGS` sans ce qui décrit l'instance. */
 export const CLES_REGLAGES = Object.keys(DEFAULT_SETTINGS).filter((k) => k !== 'siteId');

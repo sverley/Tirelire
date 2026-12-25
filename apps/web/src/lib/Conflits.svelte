@@ -23,7 +23,12 @@
     const d = conflictDifferences(c);
     return [
       ...(d.deleted ? [{ label: 'La ligne', kept: d.deleted.kept ? 'supprimée' : 'gardée', discarded: d.deleted.discarded ? 'supprimée' : 'gardée' }] : []),
-      ...d.columns.map((e) => ({ label: nomDeLaColonne(c.table, e.column), kept: valeurEnMots(c.table, e.column, e.kept, nommer, c.rowId), discarded: valeurEnMots(c.table, e.column, e.discarded, nommer, c.rowId) })),
+      ...d.columns.map((e) => {
+        const [kept, discarded] = [e.kept, e.discarded].map((v) => valeurEnMots(c.table, e.column, v, nommer, c.rowId)) as [string, string];
+        const label = nomDeLaColonne(c.table, e.column);
+        // Elles ne diffèrent que par ce que cette version ne comprend pas (D100) : telles quelles, on les distingue.
+        return kept === discarded ? { label, kept: String(e.kept ?? ''), discarded: String(e.discarded ?? '') } : { label, kept, discarded };
+      }),
     ];
   }
 </script>
