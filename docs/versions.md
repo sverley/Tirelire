@@ -92,8 +92,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 - **Fin** · quatre conditions :
   1. **les tests de validation** sont verts : le parcours U5 d'I3, au cœur
      (`packages/core/test/parcours-u5.test.ts`) et par les écrans
-     (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le parcours de la version, à bâtir, qui
-     tient sur une année et un exemple inventé, d'une base vide : un budget et son matelas, les
+     (`apps/web/test/parcours-u5-39-harnais.test.ts`), et le parcours de la version
+     (`packages/core/test/parcours-v05.test.ts`), qui tient sur une année et un exemple inventé,
+     d'une base vide : un budget et son matelas, les
      virements permanents enregistrés, un virement cumulé réparti entre les tirelires de son compte,
      douze relevés importés et classés, une charge au-dessus du
      prévu absorbée par le matelas, chaque tirelire suivie mois par mois — son solde, ce qu'elle a
