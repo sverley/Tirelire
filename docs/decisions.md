@@ -368,6 +368,11 @@ correspondance de D88, et ne se refait pas.
 Amendé le 24 décembre 2026 (#575) : quand la dernière occurrence d'un flux arrive hors de sa tolérance ou de sa fenêtre,
 ou n'est pas reçue, la correction du flux se propose aussi (D96).
 
+Amendé le 25 décembre 2026 (#830) : une occurrence datée d'avant le jour d'ouverture du compte de son flux
+(glossaire, « Solde initial ») n'est jamais « attendue, non reçue », et aucune correction du flux ne se propose
+pour ce motif : un compte n'a pas de passé avant son ouverture. Une opération importée se rapproche encore
+d'elle, ou se propose pour elle, dans sa fenêtre.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -3402,9 +3407,10 @@ l'effacent aussi ; changer le modèle ou la clé la garde. Le format ne change p
 
 **La consigne de travail est une seule source** (D78). Ce qui vaut pour tout LLM — le moteur calcule, il
 cite ; l'application propose, l'utilisateur décide ; quoi dire avant chaque geste — s'écrit une fois,
-dans le dépôt, à part de ce qui ne vaut que pour une session sur une machine (le clone, les chemins, les
-paquets). La skill `lire-ecrire-fichier` y renvoie, et l'application l'embarque à sa construction, sans
-la recopier ni la demander à un serveur. Le copilote répond en français et vouvoie (D85).
+dans le dépôt, à part de ce qui ne vaut que par la ligne de commande, sur une machine (les chemins, ce qui
+sort, les relevés, les paquets), écrit une fois lui aussi (D105). La skill `lire-ecrire-fichier` renvoie aux
+deux, l'archive de la ligne de commande les porte, et l'application n'embarque que la première à sa
+construction, sans la recopier ni la demander à un serveur. Le copilote répond en français et vouvoie (D85).
 
 **Les services qu'on peut brancher.** Un seul langage : celui des API dites compatibles OpenAI
 (« chat completions »), appels d'outils compris, que parlent des fournisseurs et des LLM qui tournent
@@ -3429,3 +3435,27 @@ et permettant d'avoir la lecture la plus directe et évidente des informations �
 - **Il se lit sans lui.** Ses chiffres se lisent en texte à côté ou dans le détail, jamais au seul survol ; il a un
   nom pour le lecteur d'écran, qui dit ce qu'il montre et ses valeurs utiles. Deux séries se distinguent par autre
   chose que la teinte.
+
+### D105 · Le moteur se livre à un LLM extérieur en une archive, avec sa consigne
+
+L'usage U9 : « Il faut que l'outil puisse servir de l'extérieur pour fournir un moteur de calcul déterministe
+à un llm qui l'utiliserait » (porteur, 22 décembre 2026, #612). Un LLM qui n'a pas le dépôt reçoit donc, à
+chaque version, « la ligne de commande et sa consigne, et n'a besoin que de Node. Cette archive devient une
+cible à maintenir, construite à chaque push » (question posée au porteur, à laquelle il répond « Oui, une archive
+à chaque version », 25 décembre 2026). C'est la cible « Ligne de commande sur ordinateur » (`cibles.md`).
+
+- **La même interface que la ligne de commande.** L'archive en a toutes les commandes et leur aide,
+  produites par la même table (I12, principe 13) : une forme livrée, et non une seconde interface. Ni MCP, ni
+  serveur de calcul ; le relais reste aveugle. La webapp reste la voie de tous (C1).
+- **Node seul** : rien à installer, pas de réseau, une seule commande, la même sous Linux, macOS et Windows.
+  L'archive dit sa version, celle de l'application pour la même construction ; elle ne se met pas à jour
+  seule, et un format qu'elle ne lit pas se refuse en disant quoi mettre à jour (D30, C8).
+- **Le dossier de l'archive ne reçoit pas de données** : se mettre à jour, c'est le remplacer, et un fichier posé
+  là se perdrait. La ligne de commande y refuse ce qu'elle refuse dans le clone du dépôt, où la raison est
+  autre (D84). Partout ailleurs, elle l'accepte.
+- **Une seule source de consigne** (D78). Elle a deux parties, écrites chacune une fois : ce qui vaut pour tout
+  LLM (D103), puis ce qui vaut pour qui travaille par la ligne de commande sur une machine. L'archive porte les
+  deux ; la skill `lire-ecrire-fichier` y renvoie, et ne garde que ce qui est propre à une session du dépôt ; le
+  copilote ne reçoit que la première.
+- **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie
+  à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel.

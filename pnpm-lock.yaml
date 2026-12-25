@@ -10,6 +10,12 @@ importers:
 
   apps/hebergement: {}
 
+  apps/ligne-de-commande:
+    devDependencies:
+      esbuild:
+        specifier: ^0.28.2
+        version: 0.28.2
+
   apps/relay: {}
 
   apps/web:
