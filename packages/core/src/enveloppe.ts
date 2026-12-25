@@ -10,6 +10,7 @@
  * (deflate-raw) puis chiffré en AES-256-GCM, avec `format`, `v` et `kid` authentifiés. L'écriture exacte
  * de chaque valeur est dans `docs/synchronisation.md`.
  */
+import { LIEU } from '#lieu';
 import { hkdf } from '@noble/hashes/hkdf';
 import { sha256 } from '@noble/hashes/sha2';
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU } from './sauvegarde.js';
@@ -247,4 +248,4 @@ export async function openMessage(store: LedgerStore, recu: unknown): Promise<un
 const ETRANGER = 'Ce n’est pas un paquet de synchronisation Tirelire. Rien n’a été écrit.';
 const EN_CLAIR =
   'Le paquet vient d’une version antérieure de Tirelire, qui n’en chiffrait pas le contenu : mettez à jour Tirelire sur l’autre appareil, puis invitez-le depuis celui-ci. Rien n’a été écrit.';
-const PLUS_RECENTE = 'Le paquet vient d’une version plus récente de Tirelire : mettez à jour Tirelire sur cet appareil. Rien n’a été écrit.';
+const PLUS_RECENTE = `Le paquet vient d’une version plus récente de Tirelire : ${LIEU.mettezAJour}. Rien n’a été écrit.`;

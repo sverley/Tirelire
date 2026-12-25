@@ -73,6 +73,8 @@ Propres au domaine :
 - **Webapp · Chromium sur ordinateur** : active.
 - **Relais PHP seul** : active, livré avec le site ; le domaine le porte parce qu'il fait partie de
   la distribution web.
+- **Ligne de commande sur ordinateur** : active ; une archive jointe à chaque version, pour un LLM extérieur
+  (D105). Le domaine porte sa construction et sa livraison ; ce qu'elle fait est celui des autres domaines.
 - Toutes les autres, APK Android comprise : hors du domaine ; il ne les vise pas.
 
 ## Usages
