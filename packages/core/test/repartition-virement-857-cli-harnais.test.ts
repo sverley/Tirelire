@@ -5,18 +5,18 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { executer } from '../bin/commandes.js';
-import { LEDGER_KEYS, LedgerStore, type Ledger, type SubOperation } from '../src/index.js';
+import { LEDGER_KEYS, LedgerStore, type Ledger, type Operation, type SubOperation } from '../src/index.js';
 import { livre, op } from './virement-cumule-817.js';
 
 const SQL = await initSqlJs();
 const part = (operationId: string, tirelireId: string, amount: number, plus: Partial<SubOperation> = {}): SubOperation => ({ id: `${operationId}-${tirelireId}`, operationId, tirelireId, share: { kind: 'fixed', amount }, ...plus });
 
-async function poser(subs: SubOperation[]): Promise<string> {
+async function poser(subs: SubOperation[], plus: Partial<Operation> = {}): Promise<string> {
   const l: Ledger = {
     ...livre([], []),
     operations: [
-      op('debit', '2026-10-03', -50000, 'acc-principal', 'VIR EXEMPLE', { state: 'locked', transferAccountId: 'livret', transferOperationId: 'credit' }),
-      op('credit', '2026-10-05', 50000, 'livret', 'VIREMENT RECU EXEMPLE', { state: 'locked', transferAccountId: 'acc-principal', transferOperationId: 'debit' }),
+      op('debit', '2026-10-03', -50000, 'acc-principal', 'VIR EXEMPLE', { state: 'locked', transferAccountId: 'livret', transferOperationId: 'credit', ...plus }),
+      op('credit', '2026-10-05', 50000, 'livret', 'VIREMENT RECU EXEMPLE', { state: 'locked', transferAccountId: 'acc-principal', transferOperationId: 'debit', ...plus }),
     ],
     subOperations: subs,
   };
@@ -78,5 +78,23 @@ describe('[niveau 1] #857 · 14. la ligne de commande', () => {
     ];
     for (const r of refus) expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(/version plus récente/)]);
     expect(readFileSync(join(d, 'budget.sqlite')).equals(avant)).toBe(true);
+  });
+
+  it('7 et 11. la Saisie : « saisies » lit la répartition de l’autre ligne, « saisir » la garde, la corrige, ou refuse', async () => {
+    const MANUEL = { origin: 'manual' as const };
+    const d = await poser([part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)], MANUEL);
+    const lue = async () => ((await jouer(d, 'saisies', '--date', '2026-10-31')).json()['entries'] as Array<Record<string, any>>).find((e) => (e['id'] ?? e['operationId']) === 'credit')!['part'];
+    expect(await lue()).toEqual({ subOperationId: null, repartition: expect.stringMatching(/Épargne.*400.*Vacances.*100/) });
+    await valider(d, 'saisir', '--date', '2026-10-31', '--saisie', 'credit', '--libelle', 'Autre libellé');
+    expect(montants((await lire(d, 'credit'))['transferRepartition'])).toEqual([['epargne', 40000], ['vacances', 10000]]);
+    await valider(d, 'saisir', '--date', '2026-10-31', '--saisie', 'credit', '--tirelire', 'vacances');
+    expect(montants((await lire(d, 'debit'))['transferRepartition'])).toEqual([['vacances', -50000]]);
+    expect(await lue()).toMatchObject({ tirelireId: 'vacances' });
+
+    const p = await poser([part('debit', 'epargne', -50000, { fromNewer: { person_id: 'p1' } })], MANUEL);
+    const avant = readFileSync(join(p, 'budget.sqlite'));
+    const r = await jouer(p, 'saisir', '--date', '2026-10-31', '--saisie', 'credit', '--tirelire', 'vacances');
+    expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(/version plus récente.*Rien n’a été écrit/)]);
+    expect(readFileSync(join(p, 'budget.sqlite')).equals(avant)).toBe(true);
   });
 });

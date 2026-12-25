@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-/** Harnais d'audit de #857 : un virement importé des deux côtés, à l'écran Opérations : une seule répartition, montrée et corrigée depuis chaque ligne, et le doute (points 6, 7, 8 et 12). Données inventées (D84). */
+/** Harnais d'audit de #857 : un virement importé des deux côtés, aux écrans Opérations et Saisie : une seule répartition, montrée et corrigée depuis chaque ligne, et le doute (points 6, 7, 8 et 12). Données inventées (D84). */
 import { describe, expect, it } from 'vitest';
 import { normalizeLabel, type Ledger, type Operation, type SubOperation } from '@tirelire/core';
-import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerA, app, ecran, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 import { livreCumule } from './virement-cumule-817';
 
 fixerLeJour('2026-10-31');
@@ -10,14 +10,15 @@ fixerLeJour('2026-10-31');
 const op = (id: string, accountId: string, date: string, amount: number, label: string, plus: Partial<Operation>): Operation => ({ id, accountId, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount, state: 'locked', ...plus });
 const part = (operationId: string, tirelireId: string, amount: number): SubOperation => ({ id: `${operationId}-${tirelireId}`, operationId, tirelireId, share: { kind: 'fixed', amount } });
 
-async function ouvrir(subOperations: SubOperation[], state: Operation['state'] = 'locked') {
+async function ouvrir(subOperations: SubOperation[], state: Operation['state'] = 'locked', plus: Partial<Operation> = {}) {
   const l: Ledger = livreCumule();
   await ouvrirLApplication();
   await app.replaceWith({
     ...l,
+    categories: [...l.categories, { id: 'frais', name: 'Frais', nature: 'expense', tirelireId: 'vacances' }],
     operations: [
-      op('debit', 'acc-principal', '2026-10-20', -50000, 'VIR EXEMPLE', { transferAccountId: 'livret', transferOperationId: 'credit' }),
-      op('credit', 'livret', '2026-10-22', 50000, 'VIREMENT RECU EXEMPLE', { state, transferAccountId: 'acc-principal', transferOperationId: 'debit' }),
+      op('debit', 'acc-principal', '2026-10-20', -50000, 'VIR EXEMPLE', { transferAccountId: 'livret', transferOperationId: 'credit', ...plus }),
+      op('credit', 'livret', '2026-10-22', 50000, 'VIREMENT RECU EXEMPLE', { state, transferAccountId: 'acc-principal', transferOperationId: 'debit', ...plus }),
     ],
     subOperations,
   });
@@ -33,7 +34,7 @@ async function toutMontrer() {
   await rendu();
 }
 
-describe('[niveau 2] #857 · l’écran Opérations', () => {
+describe('[niveau 2] #857 · les écrans Opérations et Saisie', () => {
   it('6 et 7. chaque ligne montre la répartition, et la corriger depuis l’autre la déplace', async () => {
     await ouvrir([part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)], 'reconciled');
     await toutMontrer();
@@ -71,5 +72,31 @@ describe('[niveau 2] #857 · l’écran Opérations', () => {
     await rendu();
     const lignes = tous('form.edit .card .row').map((x) => t(x)).concat(tous('.card .row .label').map((x) => t(x))).filter((x) => /→/.test(x));
     expect(lignes.filter((x) => /« Épargne » 500,00 €/.test(x) && !x.includes('Vacances')).length).toBeGreaterThanOrEqual(2);
+  });
+
+  const champ = (nom: string) => tous<HTMLElement>('form.edit label.f').find((x) => t(x).startsWith(nom))!.querySelector<HTMLSelectElement>('select')!;
+  const modifier = async () => {
+    await ouvrir([part('debit', 'epargne', -40000), part('debit', 'vacances', -10000)], 'locked', { origin: 'manual' });
+    expect(await ecran('Saisie')).toBe(true);
+    const rang = tous('main .card .row').find((x) => t(x).includes('VIREMENT RECU EXEMPLE'))!;
+    expect(t(rang)).toMatch(/Épargne.*400,00 €.*Vacances.*100,00 €/);
+    await presser([...rang.querySelectorAll('button')].find((b) => t(b) === 'Modifier')!);
+    expect(t(document.querySelector('form.edit'))).toMatch(/Ce virement est réparti : .*Épargne.*Vacances/);
+  };
+  const enregistrer = () => presser(tous<HTMLButtonElement>('form.edit button').find((b) => t(b) === 'Enregistrer')!);
+
+  it('7. la Saisie montre la répartition que porte l’autre ligne ; y choisir une tirelire la corrige', async () => {
+    await modifier();
+    await saisir(champ('Tirelire'), 'vacances');
+    await enregistrer();
+    expect(porteuses()).toEqual(['credit']);
+  });
+
+  it('7. dans la Saisie, choisir une catégorie qui propose une tirelire ne remplace pas la répartition du virement', async () => {
+    await modifier();
+    await saisir(champ('Catégorie'), 'frais');
+    await enregistrer();
+    expect(projet().subOperations.some((s) => s.operationId === 'credit' && s.categoryId === 'frais' && !s.deletedAt)).toBe(true);
+    expect(porteuses()).toEqual(['debit']);
   });
 });

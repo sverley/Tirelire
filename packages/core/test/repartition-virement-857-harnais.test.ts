@@ -343,6 +343,19 @@ describe('[niveau 2] #857 B · les gestes', () => {
     expect(porteuses(apres)).toEqual([arrivee.id]);
   });
 
+  it('7. la Saisie qui fait de l’une des deux lignes une dépense, ou un virement vers un autre compte, défait le virement', () => {
+    const l = paire([part('debit', 'epargne', -50000)], { ...verrou, origin: 'manual' });
+    const saisie = (plus: Partial<Parameters<typeof saveEntry>[1]>) => {
+      const r = saveEntry(l, { accountId: 'acc-principal', date: '2026-10-03', label: 'VIR EXEMPLE', nature: 'expense', amount: 50000, tirelireId: 'vacances', ...plus }, 'debit');
+      if (!r.ok) throw new Error(r.message);
+      return applyPatchToLedger(l, { ...emptyPatch(), ...r.ecriture });
+    };
+    // Une dépense de 500 € sort de sa tirelire, que l'autre ligne ait été importée ou non.
+    expect(lu(saisie({})).changement).toEqual([0, -50000]);
+    // Dirigé vers un autre compte, il ne dit plus rien des 500 € reçus sur le livret : ils y sont non affectés.
+    expect(transferRepartitions(saisie({ nature: 'transfer', transferAccountId: 'joint' })).get('credit')).toBeUndefined();
+  });
+
   it('9. le lien posé d’un seul côté : l’automatisme n’y revient pas davantage', () => {
     const l0 = paire([], { state: 'untreated' }, {}, { automations: [regle({ tirelireId: 'vacances', state: 'lock' }, 'VIR EXEMPLE')] });
     const l = { ...l0, operations: l0.operations.map((o) => { if (o.id !== 'debit') return o; const { transferAccountId: _a, transferOperationId: _b, ...nue } = o; return nue; }) };
