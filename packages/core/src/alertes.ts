@@ -52,6 +52,8 @@ import {
   dueDateAdjustments,
   placementAdjustments,
   recurringAdjustments,
+  lifestyleGaps,
+  type LifestyleGap,
   type DueDateAdjustmentProposal,
   type PlacementAdjustmentProposal,
   type RecurringAdjustmentProposal,
@@ -263,6 +265,11 @@ export interface BufferSpentAlert extends Said, BufferSpentProposal, AdjustmentS
   code: 'bufferSpent';
 }
 
+/** Une dotation qui a changé et que les dépenses dépassent : le train de vie à tenir (#57, D96). Ni réponse, ni écriture. */
+export interface LifestyleAlert extends Said, LifestyleGap {
+  code: 'lifestyle';
+}
+
 /** Un besoin récurrent que les dépenses contredisent : porter la dotation de sa tirelire à ce qu'elles demandent, ou l'arrêter (#574, points 1 à 5, D96). */
 export interface RecurringAdjustmentAlert extends Said, RecurringAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'recurringAdjustment' }>> {
   code: 'recurringAdjustment';
@@ -417,6 +424,7 @@ export type Alert =
   | DeficitCatchUpAlert
   | BufferFullAlert
   | BufferSpentAlert
+  | LifestyleAlert
   | RecurringAdjustmentAlert
   | DueDateAdjustmentAlert
   | PlacementAdjustmentAlert
@@ -444,6 +452,7 @@ export const ALERT_CODES = [
   'transferSplit',
   'dueDateShortfall',
   'awaitingReserve',
+  'lifestyle',
   'provisionAtTarget',
   'goalReached',
   'payoutAdjustment',
@@ -515,6 +524,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
     const parlent = new Set(propositions.flatMap((a) => (a.code === 'payoutAdjustment' && a.season && !a.answer ? [a.tirelireId] : [])));
     out.push(...awaitingReserveAlerts(ledger, reserves, today, periods).filter((a) => !parlent.has(a.tirelireId)));
   }
+  if (voulu('lifestyle')) out.push(...lifestyleAlerts(ledger, today));
   out.push(...propositions.filter((a) => voulu(a.code)));
   if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
   if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
@@ -622,6 +632,27 @@ function seasonMessage(x: PayoutAdjustmentProposal, s: SeasonShortfall): string 
 }
 
 // ── Ce que le réel contredit durablement (#574) ───────────────────────────────────────────────
+
+function lifestyleAlerts(ledger: Ledger, today: ISODate): LifestyleAlert[] {
+  const message = (x: LifestyleGap): string => {
+    const venu = x.from <= today;
+    const change =
+      x.allotment === 0
+        ? `La dotation de « ${x.tirelireName} », ${formatCents(x.previousAllotment)} par période, ${venu ? 's’est arrêtée le' : 's’arrête le'} ${shortDate(x.from)} : il n’y a plus de budget pour cette dépense.`
+        : `La dotation de « ${x.tirelireName} » ${venu ? 'est' : 'sera'} de ${formatCents(x.allotment)} par période, au lieu de ${formatCents(x.previousAllotment)}, ${venu ? 'depuis le' : 'à partir du'} ${shortDate(x.from)}.`;
+    const lue = x.period
+      ? `Les dépenses, hors ponctuelles, ont été de ${formatCents(x.spending)} sur la période « ${x.period.label} ».`
+      : `Les dépenses, hors ponctuelles, ont été de ${formatCents(x.spending)} par période en moyenne sur ${x.periods} périodes.`;
+    const effort = `${x.allotment === 0 ? 'Pour vous y tenir' : 'Pour tenir ce budget'}, dépensez ${formatCents(x.reduction)} de moins par période.`;
+    const c = x.current;
+    const enCours = c
+      ? ` Depuis le ${shortDate(c.start)}, ${formatCents(c.spent)} dépensés, connus jusqu’au ${shortDate(c.knownUntil)} : ` +
+        (c.remaining >= 0 ? `il reste ${formatCents(c.remaining)} jusqu’au ${shortDate(c.end)}.` : `la dotation est dépassée de ${formatCents(-c.remaining)}.`)
+      : '';
+    return `${change} ${lue} ${effort}${enCours}`;
+  };
+  return lifestyleGaps(ledger, today).map((x) => ({ code: 'lifestyle', ...x, message: message(x) }));
+}
 
 function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): RecurringAdjustmentAlert[] {
   return recurringAdjustments(ledger, today).map((x) => ({
