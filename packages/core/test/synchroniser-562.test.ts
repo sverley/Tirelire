@@ -1,8 +1,8 @@
-/** Tests du codeur, #562, tour 2 : une ligne datée à l'ouverture dont le dépôt n'a pas de réponse, et ce que dit le code 3. Données inventées (D84). */
+/** Tests du codeur, #562, tour 2 : une ligne datée à l'ouverture que le relais n'a pas pu recevoir (celle dont la réponse s'est perdue est au harnais), et ce que dit le code 3. Données inventées (D84). */
 import { writeFileSync } from 'node:fs';
 import { announceKeyChange, changeDatasetKey, createInvitation } from '../src/index.js';
-import { describe, expect, it, vi } from 'vitest';
-import { application, contenu, ecrire, JOUR, lignes, memes, paire, relais, relais2, retenir, sync, terminal } from './synchroniser-562-essai.js';
+import { describe, expect, it } from 'vitest';
+import { application, contenu, ecrire, paire, relais, relais2, retenir, sync, terminal } from './synchroniser-562-essai.js';
 
 /** Écrit dans le fichier une ligne sans horloge, comme un fichier fabriqué (D58). */
 async function fabriquer(t: ReturnType<typeof terminal>) {
@@ -14,33 +14,7 @@ async function fabriquer(t: ReturnType<typeof terminal>) {
 }
 const relances = (texte: string) => texte.match(/Relancez/g)?.length ?? 0;
 
-describe('[niveau 4] #562 · 6. une ligne datée à l’ouverture, partie sans réponse du relais', () => {
-  it('le dépôt est rangé et sa réponse perdue : la ligne s’écrit avec l’horloge sous laquelle elle est partie, et la correction faite ailleurs l’emporte', async () => {
-    const { app, t } = await paire();
-    await fabriquer(t);
-    relais.avant = (r) => {
-      if (!r.corps) return;
-      const salon = relais.salons.get(r.chemin)!;
-      salon.depots.push({ id: ++salon.latest, ...r.corps });
-      return { code: 502 };
-    };
-    const r = await t.valider('synchroniser', 'budget.sqlite');
-    expect(r).toMatchObject({ code: 3, erreur: expect.stringMatching(/commencé sans aboutir.*502/) });
-    expect(r.json()).toMatchObject({ written: true, completed: false, pushed: 0 });
-    delete relais.avant;
-    await sync(app);
-    await memes(t, app);
-    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + JOUR });
-    ecrire(app, 'fabriquee', 'corrige');
-    await sync(app);
-    vi.setSystemTime(Date.now() + JOUR);
-    const suite = await t.valider('synchroniser', 'budget.sqlite');
-    expect(suite.json()).toMatchObject({ completed: true, conflicts: [] });
-    await sync(app);
-    await memes(t, app);
-    expect(lignes(app).find((l) => l.id === 'fabriquee')?.v['name']).toBe('corrige');
-  });
-
+describe('[niveau 4] #562 · 6. une ligne datée à l’ouverture, le relais muet dès la lecture', () => {
   it('aucune lecture n’a abouti : rien n’est parti, rien n’est écrit, code 1', async () => {
     const { t } = await paire();
     await fabriquer(t);

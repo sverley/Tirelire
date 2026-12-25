@@ -114,6 +114,35 @@ describe('[niveau 0] I8 · #562 · 6 à 8 et 13. rien ne se perd, rien ne s’é
     expect(lignes(app).find((l) => l.id === 'fabriquee')?.hlc).toMatch(new RegExp(`:${t.instance().siteId}$`));
   });
 
+  it('6 · une ligne datée à l’ouverture, partie sans réponse du relais, s’écrit avec l’horloge de son dépôt : la correction faite ailleurs l’emporte', async () => {
+    const { app, t } = await paire();
+    const s = await t.ouvrir();
+    ecrire(s, 'fabriquee', 'ancien');
+    s.query(`UPDATE categories SET hlc = '' WHERE id = 'fabriquee'`);
+    writeFileSync(t.fichier, s.export());
+    s.close();
+    relais.avant = (r) => {
+      if (!r.corps) return undefined;
+      const salon = relais.salons.get(r.chemin)!;
+      salon.depots.push({ id: ++salon.latest, ...r.corps });
+      return { code: 502 };
+    };
+    const r = await t.valider('synchroniser', 'budget.sqlite');
+    expect(r).toMatchObject({ code: 3, erreur: expect.stringMatching(/commencé sans aboutir.*502/) });
+    expect(r.json()).toMatchObject({ written: true, completed: false, pushed: 0 });
+    delete relais.avant;
+    await sync(app);
+    await memes(t, app);
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + JOUR });
+    ecrire(app, 'fabriquee', 'corrige');
+    await sync(app);
+    vi.setSystemTime(Date.now() + JOUR);
+    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, conflicts: [] });
+    await sync(app);
+    await memes(t, app);
+    expect(lignes(app).find((l) => l.id === 'fabriquee')?.v['name']).toBe('corrige');
+  });
+
   it('6 · un fichier remplacé est une instance neuve : elle relit et redépose tout', async () => {
     const { app, t } = await paire();
     const export_ = app.export();
