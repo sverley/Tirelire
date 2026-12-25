@@ -53,7 +53,7 @@ import {
   writeWithdrawnAnswer,
   readTakeover,
   noteTakeover,
-  PREVIOUS_VERSION,
+  FORMAT_11,
   type TakeoverNotice,
   todayISO,
   uuidv7,
@@ -169,11 +169,11 @@ class AppState {
    * fichier neuf ou de l'exemple.
    */
   refused = $state<{ message: string; bytes: Uint8Array } | undefined>(undefined);
-  /** Ce que la version précédente gardait ici, tel qu'elle le tenait : rien n'en change avant « Ouvrir mes données » (#818). */
+  /** Ce qui était gardé ici au format 11, tel quel : rien n'en change avant « Ouvrir mes données » (#818). */
   aReprendre = $state.raw<Uint8Array | undefined>(undefined);
   /** La reprise est en cours. */
   repriseEnCours = $state(false);
-  /** Ce que l'application a encore à dire de données reprises de la version précédente (#818). */
+  /** Ce que l'application a encore à dire de données reprises du format 11 (#818). */
   reprise = $state.raw<TakeoverNotice | undefined>(undefined);
   /**
    * Lignes modifiées des deux côtés, rendues par la synchronisation qui les a détectées (D58). Le
@@ -690,7 +690,7 @@ class AppState {
   }
 
   /**
-   * « Ouvrir mes données » (#818) : reprend ce que la version précédente gardait ici, l'enregistre d'un trait, et
+   * « Ouvrir mes données » (#818) : reprend ce qui est gardé ici au format 11, l'enregistre d'un trait, et
    * ouvre le Plan. Que le navigateur refuse de l'enregistrer se dit comme ailleurs (#594), et ce qu'il gardait reste.
    */
   async ouvrirMesDonnees(): Promise<void> {
@@ -703,9 +703,9 @@ class AppState {
     }
   }
 
-  /** Une copie de ces données, telles que la version précédente les tenait : elle les ouvre. Elle ne se date pas, puisque rien ne change ici. */
+  /** Une copie de ces données, au format 11 : la v0.4 les ouvre. Elle ne se date pas, puisque rien ne change ici. */
   async copierSansReprendre(): Promise<void> {
-    if (this.aReprendre) await saveFile(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${PREVIOUS_VERSION.name}`), this.aReprendre, 'application/x-sqlite3');
+    if (this.aReprendre) await saveFile(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${FORMAT_11.release}`), this.aReprendre, 'application/x-sqlite3');
   }
 
   /** L'utilisateur a vu ce qui est dit de ses données reprises. */
@@ -714,7 +714,7 @@ class AppState {
     this.lireDates();
   }
 
-  /** Ces données ne s'ouvrent pas : de la version précédente, elles attendent un geste (#818) ; d'une autre, elles sont refusées. */
+  /** Ces données ne s'ouvrent pas : au format 11, elles attendent un geste (#818) ; d'une autre, elles sont refusées. */
   private retenirLeRefus({ message, bytes, reason }: OuvertureRefusee): void {
     this.aReprendre = reason === 'a-reprendre' ? bytes : undefined;
     this.refused = this.aReprendre ? undefined : { message, bytes };
@@ -1314,7 +1314,7 @@ class AppState {
       .catch(() => undefined);
   }
 
-  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est ; `previous`, il vient de la version précédente (#818). Lève s'il est refusé. */
+  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est ; `previous`, il est au format 11 (#818). Lève s'il est refusé. */
   async lireUnFichierDonne(bytes: Uint8Array): Promise<{ effet: FileEffect; tenu?: Jeu | undefined; previous: boolean }> {
     await this.relireLesJeux();
     return lireUnFichier(bytes, (f) => ({
