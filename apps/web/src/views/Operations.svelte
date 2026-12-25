@@ -306,6 +306,11 @@
   let gesteVirement = $state.raw<GesteVirement | undefined>(undefined);
   const repartitionDuGeste = $derived(gesteVirement && transferGestureSplit(app.ledger, gesteVirement.faire(app.ledger), gesteVirement.ligne, app.asOf));
 
+  // Plus rien à répondre, le virement étant écrit autrement : la question se ferme, et ne revient pas sans un geste (#877, point 8).
+  $effect(() => {
+    if (gesteVirement && !repartitionDuGeste) gesteVirement = undefined;
+  });
+
   /** Montrer la répartition du virement que ce geste écrirait ; sans elle, l'écrire aussitôt, comme avant (#877, point 1). */
   function ecrireVirement(g: GesteVirement) {
     refus = [];
@@ -744,6 +749,8 @@
     restent = new Set([...restent, ...confirmes]);
     if (!app.applyPatch(patch)) return;
     bulkReponse = '';
+    // Confirmée ici, fût-ce avec un autre compte, une opération n'attend plus la réponse de sa ligne.
+    if (gesteVirement?.lignes.some((id) => confirmes.includes(id))) gesteVirement = undefined;
     saved = `${n} virement(s) confirmé(s) avec « ${nom} ».`;
     bulkAccount = '';
     clearSelection();

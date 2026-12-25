@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Tests du codeur de #877 : à l'écran Opérations, la répartition dans le geste qui écrit un virement. Données inventées (D84). */
 import { describe, expect, it } from 'vitest';
-import { countedLines, type Ledger } from '@tirelire/core';
+import { countedLines, resetOperation, type Ledger } from '@tirelire/core';
 import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 import { CHARGES, JOUR, complement, divers, livre, recu, retour } from '../../../packages/core/test/repartition-confirmation-877';
 
@@ -84,6 +84,9 @@ describe('[niveau 4] #877 · plusieurs', () => {
   const reponse = (v: string) => groupe().querySelector<HTMLInputElement>(`input[value="${v}"]`)!;
   async function choisir(l: Ledger) {
     await ouvrir(l);
+    await grouper();
+  }
+  async function grouper() {
     await presser(tous<HTMLButtonElement>('main button').find((b) => /^Actions sur/.test(t(b)))!);
     await saisir(tous('label', groupe()).find((x) => t(x).startsWith('Confirmer les virements avec un compte'))!.querySelector('select')!, CHARGES);
   }
@@ -100,6 +103,22 @@ describe('[niveau 4] #877 · plusieurs', () => {
     expect(appliquer().disabled).toBe(false);
     await presser(appliquer());
     expect([parts('retour'), parts('divers')]).toEqual([{ eau: 18000 }, { assurance: 5000 }]);
+  });
+
+  it('8. une question ouverte sur la ligne, l’opération confirmée par le groupe : remise à zéro, elle ne se rouvre pas', async () => {
+    for (const choix of ['laisser', 'repartir']) {
+      await ouvrir(livre([retour, divers]));
+      await presser(bouton('retour', /^Virement depuis Charges$/));
+      expect(panneau('retour')).not.toBeNull();
+      await grouper();
+      await presser(reponse(choix));
+      await presser(appliquer());
+      expect([lire('retour').state, panneau('retour')]).toEqual(['locked', null]);
+      expect(app.applyPatch(resetOperation(projet(), 'retour'))).toBe(true);
+      await rendu();
+      expect([lire('retour').state, panneau('retour')]).toEqual(['untreated', null]);
+      expect(bouton('retour', /^Virement depuis Charges$/)).toBeDefined();
+    }
   });
 
   it('9. laissées toutes non affectées ; sans répartition, le panneau d’aujourd’hui', async () => {
