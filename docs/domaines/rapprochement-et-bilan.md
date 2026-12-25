@@ -29,7 +29,10 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    montant n'est pas celui de l'ordre se **propose** (D21, #817) : les charges du compte, puis ce qui manque à
    chaque tirelire, puis le surplus en avance sur les mois suivants, qui ne les fait pas grossir ; sur un compte au
    solde inconnu, le retard se compte sur les ordres non reçus, et le surplus se dit « en plus » ; le geste
-   la fige sur l'opération.
+   la fige sur l'opération. Celle d'un **retour** vers le compte principal se propose de même (D21, #823) : ce qui
+   était non affecté, sans part ; puis ce qui était à ramener pour chaque tirelire ; puis, pour le reste, la dernière
+   financée cède la première, jamais plus que ce qu'elle tient sur ce compte. Plusieurs répartitions se valident
+   ensemble, telles que montrées.
 2. Le suivi montre ce qui se lit sur le réel ou à une date : soldes réels et prévus des comptes et
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
    exceptionnel, à rapatrier, écarts entre comptes, règlements. Ses propositions d'ajustement suivent

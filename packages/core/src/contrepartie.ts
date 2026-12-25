@@ -153,6 +153,17 @@ function readText(raw: string): TextReading {
  *   références — les nombres et les mots qui portent des chiffres —, le numéro d'un prêt excepté.
  */
 export function readCounterpart(op: Operation): CounterpartReading {
+  const vu = lectures.get(op);
+  if (vu && vu.label === op.label && vu.details === op.details) return vu.lue;
+  const lue = lireContrepartie(op);
+  lectures.set(op, { label: op.label, details: op.details, lue });
+  return lue;
+}
+
+/** Les contreparties déjà lues, tant que les libellés de l'opération sont les mêmes (#823, point 15). */
+const lectures = new WeakMap<Operation, { label: string; details: string | undefined; lue: CounterpartReading }>();
+
+function lireContrepartie(op: Operation): CounterpartReading {
   const l = readText(op.label);
   const d = op.details ? readText(op.details) : undefined;
   const repeated = (!l.marked && d?.marked ? d : l).repeated;

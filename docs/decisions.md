@@ -529,6 +529,26 @@ grande que l'ordre (#835) : plus petite, elle laisse proposer la correction de l
 valide, la corrige, ou laisse non affecté : son geste fige les parts sur l'opération et la verrouille (D22, D27), et
 l'ordre enregistré ne change pas. Rien ne se répartit d'office.
 
+Amendé le 25 décembre 2026 (#823) : la répartition d'un **retour** se propose de même — un virement importé du compte
+d'accueil vers le compte principal —, et **plusieurs répartitions se valident ensemble**.
+
+Un retour se lit à sa date, sans lui, les virements et les retours en attente d'avant étant lus comme validés. Son
+montant se prend, dans l'ordre :
+
+- sur le non affecté du compte que le suivi dit à rapatrier (D52), sans part ;
+- sur ce que le suivi dit à ramener de ce compte pour chaque tirelire (D20) : celles qui ont une date limite d'abord,
+  de la plus proche à la plus lointaine, puis les autres dans l'ordre de financement (D06) ;
+- pour le reste, sur ce que les tirelires tiennent encore là, dans l'ordre de financement inverse : la dernière
+  financée cède la première.
+
+Aucune part ne dépasse ce que la tirelire tient sur le compte, du jour du retour à la date de lecture ; ce qu'elles ne
+peuvent pas donner reste sans part, et la proposition le dit. Un retour ne dit jamais d'une occurrence qu'elle n'aura
+pas lieu. Au solde inconnu, le compte se lit comme parti de 0 €, et la proposition le dit.
+
+La validation d'ensemble écrit en une fois les répartitions cochées, telles que montrées, de la plus ancienne à la plus
+récente : en décocher une ne change pas les autres, et si l'une est refusée, rien n'est écrit. Elle ne corrige rien, ne se
+garde pas et ne se rejoue pas : c'est un geste, sur des opérations nommées.
+
 ### D22 · Trois états d'une opération, la vérité est ce qui est verrouillé
 
 *Non traitée* (aucune règle ne l'a vue), *classée* (par une règle, reclassée à chaque passage,
