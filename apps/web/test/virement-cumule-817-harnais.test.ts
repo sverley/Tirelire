@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
- * Harnais d'audit de #817 — répartir un virement entre les tirelires de son compte, à l'écran Opérations (#817, points 7, 9, 10 et 15).
+ * Harnais d'audit de #817 — répartir un virement entre les tirelires de son compte, à l'écran Opérations (#817, points 7, 9, 10, 15 et 17).
  * Données inventées (D84). La règle est au cœur : `packages/core/test/virement-cumule-817-harnais.test.ts`.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, onTestFinished } from 'vitest';
 import { countedLines } from '@tirelire/core';
 import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 import { livreCumule } from './virement-cumule-817';
@@ -100,5 +100,21 @@ describe('[niveau 2] #817 · l’écran Opérations', () => {
     }
     expect(t(ligne('ponctuel').querySelector('.proposition-repartition'))).toMatch(/en plus/);
     expect(t(ligne('ponctuel').querySelector('.proposition-repartition'))).not.toContain('d’avance');
+  });
+
+  it.each([['connu', false], ['inconnu', true]])('17. un compte clos après le virement ne dit ni avance, ni « en plus », ni manque, sur la ligne et dans le détail (solde %s)', async (_solde, inconnu) => {
+    fixerLeJour('2026-11-10');
+    onTestFinished(() => fixerLeJour(LECTURE));
+    const l = livreCumule();
+    await ouvrir({
+      ...l,
+      accounts: l.accounts.map(({ openingBalance, openingDate, ...a }) => (a.id !== 'livret' ? { ...a, openingBalance, openingDate } : { ...a, activeTo: '2026-10-31', ...(inconnu ? {} : { openingBalance, openingDate }) })),
+    } as typeof l);
+    expect(t(ligne('oct').querySelector('.proposition-repartition'))).toMatch(/Vacances 100,00 €, Épargne 400,00 €/);
+    expect(t(ligne('ponctuel').querySelector('.proposition-repartition'))).toMatch(/Vacances 60,00 €, Épargne 240,00 €/);
+    for (const id of ['oct', 'ponctuel']) {
+      await presser(bouton(id, 'Voir et corriger')!);
+      expect(t(ligne(id))).not.toMatch(/avance|en plus|manque|comblent|rien à virer/);
+    }
   });
 });

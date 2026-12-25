@@ -26,7 +26,7 @@ async function poser(l = L): Promise<string> {
 async function jouer(cwd: string, ...args: string[]) {
   let sortie = '';
   let erreur = '';
-  const code = await executer([args[0]!, ...(args[0] === 'aide' ? [] : ['budget.sqlite', '--date', DATE]), ...args.slice(1)], { cwd, sortie: (t) => (sortie += t + '\n'), erreur: (t) => (erreur += t + '\n') });
+  const code = await executer([args[0]!, ...(args[0] === 'aide' ? [] : ['budget.sqlite', ...(args.includes('--date') ? [] : ['--date', DATE])]), ...args.slice(1)], { cwd, sortie: (t) => (sortie += t + '\n'), erreur: (t) => (erreur += t + '\n') });
   return { code, sortie, erreur, json: () => JSON.parse(sortie) as Record<string, any> };
 }
 async function relire(cwd: string): Promise<Ledger> {
@@ -64,6 +64,16 @@ describe('[niveau 1] #817 · 12. la ligne de commande', () => {
     expect(rendue['unknownBalanceNote']).toMatch(/^Le solde de départ de « Livret » n’est pas connu : .* en plus, l’application ne sait pas dire/);
     expect(rendue['message']).toContain(rendue['unknownBalanceNote']);
     expect(readAlerts(l, { today: DATE }).find((a) => a.code === 'transferSplit')!.message).toBe(rendue['message']);
+  });
+
+  it('17. sur un compte clos après le virement, donne les parts seules, comme l’alerte', async () => {
+    const apres = '2026-11-10';
+    const l: Ledger = { ...L, accounts: L.accounts.map((a) => (a.id === 'livret' ? { ...a, activeTo: '2026-10-31' } : a)) };
+    const rendue = (await jouer(await poser(l), 'operation', '--operation', 'oct', '--date', apres)).json()['transferSplit'];
+    expect(rendue).toMatchObject({ closedAccount: true, parts: [{ tirelireId: 'vacances', amount: 10000, advance: 0, missing: 0 }, { tirelireId: 'epargne', amount: 40000, advance: 0, missing: 0 }] });
+    expect(rendue['occurrences']).toHaveLength(2);
+    expect(rendue['message']).not.toMatch(/avance|en plus|manque/);
+    expect(readAlerts(l, { today: apres }).find((a) => a.code === 'transferSplit')!.message).toBe(rendue['message']);
   });
 
   it('écrit ce que le cœur écrit, telle quelle ou corrigée, une occurrence écartée comprise', async () => {

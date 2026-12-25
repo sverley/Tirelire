@@ -337,3 +337,48 @@ describe('[niveau 2] #817 · 15. un compte d’accueil au solde inconnu', () => 
     expect(JSON.stringify([l, computePlan(l, '2026-10-05')])).toBe(avant);
   });
 });
+
+describe('[niveau 2] #817 · 15 et 17. le sens des parts de l’ordre, la part permanente, le compte clos', () => {
+  const inconnu = (l: Ledger): Ledger => ({ ...l, accounts: l.accounts.map(({ openingBalance, openingDate, ...a }) => (a.id === 'livret' ? a : { ...a, openingBalance, openingDate })) }) as Ledger;
+  const clos = (l: Ledger): Ledger => ({ ...l, accounts: l.accounts.map((a) => (a.id === 'livret' ? { ...a, activeTo: '2026-10-31' } : a)) });
+  const lire = (l: Ledger, today: ISODate) => de(l, 'oct', today);
+  const parts = (s: TransferSplit | undefined) => Object.fromEntries((s?.parts ?? []).map((p) => [p.tirelireId, [p.amount, p.advance, p.missing]]));
+  const positif: PlannedFlow = {
+    ...ordre(),
+    action: { allocation: [{ tirelireId: 'vacances', share: { kind: 'fixed', amount: 5000 } }, { tirelireId: 'epargne', share: { kind: 'variable' } }] },
+  };
+
+  it('15. les parts fixes d’un ordre valent leur montant dans son sens, quel que soit le signe écrit (D60)', () => {
+    const l = inconnu(livre([aout, temoin, oct(-40000)], [positif]));
+    expect(parts(lire(l, '2026-10-05'))).toEqual({ vacances: [10000, 0, 0], epargne: [30000, 0, 10000] });
+    const sansAout = inconnu(livre([temoin, oct(-50000)], [positif]));
+    expect(parts(lire(sansAout, '2026-10-05'))).toEqual({ vacances: [15000, 0, 0], epargne: [35000, 0, 25000] });
+    expect(() => readAlerts(sansAout, { today: '2026-10-05' })).not.toThrow();
+  });
+
+  it('15. la part permanente est celle du plan au solde inconnu, une dépense étant payée depuis le compte', () => {
+    const base = livre([aout, temoin, oct(-40000)]);
+    const depense: PlannedFlow = { id: 'sejour', name: 'Séjour', kind: 'fixedCharge', amount: -10000, accountId: 'livret', periodicity: { interval: 12, unit: 'month', anchorDate: '2026-10-20' }, dateWindowDays: 5, action: { tirelireId: 'vacances' } };
+    const l = inconnu({
+      ...base,
+      tirelires: base.tirelires.map((t) => (t.id === 'vacances' ? { ...t, placement: [{ accountId: 'livret', share: { kind: 'fixed', amount: 5000 } }, { accountId: 'acc-principal', share: { kind: 'variable' } }] } : t)),
+      plannedFlows: [...base.plannedFlows, depense],
+    });
+    expect(parts(lire(l, '2026-10-05'))).toEqual({ vacances: [5000, 0, 0], epargne: [35000, 0, 5000] });
+  });
+
+  it('17. un compte clos après le virement : les parts d’avant, sans avance, ni « en plus », ni manque', () => {
+    for (const solde of [(l: Ledger) => l, inconnu])
+      for (const montant of [-50000, -40000, -60000]) {
+        const l = solde(livre([aout, temoin, oct(montant)]));
+        const avant = lire(l, '2026-10-31')!;
+        const apres = lire(clos(l), '2026-11-10')!;
+        expect(apres.parts.map((p) => p.amount)).toEqual(avant.parts.map((p) => p.amount));
+        expect(apres.occurrences).toEqual(avant.occurrences);
+        expect(apres.parts.every((p) => p.advance === 0 && p.missing === 0)).toBe(true);
+        expect(apres.closedAccount).toBe(true);
+        expect(apres.unknownBalanceNote ?? '').not.toMatch(/en plus|avance/);
+        expect(lire(clos(l), '2026-10-31')!.closedAccount, 'encore ouvert ce jour-là').toBeUndefined();
+      }
+  });
+});
