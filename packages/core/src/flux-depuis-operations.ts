@@ -317,8 +317,8 @@ function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { acco
  * Les groupes où se cherchent les séries, une fois réuni ce que seul le motif de paiement sépare (#850,
  * point 3) : les opérations de même compte, même sens, même contrepartie et même montant, au centime, que
  * leurs motifs rangent dans plusieurs groupes, forment un groupe à elles quand, prises toutes ensemble,
- * elles font une seule série, et qu'aucune n'est, sans cette règle, d'une série plus longue
- * (`withoutShortening`) ; sinon leurs motifs les séparent. Les opérations par carte restent où elles sont.
+ * elles font une seule série, et qu'aucune n'est, sans cette règle, d'une série qui la prolonge ou, à défaut,
+ * d'une série plus longue (`withoutShortening`) ; sinon leurs motifs les séparent. Les opérations par carte restent où elles sont.
  */
 function groupsForSeries(ledger: Ledger, principalId: Id | undefined, only?: { accountId: Id; sign: number }): Group[] {
   const groups = seriesGroups(ledger, principalId, only);
@@ -344,7 +344,7 @@ function groupsForSeries(ledger: Ledger, principalId: Id | undefined, only?: { a
     candidates.push({ ...serie, counterpart: e.counterpart });
     for (const g of e.groups) touches.add(g);
   }
-  const reunies = withoutShortening(candidates, () => [...touches].flatMap(seriesOfGroup));
+  const reunies = withoutShortening(candidates, () => [...touches].flatMap(seriesOfGroup), true);
   if (!reunies.length) return groups;
   const parOperation = new Map(groups.flatMap((g) => g.members.map((m) => [m.op, m] as const)));
   const prises = new Set(reunies.flatMap((s) => s.ops));
@@ -497,11 +497,28 @@ const byAmount = (members: Member[]) => gather(members, (o) => o.amount);
 const fallsWithin = (hors: Operation[], s: Run) => hors.some((o) => o.date >= s.ops[0]!.date && o.date <= s.ops[s.ops.length - 1]!.date);
 
 /**
- * #850, points 3 et 4 : parmi des séries `candidates` qu'une règle voudrait mettre à part, celles dont
- * aucune opération n'est, sans cette règle, d'une série plus longue (`sansRegle`) : la plus longue l'emporte.
- * De la plus longue à la plus courte : une série déjà retenue ne retient plus les autres.
+ * La série `c` prolonge-t-elle `s` ? Au même écart, elle en reprend toutes les opérations depuis sa propre
+ * première, et va plus loin : un loyer augmenté, puis au motif changé. Une paire annuelle prise dans une
+ * série mensuelle ne la prolonge pas.
  */
-function withoutShortening<S extends Run>(candidates: S[], sansRegle: () => Run[]): S[] {
+function extendsRun(c: Run, s: Run): boolean {
+  const debut = c.ops[0]!.date;
+  return (
+    c.gap.unit === s.gap.unit &&
+    c.gap.interval === s.gap.interval &&
+    c.ops[c.ops.length - 1]!.date > s.ops[s.ops.length - 1]!.date &&
+    s.ops.every((o) => o.date < debut || c.ops.includes(o))
+  );
+}
+
+/**
+ * #850, points 3 et 4 : parmi des séries `candidates` qu'une règle voudrait mettre à part, celles dont
+ * aucune opération n'est, sans cette règle, d'une série plus longue (`sansRegle`) : la plus longue l'emporte,
+ * sauf si la candidate la prolonge (`extendsRun`). Au point 3 (`motif`), une série que la règle couperait de
+ * sa suite l'emporte aussi, même plus courte : un loyer au motif changé, puis augmenté, court encore. Pas au
+ * point 4, où cette suite peut être l'opération d'un autre contrat. De la plus longue à la plus courte : une série déjà retenue ne retient plus les autres.
+ */
+function withoutShortening<S extends Run>(candidates: S[], sansRegle: () => Run[], motif = false): S[] {
   if (!candidates.length) return [];
   const actuelles = new Map<Operation, Run>();
   for (const s of sansRegle()) for (const o of s.ops) actuelles.set(o, s);
@@ -509,7 +526,9 @@ function withoutShortening<S extends Run>(candidates: S[], sansRegle: () => Run[
   return candidates
     .sort((a, b) => b.ops.length - a.ops.length)
     .filter((c) => {
-      const plusLongue = c.ops.some((o) => (actuelles.get(o)?.ops.filter((x) => !prises.has(x)).length ?? 0) > c.ops.length);
+      const plusLongue = [...new Set(c.ops.map((o) => actuelles.get(o)))].some(
+        (s) => s && ((motif && extendsRun(s, c)) || (s.ops.filter((x) => !prises.has(x)).length > c.ops.length && !extendsRun(c, s))),
+      );
       if (!plusLongue) for (const o of c.ops) prises.add(o);
       return !plusLongue;
     });
