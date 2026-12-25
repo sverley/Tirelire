@@ -9,6 +9,7 @@ import {
   LEDGER_KEYS,
   LedgerStore,
   accountBalance,
+  answerAdjustment,
   componentsOnAccount,
   computePlan,
   consolidationOffered,
@@ -18,6 +19,7 @@ import {
   readConsolidation,
   readToAdjust,
   sameConsolidation,
+  proposalKey,
   tirelireBalance,
   tirelireComponents,
   unallocated,
@@ -183,6 +185,24 @@ describe('[niveau 2] #514 · où, et le geste', () => {
     const suivi = { ...apres, operations: [...apres.operations, op('courses', '2026-12-10', -100, 'COURSES')] };
     expect(placements(suivi, '2026-12-10').map((x) => x.answer?.response).every((r) => r === 'refused')).toBe(true);
     expect(placements({ ...suivi, adjustmentAnswers: [] }, '2026-12-10').length).toBeGreaterThan(0);
+  });
+
+  it('15, hors de toute reprise (D96). un autre refus ne tient pas de la dotation du mois, pas encore virée : comblé avant le mois du geste, l’écart attend de nouveau une réponse', () => {
+    const l = livre({ ouvre: '2026-06-01', ordre: false });
+    l.tirelires = [tirelire('vacances', 'Vacances', reste(LIVRET), '2026-06-01', { openingBalances: [{ accountId: PRINCIPAL, amount: 130000 }] })];
+    l.needs = [{ id: 'b-vacances', tirelireId: 'vacances', kind: 'recurring', amount: 10000, priority: 10 }];
+    l.operations = [op('juillet', '2026-07-08', -100, 'COURSES')];
+    const w = answerAdjustment(l, '2026-07-10', proposalKey({ kind: 'placementAdjustment', tirelireId: 'vacances' }), 'refuse').write!;
+    if (!('answer' in w)) throw new Error('un refus enregistre une réponse');
+    l.adjustmentAnswers.push(w.answer);
+    expect(placements(l, '2026-07-10').map((x) => x.answer?.response)).toEqual(['refused']);
+    // Importé après le geste, daté d'avant son mois : au 1er juillet, rien n'était plus à déplacer.
+    l.operations.push(op('comble', '2026-06-30', -140000, 'VIR LIVRET', { state: 'locked', transferAccountId: LIVRET }));
+    l.subOperations.push({ id: 's-comble', operationId: 'comble', tirelireId: 'vacances', share: { kind: 'variable' } });
+    for (const jour of ['2026-09-14', '2026-10-14', '2026-11-14']) {
+      l.operations.push(op(`courses-${jour}`, jour, -100, 'COURSES'));
+      expect(placements(l, jour).map((x) => [x.tirelireId, x.answer?.response]), jour).toEqual([['vacances', undefined]]);
+    }
   });
 });
 

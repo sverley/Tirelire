@@ -67,13 +67,4 @@ describe('[niveau 4] #748 · question ouverte. les dotations versées depuis le 
     expect(ampleur(l, '2026-08-16')).toBe(euros(1400 + 100 - depense + repris));
     expect(lire(l, '2026-08-16')!.answer !== undefined).toBe(tient);
   });
-  it('la dotation du mois du refus, pas encore virée, ne passe pas pour l’écart refusé : comblé avant le mois, il attend de nouveau une réponse (#514)', () => {
-    const l = refusee();
-    op(l, '2026-06-30', -1300, { transferAccountId: 'l' }, 'Vac');
-    for (const [today, montant] of [['2026-09-14', 300], ['2026-10-14', 400], ['2026-11-14', 500]] as const) {
-      op(l, today, 10);
-      expect(ampleur(l, today)).toBe(euros(montant));
-      expect(lire(l, today)!.answer, today).toBeUndefined();
-    }
-  });
 });
