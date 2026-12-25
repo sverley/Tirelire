@@ -1,6 +1,6 @@
 /**
  * Test du codeur de #530, points 7 et 8, que l'auditeur n'a pas retenu : les fonctions de l'écran Bilan
- * faites par une commande ; et de #564, point 3 : l'exception d'I12, portée par ses quatre fonctions seules. La couverture elle-même, ses règles et leurs témoins sont au harnais du
+ * faites par une commande. La couverture elle-même, ses règles et leurs témoins sont au harnais du
  * registre d'I12, `couverture-i12-harnais.test.ts`.
  */
 import { spawnSync } from 'node:child_process';
@@ -45,15 +45,5 @@ describe('[niveau 4] #530 · 7 et 8. Chaque fonction du cœur, faite par une com
         .map((n) => [n, INTERNES.find((d) => d.fonctions.includes((coeur as Record<string, unknown>)[n] as never))?.raison]),
     );
     expect(Object.values(raisons).every((r) => r !== undefined && RAISONS_DE_L_INTERFACE.has(r))).toBe(true);
-  });
-
-  it('#564 · 3. seules les quatre fonctions de la synchronisation directe portent « exception », et rien d’elles ne reste en dette', () => {
-    const exceptions = INTERNES.filter((d) => d.raison === 'exception');
-    expect(new Set(exceptions.flatMap((d) => d.fonctions))).toEqual(
-      new Set([coeur.runSync, coeur.memoryTransportPair, coeur.createAnswer, coeur.readAnswer]),
-    );
-    for (const d of exceptions) expect(d.dit).toMatch(/synchronisation directe.*I12/);
-    const dette = INTERNES.filter((d) => d.raison === 'dette').flatMap((d) => d.fonctions);
-    expect(exceptions.flatMap((d) => d.fonctions).filter((f) => dette.includes(f))).toEqual([]);
   });
 });

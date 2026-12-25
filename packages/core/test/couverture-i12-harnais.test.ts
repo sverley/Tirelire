@@ -1,8 +1,9 @@
 /**
- * Harnais d'audit de #530 : I12, chaque fonction que le cœur exporte est faite par une commande de la
+ * Harnais d'audit de #530 et de #564 : I12, chaque fonction que le cœur exporte est faite par une commande de la
  * table, ou déclarée interne avec sa raison, à un seul endroit (`INTERNES`) ; une fonction qu'un fichier
- * de l'interface appelle n'est déclarée interne que pour afficher ou saisir, ou pour la dette d'I12
- * (#555) (points 7 et 8 du « Fait quand »).
+ * de l'interface appelle n'est déclarée interne que pour afficher ou saisir, ou pour la dette ou
+ * l'exception d'I12 (#530, points 7 et 8 du « Fait quand ») ; l'exception, la synchronisation directe, est
+ * réservée à ses quatre fonctions (#564, point 3).
  *
  * Composé par l'auditeur des tests du codeur, retenus et complétés. Le registre cite ce fichier en
  * entier : tout y est de niveau 1, témoins compris (I12 ne serait plus tenu). Les lectures et les gestes
@@ -17,7 +18,9 @@ import { COMMANDES, INTERNES, type Commande, type Interne } from '../bin/command
 import * as copilote from '../bin/copilote.js';
 
 const RACINE = resolve(import.meta.dirname, '../../..');
-const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette']);
+const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette', 'exception']);
+/** Les seules fonctions que l'exception d'I12, la synchronisation directe, admet (#564, point 3). */
+const FONCTIONS_DE_L_EXCEPTION = ['createAnswer', 'memoryTransportPair', 'readAnswer', 'runSync'];
 
 /**
  * Les noms que les fichiers de l'interface importent ou réexportent de `@tirelire/core`, types exclus ;
@@ -59,10 +62,11 @@ function manques(exportees: Record<string, unknown>, table: readonly Commande[],
   const out: string[] = [];
   for (const d of internes) {
     if (!d.dit.trim()) out.push(`une déclaration « ${d.raison} » sans raison dite`);
-    if (!['afficher', 'saisir', 'dette', 'autre'].includes(d.raison)) out.push(`raison inconnue : ${d.raison}`);
+    if (d.raison !== 'autre' && !RAISONS_DE_L_INTERFACE.has(d.raison)) out.push(`raison inconnue : ${d.raison}`);
     for (const f of d.fonctions) {
       declarees.set(f, [...(declarees.get(f) ?? []), d]);
       if (!nomDe.has(f)) out.push(`${(f as { name?: string }).name} : déclarée sans que le cœur l’exporte`);
+      else if (d.raison === 'exception' && !FONCTIONS_DE_L_EXCEPTION.includes(nomDe.get(f)!)) out.push(`${nomDe.get(f)} : déclarée pour l’exception d’I12, réservée à la synchronisation directe`);
     }
   }
   for (const [n, f] of fonctions) {
@@ -76,7 +80,7 @@ function manques(exportees: Record<string, unknown>, table: readonly Commande[],
     const f = fonctions.get(n);
     if (f === undefined || faites.has(f)) continue;
     const d = declarees.get(f) ?? [];
-    if (d.some((x) => !RAISONS_DE_L_INTERFACE.has(x.raison))) out.push(`${n} : appelée par ${fichiers.join(', ')}, déclarée interne pour une raison autre qu’afficher, saisir ou la dette d’I12`);
+    if (d.some((x) => !RAISONS_DE_L_INTERFACE.has(x.raison))) out.push(`${n} : appelée par ${fichiers.join(', ')}, déclarée interne pour une raison autre qu’afficher, saisir, la dette ou l’exception d’I12`);
   }
   return out;
 }
@@ -102,13 +106,27 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
     expect(manques(coeur, COMMANDES, [...INTERNES.slice(0, -1), { ...INTERNES.at(-1)!, dit: ' ' }], interface_)).toEqual(['une déclaration « autre » sans raison dite']);
   });
 
-  it('7. une fonction que l’interface appelle, déclarée pour une autre raison qu’afficher, saisir ou la dette, est nommée ; une commande qui ne la fait plus, aussi', () => {
+  it('7. une fonction que l’interface appelle, déclarée pour une autre raison qu’afficher, saisir, la dette ou l’exception, est nommée ; une commande qui ne la fait plus, aussi', () => {
     const interne = INTERNES.map((d) => (d.fonctions.includes(coeur.runSync) ? { ...d, fonctions: d.fonctions.filter((f) => f !== coeur.runSync) } : d));
     expect(manques(coeur, COMMANDES, [...interne, { raison: 'autre', dit: 'témoin', fonctions: [coeur.runSync] }], interface_)).toEqual([
-      'runSync : appelée par apps/web/src/views/Sync.svelte, déclarée interne pour une raison autre qu’afficher, saisir ou la dette d’I12',
+      'runSync : appelée par apps/web/src/views/Sync.svelte, déclarée interne pour une raison autre qu’afficher, saisir, la dette ou l’exception d’I12',
     ]);
     const sansBilan = COMMANDES.filter((c) => c.nom !== 'adopter-suggestion');
     expect(manques(coeur, sansBilan, INTERNES, interface_)).toEqual(['adoptSuggestion : ni faite par une commande, ni déclarée interne']);
+  });
+
+  it('#564 · 3. l’exception d’I12 : les quatre fonctions de la synchronisation directe la portent, sans rester en dette ; une cinquième, appelée ou non par l’interface, est nommée', () => {
+    const exceptions = INTERNES.filter((d) => d.raison === 'exception');
+    const portees = exceptions.flatMap((d) => d.fonctions);
+    expect(FONCTIONS_DE_L_EXCEPTION.map((n) => portees.includes((coeur as unknown as Record<string, Interne['fonctions'][number]>)[n]!))).toEqual([true, true, true, true]);
+    for (const d of exceptions) expect(d.dit).toMatch(/synchronisation directe.*I12/);
+    for (const cinquieme of [coeur.createInvitation, coeur.addDays]) {
+      const table = COMMANDES.map((c) => ({ ...c, fait: c.fait.filter((f) => f !== cinquieme) }));
+      const internes = INTERNES.map((d) => ({ ...d, fonctions: d.fonctions.filter((f) => f !== cinquieme) }));
+      expect(manques(coeur, table, [...internes, { raison: 'exception', dit: 'témoin', fonctions: [cinquieme] }], interface_)).toEqual([
+        `${cinquieme.name} : déclarée pour l’exception d’I12, réservée à la synchronisation directe`,
+      ]);
+    }
   });
 
   it('7. l’interface lue : un appel du cœur sur plusieurs lignes, renommé, ou réexporté, compte ; un import de types seuls, non', () => {
