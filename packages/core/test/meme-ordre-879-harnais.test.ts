@@ -1,5 +1,5 @@
 /**
- * Tests de codage de #879 : le même ordre partout. Des fichiers qui portent les mêmes lignes, arrivées dans des ordres
+ * Harnais d'audit de #879 : le même ordre partout. Des fichiers qui portent les mêmes lignes, arrivées dans des ordres
  * différents, se lisent pareil par la ligne de commande, que les écrans partagent (D89), et les calculs rendent ce
  * qu'ils rendaient sur l'ordre du fichier. Données inventées (D84).
  */
@@ -20,6 +20,7 @@ import {
   LEDGER_KEYS,
   LedgerStore,
   occurrenceProposals,
+  operationListOrder,
   operationKey,
   normalizeLabel,
   readRealProposals,
@@ -60,7 +61,12 @@ async function recu(source: LedgerStore, ranger: <T>(xs: T[]) => T[]): Promise<L
   const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'autre' });
   const lignes = [...source.allRows()].filter((r) => r.hlc);
   const parts = lignes.filter((r) => r.t === 'sub_operations');
-  const rows: RowState[] = [...ranger(lignes.filter((r) => r.t !== 'sub_operations')), ...parts];
+  const parOperation = new Map<string, RowState[]>();
+  for (const p of parts) {
+    const { operationId } = source.load().subOperations.find((s) => s.id === p.id)!;
+    parOperation.set(operationId, [...(parOperation.get(operationId) ?? []), p]);
+  }
+  const rows: RowState[] = [...ranger(lignes.filter((r) => r.t !== 'sub_operations')), ...ranger([...parOperation.values()]).flat()];
   store.receive(rows, { senderKnowledge: source.getKnowledge() });
   return store;
 }
@@ -138,12 +144,10 @@ const calculs = (l: Ledger, today: string) => {
   });
 };
 
-describe.each([
-  { nom: 'l’exemple et des lignes de même rang', ledger: exempleEgalites, date: '2026-09-06' },
-  { nom: 'le banc', ledger: banc, date: '2029-03-20' },
-])('#879 · $nom', ({ ledger, date }) => {
-  it('[niveau 4] deux fichiers aux mêmes lignes montrent les mêmes listes dans le même ordre, et lire n’écrit rien (points 1 et 6)', { timeout: 240_000 }, async () => {
-    const origine = await ecrit(ledger());
+describe('#879 · deux fichiers aux mêmes lignes', () => {
+  it('[niveau 2] montrent les mêmes listes dans le même ordre, et lire n’écrit rien (points 1 et 6)', { timeout: 240_000 }, async () => {
+    const date = '2026-09-06';
+    const origine = await ecrit(exempleEgalites());
     const attendu = await lectures(origine, date);
     for (const ranger of [<T>(xs: T[]) => [...xs].reverse(), <T>(xs: T[]) => melange(xs, 879)]) {
       const autre = await recu(origine, ranger);
@@ -151,13 +155,20 @@ describe.each([
       for (const [commande, rendu] of Object.entries(attendu)) expect(lu[commande], commande).toEqual(rendu);
     }
   });
+});
 
-  it('[niveau 4] les calculs rendent les mêmes montants sur les mêmes lignes que dans l’ordre du fichier (point 5)', { timeout: 240_000 }, async () => {
-    const store = await ecrit(ledger());
+describe.each([
+  { nom: 'l’exemple et des lignes de même rang', ledger: exempleEgalites, date: '2026-09-06' },
+  { nom: 'le banc', ledger: banc, date: '2029-03-20' },
+])('#879 · $nom', ({ ledger, date }) => {
+  it('[niveau 1] les calculs rendent les mêmes montants sur les mêmes lignes que dans l’ordre du fichier (point 5)', { timeout: 240_000 }, async () => {
+    const origine = ledger();
+    const store = await ecrit(origine);
     const lu = store.load();
     const duFichier: Ledger = { ...lu };
     for (const key of LEDGER_KEYS) {
-      const rang = new Map(ledger()[key].map((x, i) => [x.id, i]));
+      const rang = new Map(origine[key].map((x, i) => [x.id, i]));
+      expect(lu[key].map((x) => x.id).sort(), key).toEqual([...rang.keys()].sort());
       (duFichier[key] as unknown[]) = [...lu[key]].sort((a, b) => (rang.get(a.id) ?? -1) - (rang.get(b.id) ?? -1));
     }
     expect(calculs(lu, date)).toEqual(calculs(duFichier, date));
@@ -165,7 +176,7 @@ describe.each([
 });
 
 describe('#879 · l’ordre des lignes', () => {
-  it('[niveau 4] sans rang : l’instant de l’identifiant, celles qui n’en portent pas d’abord, puis le nom en français, puis l’identifiant (point 3)', async () => {
+  it('[niveau 3] sans rang : l’instant de l’identifiant, celles qui n’en portent pas d’abord, puis le nom en français, puis l’identifiant (point 3)', async () => {
     const store = await LedgerStore.create({ sqlJs: SQL });
     const modele = exampleLedger().tirelires[0]!;
     const tard = uuidv7(1_800_000_000_002);
@@ -175,7 +186,7 @@ describe('#879 · l’ordre des lignes', () => {
     expect(store.load().tirelires.map((t) => t.id)).toEqual(['t-4', 't-5', 't-1', 't-2', 't-3', memeInstant[1], memeInstant[0], tard]);
   });
 
-  it('[niveau 4] sur un seul appareil, l’ordre de création tient, une nouvelle vient à la fin, et renommer ne déplace pas (point 4)', async () => {
+  it('[niveau 3] sur un seul appareil, l’ordre de création tient, une nouvelle vient à la fin, et renommer ne déplace pas (point 4)', async () => {
     const store = await LedgerStore.create({ sqlJs: SQL });
     const modele = exampleLedger().tirelires[0]!;
     const noms = ['Vacances', 'Alimentation', 'Maison'];
@@ -187,12 +198,18 @@ describe('#879 · l’ordre des lignes', () => {
     expect(store.load().tirelires.at(-1)!.name).toBe('Abeilles');
   });
 
-  it('[niveau 4] les rangs qui existent passent avant : le compte principal d’abord, le rang des automatismes (point 2)', async () => {
-    const store = await ecrit(exempleEgalites());
-    const l = store.load();
-    expect(l.accounts[0]!.kind).toBe('principal');
-    const rangs = automationsByRank(l).map((a) => a.rank);
+  it('[niveau 3] les rangs qui existent passent avant : le compte principal d’abord, le rang des automatismes, la date et le montant des opérations, puis le libellé en français (point 2)', async () => {
+    const l = exempleEgalites();
+    l.accounts.push({ ...structuredClone(l.accounts.find((a) => a.kind !== 'principal')!), id: 'a-0', name: 'Abc' });
+    const store = await ecrit(l);
+    const lu = store.load();
+    expect(lu.accounts.slice(0, 2).map((a) => a.id)).toEqual([MAIN_ACCOUNT_ID, 'a-0']);
+    const rangs = automationsByRank(lu).map((a) => a.rank + a.id);
     expect(rangs).toEqual([...rangs].sort().reverse());
+    const { operations } = (await lectures(store, '2026-09-06'))['operations --filtre all'] as { operations: Array<{ date: string; amount: number; label: string }> };
+    expect(operations.length).toBeGreaterThan(7);
+    expect(operations).toEqual([...operations].sort(operationListOrder));
+    expect(operations.filter((o) => o.date === '2026-09-03' && o.amount === -2500).map((o) => o.label)).toEqual(['PRLV ALPHA', 'PRLV ÉCOLE', 'PRLV EPICERIE', 'PRLV ZEBRE']);
   });
 });
 
@@ -226,7 +243,7 @@ describe('#879 · une ligne corrigée garde sa place (point 3)', () => {
   ];
 
   describe.each(TABLES)('$table', ({ table, ligne, corriger, change }) => {
-    it.each(DEPARTS)('[niveau 4] entre deux voisines $depart : corrigée, corrigée de nouveau et renommée, puis la ligne remplacée supprimée, et pareil sur l’autre appareil', async ({ ids }) => {
+    it.each(DEPARTS)('[niveau 3] entre deux voisines $depart : corrigée, corrigée de nouveau et renommée, puis la ligne remplacée supprimée, et pareil sur l’autre appareil', async ({ ids }) => {
       const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'origine' });
       const [a, b, c] = ids as [string, string, string];
       for (const [i, id] of ids.entries()) store.upsert(table, ligne(id, ['Abri', 'Loyer', 'Zoo'][i]!) as never);
@@ -251,7 +268,7 @@ describe('#879 · une ligne corrigée garde sa place (point 3)', () => {
       expect(alive(store.load()[table] as Array<{ id: string; deletedAt?: string }>).map((x) => x.id)).toEqual([a, v2, c]);
     });
 
-    it('[niveau 4] deux versions du même jour prennent chacune leur rang, et une version sans ligne remplacée suit la règle générale', async () => {
+    it('[niveau 3] deux versions du même jour prennent chacune leur rang, et une version sans ligne remplacée suit la règle générale', async () => {
       const store = await LedgerStore.create({ sqlJs: SQL });
       const [a, b, c] = DEPARTS[0]!.ids as [string, string, string];
       for (const [i, id] of [a, b, c].entries()) store.upsert(table, ligne(id, 'Loyer' + i) as never);
@@ -263,7 +280,7 @@ describe('#879 · une ligne corrigée garde sa place (point 3)', () => {
     });
   });
 
-  it('[niveau 4] les parts d’une ventilation modifiée hors ligne des deux côtés se lisent dans le même ordre après l’échange', async () => {
+  it('[niveau 3] les parts d’une ventilation modifiée hors ligne des deux côtés se lisent dans le même ordre après l’échange', async () => {
     const op = at(5);
     const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
     a.upsert('operations', { id: op, accountId: MAIN_ACCOUNT_ID, origin: 'manual', date: '2026-09-02', label: 'Marché', normalizedLabel: 'MARCHE', amount: -3000, state: 'locked' });
