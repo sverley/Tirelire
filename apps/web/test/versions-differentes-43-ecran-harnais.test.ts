@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Test du codeur de #43 : ce qu'une version plus récente a mis dans une ventilation ne se perd pas à l'écran (point 11),
+ * Harnais d'audit de #43, l'écran : ce qu'une version plus récente a mis dans une ventilation ne s'y perd pas (point 11),
  * et un conflit sur une donnée inconnue se montre sans erreur (point 12). Données inventées (D84).
  */
 import { expect, it } from 'vitest';
@@ -10,7 +10,7 @@ import { app, attendre, cliquer, ouvrirLApplication } from './ecran';
 const texte = () => document.body.textContent!.replace(/\s+/g, ' ');
 const HLC = (n: number) => `17880000000${String(n).padStart(2, '0')}:0000:recente`;
 
-it('[niveau 4] #43 · 11 et 12. le refus, le nombre laissé et le conflit inconnu se disent', async () => {
+it('[niveau 2] #43 · 11 et 12. le refus, le nombre laissé et le conflit inconnu se disent', async () => {
   await ouvrirLApplication();
   await cliquer("Charger l'exemple");
   await attendre(() => app.ledger.accounts.some((a) => a.name === 'Livret A'), 'l’exemple');
