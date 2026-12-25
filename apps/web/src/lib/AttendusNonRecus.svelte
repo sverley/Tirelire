@@ -55,7 +55,7 @@
     panneau = {
       cle,
       geste,
-      titre: `${geste === 'reprendre' ? 'Reprendre une opération' : 'Saisir l’opération'} — ${m.name}, ${shortDate(m.expectedDate)}`,
+      titre: `${geste === 'reprendre' ? 'Rapprocher une opération' : 'Saisir l’opération'} — ${m.name}, ${shortDate(m.expectedDate)}`,
       montant: centsToInput(depart.amount),
       jour: depart.day,
       toutes: false,
@@ -87,11 +87,11 @@
     repondre(m, r.patch);
   }
 
-  const INVERSES: Record<OccurrenceAnswer['gesture'], string> = { resumed: 'Défaire la reprise', entered: 'Retirer la saisie', hidden: 'Rétablir l’opération prévue' };
+  const INVERSES: Record<OccurrenceAnswer['gesture'], string> = { resumed: 'Défaire le rapprochement', entered: 'Retirer la saisie', hidden: 'Rétablir l’opération prévue' };
 
   function reponseDite({ gesture, operation }: OccurrenceAnswer): string {
     if (gesture === 'hidden') return 'n’aura pas lieu';
-    return gesture === 'resumed' ? `reprise par l’opération du ${shortDate(operation.date)} de ${money(operation.amount)}` : `saisie le ${shortDate(operation.date)} pour ${money(operation.amount)}`;
+    return gesture === 'resumed' ? `rapprochée de l’opération du ${shortDate(operation.date)} de ${money(operation.amount)}` : `saisie le ${shortDate(operation.date)} pour ${money(operation.amount)}`;
   }
 
   function revenir(m: MissingFlowAlert, { gesture, operation }: OccurrenceAnswer) {
@@ -120,7 +120,7 @@
           <button class="btn small" type="button" onclick={() => revenir(m, reponse)}>{INVERSES[reponse.gesture]}</button>
         {:else}
           {#if options.length}
-            <button class="btn small" type="button" aria-expanded={panneau?.cle === cle && panneau.geste === 'reprendre'} onclick={() => basculer(m, 'reprendre')}>Reprendre une opération</button>
+            <button class="btn small" type="button" aria-expanded={panneau?.cle === cle && panneau.geste === 'reprendre'} onclick={() => basculer(m, 'reprendre')}>Rapprocher une opération</button>
           {/if}
           <button class="btn small" type="button" aria-expanded={panneau?.cle === cle && panneau.geste === 'saisir'} onclick={() => basculer(m, 'saisir')}>Saisir l’opération</button>
           <button class="btn small" type="button" onclick={() => repondre(m, hidePlannedOperation(app.ledger, m.flowId, m.expectedDate).patch)}>N’aura pas lieu</button>
@@ -129,6 +129,7 @@
       {#if !reponse && panneau?.cle === cle && panneau.geste === 'reprendre'}
         <form class="edit attached" use:revealed onsubmit={(e) => e.preventDefault()}>
           <p class="titre-panneau">{panneau.titre}</p>
+          <p class="small muted" style="margin:0">L’opération choisie compte à la place de l’opération prévue, qui ne compte plus.</p>
           {#each panneau.toutes ? options : options.slice(0, PREMIERES) as o (o.operation.id)}
             <div class="row operation-offerte">
               <div class="label">{o.operation.label}
@@ -136,7 +137,7 @@
                 {#if o.proposal}<span class="sub">se propose ({Math.round(o.proposal.score * 100)} %, {o.proposal.reasons.join(', ')})</span>{/if}
               </div>
               <div class={moneyClass(o.operation.amount)}>{money(o.operation.amount)}</div>
-              <button class="btn small" type="button" onclick={() => reprendre(m, o)}>Reprendre</button>
+              <button class="btn small" type="button" onclick={() => reprendre(m, o)}>Rapprocher</button>
             </div>
           {/each}
           {#if erreur?.cle === cle}<div class="err">{erreur.message}</div>{/if}

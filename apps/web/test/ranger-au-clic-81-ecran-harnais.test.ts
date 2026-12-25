@@ -130,7 +130,7 @@ describe('[niveau 0] #81 · le panneau d’une opération écrit au clic', () =>
     const avecTirelire = { ...haut(), tirelireId: e };
     await commeEnregistrer(libelle, () => choisir(0, 'Tirelire', 2), () => [avecTirelire]);
     const avecRenflouement = { ...haut(), replenishment: 'internal' as const };
-    await commeEnregistrer(libelle, () => choisir(0, 'Renflouement', 'Repris ailleurs chez nous'), () => [avecRenflouement]);
+    await commeEnregistrer(libelle, () => choisir(0, 'Renflouement', 'De l’argent déjà à vous'), () => [avecRenflouement]);
     await commeEnregistrer(libelle, () => cocher('Dépense ponctuelle'), () => partsEcrites(libelle), undefined, true);
     await commeEnregistrer(libelle, () => cocher('Dépense ponctuelle'), () => partsEcrites(libelle));
     const sansCategorie = { ...haut() };

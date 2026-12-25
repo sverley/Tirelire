@@ -55,7 +55,7 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'tirelires', nom: 'Tirelires', par: 'Configuration', point: 'Tirelires', marque: 'Tirelires', amorce: 'Ajouter une tirelire' },
   { vue: 'categories', nom: 'Catégories', par: 'Configuration', point: 'Catégories', marque: 'Catégories', amorce: 'Ajouter une catégorie de dépenses' },
   { vue: 'flows', nom: 'Flux prévus', par: 'Configuration', point: 'Flux prévus', marque: 'Flux prévus', amorce: 'Ajouter un revenu' },
-  { vue: 'entries', nom: 'Saisie manuelle', par: 'Opérations', point: 'Saisie manuelle', marque: 'Saisie', amorce: 'Saisir une opération' },
+  { vue: 'entries', nom: 'Saisie manuelle', par: 'Opérations', point: 'Saisie manuelle', marque: 'Saisie manuelle', amorce: 'Saisir une opération' },
   { vue: 'automations', nom: 'Automatismes', par: 'Opérations', point: 'Automatismes', marque: 'Automatismes', amorce: 'On les crée depuis l\'écran Opérations' },
   { vue: 'importBudget', nom: 'Importer un budget (JSON)', par: 'Configuration', point: 'Importer un budget (JSON)', marque: 'Importer un budget (JSON)', amorce: 'Importer ce texte' },
   { vue: 'sync', nom: 'Synchronisation', par: 'Configuration', point: 'Synchronisation', marque: 'Synchronisation', amorce: 'Inviter un autre appareil' },

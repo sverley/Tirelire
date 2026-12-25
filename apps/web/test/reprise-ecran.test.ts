@@ -188,7 +188,7 @@ describe('#420 · #306 points 2, 4 et 5 — la reprise à l’écran, sur l’ex
   it('[niveau 3] #306 point 4 (table #420, reprise 2) — l’écran des opérations dit ce qu’une opération reprend et l’écart de montant, et la reprise se défait', async () => {
     await ouvrirLExemple();
     await toutesLesOperations();
-    const reprise = /reprend l’opération prévue « Salaire » du/;
+    const reprise = /rapprochée de « Salaire » prévu le/;
     const ligne = ligneOperation(reprise);
     expect(ligne, 'aucune ligne ne dit que le salaire d’août reprend l’opération prévue du salaire').not.toBeNull();
     // L'exemple : 3 400 € reçus pour 3 400 € prévus.
@@ -198,7 +198,7 @@ describe('#420 · #306 points 2, 4 et 5 — la reprise à l’écran, sur l’ex
     const bouton = tous<HTMLButtonElement>('main .row button.label').find((b) => reprise.test(t(b)));
     expect(bouton).toBeTruthy();
     await presser(bouton!);
-    expect(await cliquer('Défaire la reprise'), 'le panneau de l’opération n’offre pas de défaire la reprise').toBe(true);
+    expect(await cliquer('Défaire le rapprochement'), 'le panneau de l’opération n’offre pas de défaire la reprise').toBe(true);
     expect(ligneOperation(reprise), 'la reprise défaite se lit encore à l’écran').toBeNull();
     const repris = alive(projet().operations).filter((o) => o.plannedFlowId === 'flow-salaire' && o.plannedDate?.startsWith('2026-08'));
     expect(repris, 'la reprise défaite est encore enregistrée').toEqual([]);
@@ -228,7 +228,7 @@ describe('#420 · #306 points 2, 4 et 5 — la reprise à l’écran, sur l’ex
     expect(libelles.filter((c) => /^Tolérance de montant/.test(c))).toHaveLength(2);
     expect(libelles.filter((c) => /^Fenêtre/.test(c))).toHaveLength(1);
     expect(libelles.filter((c) => /automatisme/i.test(c)), 'le flux propose encore de créer un automatisme à part').toEqual([]);
-    expect(libelles.some((c) => /^Verrouiller les opérations que ce flux reprend/.test(c))).toBe(true);
+    expect(libelles.some((c) => /^Verrouiller les opérations que ce flux rapproche/.test(c))).toBe(true);
 
     // Enregistrer le flux, verrouillage demandé : aucun automatisme de plus.
     const f = document.querySelector('main form.edit')!;
@@ -339,7 +339,7 @@ describe('#420 · #306 point 9 — une saisie qu’une opération reprend ne se 
       reponse = false;
       expect(await supprimer(), `la saisie « ${saisie.label} » n’a pas de bouton « ${bouton} » à l’écran ${ecranNom}`).toBe(true);
       expect(questions, 'l’écran n’a posé aucune question').toHaveLength(1);
-      expect(questions[0]).toMatch(/ne se supprime pas tant que la reprise tient/);
+      expect(questions[0]).toMatch(/ne se supprime pas tant que le rapprochement tient/);
       expect(questions[0], 'le message ne dit pas ce qui reprend la saisie').toMatch(/VIR SALAIRE OCTOBRE/);
       expect(etat(saisie, releve), 'refuser a changé le projet').toEqual(avant);
       expect(await soldeAuPlan(), 'refuser a changé le solde prévu').toBe(tenue);
@@ -355,8 +355,8 @@ describe('#420 · #306 point 9 — une saisie qu’une opération reprend ne se 
       await toutesLesOperations();
       const ligne = ligneOperation(/VIR SALAIRE OCTOBRE/);
       expect(ligne, 'l’opération du relevé n’est plus à l’écran').not.toBeNull();
-      expect(ligne, 'l’opération du relevé reprend encore la saisie supprimée').not.toMatch(/reprend la saisie/);
-      expect(ligne, 'l’opération du relevé n’est pas de nouveau proposée à l’occurrence du salaire').toMatch(/Proposition : reprendre l’opération prévue « Salaire » du/);
+      expect(ligne, 'l’opération du relevé reprend encore la saisie supprimée').not.toMatch(/rapprochée de la saisie/);
+      expect(ligne, 'l’opération du relevé n’est pas de nouveau proposée à l’occurrence du salaire').toMatch(/Proposition : rapprocher de « Salaire » prévu le/);
       expect(await supprimer(), 'la saisie supprimée se lit encore à l’écran').toBe(false);
       expect(questions, 'supprimer une saisie que rien ne reprend plus ne devait rien demander de tel').toHaveLength(2);
     } finally {

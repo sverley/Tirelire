@@ -763,7 +763,7 @@ function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAle
     return (
       `${constate} Il vous est proposé ${change}${x.matchesOperation ? ' ; cette opération sera rapprochée de cette occurrence' : ''}.` +
       (x.standingOrder ? ` Votre banque l’exécute ${ordre ? 'à ce montant' : 'à cette date'} : le changer à la banque reste possible.` : '') +
-      (x.once ? ' Si ce n’est que cette fois, reprenez cette opération cette fois seulement : le flux ne change pas.' : ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».')
+      (x.once ? ' Si ce n’est que cette fois, rapprochez cette opération cette fois seulement : le flux ne change pas.' : ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».')
     );
   };
   return flowAdjustments(ledger, today).map((x) => ({
@@ -962,7 +962,7 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
       ...(saisie ? { resumedOperationLabel: saisie.label } : {}),
       ...(douteuse ? { windowEnd: douteuse.windowEnd } : {}),
       message:
-        `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut reprendre l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
+        `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut être rapprochée de l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
         (saisie ? `, par la saisie « ${saisie.label} » qui la corrige` : '') +
         (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.') +
         (douteuse

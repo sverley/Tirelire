@@ -258,7 +258,7 @@ export const TABLES: Record<string, TableDef> = {
           if (typeof action !== 'object' || action === null || Array.isArray(action)) return undefined;
           const a = action as Record<string, unknown>;
           if (a['state'] !== undefined && !(FLOW_STATE_ACTIONS as readonly unknown[]).includes(a['state']))
-            return `planned_flows.action.state vaut « ${String(a['state'])} » pour « ${id} » : l'action d'un flux rapproche (reconcile) ou verrouille (lock) ce qu'il reprend.`;
+            return `planned_flows.action.state vaut « ${String(a['state'])} » pour « ${id} » : l'action d'un flux classe (reconcile) ou verrouille (lock) ce qu'il rapproche.`;
           if (a['oneOff'] !== undefined) return `planned_flows.action porte « oneOff » pour « ${id} », qui n'est pas de l'action d'un flux.`;
           return undefined;
         },
@@ -298,9 +298,9 @@ export const TABLES: Record<string, TableDef> = {
         problem: (id, v) => {
           const flux = v['planned_flow_id'] != null;
           if (flux !== (v['planned_date'] != null))
-            return `operations.planned_date ${flux ? 'manque' : 'est posé sans flux'} pour « ${id} » : une opération prévue reprise se désigne par son flux et sa date.`;
+            return `operations.planned_date ${flux ? 'manque' : 'est posé sans flux'} pour « ${id} » : une opération prévue rapprochée se désigne par son flux et sa date.`;
           if (v['resumed_operation_id'] == null) return undefined;
-          if (flux) return `operations.resumed_operation_id est posé pour « ${id} », qui reprend déjà une opération prévue : une opération en reprend au plus une autre.`;
+          if (flux) return `operations.resumed_operation_id est posé pour « ${id} », déjà rapprochée d'une opération prévue : une opération en rapproche au plus une autre.`;
           if (v['resumed_operation_id'] === id) return `operations.resumed_operation_id désigne « ${id} » elle-même.`;
           return undefined;
         },

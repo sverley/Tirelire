@@ -49,9 +49,9 @@ const CHAMPS: Record<string, string> = {
   kind: 'genre',
   bank: 'banque',
   accountNumber: 'numéro de compte',
-  openingBalance: 'solde de départ',
-  openingBalances: 'solde de départ',
-  openingDate: 'date du solde de départ',
+  openingBalance: 'solde initial',
+  openingBalances: 'déjà de côté',
+  openingDate: 'date du solde initial',
   tracksSettlement: 'suivi du solde',
   settlementThreshold: 'seuil du solde',
   settlementDirection: 'sens du solde',
@@ -69,9 +69,9 @@ const CHAMPS: Record<string, string> = {
   accountId: 'compte',
   counterpartAccountId: 'compte de destination',
   categoryId: 'catégorie',
-  dateWindowDays: 'marge de dates',
+  dateWindowDays: 'fenêtre de dates (± jours)',
   amountTolerance: 'tolérance de montant',
-  labelPattern: 'libellé reconnu',
+  labelPattern: 'motif de libellé',
   variable: 'montant variable',
   action: 'action',
   place: 'place',
@@ -140,7 +140,7 @@ function partsLisibles(parts: PartDeClassement[], nommer: Nommer): string {
 /** Ce que pose un automatisme, en clair (#761). */
 function actionLisible(a: AutomationAction, nommer: Nommer): string {
   const parts = a.allocation ?? (a.categoryId || a.tirelireId ? [{ ...(a.categoryId ? { categoryId: a.categoryId } : {}), ...(a.tirelireId ? { tirelireId: a.tirelireId } : {}), share: { kind: 'variable' as const } }] : []);
-  const etat = { lock: 'verrouille', reconcile: 'classe', none: 'ne change pas l’état', unlock: 'déverrouille' }[a.state ?? 'none'];
+  const etat = { lock: 'verrouille', reconcile: 'classe automatiquement', none: 'ne change pas l’état', unlock: 'déverrouille' }[a.state ?? 'none'];
   return [parts.length ? partsLisibles(parts, nommer) : undefined, a.oneOff === undefined ? undefined : a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire', etat].filter(Boolean).join(', ');
 }
 
@@ -157,7 +157,7 @@ export interface OperationDite {
   apres: string;
 }
 
-const ETATS: Record<ClassementDOperation['state'], string> = { untreated: 'non traitée', reconciled: 'classée', locked: 'verrouillée' };
+const ETATS: Record<ClassementDOperation['state'], string> = { untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' };
 
 /** Les opérations qu'un geste reclasse (`apercuDesOperations`, `removeAutomation`), dites. La marque se dit du mot de l'écran Opérations. */
 export function direReclassees(operations: OperationReclassee[], nommer: Nommer): OperationDite[] {

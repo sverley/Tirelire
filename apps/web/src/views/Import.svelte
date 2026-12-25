@@ -218,7 +218,7 @@
   <div data-apport-import>
     <p>Importer un relevé de votre banque vous permet :</p>
     <ul>
-      <li>de rapprocher vos opérations réelles d'un budget déjà construit ;</li>
+      <li>de comparer vos opérations réelles à un budget déjà construit ;</li>
       <li>de reconstruire un budget à partir de votre historique ;</li>
       <li>ou, sans budget ni tirelire, de classer et d'analyser vos dépenses par catégorie.</li>
     </ul>

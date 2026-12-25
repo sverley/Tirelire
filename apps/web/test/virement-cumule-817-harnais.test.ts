@@ -27,7 +27,7 @@ describe('[niveau 2] #817 · l’écran Opérations', () => {
     await ouvrir();
     const dit = t(ligne('oct').querySelector('.proposition-repartition'));
     expect(dit).toMatch(/Vacances 100,00 €, Épargne 400,00 €/);
-    expect(dit).toMatch(/reprend « Virement Livret » du .*1.* « Virement Livret » du .*n’aura pas lieu.*opération ponctuelle/);
+    expect(dit).toMatch(/rapprochée de « Virement Livret » prévu le .*1.* « Virement Livret » du .*n’aura pas lieu.*opération ponctuelle/);
     expect(t(ligne('ponctuel').querySelector('.proposition-repartition'))).toMatch(/Vacances 60,00 € d’avance, Épargne 240,00 € d’avance/);
     await presser(bouton('oct', 'Valider la répartition')!);
     expect(parts('oct')).toEqual({ vacances: 10000, epargne: 40000 });
@@ -91,7 +91,7 @@ describe('[niveau 2] #817 · l’écran Opérations', () => {
     } as typeof l);
     const oct = t(ligne('oct').querySelector('.proposition-repartition'));
     expect(oct).toMatch(/il manque encore au moins 100,00 € à Épargne/);
-    expect(oct).toContain('Le solde de départ de « Livret » n’est pas connu');
+    expect(oct).toContain('Le solde initial de « Livret » n’est pas connu');
     for (const [id, dit] of [['oct', /au moins 100,00 €/], ['ponctuel', /en plus/]] as const) {
       await presser(tous<HTMLButtonElement>('button', ligne(id)).find((b) => t(b) === 'Voir et corriger')!);
       expect(tous('.part-repartie', ligne(id)).map((x) => t(x)).join(' ')).toMatch(dit);

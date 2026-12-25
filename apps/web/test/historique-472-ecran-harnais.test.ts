@@ -73,7 +73,7 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
     await allerA('Opérations');
     expect(points().map((p) => p.nom)).toEqual(['Saisie manuelle', 'Automatismes']);
     expect(await cliquer('Saisie manuelle')).toBe(true);
-    expect(h1()).toBe('Saisie');
+    expect(h1()).toBe('Saisie manuelle');
     expect(ongletActif()).toBe('☰Opérations');
     expect(t(lienRetour())).toBe('‹ Opérations');
     await presser(lienRetour()!);
@@ -162,7 +162,7 @@ describe('#472 · une correction et un lissage se lisent pour ce qu’ils sont',
     const lissage = t(ligne('Lissage — Taxe foncière'));
     expect(lissage).toContain('lissage décidé · 3 parts');
     expect(lissage).not.toMatch(/(^|[^\d])0,00 €/);
-    expect(t(ligne('VIR SALAIRE AOUT'))).toMatch(/reprend l’opération prévue « Salaire » du/);
+    expect(t(ligne('VIR SALAIRE AOUT'))).toMatch(/rapprochée de « Salaire » prévu le/);
   });
 
   it('[niveau 2] point 6 — « × » d’une correction et d’un lissage dans la Saisie : la même question qu’à main, la saisie retirée', async () => {

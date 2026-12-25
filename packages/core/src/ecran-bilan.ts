@@ -407,11 +407,11 @@ export interface Adoption {
  * suggestion, dont la suggestion est la cible, ou sans besoin récurrent en vigueur.
  */
 export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate, id?: Id): Adoption | { ok: false; message: string } {
-  if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie, ou a une sous-catégorie rattachée à une autre tirelire : le Bilan n’y propose pas de cible.` };
+  if (!r.tirelireId) return { ok: false, message: `« ${r.name} » n’est rattachée à aucune tirelire, ou la partage avec une autre catégorie, ou a une sous-catégorie rattachée à une autre tirelire : le Bilan n’y propose pas de montant par période.` };
   const tirelire = alive(ledger.tirelires).find((t) => t.id === r.tirelireId);
   if (!tirelire) return { ok: false, message: `La tirelire de « ${r.name} » n’existe plus.` };
-  if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de cible suggérée : il faut au moins deux périodes de dépenses terminées, sans historique partiel.` };
-  if (r.suggestion === r.target) return { ok: false, message: `La cible suggérée de « ${r.name} » est déjà celle du budget : il n’y a rien à adopter.` };
+  if (r.suggestion === undefined) return { ok: false, message: `« ${r.name} » n’a pas de montant par période suggéré : il faut au moins deux périodes de dépenses terminées, sans historique partiel.` };
+  if (r.suggestion === r.target) return { ok: false, message: `Le montant par période suggéré de « ${r.name} » est déjà celui du budget : il n’y a rien à adopter.` };
   const recurring = heaviestFirst(alive(ledger.needs).filter((n) => n.tirelireId === tirelire.id && needActive(n, asOf)));
   const need = recurring[0];
   if (!need) return { ok: false, message: `La tirelire « ${tirelire.name} » n’a aucun besoin récurrent en vigueur au ${asOf} : il n’y a rien à réviser.` };

@@ -92,7 +92,7 @@ describe('[niveau 2] #495 · 1, 2, 4 — l’opération ouverte, aucune occurren
       expect(await cliquer('En faire un flux prévu')).toBe(true);
       await toutDecocher();
       expect(await cliquer('Enregistrer ce flux prévu')).toBe(true);
-      expect(t(document.querySelector('main'))).toContain('il reprend 0 opération(s)');
+      expect(t(document.querySelector('main'))).toContain('il rapproche 0 opération');
       expect(document.querySelector('.panneau-flux')).toBeNull();
     });
     expect(r.base.plannedFlows).toHaveLength(1);
@@ -115,7 +115,7 @@ describe('[niveau 2] #495 · 1, 2, 4 — une sélection, aucune occurrence coch�
       expect(await cliquer('En faire un flux prévu')).toBe(true);
       await toutDecocher();
       expect(await cliquer('Enregistrer ce flux prévu')).toBe(true);
-      expect(t(document.querySelector('main'))).toContain('il reprend 0 opération(s)');
+      expect(t(document.querySelector('main'))).toContain('il rapproche 0 opération');
       expect(document.querySelector('.panneau-flux')).toBeNull();
       expect(document.querySelector('.flux-selection')).toBeNull();
       // Le filtre de recherche reste posé : on le lève pour lire toutes les lignes, comme l'application relancée.
@@ -138,7 +138,7 @@ describe('[niveau 2] #495 · 1, 2, 4 — l’ordre permanent proposé par l’op
       expect(await cliquer('En faire votre ordre permanent')).toBe(true);
       await toutDecocher();
       expect(await cliquer('Enregistrer mon ordre permanent')).toBe(true);
-      expect(t(document.querySelector('main'))).toContain('il reprend 0 opération(s)');
+      expect(t(document.querySelector('main'))).toContain('il rapproche 0 opération');
     });
     expect(r.base.plannedFlows).toHaveLength(1);
     expect(r.base.plannedFlows[0]).toMatchObject({ kind: 'transfer', accountId: CC, counterpartAccountId: LIVRET });

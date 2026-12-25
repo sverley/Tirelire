@@ -284,7 +284,7 @@
     {#if offerts.includes('keep') && ordreEdite !== cle}
       <button class="btn small" aria-label={nomDuGeste('Garder mon ordre tel quel', ordre)} onclick={() => garderOrdre(t)}>Garder mon ordre tel quel</button>
     {:else if offerts.includes('resume')}
-      <button class="btn small" aria-label={nomDuGeste('Reprendre la proposition', ordre)} onclick={() => reprendreProposition(t)}>Reprendre la proposition</button>
+      <button class="btn small" aria-label={nomDuGeste('Revenir à la proposition', ordre)} onclick={() => reprendreProposition(t)}>Revenir à la proposition</button>
     {/if}
     {#if !ordre && (t.breakdown.length || t.charges)}{@render boutonDetail(t)}{/if}
     {#if offerts.includes('correct') && ordreEdite !== cle}
@@ -463,7 +463,7 @@
         <div class="label">
           <strong>{l.name}</strong>{#if l.name !== l.tirelireName}<span class="sub"> dans {l.tirelireName}</span>{/if} <span class="pill {l.status}">{STATUS_LABELS[l.status]}</span>
           <span class="sub">
-            {l.kind ? NEED_KINDS_SHORT[l.kind] : 'lissage décidé'} · {accountsById.get(l.accountId)?.name ?? '?'}{l.virtual ? ' (réservé sur place)' : ''}{l.dueDate ? ` · échéance ${shortDate(l.dueDate)}` : ''}{l.target !== undefined && l.kind !== 'recurring' ? ` · cible ${money(l.target)}` : ''}
+            {l.kind ? NEED_KINDS_SHORT[l.kind] : 'lissage décidé'} · {accountsById.get(l.accountId)?.name ?? '?'}{l.virtual ? ' (sur le compte principal)' : ''}{l.dueDate ? ` · échéance ${shortDate(l.dueDate)}` : ''}{l.target !== undefined && l.kind !== 'recurring' ? ` · cible ${money(l.target)}` : ''}
           </span>
           <span class="sub num">
             {#if l.kind === 'payout'}verse au budget {money(-l.requested)}{:else if l.needId}{money(l.cruise)} par période{l.requested !== l.cruise ? ` · dotation ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}{:else if l.smoothing < 0}rend au budget {money(-l.smoothing)}{:else}dotation {money(l.requested)}{/if}
@@ -476,11 +476,11 @@
   </div>
   {/if}
 
-  <h2>Revenus de la période</h2>
+  <h2>Revenus</h2>
   <div class="card">
     {#each plan.incomes as f (f.flowId)}
       <div class="row">
-        <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span>{#if f.reserve}<span class="sub num">Mis en réserve : {f.reserve.map((p) => `${money(Math.abs(p.amount))} « ${p.tirelireName} »`).join(', ')}</span>{/if}</div>
+        <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span>{#if f.reserve}<span class="sub num">Mis de côté : {f.reserve.map((p) => `${money(Math.abs(p.amount))} « ${p.tirelireName} »`).join(', ')}</span>{/if}</div>
         <div class="num pos">{money(f.amount)}</div>
       </div>
     {:else}

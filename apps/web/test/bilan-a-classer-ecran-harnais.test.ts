@@ -34,7 +34,7 @@ function courses(): Ledger {
   return l;
 }
 
-const ligne = () => t(tous('main .card > div').find((d) => t(d).startsWith('Budget « ') && t(d).includes('cible'))!);
+const ligne = () => t(tous('main .card > div').find((d) => t(d).startsWith('Budget « ') && t(d).includes('par période'))!);
 /** Depuis #563 (point 7), le nombre et la somme s'écrivent dans la ligne « non classé » des sorties de la synthèse, et là seulement. */
 const phrase = () => t(tous('main [data-a-classer]')[0]);
 
@@ -50,7 +50,7 @@ describe('[niveau 2] #534 · le Bilan et ce qui reste à classer', () => {
     expect(phrase()).toContain(fmt(euros(150)));
     expect(phrase()).toContain('La comparaison au budget attend leur classement.');
     expect(ligne()).not.toContain('sous le budget');
-    expect(t(document.body)).not.toContain('Cible suggérée');
+    expect(t(document.body)).not.toContain('Montant par période suggéré');
 
     const classee = courses();
     for (const id of ['x0', 'x1']) {

@@ -46,7 +46,7 @@ describe('[niveau 1] #364 · 1 — une section, écrite une fois', () => {
     expect(module).toContain('Déclarez ce qui rentre');
     expect(module).toContain('suggestedFlow');
   });
-  it('seul l’assistant garnit d’office ; l’écran replie l’explication, et ne montre pas « Découpage du budget »', () => {
+  it('seul l’assistant garnit d’office ; l’écran replie l’explication, et ne montre pas « Début de la période budgétaire »', () => {
     // Ce que chaque étape sème est au cœur (#546, `semerEtape`), sur les sections que l'assistant lui donne.
     expect(readFileSync(resolve(__dirname, '../../../packages/core/src/assistant-resume.ts'), 'utf8')).toContain("s.flux.garnir('income')");
     expect(readFileSync(resolve(__dirname, '../../../packages/core/src/assistant-resume.ts'), 'utf8')).toContain("s.flux.garnir('fixedCharge')");
@@ -54,9 +54,9 @@ describe('[niveau 1] #364 · 1 — une section, écrite une fois', () => {
     expect(ecran).not.toMatch(/\.garnir\(/);
     expect(ecran).toMatch(/<SectionRevenusCharges[^>]*explication=\{false\}/);
     expect(ecran).toContain('<details class="explication');
-    expect(ecran).not.toContain('Découpage du budget');
-    expect(composant).not.toContain('Découpage du budget');
-    expect(wizard).toContain('Découpage du budget');
+    expect(ecran).not.toContain('Début de la période budgétaire');
+    expect(composant).not.toContain('Début de la période budgétaire');
+    expect(wizard).toContain('Début de la période budgétaire');
   });
 });
 

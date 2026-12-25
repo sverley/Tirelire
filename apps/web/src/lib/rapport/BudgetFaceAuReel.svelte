@@ -25,17 +25,17 @@
       <div class="label">
         <strong>{t.name}</strong>
         <span class="sub" class:neg={t.verdict === 'over'} class:pos={t.verdict === 'under'}>{verdict(t)}</span>
-        <span class="sub">cible {money(t.target)}{t.suggestion !== undefined ? ` · cible suggérée ${money(t.suggestion)}` : ''}</span>
+        <span class="sub">{money(t.target)} par période{t.suggestion !== undefined ? ` · montant par période suggéré ${money(t.suggestion)}` : ''}</span>
         {#if pourquoi(t.tirelireId)}<span class="sub">{pourquoi(t.tirelireId)}</span>{/if}
       </div>
       <div class="num">{money(t.average)}</div>
     </div>
     {#if t.gap !== undefined}
-      <BarreEtCible nom="{t.name} : {money(t.average)} dépensés en moyenne, pour une cible de {money(t.target)}" moyenne={t.average} cible={t.target} {haut} />
+      <BarreEtCible nom="{t.name} : {money(t.average)} dépensés en moyenne, pour {money(t.target)} par période au budget" moyenne={t.average} cible={t.target} {haut} />
     {/if}
   </div>
 {/each}
-<p class="small muted" style="margin:6px 0">La barre est la moyenne dépensée par période ; le trait vertical, la cible.</p>
+<p class="small muted" style="margin:6px 0">La barre est la moyenne dépensée par période ; le trait vertical, le montant par période.</p>
 <div class="actions"><button class="btn small" type="button" onclick={gestes.depense}>Ouvrir « Ce qui a été dépensé »</button></div>
 
 <style>

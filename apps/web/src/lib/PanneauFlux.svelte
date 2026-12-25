@@ -253,8 +253,8 @@
     <h4>Occurrences passées</h4>
     {#if occurrences.length}
       <p class="small" style="margin:4px 0">
-        {cochees.length} cochée(s) sur {occurrences.length} : chacune cochée reprendra une occurrence du flux, à son enregistrement ; aucune autre n’est reprise.
-        {#if debut}Le flux commencera le {shortDate(debut)}{decocheesAvant ? ` : ${decocheesAvant > 1 ? `les ${decocheesAvant} occurrences décochées plus anciennes ne seront pas reprises` : 'l’occurrence décochée plus ancienne ne sera pas reprise'}` : ''}.{/if}
+        {cochees.length} cochée(s) sur {occurrences.length} : chacune cochée sera rapprochée d’une occurrence du flux, à son enregistrement, et comptera à sa place ; aucune autre n’est rapprochée.
+        {#if debut}Le flux commencera le {shortDate(debut)}{decocheesAvant ? ` : ${decocheesAvant > 1 ? `les ${decocheesAvant} occurrences décochées plus anciennes ne seront pas rapprochées` : 'l’occurrence décochée plus ancienne ne sera pas rapprochée'}` : ''}.{/if}
       </p>
       {#if reprenables.length}
         <div class="actions" style="margin:0">
@@ -263,14 +263,14 @@
       {/if}
       {#each occurrences.slice(0, vues) as o (o.operation.id)}
         <div class="row occurrence">
-          <label class="cocher" aria-label="Reprendre « {o.operation.label} » du {shortDate(o.operation.date)}">
+          <label class="cocher" aria-label="Rapprocher « {o.operation.label} » du {shortDate(o.operation.date)}">
             <input type="checkbox" checked={coches.has(o.operation.id)} onchange={() => basculer(o.operation.id)} />
           </label>
           <div class="label">{o.operation.label}
             <span class="sub">
-              {shortDate(o.operation.date)} · {{ untreated: 'non traitée', reconciled: 'rapprochée', locked: 'verrouillée' }[o.operation.state]}
-              {#if o.expectedDate} · reprendrait l’occurrence du {shortDate(o.expectedDate)} · écart de {o.days} jour(s){/if}
-              {#if o.uncheckedMonth !== undefined} · {MONTHS_FR[o.uncheckedMonth - 1]} n’est pas coché : aucune occurrence à reprendre{/if}
+              {shortDate(o.operation.date)} · {{ untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' }[o.operation.state]}
+              {#if o.expectedDate} · serait rapprochée de l’occurrence du {shortDate(o.expectedDate)} · écart de {o.days} jour(s){/if}
+              {#if o.uncheckedMonth !== undefined} · {MONTHS_FR[o.uncheckedMonth - 1]} n’est pas coché : aucune occurrence à rapprocher{/if}
               · écart de montant {o.gap === 0 ? 'nul' : money(o.gap)}
             </span>
           </div>
@@ -284,7 +284,7 @@
         </div>
       {/if}
     {:else}
-      <p class="small muted" style="margin:4px 0">Aucune opération n’est reconnue comme occurrence de ce flux : il s’enregistrera sans reprise.</p>
+      <p class="small muted" style="margin:4px 0">Aucune opération n’est reconnue comme occurrence de ce flux : il s’enregistrera sans rapprochement.</p>
     {/if}
   </div>
 {/snippet}
@@ -337,13 +337,13 @@
       <VentilationOrdre montant={Math.abs(ordre.amount)} allocation={orderAllocation(ordre, app.ledger.categories)} compte={ordre435.compte} {noms} charges={base.charges} />
       <ConsigneOrdre {ordre} constate />
       <p class="small" style="margin:4px 0">
-        L’enregistrer fait de cette opération la première occurrence de l’ordre, qu’elle reprend :
+        L’enregistrer rapproche cette opération de la première occurrence de l’ordre, et elle compte à sa place :
         {liveSubOperations(app.ledger.subOperations).some((s) => s.operationId === op.id) ? 'elle garde sa propre ventilation, et ne prend pas les parts de l’ordre.' : 'elle prend ses parts.'}
       </p>
       {#if ordre435.anciens.length && coches.size === 1 && coches.has(op.id)}
         {@const anciens = ordre435.anciens}
         <p class="small" style="margin:4px 0">
-          L’ordre commencera avec ce virement du {shortDate(op.date)} : {anciens.length > 1 ? `les ${anciens.length} virements plus anciens` : 'le virement plus ancien'} vers « {ordre435.compte} » ({anciens.map((o) => shortDate(o.date)).join(', ')}) ne {anciens.length > 1 ? 'seront' : 'sera'} pas repris.
+          L’ordre commencera avec ce virement du {shortDate(op.date)} : {anciens.length > 1 ? `les ${anciens.length} virements plus anciens` : 'le virement plus ancien'} vers « {ordre435.compte} » ({anciens.map((o) => shortDate(o.date)).join(', ')}) ne {anciens.length > 1 ? 'seront' : 'sera'} pas {anciens.length > 1 ? 'rapprochés' : 'rapproché'}.
         </p>
       {/if}
       {@render listeOccurrences()}
@@ -444,7 +444,7 @@
                 </label>
                 <label class="f">Forme
                   <select bind:value={p.forme} onchange={toucher}>
-                    <option value="fixed">Part fixe (€)</option>
+                    <option value="fixed">Montant fixe</option>
                     <option value="percent">Pourcentage</option>
                     <option value="variable">Le reste</option>
                   </select>
@@ -477,7 +477,7 @@
             <label class="f">Montant (€) <input bind:value={montant} inputmode="decimal" /></label>
             <label class="f check"><input type="checkbox" bind:checked={variable} /> Montant variable</label>
             <label class="f">Tolérance du montant (%) <input bind:value={tolerance} inputmode="decimal" /></label>
-            <label class="f">Fenêtre (jours) <input type="number" min="0" bind:value={fenetre} /></label>
+            <label class="f">Fenêtre de dates (± jours) <input type="number" min="0" bind:value={fenetre} /></label>
             <label class="f">Motif de libellé (expression régulière) <input bind:value={motif} /></label>
           </div>
           <p class="small muted" style="margin:4px 0">Le compte, le genre et le sens sont ceux de {ids.length > 1 ? 'ces opérations' : 'cette opération'}.</p>

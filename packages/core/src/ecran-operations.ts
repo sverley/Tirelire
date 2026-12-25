@@ -905,7 +905,7 @@ export function readFlowPanel(
   const mo = f.labelPattern.trim();
   const refusMotif = labelPatternRefusal(mo);
   if (refusMotif) return { ok: false, message: refusMotif };
-  if (f.windowDays === undefined || !Number.isInteger(f.windowDays) || f.windowDays < 0) return { ok: false, message: 'Indiquez la fenêtre en jours, un nombre entier.' };
+  if (f.windowDays === undefined || !Number.isInteger(f.windowDays) || f.windowDays < 0) return { ok: false, message: 'Indiquez la fenêtre de dates en jours, un nombre entier.' };
   const anchorDate = b.flow.periodicity.anchorDate;
   let periodicity: ProposedFlow['periodicity'];
   if (f.rhythm === null) periodicity = { anchorDate };

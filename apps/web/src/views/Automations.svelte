@@ -49,7 +49,7 @@
   /** Ce que l'automatisme pose, en clair. */
   function ruleEffect(rule: Automation): string {
     const parts = [categoryName(rule.action.categoryId), tirelireName(rule.action.tirelireId) ? `tirelire ${tirelireName(rule.action.tirelireId)}` : undefined].filter(Boolean);
-    const state = { lock: 'verrouille', reconcile: 'rapproche', none: 'ne change pas l’état', unlock: 'déverrouille' }[rule.action.state ?? 'none'];
+    const state = { lock: 'verrouille', reconcile: 'classe automatiquement', none: 'ne change pas l’état', unlock: 'déverrouille' }[rule.action.state ?? 'none'];
     return [parts.join(' · ') || 'rien', state].join(' · ');
   }
   const categoryName = (id: string | undefined) => categories.find((c) => c.id === id)?.name;

@@ -204,7 +204,7 @@ describe('[niveau 2] #475 · le Bilan, « Ce qui a été dépensé »', () => {
     });
     expect(enBarre.some((l) => l.gap !== undefined)).toBe(true);
     expect(Math.max(...enBarre.map((l) => l.review.level))).toBeGreaterThan(3);
-    expect(tous('[data-legende-barres]').map(t)).toEqual(['La barre est la moyenne dépensée par période ; le trait vertical, la cible. Toutes les lignes ont la même échelle.']);
+    expect(tous('[data-legende-barres]').map(t)).toEqual(['La barre est la moyenne dépensée par période ; le trait vertical, le montant par période. Toutes les lignes ont la même échelle.']);
   });
   it('point 9 : la ligne ouverte, une barre par période au-dessus du tableau ; un remboursement net sous zéro', async () => {
     const l = complet();

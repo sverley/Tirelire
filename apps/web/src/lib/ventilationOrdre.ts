@@ -28,12 +28,12 @@ import { centsToInput, inputToCents, money } from './format';
 
 /** Le texte qui explique la ventilation : affiché dans l'assistant, replié sur l'écran Plan (D94). */
 export const EXPLICATION_VENTILATION =
-  'Un ordre permanent se répartit entre vos tirelires en parts : une part fixe (un montant), une part en pourcentage du montant de l’ordre, ou la part restante, qui prend ce qui reste. Ce que les parts n’absorbent pas reste sans tirelire sur le compte qui reçoit le virement.';
+  'Un ordre permanent se répartit entre vos tirelires en parts : un montant fixe, un pourcentage du montant de l’ordre, ou le reste. Ce que les parts n’absorbent pas reste sans tirelire sur le compte qui reçoit le virement.';
 
 export interface LigneDeVentilation {
   /** Ce que la part nomme : la tirelire, la catégorie, ou les deux. */
   nom: string;
-  /** Sa forme, en mots : « part fixe », « 30 % », « le reste ». */
+  /** Sa forme, en mots : « montant fixe », « 30 % », « le reste ». */
   forme: string;
   /** Son montant pour le montant de l'ordre, en positif. */
   montant: Cents;
@@ -70,7 +70,7 @@ export function lireVentilation(montant: Cents, allocation: AllocationLine[] | u
   const lu = readOrderAllocation(montant, allocation, noms, charges);
   const lignes = lu.lines.map((p) => ({
     nom: nomDeLaPart(p, noms),
-    forme: p.share.kind === 'fixed' ? 'part fixe' : p.share.kind === 'percent' ? `${String(p.share.pct).replace('.', ',')} %` : 'le reste',
+    forme: p.share.kind === 'fixed' ? 'montant fixe' : p.share.kind === 'percent' ? `${String(p.share.pct).replace('.', ',')} %` : 'le reste',
     montant: p.amount,
     ...(p.tirelireId ? { tirelireId: p.tirelireId } : {}),
     share: p.share,

@@ -284,8 +284,8 @@ describe('#563 · la synthèse du Bilan', () => {
     expect(t(hors).split(operations(reste.count))).toHaveLength(2);
     expect(groupe).not.toContain('à classer sur ces périodes');
     expect(groupe).not.toContain('sous le budget');
-    expect(groupe).not.toContain('Cible suggérée');
-    await presser(tous<HTMLButtonElement>('button.row').find((b) => t(b).includes('cible'))!);
+    expect(groupe).not.toContain('Montant par période suggéré');
+    await presser(tous<HTMLButtonElement>('button.row').find((b) => t(b).includes('par période'))!);
     expect(tous('main tbody tr')).toHaveLength(lu({ all: true }).periods.length);
   });
 });

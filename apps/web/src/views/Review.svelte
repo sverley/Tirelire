@@ -226,7 +226,7 @@
     </div>
 
   {#if barres.length}
-    <p class="small muted" data-legende-barres>{barres.some((l) => cibleDe(l) !== undefined) ? 'La barre est la moyenne dépensée par période ; le trait vertical, la cible.' : 'La barre est la moyenne dépensée par période.'} Toutes les lignes ont la même échelle.</p>
+    <p class="small muted" data-legende-barres>{barres.some((l) => cibleDe(l) !== undefined) ? 'La barre est la moyenne dépensée par période ; le trait vertical, le montant par période.' : 'La barre est la moyenne dépensée par période.'} Toutes les lignes ont la même échelle.</p>
   {/if}
   <div class="card" style="padding:0">
     {#each rows as l (keyOf(l))}
@@ -237,7 +237,7 @@
           <div class="label">
             <strong>{r.name}</strong>
             <span class="sub num">
-              {#if r.target !== undefined}cible {money(r.target)} · {/if}{#if l.verdict === 'none-classified'}aucune dépense classée{:else}moy. {money(l.average)} · de {money(r.min)} à {money(r.max)}{/if}
+              {#if r.target !== undefined}{money(r.target)} par période · {/if}{#if l.verdict === 'none-classified'}aucune dépense classée{:else}moy. {money(l.average)} · de {money(r.min)} à {money(r.max)}{/if}
             </span>
             {#if g !== undefined && l.verdict === 'over'}
               <span class="sub neg">{`en moyenne ${money(g)} au-dessus du budget`}</span>
@@ -249,7 +249,7 @@
         </button>
         {#if enBarre(l)}
           {@const cible = cibleDe(l)}
-          <div class="barre-de-ligne"><BarreEtCible nom="{r.name} : {money(l.average)} dépensés en moyenne par période{cible !== undefined ? `, pour une cible de ${money(cible)}` : ''}" moyenne={l.average} {cible} {haut} /></div>
+          <div class="barre-de-ligne"><BarreEtCible nom="{r.name} : {money(l.average)} dépensés en moyenne par période{cible !== undefined ? `, pour ${money(cible)} par période au budget` : ''}" moyenne={l.average} {cible} {haut} /></div>
         {/if}
         {#if l.attachment && r.tirelireId}
           {@const a = l.attachment}
@@ -283,7 +283,7 @@
           {#if l.suggestion !== undefined && r.tirelireId}
             {@const offre = readAdoption(app.ledger, l, aAjuster.proposals, app.asOf)}
             <div class="actions" style="margin:8px 0 0">
-              <span class="small">Cible suggérée (moyenne + 5 %, arrondie) : <strong class="num">{money(l.suggestion)}</strong></span>
+              <span class="small">Montant par période suggéré (moyenne + 5 %, arrondie) : <strong class="num">{money(l.suggestion)}</strong></span>
               {#if offre?.kind === 'adopt'}
                 <button class="btn small primary" onclick={() => adopt(r)}>Adopter</button>
               {:else if offre?.kind === 'proposal'}
@@ -327,7 +327,7 @@
             {r.name}
             <span class="sub">
               {r.count} fois sur {periods.length} périodes ·
-              {r.fromOutside ? `${money(r.fromOutside)} du dehors` : ''}{r.fromOutside && r.fromInside ? ' · ' : ''}{r.fromInside ? `${money(r.fromInside)} repris ailleurs` : ''}
+              {r.fromOutside ? `${money(r.fromOutside)} venus d’ailleurs` : ''}{r.fromOutside && r.fromInside ? ' · ' : ''}{r.fromInside ? `${money(r.fromInside)} déjà à vous` : ''}
               {#if r.cruise}· dotation actuelle {money(r.cruise)}{/if}
             </span>
           </div>

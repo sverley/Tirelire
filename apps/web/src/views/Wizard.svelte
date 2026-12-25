@@ -397,7 +397,7 @@
 
 {#if !valide && step !== 'intro' && step !== 'accounts' && !(sectionOuverte && step === 'summary')}
   <div class="stats">
-    <div class="stat"><div class="v num pos">{money(totals.incomes)}</div><div class="k">Revenus par période</div></div>
+    <div class="stat"><div class="v num pos">{money(totals.incomes)}</div><div class="k">Revenus prévus</div></div>
     <div class="stat"><div class="v num">{money(-totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
     <div class="stat"><div class="v num">{money(totals.requested)}</div><div class="k">À mettre de côté</div></div>
     <div class="stat"><div class="v num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div><div class="k">Marge</div></div>
@@ -412,10 +412,10 @@
       où elles arrivent, le compte pique du nez — alors que la dépense était prévisible.
     </p>
     <p>
-      Une <strong>tirelire</strong> est une réserve pour une de ces dépenses. Vous mettez un peu de côté
+      Une <strong>tirelire</strong> met de l'argent de côté pour une de ces dépenses. Vous en mettez un peu
       à chaque paie, et l'argent est là le jour venu. Tirelire calcule combien : une facture de 1 200 €
       par an, c'est 100 € par mois. L'argent ne bouge pas de votre compte — la tirelire dit seulement
-      quelle part est déjà réservée, et ce qui reste vraiment disponible.
+      quelle part est déjà mise de côté, et ce qui reste vraiment disponible.
     </p>
     <p class="muted small">
       Les questions qui suivent préparent ce budget : il n’est enregistré que lorsque vous le validez,
@@ -428,13 +428,13 @@
   </div>
   <p class="muted small">
     Vous avez enregistré un budget (JSON) ?
-    <button class="btn small" onclick={() => app.go('importBudget')}>Reprendre un budget (JSON)</button>
+    <button class="btn small" onclick={() => app.go('importBudget')}>Importer un budget (JSON)</button>
   </p>
 {:else if step === 'income'}
   <h2>Qu'est-ce qui rentre, et quand ?</h2>
   <SectionRevenusCharges s={sectionFlux} genre="income" />
 
-  <h3>Découpage du budget</h3>
+  <h3>Début de la période budgétaire</h3>
   <p class="muted small">
     Une période budgétaire n'est pas forcément le mois calendaire. Beaucoup de foyers la font
     commencer au jour de leur paie, pour savoir si l'argent tient jusqu'à la prochaine.
@@ -470,7 +470,7 @@
   <h2>Que voulez-vous mettre de côté ?</h2>
   <SectionTirelires s={section} genre="savings" cartes={section.parTirelire('savings')} />
 {:else if step === 'categories'}
-  <h2>Comment classer vos dépenses et vos rentrées ?</h2>
+  <h2>Comment classer vos dépenses et vos revenus ?</h2>
   <SectionCategories s={sectionCategories} />
 {:else if step === 'accounts'}
   <h2>Vos comptes en banque</h2>
@@ -523,7 +523,7 @@
     <div class="card accent">
       <p style="margin:0">
         Tout est finançable, et il vous reste <strong>{money(totals.margin)}</strong> par période une fois
-        les réserves mises de côté.
+        l'argent de vos tirelires mis de côté.
       </p>
     </div>
   {:else}
@@ -537,7 +537,7 @@
   {/if}
 
   <div class="card">
-    <div class="row"><div class="label">Revenus prévus{#if resume.revenusEnReserve}<span class="sub num">Mis en réserve : {money(resume.revenusEnReserve.total)} ({resume.revenusEnReserve.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num pos">{money(totals.incomes)}</div></div>
+    <div class="row"><div class="label">Revenus prévus{#if resume.revenusEnReserve}<span class="sub num">Mis de côté : {money(resume.revenusEnReserve.total)} ({resume.revenusEnReserve.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num pos">{money(totals.incomes)}</div></div>
     <div class="row"><div class="label">Charges fixes{#if resume.chargesPayeesParTirelires}<span class="sub num">Payé par des tirelires : {money(resume.chargesPayeesParTirelires.total)} ({resume.chargesPayeesParTirelires.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num">{money(totals.fixedCharges)}</div></div>
     <div class="row"><div class="label">Dotations ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
     <div class="row"><div class="label">Couvert par les revenus</div><div class="num">{money(totals.funded)}</div></div>
@@ -643,7 +643,7 @@
       Le Plan détaille période par période ce qu'il faut mettre de côté et les virements à faire.
       Dans Configuration, vous pouvez affiner ce que l'assistant a créé : les besoins de chaque
       tirelire et leurs priorités de financement, la ventilation des dépenses par catégorie. L'import d'un relevé
-      rapprochera ensuite vos opérations réelles de ce budget.
+      vous permettra ensuite de comparer vos opérations réelles à ce budget.
     </p>
     <div class="actions">
       <button class="btn primary" onclick={() => app.switchTab('plan')}>Voir le plan</button>

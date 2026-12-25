@@ -390,7 +390,7 @@ function partsDesOrdres(l: Ledger, occurrences: Couverte[], alors?: OrdreDAlors)
 
 /** Ce que la proposition dit d'un compte au solde inconnu (#817, point 15). */
 const soldeInconnuDit = (compte: string, surplus: boolean): string =>
-  `Le solde de départ de « ${compte} » n’est pas connu : seuls les virements prévus et non reçus comptent comme un retard.` +
+  `Le solde initial de « ${compte} » n’est pas connu : seuls les virements prévus et non reçus comptent comme un retard.` +
   (surplus ? ' Pour ce qui vient en plus, l’application ne sait pas dire si c’est un retard plus ancien ou une avance.' : '');
 
 /** Le surplus, au prorata de `cruise` : chaque part au centime inférieur, le reste d'arrondi à la plus grande et, à égalité, à la première. */
@@ -457,7 +457,7 @@ function reduitAuCompte(l: Ledger, compte: Id, propositions: OccurrenceProposal[
 }
 
 /** Ce que la proposition dit d'un retour d'un compte au solde inconnu (#823, point 13). */
-const retourInconnuDit = (compte: string): string => `Le solde de départ de « ${compte} » n’est pas connu : ce qui y était déjà n’est pas compté, et aurait pu revenir d’abord.`;
+const retourInconnuDit = (compte: string): string => `Le solde initial de « ${compte} » n’est pas connu : ce qui y était déjà n’est pas compté, et aurait pu revenir d’abord.`;
 
 /** La phrase d'un retour qui prend à une tirelire plus que ce qui était à ramener (#823, point 10), sur ces parts ; rien sur un compte clos. */
 function auDelaDuRetour(split: Pick<TransferSplit, 'parts' | 'closedAccount'>, parts: Map<Id, Cents>): { beyondReturnNote?: string } {

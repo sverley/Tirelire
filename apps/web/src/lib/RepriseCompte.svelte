@@ -126,7 +126,7 @@
       </fieldset>
     {/if}
 
-    {#if c.missing}<p class="small" data-reprise-manque><strong class="num">{money(c.missing)}</strong> de ces retours restent sans part : il manque peut-être un solde de départ, à une tirelire ou à ce compte.</p>{/if}
+    {#if c.missing}<p class="small" data-reprise-manque><strong class="num">{money(c.missing)}</strong> de ces retours restent sans part : il manque peut-être un solde initial, à une tirelire ou à ce compte.</p>{/if}
 
     {#if c.write}
       {#if c.balances.length}

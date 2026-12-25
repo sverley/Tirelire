@@ -4,13 +4,13 @@
   import { installation } from '../lib/installation.svelte';
   const items: Array<{ id: View; label: string; desc: string }> = [
     { id: 'accounts', label: 'Comptes', desc: 'Principal, comptes d’accueil, comptes tiers' },
-    { id: 'tirelires', label: 'Tirelires', desc: 'Vos réserves et ce qu’elles doivent financer' },
+    { id: 'tirelires', label: 'Tirelires', desc: 'Vos tirelires et ce qu’elles doivent financer' },
     { id: 'categories', label: 'Catégories', desc: 'Classement des dépenses et revenus' },
     { id: 'flows', label: 'Flux prévus', desc: 'Revenus, charges fixes, échéances' },
     { id: 'importBudget', label: 'Importer un budget (JSON)', desc: 'Un fichier ou un texte : il s’ouvre dans l’assistant, pour le valider' },
     { id: 'sync', label: 'Synchronisation', desc: 'Par un relais, ou en direct d’appareil à appareil' },
     { id: 'jeux', label: 'Jeux de données', desc: 'Tenir à part un autre budget : un pot commun de vacances, une colocation' },
-    { id: 'settings', label: 'Réglages', desc: 'Année budgétaire, marge minimum, sauvegarde' },
+    { id: 'settings', label: 'Réglages', desc: 'Début de la période budgétaire, marge minimum, sauvegarde' },
     { id: 'copilot', label: 'Copilote', desc: 'Avancé et facultatif : brancher un LLM que vous avez déjà' },
   ];
 </script>

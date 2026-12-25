@@ -44,7 +44,7 @@
   const ORIGINES: Record<ForecastMovement['origin'], string> = {
     flux: 'opération prévue par ce flux',
     dotation: 'dotation de la tirelire',
-    liberation: 'reliquat rendu au non affecté',
+    liberation: 'ce qui n’a pas été dépensé, rendu au non affecté',
     saisie: 'saisie',
     releve: 'relevé',
     ouverture: 'solde initial',
@@ -277,6 +277,7 @@
 {#if situation.toConfirm.length}
   <!-- À confirmer (#836) : la fenêtre est close, et la seule proposition tient lieu de paiement tant qu'on n'a pas répondu. -->
   <h2>Attendus, à confirmer</h2>
+  <p class="muted small">Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.</p>
   <div class="card">
     {#each situation.toConfirm as m (`${m.flowId}|${m.expectedDate}`)}
       <div class="row" data-a-confirmer="{m.flowId}|{m.expectedDate}">
@@ -296,7 +297,7 @@
 
 {#if ordres.length}
   <h2>Ordres permanents</h2>
-  <p class="muted small">Chaque occurrence des ordres vers un compte suivi, dans la période : pointée sur le relevé, attendue, ou attendue et non reçue.</p>
+  <p class="muted small">Chaque occurrence des ordres vers un compte suivi, dans la période : rapprochée d’une opération du relevé, attendue, ou attendue et non reçue.{#if ordres.some((t) => (t.occurrences ?? []).some((o) => o.status === 'aConfirmer'))} Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.{/if}</p>
   {#each ordres as t (t.accountId)}
     <div class="card" data-ordres-compte={t.accountId}>
       <div class="row"><div class="label"><strong>{t.accountName}</strong></div></div>
@@ -320,7 +321,7 @@
           <div class="row">
             <div class="label">{o.flowName} du {shortDate(o.date)}
               <span class="sub">{o.status === 'pointee'
-                ? 'pointé sur le relevé'
+                ? 'rapproché d’une opération du relevé'
                 : o.status === 'attendue'
                   ? o.knownUntil
                     ? `attendu : relevé importé jusqu'au ${shortDate(o.knownUntil)}`

@@ -82,13 +82,13 @@ describe('#838, à l’écran', () => {
     for (const ligne of tous('main [data-operation] button.label')) {
       await presser(ligne);
       const titres = tous('main form.edit h3').map((h) => t(h));
-      if (titres.includes('Reprendre une occurrence d’un flux')) {
+      if (titres.includes('Rapprocher d’une opération prévue')) {
         trouve = titres;
         break;
       }
     }
     expect(trouve, 'une opération qui offre la reprise').toBeDefined();
-    expect(trouve!.indexOf('Ventilation')).toBeLessThan(trouve!.indexOf('Reprendre une occurrence d’un flux'));
+    expect(trouve!.indexOf('Ventilation')).toBeLessThan(trouve!.indexOf('Rapprocher d’une opération prévue'));
   });
 
   it('[niveau 2] point 5 : remplis par « Deviner » ou depuis un autre écran, les critères se montrent', async () => {

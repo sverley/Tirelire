@@ -48,14 +48,14 @@ describe('#279 — les signaux', () => {
       'Lecture au 25 oct. 2026',
     ]);
     expect(signaux().map(gestes)).toEqual([
-      ['Importer un relevé', 'Saisir une opération'],
+      ['Importer un relevé', 'Saisie manuelle'],
       ['Enregistrer une copie'],
       ['Voir'],
       ['Voir'],
       ['Voir'],
       ['Revenir à aujourd\'hui'],
     ]);
-    expect(tous('.signal-gestes button', signaux()[0]!).map(t)).toEqual(['Importer', 'Saisir']);
+    expect(tous('.signal-gestes button', signaux()[0]!).map(t)).toEqual(['Importer', 'Saisie manuelle']);
     expect(etats()).toEqual(Array(6).fill('false'));
     expect(tous('main .signal-detail')).toHaveLength(0);
   });

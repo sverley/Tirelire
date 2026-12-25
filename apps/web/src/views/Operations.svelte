@@ -410,22 +410,22 @@
     const r = resumptionOf(app.ledger, op);
     if (!r) return '';
     if (r.season) return `rejoint la saison « ${r.flow?.name ?? '?'}, ${r.season.label} »`;
-    const quoi = r.operation ? `${r.operation.origin === 'imported' ? 'l’opération importée' : 'la saisie'} « ${r.operation.label} » du ${shortDate(r.date)}` : `l’opération prévue « ${r.flow?.name ?? '?'} » du ${shortDate(r.date)}`;
+    const quoi = r.operation ? `${r.operation.origin === 'imported' ? 'l’opération importée' : 'la saisie'} « ${r.operation.label} » du ${shortDate(r.date)}` : `« ${r.flow?.name ?? '?'} » prévu le ${shortDate(r.date)}`;
     // Une opération importée d'une autre source garde ce qu'elle reprenait (#577) : la ligne le dit à la suite.
     const suite = r.operation?.origin === 'imported' ? repriseText(r.operation) : '';
-    return `reprend ${quoi} · écart ${r.gap === 0 ? 'nul' : money(r.gap)}${suite ? `, qui ${suite}` : ''}`;
+    return `rapprochée de ${quoi} · écart ${r.gap === 0 ? 'nul' : money(r.gap)}${suite ? `, elle-même ${suite}` : ''}`;
   }
 
   /** Ce que propose un flux : l'occurrence qu'il reconnaît, ou la saisie qui la corrige déjà. */
   function propositionText(p: MatchProposal): string {
-    if (p.season) return `« ${flowName(p.flowId)}, ${p.season.label} »`;
-    const quoi = `l’opération prévue « ${flowName(p.flowId)} » du ${shortDate(p.expectedDate)}`;
-    return p.resumedOperationId ? `${quoi}, par la saisie qui la corrige` : quoi;
+    if (p.season) return `la saison « ${flowName(p.flowId)}, ${p.season.label} »`;
+    const quoi = `« ${flowName(p.flowId)} » prévu le ${shortDate(p.expectedDate)}`;
+    return p.resumedOperationId ? `la saisie qui corrige ${quoi}` : quoi;
   }
 
   /** D22 : l'état dit qui a le droit d'écrire, pas ce que l'opération est. */
   function stateLabel(s: OperationState): string {
-    return { untreated: 'non traitée', reconciled: 'rapprochée', locked: 'verrouillée' }[s];
+    return { untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' }[s];
   }
 
   function startEdit(op: Operation) {
@@ -789,19 +789,20 @@
   function applyBulkReprise() {
     const n = bulkReprises.filter((r) => r.occurrence).length;
     const nom = flowName(bulkFlowChoisi);
-    if (n > 20 && !confirm(`Reprendre ${n} occurrences de « ${nom} » ?`)) return;
+    if (n > 20 && !confirm(`Rapprocher ${n} opérations de « ${nom} » ?`)) return;
     const patch = applyBulkOccurrence(app.ledger, targets, bulkFlowChoisi, bulkReprises);
     restent = new Set([...restent, ...patch.operations.map((o) => o.id)]);
     if (!appliquer(patch)) return;
-    saved = `${n - (patch.refus?.length ?? 0)} opération(s) reprennent une occurrence de « ${nom} ».`;
+    const faites = n - (patch.refus?.length ?? 0);
+    saved = `${faites} opération${faites > 1 ? 's rapprochées' : ' rapprochée'} de « ${nom} ».`;
     bulkFlow = '';
     clearSelection();
   }
 
   /** Ce qu'une cible reprendra : l'occurrence, ou la saisie qui la corrige ou la masque (D88). */
   function occurrenceText(flowId: string, occ: OfferedOccurrence): string {
-    if (occ.season) return `« ${flowName(flowId)}, ${occ.season.label} »`;
-    const prevue = `l’opération prévue « ${flowName(flowId)} » du ${shortDate(occ.date)}`;
+    if (occ.season) return `la saison « ${flowName(flowId)}, ${occ.season.label} »`;
+    const prevue = `« ${flowName(flowId)} » prévu le ${shortDate(occ.date)}`;
     return occ.entry ? `la saisie « ${occ.entry.label} » du ${shortDate(occ.entry.date)}, qui ${occ.entry.amount === 0 ? 'masque' : 'corrige'} ${prevue}` : prevue;
   }
 
@@ -819,7 +820,7 @@
     }
     // Un automatisme s'applique dès qu'il existe : il n'attend pas le prochain import.
     if (!app.applyEcriture(r.ecriture)) return;
-    saved = `Automatisme enregistré · ${r.touched} opération(s) reprises.`;
+    saved = `Automatisme enregistré · ${r.touched} opération${r.touched > 1 ? 's classées' : ' classée'}.`;
     automationName = '';
     bulkOpen = false;
   }
@@ -926,7 +927,7 @@
       return;
     }
     if (editingId === op.id) editingId = undefined;
-    repriseLigne = { id: op.id, titre: `Reprendre une occurrence d’un flux — ${op.label}` };
+    repriseLigne = { id: op.id, titre: `Rapprocher d’une opération prévue — ${op.label}` };
   }
 
   /** Déverrouiller : l'opération repart aux automatismes, sans rien perdre (D22). */
@@ -998,7 +999,7 @@
     for (const o of r.patch.operations) garderALEcran(o.id);
     if (!app.applyEcriture({ ...r.patch, plannedFlows: [r.flow] })) return;
     const n = r.patch.operations.length;
-    saved = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération(s).`;
+    saved = `Flux prévu « ${r.flow.name} » enregistré · il rapproche ${n} opération${n > 1 ? 's' : ''}.`;
     panneauFlux = undefined;
     editingId = undefined;
     if (depuisSelection) clearSelection();
@@ -1034,7 +1035,7 @@
   </p>
   <div class="actions" style="margin:0">
     <button class="btn primary" onclick={() => app.switchTab('import')}>Importer un relevé</button>
-    <button class="btn primary" onclick={() => app.go('entries')}>Saisir une opération</button>
+    <button class="btn primary" onclick={() => app.go('entries')}>Saisie manuelle</button>
   </div>
 </div>
 {:else}
@@ -1087,7 +1088,7 @@
       <select bind:value={filter} class="btn">
         <option value="untreated">Non traitées</option>
         <option value="all">Toutes</option>
-        <option value="reconciled">Rapprochées</option>
+        <option value="reconciled">Classées automatiquement</option>
         <option value="locked">Verrouillées</option>
         <option value="transfer">Virements internes</option>
       </select>
@@ -1169,14 +1170,14 @@
     {#if bulkCompteChoisi}
       <!-- Un compte choisi : un seul geste à la fois (#637, point 2). -->
     {:else if bulkFlux.flows.length}
-      <label class="f">Reprendre une occurrence d’un flux
+      <label class="f">Rapprocher d’une opération prévue
         <select bind:value={bulkFlow}>
-          <option value="">— (ne pas reprendre)</option>
+          <option value="">— (ne pas rapprocher)</option>
           {#each bulkFlux.flows as f (f.id)}<option value={f.id}>{f.name} · {money(f.amount)}</option>{/each}
         </select>
       </label>
     {:else if bulkRefus}
-      <p class="sub reprise-refus" style="margin:0">Reprendre une occurrence d’un flux : {bulkRefus}</p>
+      <p class="sub reprise-refus" style="margin:0">Rapprocher d’une opération prévue : {bulkRefus}</p>
     {/if}
     {#if bulkComptes.length && !bulkFlowChoisi}
       <label class="f compte-virements">Confirmer les virements avec un compte
@@ -1189,7 +1190,7 @@
     {#if bulkCompteChoisi}
       <p class="sub" style="margin:0">Chaque opération cochée devient un virement avec « {bulkVirements!.accountName} » et se verrouille. Seules ces confirmations s’appliquent : ni catégorie, ni tirelire, ni état.</p>
     {:else if bulkFlowChoisi}
-      <p class="sub" style="margin:0">Chaque opération reprend l’occurrence libre de « {flowName(bulkFlowChoisi)} » la plus proche de sa date, et se verrouille. Seules ces reprises s’appliquent : ni catégorie, ni tirelire, ni état.</p>
+      <p class="sub" style="margin:0">Chaque opération est rapprochée de l’occurrence libre de « {flowName(bulkFlowChoisi)} » la plus proche de sa date, et se verrouille : l’opération prévue ne compte plus, celle du relevé compte à sa place. Seuls ces rapprochements s’appliquent : ni catégorie, ni tirelire, ni état.</p>
     {:else}
     <div class="grid">
       <label class="f">Catégorie
@@ -1209,7 +1210,7 @@
       <label class="f">État
         <select bind:value={bulkState}>
           <option value="lock">Verrouiller</option>
-          <option value="reconcile">Rapprocher</option>
+          <option value="reconcile">Classer automatiquement</option>
           <option value="none">Ne rien faire</option>
           <option value="unlock">Déverrouiller</option>
         </select>
@@ -1272,9 +1273,9 @@
               <span class="sub">
                 {shortDate(o.date)} · {money(o.amount)} ·
                 {#if r.occurrence}
-                  {stateLabel(o.state)} → reprend {occurrenceText(bulkFlowChoisi, r.occurrence)}{r.occurrence.season ? '' : ` · écart ${r.occurrence.gap === 0 ? 'nul' : money(r.occurrence.gap)}`} · verrouillée
+                  {stateLabel(o.state)} → rapprochée de {occurrenceText(bulkFlowChoisi, r.occurrence)}{r.occurrence.season ? '' : ` · écart ${r.occurrence.gap === 0 ? 'nul' : money(r.occurrence.gap)}`} · verrouillée
                 {:else if r.refusal === 'notConcerned'}
-                  non concernée : {o.origin === 'imported' ? 'elle reprend déjà une opération' : 'c’est une saisie'}
+                  non concernée : {o.origin === 'imported' ? 'elle est déjà rapprochée d’une autre' : 'c’est une saisie'}
                 {:else}
                   aucune occurrence libre ne lui reste
                 {/if}
@@ -1325,7 +1326,7 @@
           {shortDate(op.date)} · {accountName(op.accountId)} · <span class="pill {op.state === 'untreated' ? 'catchUp' : 'ok'}">{stateLabel(op.state)}</span>
           {#if op.oneOff} · ponctuelle{/if}
           {#if lue.kind !== 'entry'} · <span class="saisie-lue">{texteSaisie(lue)}</span>{:else if repriseText(op)} · {repriseText(op)}{/if}
-          {#if resumers.get(op.id)} · reprise par « {resumers.get(op.id)!.label} » du {shortDate(resumers.get(op.id)!.date)}, ne compte plus{/if}
+          {#if resumers.get(op.id)} · rapprochée de « {resumers.get(op.id)!.label} » du {shortDate(resumers.get(op.id)!.date)}, ne compte plus{/if}
           {#if op.transferAccountId} · → {accountName(op.transferAccountId)}{/if}
           {#if lue.kind !== 'smoothing' && counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
           {#if sourceCategoryText(op) && !allocs.length} · banque : {sourceCategoryText(op)}{/if}
@@ -1356,7 +1357,7 @@
         {/if}
         {#if op.state !== 'locked'}
           {#each props as prop (prop.flowId)}
-            <span class="sub" style="color:var(--accent)">Proposition : reprendre {propositionText(prop)} ({prop.season ? '' : `${Math.round(prop.score * 100)} %, `}{prop.reasons.join(', ')})</span>
+            <span class="sub" style="color:var(--accent)">Proposition : rapprocher de {propositionText(prop)} ({prop.season ? '' : `${Math.round(prop.score * 100)} %, `}{prop.reasons.join(', ')})</span>
           {/each}
         {/if}
       </button>
@@ -1393,7 +1394,7 @@
       {/if}
       {#if avecGeste.has(op.id)}
         <!-- Le geste de la ligne (#445, point 5) : à part du bouton de la ligne, qui ouvre toujours l'opération. -->
-        <button class="btn small reprendre-occurrence" type="button" aria-expanded={repriseLigne?.id === op.id} onclick={() => basculerRepriseLigne(op)}>Reprendre une occurrence</button>
+        <button class="btn small reprendre-occurrence" type="button" aria-expanded={repriseLigne?.id === op.id} onclick={() => basculerRepriseLigne(op)}>Rapprocher d’une opération prévue</button>
       {/if}
 
       {#if gesteVirement?.ligne === op.id && repartitionDuGeste}
@@ -1413,6 +1414,7 @@
         <form class="edit attached reprise-ligne" style="width:100%" use:revealed onsubmit={(e) => e.preventDefault()}>
           <p class="titre-panneau">{repriseLigne.titre}</p>
           {#if offres.length}
+            <p class="small muted" style="margin:0">Rapprochée, cette opération compte à la place de celle qui était prévue, qui ne compte plus.</p>
             <RepriseOccurrence {offres} onreprendre={(f, d) => reprendreOccurrence(op, f, d)} />
           {:else}
             <p class="small muted" style="margin:0">Aucun flux n’est plus offert à cette opération.</p>
@@ -1441,7 +1443,7 @@
             <div class="actions" style="margin:0">
               {#if op.state !== 'locked'}
                 {#each props as prop (prop.flowId)}
-                  <button class="btn primary" type="button" onclick={() => acceptMatch(prop)}>Reprendre {propositionText(prop)}</button>
+                  <button class="btn primary" type="button" onclick={() => acceptMatch(prop)}>Rapprocher de {propositionText(prop)}</button>
                 {/each}
               {/if}
               {#if fluxOffert}
@@ -1450,11 +1452,12 @@
                 <button class="btn small en-faire-un-flux" type="button" aria-expanded={panneauFlux?.source === 'operation' && panneauFlux.id === op.id} onclick={() => ouvrirFluxOperation(op, ordre)}>{ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'}</button>
               {/if}
             </div>
+            {#if op.state !== 'locked' && props.some((p) => !p.season)}<p class="small muted" style="margin:0">Rapprochée, cette opération compte à la place de celle qui était prévue, qui ne compte plus.</p>{/if}
           {/if}
           {#if repriseText(op)}
-            <h3>Reprise</h3>
-            <p class="small">Cette opération {repriseText(op)} : elle compte {resumptionOf(app.ledger, op)?.season ? '' : 'à sa place, '}pour son propre montant.</p>
-            <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => undoReprise(op)}>Défaire la reprise</button></div>
+            <h3>Rapprochement</h3>
+            <p class="small">Cette opération {resumptionOf(app.ledger, op)?.season ? '' : 'est '}{repriseText(op)} : elle compte {resumptionOf(app.ledger, op)?.season ? '' : 'à sa place, '}pour son propre montant.</p>
+            <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => undoReprise(op)}>Défaire le rapprochement</button></div>
           {/if}
           {#each distinctOperationsOf(app.ledger, op.id) as { pairId, operation: autre }, i (pairId)}
             {#if !i}<h3>Opérations différentes</h3>{/if}
@@ -1467,12 +1470,12 @@
             <!-- Une opération qui reprend sa copie d'une autre source peut encore reprendre une saisie ou une occurrence (#577). -->
             {@const saisies = entryCandidates(app.ledger, op.id).slice(0, 3)}
             {#if saisies.length}
-              <h3>Reprendre une saisie</h3>
-              <p class="small muted">Une saisie qui annonçait ce mouvement : l’opération du relevé la reprend et compte à sa place.</p>
+              <h3>Rapprocher d’une saisie</h3>
+              <p class="small muted">Une saisie qui annonçait ce mouvement : rapprochée, elle ne compte plus, et l’opération du relevé compte à sa place.</p>
               {#each saisies as e (e.id)}
                 <div class="row">
                   <div class="label">{e.label}<span class="sub">{shortDate(e.date)} · {money(e.amount)} · écart {e.amount === op.amount ? 'nul' : money(op.amount - e.amount)}</span></div>
-                  <button class="btn small" type="button" onclick={() => acceptEntry(op, e)}>Reprendre</button>
+                  <button class="btn small" type="button" onclick={() => acceptEntry(op, e)}>Rapprocher</button>
                 </div>
               {/each}
             {/if}
@@ -1518,8 +1521,8 @@
                 <label class="f">Renflouement
                   <select bind:value={l.replenishment} onchange={() => choisir(op)}>
                     <option value="">Non (mouvement normal)</option>
-                    <option value="internal">Repris ailleurs chez nous</option>
-                    <option value="external">Venu du dehors (cadeau, remboursement)</option>
+                    <option value="internal">De l’argent déjà à vous</option>
+                    <option value="external">De l’argent venu d’ailleurs (cadeau, remboursement)</option>
                   </select>
                 </label>
               {/if}
@@ -1557,7 +1560,7 @@
             <label class="f check"><input type="checkbox" bind:checked={oneOff} onchange={() => choisir(op)} /> Dépense ponctuelle (hors moyennes de budget)</label>
           </div>
           {#if level === undefined && (makeRule || automatisable(op))}<label class="f check"><input type="checkbox" bind:checked={makeRule} onchange={() => cocherAutomatisme(op)} /> Créer un automatisme pour les prochaines opérations semblables</label>{/if}
-          {#if level === undefined && makeRule}<label class="f">Motif (regex, insensible à la casse) <input bind:value={rulePattern} /></label>{/if}
+          {#if level === undefined && makeRule}<label class="f">Motif de libellé (expression régulière) <input bind:value={rulePattern} /></label>{/if}
           {#if error}<div class="err">{error}</div>{/if}
           <div class="actions" style="margin:0">
             <button class="btn primary" type="submit">Enregistrer</button>
@@ -1575,8 +1578,8 @@
             {@const offres = offeredFlows(app.ledger, op.id)}
             {#if offres.length}
               <!-- #445, point 4 : l'utilisateur dit que cette opération est l'occurrence d'un flux, hors de sa fenêtre et de sa tolérance. -->
-              <h3>Reprendre une occurrence d’un flux</h3>
-              <p class="small muted">Une occurrence d’un flux prévu que cette opération réalise, même hors de sa fenêtre ou de sa tolérance : elle la reprend, avec ce que le flux lui donne, et se verrouille.</p>
+              <h3>Rapprocher d’une opération prévue</h3>
+              <p class="small muted">Une occurrence d’un flux prévu que cette opération réalise, même hors de sa fenêtre ou de sa tolérance : l’opération prévue ne compte plus, celle-ci compte à sa place, avec ce que le flux lui donne, et se verrouille.</p>
               <RepriseOccurrence {offres} onreprendre={(f, d) => reprendreOccurrence(op, f, d)} />
             {/if}
           {/if}

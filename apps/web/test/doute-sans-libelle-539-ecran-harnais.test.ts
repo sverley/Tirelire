@@ -32,9 +32,9 @@ function projetDeDepart(flows: PlannedFlow[], operations: Operation[]): Ledger {
 const constat = () => projetDeDepart([], [op('vir', '2026-09-15', VIREMENT, -11082), op('prlv', '2026-09-16', PRELEVEMENT, -12782)]);
 
 const ligneDe = (libelle: string) => tous('main .card > .row').find((r) => t(r.querySelector(':scope > button.label strong')) === libelle);
-const propositions = (libelle: string) => tous('button.label > span.sub', ligneDe(libelle)!).map(t).filter((x) => x.startsWith('Proposition : reprendre'));
+const propositions = (libelle: string) => tous('button.label > span.sub', ligneDe(libelle)!).map(t).filter((x) => x.startsWith('Proposition : rapprocher de'));
 /** Les gestes de confirmation de l'opération ouverte. */
-const gestes = (libelle: string) => tous<HTMLButtonElement>('form.edit .actions button.primary', ligneDe(libelle)!).filter((b) => t(b).startsWith('Reprendre'));
+const gestes = (libelle: string) => tous<HTMLButtonElement>('form.edit .actions button.primary', ligneDe(libelle)!).filter((b) => t(b).startsWith('Rapprocher'));
 const de = (id: string) => projet().operations.find((o) => o.id === id)!;
 
 async function ouvrir(l: Ledger): Promise<void> {
@@ -47,11 +47,11 @@ async function ouvrir(l: Ledger): Promise<void> {
 describe('#539 · les propositions d’un doute sur l’écran Opérations', () => {
   it('[niveau 2] point 2 — le virement et le prélèvement se proposent chacun pour l’occurrence du 15, chacun avec son geste de confirmation, et rien n’est rapproché', async () => {
     await ouvrir(constat());
-    expect(propositions(VIREMENT)).toEqual([expect.stringMatching(/^Proposition : reprendre l’opération prévue « Électricité » du 15 sept\. 2026 \(72 %, date à 0 j/)]);
-    expect(propositions(PRELEVEMENT)).toEqual([expect.stringMatching(/^Proposition : reprendre l’opération prévue « Électricité » du 15 sept\. 2026 \(70 %, date à 1 j/)]);
+    expect(propositions(VIREMENT)).toEqual([expect.stringMatching(/^Proposition : rapprocher de « Électricité » prévu le 15 sept\. 2026 \(72 %, date à 0 j/)]);
+    expect(propositions(PRELEVEMENT)).toEqual([expect.stringMatching(/^Proposition : rapprocher de « Électricité » prévu le 15 sept\. 2026 \(70 %, date à 1 j/)]);
     for (const libelle of [VIREMENT, PRELEVEMENT]) {
       await presser(ligneDe(libelle)!.querySelector<HTMLButtonElement>(':scope > button.label')!);
-      expect(gestes(libelle).map(t)).toEqual(['Reprendre l’opération prévue « Électricité » du 15 sept. 2026']);
+      expect(gestes(libelle).map(t)).toEqual(['Rapprocher de « Électricité » prévu le 15 sept. 2026']);
     }
     expect([de('vir').plannedFlowId, de('prlv').plannedFlowId]).toEqual([undefined, undefined]);
   });
@@ -72,13 +72,13 @@ describe('#539 · les propositions d’un doute sur l’écran Opérations', () 
     };
     await ouvrir(projetDeDepart([second], [op('o140', '2026-09-15', 'PRLV SEPA QUELQUE CHOSE', euros(-140))]));
     expect(propositions('PRLV SEPA QUELQUE CHOSE')).toEqual([
-      expect.stringMatching(/^Proposition : reprendre l’opération prévue « Second » du 15 sept\. 2026 \(79 %/),
-      expect.stringMatching(/^Proposition : reprendre l’opération prévue « Électricité » du 15 sept\. 2026 \(78 %/),
+      expect.stringMatching(/^Proposition : rapprocher de « Second » prévu le 15 sept\. 2026 \(79 %/),
+      expect.stringMatching(/^Proposition : rapprocher de « Électricité » prévu le 15 sept\. 2026 \(78 %/),
     ]);
     await presser(ligneDe('PRLV SEPA QUELQUE CHOSE')!.querySelector<HTMLButtonElement>(':scope > button.label')!);
     expect(gestes('PRLV SEPA QUELQUE CHOSE').map(t)).toEqual([
-      'Reprendre l’opération prévue « Second » du 15 sept. 2026',
-      'Reprendre l’opération prévue « Électricité » du 15 sept. 2026',
+      'Rapprocher de « Second » prévu le 15 sept. 2026',
+      'Rapprocher de « Électricité » prévu le 15 sept. 2026',
     ]);
   });
 });

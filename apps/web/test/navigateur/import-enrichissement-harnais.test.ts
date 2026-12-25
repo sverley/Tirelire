@@ -192,7 +192,7 @@ describe.skipIf(!navigateur)('#321 · l’import, un enrichissement et non un pr
       await vérifierLÉcranSansOpération(page, 'après l’assistant');
 
       expect(await cliquer(page, 'Saisir une opération')).toBe(true);
-      await attendreTitre(page, 'Saisie');
+      await attendreTitre(page, 'Saisie manuelle');
 
       await allerÀ(page, 'Opérations');
       await attendreTitre(page, 'Opérations');
@@ -211,7 +211,7 @@ describe.skipIf(!navigateur)('#321 · l’import, un enrichissement et non un pr
       await vérifierLÉcranSansOpération(page, 'avant la première opération');
 
       expect(await cliquer(page, 'Saisir une opération')).toBe(true);
-      await attendreTitre(page, 'Saisie');
+      await attendreTitre(page, 'Saisie manuelle');
       expect(await cliquer(page, 'Saisir une opération')).toBe(true);
       // Les aides de Saisie sont celles d'une même opération de l'exemple (#214) : « Dentiste (payé par Marie) », 80,00 €.
       await page.type('main input[placeholder="Dentiste (payé par Marie)"]', 'Boulangerie');
@@ -283,7 +283,7 @@ describe.skipIf(!navigateur)('#321 · l’import, un enrichissement et non un pr
       expect(bandeau!.deborde, 'le bandeau déborde à 375 px (C9)').toBe(false);
 
       expect(await cliquerDansLeBandeau(page, 'Saisir une opération')).toBe(true);
-      await attendreTitre(page, 'Saisie');
+      await attendreTitre(page, 'Saisie manuelle');
     } finally {
       await page.close();
     }
