@@ -47,12 +47,20 @@ const seRetrouve = (avant: unknown, apres: unknown, ou = ''): string[] => {
   return Object.entries(avant).flatMap(([k, v]) => seRetrouve(v, (apres as Record<string, unknown>)[k], `${ou}.${k}`));
 };
 
+/**
+ * Les écarts qu'une règle changée depuis la `v0.4` a voulus, et elle seule (point 1) : l'ordre qui nomme sa tirelire
+ * directement se lit avec elle, au lieu de « Sans tirelire » (#837).
+ */
+const VOULUS: Record<string, string[]> = {
+  plan: ['.cards.1.recordedOrders.0.allocation.lines : 0 devient 1', '.cards.1.recordedOrders.0.allocation.unallocated : 6000 devient 0'],
+};
+
 describe('[niveau 1] #818 · point 1 — les mêmes soldes, le même plan et les mêmes opérations', () => {
   it.each(['soldes', 'plan', 'operations'] as const)('%s : ce que rendait la v0.4 se retrouve, au centime et au jour, parts et rapprochements compris', async (commande) => {
     const { source: _, ...avant } = LECTURES[commande];
     const lu = await lancer(commande, 'v04.sqlite', '--date', LU_LE);
     expect(lu.code).toBe(0);
-    expect(seRetrouve(avant, lu.rendu)).toEqual([]);
+    expect(seRetrouve(avant, lu.rendu)).toEqual(VOULUS[commande] ?? []);
   });
 });
 

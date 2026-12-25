@@ -121,7 +121,7 @@
     <div class="card accent" role="status">
       <h2 style="margin-top:0">Vos données viennent de {PREVIOUS_VERSION_ORIGIN}</h2>
       <p>Elles vont être reprises par celle-ci, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie, telle que la version précédente l'ouvre.</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec la version précédente.</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
