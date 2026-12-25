@@ -203,6 +203,28 @@ describe('[niveau 2] #25 · à l’import', () => {
     const autre = transferSplits(importer(l, op('gros', '2026-02-03', -60000, 'VIREMENT RATTRAPAGE', { transferAccountId: 'livret' }), op('carte', '2026-02-09', -500, 'CARTE')), '2026-02-10')[0]!;
     expect(autre.parts.map((p) => [p.tirelireId, p.amount])).toEqual([['taxe', 20000], ['vacances', 40000]]);
   });
+
+  const importeApres = (l: Ledger, montant: number, libelle: string) =>
+    transferSplits(importer(l, op('v', '2026-06-01', -montant, libelle), op('carte', '2026-06-09', -500, 'CARTE')), JOUR).find((x) => x.operationId === 'v')!;
+
+  it('point 12 : un virement parti avant la division et importé après se répartit entre toutes les tirelires du compte, comme l’ordre qui l’a viré', () => {
+    const s = importeApres(enregistrer(projet(), VACANCES_A_PART), 30000, 'VIR TIRELIRE LIVRET');
+    expect(s.parts.map((p) => [p.tirelireId, p.amount])).toEqual([['taxe', 10000], ['vacances', 20000]]);
+  });
+
+  it('point 12 : ce virement ne reprend que l’occurrence qu’il a payée, pas des mois qui manquent', () => {
+    // 300 € étaient l'ordre entier d'alors : janvier et février, jamais reçus, le restent.
+    const s = importeApres(enregistrer(projet(), VACANCES_A_PART), 30000, 'VIR TIRELIRE LIVRET');
+    expect(s.occurrences.map((o) => o.date)).toEqual(['2026-06-01']);
+  });
+
+  it('point 12 : un ordre nouveau pour une autre tirelire ne change rien au virement d’un ordre déjà rangé', () => {
+    const l = projet({ taxe: 10000, vacances: 20000, noel: 3000 }, ranges());
+    const [a, b] = l.plannedFlows.filter((f) => f.kind === 'transfer');
+    const avec = enregistrer(l, [{ key: 'a', flowId: a!.id, elements: ['taxe'] }, { key: 'b', flowId: b!.id, elements: ['vacances'] }, { key: 'nouveau-1', elements: ['noel'] }]);
+    // Taxe a son propre ordre depuis toujours : « TIRELIRE VACANCES » ne l'a jamais servie.
+    expect(importeApres(avec, 40000, 'VIR TIRELIRE VACANCES').parts.filter((p) => p.amount > 0).map((p) => p.tirelireId)).not.toContain('taxe');
+  });
 });
 
 describe('[niveau 2] #25 · regrouper', () => {
