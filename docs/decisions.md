@@ -376,7 +376,9 @@ d'elle, ou se propose pour elle, dans sa fenêtre.
 Amendé le 25 décembre 2026 (#836) : un manque se dit une fois, et une proposition non acceptée ne le cache pas. Quand
 la correction d'un flux (D96) nomme la seule opération que son motif reconnaît, arrivée hors de la fenêtre,
 l'occurrence ne se dit pas aussi « non reçue » dans les alertes ni au Bilan ; son état ne change pas, et le rapport
-et les gestes qui y répondent la lisent toujours. Une occurrence « à confirmer » qui serait « non reçue » sans la
+et les gestes qui y répondent la lisent toujours. Il en va autrement quand l'opération date d'avant la fenêtre de
+l'occurrence et qu'une occurrence antérieure du même flux n'est pas reçue : elle la paie plus probablement, et les deux
+se disent « non reçues ». Une occurrence « à confirmer » qui serait « non reçue » sans la
 proposition (fenêtre close, compte connu au-delà) se signale avec elle : le message de la proposition le dit, et « Où
 j'en suis » la montre, « à confirmer », avec les opérations proposées et « Confirmer », sauf ce que le Bilan dit déjà
 (occurrence d'ordre permanent, correction du flux qui nomme la même opération). Ni l'état ni les soldes ne changent.
@@ -2919,7 +2921,8 @@ et un flux « une seule fois » n'en font pas naître.
   « ponctuelle » (D22) ou l'occurrence dite « N'aura pas lieu » ; une prime se tait à la paie suivante.
 - **Cette fois seulement** (25 décembre 2026, #836) : quand l'occurrence n'est pas reçue et que la seule opération
   reconnue est à une autre date, la proposition offre aussi de reprendre cette opération — elle est rapprochée de
-  l'occurrence et marquée « ponctuelle » —, sans changer le flux. C'est le seul cas où une seconde réponse s'offre.
+  l'occurrence et marquée « ponctuelle » —, sans changer le flux. C'est le seul cas où une seconde réponse s'offre. Elle ne s'offre pas quand l'opération date d'avant la fenêtre
+  et qu'une occurrence antérieure du flux n'est pas reçue (D12).
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.

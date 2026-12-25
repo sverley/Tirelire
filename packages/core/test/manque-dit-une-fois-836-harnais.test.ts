@@ -103,6 +103,13 @@ describe('[niveau 2] #836 · A, le paiement en retard', () => {
     expect(dits(l, '2026-02-28').filter((x) => x.startsWith('missingFlow'))).toEqual(['missingFlow 2026-01-05', 'missingFlow 2026-02-05']);
   });
 
+  it('3. opération d’avant la fenêtre et manque plus ancien : les deux mois se disent « non reçus », sans « cette fois seulement »', () => {
+    const l = base({}, [['2026-01-15', -60, 'PRLV CANTINE'], ['2026-02-27', -1, 'ACHAT']]);
+    expect(dits(l, '2026-02-28').filter((x) => x.startsWith('missingFlow'))).toEqual(['missingFlow 2026-01-05', 'missingFlow 2026-02-05']);
+    const ajustements = readAlerts(l, { today: '2026-02-28' }, ['flowAdjustment']) as any[];
+    expect(ajustements.map((a) => a.options.map((o: any) => o.gesture))).toEqual([['accept']]);
+  });
+
   it('3. une occurrence qui n’est pas la dernière se dit « non reçue »', () => {
     const l = base({}, [['2026-02-15', -60, 'PRLV CANTINE'], ['2026-02-27', -1, 'ACHAT']]);
     expect(dits(l, '2026-02-28')).toEqual(['flowAdjustment 2026-02-05', 'missingFlow 2026-01-05']);

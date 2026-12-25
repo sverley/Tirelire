@@ -211,7 +211,7 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
       ...(principalId && standingOrderTarget(f, principalId) ? { standingOrder: true as const } : {}),
       from: next.start,
     };
-    if (o.status === 'nonRecue') return readMissing(f, o, need, base);
+    if (o.status === 'nonRecue') return readMissing(f, o, need, base, seen.slice(0, -1).some((x) => x.status === 'nonRecue'));
 
     const operation = operations.get(o.status === 'pointee' ? o.operationId! : o.proposals!.find((p) => p.retained)!.operationId)!;
     if (operation.origin !== 'imported' || operation.oneOff) return undefined;
@@ -243,7 +243,7 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
   }
 
   /** Rien n'est arrivé dans la fenêtre : la seule opération reconnue, à une autre date, ou la fin. */
-  function readMissing(f: PlannedFlow, o: FlowOccurrence, need: Need | undefined, base: Base): Found | undefined {
+  function readMissing(f: PlannedFlow, o: FlowOccurrence, need: Need | undefined, base: Base, earlierMissing: boolean): Found | undefined {
     if (o.date < addDays(current.start, -ATTENDUS_AVANT)) return undefined;
     const pattern = readLabelPattern(f.labelPattern);
     const recognizes = pattern ? labelMatcher(pattern) : () => false;
@@ -254,7 +254,8 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
       if (operation.oneOff || operation.date > today || !outsideWindow(f, o, operation) || !amountWithinTolerance(f, operation.amount).ok || elsewhere(operation.id, occurrenceKey(f.id, o.date))) return undefined;
       const cut = cutAt(f, o, operation, need);
       const found = cut && corrected(f, base, operation, true, undefined, cut, need);
-      return found && { ...found, x: { ...found.x, once: true } };
+      // Arrivée avant la fenêtre quand un manque plus ancien reste : elle paie plus probablement celui-là, « non reçu » se dit (#836).
+      return found && (earlierMissing && operation.date < o.date ? found : { ...found, x: { ...found.x, once: true } });
     }
     if (recognized.length || offered.some((x) => amountWithinTolerance(f, x.amount).ok)) return undefined;
     return { x: { ...base, stopsOn: current.end, ...(need ? { needId: need.id } : {}) }, flow: f, ...(need ? { need } : {}) };
