@@ -1,5 +1,5 @@
 /**
- * Test du codeur de #877 — point 20, dans le navigateur (C9) : à 375 px, la répartition ouverte par un geste qui écrit un virement, et
+ * Harnais d'audit de #877 — point 20, dans le navigateur (C9), repris du codeur : à 375 px, la répartition ouverte par un geste qui écrit un virement, et
  * celle de l'aperçu groupé, ne font pas déborder l'écran Opérations. Données inventées (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -64,7 +64,7 @@ const capturer = async (page: Page, nom: string) => {
 };
 const RIEN = { ouvert: true, page: 0, dehors: [] };
 
-describe.skipIf(!navigateur)('[niveau 4] #877 · 20. rien ne déborde', () => {
+describe.skipIf(!navigateur)('[niveau 1] #877 · 20. rien ne déborde', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());

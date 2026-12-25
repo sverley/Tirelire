@@ -1,9 +1,12 @@
 // @vitest-environment jsdom
-/** Tests du codeur de #877 : à l'écran Opérations, la répartition dans le geste qui écrit un virement. Données inventées (D84). */
+/**
+ * Harnais d'audit de #877 — à l'écran Opérations, la répartition dans le geste qui écrit un virement. Composé des tests du codeur,
+ * complétés. Données inventées (D84). La règle est au cœur : `packages/core/test/repartition-confirmation-877-harnais.test.ts`.
+ */
 import { describe, expect, it } from 'vitest';
 import { countedLines, resetOperation, type Ledger } from '@tirelire/core';
 import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
-import { CHARGES, JOUR, complement, divers, livre, recu, retour } from '../../../packages/core/test/repartition-confirmation-877';
+import { CHARGES, JOUR, complement, divers, livre, op, recu, retour } from '../../../packages/core/test/repartition-confirmation-877';
 
 fixerLeJour(JOUR);
 
@@ -21,7 +24,49 @@ const lire = (id: string) => projet().operations.find((o) => o.id === id)!;
 const parts = (id: string) => Object.fromEntries(countedLines(lire(id), projet().subOperations).filter((l) => l.tirelireId).map((l) => [l.tirelireId!, l.amount]));
 const champs = (id: string) => tous<HTMLInputElement>('.part-repartie input', panneau(id)!).map((i) => i.value);
 
-describe('[niveau 4] #877 · une opération', () => {
+const groupe = () => document.querySelector<HTMLFormElement>('main form.edit')!;
+const appliquer = () => groupe().querySelector<HTMLButtonElement>('button[type="submit"]')!;
+const apercu = (libelle: string) => tous('.apercu-virements .row', groupe()).find((r) => t(r).includes(libelle))!;
+const reponse = (v: string) => groupe().querySelector<HTMLInputElement>(`input[value="${v}"]`)!;
+async function choisir(l: Ledger) {
+  await ouvrir(l);
+  await grouper();
+}
+async function grouper(compte = CHARGES) {
+  await presser(tous<HTMLButtonElement>('main button').find((b) => /^Actions sur/.test(t(b)))!);
+  await saisir(tous('label', groupe()).find((x) => t(x).startsWith('Confirmer les virements avec un compte'))!.querySelector('select')!, compte);
+}
+const listeVers = (id: string) => tous<HTMLSelectElement>('select', ligne(id)).find((s) => t(s.options[0]).startsWith('Virement interne vers'))!;
+
+describe('[niveau 1] #877 · I10. rien ne s’écrit avant la réponse', () => {
+  const gestes: Array<[string, Ledger, string, () => Promise<void>]> = [
+    ['confirmer', livre(), 'retour', () => presser(bouton('retour', /^Virement depuis Charges$/))],
+    ['choisir le compte', livre([complement]), 'complement', async () => {
+      await presser(ligne('complement').querySelector<HTMLButtonElement>('button.label')!);
+      await saisir(listeVers('complement'), CHARGES);
+    }],
+    ['apparier', livre([complement, recu]), 'recu', () => presser(bouton('recu', /^Apparier$/))],
+  ];
+  it.each(gestes)('%s : la répartition se montre, rien n’est écrit, et fermer ne l’écrit pas', async (_nom, l, id, geste) => {
+    await ouvrir(l);
+    const avant = etat();
+    await geste();
+    expect([!!panneau(id), etat()]).toEqual([true, avant]);
+    await presser(bouton(id, /^Fermer$/));
+    expect([panneau(id), etat()]).toEqual([null, avant]);
+  });
+
+  it('plusieurs : rien n’est choisi d’avance, et « Appliquer » n’écrit rien sans ce choix', async () => {
+    await choisir(livre([retour, divers]));
+    const avant = etat();
+    expect([appliquer().disabled, reponse('repartir').checked, reponse('laisser').checked]).toEqual([true, false, false]);
+    groupe().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    await rendu();
+    expect(etat()).toBe(avant);
+  });
+});
+
+describe('[niveau 2] #877 · une opération', () => {
   it('5, 7 et 11. confirmer montre, fermer n’écrit rien, valider écrit tout en deux gestes', async () => {
     await ouvrir(livre());
     const avant = etat();
@@ -55,9 +100,8 @@ describe('[niveau 4] #877 · une opération', () => {
     await ouvrir(livre([complement]));
     const avant = etat();
     await presser(ligne('complement').querySelector<HTMLButtonElement>('button.label')!);
-    const liste = () => tous<HTMLSelectElement>('select', ligne('complement')).find((s) => t(s.options[0]).startsWith('Virement interne vers'))!;
-    await saisir(liste(), CHARGES);
-    expect([champs('complement'), etat(), liste().value]).toEqual([['90,00', '60,00'], avant, '']);
+    await saisir(listeVers('complement'), CHARGES);
+    expect([champs('complement'), etat(), listeVers('complement').value]).toEqual([['90,00', '60,00'], avant, '']);
     await presser(tous<HTMLButtonElement>('button', panneau('complement')!).find((b) => t(b) === 'Valider la répartition')!);
     expect(parts('complement')).toEqual({ eau: -9000, assurance: -6000 });
     for (const id of ['complement', 'recu']) {
@@ -77,20 +121,7 @@ describe('[niveau 4] #877 · une opération', () => {
   });
 });
 
-describe('[niveau 4] #877 · plusieurs', () => {
-  const groupe = () => document.querySelector<HTMLFormElement>('main form.edit')!;
-  const appliquer = () => groupe().querySelector<HTMLButtonElement>('button[type="submit"]')!;
-  const apercu = (libelle: string) => tous('.apercu-virements .row', groupe()).find((r) => t(r).includes(libelle))!;
-  const reponse = (v: string) => groupe().querySelector<HTMLInputElement>(`input[value="${v}"]`)!;
-  async function choisir(l: Ledger) {
-    await ouvrir(l);
-    await grouper();
-  }
-  async function grouper() {
-    await presser(tous<HTMLButtonElement>('main button').find((b) => /^Actions sur/.test(t(b)))!);
-    await saisir(tous('label', groupe()).find((x) => t(x).startsWith('Confirmer les virements avec un compte'))!.querySelector('select')!, CHARGES);
-  }
-
+describe('[niveau 2] #877 · plusieurs', () => {
   it('9, 10 et 15. l’aperçu montre chaque répartition, attend la réponse, se relit quand on décoche, et s’écrit', async () => {
     await choisir(livre([retour, divers]));
     expect(t(apercu('MOTIF: EAU'))).toMatch(/Eau 180,00 €/);
@@ -119,6 +150,18 @@ describe('[niveau 4] #877 · plusieurs', () => {
       expect([lire('retour').state, panneau('retour')]).toEqual(['untreated', null]);
       expect(bouton('retour', /^Virement depuis Charges$/)).toBeDefined();
     }
+  });
+
+  it('8. de même, le compte choisi à la main sur la ligne, puis un autre dans le groupe', async () => {
+    const epargne = op('epargne', '2026-10-02', -5000, 'VIR INST POUR: M. DUPONT MOTIF: EPARGNE', undefined, { state: 'locked', transferAccountId: 'livret' });
+    const l = livre([retour, epargne]);
+    await ouvrir({ ...l, accounts: [...l.accounts, { id: 'livret', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-01' }] });
+    await presser(ligne('retour').querySelector<HTMLButtonElement>('button.label')!);
+    await saisir(listeVers('retour'), CHARGES);
+    expect(panneau('retour')).not.toBeNull();
+    await grouper('livret');
+    await presser(appliquer());
+    expect([lire('retour').transferAccountId, panneau('retour')]).toEqual(['livret', null]);
   });
 
   it('9. laissées toutes non affectées ; sans répartition, le panneau d’aujourd’hui', async () => {
