@@ -290,7 +290,7 @@ describe('[niveau 1] #855 · 6 — sur un seul appareil', () => {
     rouvrir(a);
     expect(fevrier(a)).toEqual([6000]);
     reviser(a, 7000);
-    expect(besoins(a).map((n) => [n.activeFrom, n.activeTo, n.amount])).toEqual([['2026-02-01', undefined, 7000], [undefined, '2026-01-31', 6000]]);
+    expect(besoins(a).map((n) => [n.activeFrom, n.activeTo, n.amount])).toEqual([[undefined, '2026-01-31', 6000], ['2026-02-01', undefined, 7000]]);
     expect(fevrier(a)).toEqual([7000]);
     expect(janvier()).toEqual(avant);
   });

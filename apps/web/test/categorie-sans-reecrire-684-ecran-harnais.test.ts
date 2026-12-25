@@ -11,7 +11,7 @@ import { allerAuBilan, app, ecran, etape, fixerLeJour, ouvrirLApplication, press
 
 const bouton = (texte: string, dans: ParentNode = document) => tous<HTMLButtonElement>('button', dans).find((b) => t(b) === texte);
 const questions = (l: ParentNode = document) => tous('.question-passe', l);
-const loyers = () => projet().plannedFlows.filter((f) => f.name === 'Loyer' && !f.deletedAt).sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? '')).map((f) => [f.activeFrom, f.activeTo, f.action]);
+const loyers = () => projet().plannedFlows.filter((f) => f.name === 'Loyer' && !f.deletedAt).map((f) => [f.activeFrom, f.activeTo, f.action]);
 const mensuel = (anchorDate: string) => ({ interval: 1, unit: 'month' as const, anchorDate });
 const UN = { categoryId: 'logement' };
 

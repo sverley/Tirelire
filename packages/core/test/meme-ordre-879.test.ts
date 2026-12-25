@@ -15,6 +15,8 @@ import {
   exampleLedger,
   indexLedger,
   accountBalance,
+  addDays,
+  MAIN_ACCOUNT_ID,
   LEDGER_KEYS,
   LedgerStore,
   occurrenceProposals,
@@ -24,8 +26,13 @@ import {
   tirelireBalance,
   uuidv7,
   type Ledger,
+  type Need,
+  type PlannedFlow,
   type RowState,
 } from '../src/index.js';
+import { flowVersionKey, needVersionKey } from '../src/ids.js';
+import { newVersion } from '../src/version-besoin.js';
+import { closeFlow, newFlowVersionId } from '../src/version-flux.js';
 import { executer } from '../bin/commandes.js';
 import { bancInvente, GRAINE, ledgerDuBanc } from './banc-invente.js';
 
@@ -186,5 +193,95 @@ describe('#879 · l’ordre des lignes', () => {
     expect(l.accounts[0]!.kind).toBe('principal');
     const rangs = automationsByRank(l).map((a) => a.rank);
     expect(rangs).toEqual([...rangs].sort().reverse());
+  });
+});
+
+describe('#879 · une ligne corrigée garde sa place (point 3)', () => {
+  const FLUX = exampleLedger().plannedFlows.find((f) => f.kind === 'fixedCharge')!;
+  const mensuel = (jour: string) => ({ interval: 1, unit: 'month' as const, anchorDate: `2026-01-${jour}` });
+  const flux = (id: string, name: string): PlannedFlow => {
+    const { activeFrom: _debut, activeTo: _fin, ...reste } = structuredClone(FLUX);
+    return { ...reste, id, name, periodicity: mensuel('05') };
+  };
+  const besoin = (id: string, name: string): Need => ({ id, tirelireId: 't-879', kind: 'recurring', name, amount: 1000, priority: 3 });
+  const at = (i: number) => uuidv7(1_800_000_000_000 + i);
+  /** Trois lignes, celle du milieu à corriger : créées à la main, ou sans instant et rangées par leur nom. */
+  const DEPARTS = [
+    { depart: 'créées à la main', ids: [at(1), at(2), at(3)] },
+    { depart: 'sans instant', ids: ['x-3', 'x-2', 'x-1'] },
+  ];
+  /** La correction à partir de `from`, comme l'écran l'écrit. */
+  const corrigerFlux = (l: Ledger, id: string, from: string, change: Partial<PlannedFlow>) => {
+    const f = l.plannedFlows.find((x) => x.id === id)!;
+    const suite = { ...f, id: newFlowVersionId(l, id, from), activeFrom: from, ...change };
+    return { rows: [closeFlow(f, addDays(from, -1)), suite], id: suite.id };
+  };
+  const corrigerBesoin = (l: Ledger, id: string, from: string, change: Partial<Need>) => {
+    const rows = newVersion(l, l.needs.find((x) => x.id === id)!, from, change);
+    return { rows, id: rows[1]!.id };
+  };
+  const TABLES = [
+    { table: 'plannedFlows' as const, ligne: flux, corriger: corrigerFlux, change: { amount: -2000, periodicity: { ...mensuel('05'), anchorDate: '2026-07-31' } } },
+    { table: 'needs' as const, ligne: besoin, corriger: corrigerBesoin, change: { amount: 2000 } },
+  ];
+
+  describe.each(TABLES)('$table', ({ table, ligne, corriger, change }) => {
+    it.each(DEPARTS)('[niveau 4] entre deux voisines $depart : corrigée, corrigée de nouveau et renommée, puis la ligne remplacée supprimée, et pareil sur l’autre appareil', async ({ ids }) => {
+      const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'origine' });
+      const [a, b, c] = ids as [string, string, string];
+      for (const [i, id] of ids.entries()) store.upsert(table, ligne(id, ['Abri', 'Loyer', 'Zoo'][i]!) as never);
+      const lus = async () => {
+        const ordre = store.load()[table].map((x) => x.id);
+        for (const ranger of [<T>(xs: T[]) => [...xs].reverse(), <T>(xs: T[]) => melange(xs, 879)]) expect((await recu(store, ranger)).load()[table].map((x) => x.id)).toEqual(ordre);
+        return ordre;
+      };
+      const ecrire = (id: string, from: string, change: object) => {
+        const w = corriger(store.load(), id, from, change);
+        for (const row of w.rows) store.upsert(table, row as never);
+        return w.id;
+      };
+      const v1 = ecrire(b, '2026-07-01', change);
+      expect(await lus()).toEqual([a, b, v1, c]);
+      // Un mois plus tard : la version du flux n'a eu qu'une occurrence, à sa clôture, qui déplace son ouverture (`closeFlow`).
+      const v2 = ecrire(v1, '2026-08-01', { name: 'Zzz' });
+      expect(await lus()).toEqual([a, b, v1, v2, c]);
+      store.remove(table, b);
+      store.remove(table, v1);
+      expect(await lus()).toEqual([a, b, v1, v2, c]);
+      expect(alive(store.load()[table] as Array<{ id: string; deletedAt?: string }>).map((x) => x.id)).toEqual([a, v2, c]);
+    });
+
+    it('[niveau 4] deux versions du même jour prennent chacune leur rang, et une version sans ligne remplacée suit la règle générale', async () => {
+      const store = await LedgerStore.create({ sqlJs: SQL });
+      const [a, b, c] = DEPARTS[0]!.ids as [string, string, string];
+      for (const [i, id] of [a, b, c].entries()) store.upsert(table, ligne(id, 'Loyer' + i) as never);
+      const cle = table === 'needs' ? needVersionKey : flowVersionKey;
+      const jumelles = [cle(b, '2026-07-01', 0), cle(b, '2026-07-01', 1)];
+      const seule = cle('absente', '2026-07-01', 0);
+      for (const id of [...jumelles, seule]) store.upsert(table, { ...ligne(id, 'Suite'), activeFrom: '2026-07-01' } as never);
+      expect(store.load()[table].map((x) => x.id)).toEqual([seule, a, b, ...[...jumelles].sort(), c]);
+    });
+  });
+
+  it('[niveau 4] les parts d’une ventilation modifiée hors ligne des deux côtés se lisent dans le même ordre après l’échange', async () => {
+    const op = at(5);
+    const a = await LedgerStore.create({ sqlJs: SQL, siteId: 'a' });
+    a.upsert('operations', { id: op, accountId: MAIN_ACCOUNT_ID, origin: 'manual', date: '2026-09-02', label: 'Marché', normalizedLabel: 'MARCHE', amount: -3000, state: 'locked' });
+    const ventiler = (s: LedgerStore, ids: string[]) => {
+      for (const x of s.load().subOperations) s.remove('subOperations', x.id);
+      for (const id of ids) s.upsert('subOperations', { id, operationId: op, share: { kind: 'variable' } } as never);
+    };
+    ventiler(a, ['p-3', 'p-1']);
+    const b = await recu(a, (xs) => xs);
+    ventiler(a, ['p-9', 'p-2']);
+    ventiler(b, ['p-8', 'p-4', 'p-6']);
+    const echange = (de: LedgerStore, vers: LedgerStore) => vers.receive([...de.allRows()].filter((r) => r.hlc), { senderKnowledge: de.getKnowledge() });
+    for (let i = 0; i < 2; i++) {
+      echange(a, b);
+      echange(b, a);
+    }
+    const parts = (s: LedgerStore) => alive(s.load().subOperations).map((x) => x.id);
+    expect(parts(a)).toEqual(parts(b));
+    expect(parts(a)).toEqual(['p-8', 'p-4', 'p-6']);
   });
 });

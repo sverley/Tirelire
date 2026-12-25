@@ -89,7 +89,7 @@ describe('[niveau 1] #682 — la question d’une suppression, et la tirelire pr
     expect(t(p)).toContain('Le flux « Taxe » deviendra l’échéance de cette tirelire à partir du 1er juin 2026 ; avant, il reste ce qu’il était.');
     await presser(bouton('Garder', p)!);
     expect(t(tous('.enregistre')[0]!)).toContain('à partir du 1er juin 2026 ; avant, il reste ce qu’il était.');
-    expect(projet().plannedFlows.filter((f) => f.name === 'Taxe').sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? '')).map((f) => [f.kind, f.activeFrom, f.activeTo])).toEqual([['fixedCharge', undefined, '2026-05-31'], ['dueDate', '2026-06-01', undefined]]);
+    expect(projet().plannedFlows.filter((f) => f.name === 'Taxe').map((f) => [f.kind, f.activeFrom, f.activeTo])).toEqual([['fixedCharge', undefined, '2026-05-31'], ['dueDate', '2026-06-01', undefined]]);
   });
 
   it('l’assistant pose la même question, et écrit dans le brouillon', async () => {
