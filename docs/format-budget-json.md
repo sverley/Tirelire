@@ -13,7 +13,7 @@ réponse à un manque, ni profil d'import, ni ce qui décrit une instance
 (`siteId`), ni l'identité du jeu de données (`dataset_id`), ni ce qui décrit une session de l'assistant (l'étape en cours, les étapes garnies).
 Le format est libre de changer jusqu'à `v1`, comme celui du fichier (D30, D91) : une version que
 l'application ne lit pas est refusée en le disant. Chaque version du format a sa référence, qu'un test relit :
-`docs/format-depot-sqlite.md`, « Les références des formats publiés », dit comment en écrire une et lesquelles restent (#821).
+`format-depot-sqlite.md`, « Les références des formats publiés », dit comment en écrire une et lesquelles restent (#821).
 
 ## Forme générale
 
