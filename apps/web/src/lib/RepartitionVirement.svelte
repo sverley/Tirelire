@@ -31,13 +31,13 @@
   {#each split.parts as p (p.tirelireId)}
     <label class="f part-repartie">{p.tirelireName}
       <input inputmode="decimal" bind:value={saisies[p.tirelireId]} />
-      <span class="sub">
+      {#if !split.closedAccount}<span class="sub">
         {[
           p.filled > 0 ? `${money(p.filled)} comblent ce qui restait à virer` : '',
           p.advance > 0 ? `${money(p.advance)} ${split.unknownBalanceNote ? 'en plus' : 'd’avance'}` : '',
           p.missing > 0 ? `il manque encore ${split.unknownBalanceNote ? 'au moins ' : ''}${money(p.missing)}` : '',
         ].filter(Boolean).join(' · ') || 'rien à virer pour elle'}
-      </span>
+      </span>{/if}
     </label>
   {/each}
   {#if lecture.ok}

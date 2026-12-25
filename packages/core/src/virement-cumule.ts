@@ -15,6 +15,7 @@
  */
 import { lectureUnie, surLectureUnie, withoutLinks } from './copies.js';
 import { accountBalanceStart } from './balances.js';
+import { flowAllocation } from './automations.js';
 import { shortDate } from './dates.js';
 import { editDivision, manualEdit, type SubOperationDraft } from './edit.js';
 import {
@@ -48,7 +49,7 @@ import { REMAINDER_SUFFIX, countedLines, liveSubOperations, resolveShares } from
 export interface TransferSplitPart {
   tirelireId: Id;
   tirelireName: string;
-  /** Sa part : `filled` plus `advance`. */
+  /** Sa part : `filled` plus `advance` ; sur un compte clos (`closedAccount`), elle peut les dépasser, sans que le surplus se dise. */
   amount: Cents;
   /** Ce qui y comble un manque. */
   filled: Cents;
@@ -93,6 +94,8 @@ export interface TransferSplit {
   oneOff: boolean;
   /** Présente seulement sur un compte au solde inconnu (#535) : la phrase qui dit ce que la proposition ne sait pas. */
   unknownBalanceNote?: string;
+  /** Présente seulement sur un compte clos après le virement (#12, point 17) : la proposition ne dit que les parts, ni avance, ni manque. */
+  closedAccount?: true;
 }
 
 /** Une part corrigée ; `amount` absent : le montant ne se lit pas. */
@@ -246,11 +249,16 @@ function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[]): Co
 /** Le même grand livre, le compte y ayant un solde de départ de 0 € : ce que ses virements ont apporté s'y lit (#817, point 15). */
 const soldeDeDepartNul = (l: Ledger, id: Id): Ledger => ({ ...l, accounts: l.accounts.map((a) => (a.id === id ? { ...a, openingBalance: 0, openingDate: accountBalanceStart(a) } : a)) });
 
-/** La part de chaque tirelire dans l'ordre, en positif, additionnée sur ces occurrences. */
-function partsDesOrdres(occurrences: Couverte[]): Map<Id, Cents> {
+/** Une dépense, prévue ou saisie, est payée depuis ce compte : ce que le plan donne d'une part permanente peut alors changer avec son solde (#590). */
+const paieUneDepense = (l: Ledger, id: Id): boolean =>
+  alive(l.plannedFlows).some((f) => f.accountId === id && f.kind !== 'transfer' && f.amount < 0) || alive(l.operations).some((o) => o.accountId === id && o.origin === 'manual' && o.amount < 0 && !o.transferAccountId);
+
+/** La part de chaque tirelire dans l'ordre, en positif, additionnée sur ces occurrences : celle qu'il pose à chaque virement (`flowAllocation`), lue dans son sens quel que soit le signe écrit (D60). */
+function partsDesOrdres(l: Ledger, occurrences: Couverte[]): Map<Id, Cents> {
   const out = new Map<Id, Cents>();
+  const categories = new Map(alive(l.categories).map((c) => [c.id, c]));
   for (const { flow } of occurrences) {
-    const lignes = flow.action?.allocation ?? (flow.action?.tirelireId ? [{ tirelireId: flow.action.tirelireId, share: { kind: 'variable' as const } }] : []);
+    const lignes = flowAllocation(flow, categories) ?? [];
     const montants = resolveShares(flow.amount, lignes.map((x, i) => ({ id: `p${i}`, operationId: flow.id, share: x.share })));
     lignes.forEach((x, i) => {
       if (x.tirelireId) out.set(x.tirelireId, (out.get(x.tirelireId) ?? 0) + Math.sign(flow.amount) * (montants.get(`p${i}`) ?? 0));
@@ -293,14 +301,20 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
   const charges = (transfer?.charges?.remaining ?? 0) + (transfer?.charges?.amount ?? 0) * couvertes.filter((o) => o.date < debut).length;
   if (actuel.reste > 0 && actuel.reste <= charges) return undefined;
 
-  const lecture = today === op.date ? transfer : computePlan(livre, today).transfers.find((t) => t.accountId === compte.id);
+  // Clos depuis, le compte se lit à sa clôture (#12) : le plan n'y demande plus rien après elle, mais les parts restent celles d'avant.
+  const clos = !!compte.activeTo && op.date <= compte.activeTo && compte.activeTo < today;
+  const lu = clos ? compte.activeTo! : today;
+  const lecture = lu === op.date ? transfer : computePlan(livre, lu).transfers.find((t) => t.accountId === compte.id);
   // Au solde inconnu, le retard se compte sur les ordres non reçus des périodes passées, celui que le virement reprend compris.
-  const enRetard = inconnu ? partsDesOrdres([...new Map([...nonRecues, ...couvertes].filter((o) => o.date < debut).map((o) => [o.key, o])).values()]) : undefined;
+  const enRetard = inconnu ? partsDesOrdres(l, [...new Map([...nonRecues, ...couvertes].filter((o) => o.date < debut).map((o) => [o.key, o])).values()]) : undefined;
+  // La part permanente est celle que le plan donne sur le solde inconnu ; un plan de plus seulement quand elle peut différer (point 16).
+  const permanente = inconnu && paieUneDepense(l, compte.id) ? computePlan(sans(l, v), op.date).transfers.find((t) => t.accountId === compte.id) : transfer;
   const manque = (id: Id) => {
     const lire = (t: typeof transfer) => Math.max(0, (t && remainingToTransfer(t, id)?.amount) ?? 0);
-    const lu = Math.min(lire(transfer), lire(lecture));
-    if (!enRetard) return lu;
-    return Math.min(lu, (transfer?.orders.find((o) => o.tirelireId === id)?.standing ?? 0) + (enRetard.get(id) ?? 0));
+    const lue = Math.min(lire(transfer), lire(lecture));
+    if (!enRetard) return lue;
+    // Un pourcentage négatif, qu'aucun geste n'écrit, ne retire rien à la tirelire.
+    return Math.min(lue, (permanente?.orders.find((o) => o.tirelireId === id)?.standing ?? 0) + Math.max(0, enRetard.get(id) ?? 0));
   };
   const forCharges = Math.min(montant, charges);
   let reste = montant - forCharges;
@@ -314,7 +328,8 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
   const avances = prorata(reste, rangs.filter((r) => r.cruise > 0));
   const lignes = comblees.map(({ r, filled, missing }): TransferSplitPart => {
     const advance = avances.get(r.tirelireId) ?? 0;
-    return { tirelireId: r.tirelireId, tirelireName: r.tirelireName, amount: filled + advance, filled, advance, missing };
+    // Sur un compte clos, ni surplus ni manque ne se disent (point 17).
+    return { tirelireId: r.tirelireId, tirelireName: r.tirelireName, amount: filled + advance, filled, advance: clos ? 0 : advance, missing: clos ? 0 : missing };
   });
   const donne = new Map(lignes.map((p) => [p.tirelireId, p.amount]));
   if ([...new Set([...donne.keys(), ...actuel.parTirelire.keys()])].every((id) => (donne.get(id) ?? 0) === (actuel.parTirelire.get(id) ?? 0))) return undefined;
@@ -334,6 +349,7 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
       forCharges,
       occurrences: couvertes.map(({ flow: _flow, match: _match, ...o }) => o),
       ...(inconnu ? { unknownBalanceNote: soldeInconnuDit(compte.name, lignes.some((p) => p.advance > 0)) } : {}),
+      ...(clos ? { closedAccount: true as const } : {}),
       oneOff: !!reprend && !amountWithinTolerance(reprend.flow, Math.sign(reprend.flow.amount) * montant).ok,
     },
   };
