@@ -1766,7 +1766,9 @@ export function unknownBalanceAccounts(ledger: Ledger): Account[] {
  * sa fenêtre, ou attendue non reçue. Une opération reprend
  * l'occurrence que désignent son flux et sa date (D88), lue au rythme d'aujourd'hui (#681) : saisie qui la corrige ou la masque, ou
  * opération bancaire qui la réalise. Un revenu saisonnier n'a que ce que ses saisons laissent attendre
- * (`seasonForecast`, #626) : jamais « attendu, non reçu ».
+ * (`seasonForecast`, #626) : jamais « attendu, non reçu ». Un compte n'a pas de passé avant son jour
+ * d'ouverture (`openingDate`, #830) : une occurrence datée d'avant qui serait « attendue, non reçue » n'est
+ * pas rendue.
  */
 export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate, to: ISODate, asOf: ISODate, proposals: Map<string, OccurrenceProposal[]> = occurrenceProposals(ledger)): FlowOccurrence[] {
   // Un relevé ne prouve une absence que sur les jours qu'il couvre (#600) : sans opération importée, la date de lecture.
@@ -1779,6 +1781,7 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
   const reprises = reprisesDuFlux(ledger, flow.id);
   const dates = occurrenceDates(ledger, flow, reprises);
   for (const o of reprises.sort(parId).reverse()) takers.set(dates.get(o.plannedDate!)!, o);
+  const opening = ledger.accounts.find((a) => a.id === flow.accountId)?.openingDate;
   const out: FlowOccurrence[] = [];
   for (const d of validOccurrences(flow, from, to)) {
     const windowEnd = addDays(d, flow.dateWindowDays);
@@ -1788,6 +1791,8 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
     else if (proposees?.some((p) => p.retained)) out.push({ date: d, windowEnd, status: 'aConfirmer', proposals: proposees });
     else {
       const status = windowEnd >= connu ? 'attendue' : 'nonRecue';
+      // Rien ne peut manquer avant l'ouverture du compte (#830).
+      if (status === 'nonRecue' && opening !== undefined && d < opening) continue;
       out.push({ date: d, windowEnd, status, ...(status === 'attendue' && windowEnd < asOf ? { knownUntil: connu } : {}), ...(proposees?.length ? { proposals: proposees } : {}) });
     }
   }

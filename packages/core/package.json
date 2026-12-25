@@ -10,7 +10,12 @@
     "./copilote": "./bin/copilote.ts"
   },
   "imports": {
+    "#lieu": {
+      "tirelire-archive": "./src/lieu-archive.ts",
+      "default": "./src/lieu.ts"
+    },
     "#machine": {
+      "tirelire-archive": "./bin/machine-archive.ts",
       "browser": "./bin/machine-page.ts",
       "default": "./bin/machine.ts"
     }
