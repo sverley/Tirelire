@@ -105,6 +105,48 @@ demande, et l'enregistre d'un trait ; une lecture par la ligne de commande conve
 Quand le format change, la conversion depuis le dernier format publié s'ajoute, et celles qui
 existent mènent au nouveau ; aucune ne se retire sans raison (D30).
 
+### Les références des formats publiés
+
+Une **référence** garde, pour un numéro de format, ce qu'une version en a écrit et ce qu'elle en rendait : un projet
+inventé (D84) qui porte tout ce que le format a, et les chiffres que la ligne de commande en tirait à une date fixe. Un
+test relit chaque référence due avec le code du moment, et rougit au premier écart (D30, C8, #821). Elles sont dans
+`packages/core/test/formats-publies/`, une par numéro, et deux versions au même format ont la même :
+
+- `fichier-<n>/`, pour le format du fichier : le fichier en texte SQL (`*.sqlite` ne se versionne pas), l'état de
+  l'instance qui le tenait, un paquet et sa clé inventée, les chiffres (`lectures.json`) et la description du format
+  (`format.json`) ;
+- `budget-<n>/`, pour la version du budget JSON : le budget, les chiffres d'une base vide où il est appliqué, et la
+  description de ce qu'il porte.
+
+`publies.ts` dit, et lui seul, quel format chaque version numérotée a publié, à partir de laquelle une référence reste due, à
+partir de laquelle rien ne se retire, et l'empreinte de chaque fichier publié.
+
+**Quand le format change**, dans la même PR :
+
+1. monter `FORMAT_VERSION`, ou `BUDGET_JSON_VERSION` ; une table, une colonne, une valeur, un champ JSON ou un réglage
+   ajouté ou retiré sous le même numéro fait rougir le test. Une table du budget change souvent les deux ;
+2. ajouter au projet, dans `projet-invente.mjs`, ce que le format a de nouveau ; le test nomme ce que le fichier ne porte
+   pas ;
+3. écrire la référence du nouveau numéro, depuis `packages/core` :
+
+   ```sh
+   node --experimental-transform-types --no-warnings --import ./bin/resolution-ts.mjs test/formats-publies/ecrire-reference.mjs
+   ```
+
+   Tant qu'aucune version n'a publié ce format, elle se réécrit de même ;
+4. faire ouvrir au code les fichiers des références dues : un test rougit tant que la conversion manque.
+
+**Quand une version se publie**, la PR qui la prépare ajoute à `publies.ts` sa ligne et, si son format est nouveau, les
+empreintes que l'outil affiche. La référence ne change plus alors d'un seul octet. Une règle de calcul changée exprès ne
+réécrit pas les chiffres d'alors : l'écart s'inscrit dans `ecarts.ts`, avec l'issue qui l'a voulu.
+
+**Celles qui restent** : celle du format du code, et celle de tout format publié depuis la `v0.5`. Avant `v1`, une
+référence ne part que si le code cesse d'ouvrir ce format, pour une raison dite dans l'issue qui le décide (D30, #876) :
+`publies.ts` l'inscrit alors dans `retirees`, avec la version qui cesse de l'ouvrir, l'issue et la raison. À partir de
+`v1`, aucune ne part. Le fichier d'une référence due s'ouvre toujours. Son paquet et son budget JSON se lisent si leur
+version est celle du code ; d'une autre, ils peuvent être refusés en le disant avant `v1`, et se lisent à partir de `v1`
+(D30).
+
 ### Ce qui se garde
 
 Une version plus ancienne garde ce qu'une plus récente a écrit et qu'elle ne comprend pas (D100) : dans le
