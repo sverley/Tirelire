@@ -112,8 +112,8 @@
       return;
     }
     refus = undefined;
+    if (!app.applyEcriture(r.ecriture)) return;
     panneau = undefined;
-    app.applyEcriture(r.ecriture);
     const tirelire = `${r.newTirelire ? 'nouvelle tirelire' : 'tirelire'} « ${r.tirelire.name} »`;
     const besoin =
       p.kind === 'recurring'

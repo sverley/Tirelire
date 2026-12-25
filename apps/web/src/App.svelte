@@ -147,6 +147,15 @@
         </div>
       </div>
     {/if}
+    {#if app.avisVentilation}
+      <!-- Une ventilation venue d'une version plus récente (D100, #43) : un geste l'a laissée telle quelle, ou a été refusé. -->
+      <div class="card warn" role="alert">
+        <p style="margin-top:0">{app.avisVentilation}</p>
+        <div class="actions" style="margin-bottom:0">
+          <button class="btn small" onclick={() => (app.avisVentilation = undefined)}>Fermer</button>
+        </div>
+      </div>
+    {/if}
     {#if app.refusAdresse}
       <!-- Un budget JSON porté par l'adresse d'ouverture, refusé (#367) : l'assistant ne s'est pas ouvert et rien n'a changé. -->
       <div class="card warn" role="alert">

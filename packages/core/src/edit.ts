@@ -10,6 +10,7 @@
  * ici plutôt que dans l'interface, pour que l'invariant tienne aussi quand une règle ou une action
  * groupée écrit une ventilation.
  */
+import { memeStructure, MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import type { Cents, SubOperation, Id, ISODate, Operation, ReplenishmentKind, Share } from './model.js';
 import { alive } from './model.js';
 import type { Ledger } from './model.js';
@@ -30,6 +31,13 @@ export interface SubOperationDraft {
 }
 
 export class EditError extends Error {}
+
+/** La division changerait une ventilation venue d'une version plus récente (D100, #43). */
+export class DivisionProtegee extends EditError {
+  constructor() {
+    super(`${MESSAGE_PROTEGEE} Rien n’a été écrit.`);
+  }
+}
 
 /**
  * Modification manuelle d'une opération : les champs donnés sont appliqués et l'opération est
@@ -133,5 +141,10 @@ export function editDivision(
   }
   const removed = existing.filter((s) => !keep.has(s.id));
   patch.removedSubOperations = [...removed, ...removed.flatMap((s) => descendantsOf(subs, s.id))].map((s) => s.id);
+  if (ventilationsProtegees(subs).size) {
+    const retirees = new Set(patch.removedSubOperations);
+    const apres = new Map([...subs.filter((s) => !retirees.has(s.id)), ...patch.subOperations].map((s) => [s.id, s]));
+    if (!memeStructure(subs, [...apres.values()])) throw new DivisionProtegee();
+  }
   return patch;
 }

@@ -181,6 +181,8 @@ describe('[niveau 2] #630 · le fichier et la synchronisation (points 12 et 13)'
     const ligne = (r: object) => () => s.upsert('reportTemplates', { id: 'x', name: 'X', ...r } as ReportTemplate);
     for (const r of [{}, { follows: 'general', blocks: BLOCS }, { follows: 'general', description: 'Non.' }, { blocks: [] }, { blocks: [{ block: '' }] }, { blocks: [{ block: 'durationTotals', options: { periods: 0 } }] }, { follows: 'general', scope: { needs: [] } }]) {
       expect(ligne(r), JSON.stringify(r)).toThrow(/report_templates\./);
+      // Un champ inconnu ne se refuse plus à la réception : il se garde (#43, D100).
+      if ('scope' in r) continue;
       const v = Object.fromEntries(Object.entries({ name: 'X', ...r }).map(([k, x]) => [k, typeof x === 'string' ? x : JSON.stringify(x)]));
       expect(() => s.receive([{ t: 'report_templates', id: 'x', hlc: '1930000000000:0000:b', v }], { senderKnowledge: {} }), JSON.stringify(r)).toThrow(/report_templates\./);
     }

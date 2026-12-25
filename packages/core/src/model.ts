@@ -801,6 +801,12 @@ export interface SubOperation {
    */
   date?: ISODate;
   deletedAt?: string;
+  /**
+   * Ce que cette part porte et que seule une version plus récente comprend, tel que le fichier le garde : la
+   * ventilation de son opération ne se redécoupe pas ici (D100, `protection.ts`). Rien d'autre que le dépôt n'en lit le
+   * contenu ; une part neuve qui recopie celle-ci le garde.
+   */
+  fromNewer?: Record<string, string | number | null>;
 }
 
 /** Ligne fixe (raccourci de lecture). */

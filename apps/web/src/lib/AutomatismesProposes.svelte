@@ -57,8 +57,9 @@
       message = r.message;
       return;
     }
-    const n = r.proposal.wouldClassify.length;
-    app.applyEcriture(r.ecriture);
+    const laissees = new Set(r.ecriture.protegees);
+    const n = r.proposal.wouldClassify.filter((o) => !laissees.has(o.operationId)).length;
+    if (!app.applyEcriture(r.ecriture)) return;
     message = `Automatisme « ${p.counterpart} » enregistré · ${n} opération${s(n)} classée${s(n)} en « ${categorie(p.action.categoryId)} ».`;
   }
 

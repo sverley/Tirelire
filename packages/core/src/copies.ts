@@ -6,6 +6,7 @@
  * les lignes du fichier, le lien au bout de la chaîne, sans défaire la copie (`surLectureUnie`).
  */
 import { partKey } from './ids.js';
+import { gardeInconnu } from './protection.js';
 import type { Patch } from './matching.js';
 import { alive, crossedResumptions, withCountedOtherSides, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
 import { liveSubOperations } from './suboperations.js';
@@ -235,7 +236,7 @@ export function surLectureUnie<P extends Patch>(ledger: Ledger, geste: (uni: Led
         if (o.transferAccountId && !next.transferAccountId) next.transferAccountId = o.transferAccountId;
         if (!liveSubOperations(ledger.subOperations).some((s) => s.operationId === c.id)) {
           const parts = new Map(liveSubOperations(u.ledger.subOperations).map((s) => [s.id, s]));
-          for (const s of patch.subOperations) parts.set(s.id, s);
+          for (const s of patch.subOperations) parts.set(s.id, gardeInconnu(parts.get(s.id), s));
           for (const id of patch.removedSubOperations ?? []) parts.delete(id);
           subOperations.push(...copiedVentilation([...parts.values()], o.id, c.id));
         }

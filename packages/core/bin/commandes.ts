@@ -19,6 +19,7 @@ import * as coeur from '../src/index.js';
 import {
   ALERT_CODES,
   FORMAT_VERSION,
+  OLDEST_READ,
   RELAY_STOPPED_TEXT,
   TOO_RECENT_DEPOSIT_TEXT,
   UNANSWERED_REQUEST_TEXT,
@@ -75,7 +76,6 @@ import {
   uuidv7,
   withIdSource,
   BETA,
-  HLC_COLUMN,
   JOUR_DE_L_EXEMPLE,
   TABLES,
   TEXTE_DU_RAPPEL,
@@ -196,6 +196,7 @@ import {
   budgetPeriodContaining,
   computePlan,
   decrireProbleme,
+  direLaissees,
   estDate,
   exampleLedger,
   gapsBetweenOtherAccounts,
@@ -846,7 +847,8 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
       ...(c.comptePrincipal ? ['compte principal absent : il naît à son défaut'] : []),
       ...(c.identite ? ['identité du jeu de données absente : tirée par l’ouverture'] : []),
     ];
-    return { code: 0, lignes: [`${chemin} : s’ouvre.${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`)] };
+    const gardees = verdict.gardees.length ? [`${verdict.gardees.length} valeur(s) d’une version plus récente ne passe(nt) pas la vérification : gardée(s) telle(s) quelle(s), sans servir.`, ...verdict.gardees.map((p) => `  - ${decrireProbleme(p)}`)] : [];
+    return { code: 0, lignes: [`${chemin} : s’ouvre.${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`), ...gardees] };
   }
   return {
     code: 1,
@@ -1005,7 +1007,7 @@ async function lireInstance(chemin: string, octets: Uint8Array): Promise<{ brut:
   }
   if (!g || typeof g !== 'object' || g.format !== INSTANCE_FORMAT || typeof g.instance?.siteId !== 'string' || typeof g.fichier !== 'string')
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
-  if (g.version !== FORMAT_VERSION)
+  if (typeof g.version !== 'number' || g.version < OLDEST_READ || g.version > FORMAT_VERSION)
     throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJourPourUneInstance}, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
   return { brut, ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
 }
@@ -1158,11 +1160,7 @@ function etat(store: LedgerStore): Map<string, RowState> {
 
 /** Toutes les lignes d'un dépôt, celles sans horloge comprises : le compte principal à son défaut (D40). */
 function etatEntier(store: LedgerStore): Map<string, RowState> {
-  const lignes: RowState[] = [
-    ...Object.values(TABLES).flatMap((t) => store.query(`SELECT * FROM ${t.name}`).map(({ id, [HLC_COLUMN]: hlc, ...v }) => ({ t: t.name, id: String(id), hlc: String(hlc ?? ''), v: v as Record<string, SqlValue> }))),
-    ...store.query(`SELECT key, value, ${HLC_COLUMN} AS hlc FROM settings`).map((r) => ({ t: 'settings', id: String(r['key']), hlc: String(r['hlc'] ?? ''), v: { value: r['value'] as SqlValue } })),
-  ];
-  return new Map(lignes.map((r) => [`${r.t}\u0000${r.id}`, r]));
+  return new Map([...store.allRows()].map((r) => [`${r.t}\u0000${r.id}`, r]));
 }
 
 /**
@@ -1284,6 +1282,7 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
         if (err instanceof RowRefused || err instanceof FormatRefused) throw new Arret(1, err.message);
         throw err;
       }
+      if (store.laissees.size) rendu = { ...rendu, leftAsIs: { operationIds: [...store.laissees], message: direLaissees(store.laissees.size) } };
       const changes = session.store === store ? changements(avant, etat(store)) : changements(session.absent ? new Map() : etatEntier(store), etatEntier(session.store));
       if (io.page) {
         const apres = etat(store);
@@ -1879,7 +1878,7 @@ function refusEntier(p: Patch): void {
 
 /** Écrit l'écriture d'un geste ; rien à écrire : refus, code 1. */
 function ecrire(store: LedgerStore, e: Ecriture, rien: string): void {
-  if (!writeEcriture(store, e)) throw new Arret(1, `${rien} Rien n’a été écrit.`);
+  if (!writeEcriture(store, e)) throw new Arret(1, `${direLaissees(store.laissees.size) || rien} Rien n’a été écrit.`);
 }
 
 const refusRendus = (p: Patch) => (p.refus ?? []).map((r) => ({ ...(r.operationId ? { operationId: r.operationId } : {}), message: r.message, byOperationId: r.rapprocheuse.id }));
@@ -7239,6 +7238,13 @@ export interface Interne {
 export const INTERNES: readonly Interne[] = [
   {
     raison: 'afficher',
+    dit: 'une ventilation venue d’une version plus récente (D100, #43) : le geste refusé, et le nombre d’opérations laissées telles quelles, que toute commande qui écrit rend, « leftAsIs »',
+    fonctions: [
+      coeur.direLaissees, coeur.VentilationProtegee,
+    ],
+  },
+  {
+    raison: 'afficher',
     dit: 'un patron de rapport dit à l’écran (#733) : les blocs que le panneau propose, un bloc et ses options en mots, ce qui sera enregistré lié ou personnel, et ce qu’une mise à jour a changé depuis ce que cet appareil a montré',
     fonctions: [
       coeur.composableBlocks, coeur.blockName, coeur.periodsInWords, coeur.optionsInWords, coeur.blockInWords,
@@ -7293,7 +7299,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
     ],
   },
   {
@@ -7324,7 +7330,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
       coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,
       coeur.withPlannedOperations, coeur.estHorodatage, coeur.feuillesDe, coeur.problemeDeForme,
-      coeur.referencesDe, coeur.settingProblem, coeur.bankMultiAccountProfile, coeur.guessColumns,
+      coeur.referencesDe, coeur.settingProblem, coeur.estObjet, coeur.estUnReglage, coeur.tableByName, coeur.bankMultiAccountProfile, coeur.guessColumns,
       coeur.guessDateFormat, coeur.guessHeaderRow, coeur.labelSimilarity, coeur.matchAccountByNumber, coeur.seulDeCeNom,
       coeur.newProfileFromRows, coeur.normalizeAccountNumber, coeur.parseDateCell, coeur.parseRows,
       coeur.prepareImport, coeur.readBudgetPeriod, coeur.hasRealTransfer, coeur.shortfallsWithin,

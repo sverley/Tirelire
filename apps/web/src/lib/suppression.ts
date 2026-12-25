@@ -32,6 +32,5 @@ export function supprimerOperations(demandees: string[], question?: string): boo
     if (!confirm(texte)) return false;
   } else if (question && !confirm(question + aussi)) return false;
   const { ecriture } = removeOperations(app.ledger, ids, true);
-  if (ecriture) app.applyEcriture(ecriture);
-  return true;
+  return !ecriture || app.applyEcriture(ecriture);
 }

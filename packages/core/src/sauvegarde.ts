@@ -9,7 +9,7 @@ import { addDays, diffDays, minDate } from './dates.js';
 import { uuidv7 } from './ids.js';
 import type { ISODate, Ledger, Settings } from './model.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
-import { HLC_COLUMN, LEDGER_KEYS, TABLES } from './schema.js';
+import { EXTRA_ROWS_TABLE, HLC_COLUMN, LEDGER_KEYS, TABLES } from './schema.js';
 import type { InstanceState, LedgerStore } from './store.js';
 
 /**
@@ -20,21 +20,24 @@ import type { InstanceState, LedgerStore } from './store.js';
  * d'horloge (D40). Elle ne lit que le fichier : rien de l'instance n'y entre.
  */
 export function marqueDesDonnees(store: LedgerStore): string {
-  const tables = [...Object.values(TABLES).map((t) => ({ nom: t.name, cle: 'id' })), { nom: 'settings', cle: 'key' }];
-  let n = 0;
+  // Le même ordre pour toutes les versions : celle qui range à part ce qu'elle ne comprend pas (D100) a la même marque.
+  const lignes: string[] = [];
+  const lire = (table: string, cle: string, depuis: string) => {
+    for (const r of store.query(`SELECT ${table} AS t, ${cle} AS c, ${HLC_COLUMN} AS h FROM ${depuis} WHERE ${HLC_COLUMN} <> ''`)) lignes.push(`${String(r['t'])}\u0000${String(r['c'])}\u0000${String(r['h'])}\u0001`);
+  };
+  for (const t of Object.values(TABLES)) lire(`'${t.name}'`, 'id', t.name);
+  lire(`'settings'`, 'key', 'settings');
+  lire('"table"', 'id', EXTRA_ROWS_TABLE);
+  lignes.sort();
+  const n = lignes.length;
   let a = 0x811c9dc5;
   let b = 0x9747b28c;
-  for (const { nom, cle } of tables) {
-    for (const r of store.query(`SELECT ${cle} AS c, ${HLC_COLUMN} AS h FROM ${nom} WHERE ${HLC_COLUMN} <> '' ORDER BY ${cle}`)) {
-      n++;
-      const s = `${nom}\u0000${String(r['c'])}\u0000${String(r['h'])}\u0001`;
-      for (let i = 0; i < s.length; i++) {
-        const c = s.charCodeAt(i);
-        a = Math.imul(a ^ c, 0x01000193) >>> 0;
-        b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
-      }
+  for (const s of lignes)
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      a = Math.imul(a ^ c, 0x01000193) >>> 0;
+      b = Math.imul(b ^ c, 0x5bd1e995) >>> 0;
     }
-  }
   return n ? `${n}.${a.toString(16)}.${b.toString(16)}` : '';
 }
 
