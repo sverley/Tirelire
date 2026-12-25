@@ -30,7 +30,7 @@
     relu = false;
     vue = relire(suite);
   }
-  const cocherTirelire = (id: string, coche: boolean) => changer({ ...choix, tirelires: { ...choix.tirelires, [id]: coche } });
+  const cocherTirelire = (id: string, oui: boolean) => changer({ ...choix, tirelires: { ...choix.tirelires, [id]: oui } });
   const changerRetour = (id: string, x: { checked: boolean }) => changer({ ...choix, returns: { ...choix.returns, [id]: { ...choix.returns?.[id], ...x } } });
   /** Choisir une tirelire coche la ligne ; revenir à « aucune » rend la proposition d'origine. */
   function choisirTirelire(r: ConsolidationReturn, tirelireId: string) {
