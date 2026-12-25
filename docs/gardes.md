@@ -308,7 +308,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -349,10 +349,16 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   réponse s'affiche comme du texte et ne charge rien ; rien de la conversation n'est gardé, ni dans le
   navigateur, ni dans le fichier, ni dans un paquet (D103, #616).
   Témoin rouge : « témoin rouge · un échange parti sans message »
+- **Harnais** · `packages/core/test/synchroniser-562-harnais.test.ts` — par la ligne de commande, rien ne part
+  vers le relais avant que la synchronisation proposée soit validée, même vers la machine ; validée, rien ne part
+  qu'aux adresses que la proposition a dites, redirection comprise, et seulement `site`, un pseudonyme, et l'enveloppe
+  chiffrée ; tout changement depuis la proposition la refuse sans requête ; aucune sortie, d'erreur comprise, ne
+  porte la clé, le salon ni une invitation (#562).
+  Témoin rouge : « témoin rouge · une synchronisation qui interroge le relais avant d’être validée »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `apps/web/src/lib/relay.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -463,6 +469,12 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   gardé à côté ; une invitation pour un autre jeu l'ouvre à côté, ou lui donne la clé s'il est déjà tenu, sans
   toucher à celui que l'on quitte, dont rien ne part (D88, D100, #299).
   Témoin rouge : « témoin rouge · un autre jeu qui prend la place du premier »
+- **Harnais** · `packages/core/test/synchroniser-562-harnais.test.ts`, `apps/hebergement/synchroniser-562-harnais.test.mjs` — une
+  ligne de commande et une application convergent sans perte par le relais PHP et par le relais Node, dans les deux
+  sens : relais coupé en route, commande tuée en plein échange, clé changée de chaque côté, l'annonce faite même après un
+  ancien relais muet, fichier remplacé par un plus ancien ; un fichier, ou ce qui décrit l'instance, changé pendant
+  l'échange n'est pas écrasé (D58, #562).
+  Témoin rouge : « témoin rouge · une synchronisation coupée qui retient sa lecture sans en écrire les lignes »
 - **Harnais** · `apps/web/test/compte-principal.test.ts` — le compte principal existe dans toute
   base, même vide, sous la même identité partout ; ce qui est renseigné l'emporte sur le défaut,
   quel que soit l'ordre de naissance des deux bases (#209).
@@ -558,8 +570,7 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · la synchronisation hors du fichier par la ligne de commande, par le relais et en
-  direct (#562, #564).
+- **À bâtir** · la synchronisation en direct par la ligne de commande (#564).
 - **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
@@ -600,7 +611,7 @@ Chemins : `apps/web/src/**/*.svelte`, `apps/web/src/**/*.ts`
 
 ## C3 · Une application web se sert depuis une adresse sûre
 
-Chemins : `apps/web/src/lib/relay.ts`, `packages/core/src/copilote.ts`, `packages/core/src/adresse.ts`, `apps/web/vite.config.ts`, `apps/relay/**`, `apps/hebergement/**`, `.github/workflows/**`
+Chemins : `packages/core/src/relais.ts`, `packages/core/src/copilote.ts`, `packages/core/src/adresse.ts`, `apps/web/vite.config.ts`, `apps/relay/**`, `apps/hebergement/**`, `.github/workflows/**`
 
 - **Harnais** · `apps/hebergement/verifier.sh`, `apps/hebergement/verifier.test.mjs` — après chaque
   dépôt — `main` à la racine de la recette, une version publiée en production (#233) —, le site en

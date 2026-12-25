@@ -16,7 +16,7 @@
   import BarrePartagee from '../lib/graphiques/BarrePartagee.svelte';
   import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
   import { gesteDuPlan } from '../lib/avertissements';
-  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
+  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -149,6 +149,18 @@
    */
   const virementsQuiSeProposent = $derived(transfersToOrderByAccount(alertes));
 
+  /** Le premier virement d'un ordre nouveau reporté à la période suivante, et pourquoi (#28, point 6). */
+  const premierVirement = (r: { start: string; missed: string }) => `Premier virement attendu le ${shortDate(r.start)} : le relevé ne montre pas celui du ${shortDate(r.missed)}.`;
+
+  /** Ce que le panneau dit du premier virement quand il diffère de ce que dit la carte, au montant saisi (#28, point 6). */
+  function avisDuPanneau(t: PlanTransfer, montant: number): string | undefined {
+    const carte = proposedOrder(app.ledger, plan, t)?.postponed;
+    const saisi = orderPostponement(app.ledger, plan, t, montant);
+    if (saisi?.start === carte?.start) return undefined;
+    if (saisi) return premierVirement(saisi);
+    return `Premier virement attendu le ${shortDate(carte!.missed)} : à ce montant, un débit du relevé peut être ce virement.`;
+  }
+
   /** Ce que montre le panneau, exactement (point 4). */
   function enregistrerPanneau(t: PlanTransfer, montant: number, allocation: AllocationLine[]) {
     const flow = recordOrderPanel(app.ledger, plan, t, app.newId(), montant, allocation);
@@ -249,7 +261,7 @@
       <div class="row">
         <div class="label">
           <strong>{t.accountName}</strong>
-          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
+          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{:else if t.accountClosedOn} · compte clos le {longDate(t.accountClosedOn)} : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
         </div>
         <div class="{moneyClass(-t.permanent)}" style="font-size:18px">{money(t.permanent)}</div>
       </div>
@@ -305,7 +317,9 @@
           <div class="proposition">
             <div class="row"><div class="label">{t.bankOrder ? 'Ordre que le plan propose' : 'Ordre permanent proposé'}<span class="sub">arrondi au pas au-dessus de {money(t.permanent)}</span></div><div class="num">{money(t.proposal.amount)}</div></div>
             <VentilationOrdre montant={t.proposal.amount} allocation={t.proposal.allocation} compte={t.accountName} {noms} charges={t.charges} />
-            {#each [proposedOrder(app.ledger, plan, t)].filter((x) => !!x) as aPoser (aPoser.flow.id)}<ConsigneOrdre ordre={aPoser.flow} libelleDejaDit={aPoser.labelAlreadyShown} />{/each}
+            {#each [proposedOrder(app.ledger, plan, t)].filter((x) => !!x) as aPoser (aPoser.flow.id)}<ConsigneOrdre ordre={aPoser.flow} libelleDejaDit={aPoser.labelAlreadyShown} />
+              {#if aPoser.postponed}<p class="small premier-virement" style="margin:0">{premierVirement(aPoser.postponed)}</p>{/if}
+            {/each}
             {#if !t.bankOrder && virementsQuiSeProposent.get(t.accountId)?.length}
               {@const virements = virementsQuiSeProposent.get(t.accountId)!}
               <!-- Un virement importé vers ce compte peut devenir l'ordre (#435, point 9) : il se lit, avec sa proposition, sur l'écran Opérations. -->
@@ -361,6 +375,7 @@
             {noms}
             charges={surProposition ? t.charges : undefined}
             suivre={surProposition ? (m) => proposedOrderAllocation(plan, t, m) : undefined}
+            avis={surProposition ? (m) => avisDuPanneau(t, m) : undefined}
             onenregistrer={(m, al) => enregistrerPanneau(t, m, al)}
             onannuler={() => (ordreEdite = undefined)}
           >

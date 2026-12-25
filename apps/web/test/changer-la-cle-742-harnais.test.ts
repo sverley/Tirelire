@@ -1,5 +1,5 @@
 // Harnais d'audit de #742 : niveaux 0 et 1, cité en entier par le registre (I8, docs/gardes.md).
-// Il est ici, et non au cœur, parce que le client du relais y est. Hors registre :
+// Il est ici, et non au cœur, parce que son relais d'essai y est (`salonDEssai.ts`). Hors registre :
 // `changer-la-cle-742-ecran-harnais.test.ts`, et `changer-cle-cli-742-harnais.test.ts` dans packages/core/test.
 /** Après un changement de clé : qui l'apprend, qui retrouve tout, et qui n'a plus rien (#742, points 1 à 6). Tests du codeur retenus et complétés. */
 import { describe, expect, it, vi } from 'vitest';
@@ -7,7 +7,7 @@ import {
   changeDatasetKey, createInvitation, exportBundle, keyId, LedgerStore, makeBundleFile, memoryTransportPair, needsNewInvitation, openMessage, pendingKeyNotices, readInvitation,
   receiveBundleFile, receiveDeposits, relayRoom, runSync, sealMessage,
 } from '@tirelire/core';
-import { announceKeyChange } from '../src/lib/relay';
+import { announceKeyChange } from '@tirelire/core';
 import { copie, deposer, deposes, ecrire, groupe, invite, lignes, neuf, relais, sync } from './salonDEssai';
 
 const REMPLACEE = 'La clé de ce jeu a été remplacée. Demandez une nouvelle invitation. Vos données sont toujours là.';

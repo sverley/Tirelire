@@ -24,6 +24,7 @@
     bufferPart,
     tirelireBalance,
     tirelireRealPosition,
+    tirelireValidityState,
     indexLedger,
     dueDatePaidBy,
     isOnce,
@@ -358,8 +359,19 @@
     etatsVisibles[validityState(n, app.asOf)] = true;
     startEditNeed(n);
   }
+  /** Le placement d'une tirelire qui vise encore un compte clos (#12) : le panneau de la tirelire s'ouvre. */
+  function ouvrirLePlacement(id: string) {
+    const e = tirelires.find((x) => x.id === id);
+    if (!e) return;
+    etatsVisibles[tirelireValidityState(e, idx, app.asOf)] = true;
+    startEdit(e);
+  }
   if (demande?.quoi === 'besoin') ouvrirLeBesoin(demande.id);
-  onMount(() => montrerLaCible('data-panneau-besoin', demande?.quoi === 'besoin' ? demande.id : undefined, 'select, input'));
+  if (demande?.quoi === 'placement') ouvrirLePlacement(demande.id);
+  onMount(() => {
+    montrerLaCible('data-panneau-besoin', demande?.quoi === 'besoin' ? demande.id : undefined, 'select, input');
+    montrerLaCible('data-panneau-tirelire', demande?.quoi === 'placement' ? demande.id : undefined, 'select, input');
+  });
 </script>
 
 <RetourConfiguration />
@@ -394,7 +406,7 @@
 <FiltreEtat bind:value={etatsVisibles} counts={états} quoi="les tirelires" />
 
 {#snippet editeurTirelire()}
-  <form class="edit attached" use:revealed onsubmit={(e) => save(e)} oninput={() => (reportQuestion = undefined)} onchange={() => (reportQuestion = undefined)}>
+  <form class="edit attached" data-panneau-tirelire={editing?.id} use:revealed onsubmit={(e) => save(e)} oninput={() => (reportQuestion = undefined)} onchange={() => (reportQuestion = undefined)}>
     <p class="titre-panneau">{titre}</p>
     <div class="grid">
       <div class="f" style="grid-column:1/-1">

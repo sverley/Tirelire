@@ -1,5 +1,5 @@
 // Harnais d'audit de #673 : niveaux 0 et 1, cité en entier par le registre (I8, docs/gardes.md). Tests du codeur retenus et complétés.
-// Il est ici, et non au cœur, parce que le client du relais y est. L'autre moitié du registre, le contrat des deux relais :
+// Il est ici, et non au cœur, parce que son relais d'essai y est (`salonDEssai.ts`). L'autre moitié du registre, le contrat des deux relais :
 // `apps/hebergement/contrat-relais-673-harnais.test.mjs`. Hors registre : `contrat-du-relais-673-ecran-harnais.test.ts`.
 /** L'instance retrouve ce qui lui manque (#673, points 8 à 15), par le vrai client du relais, contre un relais en mémoire au même contrat. Données inventées (D84). */
 import initSqlJs from 'sql.js';
@@ -8,7 +8,7 @@ import {
   awaitingRest, changeDatasetKey, createInvitation, exportBundle, instanceApresRemplacement, joinWithInvitation, LedgerStore, openMessage, readInvitation, relayRoomAt, requestUnanswered, roomCursor,
   sealMessage, setRelayAddress, type InstanceState, type RowState,
 } from '@tirelire/core';
-import { relaySync } from '../src/lib/relay';
+import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const UN = 'https://relais.exemple.invalid/un';

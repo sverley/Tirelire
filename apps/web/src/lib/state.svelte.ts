@@ -18,6 +18,7 @@ import {
   nomDeLaCopie,
   noterSauvegarde,
   noterSynchronisation,
+  announceKeyChange,
   fileEffect,
   invitationEffect,
   type FileEffect,
@@ -92,7 +93,6 @@ import { viderLesAbris } from './abri';
 import { oublierLesReperes } from './rapport/reperes';
 import { accueillir, creerLeJeu, DejaTenu, JeuRefuse, jeuAOuvrir, lieuDe, lireLesJeux, PREMIER, problemeDeNom, renommerLeJeu, retenirLeJeu, retirerLeJeu, type Jeu, type Tenus } from './jeux';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
-import { announceKeyChange } from './relay';
 import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
@@ -122,8 +122,8 @@ export interface SuiteDeRejoindre {
   offre?: string | undefined;
 }
 
-/** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le groupe « À ajuster » du Bilan. */
-export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre'; id: string };
+/** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
+export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre' | 'placement' | 'flux' | 'compte'; id: string };
 
 class AppState {
   /**
@@ -886,6 +886,13 @@ class AppState {
   saisirSoldeDuCompte(accountId: string): void {
     this.compteASaisir = accountId;
     this.go('accounts');
+  }
+
+  /** Mène au panneau d'un compte, depuis « À ajuster » (#12, point 11). */
+  ouvrirLeCompte(accountId: string): void {
+    this.aCorriger = { quoi: 'compte', id: accountId };
+    this.go('accounts');
+    window.scrollTo(0, 0);
   }
 
   /** Change d'onglet principal : repart d'une pile vide (nouveau contexte de navigation). */

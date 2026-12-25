@@ -14,7 +14,7 @@
  */
 import type { AdjustmentAnswer, Category, Cents, Id, ISODate, Ledger, Need, Operation, PlacementPart, PlannedFlow, SubOperation, Tirelire } from './model.js';
 import { activeAt, alive, dueDateFlowForNeed, needActive, needName, realizedOccurrence } from './model.js';
-import { componentsBeforeDotation, dotationAccount, indexLedger, needCruise, placementGapsAt, settledForTirelire, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
+import { componentsBeforeDotation, dotationAccount, indexLedger, needCruise, placementGapsAt, tirelireComponents, tirelireTimeline, withoutGap, type LedgerIndex } from './balances.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, previousPeriod, type Period } from './periods.js';
 import { addDays, addMonths, maxDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -453,7 +453,7 @@ function placementOf(components: Map<Id, Cents>): PlacementPart[] {
 
 /** À cette position de la tirelire, l'écart entre ces deux comptes, dans ce sens (D20) ; rien s'il n'y en a pas. */
 function gapBetween(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents>, pair: AccountPair) {
-  const gaps = pairGaps(e, placementGapsAt(e, position, idx).filter((g) => !settledForTirelire(e, idx.accountsById.get(g.accountId))), ledger.settings.transferThreshold ?? 0);
+  const gaps = pairGaps(e, placementGapsAt(e, position, idx).filter((g) => !withoutGap(e, g.accountId, idx)), ledger.settings.transferThreshold ?? 0);
   return gaps.find((g) => g.fromAccountId === pair.fromAccountId && g.toAccountId === pair.toAccountId);
 }
 
@@ -464,7 +464,7 @@ function gapOpen(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id
 
 export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementAdjustmentProposal[] {
   if (nothingToSay(ledger) || !alive(ledger.tirelires).some((t) => t.placement.length > 0)) return [];
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   // Sans compte principal, le premier compte du placement reçoit les dotations : le changer déplacerait l'argent.
   if (!idx.principal) return [];
   const { lue, precedente } = readPeriods(ledger, today);
@@ -475,7 +475,8 @@ export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementA
     if (g.status !== 'todo' || g.before || e.placement.length === 0 || out.some((x) => x.tirelireId === e.id)) continue;
     if (!known(g.fromAccountId) && !known(g.toAccountId)) continue;
     if (![lue, precedente].every((p) => gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, p), g)) || arrivals(e, idx, g.toAccountId, precedente.start, today).length > 0) continue;
-    const position = tirelireComponents(e, idx, today);
+    // Un compte clos ne se propose pas au placement, même si l'argent y est encore (#12).
+    const position = new Map([...tirelireComponents(e, idx, today)].filter(([id]) => !idx.closedAccounts.has(id)));
     if (position.size === 0 || [...position].some(([id, amount]) => amount < 0 || !idx.accountsById.has(id))) continue;
     out.push({
       tirelireId: e.id,
@@ -614,7 +615,7 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
   const then = a.date < today ? a.date : today;
   const refused = placementAdjustments(ledger, then).find((y) => y.tirelireId === x.tirelireId);
   if (refused) return refused.fromAccountId === x.fromAccountId && refused.toAccountId === x.toAccountId;
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
   return gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, budgetPeriodContaining(then, ledger.settings.periodStartDay)), x);
 }
@@ -625,7 +626,7 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
  * en est sorti, dépense ou virement : une dotation déjà dépensée ne creuse pas l'écart.
  */
 function grownByDotations(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): Cents {
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
   const dot = dotationAccount(e, idx);
   let paid = 0;
@@ -648,7 +649,7 @@ function grownByDotations(ledger: Ledger, today: ISODate, x: PlacementAdjustment
  */
 function gapFilled(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal, a: AdjustmentAnswer): boolean {
   const startDay = ledger.settings.periodStartDay;
-  const idx = indexLedger(ledger);
+  const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
   const known = [x.fromAccountId, x.toAccountId].map((id) => knownUntil(ledger, id, today) ?? '').sort()[1]!;
   const geste = budgetPeriodContaining(a.date, startDay);

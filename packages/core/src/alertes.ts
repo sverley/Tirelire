@@ -25,6 +25,7 @@ import { addDays, diffDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { PLAN_WARNING_CODES, type Plan, type PlanWarning } from './plan.js';
+import type { ClosedAccountRef, ClosedAccountRemainder } from './comptes-clos.js';
 import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './lecture-budget.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
 import { missingFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
@@ -349,7 +350,12 @@ export type PlanWarningAlert =
       /** Ce que le budget demande ; zéro quand il ne demande plus rien. */
       requested: Cents;
       accountRetired: boolean;
+      /** La clôture d'un compte clos (#12) ; absente des autres. */
+      accountClosedOn?: ISODate;
     }>
+  | InPlan<{ code: 'closedAccountPlacement'; tirelireId: Id; tirelireName: string; /** Les comptes clos où elle est encore placée (#12). */ accounts: ClosedAccountRef[] }>
+  | InPlan<{ code: 'closedAccountFlow'; flowId: Id; flowName: string; /** Les comptes clos que ce flux désigne encore (#12). */ accounts: ClosedAccountRef[] }>
+  | InPlan<{ code: 'closedAccountBalance' } & Omit<ClosedAccountRemainder, 'message'>>
   | InPlan<{
       code: 'bankOrderPartDrift';
       accountId: Id;
@@ -1055,8 +1061,14 @@ function planWarningAlert(ledger: Ledger, plan: Plan, lu: BudgetPeriodReading, w
       return { code: w.code, ...base, accountId: w.accountId!, accountName: compte(w.accountId), amount: w.amount ?? 0 };
     case 'bankOrderDrift': {
       const t = plan.transfers.find((x) => x.accountId === w.accountId)!;
-      return { code: w.code, ...base, accountId: t.accountId, accountName: t.accountName, recorded: t.bankOrder!.amount, requested: t.permanent, accountRetired: !!t.accountRetired };
+      return { code: w.code, ...base, accountId: t.accountId, accountName: t.accountName, recorded: t.bankOrder!.amount, requested: t.permanent, accountRetired: !!t.accountRetired, ...(t.accountClosedOn ? { accountClosedOn: t.accountClosedOn } : {}) };
     }
+    case 'closedAccountPlacement':
+      return { code: w.code, ...base, tirelireId: w.tirelireId!, tirelireName: ledger.tirelires.find((t) => t.id === w.tirelireId)!.name, accounts: w.closedAccounts! };
+    case 'closedAccountFlow':
+      return { code: w.code, ...base, flowId: w.flowId!, flowName: ledger.plannedFlows.find((f) => f.id === w.flowId)!.name, accounts: w.closedAccounts! };
+    case 'closedAccountBalance':
+      return { code: w.code, period: plan.period, ...w.remainder! };
     case 'bankOrderPartDrift': {
       const t = plan.transfers.find((x) => x.accountId === w.accountId)!;
       const part = t.bankOrder!.parts.find((x) => x.tirelireId === w.tirelireId)!;

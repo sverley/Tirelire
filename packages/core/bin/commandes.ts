@@ -7,7 +7,7 @@
  * Les lectures ouvrent un fichier comme l'application l'ouvre (D58), ou l'exemple de l'application en
  * mémoire (D89), et rendent en JSON ce que le cœur calcule, à une date de lecture (D52) : la commande ne
  * calcule rien elle-même. Le fichier est lu sur la machine ; rien n'y est écrit, et rien ne sort de la
- * machine (I7).
+ * machine (I7). Une seule commande en sort : `synchroniser`, vers le relais, sur validation (#562).
  *
  * Le copilote de l'application se sert de la même table, sur les données que la page tient (`Io.page`,
  * `copilote.ts`, D103, #615) : elle se charge donc aussi dans une page, sans module de Node (`#machine`).
@@ -18,6 +18,27 @@ import * as coeur from '../src/index.js';
 import {
   ALERT_CODES,
   FORMAT_VERSION,
+  RELAY_STOPPED_TEXT,
+  TOO_RECENT_DEPOSIT_TEXT,
+  UNANSWERED_REQUEST_TEXT,
+  awaitingRest,
+  declineRelay,
+  depositsDue,
+  holdsInvitation,
+  joinThroughRelay,
+  joinWithoutRelay,
+  needsNewInvitation,
+  noteArrival,
+  pendingKeyNotices,
+  relayAddressProblem,
+  relayDeclined,
+  relayRoomAt,
+  relaySync,
+  relayWarning,
+  requestUnanswered,
+  skippedDepositsText,
+  type DepositsResult,
+  type Invitation,
   FormatRefused,
   LedgerStore,
   RowRefused,
@@ -103,6 +124,7 @@ import {
   nextPeriod,
   orderInstruction,
   orderPanelStart,
+  orderPostponement,
   orderPartsOf,
   orderToPlace,
   plannedCorrection,
@@ -372,6 +394,8 @@ import {
   categoryRows,
   closedAccountRefusal,
   closedAccountUsers,
+  CLOSING_GESTURE,
+  closingTransfer,
   completerAvecLesChampsAvances,
   countStates,
   divideCents,
@@ -700,6 +724,8 @@ export interface Commande {
    * dossier — ce que le test de la table joue sur chaque commande qui écrit.
    */
   ecrit?: { essai(dossier: string): Promise<readonly string[]> };
+  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. Seule `synchroniser` l'a. */
+  sort?: string;
   lancer(args: readonly string[], io: Io): Promise<number>;
 }
 
@@ -897,7 +923,7 @@ function nommer(valeur: unknown, ledger: Ledger): unknown {
 /** Un arrêt dit : la commande sort avec ce code, et le message sur la sortie d'erreur. */
 class Arret extends Error {
   constructor(
-    readonly code: 1 | 2,
+    readonly code: 1 | 2 | 3,
     message: string,
   ) {
     super(message);
@@ -996,9 +1022,10 @@ interface Session {
  * Ouvre le fichier comme l'application l'ouvre (D58), au nom de l'instance de la ligne de commande :
  * celle qui est à côté du fichier, ou une instance neuve dont l'identité diffère de toutes celles dont
  * le fichier porte des lignes. `fixe` : l'instant et l'identité d'une proposition à valider. `creer` : un
- * fichier qui n'existe pas encore s'ouvre vide.
+ * fichier qui n'existe pas encore s'ouvre vide. `heure` : l'heure de l'instance, quand le geste dure ; sans
+ * elle, celle de l'ouverture.
  */
-async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false): Promise<Session> {
+async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false, heure?: () => number): Promise<Session> {
   const chemin = resolve(io.cwd, fichier);
   let octets = new Uint8Array();
   let absent = false;
@@ -1017,7 +1044,7 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
   for (;;) {
     const siteId = fixe?.site ?? newSiteId();
     const instance = lue.instance ?? (lue.remplacee ? instanceApresRemplacement(lue.remplacee, siteId) : { siteId });
-    const store = await LedgerStore.create({ sqlJs: await SQL(), ...(absent ? {} : { bytes: octets, verifier: true }), instance, now: () => at });
+    const store = await LedgerStore.create({ sqlJs: await SQL(), ...(absent ? {} : { bytes: octets, verifier: true }), instance, now: heure ?? (() => at) });
     // Une instance neuve n'a l'identité d'aucune dont le fichier porte des lignes ; celles que l'ouverture
     // vient de dater, dans un fichier fabriqué, sont les siennes.
     const siennes = store.rowsNewerThan({}).filter((r) => siteOf(r.hlc) === store.siteId).length;
@@ -1039,8 +1066,11 @@ async function pasSurLeFichier(chemin: string, fichier: string, quoi = 'le paque
       throw new Arret(2, `${chemin} est ${proche === fichier ? 'le fichier' : 'ce qui décrit l’instance de la ligne de commande, à côté du fichier'} : ${quoi} l’écraserait. Rien n’a été écrit ; donnez un autre chemin.`);
 }
 
-/** Écrit, ensemble, le fichier et ce qui décrit l'instance ; une écriture interrompue laisse le fichier tel quel. */
-async function enregistrer(session: Session): Promise<void> {
+/**
+ * Écrit, ensemble, le fichier et ce qui décrit l'instance ; une écriture interrompue laisse le fichier tel quel.
+ * `avant` : ce qui se vérifie juste avant de remplacer ce qui est sur le disque ; un refus ne laisse rien.
+ */
+async function enregistrer(session: Session, avant?: () => Promise<void>): Promise<void> {
   const octets = session.store.export();
   const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier: empreinte(octets), instance: session.store.instanceState() };
   const instance = cheminInstance(session.chemin);
@@ -1049,22 +1079,40 @@ async function enregistrer(session: Session): Promise<void> {
   try {
     await writeFile(tmpInstance, JSON.stringify(gardee, null, 2), { mode: 0o600 });
     if (octets.length) await writeFile(tmpFichier, octets);
+    await avant?.();
     await rename(tmpFichier, session.chemin);
     await rename(tmpInstance, instance);
   } catch (err) {
     await rm(tmpFichier, { force: true });
     await rm(tmpInstance, { force: true });
+    if (err instanceof Arret) throw err;
     throw new Arret(2, `Écriture impossible à côté de ${session.chemin} : ${err instanceof Error ? err.message : String(err)}`);
   }
 }
 
 /** Garde ce qui décrit l'instance, sans toucher au fichier (un paquet fait, un nom donné, une invitation). Elle porte la clé du jeu : lisible de l'utilisateur seul. */
-async function enregistrerInstance(session: Session): Promise<void> {
+async function enregistrerInstance(session: Session, avant?: () => Promise<void>): Promise<void> {
   const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier: empreinte(session.octets), instance: session.store.instanceState() };
   const instance = cheminInstance(session.chemin);
   const tmp = `${instance}.ecriture-${process.pid}`;
-  await writeFile(tmp, JSON.stringify(gardee, null, 2), { mode: 0o600 });
-  await rename(tmp, instance);
+  try {
+    await writeFile(tmp, JSON.stringify(gardee, null, 2), { mode: 0o600 });
+    await avant?.();
+    await rename(tmp, instance);
+  } catch (err) {
+    await rm(tmp, { force: true });
+    throw err;
+  }
+}
+
+/** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. */
+async function exigerInchange({ chemin, octets, instanceLue }: Session): Promise<void> {
+  const [fichier, instance] = await Promise.all([
+    readFile(chemin).then(empreinte, () => undefined),
+    readFile(cheminInstance(chemin), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? null : undefined)),
+  ]);
+  if (fichier !== empreinte(octets) || instance !== instanceLue)
+    throw new Arret(3, 'Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ce qui était au relais y est encore.');
 }
 
 /**
@@ -1319,6 +1367,154 @@ async function paquetEssai(dossier: string): Promise<string> {
   } finally {
     autre.close();
   }
+}
+
+// ── Le relais (#562) ──────────────────────────────────────────────────────────────────────────
+
+/** Un message sans l'adresse d'un salon, que le réseau peut y avoir mise : son nom se tire de la clé (D84). */
+const sansSalon = (texte: string) => texte.replace(/\/r\/[\w-]{43}[^\s)]*/g, '/r/…');
+
+/** L'adresse que donne `--relais`, jugée comme à l'écran, avant toute requête ; refuse (code 2) celle qui ne peut pas servir. */
+function relaisDonne(lu: Lu): string | undefined {
+  const adresse = lu.options.get('--relais')?.trim();
+  if (adresse === undefined) return undefined;
+  // Ne pas la redire : le nom d'un salon se tire de la clé.
+  if (/\/r\/[\w-]{43}(?![\w-])/.test(adresse)) throw new MalAppelee('--relais attend l’adresse d’un relais, pas celle d’un salon : retirez « /r/ » et ce qui le suit. Rien n’a été écrit ni envoyé.');
+  const refus = relayAddressProblem(adresse);
+  if (refus) throw new MalAppelee(`--relais : ${refus} Rien n’a été écrit ni envoyé.`);
+  return adresse;
+}
+
+/** Le relais par qui se synchroniser ; refuse (code 1), en disant quoi faire, ce qui ne peut pas l'être. */
+function relaisOuRefus(session: Session, fichier: string, adresse: string | undefined): string {
+  const { store } = session;
+  exigerLIdentite(session, fichier, 'Rien n’est envoyé.');
+  if (!hasDatasetKey(store)) throw new Arret(1, `${REFUSAL_MESSAGES['sans-cle']} Par la ligne de commande : inviter, ou rejoindre avec l’invitation de l’autre appareil.`);
+  if (needsNewInvitation(store)) throw new Arret(1, `${REFUSAL_MESSAGES['cle-remplacee']} Rejoignez avec elle (commande rejoindre). Rien n’a été écrit ni envoyé.`);
+  if (adresse === undefined)
+    throw new Arret(1, `${relayDeclined(store) ? 'Ces données se relient sans relais.' : 'Aucun relais n’est retenu pour ces données.'} Donnez l’adresse du relais dont se servent vos autres appareils : --relais <adresse> ; ou échangez un paquet (faire-paquet, recevoir-paquet). Rien n’a été écrit ni envoyé.`);
+  const refus = relayAddressProblem(adresse);
+  if (refus) throw new Arret(1, `Le relais retenu ne peut pas servir. ${refus} Donnez-en une autre : --relais <adresse>. Rien n’a été écrit ni envoyé.`);
+  return adresse;
+}
+
+/** Les données que l'instance a demandées manquent-elles encore, et le conseil de l'écran quand personne ne répond. */
+const manqueRendu = (store: LedgerStore) => ({
+  missing: awaitingRest(store),
+  ...(awaitingRest(store) ? { missingText: requestUnanswered(store) ? UNANSWERED_REQUEST_TEXT : 'Il manque encore des données : elles sont demandées aux autres appareils, et viendront quand l’un d’eux se synchronisera.' } : {}),
+});
+
+/** Ce que rend `synchroniser` avant qu'on la valide ; aucune requête ne part. */
+function echangePropose(store: LedgerStore, relais: string, retenu: string | undefined): Record<string, unknown> {
+  const salon = relayRoomAt(store, relais).url;
+  const { rows, request } = depositsDue(store, salon);
+  const annonces = pendingKeyNotices(store).map((a) => a.relay);
+  const depots = [
+    rows ? `${rows} ligne${rows > 1 ? 's' : ''}` : 'aucune ligne',
+    ...(request ? ['une demande aux autres appareils'] : []),
+  ];
+  return {
+    relay: relais,
+    relayKept: retenu ?? null,
+    relayChanges: retenu === undefined || relayRoomAt(store, retenu).url !== salon,
+    warning: relayWarning(relais),
+    toDeposit: {
+      rows,
+      request,
+      keyNotices: annonces,
+      text: `À déposer aujourd’hui à ${relais} : ${depots.join(' et ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.${annonces.length ? ` D’abord, l’annonce que la clé a été remplacée, à ${annonces.join(' et à ')}.` : ''}`,
+    },
+    toReceive: 'Ce que les autres appareils ont déposé s’écrira dans le fichier. Rien ne peut en être montré d’avance : le relais ne s’interroge qu’une fois l’échange validé. Le résultat dira ce qui a été reçu, et chaque ligne modifiée des deux côtés.',
+    ...manqueRendu(store),
+  };
+}
+
+/**
+ * L'échange de l'écran (`relaySync`), puis ce qu'il a donné, écrit et rendu. Rien ne s'écrit avant sa fin, ni
+ * par-dessus un état plus récent que celui qui a été ouvert (D58) : interrompu, il laisse le fichier tel quel, et
+ * le suivant relit tout. Une redirection ne se suit pas : rien ne part à une adresse que la proposition n'a pas dite (I7).
+ */
+async function echanger(session: Session, relais: string, retenu: string | undefined, fichier: string, io: Io): Promise<number> {
+  const { store } = session;
+  const sansRelais = relayDeclined(store);
+  const marque = marqueDesDonnees(store);
+  const annonces = pendingKeyNotices(store).length;
+  const lectures: DepositsResult[] = [];
+  let depots = 0;
+  let pushed = 0;
+  const problemes: string[] = [];
+  let cleRemplacee = false;
+  try {
+    const r = await relaySync(
+      store, { url: relais, redirect: 'manual' }, deviceName(store), undefined, (l) => void lectures.push(l), true,
+      (m) => {
+        depots++;
+        if (m.type === 'lignes') pushed += m.rows.length;
+      },
+    );
+    cleRemplacee = r.keyReplaced;
+    if (cleRemplacee) {
+      problemes.push(`${depots ? '' : 'Rien n’a été déposé. '}${REFUSAL_MESSAGES['cle-remplacee']}`);
+      // Une adresse ne se retient que si l'échange aboutit.
+      if (sansRelais) declineRelay(store);
+      else setRelayAddress(store, retenu ?? '');
+    } else noterSynchronisation(store, { date: todayISO(), moyen: 'relais' });
+  } catch (err) {
+    // Ce qui a été écrit ou non se dit ci-dessous, d'après tout l'échange, et pas d'après la seule requête qui a manqué.
+    problemes.push(sansSalon(err instanceof Error ? err.message : String(err)).replace(' Rien n’a été écrit ni déposé.', ''));
+  }
+
+  const passes = lectures.reduce((n, l) => n + l.skipped, 0);
+  const aSavoir = [...(passes ? [skippedDepositsText(passes)] : []), ...(lectures.at(-1)?.tooRecent ? [TOO_RECENT_DEPOSIT_TEXT] : [])];
+  const restent = pendingKeyNotices(store).map((a) => a.relay);
+  // Un dépôt refusé, ou dont la réponse s'est perdue, a pu être rangé : après une lecture, les lignes que l'ouverture
+  // vient de dater sont peut-être parties sous cette horloge, et s'écrivent avec elle (D58).
+  const datees = store.completion.horloges.length > 0 && lectures.length > 0;
+  const commence = datees || depots > 0 || restent.length < annonces || passes > 0 || lectures.some((l) => l.heard.length);
+  if (problemes.length && !commence) throw new Arret(1, [...problemes, ...aSavoir, 'Rien n’a été reçu ni déposé, et rien n’a été écrit.'].join(' '));
+
+  const fichierChange = datees || marqueDesDonnees(store) !== marque;
+  let ecrit = false;
+  try {
+    await (fichierChange ? enregistrer : enregistrerInstance)(session, () => exigerInchange(session));
+    ecrit = true;
+  } catch (err) {
+    problemes.push(err instanceof Arret ? err.message : `Écriture impossible à côté de ${fichier} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+
+  // Un appareil n'a qu'un signal, celui de son dernier message, comme à l'écran.
+  const entendus = new Map(lectures.flatMap((l) => l.heard.map((h) => [h.site, h.clockAhead] as const)));
+  const arrives = new Map(lectures.flatMap((l) => l.asking.map((a) => [a.site, a] as const)));
+  io.sortie(
+    JSON.stringify(
+      {
+        source: { file: fichier },
+        written: ecrit,
+        completed: !problemes.length,
+        ...(problemes.length ? { problem: problemes.join(' ') } : {}),
+        instance: store.siteId,
+        relay: relais,
+        pushed,
+        bundles: lectures.reduce((n, l) => n + l.bundles, 0),
+        applied: lectures.reduce((n, l) => n + l.applied, 0),
+        conflicts: lectures.flatMap((l) => l.conflicts).map(conflitRendu),
+        clocksAhead: [...entendus.values()].filter((c) => c !== undefined),
+        toKnow: aSavoir,
+        asking: [...arrives.values()],
+        ...manqueRendu(store),
+        keyNoticesLeft: restent,
+      },
+      null,
+      2,
+    ),
+  );
+  if (!problemes.length) return 0;
+  // L'adresse que la prochaine synchronisation trouvera : ce que l'instance a appris ne vaut que s'il est écrit.
+  const gardee = ecrit ? relayAddress(store) : retenu;
+  const relance = ` Relancez synchroniser${relais === gardee ? '' : ` avec --relais ${relais}, que l’instance n’a pas retenu`} : elle reprendra, sans perte ni doublon.`;
+  // La clé remplacée et retenue comme telle, relancer serait refusé : il faut une invitation.
+  io.erreur(`La synchronisation a commencé sans aboutir. ${problemes.join(' ')}${cleRemplacee && ecrit ? '' : relance}`);
+  return 3;
 }
 
 // ── Les commandes ─────────────────────────────────────────────────────────────────────────────
@@ -2603,6 +2799,7 @@ function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly 
     accountId: t.accountId,
     accountKind: t.accountKind,
     accountRetired: !!t.accountRetired,
+    ...(t.accountClosedOn ? { accountClosedOn: t.accountClosedOn } : {}),
     net: t.net,
     requested: t.permanent,
     breakdown: t.breakdown.map((b) => {
@@ -2626,6 +2823,7 @@ function carteLue(ledger: Ledger, plan: Plan, t: PlanTransfer, alerts: readonly 
             allocation: readOrderAllocation(t.proposal.amount, t.proposal.allocation, names, t.charges?.amount),
             orderToPlace: propose ? ordreRendu(propose.flow, names, t.charges?.amount) : null,
             labelAlreadyShown: !!propose?.labelAlreadyShown,
+            ...(propose?.postponed ? { postponed: propose.postponed } : {}),
           }
         : null,
     // Sans ordre ni proposition, la carte dit le libellé du virement (#13, points 5 et 6).
@@ -3244,10 +3442,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'plan',
     portee: { dit: 'Le plan d’une période : revenus, charges, dotations des tirelires, virements et ordres permanents' },
     rend:
-      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) — ce qui est à ramener se lit dans « gaps » du plan, avec sa date limite avant un prélèvement à venir (« before », « late », #590), et dans a-ajuster — ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal ; « warningsShown », les avertissements que l’écran montre pour la période, dans son ordre — la marge négative, puis les besoins non couverts, le premier servi d’abord —, chacun avec ce qu’il nomme et ses montants (#548). Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer) et pour les charges fixes payées de ce compte (« charges », null sans elles : « amount », leur part, « lines », une ligne par charge, en moins par revenu du compte, et « remaining », ce qu’il en reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue (« unallocated », le non affecté, dont « forCharges », ce qui en sert aux charges fixes du compte) et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus », « surplusReading » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
+      'le plan d’une période, que l’écran Plan lit : « period », la période qui contient la date demandée ; « planReadingDate », la date à laquelle elle est lue (la date de lecture dans la période qui la contient, son premier jour ailleurs, D52) ; « plan », le plan que le cœur calcule — chaque ligne de « incomes » et de « fixedCharges » avec sa part directe (« amount ») et, quand le flux ventile sur des tirelires, sa part en réserve (« reserve », par tirelire, D96) ; dans « lines », une ligne par besoin, et, pour un lissage décidé qu’aucun besoin ne porte (« smoothing »), une ligne au nom de sa tirelire, sans « needId », « kind » ni « priority » — ; « principalNetOut », le total net à sortir du compte principal ; « principalNetOutLeftAside », les comptes au solde inconnu qu’il laisse de côté (#535), chacun avec son nom ; « enterBalance », les comptes au solde inconnu dont l’écran propose de saisir le solde ou d’importer les opérations (#535, point 3), chacun avec son nom ; « remainingToTransfer », pour chaque virement et chaque tirelire qu’il dote, ce qu’il reste à virer (« amount » nul et « status » nul : rien à virer sur la période) — ce qui est à ramener se lit dans « gaps » du plan, avec sa date limite avant un prélèvement à venir (« before », « late », #590), et dans a-ajuster — ; « gapsBetweenOtherAccounts », les écarts entre deux comptes hors du compte principal ; « warningsShown », les avertissements que l’écran montre pour la période, dans son ordre — la marge négative, puis les besoins non couverts, le premier servi d’abord —, chacun avec ce qu’il nomme et ses montants (#548), et ce qui désigne encore un compte clos (#12) : une tirelire qui y est placée (closedAccountPlacement), un flux qui y tombe (closedAccountFlow), avec ces comptes et leur clôture (« accounts »). Ce que l’écran Plan montre pour décider (#545) : « hasUserData », si la base porte quelque chose de l’utilisateur (sinon l’écran accueille) ; « periods », les périodes que l’écran laisse regarder ; « cards », pour chaque compte, ce que sa carte montre — « accountClosedOn », sa clôture, pour un compte clos vers lequel un ordre enregistré va encore (#12), « requested », ce que le budget demande comme virement permanent, son détail par tirelire (« breakdown », avec « remaining », ce qu’il reste à virer) et pour les charges fixes payées de ce compte (« charges », null sans elles : « amount », leur part, « lines », une ligne par charge, en moins par revenu du compte, et « remaining », ce qu’il en reste à virer), « bankOrder », l’ordre chez la banque, son écart et son état (« status » : kept, notRequested, atBudget, withinRounding, ou toChange avec le montant auquel le passer chez la banque), « signaledParts », les parts fixes dont l’écart se signale avec ce que le budget demande pour leur tirelire, « recordedOrders », chaque ordre enregistré avec sa ventilation lue et sa consigne, « proposal », l’ordre que le plan propose, sa ventilation lue (« unallocated », le non affecté, dont « forCharges », ce qui en sert aux charges fixes du compte) et l’ordre à poser avec sa consigne (« instruction » : « label » à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », « periodicity », « windowDays »), « labels », le libellé du virement quand la carte n’a ni ordre ni proposition, « transfersToOrder », les virements importés qui peuvent devenir l’ordre, « occurrences », les occurrences de chaque ordre et leur état, « gestures », les gestes que la carte offre — ; « lapsedKeptOrders », les ordres gardés tel quels dont le choix a cessé, que rien n’écrit d’office (enregistrer-choix-cesses) ; « forecast », pour une période à venir (null pour la période en cours, dont situation rend le solde prévu), le solde prévu de chaque compte et de chaque tirelire, son manque, et les opérations qui le font, avec leur origine, « correctable » pour une opération prévue qui se corrige et se masque, « corrects » pour une saisie qui en corrige ou en masque une, et, pour un compte suivi, « knownUntil » et « awaited » comme à la lecture situation ; « shortfalls », les échéances en manque que le plan signale dans la période, avec le lissage proposé, ses parts, leur total et leur nombre, la réponse et les gestes offerts. Ce qui s’y lit sur un solde ou sur le réel — le total net, ce qu’il reste à virer, les écarts entre deux comptes, « exceptional », « settlement », « surplus », « surplusReading » et « occurrences » d’une carte, « forecast », « shortfalls » — ne se montre plus à l’écran Plan, mais au Bilan (#473) : les lectures situation et a-ajuster le rendent comme lui. Le budget période par période, au bas du Plan, se lit par bilan (« budget »). Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--periode AAAA-MM-JJ', dit: 'une date de la période à lire ; sans elle, la date de lecture' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, surplusReading, gapsBetweenOtherAccounts, readAlerts, readPlanScreenWarnings, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
+    fait: [...OUVERTURE, budgetPeriodContaining, periodReadingDate, computePlan, principalNetOut, principalNetOutLeftAside, unknownBalanceProposals, remainingToTransfer, surplusReading, gapsBetweenOtherAccounts, readAlerts, readPlanScreenWarnings, periodsAround, hasUserData, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, driftProposed, keepableOrder, proposalShown, hasOrderInstruction, bankOrderStatus, roundOrderUp, planCardGestures, proposedOrder, orderToPlace, standingTransferFlow, orderPostponement, readOrderAllocation, orderInstruction, transfersToOrderByAccount, lapsedKeptOrders, movementCorrection, shortfallsSignaledIn, smoothingTotal, shortfallGestures],
     lancer: lecture(['--periode'], ({ ledger }, lu, today) => {
       const period = budgetPeriodContaining(lireDate(lu, '--periode', today), ledger.settings.periodStartDay);
       const planReadingDate = periodReadingDate(period, today);
@@ -4306,7 +4504,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'changer-cle',
     portee: { hors: 'elle change la clé des données et fait une nouvelle invitation ; ce geste se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Changer la clé » de l’écran Synchronisation, pour exclure quelqu’un ou un appareil perdu : le jeu de données reçoit une clé neuve, tirée au sort ; ses données et son identité ne changent pas, et le fichier non plus. Écrite, la commande pose la nouvelle invitation dans un fichier, comme inviter ; proposée, elle n’en écrit pas. Ce fichier ne se montre ni ne se copie dans une conversation. « text » : ce que cela entraîne ; « notice », seulement si ce jeu a une adresse de relais : la ligne de commande ne passe pas par le relais, et les autres appareils ne l’apprendront pas d’eux-mêmes ; « invitation » : le chemin du fichier ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une. La clé ne paraît dans rien de ce que rend la commande.',
+      'le geste « Changer la clé » de l’écran Synchronisation, pour exclure quelqu’un ou un appareil perdu : le jeu de données reçoit une clé neuve, tirée au sort ; ses données et son identité ne changent pas, et le fichier non plus. Écrite, la commande pose la nouvelle invitation dans un fichier, comme inviter ; proposée, elle n’en écrit pas. Ce fichier ne se montre ni ne se copie dans une conversation. « text » : ce que cela entraîne ; « notice », seulement si ce jeu a une adresse de relais : cette commande n’envoie rien ; c’est synchroniser, à lancer ensuite, qui prévient les autres appareils et dépose toutes les données sous la nouvelle clé — ou, si la clé était déjà remplacée ailleurs, que rien ne les préviendra ; « invitation » : le chemin du fichier ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une. La clé ne paraît dans rien de ce que rend la commande.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier du jeu dont changer la clé ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--application <adresse>', dit: 'l’adresse de l’application, pour que l’invitation s’ouvre d’un clic ; sans elle, l’invitation commence à « # » et se colle' },
@@ -4318,12 +4516,13 @@ export const COMMANDES: readonly Commande[] = [
       1: `${SORTIES_ECRITURE[1]} ; ou le jeu n’a pas encore de clé, ou le fichier ne porte pas l’identité de son jeu`,
       2: `${SORTIES_ECRITURE[2]} ; ou le chemin de l’invitation est dans le clone du dépôt, ou désigne le fichier ou ce qui décrit l’instance ; si l’invitation seule n’a pas pu s’écrire, le message dit que la clé est changée, et de relancer inviter`,
     },
-    fait: [verifierFichier, LedgerStore, changeDatasetKey, createInvitation, relayAddress, deviceName],
+    fait: [verifierFichier, LedgerStore, changeDatasetKey, needsNewInvitation, createInvitation, relayAddress, deviceName],
     ecrit: { essai: cleEssai },
     lancer: ecriture(['--application', '--sortie'], async ({ store, lu, io, session }) => {
       const adresse = adresseDeLApplication(lu);
       exigerLIdentite(session, lu.fichier!, 'La clé n’est pas changée.');
       const chemin = await cheminDeLInvitation(lu, io, session);
+      const remplacee = needsNewInvitation(store);
       changeDatasetKey(store);
       session.fichierInchange = true;
       session.cleNeuve = true;
@@ -4339,7 +4538,13 @@ export const COMMANDES: readonly Commande[] = [
       };
       return {
         text: KEY_CHANGE_WARNING,
-        ...(relay ? { notice: 'La ligne de commande ne passe pas encore par le relais : les autres appareils n’apprendront pas d’eux-mêmes que la clé a changé. Réinvitez chacun de ceux que vous gardez.' } : {}),
+        ...(relay
+          ? {
+              notice: remplacee
+                ? 'La clé de ce jeu avait déjà été remplacée : aucun message ne préviendra les autres appareils. Réinvitez chacun de ceux que vous gardez, et lancez synchroniser, qui dépose toutes les données sous la nouvelle clé.'
+                : 'Rien n’est encore parti. C’est la commande synchroniser, à lancer ensuite, qui prévient les autres appareils, par le relais, que la clé a changé, puis dépose toutes les données sous la nouvelle clé. Réinvitez chacun de ceux que vous gardez.',
+            }
+          : {}),
         invitation: chemin,
         ...(nom ? { name: nom } : {}),
         ...(relay ? { relay } : {}),
@@ -4350,14 +4555,15 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'rejoindre',
     portee: { hors: 'elle demande une invitation, qui porte la clé des données ; rejoindre se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu : les données viendront par un paquet — ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et hors du clone du dépôt, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
+      'le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu — ; « held » : si le fichier tenait déjà ce jeu et cette clé ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. « next » : par où les données viendront, synchroniser ou un paquet ; cette commande n’envoie rien. Quand l’invitation porte un relais, la première synchroniser dépose une demande, à laquelle l’autre appareil voit que celui-ci est arrivé ; avec --sans-relais, « Rejoindre sans relais », l’instance ne retient aucun relais. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et hors du clone du dépôt, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier qui rejoint le jeu, ou à créer, hors du clone du dépôt ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--invitation <chemin>', dit: 'le fichier qui porte l’invitation, hors du clone du dépôt ; jamais l’invitation elle-même' },
+      { forme: '--sans-relais', dit: 'rejoindre sans le relais que porte l’invitation : l’instance n’en a plus' },
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou l’invitation est refusée, ou le fichier tient un autre jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou l’invitation est introuvable ou dans le clone du dépôt, et n’est pas lue ; ou le fichier à créer est dans le clone du dépôt, ou son dossier n’existe pas` },
-    fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, replacesKey, invitationEffectText, joinWithInvitation, setRelayAddress],
+    fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, replacesKey, invitationEffectText, holdsInvitation, joinWithInvitation, joinThroughRelay, joinWithoutRelay, noteArrival],
     ecrit: { essai: async (dossier) => ['--invitation', await invitationEssai(dossier)] },
     lancer: ecriture(['--invitation'], async ({ store, lu, io, session }) => {
       const p = lu.options.get('--invitation');
@@ -4370,21 +4576,110 @@ export const COMMANDES: readonly Commande[] = [
       } catch (err) {
         throw new Arret(2, `Lecture impossible de ${p} : ${err instanceof Error ? err.message : String(err)}`);
       }
-      const invitation = readInvitation(texte);
+      const lue = readInvitation(texte);
+      const sansRelais = lu.options.has('--sans-relais');
+      const { relay, relayRefused, ...reste } = lue;
+      const invitation: Invitation = sansRelais ? reste : lue;
+      const held = holdsInvitation(store, invitation);
       const prevu = invitationEffect(store, invitation);
       if (prevu === 'refused')
         throw new Arret(1, `Cette invitation est pour un autre jeu de données que celui de ${lu.fichier} : deux jeux ne se mélangent pas. Rien n’a été écrit. Un fichier par jeu : donnez le fichier qui tient ce jeu ou, si vous n’en avez pas, un chemin où il n’y a pas encore de fichier ; la commande l’y crée.`);
       const text = invitationEffectText(prevu, invitation, { replaces: replacesKey(store, invitation) });
-      const effect = joinWithInvitation(store, invitation);
+      // Par un relais, l'instance déposera une demande : c'est ce qui la fait voir de qui l'invite (#31), à une autre adresse aussi.
+      const effect = sansRelais ? joinWithoutRelay(store, invitation) : relay ? joinThroughRelay(store, { ...invitation, relay }) : joinWithInvitation(store, invitation);
+      if (!sansRelais && relayRefused) noteArrival(store);
+      const next = sansRelais
+        ? 'Les données viendront par un paquet de l’autre appareil (recevoir-paquet), ou par synchroniser, si vous lui donnez l’adresse d’un relais (--relais).'
+        : relay
+          ? 'Les données viendront par la commande synchroniser, à lancer ensuite : elle passe par ce relais, et l’autre appareil y voit que celui-ci est arrivé. Sinon, par un paquet (recevoir-paquet).'
+          : `Les données viendront par un paquet de l’autre appareil (recevoir-paquet), ou par synchroniser, avec l’adresse d’un ${relayRefused ? 'autre ' : ''}relais (--relais).`;
       session.fichierInchange = effect === 'key' && !store.completion.horloges.length;
-      return { effect, text, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.relayRefused ? { relayRefused: invitation.relayRefused } : {}) };
-    }, [], {
+      return { effect, text, held, next, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.relayRefused ? { relayRefused: invitation.relayRefused } : {}) };
+    }, ['--sans-relais'], {
       creer: true,
       async avant(lu, io) {
         const chemin = resolve(io.cwd, lu.fichier!);
         if (!(await existe(chemin))) await horsDuDepot(chemin, `${chemin} est dans le clone du dépôt : aucun fichier de données ne s’y pose (D84). Rien n’a été écrit ; donnez un chemin hors du clone.`);
       },
     }),
+  },
+  {
+    nom: 'synchroniser',
+    portee: { hors: 'elle décrit l’instance et sort de la machine, vers le relais ; synchroniser se fait à l’écran Synchronisation' },
+    rend:
+      'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. C’est la seule commande qui sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier à synchroniser ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--relais <adresse>', dit: 'l’adresse du relais, en https://, ou en http:// sur cette machine ; sans elle, celle que l’instance retient. Elle n’est pas un secret, et l’utilisateur la choisit' },
+      { forme: '--valider <proposition>', dit: 'fait l’échange que la commande a proposé sans lui (« proposal »), à relancer avec les mêmes arguments ; sans lui, rien ne part et rien ne s’écrit. Chaque synchronisation se valide' },
+    ],
+    sorties: {
+      0: 'sans --valider : l’échange est proposé, rien n’est parti ni écrit ; avec : il a abouti',
+      1: 'refusé, sans qu’aucune requête parte — le fichier ou ce qui décrit l’instance est refusé, aucun relais n’est retenu ni donné, le jeu n’a pas de clé, ou elle a été remplacée, le fichier ne porte pas l’identité de son jeu, la proposition ne correspond plus — ; ou le relais n’a pas répondu, ou pas comme un relais, sans que rien n’ait été reçu ni déposé : rien n’est écrit',
+      2: 'la commande est mal appelée (une adresse de relais refusée comprise), ou un fichier ne se lit pas : rien n’est parti ni écrit',
+      3: 'commencé sans aboutir : le relais a lâché, et ce qui a été reçu et déposé avant est écrit et rendu ; ou la clé a été remplacée ; ou le fichier, ou ce qui décrit l’instance, a changé pendant l’échange ou ne s’écrit pas, et rien n’est écrit par-dessus. La synchronisation n’est pas datée ; relancer reprend',
+    },
+    fait: [
+      verifierFichier, LedgerStore, relayAddress, setRelayAddress, relayDeclined, declineRelay, relayAddressProblem, relayWarning, hasDatasetKey, needsNewInvitation, relayRoomAt, coeur.keyId, depositsDue,
+      pendingKeyNotices, awaitingRest, requestUnanswered, relaySync, coeur.announceKeyChange, coeur.delaiDuDepot, coeur.roomCursor, coeur.roomRestarted, coeur.lastDepositRead, coeur.openDeposits, coeur.openMessage,
+      coeur.receiveDeposits, coeur.checkSyncFormat, coeur.isKeyReplacedMessage, coeur.nextDeposit, coeur.exportBundle, coeur.sealMessage, coeur.noteDeposit, skippedDepositsText, deviceName, noterSynchronisation,
+      marqueDesDonnees, conflictName, conflictDifferences, todayISO,
+    ],
+    sort: 'oui — propose sans --valider ; avec, passe par le relais, hors de la machine, puis écrit ce qu’elle a reçu',
+    async lancer(args, io) {
+      const lu = lireArguments(args, ['--relais', '--valider'], 'Donnez le chemin du fichier à synchroniser.');
+      const valider = lu.options.get('--valider');
+      const fixe = valider === undefined ? undefined : lireJeton(valider);
+      const donne = relaisDonne(lu);
+      const session = await ouvrirSession(lu.fichier!, io, fixe, false, () => Date.now());
+      const { store, at } = session;
+      try {
+        const retenu = relayAddress(store);
+        const relais = relaisOuRefus(session, lu.fichier!, donne ?? retenu);
+        const digest = empreinte(JSON.stringify({ commande: 'synchroniser', chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, donne: donne ?? null, relais }));
+        if (!fixe) {
+          io.sortie(JSON.stringify({ source: { file: lu.fichier }, written: false, proposal: jeton(at, store.siteId, digest), instance: store.siteId, ...echangePropose(store, relais, retenu) }, null, 2));
+          return 0;
+        }
+        if (fixe.digest !== digest)
+          throw new Arret(1, 'La proposition ne correspond plus à ce qui partirait : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis. Rien n’a été écrit ni envoyé ; faites une nouvelle proposition.');
+        return await echanger(session, relais, retenu, lu.fichier!, io);
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'arreter-relais',
+    portee: { hors: 'elle décrit l’instance ; arrêter le relais se fait à l’écran Synchronisation' },
+    rend:
+      'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. « text » : ce que devient ce qui a été déposé ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
+    arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance se passe de relais ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
+    sorties: {
+      0: 'le relais est arrêté',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données : rien n’est écrit',
+      2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
+    },
+    fait: [verifierFichier, LedgerStore, relayAddress, declineRelay],
+    async lancer(args, io) {
+      const lu = lireArguments(args, [], 'Donnez le chemin du fichier dont arrêter le relais.');
+      const session = await ouvrirSession(lu.fichier!, io);
+      const { store } = session;
+      try {
+        exigerLIdentite(session, lu.fichier!, 'Rien n’est changé.');
+        const relay = relayAddress(store) ?? null;
+        declineRelay(store);
+        try {
+          await enregistrerInstance(session);
+        } catch (err) {
+          throw new Arret(2, `Écriture impossible à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)}`);
+        }
+        io.sortie(JSON.stringify({ source: { file: lu.fichier }, text: RELAY_STOPPED_TEXT, relay, instance: store.siteId }, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
   },
   {
     nom: 'faire-paquet',
@@ -4647,7 +4942,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'comptes',
     portee: { dit: 'Les comptes tels que l’écran Comptes les montre, avec ce que l’exemple propose' },
     rend:
-      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (son solde initial encore à renseigner : non saisi, #535), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes, nuls et « unknownBalance » vrai pour un compte au solde inconnu, avec « enterBalance » vrai quand l’écran propose d’en saisir le solde ou d’importer ses opérations (#535, point 3) ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore. « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
+      'ce que l’écran Comptes montre, à la date de lecture, sous les états retenus (D56) : « accounts », ses lignes dans l’ordre de l’écran — le compte principal d’abord —, chacune avec ses champs, « main », « toFill » (son solde initial encore à renseigner : non saisi, #535), « state », et, pour un compte tiers (« tracksSettlement »), « principalOwes », sinon « balance » et « unallocated », les mêmes que la commande soldes, nuls et « unknownBalance » vrai pour un compte au solde inconnu, avec « enterBalance » vrai quand l’écran propose d’en saisir le solde ou d’importer ses opérations (#535, point 3) ; pour un compte clos, « stillUsedBy », les tirelires et les flux qui le désignent encore, sauf une tirelire close et un flux dont la validité est finie (#12). « cushion » : le coussin du compte principal (D41). « counts » : les lignes que fait paraître chaque état ; « hidden » : les lignes rangées. « proposals » : les raccourcis de l’exemple qui restent (« shortcuts »), ce qu’il reste à renseigner du compte principal (« mainAccount »), la ligne d’aide du formulaire d’ajout (« help ») et les genres offerts (« kinds ») — des propositions, que rien ne prend d’office.',
     arguments: [...SOURCE, DATE, ETATS],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, AccountsSection, alive, indexLedger, hasOpeningBalance, hasKnownBalance, computePlan, unknownBalanceProposals, accountBalance, unallocated, settlementBalance, validityState, countStates, stateShown, closedAccountUsers, budgetPeriodContaining, budgetSuggestions, aideCompte, todayISO, shortDate, parseCents, formatCents],
@@ -5585,25 +5880,26 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'enregistrer-ordre',
     portee: { dit: 'Enregistre l’ordre permanent proposé pour un compte, une fois posé chez la banque' },
     rend:
-      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau s’ancre sur la période en cours, et non sur celle qu’on regarde. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil, dont « forCharges », ce qui en sert aux charges fixes de ce compte ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
+      'les gestes « Enregistrer mon ordre permanent » et « Confirmer mon nouvel ordre » de la carte d’un compte du Plan (D57, D60) : l’ordre au montant que le plan propose, avec la ventilation proposée pour ce montant ; l’ordre seul du compte garde son libellé et son ancrage, un ordre nouveau commence à la période en cours, et non à celle qu’on regarde, ou à la suivante quand le relevé ne montre pas le virement de la période (#28) : « postponed » le dit alors, « missed », la date de ce virement, et « start », celle du premier attendu. Enregistrer l’ordre met fin au choix de le garder tel quel. Un ordre se pose chez la banque d’abord : enregistrer, c’est noter ce qui y est posé. « gesture » : le geste fait ; « flowId » et « order » : l’ordre tel qu’il s’enregistre ; « allocation » : sa ventilation lue, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil, dont « forCharges », ce qui en sert aux charges fixes de ce compte ; « instruction » : sa consigne — « label », le libellé à recopier caractère pour caractère, ou « pattern », le motif que l’import reconnaît, « day », le jour du mois de son ancrage, « periodicity », « windowDays », l’écart de jours admis. Là où la carte n’offre aucun de ces gestes, la commande refuse.',
     arguments: [FICHIER_ECRIT, DATE_ECRITURE, COMPTE_CARTE, PERIODE, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, recordProposedOrder, readOrderAllocation, orderInstruction],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, recordProposedOrder, orderPostponement, readOrderAllocation, orderInstruction],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET] },
     lancer: geste(['--compte', '--periode'], ({ store, ledger, lu, today }) => {
       const { plan, t } = carteDe(ledger, lu, today);
       const gesture = gesteOffert(ledger, t, ['record', 'confirm']);
       const flow = recordProposedOrder(ledger, plan, t, uuidv7());
       if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
+      const postponed = orderPostponement(ledger, plan, t, t.proposal!.amount);
       store.upsert('plannedFlows', flow);
-      return { gesture, ...ordreRendu(flow, nomsDuFichier(ledger), t.charges?.amount) };
+      return { gesture, ...ordreRendu(flow, nomsDuFichier(ledger), t.charges?.amount), ...(postponed ? { postponed } : {}) };
     }),
   },
   {
     nom: 'modifier-ordre',
     portee: { dit: 'Enregistre ou corrige un ordre permanent à un autre montant ou avec d’autres parts' },
     rend:
-      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, et « partsAsTyped » : les parts données, lues telles qu’elles sont.',
+      'les gestes « Modifier avant d’enregistrer » (sur l’ordre que le plan propose, là où le compte n’a pas d’ordre) et « Corriger mon ordre » (sur l’ordre enregistré du compte) de la carte d’un compte du Plan (D60, #394) : l’ordre au montant donné — sans lui, celui que le panneau montre à son ouverture —, avec les parts données ; sans parts, la ventilation que le plan propose pour ce montant, ou, pour l’ordre enregistré, les siennes. L’ordre enregistré garde son libellé et son ancrage ; le choix de le garder tel quel prend fin. Une correction que le panneau refuse est refusée avec son message. La sortie est celle de enregistrer-ordre, « postponed » compris, et « partsAsTyped » : les parts données, lues telles qu’elles sont.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -5614,7 +5910,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, withOrderAllocation, readOrderAllocation, orderInstruction],
+    fait: [verifierFichier, LedgerStore, budgetPeriodContaining, periodReadingDate, computePlan, planCardGestures, soleOrder, orderPanelStart, proposedOrderAllocation, orderPartsOf, checkOrderCorrection, typedOrderAllocation, recordOrderPanel, orderPostponement, withOrderAllocation, readOrderAllocation, orderInstruction],
     ecrit: { essai: async (dossier) => ['--date', (await exempleEssai(dossier)).date, '--compte', LIVRET, '--montant', '62000'] },
     lancer: geste(['--compte', '--periode', '--montant', '--parts'], ({ store, ledger, lu, today }) => {
       const { plan, t } = carteDe(ledger, lu, today);
@@ -5629,8 +5925,9 @@ export const COMMANDES: readonly Commande[] = [
       if (!c.ok) refuser(c.message);
       const flow = recordOrderPanel(ledger, plan, t, uuidv7(), c.amount, c.allocation);
       if (!flow) refuser('Le plan n’enregistre aucun ordre vers ce compte.');
+      const postponed = orderPostponement(ledger, plan, t, c.amount);
       store.upsert('plannedFlows', flow);
-      return { gesture, ...ordreRendu(flow, names, surProposition ? t.charges?.amount : undefined), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
+      return { gesture, ...(postponed ? { postponed } : {}), ...ordreRendu(flow, names, surProposition ? t.charges?.amount : undefined), ...(donnees ? { partsAsTyped: readOrderAllocation(montant, typedOrderAllocation(donnees), names) } : {}) };
     }),
   },
   {
@@ -5697,6 +5994,29 @@ export const COMMANDES: readonly Commande[] = [
       const id = t.bankOrder!.flowId!;
       store.remove('plannedFlows', id);
       return { flowId: id };
+    }),
+  },
+  {
+    nom: 'enregistrer-fermeture',
+    portee: { dit: 'Enregistre le virement de fermeture d’un compte clos vers le compte principal' },
+    rend: 'le geste « Enregistrer le virement de fermeture » d’« À ajuster » (#12, D56), pour un compte clos qui porte encore un solde : une saisie ordinaire, un virement interne entre ce compte et le compte principal, de son solde, dans le sens qui le ramène à zéro, daté de la clôture ou, si c’est plus tard, du premier jour où il compte pour le compte et pour ses tirelires, avec la part entière de chaque tirelire et le reste sans tirelire. « operation » : la saisie, qui se corrige par saisir et ventiler, et se supprime par supprimer. a-ajuster dit d’avance ce qu’elle écrira (« warnings », closedAccountBalance, « transfer »). Là où ce geste n’est pas offert — un compte ouvert, tiers, au solde nul ou inconnu —, la commande refuse.',
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--compte <id|nom>', dit: 'le compte clos' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, closingTransfer, writeEcriture],
+    ecrit: {
+      essai: async (dossier) => {
+        const e = await exempleEssai(dossier, (store, l) => {
+          store.upsert('accounts', { ...l.accounts.find((a) => a.id === 'acc-livret-jeune')!, openingBalance: 12000, openingDate: '2026-01-01' });
+        });
+        return ['--date', e.date, '--compte', 'acc-livret-jeune'];
+      },
+    },
+    lancer: geste(['--compte'], ({ store, ledger, lu, today }) => {
+      const compte = unCompte(ledger, lu);
+      const f = closingTransfer(ledger, compte.id, today);
+      if (!f) throw new Arret(1, `« À ajuster » n’offre pas « ${CLOSING_GESTURE} » pour « ${compte.name} » à cette date. Rien n’a été écrit.`);
+      ecrire(store, f.ecriture, 'Le virement de fermeture ne change rien.');
+      return { operation: f.operation };
     }),
   },
   {
@@ -6260,7 +6580,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'a-ajuster',
     portee: { dit: 'Ce qui est à ajuster : manques, virements à faire, propositions sur le budget' },
     rend:
-      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « lifestyle » : le train de vie à tenir (#57), sans geste ni réponse — une tirelire dont la dotation a changé récemment et que les dépenses dépassent : « previousAllotment » et « allotment », la dotation par période avant et après (0 : arrêtée), « from », le premier jour de la nouvelle, « spending », la dépense lue, hors ponctuelles, moyenne de « periods » périodes d’avant le changement ou dépense de « period », « reduction », ce qu’il faut dépenser en moins par période, « needId », le besoin à modifier s’il en reste un, « current », la période en cours (dépensé, connu jusqu’à, reste) quand elle se lit, et son « message » ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), un matelas plein, dont la part s’arrêterait (bufferFull), un matelas entamé dont la part est arrêtée et reprendrait (bufferSpent, D98), une marge sous le coussin (cushionCut), pour les seules périodes qui n’ont pas commencé (celle de la période en cours ne se corrige plus par le budget, D96 ; ses baisses comptent le reste d’arrondi, D29), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer quand on les accepte ; les trois premières se refusent, tant que l’écart ne change pas de fond (#748), pas le flux ; « magnitude » : l’ampleur de la proposition, absente pour le flux, négative pour une dotation ou une échéance à baisser ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
+      'ce que l’écran Bilan montre dans « À ajuster » (#473), sur la période en cours et les trois suivantes (« periods »), dans l’ordre de l’écran. « count » : le nombre de points que porte le bouton, tant qu’aucune série ni tirelire proposée n’est écartée (écarter ne s’enregistre pas) ; « dueDates » : les échéances en manque, ou déjà répondues, avec le lissage proposé, la réponse et les gestes offerts (lisser, refuser-lissage, retirer-reponse) ; « shortfalls » : le manque d’un solde prévu, une fois par compte (« kind » account) ou tirelire (« kind » tirelire), à sa première période, avec « recurs », le nombre des autres périodes où il revient une fois comptés les virements qui couvrent les manques, et, pour un compte, « cover », ce qui le couvre (#590 ; absent sans rien) — « transfers », les virements qui y amènent de l’argent d’ici sa date, chacun avec la tirelire, le compte d’où il part (« fromPrincipal » vrai : à virer du compte principal ; faux : à ramener), « amount », « before », sa date limite, et « late » vrai si elle est passée ; « remaining », ce qui reste du manque une fois ces virements faits (montant et date ; absent : il est couvert) — ; « awaitingReserves » : les réserves en attente (#665), une fois chacune, sans geste ni réponse — la tirelire, « part », la part de versement qu’elle avance par période, « advance » et « advanceDate », ce qu’elle avancera au plus et quand, « arrival », ce qu’elle attend (« amount ») et le jour où son solde prévu revient à zéro ou au-dessus (« date »), « season », si c’est une saison (#626), avec ses mois (« months ») et ce qui en reste à recevoir (« remaining »), « canSetAside » vrai si elle n’a rien reçu depuis son ouverture et qu’on peut indiquer ce qui est « Déjà de côté » ; son manque, le rattrapage de son déficit et la baisse de sa part ne se montrent pas ; « lifestyle » : le train de vie à tenir (#57), sans geste ni réponse — une tirelire dont la dotation a changé récemment et que les dépenses dépassent : « previousAllotment » et « allotment », la dotation par période avant et après (0 : arrêtée), « from », le premier jour de la nouvelle, « spending », la dépense lue, hors ponctuelles, moyenne de « periods » périodes d’avant le changement ou dépense de « period », « reduction », ce qu’il faut dépenser en moins par période, « needId », le besoin à modifier s’il en reste un, « current », la période en cours (dépensé, connu jusqu’à, reste) quand elle se lit, et son « message » ; « proposals » : les propositions que le réel fait au budget, chacune avec sa « key », qui la désigne, son message, ce qui la concerne (« subject »), sa réponse s’il y en a une, les gestes offerts (« options ») et celles qui portent sur le même besoin, avec lesquelles elle ne s’accepte pas (« notWith ») — une provision qui a sa cible (provisionAtTarget), un objectif atteint (goalReached), une réserve qui ne tiendra pas (payoutAdjustment), un déficit (deficitCatchUp), un matelas plein, dont la part s’arrêterait (bufferFull), un matelas entamé dont la part est arrêtée et reprendrait (bufferSpent, D98), une marge sous le coussin (cushionCut), pour les seules périodes qui n’ont pas commencé (celle de la période en cours ne se corrige plus par le budget, D96 ; ses baisses comptent le reste d’arrondi, D29), et ce que le réel contredit durablement (#574) : un besoin récurrent que les dépenses dépassent ou n’atteignent pas (recurringAdjustment), une échéance payée à un autre montant (dueDateAdjustment), un placement que l’argent ne suit pas (placementAdjustment), un flux prévu dont la dernière occurrence est arrivée à un autre montant, à une autre date, ou n’est pas arrivée (flowAdjustment, #575 ; « proposedAmount », « proposedDate », « stopsOn » : ce qui serait écrit), ces quatre-là sans réponse à enregistrer quand on les accepte ; les trois premières se refusent, tant que l’écart ne change pas de fond (#748), pas le flux ; « magnitude » : l’ampleur de la proposition, absente pour le flux, négative pour une dotation ou une échéance à baisser ; chacune se répond par repondre-proposition ; plusieurs s’essaient ensemble par simuler-propositions, et s’acceptent ensemble par accepter-propositions ; « season » dit la saison finie où il a manqué de l’argent, et le total de l’année proposé (#626) — ; « transfers » : pour la période en cours, les virements tirés du réel, par compte — « remaining », ce qu’il reste à virer pour chaque tirelire (« status » watch : petit écart, à surveiller ; « before », la date limite d’un virement qu’appelle un prélèvement à venir, « late » vrai si elle est passée), « charges », la part des charges fixes payées de ce compte (null sans elles), et son « remaining », ce qu’il en reste à virer, « exceptional », le complément exceptionnel du mois, « settlement », le règlement (positif : le compte principal doit au compte), « surplus », le non affecté à rapatrier d’un compte autre qu’un compte tiers, quel que soit son genre (négatif : ce qui manque à son solde), et « surplusReading », ce qu’il dit (null s’il est nul) — « kind » : toReturn, à rapatrier, uncovered, des tirelires non couvertes par le solde, ou negativeBalance, un solde négatif à couvrir depuis le compte principal, sur un compte sans tirelire ; « status » watch : petit écart, à surveiller —, « netOut », le total net à sortir du compte principal, « leftAside », les comptes au solde inconnu qu’il laisse de côté, « back », ce qui est à ramener (#590) — la tirelire, le compte d’où l’argent part, celui où il va, « amount », « status », et, avant un prélèvement à venir, « before », la date limite, et « late » vrai si elle est passée —, « otherGaps », les autres écarts entre deux comptes ; « warnings » : les avertissements qui se lisent sur un solde, chacun avec sa période — dont, pour la période en cours, ce qu’il reste sur un compte clos (closedAccountBalance, #12) : sa clôture (« closedOn »), « kind » (balance, un solde ; unallocatedTransfer, plus de solde, mais des parts de tirelires, le virement de fermeture n’étant pas ventilé ; settlement, le solde à régler d’un compte tiers), « balance », « parts », la part de chaque tirelire, et « transfer », le virement de fermeture que enregistrer-fermeture écrirait (absent quand rien n’est à écrire) — ; « series » : les séries proposées, avec leur « key » (series-reperees en rend le détail) ; « tirelires » : les tirelires et les besoins proposés, avec leur « key » (tirelires-proposees en rend le détail). Sans opération importée vivante, « series » et « tirelires » sont vides et ne comptent pas, comme à l’écran. Une échéance ou une proposition déjà répondue se montre sans compter. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, bilanPeriods, readToAdjust, readAdjustmentChoices, proposalKey, readAlerts, computePlan, principalNetOut, principalNetOutLeftAside, transfersBack, gapsBetweenOtherAccounts, remainingToTransfer, surplusReading, smoothingTotal, shortfallGestures, hasImportedOperations, readDetectedSeries, seriesKey, readTirelireProposals],
@@ -6796,13 +7116,9 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'dette',
-    dit: 'la synchronisation hors du fichier, par le relais et en direct, que la ligne de commande ne fait pas encore (#562, #564)',
+    dit: 'la synchronisation en direct, que la ligne de commande ne fait pas encore (#564)',
     fonctions: [
-      coeur.runSync, coeur.exportBundle, coeur.checkSyncFormat, coeur.memoryTransportPair, coeur.relayRoom, coeur.keyId,
-      coeur.lastDepositRead, coeur.openDeposits, coeur.receiveDeposits, coeur.nextDeposit, coeur.awaitingRest, coeur.requestRest,
-      coeur.relayRoomAt, coeur.roomCursor, coeur.roomRestarted, coeur.noteDeposit, coeur.skippedDepositsText,
-      coeur.needsNewInvitation, coeur.requestUnanswered, coeur.relayAddressProblem, coeur.relayWarning, coeur.relayDeclined, coeur.declineRelay,
-      coeur.holdsInvitation, coeur.joinThroughRelay, coeur.joinWithoutRelay, coeur.createAnswer, coeur.readAnswer, coeur.pendingKeyNotices, coeur.isKeyReplacedMessage,
+      coeur.runSync, coeur.memoryTransportPair, coeur.createAnswer, coeur.readAnswer,
     ],
   },
   {
@@ -6846,7 +7162,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.actionAllocation, coeur.flowAllocation, coeur.automationApplies, coeur.outcomeFor, coeur.sourceVentilation, coeur.rankBetween,
       coeur.componentsOnAccount, coeur.dotationAccount, coeur.homeAccount, coeur.lineEffect,
       coeur.lineEffects, coeur.needCruise, coeur.attribution, coeur.secondBufferRefusal, coeur.withoutBuffer, coeur.isAttached, coeur.needRoundingIn, coeur.needSnapshots,
-      coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire,
+      coeur.periodDemand, coeur.periodSnapshot, coeur.placementGaps, coeur.placementGapsAt, coeur.componentsBeforeDotation, coeur.placementShares, coeur.settledForTirelire, coeur.closedAccountIds, coeur.placementInForce, coeur.withoutGap, coeur.closedAccountRemainders,
       coeur.smoothingPartsIn, coeur.rolloversWith, coeur.sameRollover, coeur.sameRollovers, coeur.askedRollover, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet, coeur.ecrituresDesAutomatismes,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
@@ -6890,7 +7206,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.unePeriodeApres, coeur.cushionRefusal,
       coeur.crossedResumptions, coeur.distinctPair, coeur.resemblanceOf, coeur.bestCandidate, coeur.sameOperationPairs, coeur.datesDe, coeur.withCountedOtherSides,
       coeur.pairsAnsweredByImport, coeur.distinctPairsBetween,
-      coeur.checkPattern, coeur.optionsRead,
+      coeur.checkPattern, coeur.optionsRead, coeur.relayRoom, coeur.requestRest,
     ],
   },
   {
@@ -6922,22 +7238,22 @@ export const COLONNES_PROPOSEES = 'chaque colonne qui change, avec sa valeur ava
 /** L'aide, produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
 export function aide(commandes: readonly Commande[] = COMMANDES): string {
   const lignes = [
-    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Rien ne sort de la machine.',
+    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Une seule commande sort de la machine, synchroniser : vers le relais, seulement sur validation, et rien n’y part qui ne soit chiffré. Des autres, rien ne sort de la machine.',
     '',
     `Appel, depuis la racine d’un clone du dépôt : ${APPEL} <commande> [arguments]`,
     `Cette aide : ${APPEL} aide`,
     '',
     `Les lectures rendent un document JSON sur la sortie standard : ${VALEURS_RENDUES} « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.`,
     '',
-    `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition.`,
+    `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu.`,
     '',
-    'La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ce clone est refusé, code 1, sans rien écrire.',
+    'La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ce clone est refusé, code 1, sans rien écrire.',
     '',
     'Les commandes :',
   ];
   for (const c of commandes) {
     lignes.push('', `${c.nom} ${synopsis(c.arguments)}`.trimEnd(), `  Rend ${c.rend}`);
-    lignes.push(`  Écrit dans le fichier : ${c.ecrit ? 'oui — propose sans --valider, écrit avec' : 'non'}`);
+    lignes.push(`  Écrit dans le fichier : ${c.sort ?? (c.ecrit ? 'oui — propose sans --valider, écrit avec' : 'non')}`);
     if (c.arguments.length) lignes.push('  Arguments :', ...c.arguments.map((a) => `    ${a.forme} : ${a.dit}`));
     lignes.push('  Codes de sortie :', ...Object.entries(c.sorties).map(([code, dit]) => `    ${code} : ${dit}`));
   }
@@ -6945,7 +7261,7 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
 }
 
 /** Un refus dit : son message et son code de sortie ; rien pour une erreur que la commande n'a pas prévue. */
-export function refusDit(err: unknown): { message: string; code: 1 | 2 } | undefined {
+export function refusDit(err: unknown): { message: string; code: 1 | 2 | 3 } | undefined {
   if (err instanceof Arret) return { message: err.message, code: err.code };
   if (err instanceof MalAppelee) return { message: err.message, code: 2 };
   return undefined;
