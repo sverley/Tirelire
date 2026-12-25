@@ -1,4 +1,8 @@
-/** #874 (codeur) : avant d'enregistrer un ordre, voir ce que son motif prendrait aussi. Données inventées (D84). */
+/**
+ * Harnais d'audit de #874 (avec `apps/web/test/motif-avant-enregistrer-874-ecran-harnais.test.ts`) :
+ * avant d'enregistrer un ordre, voir ce que son motif prendrait aussi. Le cœur et la ligne de commande.
+ * Composé des tests du codeur, complétés. Les numéros sont ceux du « Fait quand » ; données inventées (D84).
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -64,10 +68,14 @@ async function cli(store: LedgerStore) {
 }
 
 for (const budget of [true, false]) {
-  describe(`[niveau 4] #874 · ligne de commande, ${budget ? 'avec' : 'sans'} budget`, () => {
-    it('l’exemple du besoin : les 400 € se montrent, puis plus rien avec EPARGNE$, qui les laisse', async () => {
+  describe(`[niveau 2] #874 · 3, 4, 6, 8 — ligne de commande, ${budget ? 'avec' : 'sans'} budget`, () => {
+    it('[niveau 1] (I12) l’exemple du besoin : les 400 € se montrent, puis plus rien avec EPARGNE$, qui les laisse', async () => {
       const d = await cli(await foyer(budget, op('b', '2026-08-30', MOTIF_2, -400)));
+      const avant = readFileSync(join(d.dossier, 'f.sqlite'));
       const p = await d.jouer();
+      // (I10, point 9) Sans « --valider », rien ne s'écrit, motif corrigé ou non.
+      expect((await d.jouer('--motif', 'EPARGNE$')).code).toBe(0);
+      expect(readFileSync(join(d.dossier, 'f.sqlite')).equals(avant)).toBe(true);
       expect(p.code, p.erreur).toBe(0);
       expect(p.json()['order']).toBe(budget);
       expect(p.json()['patternMissesDesignated']).toBe(false);
@@ -110,7 +118,7 @@ for (const budget of [true, false]) {
   });
 }
 
-describe('[niveau 4] #874 · ce qui arriverait', () => {
+describe('[niveau 2] #874 · 1 et 2 — ce qui se montre, et ce qui lui arriverait', () => {
   it('dit ce que l’import ferait, et pourquoi le reste ne bouge pas ; les écartés ne se montrent pas', async () => {
     const libelle = 'VIR EMIS MOTIF: EPARGNE LIBRE';
     const store = await foyer(
@@ -148,7 +156,7 @@ describe('[niveau 4] #874 · ce qui arriverait', () => {
     for (const o of lu.others) expect(vers.has(o.operation.id), o.operation.id).toBe(o.becomesTransfer);
   });
 
-  it('l’écran : le motif saisi s’applique au bloc de l’ordre d’un virement', async () => {
+  it('4 — le motif saisi s’applique à l’ordre d’un virement ; non touché, c’est le proposé', async () => {
     const l = (await foyer(true)).load();
     const base = flowFromOperations(l, ['a'], AS_OF, 'apercu-flux')!;
     const noms = { tirelires: l.tirelires, categories: l.categories, retirees: [] };
@@ -156,5 +164,25 @@ describe('[niveau 4] #874 · ce qui arriverait', () => {
     expect(lire(base.flow.labelPattern!)).toEqual({ ok: true, flow: base.flow });
     expect(lire('EPARGNE$')).toMatchObject({ ok: true, flow: { labelPattern: 'EPARGNE$' } });
     expect(lire('')).toMatchObject({ ok: false });
+  });
+
+  it('une opération de deux relevés compte pour une ; les occurrences passées, cochées ou non, ne se répètent pas ; la reconnaissance souple compte (D11, D24)', async () => {
+    const libelle = 'VIR EMIS MOTIF: EPARGNE LIBRE';
+    const store = await foyer(
+      true,
+      op('double', '2026-08-01', libelle, -400),
+      op('double-bis', '2026-08-01', libelle, -400, { resumedOperationId: 'double' }),
+      op('passee', '2026-08-02', MOTIF_1, -100),
+      op('souple', '2026-07-01', 'VIR EMIS EPARGN', -9),
+    );
+    const l = store.load();
+    const flux = { ...flowFromOperations(l, ['a'], AS_OF, 'x')!.flow, labelPattern: 'EPARGNE' };
+    const avant = JSON.stringify(l);
+    const lu = orderPatternReading(l, flux, ['a'], []);
+    // (I10) La lecture ne touche à rien.
+    expect(JSON.stringify(l)).toBe(avant);
+    expect(lu.others.map((o) => o.operation.id)).toEqual(['double-bis', 'souple']);
+    expect(lu.others.every((o) => o.becomesTransfer)).toBe(true);
+    expect(orderPatternReading(l, flux, ['a'], ['a', 'passee']).others).toEqual(lu.others);
   });
 });
