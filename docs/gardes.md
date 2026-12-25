@@ -363,6 +363,12 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/
   chiffrée ; tout changement depuis la proposition la refuse sans requête ; aucune sortie, d'erreur comprise, ne
   porte la clé, le salon ni une invitation (#562).
   Témoin rouge : « témoin rouge · une synchronisation qui interroge le relais avant d’être validée »
+- **Harnais** · `apps/web/test/relais-quitte-851-harnais.test.ts` — un relais qu'on vient de quitter ne
+  reçoit plus rien et ne revient pas de lui-même : adresse changée pendant un échange, qu'il réponde ou
+  échoue, avant ou après le nouveau ; relais arrêté ou autre geste pendant « Changer la clé » ;
+  « Réessayer » après la mise en service d'un autre. L'annonce d'une clé remplacée restée due (#742) n'est
+  pas visée (#851).
+  Témoin rouge : « témoin rouge · une requête partie vers un relais quitté »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
