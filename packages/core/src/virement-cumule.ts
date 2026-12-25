@@ -7,10 +7,14 @@
  * prorata de ce que le budget demande chaque mois. Aucun calcul propre du plan (principe 13) : ce qui manque
  * est ce que le suivi lit comme restant à virer (`remainingToTransfer`), à la date du virement, sans lui.
  *
+ * Sur un compte au solde inconnu (#535), le suivi ne lit pas le retard : il se compte sur les ordres non
+ * reçus, sans dépasser ce que le suivi lirait d'un solde de départ de 0 €, et le surplus ne se dit pas avance.
+ *
  * Rien ne s'écrit ici (I10) : les gestes rendent ce que l'application écrira. Le résultat se fige sur
  * l'opération, qui se verrouille (D22, D27) ; une avance ne change le solde d'aucune tirelire (D29).
  */
 import { lectureUnie, surLectureUnie, withoutLinks } from './copies.js';
+import { accountBalanceStart } from './balances.js';
 import { shortDate } from './dates.js';
 import { editDivision, manualEdit, type SubOperationDraft } from './edit.js';
 import {
@@ -21,6 +25,7 @@ import {
   designateTransfer,
   emptyPatch,
   flowOccurrences,
+  hasKnownBalance,
   occurrenceKey,
   occurrenceProposals,
   proposeMatches,
@@ -37,7 +42,7 @@ import { occurrenceDateOf } from './correspondance.js';
 import { budgetPeriodContaining } from './periods.js';
 import { computePlan, financingOrder, remainingToTransfer } from './plan.js';
 import { transferDoubts } from './retours-virement.js';
-import { REMAINDER_SUFFIX, countedLines, liveSubOperations } from './suboperations.js';
+import { REMAINDER_SUFFIX, countedLines, liveSubOperations, resolveShares } from './suboperations.js';
 
 /** Ce que la répartition donne à une tirelire placée sur le compte, en positif. */
 export interface TransferSplitPart {
@@ -47,9 +52,9 @@ export interface TransferSplitPart {
   amount: Cents;
   /** Ce qui y comble un manque. */
   filled: Cents;
-  /** Ce qui y est une avance sur les mois suivants. */
+  /** Ce qui y est une avance sur les mois suivants ; si `unknownBalanceNote` est là, « en plus », sans dire si c'est une avance. */
   advance: Cents;
-  /** Ce qui lui manque encore, une fois sa part reçue. */
+  /** Ce qui lui manque encore, une fois sa part reçue ; au moins, si `unknownBalanceNote` est là. */
   missing: Cents;
 }
 
@@ -86,6 +91,8 @@ export interface TransferSplit {
   occurrences: TransferSplitOccurrence[];
   /** Il reprend une occurrence à un montant hors de la tolérance de l'ordre : l'opération sera « ponctuelle » (D96). */
   oneOff: boolean;
+  /** Présente seulement sur un compte au solde inconnu (#535) : la phrase qui dit ce que la proposition ne sait pas. */
+  unknownBalanceNote?: string;
 }
 
 /** Une part corrigée ; `amount` absent : le montant ne se lit pas. */
@@ -186,18 +193,27 @@ function dejaReprise(l: Ledger, { op, autre }: Virement): { flow: PlannedFlow; d
   return undefined;
 }
 
-/** Les occurrences que le virement couvre (#817, point 4). */
-function occurrencesCouvertes(l: Ledger, v: Virement, principalId: Id, today: ISODate): Couverte[] {
-  const { op, autre, compte, tirelires } = v;
-  const montant = -op.amount;
-  const cotes = [op, ...(autre ? [autre] : [])];
-  const ordres = alive(l.plannedFlows).filter((f) => standingOrderTarget(f, principalId) === compte.id);
-  const couverte = (flow: PlannedFlow, date: ISODate, amount: Cents, gesture: TransferSplitOccurrence['gesture']): Couverte => ({ key: occurrenceKey(flow.id, date), gesture, flowId: flow.id, flowName: flow.name, date, amount: Math.abs(amount), flow });
+/** Les ordres vers le compte du virement. */
+const ordresVers = (l: Ledger, { op, compte }: Virement) => alive(l.plannedFlows).filter((f) => standingOrderTarget(f, op.accountId) === compte.id);
+
+const couverte = (flow: PlannedFlow, date: ISODate, amount: Cents, gesture: TransferSplitOccurrence['gesture']): Couverte => ({ key: occurrenceKey(flow.id, date), gesture, flowId: flow.id, flowName: flow.name, date, amount: Math.abs(amount), flow });
+
+/** Les occurrences des ordres vers le compte, « non reçues » à la date de lecture, de l'ouverture de ses tirelires au virement, de la plus ancienne à la plus récente. */
+function occurrencesNonRecues(l: Ledger, v: Virement, today: ISODate): Couverte[] {
+  const { op, tirelires } = v;
   const depuis = tirelires.reduce((d, e) => (e.openingDate < d ? e.openingDate : d), op.date);
-  const nonRecues = ordres
+  return ordresVers(l, v)
     .filter((f) => tracksOperations(l, f.accountId))
     .flatMap((f) => flowOccurrences(l, f, depuis, op.date, today).flatMap((o) => (o.status === 'nonRecue' ? [couverte(f, o.date, f.amount, 'hidden')] : [])))
     .sort((a, b) => a.date.localeCompare(b.date) || a.flowId.localeCompare(b.flowId));
+}
+
+/** Les occurrences que le virement couvre (#817, point 4), parmi elles des « non reçues ». */
+function occurrencesCouvertes(l: Ledger, v: Virement, nonRecues: Couverte[]): Couverte[] {
+  const { op, autre } = v;
+  const montant = -op.amount;
+  const cotes = [op, ...(autre ? [autre] : [])];
+  const ordres = ordresVers(l, v);
 
   const reprise = ((): Couverte | undefined => {
     const deja = dejaReprise(l, v);
@@ -227,6 +243,27 @@ function occurrencesCouvertes(l: Ledger, v: Virement, principalId: Id, today: IS
   return out;
 }
 
+/** Le même grand livre, le compte y ayant un solde de départ de 0 € : ce que ses virements ont apporté s'y lit (#817, point 15). */
+const soldeDeDepartNul = (l: Ledger, id: Id): Ledger => ({ ...l, accounts: l.accounts.map((a) => (a.id === id ? { ...a, openingBalance: 0, openingDate: accountBalanceStart(a) } : a)) });
+
+/** La part de chaque tirelire dans l'ordre, en positif, additionnée sur ces occurrences. */
+function partsDesOrdres(occurrences: Couverte[]): Map<Id, Cents> {
+  const out = new Map<Id, Cents>();
+  for (const { flow } of occurrences) {
+    const lignes = flow.action?.allocation ?? (flow.action?.tirelireId ? [{ tirelireId: flow.action.tirelireId, share: { kind: 'variable' as const } }] : []);
+    const montants = resolveShares(flow.amount, lignes.map((x, i) => ({ id: `p${i}`, operationId: flow.id, share: x.share })));
+    lignes.forEach((x, i) => {
+      if (x.tirelireId) out.set(x.tirelireId, (out.get(x.tirelireId) ?? 0) + Math.sign(flow.amount) * (montants.get(`p${i}`) ?? 0));
+    });
+  }
+  return out;
+}
+
+/** Ce que la proposition dit d'un compte au solde inconnu (#817, point 15). */
+const soldeInconnuDit = (compte: string, surplus: boolean): string =>
+  `Le solde de départ de « ${compte} » n’est pas connu : seuls les virements prévus et non reçus comptent comme un retard.` +
+  (surplus ? ' Pour ce qui vient en plus, l’application ne sait pas dire si c’est un retard plus ancien ou une avance.' : '');
+
 /** Le surplus, au prorata de `cruise` : chaque part au centime inférieur, le reste d'arrondi à la plus grande et, à égalité, à la première. */
 function prorata(surplus: Cents, rangs: Array<{ tirelireId: Id; cruise: Cents }>): Map<Id, Cents> {
   const total = rangs.reduce((s, r) => s + r.cruise, 0);
@@ -240,25 +277,30 @@ function prorata(surplus: Cents, rangs: Array<{ tirelireId: Id; cruise: Cents }>
 /** La répartition du virement, lue sur un grand livre où ceux d'avant sont répartis ; rien quand elle ne se propose pas. */
 function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today: ISODate): Proposee | undefined {
   const { op, compte, tirelires } = v;
-  const principalId = op.accountId;
   const montant = -op.amount;
   const actuel = dejaReparti(v, parts);
   if (actuel.verrouille || actuel.reste === 0) return undefined;
   const reprise = dejaReprise(l, v);
   if (reprise && Math.abs(reprise.flow.amount) === montant) return undefined;
 
-  const livre = sans(l, v);
+  const inconnu = !hasKnownBalance(l, compte);
+  const livre = inconnu ? soldeDeDepartNul(sans(l, v), compte.id) : sans(l, v);
   const plan = computePlan(livre, op.date);
   const transfer = plan.transfers.find((t) => t.accountId === compte.id);
-  const couvertes = occurrencesCouvertes(l, v, principalId, today);
+  const nonRecues = occurrencesNonRecues(l, v, today);
+  const couvertes = occurrencesCouvertes(l, v, nonRecues);
   const debut = budgetPeriodContaining(op.date, l.settings.periodStartDay).start;
   const charges = (transfer?.charges?.remaining ?? 0) + (transfer?.charges?.amount ?? 0) * couvertes.filter((o) => o.date < debut).length;
   if (actuel.reste > 0 && actuel.reste <= charges) return undefined;
 
   const lecture = today === op.date ? transfer : computePlan(livre, today).transfers.find((t) => t.accountId === compte.id);
+  // Au solde inconnu, le retard se compte sur les ordres non reçus des périodes passées, celui que le virement reprend compris.
+  const enRetard = inconnu ? partsDesOrdres([...new Map([...nonRecues, ...couvertes].filter((o) => o.date < debut).map((o) => [o.key, o])).values()]) : undefined;
   const manque = (id: Id) => {
     const lire = (t: typeof transfer) => Math.max(0, (t && remainingToTransfer(t, id)?.amount) ?? 0);
-    return Math.min(lire(transfer), lire(lecture));
+    const lu = Math.min(lire(transfer), lire(lecture));
+    if (!enRetard) return lu;
+    return Math.min(lu, (transfer?.orders.find((o) => o.tirelireId === id)?.standing ?? 0) + (enRetard.get(id) ?? 0));
   };
   const forCharges = Math.min(montant, charges);
   let reste = montant - forCharges;
@@ -291,6 +333,7 @@ function repartir(l: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, today:
       unallocated: montant - lignes.reduce((s, p) => s + p.amount, 0),
       forCharges,
       occurrences: couvertes.map(({ flow: _flow, match: _match, ...o }) => o),
+      ...(inconnu ? { unknownBalanceNote: soldeInconnuDit(compte.name, lignes.some((p) => p.advance > 0)) } : {}),
       oneOff: !!reprend && !amountWithinTolerance(reprend.flow, Math.sign(reprend.flow.amount) * montant).ok,
     },
   };

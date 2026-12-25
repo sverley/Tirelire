@@ -235,11 +235,13 @@
 
   /** Ce que la ligne dit d'une répartition : les parts, le non affecté, et les occurrences que sa validation touche. */
   function repartitionText(x: TransferSplit): string {
-    const parts = x.parts.filter((p) => p.amount > 0).map((p) => `${p.tirelireName} ${money(p.amount)}${p.advance === p.amount ? ' d’avance' : p.advance > 0 ? `, dont ${money(p.advance)} d’avance` : ''}`);
+    // Sur un compte au solde inconnu, rien ne dit que le surplus est une avance (#817, point 15).
+    const surplus = x.unknownBalanceNote ? 'en plus' : 'd’avance';
+    const parts = x.parts.filter((p) => p.amount > 0).map((p) => `${p.tirelireName} ${money(p.amount)}${p.advance === p.amount ? ` ${surplus}` : p.advance > 0 ? `, dont ${money(p.advance)} ${surplus}` : ''}`);
     if (x.unallocated > 0) parts.push(`non affecté ${money(x.unallocated)}${x.forCharges === x.unallocated ? ' pour les charges de ce compte' : ''}`);
-    const manques = x.parts.filter((p) => p.missing > 0).map((p) => `il manque encore ${money(p.missing)} à ${p.tirelireName}`);
+    const manques = x.parts.filter((p) => p.missing > 0).map((p) => `il manque encore ${x.unknownBalanceNote ? 'au moins ' : ''}${money(p.missing)} à ${p.tirelireName}`);
     const occurrences = x.occurrences.filter((o) => !o.already).map((o) => (o.gesture === 'resumed' ? `reprend « ${o.flowName} » du ${shortDate(o.date)}` : `« ${o.flowName} » du ${shortDate(o.date)} n’aura pas lieu`));
-    return [parts.join(', '), ...manques, ...occurrences, x.oneOff ? 'opération ponctuelle' : ''].filter(Boolean).join(' · ');
+    return [parts.join(', '), ...manques, ...occurrences, x.oneOff ? 'opération ponctuelle' : '', x.unknownBalanceNote ?? ''].filter(Boolean).join(' · ');
   }
 
   /** « Valider la répartition » (#817, point 9) : telle quelle depuis la ligne, ou corrigée dans le détail. L'opération reste à l'écran. */

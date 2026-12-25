@@ -27,8 +27,9 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    budget existe (D21) ; l'utilisateur garde, corrige ou refuse (principe 4.4, U3, U4). Une ventilation calculée depuis
    l'état du plan au jour de l'opération serait supposée, ce que U4 interdit. Celle d'un virement dont le
    montant n'est pas celui de l'ordre se **propose** (D21, #817) : les charges du compte, puis ce qui manque à
-   chaque tirelire, puis le surplus en avance sur les mois suivants, qui ne les fait pas grossir ; le geste la
-   fige sur l'opération.
+   chaque tirelire, puis le surplus en avance sur les mois suivants, qui ne les fait pas grossir ; sur un compte au
+   solde inconnu, le retard se compte sur les ordres non reçus, et le surplus se dit « en plus » ; le geste
+   la fige sur l'opération.
 2. Le suivi montre ce qui se lit sur le réel ou à une date : soldes réels et prévus des comptes et
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
    exceptionnel, à rapatrier, écarts entre comptes, règlements. Ses propositions d'ajustement suivent

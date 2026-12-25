@@ -485,6 +485,13 @@ montant va, dans l'ordre :
   au centime inférieur, le reste d'arrondi à la plus grande part et, à égalité, à la première dans l'ordre de
   financement ; si le budget ne demande rien, il reste non affecté.
 
+Sur un compte d'accueil au **solde inconnu** (D52, #535), le suivi ne lit pas le retard. Ce qui manque à une tirelire
+est alors la plus petite de deux sommes : ce que la règle donnerait si le solde de départ du compte était de 0 € ; et
+la part permanente qui reste à virer pour elle dans la période du virement, plus sa part dans l'ordre pour chaque
+occurrence d'une période passée non reçue à la date de lecture, ou que ce virement reprend, depuis l'ouverture des
+tirelires du compte. Le surplus se répartit de même, mais se dit « **en plus** », jamais « avance » ; ce qui manque
+encore se dit « au moins » ; et la proposition dit que le solde de départ n'est pas connu. Le suivi, lui, ne change pas.
+
 Une avance ne change pas ce que contient une tirelire (D29) : ce qui reste à virer les mois suivants baisse d'autant.
 La proposition dit aussi l'occurrence que le virement reprend et celles qu'il couvre, qui « n'auront pas lieu »
 (D88) ; reprise hors de la tolérance de l'ordre, l'opération est marquée « ponctuelle » (D96). L'utilisateur la

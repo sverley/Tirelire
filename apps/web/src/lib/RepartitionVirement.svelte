@@ -34,8 +34,8 @@
       <span class="sub">
         {[
           p.filled > 0 ? `${money(p.filled)} comblent ce qui restait à virer` : '',
-          p.advance > 0 ? `${money(p.advance)} d’avance` : '',
-          p.missing > 0 ? `il manque encore ${money(p.missing)}` : '',
+          p.advance > 0 ? `${money(p.advance)} ${split.unknownBalanceNote ? 'en plus' : 'd’avance'}` : '',
+          p.missing > 0 ? `il manque encore ${split.unknownBalanceNote ? 'au moins ' : ''}${money(p.missing)}` : '',
         ].filter(Boolean).join(' · ') || 'rien à virer pour elle'}
       </span>
     </label>
@@ -47,7 +47,9 @@
   {:else}
     <p class="err" style="margin:0" role="alert">{lecture.message}</p>
   {/if}
-  {#if avance}
+  {#if split.unknownBalanceNote}
+    <p class="sub solde-inconnu-repartition" style="margin:0">{split.unknownBalanceNote}</p>
+  {:else if avance}
     <p class="sub avance-repartition" style="margin:0">L’avance est de l’argent viré plus tôt : vos tirelires n’en contiennent pas plus, et il restera d’autant moins à virer les mois suivants.</p>
   {/if}
   {#each split.occurrences as o (o.key)}

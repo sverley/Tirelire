@@ -995,7 +995,7 @@ function transferSplitAlerts(ledger: Ledger, today: ISODate): TransferSplitAlert
     ...x,
     message:
       `Le virement « ${x.operationLabel} » du ${shortDate(x.date)}, de ${formatCents(x.amount)}, vers « ${x.accountName} » peut se répartir : ` +
-      `${[...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} pour « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} non affectés`] : [])].join(', ')}. À confirmer.`,
+      `${[...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} pour « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} non affectés`] : [])].join(', ')}. ${x.unknownBalanceNote ? `${x.unknownBalanceNote} ` : ''}À confirmer.`,
   }));
 }
 
