@@ -1,6 +1,6 @@
 /**
- * Harnais d'audit de #530 et de #564 : I12, chaque fonction que le cœur exporte est faite par une commande de la
- * table, ou déclarée interne avec sa raison, à un seul endroit (`INTERNES`) ; une fonction qu'un fichier
+ * Harnais d'audit de #530, Harnais d'audit de #564 : I12, chaque fonction que le cœur exporte est faite
+ * par une commande de la table, ou déclarée interne avec sa raison, à un seul endroit (`INTERNES`) ; une fonction qu'un fichier
  * de l'interface appelle n'est déclarée interne que pour afficher ou saisir, ou pour la dette ou
  * l'exception d'I12 (#530, points 7 et 8 du « Fait quand ») ; l'exception, la synchronisation directe, est
  * réservée à ses quatre fonctions (#564, point 3).
