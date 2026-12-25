@@ -1,7 +1,8 @@
 /**
- * Les formats publiés se relisent (#821, C8, D30, D91) : la référence de chacun — un fichier, un paquet et un budget JSON
+ * Harnais d'audit de #821 (C8, D30, D91) : les formats publiés se relisent. La référence de chacun — un fichier, un paquet et un budget JSON
  * écrits par la version qui l'a publié, et ce qu'elle en rendait — s'ouvre avec les mêmes chiffres, et aucun changement de
- * format ne passe sans la sienne. Ce que le navigateur tenait est dans `apps/web/test`, du même nom. Tout est inventé (D84).
+ * format ne passe sans la sienne. Du registre : niveaux 0 et 1 ; ce que le navigateur tenait est dans
+ * `apps/web/test`, du même nom. Tout est inventé (D84).
  */
 import { mkdtemp, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -14,7 +15,7 @@ import * as coeur from '../src/index.js';
 import * as schema from '../src/schema.js';
 import { nonPortes, tables } from './formats-publies/decrire.js';
 import type { Ecart } from './formats-publies/ecarts.js';
-import type { Lectures } from './formats-publies/lectures.js';
+import { differences, type Lectures } from './formats-publies/lectures.js';
 import { PUBLIES, type Publies } from './formats-publies/publies.js';
 import { simuler } from './formats-publies/simuler.js';
 import { FICHIERS, fichierDe, jsonDe, relire, surLeDisque, verifierLesReferences, type Code, type Lecteur } from './formats-publies/verifier.js';
@@ -36,7 +37,7 @@ const NE_S_ECRIT_PAS: Record<number, Record<string, string>> = {
   17: Object.fromEntries(['oneOff = true', 'oneOff = false', 'state = "none"', 'state = "unlock"'].map((x) => [`planned_flows.action.${x}`, 'la contrainte planned_flows.action le refuse (D22, D23)'])),
 };
 
-describe('[niveau 4] #821 · 1. La référence porte tout son format', () => {
+describe('[niveau 1] #821 · 1. La référence porte tout son format', () => {
   it('chaque table, colonne, valeur, champ JSON et réglage du format du code est dans son fichier, des lignes supprimées et des noms inconnus compris', async () => {
     const db = new sqlJs.Database(fichierDe(sqlJs, FORMAT_VERSION));
     expect(await nonPortes(db, ICI), 'ce que le fichier de la référence ne porte pas').toEqual(Object.keys(NE_S_ECRIT_PAS[FORMAT_VERSION] ?? {}));
@@ -51,7 +52,7 @@ describe('[niveau 4] #821 · 1. La référence porte tout son format', () => {
   });
 });
 
-describe('[niveau 4] #821 · 2 à 5. Chaque référence due se relit', () => {
+describe('[niveau 0] #821 · 2 à 5. Chaque référence due se relit', () => {
   it('les lectures gardées : soldes, plan, opérations, alertes, bilan, budget, et le rapport de chaque patron, ceux du projet compris', () => {
     const { lectures } = jsonDe<Lectures>(surLeDisque, 'fichier-17/lectures.json');
     const patrons = coeur.reportCatalogue().patterns.map((p) => `rapport ${p.id}`);
@@ -76,20 +77,29 @@ describe('[niveau 4] #821 · 2 à 5. Chaque référence due se relit', () => {
     expect(dit).toHaveLength(2); // par le fichier, et par le paquet
     expect(dit[0]).toContain(`v0.5 (fichier-17), le fichier · soldes · accounts[0].balance : ${avant} alors, ${apres} ici.`);
     const voulu: Ecart = { reference: 'fichier-17', lecture: 'soldes', ou: 'accounts[0].balance', avant, apres, issue: '#0' };
-    expect(await relire(ICI, sqlJs, { lecteur, ecarts: [voulu] })).toEqual([]);
-    expect(await relire(ICI, sqlJs, { ecarts: [voulu] })).toEqual([expect.stringContaining('ne se constate plus')]);
+    // Inscrit, il passe ; un autre qui ne se constate pas se retire.
+    expect(await relire(ICI, sqlJs, { lecteur, ecarts: [voulu, { ...voulu, avant: avant + 1 }] })).toEqual([expect.stringContaining('ne se constate plus')]);
   }, 60_000);
 
   it('une ligne perdue, une valeur ou une horloge changée se nomment', async () => {
     const sql = new TextDecoder().decode(surLeDisque('fichier-17/projet.sql'));
-    const change = `${sql}\nUPDATE report_templates SET name = 'Autre' WHERE id = 'r-perso'; DELETE FROM distinct_pairs WHERE deleted_at IS NOT NULL;`;
+    const change = `${sql}\nUPDATE report_templates SET name = 'Autre', description = 'Une autre phrase' WHERE id = 'r-perso'; DELETE FROM distinct_pairs WHERE deleted_at IS NOT NULL;`;
     // Le paquet, lui, porte encore les lignes d'avant.
     const dit = (await relire(ICI, sqlJs, { lecteur: avec({ 'fichier-17/projet.sql': octetsDe(change) }) })).join('\n');
-    expect(dit).toContain('le paquet · lignes · report_templates.r-perso.name');
+    for (const ou of ['name', 'description']) expect(dit).toContain(`le paquet · lignes · report_templates.r-perso.${ou}`);
   }, 60_000);
+
+  it('une liste qui change de longueur dit son nombre, et chaque élément perdu ou changé', () => {
+    expect(differences({ l: [{ id: 'a', n: 1 }, { id: 'b', n: 2 }, { id: 'c', n: 3 }] }, { l: [{ id: 'b', n: 2 }, { id: 'c', n: 4 }] })).toEqual([
+      { ou: 'l (nombre)', avant: 3, apres: 2 },
+      { ou: 'l[0]', avant: { id: 'a', n: 1 }, apres: undefined },
+      { ou: 'l[2].n', avant: 3, apres: 4 },
+    ]);
+    expect(differences([1, 2], [1, 3, 4]).map((d) => d.ou)).toEqual([' (nombre)', '[1]']);
+  });
 });
 
-describe('[niveau 4] #821 · 7 et 8. Ne pas l’oublier', () => {
+describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
   const verifier = (code: Code = ICI, publies: Publies = PUBLIES, lecteur: Lecteur = surLeDisque) => verifierLesReferences(code, sqlJs, { publies, lecteur });
 
   it('les références dues sont là, intactes, et décrivent le format du code', async () => {
@@ -162,7 +172,7 @@ describe('[niveau 4] #821 · 7 et 8. Ne pas l’oublier', () => {
   });
 });
 
-describe('[niveau 4] #821 · 9. Avec un code dont le format serait 18', () => {
+describe('[niveau 1] #821 · 9. Avec un code dont le format serait 18', () => {
   it('qui lit encore le 17 : le fichier de la v0.5 s’ouvre, avec les mêmes chiffres, et son paquet aussi', async () => {
     const v18 = await simuler({ numeros: { FORMAT_VERSION: 18, FORMAT_MIN: 18 } });
     expect(await relire(v18, sqlJs)).toEqual([]);
@@ -185,7 +195,7 @@ describe('[niveau 4] #821 · 9. Avec un code dont le format serait 18', () => {
   }, 60_000);
 });
 
-describe('[niveau 4] #821 · 10. Un format plus récent, que ce code ne sait pas lire', () => {
+describe('[niveau 0] #821 · 10. Un format plus récent, que ce code ne sait pas lire', () => {
   const [plus, budgetPlus] = [FORMAT_VERSION + 1, BUDGET_JSON_VERSION + 1];
   const recent = () => fichierDe(sqlJs, FORMAT_VERSION, (db) => void db.run(`UPDATE meta SET value = '${plus}' WHERE key IN ('format_version', 'format_min')`));
 
@@ -239,4 +249,12 @@ describe('[niveau 4] #821 · 10. Un format plus récent, que ce code ne sait pas
     await expect(coeur.receiveBundleFile(store, await paquetRecent())).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/mettez (l’application )?à jour/i) });
     expect(store.isBlank()).toBe(true);
   });
+});
+
+// Version volontairement cassée du besoin : l'ouverture laisse une opération derrière elle.
+describe('[niveau 0] #821 · témoin', () => {
+  it.fails('témoin rouge · un format publié dont une opération ne se relit plus', async () => {
+    const sql = `${new TextDecoder().decode(surLeDisque('fichier-17/projet.sql'))}\nDELETE FROM operations WHERE label = 'REMBOURSEMENT MUTUELLE';`;
+    expect(await relire(ICI, sqlJs, { lecteur: avec({ 'fichier-17/projet.sql': octetsDe(sql) }) })).toEqual([]);
+  }, 60_000);
 });

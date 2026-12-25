@@ -9,7 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import type { Database, SqlJsStatic } from 'sql.js';
 import { formatDuBudget, formatDuFichier, lignes, tables, type CodeDuFormat, type Format } from './decrire.js';
-import { ECARTS, type Ecart } from './ecarts.js';
+import { ECARTS, inscrit, type Ecart } from './ecarts.js';
 import { differences, lire, type Executer, type Lectures } from './lectures.js';
 import { PUBLIES, type Publies } from './publies.js';
 
@@ -143,8 +143,8 @@ export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES
   const nomDe = (genre: Genre, n: number) => `${quiAPublie(publies, genre, n).join(', ') || 'le code du moment'} (${genre}-${n})`;
 
   const comparer = (genre: Genre, n: number, par: string, lecture: string, avant: unknown, apres: unknown) => {
-    for (const d of differences(avant, apres)) {
-      const voulu = ecarts.find((e) => e.reference === `${genre}-${n}` && e.lecture === lecture && e.ou === d.ou && JSON.stringify([e.avant, e.apres]) === JSON.stringify([d.avant, d.apres]));
+    for (const d of differences(avant, apres, { exact: lecture.startsWith('lignes') })) {
+      const voulu = inscrit(ecarts, `${genre}-${n}`, lecture, d);
       if (voulu) constates.add(voulu);
       else problemes.push(`${nomDe(genre, n)}, ${par} · ${lecture} · ${d.ou} : ${JSON.stringify(d.avant)} alors, ${JSON.stringify(d.apres)} ici. Une règle changée exprès s’inscrit dans ecarts.ts, avec son issue ; sinon, c’est une régression.`);
     }

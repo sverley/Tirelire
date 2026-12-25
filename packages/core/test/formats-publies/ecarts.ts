@@ -15,3 +15,7 @@ export interface Ecart {
 }
 
 export const ECARTS: readonly Ecart[] = [];
+
+/** L'écart inscrit qui est celui-ci, à cet endroit et de cette valeur à cette autre. */
+export const inscrit = (ecarts: readonly Ecart[], reference: string, lecture: string, d: { ou: string; avant: unknown; apres: unknown }): Ecart | undefined =>
+  ecarts.find((e) => e.reference === reference && e.lecture === lecture && e.ou === d.ou && JSON.stringify([e.avant, e.apres]) === JSON.stringify([d.avant, d.apres]));

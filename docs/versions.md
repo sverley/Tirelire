@@ -129,7 +129,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      modifications faites des deux côtés ;
   3. **le porteur** a fait `VM-I8-deux-instances` entre un téléphone et un ordinateur ;
   4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré par la `v0.5` s'ouvre, et rend les
-     mêmes chiffres ; un test relit sa référence.
+     mêmes chiffres
+     (`packages/core/test/formats-publies-821-harnais.test.ts` et
+     `apps/web/test/formats-publies-821-harnais.test.ts`, au registre sous C8).
 - **Tag** · `v0.6`.
 
 ## v0.7 · Se faire aider
@@ -149,7 +151,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   3. **le porteur** a fait `VM-I3-u4-reconstruction` et `VM-I3-u10-copilote` sur chacune des deux
      cibles ;
   4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré par la `v0.6` s'ouvre, et rend les
-     mêmes chiffres ; un test relit sa référence.
+     mêmes chiffres
+     (`packages/core/test/formats-publies-821-harnais.test.ts` et
+     `apps/web/test/formats-publies-821-harnais.test.ts`, au registre sous C8).
 - **Tag** · `v0.7`.
 
 ## v1 · Format figé
@@ -162,6 +166,7 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   sûreté des données ne dit plus qu'un fichier peut ne plus s'ouvrir à la version suivante (#41,
   point 10) ; hors du dépôt, les fichiers du porteur enregistrés par la `v0.7` s'ouvrent avec les mêmes
   chiffres ; la référence de son format — un fichier, un paquet, un budget JSON et les chiffres qu'elle en
-  rend — est gardée pour toujours, et toute version suivante la relit (#821) ; ce qu'elle exige au-delà —
+  rend — est gardée pour toujours, et toute version suivante la relit (#821,
+  `packages/core/test/formats-publies-821-harnais.test.ts`) ; ce qu'elle exige au-delà —
   migration, harnais des formats publiés — se spécifie quand elle se travaille.
 - **Tag** · `v1`.

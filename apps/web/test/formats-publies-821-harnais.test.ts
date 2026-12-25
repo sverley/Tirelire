@@ -1,12 +1,13 @@
 // @vitest-environment jsdom
 /**
- * Les formats publiés, dans l'application (#821, C4, C8, D30) : ce que la dernière version publiée tenait dans le navigateur
+ * Harnais d'audit de #821 (C8, C4, D30), du registre : les formats publiés, dans l'application. Ce que la dernière version publiée tenait dans le navigateur
  * s'ouvre directement, avec les mêmes chiffres ; un fichier ou un paquet d'un format plus récent est refusé, et rien ne
  * change dans le navigateur. Les références sont celles de `packages/core/test/formats-publies`, inventées (D84).
  */
 import { FORMAT_VERSION, PREVIOUS_VERSION_ORIGIN, sealMessage, exportBundle, LedgerStore } from '@tirelire/core';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { executer } from '../../../packages/core/bin/commandes';
+import { ECARTS, inscrit } from '../../../packages/core/test/formats-publies/ecarts';
 import { differences, lire, type Lectures } from '../../../packages/core/test/formats-publies/lectures';
 import { PUBLIES } from '../../../packages/core/test/formats-publies/publies';
 import { fichierDe, jsonDe, lignesDe, surLeDisque } from '../../../packages/core/test/formats-publies/verifier';
@@ -51,7 +52,7 @@ async function rouvrirSur(octets: Uint8Array) {
   return avant;
 }
 
-describe('[niveau 4] #821 · 6. Ce que la dernière version publiée tenait dans le navigateur', () => {
+describe('[niveau 0] #821 · 6. Ce que la dernière version publiée tenait dans le navigateur', () => {
   it('s’ouvre directement, sans écran de reprise ni question, avec les mêmes soldes, plan et opérations', async () => {
     const octets = fichierDe(sqlJs, PUBLIE.fichier);
     await rouvrirSur(octets);
@@ -62,15 +63,18 @@ describe('[niveau 4] #821 · 6. Ce que la dernière version publiée tenait dans
     expect(app.store.siteId).toBe(jsonDe<{ siteId: string }>(surLeDisque, reference('instance.json')).siteId);
     expect(projet().operations.length).toBeGreaterThan(30);
     const tenus = app.store.export();
-    expect(differences(lignesDe(sqlJs, octets), lignesDe(sqlJs, tenus))).toEqual([]);
+    // Un écart voulu s'inscrit une fois, pour ce fichier où qu'il s'ouvre.
+    const ecarts = (lecture: string, ...cotes: [unknown, unknown]) =>
+      differences(...cotes, { exact: lecture === 'lignes' }).filter((d) => !inscrit(ECARTS, `fichier-${PUBLIE.fichier}`, lecture, d));
+    expect(ecarts('lignes', lignesDe(sqlJs, octets), lignesDe(sqlJs, tenus))).toEqual([]);
     const { luLe, lectures } = jsonDe<Lectures>(surLeDisque, reference('lectures.json'));
     const voulues = ['soldes', 'plan', 'operations'];
     const lu = await lire(tenus, executer, luLe, Object.fromEntries(voulues.map((n) => [n, lectures[n]!.commande])));
-    for (const n of voulues) expect(differences(lectures[n]!.rendu, lu.lectures[n]!.rendu), n).toEqual([]);
+    for (const n of voulues) expect(ecarts(n, lectures[n]!.rendu, lu.lectures[n]!.rendu), n).toEqual([]);
   });
 });
 
-describe('[niveau 4] #821 · 10. Un format plus récent', () => {
+describe('[niveau 0] #821 · 10. Un format plus récent', () => {
   it('tenu par le navigateur, il est refusé en disant de mettre à jour, et rien n’y change', async () => {
     const avant = await rouvrirSur(plusRecent());
     expect(app.ready).toBe(false);

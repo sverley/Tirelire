@@ -62,12 +62,27 @@ export interface Difference {
   apres: unknown;
 }
 
-/** Ce qui était rendu et ne l'est plus à l'identique, chacun à son endroit ; une clé de plus n'est pas un écart. */
-export function differences(avant: unknown, apres: unknown, ou = ''): Difference[] {
+/** Les éléments d'après, en face de ceux d'avant : par identifiant quand chacun a le sien, sinon par rang. */
+function enFace(avant: unknown[], apres: unknown[]): unknown[] {
+  const id = (x: unknown) => (x as { id?: unknown } | null)?.id;
+  const parId = new Map(apres.map((x) => [id(x), x]));
+  return parId.size === apres.length && [...avant, ...apres].every((x) => id(x) !== undefined) ? avant.map((x) => parId.get(id(x))) : apres;
+}
+
+/**
+ * Ce qui était rendu et ne l'est plus à l'identique, chacun à son endroit ; une clé de plus n'est pas un écart. D'une liste
+ * plus longue ou plus courte, le reste se compare aussi : inscrire son nombre dans `ecarts.ts` ne tait rien d'autre.
+ * `exact`, pour des lignes : les phrases y sont celles de l'utilisateur, et se comparent.
+ */
+export function differences(avant: unknown, apres: unknown, { ou = '', exact = false } = {}): Difference[] {
   if (Object.is(avant, apres)) return [];
   if (typeof avant !== 'object' || typeof apres !== 'object' || !avant || !apres || Array.isArray(avant) !== Array.isArray(apres)) return [{ ou, avant, apres }];
-  if (Array.isArray(avant) && avant.length !== (apres as unknown[]).length) return [{ ou: `${ou} (nombre)`, avant: avant.length, apres: (apres as unknown[]).length }];
-  return Object.entries(avant).flatMap(([k, v]) =>
-    horsDesChiffres(k, avant) ? [] : differences(v, (apres as Record<string, unknown>)[k], Array.isArray(avant) ? `${ou}[${k}]` : ou ? `${ou}.${k}` : k),
-  );
+  const nombre = Array.isArray(avant) && Array.isArray(apres) && avant.length !== apres.length;
+  const face = (nombre ? enFace(avant, apres) : apres) as Record<string, unknown>;
+  return [
+    ...(nombre ? [{ ou: `${ou} (nombre)`, avant: avant.length, apres: apres.length }] : []),
+    ...Object.entries(avant).flatMap(([k, v]) =>
+      !exact && horsDesChiffres(k, avant) ? [] : differences(v, face[k], { ou: Array.isArray(avant) ? `${ou}[${k}]` : ou ? `${ou}.${k}` : k, exact }),
+    ),
+  ];
 }
