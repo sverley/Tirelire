@@ -415,7 +415,9 @@ retirés, casse uniforme) et tolérant qu'un export ne donne que les derniers ch
 (`matchAccountByNumber`, `importer.ts`). À la lecture d'un fichier multi-comptes, une valeur de
 la colonne compte qui correspond à un numéro déjà mémorisé pré-remplit la correspondance —
 y compris avec un profil nouvellement détecté, contrairement à `profile.accountMap` qui ne vaut
-que pour ce profil. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
+que pour ce profil. À défaut de numéro reconnu, la valeur pré-remplit le seul compte de
+l'application qui porte ce nom, sans tenir compte des majuscules ni des accents ; deux comptes de ce
+nom, ou aucun : aucun n'est choisi. La case n'est alors pas cochée d'office. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
 choisi ; décision explicite, jamais un écrasement silencieux.
 
 ### D19 · Tirelire répartie sur plusieurs comptes

@@ -5,7 +5,7 @@
  * importés d'office, puis l'enchaînement de l'import et sa période (D12, D33). L'écran n'en garde que
  * ce qui est afficher ou saisir.
  */
-import { classerDapresFichier, fichierClasse, type BilanClassement, type LigneClassante } from './classement-fichier.js';
+import { classerDapresFichier, fichierClasse, seulDeCeNom, type BilanClassement, type LigneClassante } from './classement-fichier.js';
 import { decodeBytes, lireCsv, type LignesLues } from './csv.js';
 import { addDays, formatDate, todayISO } from './dates.js';
 import { lignesDePage } from './page-html.js';
@@ -250,8 +250,9 @@ export function valeursCompte(parsed: ParseResult): string[] {
 
 /**
  * Relit les lignes sous le profil, et propose un compte à chaque valeur de la colonne compte qui n'en
- * a pas encore : celui qui porte déjà ce numéro (D18), sinon aucun (« — ignorer ») ; la mémorisation
- * de ce numéro est alors cochée d'office. Rend le profil et les cases, complétés, sans toucher à ceux
+ * a pas encore : celui qui porte déjà ce numéro (D18), à défaut le seul qui porte ce nom, sinon aucun
+ * (« — ignorer ») ; la mémorisation de la valeur comme numéro est cochée d'office, sauf pour un compte
+ * reconnu par son nom. Rend le profil et les cases, complétés, sans toucher à ceux
  * qu'on lui donne.
  */
 export function relireReleve(
@@ -268,8 +269,8 @@ export function relireReleve(
   const accounts = alive(ledger.accounts);
   for (const k of valeursCompte(parsed)) {
     if (k in accountMap) continue;
-    accountMap[k] = matchAccountByNumber(accounts, k)?.id ?? '';
-    r[k] = true;
+    accountMap[k] = (matchAccountByNumber(accounts, k) ?? seulDeCeNom(accounts, k))?.id ?? '';
+    r[k] = memoriserDOffice(ledger, accountMap[k]!, k);
   }
   return { parsed, profile: { ...profile, accountMap }, remember: r };
 }
@@ -297,6 +298,12 @@ export function numeroAMemoriser(ledger: Ledger, accountId: string, key: string)
   if (!acc || !key.trim()) return false;
   if (!acc.accountNumber) return true;
   return normalizeAccountNumber(acc.accountNumber) !== normalizeAccountNumber(key);
+}
+
+/** La case « Mémoriser » est cochée d'office, sauf pour le compte que la valeur ne désigne que par son nom (#837). */
+export function memoriserDOffice(ledger: Ledger, accountId: string, key: string): boolean {
+  const accounts = alive(ledger.accounts);
+  return !!matchAccountByNumber(accounts, key) || !accountId || seulDeCeNom(accounts, key)?.id !== accountId;
 }
 
 /** La correspondance sans les valeurs ignorées (« — ignorer »). */
