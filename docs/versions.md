@@ -119,7 +119,7 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   modifie sur l'un ou l'autre, même hors ligne, et ne perd rien.
 - **Usage** · ceux de la `v0.5`, sur plusieurs instances d'un même utilisateur (I8).
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur ; Relais PHP seul.
-- **Fin** · trois conditions :
+- **Fin** · quatre conditions :
   1. **les tests de validation** sont verts : les harnais d'I8 au registre, dont le parcours de la
      version (`packages/core/test/parcours-v06.test.ts`) : deux instances reliées tiennent ensemble
      l'année de la `v0.5`, lue au 31 août, chacune modifie sans voir l'autre, puis les deux rendent
@@ -127,7 +127,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
      y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des
      modifications faites des deux côtés ;
-  3. **le porteur** a fait `VM-I8-deux-instances` entre un téléphone et un ordinateur.
+  3. **le porteur** a fait `VM-I8-deux-instances` entre un téléphone et un ordinateur ;
+  4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré par la `v0.5` s'ouvre, et rend les
+     mêmes chiffres ; un test relit sa référence.
 - **Tag** · `v0.6`.
 
 ## v0.7 · Se faire aider
@@ -136,7 +138,7 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   renseigne l'aide à examiner et à classer ses comptes ; rien ne s'écrit sans sa validation.
 - **Usage** · U4 · Budget reconstruit depuis l'historique ; U10 · Un LLM aide dans l'application.
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur.
-- **Fin** · trois conditions :
+- **Fin** · quatre conditions :
   1. **les tests de validation** sont verts : les parcours d'I3 d'U4
      (`packages/core/test/parcours-u4.test.ts`) et d'U10
      (`apps/web/test/parcours-u10-617-harnais.test.ts`) ;
@@ -145,7 +147,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      expliquée. Le copilote ne s'y essaie pas : ses vérifications n'emploient que des données
      inventées ;
   3. **le porteur** a fait `VM-I3-u4-reconstruction` et `VM-I3-u10-copilote` sur chacune des deux
-     cibles.
+     cibles ;
+  4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré par la `v0.6` s'ouvre, et rend les
+     mêmes chiffres ; un test relit sa référence.
 - **Tag** · `v0.7`.
 
 ## v1 · Format figé
@@ -157,6 +161,7 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   diverses (U3, U5) et la synchronisation entre plateformes ont été exercés ; le signal sur la
   sûreté des données ne dit plus qu'un fichier peut ne plus s'ouvrir à la version suivante (#41,
   point 10) ; hors du dépôt, les fichiers du porteur enregistrés par la `v0.7` s'ouvrent avec les mêmes
-  chiffres ; ce qu'elle exige au-delà — migration, harnais des formats publiés — se spécifie quand
-  elle se travaille.
+  chiffres ; la référence de son format — un fichier, un paquet, un budget JSON et les chiffres qu'elle en
+  rend — est gardée pour toujours, et toute version suivante la relit (#821) ; ce qu'elle exige au-delà —
+  migration, harnais des formats publiés — se spécifie quand elle se travaille.
 - **Tag** · `v1`.

@@ -1,0 +1,44 @@
+/**
+ * Les formats publiés (D30, D91, #821) : le seul endroit qui dit quel format chaque version numérotée a publié, et à
+ * partir de laquelle rien ne se retire. `docs/format-depot-sqlite.md` (« Les références des formats publiés ») dit quand
+ * une ligne s'ajoute ici. Les références sont à côté : `fichier-<n>/` et `budget-<n>/`.
+ */
+
+/** Une version publiée : le format de son fichier et de ses paquets, et la version de son budget JSON (absente avant #366). */
+export interface VersionPubliee {
+  nom: string;
+  fichier: number;
+  budget?: number;
+}
+
+export interface Publies {
+  /** Dans l'ordre où elles ont été publiées ; `v1` et les suivantes s'écrivent de même. */
+  versions: readonly VersionPubliee[];
+  /** À partir de cette version, tous les formats publiés se lisent, et aucune référence ne se retire. */
+  verrou: string;
+  /** Le SHA-256 de chaque fichier des références publiées, que l'outil d'écriture affiche : aucun ne change plus. */
+  empreintes: Readonly<Record<string, string>>;
+}
+
+export const PUBLIES: Publies = {
+  versions: [
+    { nom: 'v0.0', fichier: 3 },
+    { nom: 'v0.1', fichier: 6, budget: 2 },
+    { nom: 'v0.2', fichier: 8, budget: 5 },
+    { nom: 'v0.3', fichier: 8, budget: 5 },
+    { nom: 'v0.4', fichier: 11, budget: 8 },
+    { nom: 'v0.5', fichier: 17, budget: 11 },
+  ],
+  verrou: 'v1',
+  empreintes: {
+    'fichier-17/projet.sql': '33acfb756ecf4c88d4f1f02334f143eed6a772e279c82c2cd39bc808f022a351',
+    'fichier-17/instance.json': '65b4ec3b85ac1d85c5b9ca0a24038eaad7c95dabe08eeee2b82060fa0c2a17ca',
+    'fichier-17/paquet.json': 'e08950bf40565067a282b9751620abcf676b6a7fa66f4577665c95cb54f14676',
+    'fichier-17/cle.txt': 'd5dda2d9af774586246fae8de101181a353871214e82a0511beef92674e2af08',
+    'fichier-17/lectures.json': 'dda9fa532145fd4a720b128c7cf6d49f60974053f1c2cb3068d8902860e96a71',
+    'fichier-17/format.json': 'c39c8545c0bf35f308baf0db5ed7f128a97b9c5111b9d10906cc268e9d5ba8ca',
+    'budget-11/budget.json': '9ddf72ea9832c195bc47199f995e8ffed84562998334dde4fe19e1addbd7621b',
+    'budget-11/lectures.json': 'a87da50f3985a4a7a0922fcdbd79911018157b2ad5319ee19cb21a2ac19a6565',
+    'budget-11/format.json': '6f2e51e369aa7e22048983e0e21e8a96acab7f3426a8b243e29beffc765e5489',
+  },
+};
