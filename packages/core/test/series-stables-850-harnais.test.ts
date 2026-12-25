@@ -188,14 +188,33 @@ describe('[niveau 2] #850 · 5 et 6. le même résultat, et la durée', () => {
     expect(comptes(ops)).toHaveLength(2);
     expect(comptes(ops.map((o, i) => ({ ...o, id: `op${String(1000 - i).padStart(5, '0')}` })))).toEqual(comptes(ops));
   });
-  it('5 000 opérations d’un même créancier, montants, motifs et contrats mêlés : moins d’une seconde', () => {
-    const ops = Array.from({ length: 5000 }, (_, i) => {
-      const d = new Date(Date.UTC(2015, 0, 1 + Math.floor(i * 0.85))).toISOString().slice(0, 10);
-      return op(d, `PRLV DE: ASSUREUR BETA MOTIF: ${['LOYER', 'GARAGE', 'DIVERS'][i % 3]} CONTRAT${i % 400}`, -(10 + (i % 700)));
-    });
-    const t = performance.now();
-    detectSeries(base(ops), LECTURE);
-    const duree = performance.now() - t;
-    expect(duree).toBeLessThan(1000);
+  it('5 000 opérations d’un même créancier, montants, motifs et contrats mêlés : une durée bornée, rapportée à la machine', () => {
+    const l = base(
+      Array.from({ length: 5000 }, (_, i) => {
+        const d = new Date(Date.UTC(2015, 0, 1 + Math.floor(i * 0.85))).toISOString().slice(0, 10);
+        return op(d, `PRLV DE: ASSUREUR BETA MOTIF: ${['LOYER', 'GARAGE', 'DIVERS'][i % 3]} CONTRAT${i % 400}`, -(10 + (i % 700)));
+      }),
+    );
+    // L'étalon : ranger et grouper les mêmes libellés, sans rien du cœur. Il ralentit avec la machine, comme le repérage.
+    const etalon = () => {
+      let total = 0;
+      for (let k = 0; k < 20; k++) {
+        const groupes = new Map<string, string[]>();
+        for (const o of l.operations) {
+          const cle = `${o.label.toLowerCase().split(' ').slice(k % 4).join('|')}${o.amount}`;
+          groupes.set(cle, [...(groupes.get(cle) ?? []), o.date]);
+        }
+        total += [...groupes.keys()].sort((x, y) => x.localeCompare(y)).length;
+      }
+      return total;
+    };
+    const duree = (f: () => unknown) => {
+      const t = performance.now();
+      f();
+      return performance.now() - t;
+    };
+    // La meilleure de trois paires d'essais, prises l'une après l'autre : une pointe de charge ne fait pas rougir. Le rapport vaut environ 2 : trois fois plus lent, il rougit.
+    const rapports = [1, 2, 3].map(() => duree(() => detectSeries(l, LECTURE)) / duree(etalon));
+    expect(Math.min(...rapports), rapports.map((x) => x.toFixed(2)).join(' ; ')).toBeLessThan(6);
   });
 });
