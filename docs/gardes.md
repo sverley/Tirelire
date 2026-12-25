@@ -363,6 +363,12 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/
   chiffrée ; tout changement depuis la proposition la refuse sans requête ; aucune sortie, d'erreur comprise, ne
   porte la clé, le salon ni une invitation (#562).
   Témoin rouge : « témoin rouge · une synchronisation qui interroge le relais avant d’être validée »
+- **Harnais** · `apps/web/test/relais-quitte-851-harnais.test.ts` — un relais qu'on vient de quitter ne
+  reçoit plus rien et ne revient pas de lui-même : adresse changée pendant un échange, qu'il réponde ou
+  échoue, avant ou après le nouveau ; relais arrêté ou autre geste pendant « Changer la clé » ;
+  « Réessayer » après la mise en service d'un autre. L'annonce d'une clé remplacée restée due (#742) n'est
+  pas visée (#851).
+  Témoin rouge : « témoin rouge · une requête partie vers un relais quitté »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -417,6 +423,12 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   le conflit qu'elle crée se montre à son tour ; en direct, l'échange attend jusqu'à dix minutes que les deux
   aient lu, et ce qui est écrit avant un échec est rendu, conflits compris (#224).
   Témoin rouge : « témoin rouge · un échange qui écrit avant de montrer »
+- **Harnais** · `packages/core/test/besoin-revise-deux-fois-848-harnais.test.ts` — un besoin révisé, ou clos et
+  rouvert par un autre geste, sur deux ou trois instances pour la même période reste un seul besoin : la
+  dernière écrite est retenue et le conflit se montre, par fichier, en direct et par le relais, de même par
+  la ligne de commande ; sur un seul appareil, réviser après avoir supprimé la version ouverte ne reprend pas
+  la ligne supprimée (#848).
+  Témoin rouge : « témoin rouge · une version révisée sous un identifiant que chaque appareil tire au hasard »
 - **Harnais** · `packages/core/test/horloge-en-avance-604-harnais.test.ts` — avec une instance dont
   l'heure est très en avance, le compteur de l'horloge passe sa limite sans qu'aucune instance cesse
   d'échanger ou de rouvrir son fichier, l'ordre des écritures gardé, et l'appareil en avance est

@@ -5899,7 +5899,7 @@ export const COMMANDES: readonly Commande[] = [
       if (!activeAt(n, today)) refuser('Seul un besoin en vigueur se révise : l’écran ne propose « Réviser » que pour lui.');
       if (isOnce(n)) refuser('Une dépense qui n’arrive qu’une fois ne se révise pas : corrigez son montant ou sa date (corriger-besoin, panneau-besoin).');
       if (!revisable(n, today, cible.ledger)) refuser(`Ce besoin s’arrête le ${longDate(n.activeTo!)}, avant la période suivante : corrigez la version qui suit.`);
-      const { closed, opened } = reviseNeed(cible.ledger, n, today, uuidv7());
+      const { closed, opened } = reviseNeed(cible.ledger, n, today);
       const panneau = panneauBesoinDemande(lu, needPanelFields(opened, today));
       cible.upsert('needs', closed);
       const r = saveNeedPanel(opened, panneau, panneau.kind === 'buffer' ? { ledger: cible.ledger, asOf: today } : undefined);
@@ -7122,7 +7122,7 @@ export const COMMANDES: readonly Commande[] = [
         const classer = unclassifiedSpending(ledger, periods, today);
         throw new Arret(1, `Le Bilan ne propose pas de cible suggérée pour « ${r.name} » : il reste ${classer.count} dépense${classer.count > 1 ? 's' : ''} à classer sur ces périodes, pour ${formatCents(classer.total)}. Rien n’a été écrit.`);
       }
-      const a = adoptSuggestion(ledger, r, today, nouvelId());
+      const a = adoptSuggestion(ledger, r, today);
       if (!a.ok) throw new Arret(1, `${a.message} Rien n’a été écrit.`);
       store.upsert('needs', a.closed);
       store.upsert('needs', a.opened);
@@ -7338,7 +7338,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.markAsRead, coeur.smoothingPatch, coeur.upcomingCushionProposal, coeur.amountForCruise, coeur.accountBalanceStart,
       coeur.unknownBalanceAccounts, coeur.reviewedLines, coeur.dropLoneOwnRows, coeur.unattachedByCategory, coeur.completePeriods, coeur.calibrate, coeur.averagedSpending, coeur.provisionPayments, coeur.payingFlow,
       coeur.unclassifiedOperations, coeur.annualTotalOf, coeur.isVariableCharge, coeur.onceValidity, coeur.onceFlow, coeur.correctOnce, coeur.dueDateFlowsOf, coeur.onceDueDateFlow, coeur.flowMatchers, coeur.recognizedByFlow, coeur.newTirelire,
-      coeur.flowVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
+      coeur.flowVersionKey, coeur.needVersionKey, coeur.directPartReader, coeur.reservePartsReader, coeur.nextPeriodStart, coeur.currentPeriodStart,
       coeur.unePeriodeApres, coeur.cushionRefusal,
       coeur.crossedResumptions, coeur.distinctPair, coeur.resemblanceOf, coeur.bestCandidate, coeur.sameOperationPairs, coeur.datesDe, coeur.withCountedOtherSides,
       coeur.pairsAnsweredByImport, coeur.distinctPairsBetween,

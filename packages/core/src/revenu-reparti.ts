@@ -16,6 +16,7 @@ import { directPartReader, reservePartsReader } from './plan.js';
 import { isOnce } from './depense-unique.js';
 import { closedAccountRefusal, type SectionTarget } from './ecran-configuration.js';
 import { newTirelire, reviseNeed, tirelirePlaceeSur } from './ecran-tirelires.js';
+import { newNeedVersionId } from './version-besoin.js';
 import {
   DEFAULT_PRIORITY,
   alive,
@@ -362,7 +363,7 @@ function withoutEnd({ activeTo: _fin, ...n }: Need): Need {
 function resumePayout(d: SpreadTarget, n: Need, attendu: Payout, from: ISODate): void {
   const rouvert = withoutEnd(n);
   if (samePayout(rouvert, attendu) && from === addDays(n.activeTo!, 1)) return d.upsert('needs', rouvert);
-  d.upsert('needs', { ...follows(n, attendu), id: d.newId(), activeFrom: from });
+  d.upsert('needs', { ...follows(n, attendu), id: newNeedVersionId(d.ledger, n.id, from), activeFrom: from });
 }
 
 // ── La réserve suit le revenu ─────────────────────────────────────────────────────────────────
@@ -408,7 +409,7 @@ function followIncome(d: SpreadTarget, tirelire: Tirelire, n: Need, f: PlannedFl
   const memePart = n.amount === attendu.amount && sameRhythm(n.periodicity, attendu.periodicity);
   const sansReste = needCruise(suivi) * attendu.periodicity.interval === attendu.amount;
   if (firstPaid(d.ledger, tirelire, n) > end || (memePart && (sansReste || sameDate(n.periodicity, attendu.periodicity)))) return d.upsert('needs', suivi);
-  const { closed, opened } = reviseNeed(d.ledger, n, date, d.newId());
+  const { closed, opened } = reviseNeed(d.ledger, n, date);
   if (attendu.activeTo && attendu.activeTo <= end) return d.upsert('needs', { ...n, activeTo: attendu.activeTo });
   d.upsert('needs', closed);
   d.upsert('needs', follows(opened, attendu));

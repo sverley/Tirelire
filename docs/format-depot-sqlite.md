@@ -156,7 +156,11 @@ Chacune est dite ici une fois ; les tableaux de colonnes n'y renvoient que par l
   devient une ligne de cette instance. Une horloge présente qui ne se lit pas fait refuser le fichier.
 - **Les deux familles d'identifiants** (D09) : tout ce que l'utilisateur crée porte un UUID v7 ; une
   opération importée d'un relevé porte une clé déterministe, `op_` suivi de 16 hexadécimaux (section
-  « La clé d'une opération importée »). **Le fichier admet comme identifiant d'une ligne créée tout
+  « La clé d'une opération importée »). La version qui succède à un flux (#676) ou à un besoin (#848)
+  a elle aussi un identifiant calculé, `flow_` ou `need_` suivi de 16 hexadécimaux, de la ligne
+  remplacée et du jour où elle s'ouvre : deux instances qui corrigent la même ligne pour la même
+  période écrivent la même version, et la fusion montre le conflit au lieu de la compter deux fois (D58).
+  **Le fichier admet comme identifiant d'une ligne créée tout
   texte non vide, unique dans sa table** : l'application écrit des UUID v7, mais un fichier fabriqué
   peut en choisir d'autres, comme les identifiants lisibles de l'exemple minimal. Trois identifiants
   de ligne sont imposés : celui du compte principal, `acc-principal`, celui d'une réponse à un

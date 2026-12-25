@@ -132,6 +132,9 @@ export interface SuiteDeRejoindre {
 /** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
 export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre' | 'placement' | 'flux' | 'compte'; id: string };
 
+/** Ce qui arrête les échanges par le relais quand c'est « Arrêter le relais » qui le demande (#851). */
+export const RELAIS_ARRETE = 'relais arrêté';
+
 /** Ce que l'échange a reçu attendait d'être lu, et l'échange s'est arrêté : rien n'en est écrit (#224). */
 export class LectureInterrompue extends Error {
   constructor() {
@@ -343,8 +346,8 @@ class AppState {
   }
 
   /** Ceux qui attendent d'être lus comme ceux qui attendent le relais : plus rien n'en part, et aucun ne le remet en service. */
-  arreterLesEchangesParLeRelais(): void {
-    for (const echange of this.parLeRelais) echange.abort();
+  arreterLesEchangesParLeRelais(raison?: typeof RELAIS_ARRETE): void {
+    for (const echange of this.parLeRelais) echange.abort(raison);
     this.parLeRelais.clear();
   }
 
@@ -836,15 +839,16 @@ class AppState {
   /**
    * Dit à l'ancien salon que la clé a changé ; rend faux si l'annonce reste à faire. Elle ne part qu'une fois la
    * nouvelle clé enregistrée : fermée sans elle, l'application reviendrait à un salon où plus personne n'est.
+   * `cesser` : le relais est quitté, aucune annonce de plus ne part (#851).
    */
-  async prevenirDuChangement(): Promise<boolean> {
+  async prevenirDuChangement(cesser?: AbortSignal): Promise<boolean> {
     const { store } = this;
     try {
       if (!(await this.opened?.flush())) return false;
     } catch {
       return false;
     }
-    return announceKeyChange(store, nomDeLAppareil(), this.arret);
+    return announceKeyChange(store, nomDeLAppareil(), this.arret, undefined, cesser);
   }
 
   /**

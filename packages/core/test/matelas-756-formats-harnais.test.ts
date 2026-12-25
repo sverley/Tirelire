@@ -251,7 +251,9 @@ describe('[niveau 2] #633 · 1 — deux matelas nés de deux instances se répar
     if (!panneau.ok) return;
     expect(sec.saveNeedRow(besoin('mat'), panneau.row)).toMatchObject({ ok: false, question: { from: '2026-04-01' } });
     expect(sec.saveNeedRow(besoin('mat'), panneau.row, 'aussi-le-passe')).toMatchObject({ ok: false, message: expect.stringMatching(/porte déjà un matelas/) });
-    expect(sec.saveNeedRow(besoin('mat'), panneau.row, 'suivante')).toEqual({ ok: true, openedId: 'neuf-1' });
-    expect([besoin('mat').activeTo, besoin('neuf-1').activeFrom, besoin('neuf-1').amount]).toEqual(['2026-03-31', '2026-04-01', 24000]);
+    const suite = sec.saveNeedRow(besoin('mat'), panneau.row, 'suivante');
+    expect(suite).toEqual({ ok: true, openedId: expect.stringMatching(/^need_/) });
+    const ouvert = besoin((suite as { openedId: string }).openedId);
+    expect([besoin('mat').activeTo, ouvert.activeFrom, ouvert.amount]).toEqual(['2026-03-31', '2026-04-01', 24000]);
   });
 });
