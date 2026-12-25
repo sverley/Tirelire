@@ -1108,7 +1108,7 @@ async function exigerInchange({ chemin, octets, instanceLue }: Session): Promise
     readFile(cheminInstance(chemin), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? null : undefined)),
   ]);
   if (fichier !== empreinte(octets) || instance !== instanceLue)
-    throw new Arret(3, 'Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus. Relancez synchroniser : ce qui était au relais y est encore.');
+    throw new Arret(3, 'Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ce qui était au relais y est encore.');
 }
 
 /**
@@ -1463,11 +1463,13 @@ async function echanger(session: Session, relais: string, retenu: string | undef
   const passes = lectures.reduce((n, l) => n + l.skipped, 0);
   const aSavoir = [...(passes ? [skippedDepositsText(passes)] : []), ...(lectures.at(-1)?.tooRecent ? [TOO_RECENT_DEPOSIT_TEXT] : [])];
   const restent = pendingKeyNotices(store).map((a) => a.relay);
-  const commence = depots > 0 || restent.length < annonces || passes > 0 || lectures.some((l) => l.heard.length);
+  // Un dépôt refusé, ou dont la réponse s'est perdue, a pu être rangé : après une lecture, les lignes que l'ouverture
+  // vient de dater sont peut-être parties sous cette horloge, et s'écrivent avec elle (D58).
+  const datees = store.completion.horloges.length > 0 && lectures.length > 0;
+  const commence = datees || depots > 0 || restent.length < annonces || passes > 0 || lectures.some((l) => l.heard.length);
   if (problemes.length && !commence) throw new Arret(1, [...problemes, ...aSavoir, 'Rien n’a été reçu ni déposé, et rien n’a été écrit.'].join(' '));
 
-  // Les lignes que l'ouverture vient de dater sont parties sous cette horloge : elles s'écrivent avec elle.
-  const fichierChange = marqueDesDonnees(store) !== marque || (pushed > 0 && store.completion.horloges.length > 0);
+  const fichierChange = datees || marqueDesDonnees(store) !== marque;
   let ecrit = false;
   try {
     await (fichierChange ? enregistrer : enregistrerInstance)(session, () => exigerInchange(session));
@@ -1503,7 +1505,11 @@ async function echanger(session: Session, relais: string, retenu: string | undef
     ),
   );
   if (!problemes.length) return 0;
-  io.erreur(`La synchronisation a commencé sans aboutir. ${problemes.join(' ')}${cleRemplacee ? '' : ' Relancez synchroniser : elle reprendra, sans perte ni doublon.'}`);
+  // L'adresse que la prochaine synchronisation trouvera : ce que l'instance a appris ne vaut que s'il est écrit.
+  const gardee = ecrit ? relayAddress(store) : retenu;
+  const relance = ` Relancez synchroniser${relais === gardee ? '' : ` avec --relais ${relais}, que l’instance n’a pas retenu`} : elle reprendra, sans perte ni doublon.`;
+  // La clé remplacée et retenue comme telle, relancer serait refusé : il faut une invitation.
+  io.erreur(`La synchronisation a commencé sans aboutir. ${problemes.join(' ')}${cleRemplacee && ecrit ? '' : relance}`);
   return 3;
 }
 
