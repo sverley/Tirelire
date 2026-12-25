@@ -368,6 +368,11 @@ correspondance de D88, et ne se refait pas.
 Amendé le 24 décembre 2026 (#575) : quand la dernière occurrence d'un flux arrive hors de sa tolérance ou de sa fenêtre,
 ou n'est pas reçue, la correction du flux se propose aussi (D96).
 
+Amendé le 25 décembre 2026 (#830) : une occurrence datée d'avant le jour d'ouverture du compte de son flux
+(glossaire, « Solde initial ») n'est jamais « attendue, non reçue », et aucune correction du flux ne se propose
+pour ce motif : un compte n'a pas de passé avant son ouverture. Une opération importée se rapproche encore
+d'elle, ou se propose pour elle, dans sa fenêtre.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
