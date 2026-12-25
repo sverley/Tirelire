@@ -13,6 +13,7 @@
   (l'assistant) ou ouvert à la demande (un écran).
 -->
 <script lang="ts">
+  import OrigineDesRaccourcis from './OrigineDesRaccourcis.svelte';
   import { onDestroy, type Snippet } from 'svelte';
   import { exceptMonths, flowQuestionText, flowRemovalQuestionText, isOnce, longDate, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
   import { UNITS, centsToInput, money, placementLisible, shortDate, validityBadge, validityLabel } from './format';
@@ -206,6 +207,7 @@
       </button>
     {/each}
   </div>
+  <OrigineDesRaccourcis />
 {/if}
 {#if formulaire}
   <FormulaireFlux {s} {genre} />

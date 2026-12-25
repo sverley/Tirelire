@@ -48,7 +48,7 @@ const attendues = (x: Totals): Array<[string, string]> => [
   ['sorties', `Sorties ${fmt(x.expense)}`],
   ['solde', `Solde ${fmt(x.balance)}`],
   ['mis-de-cote', `Mis de côté ${fmt(x.setAside)}`],
-  ['revenu', `Revenu de ce qui a été mis de côté ${fmt(x.takenBack)}`],
+  ['revenu', `Repris sur ce qui a été mis de côté ${fmt(x.takenBack)}`],
   ['non-classe-entrees', `Non classé en entrées ${operations(x.unclassifiedIncome.count)} ${fmt(x.unclassifiedIncome.total)}`],
   ['non-classe-sorties', `Non classé en sorties ${operations(x.unclassifiedExpense.count)} ${fmt(x.unclassifiedExpense.total)}`],
 ];

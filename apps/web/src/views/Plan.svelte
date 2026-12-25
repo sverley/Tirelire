@@ -190,12 +190,26 @@
   {#if aSaisir.length}
     <!-- Les comptes au solde inconnu (#535, point 3) : une proposition par compte, qui ne bloque rien. -->
     <div class="card solde-inconnu">
-      {#each aSaisir as id (id)}
-        <div class="row">
-          <div class="label">{nomDuCompte(id)} · Solde inconnu<span class="sub">Saisissez le solde de ce compte à une date, ou importez ses opérations : sans lui, rien ne se calcule sur son solde.</span></div>
-          <div class="actions" style="margin:0"><button class="btn small" onclick={() => app.saisirSoldeDuCompte(id)}>Saisir le solde</button></div>
-        </div>
-      {/each}
+      {#if aSaisir.length > 1}
+        <!-- À partir de deux, une seule ligne, la liste d'un geste et l'explication une fois (#838, point 6). -->
+        <details>
+          <summary>{aSaisir.length} comptes au solde inconnu</summary>
+          <p class="muted small">Saisissez le solde de chaque compte à une date, ou importez ses opérations : sans lui, rien ne se calcule sur son solde.</p>
+          {#each aSaisir as id (id)}
+            <div class="row">
+              <div class="label">{nomDuCompte(id)}</div>
+              <div class="actions" style="margin:0"><button class="btn small" onclick={() => app.saisirSoldeDuCompte(id)}>Saisir le solde</button></div>
+            </div>
+          {/each}
+        </details>
+      {:else}
+        {#each aSaisir as id (id)}
+          <div class="row">
+            <div class="label">{nomDuCompte(id)} · Solde inconnu<span class="sub">Saisissez le solde de ce compte à une date, ou importez ses opérations : sans lui, rien ne se calcule sur son solde.</span></div>
+            <div class="actions" style="margin:0"><button class="btn small" onclick={() => app.saisirSoldeDuCompte(id)}>Saisir le solde</button></div>
+          </div>
+        {/each}
+      {/if}
     </div>
   {/if}
 {/snippet}

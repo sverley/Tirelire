@@ -8,7 +8,7 @@
   lignes ne se gardent que dans ce composant, et ce qu'elles disent se lit sur le grand livre.
 -->
 <script lang="ts">
-  import { applyMatch, correctionRemovalIds, hidePlannedOperation, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
+  import { applyMatch, correctionRemovalIds, hidePlannedOperation, isChargeFlow, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
@@ -37,6 +37,9 @@
   });
 
   const offertes = $derived(new Map(missing.map((m) => [cleDe(m), offeredOperations(app.ledger, m.flowId, m.expectedDate)])));
+
+  /** Les attendus d'une charge, qui se disent « pas encore payé » (#838, point 1). */
+  const charges = $derived(new Set(app.ledger.plannedFlows.filter(isChargeFlow).map((f) => f.id)));
 
   /** Le panneau ouvert, un seul à la fois ; son titre, figé à l'ouverture, nomme le flux et la date (D59). */
   let panneau = $state<{ cle: string; geste: 'reprendre' | 'saisir'; titre: string; montant: string; jour: string; toutes: boolean } | undefined>(undefined);
@@ -106,7 +109,7 @@
     {#each lignes as { m, cle, reponse } (cle)}
       {@const options = offertes.get(cle) ?? []}
       <div class="row" data-attendu={cle}>
-        <div class="label">{m.name}<span class="sub">attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)}</span>
+        <div class="label">{m.name}<span class="sub">{!reponse && charges.has(m.flowId) ? 'pas encore payé · ' : ''}attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)}</span>
           {#if reponse}<span class="sub attendu-reponse">{reponseDite(reponse)}</span>
           {:else if m.proposals?.length}<span class="sub">{m.proposals.length > 1 ? `${m.proposals.length} opérations se proposent` : '1 opération se propose'}</span>{/if}
         </div>
