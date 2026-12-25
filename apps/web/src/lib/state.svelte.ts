@@ -60,6 +60,7 @@ import {
   type Plan,
   type ClockAhead,
   type Conflict,
+  type ConflictsToSee,
   type Settings,
   type DerniereSauvegarde,
   type DerniereSynchronisation,
@@ -127,6 +128,20 @@ export interface SuiteDeRejoindre {
 /** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
 export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre' | 'placement' | 'flux' | 'compte'; id: string };
 
+/** Ce que l'échange a reçu attendait d'être lu, et l'échange s'est arrêté : rien n'en est écrit (#224). */
+export class LectureInterrompue extends Error {
+  constructor() {
+    super('La synchronisation s’est arrêtée avant que vous ayez vu les lignes modifiées des deux côtés : rien n’en est écrit, et la prochaine les montrera de nouveau.');
+    this.name = 'LectureInterrompue';
+  }
+}
+
+/** Des lignes modifiées des deux côtés, montrées avant que rien ne s'écrive (#224) : l'échange attend l'un ou l'autre. */
+export interface LectureAFaire extends ConflictsToSee {
+  continuer: () => void;
+  abandonner: () => void;
+}
+
 class AppState {
   /**
    * Le projet tel que le dépôt l'a rendu, sans enveloppe (#640) : le cœur le lit directement. Il se
@@ -153,6 +168,13 @@ class AppState {
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /**
+   * Les lignes modifiées des deux côtés qu'un échange a reçues, et n'écrit pas avant « Continuer » (#224). Elles ne
+   * sont gardées nulle part : l'échange interrompu, le suivant les retrouve.
+   */
+  aLire = $state.raw<LectureAFaire | undefined>(undefined);
+  /** Ce qu'a donné un échange dont l'écran a été quitté pendant qu'il attendait la lecture : Synchronisation le dit. */
+  finDeLEchange = $state('');
   /** Les appareils dont l'heure était très en avance au dernier échange (#604) : comme les conflits, le temps de la session. */
   clocksAhead = $state<ClockAhead[]>([]);
   /**
@@ -287,7 +309,33 @@ class AppState {
   /** Ce qui s'échange s'arrête : la synchronisation, et la réponse en cours du copilote (#616). */
   private couperLesEchanges(): void {
     this.finDeMain.abort();
+    this.aLire?.abandonner();
     this.conversation.interrompre();
+  }
+
+  /** Les échanges par le relais en cours : cesser de s'en servir les arrête (#224). */
+  private parLeRelais = new Set<AbortController>();
+
+  /** Le signal d'un échange par le relais : il s'arrête avec `arret`, ou quand ces échanges sont arrêtés. */
+  signalDuRelais(arret: AbortSignal): { signal: AbortSignal; fini: () => void } {
+    const echange = new AbortController();
+    const suivre = () => echange.abort(arret.reason);
+    if (arret.aborted) suivre();
+    else arret.addEventListener('abort', suivre);
+    this.parLeRelais.add(echange);
+    return {
+      signal: echange.signal,
+      fini: () => {
+        arret.removeEventListener('abort', suivre);
+        this.parLeRelais.delete(echange);
+      },
+    };
+  }
+
+  /** Ceux qui attendent d'être lus comme ceux qui attendent le relais : plus rien n'en part, et aucun ne le remet en service. */
+  arreterLesEchangesParLeRelais(): void {
+    for (const echange of this.parLeRelais) echange.abort();
+    this.parLeRelais.clear();
   }
 
   /** La conversation avec le copilote (D103, #616) : elle dure le temps de la page, d'un écran à l'autre, et n'est gardée nulle part. */
@@ -352,6 +400,7 @@ class AppState {
 
   /** Ce dépôt remplace celui que la page tenait, et le brouillon de l'assistant, qui ne parlait que des données remplacées, s'en va. */
   private installerLeDepot(suivant: OpenedStore): void {
+    this.aLire?.abandonner(); // l'échange qui attendait portait sur les données remplacées (#224)
     this.opened?.fermer();
     this.opened = suivant;
     this.assistant = undefined;
@@ -718,6 +767,7 @@ class AppState {
 
   /** Relier ce jeu sans relais, ou cesser de s'en servir (#31). */
   refuserLeRelais(): void {
+    this.arreterLesEchangesParLeRelais();
     declineRelay(this.store);
     this.lireDates();
   }
@@ -800,6 +850,30 @@ class AppState {
   /** Montre les conflits qu'une synchronisation vient de rendre. */
   showConflicts(conflicts: Conflict[]): void {
     if (conflicts.length) this.conflicts = [...this.conflicts, ...conflicts];
+  }
+
+  /**
+   * Montre des conflits avant que l'échange n'écrive (#224) : aboutit à « Continuer », échoue si l'échange
+   * s'interrompt ou si les données changent. Une seule lecture à la fois : un échange de plus arrête celui qui attendait.
+   */
+  montrerAvantDEcrire(aVoir: ConflictsToSee, signal?: AbortSignal): Promise<void> {
+    this.aLire?.abandonner();
+    return new Promise((lu, interrompu) => {
+      const finir = (suite: () => void) => () => {
+        if (this.aLire !== lecture) return;
+        signal?.removeEventListener('abort', lecture.abandonner);
+        this.aLire = undefined;
+        suite();
+      };
+      const lecture: LectureAFaire = { ...aVoir, continuer: finir(lu), abandonner: finir(() => interrompu(new LectureInterrompue())) };
+      this.aLire = lecture;
+      signal?.addEventListener('abort', lecture.abandonner);
+    });
+  }
+
+  /** L'écran qui a lancé l'échange n'est plus là : ce qu'il a donné se dit dans Synchronisation, si elle est affichée. */
+  direLaFin(dit: string): void {
+    if (this.view === 'sync') this.finDeLEchange = dit;
   }
 
   /** L'utilisateur a vu un conflit. */
@@ -1317,6 +1391,8 @@ class AppState {
     this.asOf = todayISO();
     this.switchTab('plan');
     this.conflicts = [];
+    this.aLire?.abandonner();
+    this.finDeLEchange = '';
     this.clocksAhead = [];
     this.signalDonneesMasque = false;
     this.sauvegarde = this.synchronisation = undefined;

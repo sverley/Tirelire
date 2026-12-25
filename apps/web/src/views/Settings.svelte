@@ -1,9 +1,9 @@
 <script lang="ts">
-  import { app } from '../lib/state.svelte';
+  import { app, LectureInterrompue } from '../lib/state.svelte';
   import { DejaTenu, nomsProposes, type Jeu } from '../lib/jeux';
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
   import RetourConfiguration from '../lib/RetourConfiguration.svelte';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
   import { bundleFileName, knownPeers, makeBundleFile, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
@@ -27,23 +27,32 @@
       msg = `Export impossible : ${err instanceof Error ? err.message : String(err)}`;
     }
   }
+  /** L'écran est quitté : ce qu'a donné l'import se dit alors dans Synchronisation, où il attendait d'être lu (#224). */
+  let quitte = false;
+  onDestroy(() => (quitte = true));
   async function importChanges(e: Event) {
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
+    input.value = ''; // le même fichier peut se rouvrir pendant que celui-ci attend d'être lu
     const { store } = app;
     try {
-      const r = await receiveBundleFile(store, await file.text(), app.arret);
+      const r = await receiveBundleFile(store, await file.text(), app.arret, (aVoir, signal) => {
+        msg = 'Des lignes de ce paquet ont été modifiées des deux côtés : voyez-les dans Synchronisation, puis continuez. Rien n’est encore écrit.';
+        return app.montrerAvantDEcrire(aVoir, signal);
+      });
       if (!app.tient(store)) return;
       app.reload();
       app.noteSynchronisation('paquet');
       app.showConflicts(r.conflicts);
       app.noteClock(r.site, r.clockAhead);
       msg = `Paquet de ${r.name ?? r.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
+      if (quitte) app.direLaFin(msg);
     } catch (err) {
+      if (err instanceof LectureInterrompue && app.aLire) return; // un autre paquet attend à sa place, et le message en parle
       msg = `Import impossible : ${err instanceof Error ? err.message : String(err)}`;
+      if (quitte) app.direLaFin(msg);
     }
-    input.value = '';
   }
 
   let msg = $state('');
