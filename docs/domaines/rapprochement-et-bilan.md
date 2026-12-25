@@ -32,7 +32,8 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    la fige sur l'opération. Celle d'un **retour** vers le compte principal se propose de même (D21, #823) : ce qui
    était non affecté, sans part ; puis ce qui était à ramener pour chaque tirelire ; puis, pour le reste, la dernière
    financée cède la première, jamais plus que ce qu'elle tient sur ce compte. Plusieurs répartitions se valident
-   ensemble, telles que montrées.
+   ensemble, telles que montrées. La répartition se propose aussi dans le geste qui confirme, désigne ou apparie un
+   virement, un seul ou plusieurs à la fois, avant qu'il s'écrive (D21, #877).
 2. Le suivi montre ce qui se lit sur le réel ou à une date : soldes réels et prévus des comptes et
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
    exceptionnel, à rapatrier, écarts entre comptes, règlements. Un virement dont la répartition attend s'y lit comme

@@ -799,11 +799,17 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   sauvegarde se rouvre avec tout ; une ventilation d'une version plus récente ne se redécoupe pas (D100,
   #43).
   Témoin rouge : « témoin rouge · une version plus ancienne qui écarte ce qu’elle ne comprend pas »
-- **Harnais** · `packages/core/test/reprise-version-precedente-818-harnais.test.ts`, `apps/web/test/reprise-version-precedente-818-harnais.test.ts` — un fichier de la version numérotée
-  précédente s'ouvre, dans l'application et par la ligne de commande, avec les mêmes opérations, soldes et
+- **Harnais** · `packages/core/test/reprise-version-precedente-818-harnais.test.ts`, `apps/web/test/reprise-version-precedente-818-harnais.test.ts` — un fichier au format 11, celui de la
+  `v0.4`, s'ouvre, dans l'application et par la ligne de commande, avec les mêmes opérations, soldes et
   plan, sans être modifié ; ce que cette version tenait dans le navigateur aussi, sur un geste, et reste
   tel quel sinon ; un fichier d'un autre format, ou qui ne respecte pas le sien, est refusé (D30, #818).
   Témoin rouge : « témoin rouge · une reprise qui perd une opération de la version précédente »
+- **Harnais** · `packages/core/test/formats-publies-821-harnais.test.ts`, `apps/web/test/formats-publies-821-harnais.test.ts` — chaque format publié que
+  cette version doit lire s'ouvre avec les chiffres d'alors, lignes comprises, par le fichier, le paquet, le
+  budget JSON et ce que tenait le navigateur ; un format changé sans sa référence, ou une référence publiée
+  retouchée ou retirée, rougit en disant quoi faire ; un format plus récent est refusé avant toute écriture
+  (D30, D91, #821).
+  Témoin rouge : « témoin rouge · un format publié dont une opération ne se relit plus »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé
