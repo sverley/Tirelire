@@ -133,13 +133,15 @@ const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirec
 /**
  * Dit aux anciens salons que la clé a été remplacée, s'il en reste à prévenir (#742). Un relais qui ne répond
  * pas n'est pas une erreur : son annonce part à une synchronisation suivante. Rend faux s'il en reste.
+ * `cesser` : plus aucune annonce ne part ensuite ; celle qui est déjà partie compte si le relais l'accepte (#851).
  */
-export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal, redirect?: RelayConfig['redirect']): Promise<boolean> {
+export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal, redirect?: RelayConfig['redirect'], cesser?: AbortSignal): Promise<boolean> {
   let toutes = true;
   for (const { room, seal, accepted } of pendingKeyNotices(store, deviceName)) {
     try {
       const enveloppe = await seal();
       arret?.throwIfAborted();
+      cesser?.throwIfAborted();
       await deposer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect));
       arret?.throwIfAborted();
       accepted();
