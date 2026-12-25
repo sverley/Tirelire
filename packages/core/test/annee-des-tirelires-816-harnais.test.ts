@@ -253,6 +253,9 @@ describe('[niveau 1] #816 · I12 : la ligne de commande (point 12)', () => {
     writeFileSync(join(dossier, 'f.sqlite'), store.export());
     const lu = store.load();
     store.close();
+    // Écrire puis relire ne change que l'ordre des lignes de même rang (#879) : ni ligne perdue, ni montant changé.
+    const sansOrdre = (g: Ledger) => lire(g).map((t) => ({ ...t, periods: t.periods.map((p) => ({ ...p, details: p.details.map((d) => JSON.stringify(d, Object.keys(d).sort())).sort() })) }));
+    expect(sansOrdre(lu)).toEqual(sansOrdre(l));
     for (const [args, duree] of [
       [['--periodes', '12'], { periods: 12 }],
       [['--du', '2026-03-01', '--au', '2026-08-31'], { from: '2026-03-01', to: '2026-08-31' }],
