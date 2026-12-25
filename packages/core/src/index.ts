@@ -80,6 +80,7 @@ export * from './ecran-categories.js';
 export { categoryLinkQuestionText, touchedFlowsText, type CategoryLinkQuestion, type TouchedFlows } from './lien-categorie.js';
 export { flowHasPast, type TouchedFlow } from './passe-flux.js';
 export * from './ecran-plan.js';
+export * from './division-ordres.js';
 export * from './ecran-bilan.js';
 export * from './choix-ajustements.js';
 export * from './assistant-brouillon.js';

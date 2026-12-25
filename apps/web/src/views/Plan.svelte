@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
+  import DivisionOrdres from '../lib/DivisionOrdres.svelte';
   import VentilationOrdre from '../lib/VentilationOrdre.svelte';
   import PanneauVentilation from '../lib/PanneauVentilation.svelte';
   import ExplicationVentilation from '../lib/ExplicationVentilation.svelte';
@@ -17,7 +18,7 @@
   import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
   import { gesteDuPlan } from '../lib/avertissements';
   import { etatEnMots } from '../lib/etatOrdre';
-  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, orderCards, proposedCharges, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, orderAllocation, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type OrderReading, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
+  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, orderCards, proposedCharges, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, orderAllocation, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, divisionOffered, type Period, type OrderReading, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -99,10 +100,12 @@
 
   /*
    * La carte montre une somme, pas la liste des tirelires : quatre lignes de plus sur un téléphone
-   * noient le seul chiffre qu'on vient chercher. « Détail » les rend à qui les demande — et ce sera
-   * l'endroit où diviser le virement en plusieurs ordres.
+   * noient le seul chiffre qu'on vient chercher. « Détail » les rend à qui les demande, et offre de
+   * diviser le virement en plusieurs ordres (#25).
    */
   let detaille = $state<string[]>([]);
+  /** Le compte dont le panneau de division est ouvert (#25). */
+  let divise = $state<string | undefined>(undefined);
 
   function basculerDetail(t: PlanTransfer) {
     detaille = detaille.includes(t.accountId) ? detaille.filter((x) => x !== t.accountId) : [...detaille, t.accountId];
@@ -398,8 +401,12 @@
                 <div class="num">{money(b.cruise)}</div>
               </div>
             {/each}
+            {#if divise !== t.accountId && divisionOffered(plan, t)}
+              <div class="actions" style="margin:6px 0 0"><button class="btn small" onclick={() => (divise = t.accountId)}>Diviser en plusieurs ordres</button></div>
+            {/if}
           </div>
         {/if}
+        {#if divise === t.accountId}<DivisionOrdres {plan} {t} onfermer={() => (divise = undefined)} />{/if}
         {#if t.inSeveralOrders}
           <p class="small ordres-meme-tirelire">
             {t.inSeveralOrders.length > 1 ? 'Ces tirelires sont chacune dans plusieurs ordres' : 'Cette tirelire est dans plusieurs ordres'} vers ce compte : {t.inSeveralOrders.map((x) => `« ${x.tirelireName} »`).join(', ')}.
@@ -415,9 +422,10 @@
             </div>
           {/each}
           {#each t.inNoOrder ?? [] as x (x.tirelireId)}
-            <p class="small dans-aucun-ordre" class:neg={x.signaled} data-tirelire={x.tirelireId}>
-              {x.tirelireName} : {money(x.amount)} par période, dans aucun ordre.<span class="sub">« Corriger mon ordre » permet de l’ajouter à l’un d’eux.</span>
-            </p>
+            <div class="small dans-aucun-ordre" class:neg={x.signaled} data-tirelire={x.tirelireId}>
+              {x.tirelireName} : {money(x.amount)} par période, dans aucun ordre.
+              {#if divise !== t.accountId && divisionOffered(plan, t)}<div class="actions" style="margin:4px 0 0"><button class="btn small" aria-label="Ranger « {x.tirelireName} »" onclick={() => (divise = t.accountId)}>Ranger</button></div>{/if}
+            </div>
           {/each}
           {#if t.breakdown.length || t.charges}
             <div class="actions" style="margin:6px 0 0">{@render boutonDetail(t)}</div>

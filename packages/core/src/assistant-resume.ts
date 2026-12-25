@@ -84,9 +84,9 @@ export function placementsDemandes(montre: Ledger, asOf: ISODate, section?: Sect
   return openAccounts(alive(montre.accounts), asOf).length > 1 ? tirelires : [];
 }
 
-/** Les ordres permanents que l'assistant montre (D57, D60) : les flux qui virent du compte principal vers un autre compte. */
-export function ordresMontres(montre: Ledger, principalId: Id = comptePrincipalMontre(montre)): PlannedFlow[] {
-  return alive(montre.plannedFlows).filter((f) => standingOrderTarget(f, principalId) !== undefined);
+/** Les ordres permanents que l'assistant montre (D57, D60) : les flux qui virent du compte principal vers un autre compte ; à la date `asOf`, sans ceux qui se sont arrêtés avant (#25). */
+export function ordresMontres(montre: Ledger, principalId: Id = comptePrincipalMontre(montre), asOf?: ISODate): PlannedFlow[] {
+  return alive(montre.plannedFlows).filter((f) => standingOrderTarget(f, principalId) !== undefined && !(asOf && f.activeTo && f.activeTo < asOf));
 }
 
 /** Ce que le budget que l'assistant montre demande comme ordre permanent vers ce compte (D60). */
@@ -726,7 +726,7 @@ export function resumeDeLAssistant(projet: Ledger, b: Brouillon, asOf: ISODate):
   const principal = comptePrincipalMontre(montre);
   const { difference, preparation } = preparerValidation(projet, b);
   const plan = planDuResume(projetUneFoisValide(projet, b, montre), asOf);
-  const ordres = ordresMontres(montre, principal);
+  const ordres = ordresMontres(montre, principal, asOf);
   return {
     montre,
     difference: differenceDeLAssistant(

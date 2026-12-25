@@ -239,6 +239,16 @@ catégorie, et le compte d'où il venait gardait un solde trop haut, dont le pla
 Amendé le 23 décembre 2026 (#588) : le plan propose un ordre permanent vers chaque compte d'accueil où le
 budget en demande un, que ce soit pour des tirelires ou pour des charges fixes (D60).
 
+Amendé le 25 décembre 2026 (#25) : un virement permanent par couple de comptes reste ce que le plan propose ;
+l'utilisateur peut, à sa demande, en avoir plusieurs vers le même compte (D60). Le libellé proposé d'un ordre
+nouveau est alors tiré, à la même forme, du nom de sa première tirelire dans l'ordre de financement (D06), ou de
+« Charges » et du nom du compte pour un ordre sans tirelire. Un libellé d'ordre nouveau, proposé ou saisi, ne
+dépasse pas 35 caractères et ne se **confond** avec celui d'aucun ordre en vigueur ou à venir, de ce compte ou d'un
+autre : aucun des deux ne reconnaît le libellé de l'autre, ni exactement ni souplement. « TIRELIRE LIVRET » reconnaît
+« TIRELIRE LIVRET VACANCES » : l'application propose alors le nom sans les mots déjà portés par l'autre, puis, s'il
+se confond encore, le nom d'un seul tenant, précédé d'un nombre ; un libellé saisi qui se confond est refusé, en
+nommant l'autre ordre.
+
 ### D12 · Pointage prudent
 
 ~~Un flux prévu est pointé automatiquement seulement si le montant est exact (ou dans la tolérance
@@ -562,6 +572,20 @@ pas lieu. Au solde inconnu, le compte se lit comme parti de 0 €, et la proposi
 La validation d'ensemble écrit en une fois les répartitions cochées, telles que montrées, de la plus ancienne à la plus
 récente : en décocher une ne change pas les autres, et si l'une est refusée, rien n'est écrit. Elle ne corrige rien, ne se
 garde pas et ne se rejoue pas : c'est un geste, sur des opérations nommées.
+
+Amendé le 25 décembre 2026 (#25) : quand les ordres du compte sont rangés (D60) et que l'on sait lequel a fait le
+virement — il en reprend une occurrence, déjà validée ou seule à se proposer, ou son libellé est celui de cet ordre
+seul (D11) —, sa répartition ne va qu'aux tirelires que cet ordre nomme, ne couvre que des occurrences de cet ordre, et
+ne sert la part des charges que s'il la porte. 400 € « TIRELIRE VACANCES » en retard de deux mois vont à Vacances,
+même si Taxe manque de 100 €. Un virement dont l'ordre n'est pas connu se répartit comme avant.
+
+Un virement parti avant la division et importé après se répartit encore comme l'ordre d'alors : celui qui l'a viré,
+réuni aux ordres du compte nés de lui depuis. Il sert leurs tirelires à tous — à chacune ce que le budget demande, puis
+ce qui manque —, et leur part des charges ; chaque occurrence y compte pour leurs montants réunis : un virement du
+montant d'alors n'en reprend qu'une, et laisse « non reçus » les mois qui manquent. La division ne se stocke pas : un
+ordre est né depuis quand son premier virement est postérieur à celui-ci, et tombe dans une période d'après
+l'occurrence qu'il reprend. Ne compte pas un ordre dont les virements d'avant de celui qui a viré n'ont jamais servi les
+tirelires. Un virement du montant même de l'ordre d'aujourd'hui ne sert que lui.
 
 ### D22 · Trois états d'une opération, la vérité est ce qui est verrouillé
 
@@ -2133,8 +2157,8 @@ suivi propose de l'arrêter ou d'en relever la cible (D96) ; une échéance déj
 (elle sera dépensée, l'épargne reprend juste après) ; un besoin versant (D48) n'y entre pas, il rend
 de l'argent ; une tirelire placée sur deux comptes partage sa dotation entre eux (D19) au lieu de
 l'exiger deux fois. Un lissage décidé n'en fait jamais partie (D88) : un ordre permanent ne se règle
-pas sur l'exceptionnel. L'écran l'affiche comme une somme, dépliable par « Détail » — c'est là que viendra
-la division d'un virement en plusieurs ordres (issue #25).
+pas sur l'exceptionnel. L'écran l'affiche comme une somme, dépliable par « Détail » — c'est là que
+l'utilisateur divise, s'il le veut, le virement en plusieurs ordres, ou les regroupe (#25, ci-dessous).
 
 Un ordre déjà enregistré garde son ancrage quand on corrige son montant : le déplacer ferait perdre
 la reconnaissance des virements déjà passés. Un ordre nouveau s'ancre sur la période en cours, et
@@ -2218,6 +2242,34 @@ de ce que le budget demande ramené à son rythme (D47) : 300 € par mois deman
 parts sont pour trois mois. Pour un rythme plus court que le mois, l'arrondi se répète dans le mois : quand l'ordre
 arrondi au pas réglé laisserait encore un écart qui se signale, le pas se réduit — 5 €, puis 1 €, puis 0,10 €, puis le
 montant exact —, et l'ordre s'arrondit au premier qui n'en laisse plus.
+
+Amendé le 25 décembre 2026 (#25 ; porteur, 10 septembre 2026 : « simple pour le plus grand nombre, souple pour les
+exigeants ») : un compte garde un seul ordre proposé, et **se divise sur demande**, depuis « Détail ». Ses *éléments*
+sont ses tirelires à qui le budget y demande quelque chose, et la part des charges s'il y en a une ; avec deux
+éléments, ou deux ordres, l'utilisateur range chaque élément dans un ordre et un seul, et ajoute des ordres. Un élément
+qu'aucun ordre ne nomme, ou que deux nomment, est « à ranger », et rien ne s'enregistre tant qu'il en reste. Une
+tirelire « dans aucun ordre » mène au même endroit, par « Ranger ».
+
+- Chaque ordre se propose à sa demande arrondie, comme un ordre seul, et son montant se modifie ; un montant qui ne
+  laisserait rien à une tirelire rangée là est refusé, en la nommant. Ce que l'on range ne se stocke pas : il se relit
+  dans les parts des ordres. La part des charges se lit donc dans l'ordre au plus grand reste sans part ; des montants
+  qui la feraient lire dans un autre que celui choisi sont refusés.
+- Avant d'écrire, l'application dit ce qui est à faire chez la banque : les ordres à passer à un autre montant, à
+  créer, à supprimer. Tout s'écrit ensemble. Un ordre dont ni le rangement ni le montant ne changent n'est pas
+  réécrit, et garde sa réponse « gardé tel quel » ; un ordre dont ils changent garde son libellé, sa date de départ, son
+  rythme et son état, et ses parts se proposent de nouveau entre ses seules tirelires.
+- Un ordre nouveau porte le libellé que dit D11 et, par défaut, le jour de l'ordre qu'on divise. Il s'ancre sur la
+  période en cours, ou sur la suivante dans deux cas : quand l'ordre qu'on divise a déjà, dans cette période, une
+  occurrence datée de la date de lecture ou d'avant qui n'est pas « attendue, non reçue » — l'argent est parti ; et
+  quand la règle ci-dessus (#28) le dit, lue à son jour. La date du premier virement se dit avant tout geste. Sur un
+  compte principal sans opération importée, une occurrence passée compte pour faite.
+- « Regrouper en un seul ordre » range tout dans l'ordre à la date de départ la plus ancienne, puis le premier par
+  identifiant. Un ordre vidé **s'arrête** la veille de la date de lecture : il garde ses occurrences passées et n'en
+  attend plus. Sans occurrence passée ni opération qui en reprenne une, il se supprime. Les opérations déjà rapprochées
+  ne changent en rien.
+- Le geste se date de la date de lecture : il ne s'offre pas sur une période passée du Plan.
+- Un ordre nouveau se lit au plan dès qu'il est enregistré, même si son premier virement tombe dans un mois qui n'a pas
+  son jour — le 30 juin, pour le 31.
 
 ### D61 · Deux catégories d'une même nature ne portent pas le même nom
 
