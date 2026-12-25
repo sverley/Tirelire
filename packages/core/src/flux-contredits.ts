@@ -65,6 +65,8 @@ export interface FlowAdjustmentProposal {
   standingOrder?: true;
   /** Le besoin que le flux paie, quand il change avec lui (D53). */
   needId?: Id;
+  /** L'occurrence n'était pas reçue, et la seule opération reconnue se propose à une autre date (#836) : elle peut aussi se reprendre cette fois seulement, et « non reçu » se tait. */
+  once?: true;
   /** Le premier jour de la période suivante. */
   from: ISODate;
 }
@@ -251,7 +253,8 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
       const operation = recognized[0]!;
       if (operation.oneOff || operation.date > today || !outsideWindow(f, o, operation) || !amountWithinTolerance(f, operation.amount).ok || elsewhere(operation.id, occurrenceKey(f.id, o.date))) return undefined;
       const cut = cutAt(f, o, operation, need);
-      return cut && corrected(f, base, operation, true, undefined, cut, need);
+      const found = cut && corrected(f, base, operation, true, undefined, cut, need);
+      return found && { ...found, x: { ...found.x, once: true } };
     }
     if (recognized.length || offered.some((x) => amountWithinTolerance(f, x.amount).ok)) return undefined;
     return { x: { ...base, stopsOn: current.end, ...(need ? { needId: need.id } : {}) }, flow: f, ...(need ? { need } : {}) };
@@ -360,6 +363,20 @@ export function acceptFlowAdjustment(ledger: Ledger, today: ISODate, flowId: Id)
     carryOccurrences(d);
   }
   if (need && cut) for (const n of newVersion(d.ledger, need, x.from, { periodicity: shiftedNeed(need, cut, x.from)! })) d.upsert('needs', n);
+  return written();
+}
+
+/**
+ * « Reprendre cette fois seulement » (#836) : l'opération nommée rapprochée de l'occurrence, comme par « Reprendre une
+ * opération », et marquée « ponctuelle » (D22) ; le flux ne change pas. Rien si la proposition ne se lit pas, ou n'offre
+ * pas ce geste.
+ */
+export function takeFlowOnce(ledger: Ledger, today: ISODate, flowId: Id): FlowAdjustmentWrite | undefined {
+  const found = findAdjustments(ledger, today).find(({ x }) => x.flowId === flowId && x.once);
+  if (!found) return undefined;
+  const { d, patch, written } = draft(ledger, today);
+  patch(match(ledger, found.x, found.operation!));
+  d.upsert('operations', { ...d.ledger.operations.find((o) => o.id === found.x.operationId)!, oneOff: true });
   return written();
 }
 

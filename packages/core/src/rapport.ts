@@ -7,7 +7,7 @@
  * choisissent et rangent. Seuls l'évolution des tirelires et les versements réguliers se calculent ici, sur
  * les virements réels et leurs parts (D21), sans aucun montant du budget. Rien ne s'écrit (I10).
  */
-import { readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
+import { missingFlowAlerts, readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
@@ -781,7 +781,7 @@ function missingFlows(c: Context, periods: Period[]): Reading<{ flows: ReportMis
   const from = periods[0]?.start;
   const starts = from ? statementStarts(ledger) : undefined;
   const flowsById = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
-  const alerts = readAlerts(ledger, { today: c.today, from: from ?? c.period.start }, ['missingFlow']).filter(
+  const alerts = missingFlowAlerts(ledger, c.today, from ?? c.period.start).filter(
     (m) => !from || (m.expectedDate >= from && m.expectedDate >= (starts!.get(flowsById.get(m.flowId)!.accountId) ?? '9999-12-31')),
   );
   const flows = alerts.flatMap((m): ReportMissingFlow[] => {
