@@ -125,7 +125,7 @@ describe('#861 — limites et ligne de commande', () => {
     l = garder(l, tolerant(de(l, -50)));
     l = garder(l, tolerant(de(l, -46)));
     for (const f of l.plannedFlows) {
-      const defait = { ...l, operations: l.operations.map((o) => (o.plannedFlowId === f.id ? { ...o, plannedFlowId: undefined, plannedDate: undefined } : o)) };
+      const defait = { ...l, operations: l.operations.map((o) => { if (o.plannedFlowId !== f.id) return o; const { plannedFlowId: _f, plannedDate: _d, ...libre } = o; return libre; }) };
       expect([...lues(defait).series, ...lues(defait).stopped]).toEqual([]);
     }
   });
