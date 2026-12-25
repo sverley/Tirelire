@@ -1066,7 +1066,8 @@ export function roundOrderUp(cents: Cents, step: Cents): Cents {
  * montant ne dit pas qu'il commence aujourd'hui, et le déplacer ferait perdre la reconnaissance
  * des virements déjà passés. Un ordre nouveau s'ancre sur la période en cours, jamais sur celle
  * qu'on regarde — le Plan se feuillette, et un ordre enregistré en lisant décembre vire dès ce
- * mois-ci.
+ * mois-ci. À l'enregistrement, il passe à la période suivante quand le relevé ne montre pas le
+ * virement de celle-ci (#28, `proposedOrder` et `recordProposedOrder` de `ecran-plan.ts`).
  */
 function standingAnchor(plan: Plan): ISODate {
   let anchor = plan.period.start;
