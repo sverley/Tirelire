@@ -79,6 +79,27 @@ interface TextReading {
   payment?: string;
   loan?: string;
   words?: string;
+  /** Un texte qui répète `MOTIF:` sans donner de contrepartie : celle que porte son premier motif, et le motif de paiement (#850, point 2). */
+  repeated?: { counterpart: string; payment: string };
+}
+
+/**
+ * #850, point 2 : un texte qui répète `MOTIF:` (`MOTIF: PROVISIONS M. DUPONT REF: 900 MOTIF: PROVISIONS`).
+ * Le dernier donne le motif de paiement, et les mots que le premier porte en plus, la contrepartie.
+ * `undefined` si le premier ne reprend pas tous les mots du dernier — ce n'est pas le même motif —, ou
+ * n'en porte aucun de plus.
+ */
+function readRepeated(motifs: string[]): { counterpart: string; payment: string } | undefined {
+  if (motifs.length < 2) return undefined;
+  const payment = significant(motifs[motifs.length - 1]!);
+  const enPlus = significant(motifs[0]!)?.split(' ');
+  if (!payment || !enPlus) return undefined;
+  for (const w of payment.split(' ')) {
+    const i = enPlus.indexOf(w);
+    if (i < 0) return undefined;
+    enPlus.splice(i, 1);
+  }
+  return enPlus.length ? { counterpart: enPlus.join(' '), payment } : undefined;
 }
 
 function readText(raw: string): TextReading {
@@ -88,12 +109,16 @@ function readText(raw: string): TextReading {
   const field = (k: (typeof keys)[number], i: number) => text.slice(k.end, keys[i + 1]?.start ?? text.length);
   const out: TextReading = { marked: false };
   let sansMotif = text;
+  const motifs: string[] = [];
+  let horsMotifs = text.slice(0, keys[0]?.start ?? text.length);
   keys.forEach((k, i) => {
     if (!out.marked && (k.key === 'DE' || k.key === 'POUR' || k.key === 'VERS')) {
       out.marked = true;
       const c = significant(field(k, i));
       if (c) out.counterpart = c;
     }
+    if (k.key === 'MOTIF') motifs.push(field(k, i));
+    else horsMotifs += ' ' + text.slice(k.start, keys[i + 1]?.start ?? text.length);
     if (k.key === 'MOTIF' && out.payment === undefined) {
       const p = significant(field(k, i));
       if (p) out.payment = p;
@@ -106,6 +131,9 @@ function readText(raw: string): TextReading {
   // Un libellé dont il ne resterait rien garde les mots qui mêlent lettres et chiffres (#511, hypothèse du codeur).
   const w = significant(sansMotif) ?? significant(sansMotif, true);
   if (w) out.words = w;
+  const donnee = out.marked ? out.counterpart : (out.loan ?? significant(horsMotifs, true));
+  const repeated = donnee ? undefined : readRepeated(motifs);
+  if (repeated) out.repeated = repeated;
   return out;
 }
 
@@ -118,13 +146,17 @@ function readText(raw: string): TextReading {
  *   libellé, hors de son motif de paiement — pour un prélèvement, le nom de son créancier ; s'il n'en
  *   resterait rien, ses mots qui mêlent lettres et chiffres restent (« PRLV ABONNEMENT2 »). Un champ
  *   marqué dont il ne reste rien (`VT VERS : 1 VIR PERM 1`) ne donne aucune contrepartie.
- * - Le motif de paiement : ce qui suit `MOTIF:`.
+ * - Le motif de paiement : ce qui suit `MOTIF:`. Quand le texte le répète et ne donne pas de contrepartie,
+ *   le dernier le donne, et les mots que le premier porte en plus donnent la contrepartie (#850,
+ *   `readRepeated`) — sauf pour une opération par carte.
  * - Retirés des deux : le vocabulaire bancaire, les montants, les dates, les noms de mois et les
  *   références — les nombres et les mots qui portent des chiffres —, le numéro d'un prêt excepté.
  */
 export function readCounterpart(op: Operation): CounterpartReading {
   const l = readText(op.label);
   const d = op.details ? readText(op.details) : undefined;
+  const repeated = (!l.marked && d?.marked ? d : l).repeated;
+  if (repeated && !isCardOperation(op)) return { ...repeated };
   let counterpart: string | undefined;
   if (l.marked) counterpart = l.counterpart;
   else if (d?.marked) counterpart = d.counterpart;

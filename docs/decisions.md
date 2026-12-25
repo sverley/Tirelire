@@ -2652,6 +2652,39 @@ une opération d'un autre montant à la date du rythme n'est pas sauté, sauf si
 série de son propre montant : un montant qui varie certains mois reste celui d'une seule série, variable.
 L'arrêt (#532) se lit sur ces mêmes dates : un mois sauté n'est pas une occurrence manquante.
 
+Amendé le 25 décembre 2026 (#850) : quatre cas où un flux régulier se lisait coupé, absent ou mêlé à un autre.
+Aucune de ces règles ne touche les opérations par carte.
+
+- **Le versement avancé ne fixe pas les dates.** La plus ancienne opération fixe les dates de la série, sauf quand la
+  même série — le même écart —, partie de l'opération suivante, va plus loin. Une paie de décembre versée six jours
+  avant le 25 coupe toujours la série, dont elle n'est pas ; mais prise pour départ de la suivante, elle en décalait
+  toutes les dates, et un salaire toujours versé se disait arrêté. Les mois d'avant la coupure restent une série à part.
+- **Un motif répété porte la contrepartie.** Quand un libellé répète `MOTIF:` et ne donne pas de contrepartie, le
+  dernier donne le motif de paiement, et les mots que le premier porte en plus donnent la contrepartie :
+  `VT VERS : 900 … MOTIF: PROVISIONS M. DUPONT REF: 900 MOTIF: PROVISIONS` se lit `PROVISIONS`, à `DUPONT`, comme la
+  forme `POUR: M. DUPONT`. Il faut que le premier reprenne tous les mots du dernier : c'est la banque qui, en répétant
+  le motif, montre ce qui n'en est pas ; un seul motif, ou deux motifs différents, ne disent aucun nom (principe 1.3).
+- **Un motif qui change ne sépare pas ce qui se suit comme un seul flux.** Des opérations de même compte, même sens,
+  même contrepartie lue et même montant, au centime, dont les motifs de paiement diffèrent, forment une seule série
+  quand, prises toutes ensemble, elles se suivent à un écart régulier. Celui qui paie écrit le motif et peut le
+  changer d'un mois à l'autre. Si une seule n'y tombe pas, les motifs les séparent : un loyer le 5 et un garage le 20,
+  au même montant, sont deux flux. Et quand l'une est, sans cette règle, d'une autre série, celle des deux qui
+  prolonge l'autre l'emporte ; à défaut, la plus longue. Une série en prolonge une autre quand, au même écart, elle en
+  reprend toutes les opérations depuis sa propre première, et va plus loin : un loyer augmenté puis au motif changé,
+  ou l'inverse, est en cours, et l'ancien est une série arrêtée. Mais un virement ponctuel, du montant qu'une série
+  variable portait un an plus tôt, ne lui retire pas une opération pour en faire une paire annuelle.
+- **Le libellé entier avant le montant.** Les opérations d'un groupe au même libellé entier forment la série qu'elles
+  formeraient seules quand elles se suivent toutes à un écart régulier, même si d'autres opérations du groupe tombent
+  entre elles, le jour de la première et celui de la dernière compris ; les séries du reste se cherchent ensuite, sans
+  elles. Deux contrats du même assureur ne diffèrent que par leur numéro, que la lecture retire ; le libellé entier
+  les distingue, même quand le montant change. Mais un libellé peut aussi ne différer que par un mois, qui revient
+  chaque année : là aussi, la série plus longue l'emporte, sauf si l'autre la prolonge, et une paie mensuelle au
+  libellé `PAIE DE MARS` ne se défait pas en paires annuelles.
+
+Le même jour, les opérations se rangent par leur montant, puis leur libellé, leur libellé complet et leur compte,
+avant leur identifiant, qui change à chaque import et ne départage que des opérations en tout semblables : le même
+relevé donne les mêmes séries, aux mêmes montants, dans le même ordre.
+
 ### D96 · Le budget se déclare, le réel propose
 
 Précise D29, D52 et D57 (#468). L'application a trois parties, chacune avec sa grandeur :

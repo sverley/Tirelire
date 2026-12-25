@@ -135,16 +135,15 @@ export function seriesWeight(s: DetectedSeries): number {
 
 /**
  * Point 6 : du plus lourd au plus léger, puis la série qui compte le plus d'opérations, puis le nom,
- * puis la date de sa plus ancienne opération, puis son identifiant : le même historique rend le même
- * ordre.
+ * puis la date de sa plus ancienne opération, puis l'ordre du repérage, qui ne tient pas aux identifiants
+ * (#850, point 5) : le même historique rend le même ordre.
  */
 function compareSeries(a: DetectedSeries, b: DetectedSeries): number {
   return (
     seriesWeight(b) - seriesWeight(a) ||
     b.operations.length - a.operations.length ||
     (a.flow.name < b.flow.name ? -1 : a.flow.name > b.flow.name ? 1 : 0) ||
-    (a.operations[0]!.date < b.operations[0]!.date ? -1 : a.operations[0]!.date > b.operations[0]!.date ? 1 : 0) ||
-    (a.operations[0]!.id < b.operations[0]!.id ? -1 : a.operations[0]!.id > b.operations[0]!.id ? 1 : 0)
+    (a.operations[0]!.date < b.operations[0]!.date ? -1 : a.operations[0]!.date > b.operations[0]!.date ? 1 : 0)
   );
 }
 
