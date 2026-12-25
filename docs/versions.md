@@ -153,6 +153,7 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 - **Fin** · les bêtas `v0.0` à `v0.7` sont publiées, et l'usage inversé (U4), l'import de sources
   diverses (U3, U5) et la synchronisation entre plateformes ont été exercés ; le signal sur la
   sûreté des données ne dit plus qu'un fichier peut ne plus s'ouvrir à la version suivante (#41,
-  point 10) ; ce qu'elle exige au-delà — migration, harnais des formats publiés — se spécifie quand
+  point 10) ; hors du dépôt, les fichiers du porteur enregistrés par la `v0.7` s'ouvrent avec les mêmes
+  chiffres ; ce qu'elle exige au-delà — migration, harnais des formats publiés — se spécifie quand
   elle se travaille.
 - **Tag** · `v1`.
