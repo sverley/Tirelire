@@ -16,7 +16,7 @@
   import BarrePartagee from '../lib/graphiques/BarrePartagee.svelte';
   import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
   import { gesteDuPlan } from '../lib/avertissements';
-  import { alive, budgetPeriodContaining, computePlan, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
+  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -261,7 +261,7 @@
       <div class="row">
         <div class="label">
           <strong>{t.accountName}</strong>
-          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
+          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{:else if t.accountClosedOn} · compte clos le {longDate(t.accountClosedOn)} : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
         </div>
         <div class="{moneyClass(-t.permanent)}" style="font-size:18px">{money(t.permanent)}</div>
       </div>

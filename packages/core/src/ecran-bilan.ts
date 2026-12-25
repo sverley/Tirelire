@@ -198,7 +198,7 @@ export interface BalanceShortfall {
 export type RealProposal = ProvisionAtTargetAlert | GoalReachedAlert | PayoutAdjustmentAlert | DeficitCatchUpAlert | BufferFullAlert | BufferSpentAlert | RecurringAdjustmentAlert | DueDateAdjustmentAlert | PlacementAdjustmentAlert | FlowAdjustmentAlert | CushionCutAlert;
 
 /** Les avertissements du plan qui se lisent sur un solde, et qui quittent le Plan (#473, point 3, v). */
-export const BALANCE_WARNING_CODES = ['principalOverdrawn', 'payoutShort', 'settlementBlocked'] as const;
+export const BALANCE_WARNING_CODES = ['principalOverdrawn', 'payoutShort', 'settlementBlocked', 'closedAccountBalance'] as const;
 export type BalanceWarningAlert = Extract<PlanWarningAlert, { code: (typeof BALANCE_WARNING_CODES)[number] }>;
 
 const REAL_PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent', 'recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment', 'flowAdjustment', 'cushionCut'] as const;

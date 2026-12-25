@@ -8,6 +8,8 @@
  */
 import { budgetSuggestions, type AccountSuggestion } from './suggestions.js';
 import { aideCompte, recopieCompte } from './aides.js';
+import { indexLedger } from './balances.js';
+import { budgetLinesOn } from './comptes-clos.js';
 import { addDays } from './dates.js';
 import {
   DEFAULT_MAIN_ACCOUNT,
@@ -218,12 +220,12 @@ export class AccountsSection {
 
 /**
  * Ce qui retient encore un compte clos : les tirelires qui veulent y dormir et les flux qui y tombent
- * (D56). Clore n'efface rien ; la liste dit ce qui reste à débrancher.
+ * (D56), sauf une tirelire close et un flux dont la validité est finie, comme le Plan les lit (#12).
+ * Clore n'efface rien ; la liste dit ce qui reste à débrancher.
  */
 export function closedAccountUsers(ledger: Ledger, a: Account, asOf: ISODate): { tirelires: Tirelire[]; flows: PlannedFlow[]; names: string[] } {
   if (validityState(a, asOf) !== 'closed') return { tirelires: [], flows: [], names: [] };
-  const tirelires = alive(ledger.tirelires).filter((e) => e.placement.some((p) => p.accountId === a.id));
-  const flows = alive(ledger.plannedFlows).filter((f) => f.accountId === a.id || f.counterpartAccountId === a.id);
+  const { tirelires, flows } = budgetLinesOn(ledger, indexLedger(ledger), new Set([a.id]), asOf);
   return { tirelires, flows, names: [...new Set([...tirelires.map((e) => e.name), ...flows.map((f) => f.name)])] };
 }
 

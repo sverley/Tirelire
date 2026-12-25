@@ -668,7 +668,7 @@
   <h3>Où dort chaque tirelire ?</h3>
   <p class="muted small">Le compte où son argent est mis de côté. Laissez « Peu importe » si vous ne savez pas : ça se change à tout moment.</p>
   {#each tirelires as e (e.id)}
-    <div class="card">
+    <div class="card" data-placement={e.id}>
       <div class="row">
         <div class="label"><strong>{e.name}</strong></div>
         <!-- Borné à sa ligne : un nom de compte long ne fait pas déborder le résumé à 375 px (C9, #13). -->
