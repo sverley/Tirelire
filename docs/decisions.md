@@ -499,7 +499,8 @@ encore se dit « au moins » ; et la proposition dit que le solde de départ n'e
 
 Une avance ne change pas ce que contient une tirelire (D29) : ce qui reste à virer les mois suivants baisse d'autant.
 La proposition dit aussi l'occurrence que le virement reprend et celles qu'il couvre, qui « n'auront pas lieu »
-(D88) ; reprise hors de la tolérance de l'ordre, l'opération est marquée « ponctuelle » (D96). L'utilisateur la
+(D88) ; reprise hors de la tolérance de l'ordre, l'opération n'est marquée « ponctuelle » (D96) que si elle est plus
+grande que l'ordre (#835) : plus petite, elle laisse proposer la correction de l'ordre. L'utilisateur la
 valide, la corrige, ou laisse non affecté : son geste fige les parts sur l'opération et la verrouille (D22, D27), et
 l'ordre enregistré ne change pas. Rien ne se répartit d'office.
 
