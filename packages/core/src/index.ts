@@ -48,7 +48,7 @@ export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
 export {
   checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, noteArrival, receiveBundleFile, runSync, SYNC_FORMAT,
-  type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type DataMessage, type KeyReplacedMessage, type RequestMessage, type StateBundle, type SyncMessage, type SyncResult, type Transport,
+  type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type ConflictsToSee, type DataMessage, type DirectReceipt, type KeyReplacedMessage, type RequestMessage, type ShowConflicts, type StateBundle, type SyncMessage, type SyncOptions, type SyncResult, type Transport,
 } from './sync.js';
 export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';

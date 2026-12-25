@@ -410,6 +410,13 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   l'écartée qu'elle ne garde pas telle quelle ; trois instances de même ; deux niveaux différents se
   fusionnent chacun pour soi, et une ventilation écrite tour à tour n'est pas un conflit (#568).
   Témoin rouge : « témoin rouge · une ventilation fusionnée part par part »
+- **Harnais** · `packages/core/test/conflits-montres-224-harnais.test.ts` — par le relais, en direct et par
+  fichier, un échange interrompu avant que l'utilisateur ait vu le conflit n'a rien écrit, appris ni déposé, et
+  le suivant le montre, par la même voie ou par une autre ; deux et trois instances convergent, que la lecture
+  vienne tout de suite, plus tard ou après une interruption ; une donnée modifiée pendant la lecture reste, et
+  le conflit qu'elle crée se montre à son tour ; en direct, l'échange attend jusqu'à dix minutes que les deux
+  aient lu, et ce qui est écrit avant un échec est rendu, conflits compris (#224).
+  Témoin rouge : « témoin rouge · un échange qui écrit avant de montrer »
 - **Harnais** · `packages/core/test/horloge-en-avance-604-harnais.test.ts` — avec une instance dont
   l'heure est très en avance, le compteur de l'horloge passe sa limite sans qu'aucune instance cesse
   d'échanger ou de rouvrir son fichier, l'ordre des écritures gardé, et l'appareil en avance est

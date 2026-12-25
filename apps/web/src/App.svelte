@@ -248,7 +248,18 @@
         {/snippet}
       </Signal>
     {/if}
-    {#if app.conflicts.length && app.view !== 'sync'}
+    {#if app.aLire && app.view !== 'sync'}
+      {@const n = app.aLire.conflicts.length}
+      <Signal>
+        {#snippet titre()}La synchronisation attend&nbsp;: {n === 1 ? 'une ligne modifiée' : `${n} lignes modifiées`} des deux côtés{/snippet}
+        {#snippet geste()}
+          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+        {/snippet}
+        {#snippet detail()}
+          <p>Rien de ce qui a été reçu n'est encore écrit : voyez la version qui sera retenue et celle qui sera écartée, puis continuez.</p>
+        {/snippet}
+      </Signal>
+    {:else if app.conflicts.length && app.view !== 'sync'}
       <Signal>
         {#snippet titre()}{app.conflicts.length === 1 ? 'Une ligne modifiée' : `${app.conflicts.length} lignes modifiées`} des deux côtés{/snippet}
         {#snippet geste()}
