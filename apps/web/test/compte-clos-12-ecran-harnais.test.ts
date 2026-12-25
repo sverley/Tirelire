@@ -62,9 +62,9 @@ it('[niveau 2] points 3 et 4 : le Plan dit chaque ligne, et son bouton ouvre la 
 it('[niveau 0] points 8, 9 et 11 : « À ajuster » dit ce que le geste écrira, l’écrit, et le point disparaît ; le compte tiers s’ouvre', async () => {
   await allerAuBilan('À ajuster');
   const points = () => tous('main [data-compte-clos]').map((x) => x.dataset['compteClos']);
-  expect(points()).toEqual(['livret', 'tiers']);
+  expect(points()).toEqual(['tiers', 'livret']);
   const [reste] = closedAccountRemainders(foyer(), LU);
-  expect(tous('main .warnings > div').map((x) => t(x))[0]).toContain(net(reste!.message));
+  expect(tous('main .warnings > div').map((x) => t(x))[1]).toContain(net(reste!.message));
   expect(alive(projet().operations)).toHaveLength(1);
   await presser(bouton('Enregistrer le virement de fermeture : « Livret »'));
   expect(points()).toEqual(['tiers']);
