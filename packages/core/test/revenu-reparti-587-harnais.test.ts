@@ -47,6 +47,7 @@ import {
   type Ledger,
   type PlannedFlow,
 } from '../src/index.js';
+import { ledgerInReadingOrder } from '../src/ordre-des-lignes.js';
 import { executer } from '../bin/commandes.js';
 
 const SQL = await initSqlJs();
@@ -390,7 +391,7 @@ describe('[niveau 2] #587 — le suivi, l’assistant, le format', () => {
     appliquerBudget(store, r.application);
     const repris = store.load();
     store.close();
-    for (const k of ['tirelires', 'needs', 'plannedFlows'] as const) expect(repris[k], k).toMatchObject(JSON.parse(JSON.stringify(b.l[k]).replaceAll('"accountId":"c"', '"accountId":"acc-principal"')));
+    for (const k of ['tirelires', 'needs', 'plannedFlows'] as const) expect(repris[k], k).toMatchObject(JSON.parse(JSON.stringify(ledgerInReadingOrder(b.l)[k]).replaceAll('"accountId":"c"', '"accountId":"acc-principal"')));
     expect(new IncomeChargesSection({ ...b.cible, ledger: repris } as never).repartition(repris.plannedFlows.find((f) => f.name === 'Prime')!)).toMatchObject({ status: 'spread', steps: [{ perPeriod: euros(200) }] });
   });
 });
