@@ -2812,6 +2812,17 @@ En deçà du pas d'arrondi des ordres, une dotation ou un montant déclaré ne s
 L'accepter n'enregistre pas de réponse : le budget dit alors ce que le réel dit, et la proposition cesse de
 naître. Une opération marquée ponctuelle fait taire les deux premières.
 
+**Après un changement de dotation** — amendé le 25 décembre 2026 (#57). Un budget n'est contredit durablement que
+par des dépenses faites sous lui. Une tirelire change de dotation à une période quand celle-ci diffère, de plus que le
+pas d'arrondi des ordres, de celle de la période précédente, qui en avait une ; un budget qui naît n'est pas un budget
+qui évolue, et un montant corrigé « aussi pour le passé » (D51) n'est pas un changement. Tant que l'une des deux
+dernières périodes connues commence avant ce changement, la proposition de recalibrer ou d'arrêter cette dotation ne
+se lit pas. À sa place, « Train de vie à tenir » dit, quand les dépenses dépassent la nouvelle dotation de plus que le
+pas et de plus que 5 % de celle-ci : les deux montants, la date, la dépense lue (celle de la dernière période connue si
+elle est sous le nouveau budget, sinon la moyenne d'avant), de combien dépenser en moins, et où en est la période lue.
+Il se lit au Bilan, n'écrit rien et ne se refuse pas : il disparaît seul. Tenir le budget ou le revoir reste le choix
+de l'utilisateur.
+
 **Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748). Les trois se refusent, et le refus se
 retire (« Revenir sur le refus »), comme les autres propositions ; l'accepter demande d'abord de revenir sur le
 refus. La réponse concerne la tirelire pour le besoin récurrent et le placement, le besoin pour l'échéance.

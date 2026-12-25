@@ -1,7 +1,7 @@
 <!--
   « À ajuster », le deuxième groupe du Bilan (#473, point 3) : sur la période en cours et les trois
   suivantes, dans cet ordre, les échéances en manque et leur réponse, les manques des soldes prévus, les
-  réserves en attente (#665), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, ce qui est à ramener d'abord (#590), les
+  réserves en attente (#665), le train de vie à tenir (#57), les propositions que le réel fait au budget, les virements tirés du réel de la période en cours, ce qui est à ramener d'abord (#590), les
   avertissements qui se lisent sur un solde, puis les séries repérées et les tirelires proposées. Le cœur les lit et les compte
   (`readToAdjust`, D89) ; ce groupe les affiche ; les propositions ont leurs gestes et leur simulation dans `PropositionsBudget` (#570).
 -->
@@ -60,7 +60,7 @@
 
 {#if vide}
   <div class="empty" data-rien-a-ajuster>
-    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand une réserve avance sa part en attendant un revenu, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées ou que vos dépenses demandent une tirelire' : ''}.
+    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand une réserve avance sa part en attendant un revenu, quand vos dépenses dépassent une dotation que vous avez changée, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées ou que vos dépenses demandent une tirelire' : ''}.
   </div>
 {/if}
 
@@ -97,6 +97,22 @@
     {#each aAjuster.awaitingReserves as r (r.tirelireId)}
       <div class="row" data-reserve-en-attente={r.tirelireId}>
         <div class="label">{r.message}</div>
+      </div>
+    {/each}
+  </div>
+{/if}
+
+{#if aAjuster.lifestyle.length}
+  <h2>Train de vie à tenir</h2>
+  <div class="card">
+    {#each aAjuster.lifestyle as x (x.tirelireId)}
+      <div class="row" data-train-de-vie={x.tirelireId}>
+        <div class="label">
+          {x.message}
+          {#if x.needId}
+            <span class="actions"><button class="btn small" type="button" aria-label={`Modifier ce besoin : « ${x.tirelireName} »`} onclick={() => app.corriger('tirelires', undefined, { quoi: 'besoin', id: x.needId! })}>Modifier ce besoin</button></span>
+          {/if}
+        </div>
       </div>
     {/each}
   </div>
