@@ -12,11 +12,13 @@
  *
  * Rien ne s'écrit ici (I10).
  */
-import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert, type LifestyleAlert } from './alertes.js';
+import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type MissingFlowOption, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert, type LifestyleAlert } from './alertes.js';
 import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
-import { addMonths, longDate } from './dates.js';
+import { addDays, addMonths, longDate } from './dates.js';
+import { ATTENDUS_AVANT, flowAdjustments } from './flux-contredits.js';
+import { doubtedOccurrences, occurrenceKey, type MissingFlow } from './matching.js';
 import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
 import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
@@ -39,6 +41,12 @@ export interface Situation {
   forecast: Forecast;
   /** Les attendus non reçus, comme le Plan les lisait pour cette période. */
   missing: MissingFlowAlert[];
+  /**
+   * Les attendus « à confirmer » qui seraient non reçus sans leur proposition (#836), avec les opérations
+   * proposées ; sans ceux que le Bilan dit déjà : une occurrence d'ordre permanent de la période, ou une
+   * correction du flux qui nomme l'opération retenue.
+   */
+  toConfirm: ToConfirmOccurrence[];
   /** Le non affecté du compte principal à la date de lecture, quelle que soit la période choisie. */
   principalUnallocated: Cents;
   /** Le solde du compte principal est inconnu à la date de lecture (#535) : son non affecté ne se dit pas. */
@@ -152,6 +160,22 @@ function balancePaths(forecast: Forecast, period: Period, today: ISODate): Balan
   });
 }
 
+/** Un attendu « à confirmer » (#836) : l'occurrence, et ce qui se propose pour elle. */
+export interface ToConfirmOccurrence extends MissingFlow {
+  proposals: MissingFlowOption[];
+}
+
+function readToConfirm(ledger: Ledger, plan: Plan, period: Period, today: ISODate): ToConfirmOccurrence[] {
+  const ordres = new Set(plan.transfers.flatMap((t) => (t.occurrences ?? []).map((o) => occurrenceKey(o.flowId, o.date))));
+  const lues = doubtedOccurrences(ledger, addDays(period.start, -ATTENDUS_AVANT), today).filter((o) => !ordres.has(occurrenceKey(o.flowId, o.expectedDate)));
+  if (!lues.length) return [];
+  const corrections = flowAdjustments(ledger, today);
+  const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
+  return lues
+    .filter((o) => !corrections.some((x) => x.flowId === o.flowId && o.proposals!.some((p) => p.retained && p.operationId === x.operationId)))
+    .map((o) => ({ ...o, proposals: o.proposals!.map((p) => ({ ...p, operationLabel: libelles.get(p.operationId) ?? '' })) }));
+}
+
 /** « Où j'en suis » pour la période choisie (#473, point 2). */
 export function readSituation(ledger: Ledger, period: Period, today: ISODate): Situation {
   const plan = computePlan(ledger, periodReadingDate(period, today), today);
@@ -170,6 +194,7 @@ export function readSituation(ledger: Ledger, period: Period, today: ISODate): S
     }),
     paths: balancePaths(forecast, period, today),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
+    toConfirm: readToConfirm(ledger, plan, period, today),
     principalUnallocated: enCours.totals.principalUnallocated,
     principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),
   };

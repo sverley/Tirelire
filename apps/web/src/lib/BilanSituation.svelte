@@ -274,6 +274,26 @@
 
 <AttendusNonRecus missing={situation.missing} />
 
+{#if situation.toConfirm.length}
+  <!-- À confirmer (#836) : la fenêtre est close, et la seule proposition tient lieu de paiement tant qu'on n'a pas répondu. -->
+  <h2>Attendus, à confirmer</h2>
+  <div class="card">
+    {#each situation.toConfirm as m (`${m.flowId}|${m.expectedDate}`)}
+      <div class="row" data-a-confirmer="{m.flowId}|{m.expectedDate}">
+        <div class="label">{m.name}<span class="sub">attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)} · à confirmer</span></div>
+        <div class="num">{money(m.amount)}</div>
+      </div>
+      {#each m.proposals as p (p.operationId)}
+        <div class="row operation-offerte">
+          <div class="label">{p.operationLabel}<span class="sub">proposée · {shortDate(p.operationDate)}</span></div>
+          <div class={moneyClass(p.operationAmount)}>{money(p.operationAmount)}</div>
+          <button class="btn small" type="button" onclick={() => app.applyPatch(applyMatch(app.ledger, p))}>Confirmer</button>
+        </div>
+      {/each}
+    {/each}
+  </div>
+{/if}
+
 {#if ordres.length}
   <h2>Ordres permanents</h2>
   <p class="muted small">Chaque occurrence des ordres vers un compte suivi, dans la période : pointée sur le relevé, attendue, ou attendue et non reçue.</p>

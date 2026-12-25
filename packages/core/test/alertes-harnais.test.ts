@@ -270,7 +270,7 @@ describe('#463 · 4. un seul calcul', () => {
     expect(
       deGenre(a, 'matchProposal')
         .sort(parOperation)
-        .map((x) => sans(x, 'code', 'message', 'operationLabel', 'operationDate', 'operationAmount', 'flowName', 'resumedOperationLabel')),
+        .map((x) => sans(x, 'code', 'message', 'operationLabel', 'operationDate', 'operationAmount', 'flowName', 'resumedOperationLabel', 'windowEnd')),
     ).toEqual(proposeMatches(l, addDays('2026-09-01', -400), addDays('2026-09-30', 40)).sort(parOperation));
     expect(deGenre(a, 'missingFlow').map((x) => sans(x, 'code', 'message'))).toEqual(missingFlows(l, addDays('2026-09-01', -60), LECTURE));
     expect(new Map(deGenre(a, 'transferToOrder').map((x) => [x.operationId, x.accountId]))).toEqual(transfersToOrder(l, LECTURE));

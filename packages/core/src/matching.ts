@@ -1855,6 +1855,26 @@ export function missingFlows(ledger: Ledger, from: ISODate, asOf: ISODate): Miss
   return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : -1));
 }
 
+/**
+ * Les occurrences « à confirmer » qui seraient « attendues, non reçues » sans la proposition (#836) : entre `from` et
+ * `asOf`, fenêtre close avant la date jusqu'à laquelle le compte est connu, et pas avant son ouverture (#830). Leur état
+ * ne change pas : elles se signalent seulement avec ce qui se propose pour elles.
+ */
+export function doubtedOccurrences(ledger: Ledger, from: ISODate, asOf: ISODate): MissingFlow[] {
+  const out: MissingFlow[] = [];
+  const accounts = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
+  const proposals = occurrenceProposals(ledger);
+  for (const f of alive(ledger.plannedFlows)) {
+    const account = accounts.get(f.accountId);
+    const known = account && knownUntil(ledger, f.accountId, asOf);
+    if (!known) continue;
+    for (const o of flowOccurrences(ledger, f, from, asOf, asOf, proposals))
+      if (o.status === 'aConfirmer' && o.windowEnd < known && !(account.openingDate !== undefined && o.date < account.openingDate))
+        out.push({ flowId: f.id, name: f.name, expectedDate: o.date, amount: f.amount, windowEnd: o.windowEnd, proposals: o.proposals! });
+  }
+  return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : -1));
+}
+
 // ---------------------------------------------------------------------------
 // Pipeline après import
 // ---------------------------------------------------------------------------

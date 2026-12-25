@@ -34,7 +34,9 @@ describe('[niveau 2] #577 · l’écran Import et l’écran Opérations', () =>
       expect([cases().map((c) => c.checked), memes()]).toEqual([[i === 0, i === 1], '1']);
     }
     expect(main()).toContain('Même opération');
-    expect(main()).not.toMatch(/ne s’importe pas|ignorée|écartée/);
+    // Le compteur « Opérations ignorées » (#837) reste à zéro ; rien d'autre ne parle d'écarter.
+    expect(main()).toMatch(/0\s*Opérations ignorées/);
+    expect(main().replace('Opérations ignorées', '')).not.toMatch(/ne s’importe pas|ignorée|écartée/);
     expect(await cliquer('Importer 2')).toBe(true);
     await attendre(() => main().includes('Import terminé'), '« Import terminé »');
     expect(t(document.querySelector('[data-rapprochees]'))).toMatch(/déjà là\s*1$/);

@@ -196,6 +196,18 @@ export function flowAllocation(f: Pick<PlannedFlow, 'kind' | 'amount' | 'action'
 }
 
 /**
+ * La ventilation d'un flux telle que l'écran et le panneau la montrent (#837) : celle enregistrée,
+ * sauf pour un ordre permanent sans parts, qui se lit comme le plan et les virements le lisent
+ * (`flowAllocation`, D60, D89) quand il nomme une tirelire, directement ou par sa catégorie (D32).
+ * Une lecture : l'ordre enregistré n'est pas réécrit (I10).
+ */
+export function orderAllocation(f: Pick<PlannedFlow, 'kind' | 'amount' | 'action'>, categories: Category[]): AllocationLine[] | undefined {
+  if (f.kind !== 'transfer' || f.action?.allocation) return f.action?.allocation;
+  const parts = flowAllocation(f, new Map(alive(categories).map((c) => [c.id, c])));
+  return parts?.some((p) => p.tirelireId) ? parts : undefined;
+}
+
+/**
  * Applique les règles à une opération, du rang le plus élevé au rang 1. Chaque champ renseigné
  * écrase, les champs vides laissent en place.
  *
