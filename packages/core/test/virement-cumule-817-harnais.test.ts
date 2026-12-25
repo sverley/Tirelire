@@ -134,7 +134,8 @@ describe('[niveau 2] #817 · la répartition proposée', () => {
     expect(s.parts.find((p) => p.tirelireId === 'epargne')!.missing).toBe(10000);
     const petit = de(livre([op('aout', '2026-08-03', -10000)]), 'aout', '2026-08-05')!;
     expect(petit.parts.map((p) => [p.amount, p.missing])).toEqual([[5000, 0], [5000, 15000]]);
-    expect(petit.occurrences).toEqual([]);
+    // #835 remplace le point 4 de #817 : un virement plus petit que son ordre reprend la seule occurrence proposée.
+    expect(occ(petit)).toEqual(['resumed 2026-08-01']);
   });
 
   it('6. un virement déjà rapproché d’office à un autre montant', () => {
