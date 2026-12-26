@@ -1,5 +1,5 @@
 <!--
-  La synthèse en tête de « Ce qui a été dépensé » (#563) : ce qui est entré, sorti, mis de côté, revenu et
+  La synthèse en tête de « Ce qui a été dépensé » (#563) : ce qui est entré, sorti, mis de côté, repris et
   resté à classer sur la durée lue, puis, sur demande, période par période. Chaque nombre est celui de la
   lecture du cœur (`readDurationTotals`, D89) : rien ne se calcule ici.
 -->
@@ -23,7 +23,7 @@
     { cle: 'sorties', nom: 'Sorties', montant: t.expense, classe: 'num' },
     { cle: 'solde', nom: 'Solde', montant: t.balance, classe: moneyClass(t.balance) },
     { cle: 'mis-de-cote', nom: 'Mis de côté', montant: t.setAside, classe: 'num' },
-    { cle: 'revenu', nom: 'Revenu de ce qui a été mis de côté', montant: t.takenBack, classe: 'num' },
+    { cle: 'revenu', nom: 'Repris sur ce qui a été mis de côté', montant: t.takenBack, classe: 'num' },
   ];
   const nonClasses = (t: Totals) => [
     { cle: 'non-classe-entrees', nom: 'Non classé en entrées', sign: 1 as const, ...t.unclassifiedIncome },

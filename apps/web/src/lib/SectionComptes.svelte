@@ -7,6 +7,7 @@
   (`apresCompte`), et si le texte d'explication est affiché (l'assistant) ou replié (un écran).
 -->
 <script lang="ts">
+  import OrigineDesRaccourcis from './OrigineDesRaccourcis.svelte';
   import type { Snippet } from 'svelte';
   import type { Account } from '@tirelire/core';
   import { ACCOUNT_KINDS, money, centsToInput, validityBadge, validityLabel } from './format';
@@ -127,6 +128,7 @@
       </button>
     {/each}
   </div>
+  <OrigineDesRaccourcis />
 {/if}
 <form class="edit" onsubmit={(e) => { e.preventDefault(); s.ajouter(); }}>
   <div class="grid">

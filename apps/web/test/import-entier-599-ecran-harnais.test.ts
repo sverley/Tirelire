@@ -34,7 +34,7 @@ describe('[niveau 0] l’écran Import, un import en entier ou pas du tout (#599
     expect(await cliquer('Charger l\'exemple')).toBe(true);
     await attendre(() => app.ledger.accounts.some((a) => a.name === 'Livret A'), 'l’exemple');
     await jusquAuxDoublons();
-    expect(main()).toContain('Aperçu (2 opérations lisibles, 1 lignes illisibles)');
+    expect(main()).toContain('Aperçu (2 opérations lisibles, 1 ligne illisible)');
     expect(main()).toContain('Ligne 3 : Date illisible : « 31/02/2026 »');
     expect(await cliquer('Vérifier les doublons')).toBe(true);
     const avant = etat();

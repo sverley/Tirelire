@@ -10,6 +10,7 @@
     ecritureImport,
     enTetes,
     fichierClasse,
+    lignesDOperations,
     lireReleve,
     messageEchecImport,
     numeroAMemoriser, memoriserDOffice,
@@ -55,6 +56,7 @@
   const avecFlux = $derived(alive(app.ledger.plannedFlows).length > 0);
   const profiles = $derived(profilsEnregistres(app.ledger));
   const headers = $derived(profile ? enTetes(rows, profile) : []);
+  const lues = $derived(profile ? lignesDOperations(rows, profile) : 0);
   const accountKeys = $derived(parsed ? valeursCompte(parsed) : []);
   const apercu = $derived(prep ? apercuImport(prep, decisions) : undefined);
   // Dit d'un relevé ambigu tant que son profil est nouveau : un profil enregistré a déjà été validé (#598).
@@ -240,7 +242,7 @@
 {/if}
 
 {#if step === 'profile' && parsed && (profile || ofx)}
-  <p class="muted small">{fileName} · {ofx ? `fichier OFX · ${ofx.comptes.length} compte(s)` : `${rows.length} lignes lues · profil ${isNewProfile ? 'nouveau (détecté)' : 'existant'}`}.</p>
+  <p class="muted small">{fileName} · {ofx ? `fichier OFX · ${ofx.comptes.length} compte(s)` : `${lues} ${lues > 1 ? 'lignes lues' : 'ligne lue'} · profil ${isNewProfile ? 'nouveau (détecté)' : 'existant'}`}.</p>
   <form class="edit" onsubmit={(e) => { e.preventDefault(); toPreview(); }}>
     {#if ofx}
       <h3>Comptes</h3>
@@ -328,7 +330,7 @@
         </label>
       {/if}
     {/if}
-    <h3>Aperçu ({parsed.rows.length} opérations lisibles{parsed.errors.length ? `, ${parsed.errors.length} ${ofx ? 'opérations' : 'lignes'} illisibles` : ''})</h3>
+    <h3>Aperçu ({parsed.rows.length} opérations lisibles{parsed.errors.length ? `, ${parsed.errors.length} ${ofx ? 'opération' : 'ligne'}${parsed.errors.length > 1 ? 's' : ''} illisible${parsed.errors.length > 1 ? 's' : ''}` : ''})</h3>
     {#if parsed.errors.length}
       <div class="warnings">{#each parsed.errors.slice(0, 5) as e}<div>{ofx ? 'Opération n°' : 'Ligne'} {e.line} : {e.message}</div>{/each}</div>
     {/if}

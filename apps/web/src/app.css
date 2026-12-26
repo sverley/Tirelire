@@ -288,6 +288,7 @@ td.n, th.n { text-align: right; font-family: var(--mono); font-variant-numeric: 
 /* Le texte qui explique la tirelire, replié ; son titre se touche au pouce (C9). */
 details.explication > summary { cursor: pointer; padding: 10px 0; min-height: 44px; box-sizing: border-box; }
 details.explication > p { margin: 0 0 8px; }
+.solde-inconnu summary { cursor: pointer; padding: 10px 0; min-height: 44px; box-sizing: border-box; }
 /* La carte d'une tirelire se manie au doigt (C9) : champs et cases de 44 px, un geste destructif à 12 px de ses voisins. */
 .ligne-tirelire { gap: 6px 12px; margin-bottom: 12px; }
 .ligne-tirelire .garde, .card.tirelire .prelevement { min-height: 44px; }

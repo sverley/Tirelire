@@ -11,6 +11,7 @@
   puis un résumé qui ne valide qu'elle ; le reste de l'assistant est celui de l'assistant complet.
 -->
 <script lang="ts">
+  import OrigineDesRaccourcis from '../lib/OrigineDesRaccourcis.svelte';
   import { demandeEnMots, etatEnMots } from '../lib/etatOrdre';
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
@@ -597,6 +598,7 @@
           </button>
         {/each}
       </div>
+      <OrigineDesRaccourcis />
     {/if}
   {/if}
 

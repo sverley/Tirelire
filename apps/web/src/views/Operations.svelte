@@ -113,6 +113,14 @@
    */
   let sel = $state({ labelPattern: '', regex: false, accountId: '', amountMin: '', amountMax: '', dateFrom: '', dateTo: '' });
   let searchOpen = $state(true);
+  /** Les autres critères (#838, point 5) : repliés à l'arrivée ; dès que l'un est rempli, ils se montrent, et aucun n'agit sans se voir. */
+  let autresOuverts = $state(false);
+  const autresRemplis = $derived(sel.regex || [sel.accountId, sel.amountMin, sel.amountMax, sel.dateFrom, sel.dateTo].some(Boolean));
+  const autresMontres = $derived(autresOuverts || autresRemplis);
+  // Ils restent ouverts quand on les vide à la main : le champ ne se dérobe pas sous les doigts.
+  $effect(() => {
+    if (autresRemplis) autresOuverts = true;
+  });
   let editingId = $state<string | undefined>(undefined);
 
   /**
@@ -844,6 +852,7 @@
 
   function resetSearch() {
     sel = { labelPattern: '', regex: false, accountId: '', amountMin: '', amountMax: '', dateFrom: '', dateTo: '' };
+    autresOuverts = false;
   }
 
   function acceptMatch(p: MatchProposal) {
@@ -1051,6 +1060,8 @@
       <label class="f">Libellé contient
         <input bind:value={sel.labelPattern} placeholder="SUPERMARCHE" />
       </label>
+    </div>
+    <div class="grid" id="autres-criteres" hidden={!autresMontres} style:display={autresMontres ? null : 'none'}>
       <label class="f check"><input type="checkbox" bind:checked={sel.regex} /> Expression régulière</label>
       <label class="f">Compte
         <select bind:value={sel.accountId}>
@@ -1064,7 +1075,11 @@
       <label class="f">au <input type="date" bind:value={sel.dateTo} /></label>
     </div>
     <div class="actions" style="margin:6px 0 0">
-      <button class="btn small" onclick={resetSearch}>Effacer</button>
+      {#if !autresRemplis}
+        <button class="btn small" type="button" aria-expanded={autresMontres} aria-controls="autres-criteres" onclick={() => (autresOuverts = !autresOuverts)}>Expression régulière, compte, montants, dates</button>
+      {/if}
+      <!-- Rien à effacer à l'arrivée : la place va à la liste (#838, point 5). -->
+      {#if sel.labelPattern || autresRemplis}<button class="btn small" onclick={resetSearch}>Effacer</button>{/if}
       {#if selected.size}<button class="btn small" onclick={guessFilter}>Deviner d’après la sélection</button>{/if}
     </div>
     <div class="sub" style="margin-top:6px">Affichage seulement, jamais enregistré dans un automatisme :</div>
@@ -1461,13 +1476,6 @@
                 </div>
               {/each}
             {/if}
-            {@const offres = offeredFlows(app.ledger, op.id)}
-            {#if offres.length}
-              <!-- #445, point 4 : l'utilisateur dit que cette opération est l'occurrence d'un flux, hors de sa fenêtre et de sa tolérance. -->
-              <h3>Reprendre une occurrence d’un flux</h3>
-              <p class="small muted">Une occurrence d’un flux prévu que cette opération réalise, même hors de sa fenêtre ou de sa tolérance : elle la reprend, avec ce que le flux lui donne, et se verrouille.</p>
-              <RepriseOccurrence {offres} onreprendre={(f, d) => reprendreOccurrence(op, f, d)} />
-            {/if}
           {/if}
           <h3>Ventilation</h3>
           {#if level !== undefined}
@@ -1562,6 +1570,16 @@
             <button class="btn danger" type="button" onclick={() => remove(op)}>Supprimer</button>
             <button class="btn" type="button" onclick={() => (editingId = undefined)}>Fermer</button>
           </div>
+          {#if op.origin === 'imported'}
+            <!-- Après le classement, qui est ce qu'on vient faire ici le plus souvent (#838, point 8). -->
+            {@const offres = offeredFlows(app.ledger, op.id)}
+            {#if offres.length}
+              <!-- #445, point 4 : l'utilisateur dit que cette opération est l'occurrence d'un flux, hors de sa fenêtre et de sa tolérance. -->
+              <h3>Reprendre une occurrence d’un flux</h3>
+              <p class="small muted">Une occurrence d’un flux prévu que cette opération réalise, même hors de sa fenêtre ou de sa tolérance : elle la reprend, avec ce que le flux lui donne, et se verrouille.</p>
+              <RepriseOccurrence {offres} onreprendre={(f, d) => reprendreOccurrence(op, f, d)} />
+            {/if}
+          {/if}
         </form>
       {/if}
     </div>
