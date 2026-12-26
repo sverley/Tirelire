@@ -951,6 +951,22 @@ plafond de position.
 Amendé le 25 décembre 2026 (#12) : une part qui vise un compte clos ne place rien, et le reste du placement se
 lit comme si elle n'y était pas (D56).
 
+Amendé le 25 décembre 2026 (#514) : **les tirelires d'un compte se reprennent sur le compte principal**, en un
+geste, depuis l'écran Comptes ou la ligne de commande. Le geste se propose pour tout autre compte qu'un compte
+tiers (D04), tant qu'il y reste une tirelire placée ou un retour à répartir ; rien ne le signale ailleurs.
+
+- **Ce qui s'écrit**, d'un seul tenant et après l'avoir montré, pour ce que l'utilisateur garde coché : la part
+  de chaque tirelire sur ce compte passe au compte principal, et ses autres parts ne changent pas ; chaque virement
+  confirmé de ce compte vers le compte principal que rien ne répartit reprend à sa tirelire ce qu'elle tient sur
+  ce compte, jamais plus, et la facture qu'il rembourse va à cette tirelire ; un ordre permanent que le budget
+  ne demande plus s'arrête la veille, ou se supprime s'il n'a pas de passé (D60).
+- **Ce qui ne se réécrit pas** : l'histoire. Les virements vers ce compte gardent leurs parts, et l'argent qui y
+  dort encore y reste, à ramener (D20, D52), jusqu'à ce qu'il soit viré. Ni montant, ni dotation, ni besoin, ni
+  catégorie ne change, et aucun solde de départ ne se déduit : sur un compte au solde inconnu, ce qui est à
+  ramener se dit d'après les seuls virements.
+- **Le geste vaut refus** de remettre sur ce compte une tirelire qu'on vient d'en reprendre, puisque l'argent y
+  dort encore (D96, « corriger ce placement ») ; ce refus se retire comme les autres.
+
 ### D39 · Une règle s'appelle un automatisme, et se crée depuis la recherche
 
 Le mot « règle » laissait croire à une contrainte ; ce sont des automatismes, qu'on ajoute et
@@ -3120,6 +3136,8 @@ elle attend de nouveau une réponse :
   celle-là n'est jamais payée, se lit déjà refusé ; la ligne reste visible, « Revenir sur le refus » la rouvre,
   et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
+
+Reprendre sur le compte principal les tirelires d'un compte (D38, #514) écrit ce refus pour leur placement.
 
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
 aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le

@@ -367,7 +367,7 @@ function occurrencesCouvertes(l: Ledger, v: Virement, toutes: Couverte[], propos
 }
 
 /** Le même grand livre, le compte y ayant un solde de départ de 0 € : ce que ses virements ont apporté s'y lit (#817, point 15). */
-const soldeDeDepartNul = (l: Ledger, id: Id): Ledger => ({ ...l, accounts: l.accounts.map((a) => (a.id === id ? { ...a, openingBalance: 0, openingDate: accountBalanceStart(a) } : a)) });
+export const withZeroOpening = (l: Ledger, id: Id): Ledger => ({ ...l, accounts: l.accounts.map((a) => (a.id === id ? { ...a, openingBalance: 0, openingDate: accountBalanceStart(a) } : a)) });
 
 /** Une dépense, prévue ou saisie, est payée depuis ce compte : ce que le plan donne d'une part permanente peut alors changer avec son solde (#590). */
 const paieUneDepense = (l: Ledger, id: Id): boolean =>
@@ -467,7 +467,7 @@ function auDelaDuRetour(split: Pick<TransferSplit, 'parts' | 'closedAccount'>, p
 }
 
 /** Ce qu'une tirelire tient sur le compte, au plus bas des jours de `depuis` à `jusqua` : les jours où une écriture ou un début de période le change. */
-function tenuAuPlusBas(idx: ReturnType<typeof indexLedger>, e: Tirelire, compte: Id, depuis: ISODate, jusqua: ISODate): Cents {
+export function lowestHeld(idx: ReturnType<typeof indexLedger>, e: Tirelire, compte: Id, depuis: ISODate, jusqua: ISODate): Cents {
   const jours = new Set([depuis]);
   for (const { date } of idx.entriesByTirelire.get(e.id) ?? []) if (date > depuis && date <= jusqua) jours.add(date);
   for (let p = nextPeriod(budgetPeriodContaining(depuis, idx.startDay), idx.startDay); p.start <= jusqua; p = nextPeriod(p, idx.startDay)) jours.add(p.start);
@@ -492,11 +492,11 @@ function occurrenceDuRetour(l: Ledger, v: Virement, propositions: MatchProposal[
 function repartirRetour(l: Ledger, nu: Ledger, v: Virement, actuel: Map<Id, Cents>, propositions: MatchProposal[], today: ISODate): Proposee | undefined {
   const { op, compte } = v;
   const inconnu = !hasKnownBalance(l, compte);
-  const livre = inconnu ? soldeDeDepartNul(nu, compte.id) : nu;
+  const livre = inconnu ? withZeroOpening(nu, compte.id) : nu;
   const idx = indexLedger(livre);
   const placees = new Set(v.tirelires.map((e) => e.id));
   const tirelires = alive(livre.tirelires).filter((e) => e.openingDate <= op.date);
-  const tenus = new Map(tirelires.map((e) => [e.id, tenuAuPlusBas(idx, e, compte.id, op.date, today)]));
+  const tenus = new Map(tirelires.map((e) => [e.id, lowestHeld(idx, e, compte.id, op.date, today)]));
   const concernees = tirelires.filter((e) => placees.has(e.id) || tenus.get(e.id)! > 0);
   if (!concernees.length) return undefined;
 
@@ -580,7 +580,7 @@ function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { p
   if (v.retour) return repartirRetour(l, nu, v, actuel.parTirelire, propositions(), today);
 
   const inconnu = !hasKnownBalance(l, compte);
-  const livre = inconnu ? soldeDeDepartNul(nu, compte.id) : nu;
+  const livre = inconnu ? withZeroOpening(nu, compte.id) : nu;
   const plan = computePlan(livre, op.date);
   const transfer = plan.transfers.find((t) => t.accountId === compte.id);
   const nonRecues = occurrencesNonRecues(l, v, today, parOccurrence);
