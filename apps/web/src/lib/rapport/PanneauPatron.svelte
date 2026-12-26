@@ -76,25 +76,25 @@
 </script>
 
 <form class="edit panneau" aria-label={brouillon.titre} onsubmit={(e) => { e.preventDefault(); onenregistrer(); }}>
-  <label class="f">Nom du patron
+  <label class="f">Nom du modèle
     <input value={brouillon.nom} oninput={(e) => onchange({ ...brouillon, nom: e.currentTarget.value })} />
   </label>
 
   <p class="small" style="margin:0" data-sorte-brouillon={sorte}>
     {#if !brouillon.id && suivi}« {suivi} » ne change pas : vous créez le vôtre.{/if}
     {#if sorte === 'linked'}
-      Patron lié à « {suivi} » : il suivra les mises à jour de l’application.
+      Modèle lié à « {suivi} » : il suivra les mises à jour de l’application.
     {:else if suivi && brouillon.id}
-      Patron personnel : il ne suivra plus les mises à jour de « {suivi} ».
+      Modèle personnel : il ne suivra plus les mises à jour de « {suivi} ».
     {:else if suivi}
-      Patron personnel : il ne suivra pas les mises à jour de « {suivi} ».
+      Modèle personnel : il ne suivra pas les mises à jour de « {suivi} ».
     {:else}
-      Patron personnel : les mises à jour de l’application ne le changent pas.
+      Modèle personnel : les mises à jour de l’application ne le changent pas.
     {/if}
   </p>
 
   {#if sorte === 'personal' && brouillon.composition}
-    <label class="f">Phrase du patron, à quoi il répond
+    <label class="f">Phrase du modèle, à quoi il répond
       <input value={brouillon.composition.description} oninput={(e) => onchange({ ...brouillon, composition: { ...brouillon.composition!, description: e.currentTarget.value } })} />
     </label>
   {:else if lit}<p class="small" style="margin:0">{lit}</p>{/if}
@@ -176,7 +176,7 @@
   {#if brouillon.composition}
     <CompositionPatron blocs={brouillon.composition.blocks} cles={brouillon.cles} {muets} replie={!!brouillon.replie} onchange={(blocks, cles) => onchange({ ...brouillon, composition: { ...brouillon.composition!, blocks }, cles })} />
   {:else}
-    <p class="small" data-blocs-inconnus>Cette version de l’application ne connaît pas le patron « {suivi} » que celui-ci suit : il n’y a ni blocs ni options à changer, et il ne peut pas devenir personnel. Son nom et son périmètre se modifient.</p>
+    <p class="small" data-blocs-inconnus>Cette version de l’application ne connaît pas le modèle « {suivi} » que celui-ci suit : il n’y a ni blocs ni options à changer, et il ne peut pas devenir personnel. Son nom et son périmètre se modifient.</p>
   {/if}
 
   {#if brouillon.id && brouillon.composition && (brouillon.delier || sorte === 'linked')}

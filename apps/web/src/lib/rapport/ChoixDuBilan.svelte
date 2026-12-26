@@ -17,7 +17,7 @@
   let ouverte = $state(false);
   let nom = $state<HTMLButtonElement>();
   let liste = $state<HTMLElement>();
-  const groupes = $derived([{ cle: 'miens', titre: 'Vos patrons', liste: patrons.miens }, { cle: 'livres', titre: 'Patrons de l’application', liste: patrons.livres }].filter((g) => g.liste.length));
+  const groupes = $derived([{ cle: 'miens', titre: 'Vos modèles', liste: patrons.miens }, { cle: 'livres', titre: 'Modèles de l’application', liste: patrons.livres }].filter((g) => g.liste.length));
   const points = $derived(ouverte ? pointsAAjuster(app.ledger, app.asOf).nombre : 0);
 
   /** Ce qu'un patron suit, le début de son périmètre, ou ce qu'il demandera (#631, point 1). */
@@ -86,7 +86,7 @@
           </li>
         {/each}
       </ul>
-      <button class="btn" type="button" data-patron-vide onclick={() => choisir(onvide)}>Nouveau patron vide</button>
+      <button class="btn" type="button" data-patron-vide onclick={() => choisir(onvide)}>Nouveau modèle vide</button>
     </div>
   {/if}
 </div>
