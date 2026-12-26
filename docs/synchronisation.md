@@ -8,7 +8,7 @@ partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du je
 | Paquet (fichier JSON, chiffré) | Réglages, et la ligne de commande | aucun | sur `main` |
 | Relais (`apps/hebergement`), en PHP, servi avec la PWA par un hébergement mutualisé ; messages chiffrés côté client | Plus → Synchronisation, « Inviter un autre appareil » (adresse proposée d'office), et la ligne de commande | hébergement web Apache + PHP, sans VPS | sur `main`, testé avec le serveur intégré de PHP (voir `docs/hebergement-web.md`) |
 | Le même relais, seul (`apps/relay`) | Plus → Synchronisation, « Utiliser une autre adresse », et la ligne de commande | Node sans dépendance | sur `main`, testé de bout en bout |
-| Direct WebRTC, messages chiffrés, mise en relation par l'invitation et une réponse, en QR code ou en texte | Plus → Synchronisation, « Relier sans relais » | aucun dépôt (un STUN public aide les deux appareils à se trouver, sans recevoir de donnée) | sur `main`, testé entre deux navigateurs |
+| Direct WebRTC, messages chiffrés, mise en relation par l'invitation et une réponse, en QR code ou en texte | Plus → Synchronisation, « Relier sans relais » | aucun ; un STUN public, sans donnée, si l'utilisateur choisit de passer par Internet (« Se relier ») | sur `main`, testé entre deux navigateurs |
 
 ## Protocole
 
@@ -274,6 +274,9 @@ Une page servie en HTTPS ne peut pas appeler un relais en HTTP (C3). Une adresse
 toute requête, en disant quoi corriger ; reçue dans une invitation, elle s'écarte, l'écran le dit, et l'on peut en donner une
 autre ou se relier sans relais. La règle est au cœur (`relayAddressProblem`).
 
+Les règles de la page (D106) la laissent joindre ces adresses et la sienne, aucune autre. Elles ne savent pas nommer
+`[::1]` : dans le navigateur, un relais à cette adresse s'appelle par `localhost` ; l'adresse retenue ne change pas.
+
 ### Se relier
 
 **Le choix du relais.** La première invitation d'un jeu demande d'abord par où garder les appareils à jour : par un
@@ -316,6 +319,13 @@ L'offre et la réponse s'écrivent de même : le SDP, sans ses lignes vides ni c
 `a=fmtp`, `a=rtpmap`, `a=ssrc`, `a=msid`, `a=ice-options` et `a=end-of-candidates`, une ligne par U+000A, compressé en
 deflate-raw, en base64url. Chaque message du canal est une enveloppe en JSON, découpée en morceaux de 12 000
 caractères au plus : `{ "id", "i", "n", "part" }`, où `id` nomme le message, `i` le rang du morceau à partir de 0, et `n` leur nombre.
+
+**Aucun serveur n'est interrogé, sauf choix.** Par défaut, ni l'un ni l'autre n'en joint aucun : deux appareils du même réseau
+se trouvent seuls. Pour deux appareils qui n'y sont pas, l'écran propose à chacun, avant qu'il se relie, « Passer par Internet »,
+décoché. Coché, et seulement alors, l'appareil interroge le STUN public de Google (`stun.l.google.com`), qui
+voit son adresse internet et aucune donnée. Le choix vaut pour cette fois et ne s'enregistre pas ; ni l'invitation ni la
+réponse ne le portent. Si les deux appareils ne se trouvent pas, l'écran le dit, et propose de recommencer avec ce choix, ou par
+un relais ou un fichier (D106).
 
 Le même parcours sert à chaque synchronisation directe : qui tient déjà ce jeu et cette clé ne voit
 qu'une synchronisation à accepter. Un jeu qui a un relais garde cette voie, par un bouton.
