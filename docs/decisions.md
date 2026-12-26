@@ -2214,7 +2214,9 @@ quand il se lit, le motif de paiement de ce virement, sans ce qui varie (D95), a
 quand un débit importé vers une autre contrepartie porte le même ; sinon, la contrepartie d'un champ
 `POUR:` ou `VERS:` ; sinon, le motif que propose un automatisme (D39). Une même personne reçoit des
 virements pour plusieurs raisons : à qui l'on vire ne distingue pas l'ordre, pour quoi l'on vire, si
-(#873).
+(#873). Avant d'enregistrer un ordre fait d'opérations importées, l'application montre les autres
+opérations déjà importées que son motif reconnaît, et ce qui leur arriverait ; l'utilisateur corrige
+le motif s'il le veut (#874).
 
 Le jeu d'exemple porte l'ordre, et le porte **décalé** : la banque vire 600 €, le budget en demande
 650, si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à

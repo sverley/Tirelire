@@ -304,6 +304,8 @@ import {
   operationListOrder,
   operationsOfferedAFlow,
   readFlowPanel,
+  orderPatternReading,
+  alsoRecognizedSays,
   readOrderAllocation,
   recordFlowFromOperations,
   recordFlowPanel,
@@ -4431,7 +4433,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'faire-flux',
     portee: { dit: 'Fait d’une ou plusieurs opérations un flux prévu, ou l’ordre permanent d’un compte' },
     rend:
-      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. Quand les opérations désignées sont exactement celles d’une série arrêtée que series-reperees rend, dans « stopped », c’est le geste « Garder » du Bilan (#532) : le flux porte pour date de fin la fin présumée de la série, quelles que soient les corrections, et « presumedEnd » la rend ; avec --serie-continue, « La série continue », le flux n’a pas de date de fin, et « presumedEnd » rend encore la fin refusée. Pour toute autre sélection, le flux n’a pas de date de fin, « presumedEnd » est absent, et --serie-continue est refusé. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « uncheckedMonth », sur une opération désignée : le mois de son occurrence, que le flux ne porte pas (--mois), donc aucune occurrence à reprendre — la garder parmi les reprises est refusé, en la nommant ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
+      'le geste « Enregistrer » du panneau « En faire un flux prévu » (#456, #457), ou « En faire votre ordre permanent » pour un virement vers un compte où le budget en demande un (#434, #435) : le flux que proposent les opérations désignées, avec les corrections données, et les reprises des occurrences passées données, par défaut les opérations désignées seules. Quand les opérations désignées sont exactement celles d’une série arrêtée que series-reperees rend, dans « stopped », c’est le geste « Garder » du Bilan (#532) : le flux porte pour date de fin la fin présumée de la série, quelles que soient les corrections, et « presumedEnd » la rend ; avec --serie-continue, « La série continue », le flux n’a pas de date de fin, et « presumedEnd » rend encore la fin refusée. Pour toute autre sélection, le flux n’a pas de date de fin, « presumedEnd » est absent, et --serie-continue est refusé. « flow » : le flux tel qu’il s’enregistre ; « occurrences » : ses occurrences passées, de la plus récente à la plus ancienne ; « uncheckedMonth », sur une opération désignée : le mois de son occurrence, que le flux ne porte pas (--mois), donc aucune occurrence à reprendre — la garder parmi les reprises est refusé, en la nommant ; « checkedIds » : celles qui seront reprises ; « start » : le jour où il commence ; « uncheckedBefore » : les occurrences décochées qui le précèdent ; « keepOwnAllocation » : les opérations reprises qui gardent leur propre ventilation ; « order » : vrai pour l’ordre permanent d’un virement ; « allocation » : la ventilation du flux, chaque part avec son montant, en positif, et « unallocated », le non affecté sur le compte d’accueil (#394). Pour un ordre permanent, avec ou sans budget, « alsoRecognized » : les autres débits importés du compte principal que son motif reconnaît (#874), du plus récent au plus ancien — hors les opérations désignées, les occurrences passées et les virements déjà faits vers le compte de l’ordre —, chacun avec « becomesTransfer » (l’ordre enregistré, un prochain import en ferait un virement vers ce compte), « kept » quand il n’en deviendrait pas un (otherTransfer, resumes, locked, otherOrder), « otherAccountId » quand l’import en ferait un virement vers un autre compte, dont l’ordre l’emporte, et « says », la phrase de l’écran ; vide quand il n’y en a aucun. « patternMissesDesignated » : le motif ne reconnaît plus une des opérations désignées. --motif vaut pour tout ordre ; vide ou expression régulière invalide, il est refusé. Une correction que le panneau refuse, un rythme inconnu, des opérations qui ne donnent aucun flux : le message de l’écran.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4440,7 +4442,7 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--montant <centimes>', dit: 'le montant, en positif ; pour l’ordre d’un virement, celui de l’ordre' },
       { forme: '--variable oui|non', dit: 'montant variable' },
       { forme: '--tolerance <pourcentage>|aucune', dit: 'la tolérance du montant, en pourcentage' },
-      { forme: '--motif <motif>', dit: 'le motif de libellé, une expression régulière' },
+      { forme: '--motif <motif>', dit: 'le motif de libellé, une expression régulière ; il vaut pour tout ordre permanent, celui d’un virement compris' },
       { forme: '--fenetre <jours>', dit: 'la fenêtre, en jours' },
       { forme: '--rythme <n>:day|week|month|year|aucun', dit: 'le rythme : tous les n jours, semaines, mois ou ans' },
       ARG_MOIS,
@@ -4450,7 +4452,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [orderAllocation, verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, recordFlowPanel, recordFlowFromOperations, rhythmKnown, monthlyRhythm, checkedMonths, readDetectedSeries, writeEcriture],
+    fait: [orderAllocation, verifierFichier, LedgerStore, readAlerts, flowFromOperations, flowForTargets, flowTargetsRefusalMessage, flowPanelDefaults, readFlowPanel, checkOrderCorrection, orderPartName, typedOrderAllocation, withOrderAllocation, signedAllocation, readOrderAllocation, flowPanelOccurrences, historyOccurrences, orderPatternReading, alsoRecognizedSays, recordFlowPanel, recordFlowFromOperations, rhythmKnown, monthlyRhythm, checkedMonths, readDetectedSeries, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--date', e.date, '--operations', e.importee, '--rythme', '1:month']; } },
     lancer: geste(['--operations', '--nom', '--montant', '--variable', '--tolerance', '--motif', '--fenetre', '--rythme', '--mois', '--parts', '--reprendre'], ({ store, ledger, lu, today }) => {
       const ids = listeIds(lu, '--operations') ?? (() => { throw new MalAppelee('Désignez les opérations dont faire le flux : --operations.'); })();
@@ -4508,6 +4510,8 @@ export const COMMANDES: readonly Commande[] = [
       const occ = flowPanelOccurrences(ledger, flux, ids, demandees);
       const horsListe = demandees.filter((id) => !occ.occurrences.some((o) => o.operation.id === id));
       if (lu.options.has('--reprendre') && horsListe.length) throw new Arret(1, `${horsListe.join(', ')} : pas une occurrence passée de ce flux. Rien n’a été écrit.`);
+      const lus = orderPatternReading(ledger, flux, ids, occ.checked.map((o) => o.operation.id));
+      const compteDeLOrdre = ledger.accounts.find((a) => a.id === flux.counterpartAccountId)?.name ?? '';
       const r = recordFlowPanel(ledger, flux, occ.checked.map((o) => o.operation.id));
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       ecrire(store, r.ecriture, 'Le flux ne s’enregistre pas.');
@@ -4521,6 +4525,8 @@ export const COMMANDES: readonly Commande[] = [
         start: r.flow.periodicity.anchorDate,
         uncheckedBefore: occ.uncheckedBefore,
         keepOwnAllocation: occ.keepOwnAllocation,
+        alsoRecognized: lus.others.map((o) => ({ ...operationRendue(o.operation), becomesTransfer: o.becomesTransfer, ...(o.kept ? { kept: o.kept } : {}), ...(o.otherAccount ? { otherAccountId: o.otherAccount.id } : {}), says: alsoRecognizedSays(o, compteDeLOrdre) })),
+        patternMissesDesignated: lus.missesDesignated,
         allocation: lue,
         // Les parts données, lues telles qu'elles sont, comme le panneau les dit pendant qu'on les remplit (#408).
         ...(parts ? { partsAsTyped: readOrderAllocation(montant ?? Math.abs(base.flow.amount), typedOrderAllocation(parts), names) } : {}),
