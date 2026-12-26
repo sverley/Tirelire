@@ -30,6 +30,7 @@ import { estRepartie, retainedSide, sharedLines, transferPairs } from './reparti
 import { tracksOperations, unknownBalanceAccounts } from './matching.js';
 // En dernier : il lit, à son chargement, des modules que `matching.js` doit avoir chargés avant lui.
 import { expectedReserves } from './reserve-attendue.js';
+import { gardePendantLaLecture } from './lecture-gardee.js';
 
 /** Position d'une tirelire : compte → composante (centimes signés). */
 export type Components = Map<Id, Cents>;
@@ -165,6 +166,16 @@ export function closedAccountIds(ledger: Ledger, date: ISODate): Set<Id> {
  * composantes n'en dépendent pas.
  */
 export function indexLedger(ledger: Ledger, placementDate?: ISODate): LedgerIndex {
+  const idx = indexSansDate(ledger);
+  const closedAccounts = placementDate === undefined ? undefined : closedAccountIds(ledger, placementDate);
+  // Aucun compte clos ce jour-là : le même index. Sinon, le même contenu, et ses propres chronologies.
+  return closedAccounts?.size ? { ...idx, closedAccounts, timelines: new Map() } : idx;
+}
+
+/** Le grand livre indexé, une fois par lecture ; personne n'en modifie rien, sauf ses chronologies, qui s'étendent. */
+const indexSansDate = gardePendantLaLecture(construireIndex);
+
+function construireIndex(ledger: Ledger): LedgerIndex {
   const accountsById = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
   const tireliresById = new Map(alive(ledger.tirelires).map((e) => [e.id, e]));
   const needsByTirelire = new Map<Id, Need[]>();
@@ -198,7 +209,7 @@ export function indexLedger(ledger: Ledger, placementDate?: ISODate): LedgerInde
     entriesByTirelire: new Map(),
     principal,
     unknownBalances: new Set(unknownBalanceAccounts(ledger).map((a) => a.id)),
-    closedAccounts: placementDate === undefined ? new Set() : closedAccountIds(ledger, placementDate),
+    closedAccounts: new Set(),
     startDay: ledger.settings.periodStartDay,
     timelines: new Map(),
     smoothingByTirelire: new Map(),
