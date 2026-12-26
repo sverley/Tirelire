@@ -790,6 +790,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
         env:
+          # Le contenu de l'APK, sans service worker qui garderait l'interface d'avant (#896).
+          TIRELIRE_APK: '1'
           # Le nom d'une version forcée, que l'application affiche (#142) ; vide ailleurs.
           TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
       - name: Synchroniser les fichiers web dans le projet Android

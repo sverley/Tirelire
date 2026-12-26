@@ -8,6 +8,10 @@
  *
  * La recherche d'une version plus récente se fait au chargement, et chaque fois que l'utilisateur
  * revient sur l'onglet ou l'application : jamais en arrière-plan (C6).
+ *
+ * Cela vaut pour le site. Le contenu de l'APK n'inscrit aucun service worker (`registerSW` n'y fait rien,
+ * `vite.config.ts`) et n'annonce donc rien : l'utilisateur vient d'installer la nouvelle version, l'afficher
+ * d'emblée est ce qu'il a demandé (#896).
  */
 import { registerSW } from 'virtual:pwa-register';
 
