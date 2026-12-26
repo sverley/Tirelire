@@ -225,7 +225,7 @@ export const BLOCS: Description = {
       options: facultatif({ genre: 'objet', ouvert: true, champs: { periods: facultatif(valeur((x) => x === 'all' || (estEntier(x) && (x as number) >= 1), 'un nombre entier d’au moins 1 ou « all »')) } }),
     },
   },
-  regle: (nom, v) => ((v as unknown[]).length === 0 ? `${nom} est vide : un patron porte au moins un bloc.` : undefined),
+  regle: (nom, v) => ((v as unknown[]).length === 0 ? `${nom} est vide : un modèle porte au moins un bloc.` : undefined),
 };
 
 /** Le périmètre d'un patron de rapport (#630, D101) : des lignes du projet, par genre. */
