@@ -223,13 +223,18 @@ async function visiter(page: Page, f: Fonction): Promise<Visite> {
   } else {
     await allerÀ(page, f.par === 'Configuration' ? 'Plus' : f.par);
     gestes = 1;
-    // Le Bilan : le premier geste est l'onglet ; le second, le bouton de l'en-tête puis la ligne de la liste.
-    if (f.par === 'Bilan') await page.evaluate(() => document.querySelector<HTMLElement>('main [data-bilan-affiche]')!.click());
+    // Le Bilan (#895, point 14) : au deuxième geste, le bouton de l'en-tête, la liste nomme la lecture et dit à quoi
+    // elle sert. La ligne touchée ensuite ne sert qu'à lire l'écran atteint et son amorce.
+    if (f.par === 'Bilan') {
+      await page.evaluate(() => document.querySelector<HTMLElement>('main [data-bilan-affiche]')!.click());
+      await pause(200);
+      gestes += 1;
+    }
     const lu = await lirePoint(page, f.point);
     point = lu.point || f.point;
     annonce = lu.annonce;
     description = lu.description;
-    if (await suivre(page, f.point)) gestes += 1;
+    if ((await suivre(page, f.point)) && f.par !== 'Bilan') gestes += 1;
   }
   await pause(200);
 
