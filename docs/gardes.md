@@ -732,6 +732,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
   est saisi s'enregistre avant de quitter un jeu, et une saisie mise à l'abri dans l'un survit à l'usage d'un
   autre (#299).
   Témoin rouge : « témoin rouge · un jeu dont l’usage efface ce qu’un autre avait mis à l’abri »
+- **Harnais** · `apps/web/test/profil-908-harnais.test.ts`, `apps/web/test/navigateur/profil-908-harnais.test.ts` — protéger
+  ce que le navigateur garde n'en perd ni n'en change rien, saisie mise à l'abri comprise ; interrompu ou refusé, il
+  laisse tout comme avant ; sous un profil, rien n'est gardé en clair et les garanties ci-dessus tiennent ; un profil
+  laisse intact ce qui est à un autre ; ce qui ne se déchiffre pas ne s'efface ni ne se remplace de soi-même (#908).
+  Témoin rouge : « témoin rouge · une protection en deux temps, interrompue entre les deux, qui mélange le clair et le chiffré »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater

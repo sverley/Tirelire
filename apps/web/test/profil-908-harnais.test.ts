@@ -1,14 +1,15 @@
 // @vitest-environment jsdom
 /**
- * #908 : garder chiffré, par profil, ce que le navigateur garde. Sans navigateur, sur le stockage de `baseEnMemoire.ts` ;
- * chaque titre dit le point du « Fait quand » qu'il vérifie. Une « page » de plus est un autre exemplaire des modules : sa
- * mémoire est à elle, le stockage est commun. Ce qui demande de vraies pages est dans `navigateur/profil-908.test.ts`.
+ * Harnais d'audit de #908, premier fichier : C4 et C8, niveaux 0 et 1, au registre — composé des tests du codeur, complétés.
+ * Garder chiffré, par profil, ce que le navigateur garde. Sans navigateur, sur le stockage de `baseEnMemoire.ts` ;
+ * chaque titre dit le point du « Fait quand » qu'il tranche. Une « page » de plus est un autre exemplaire des modules : sa
+ * mémoire est à elle, le stockage est commun. Ce qui demande de vraies pages est dans `navigateur/profil-908-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { closeProfileKey, newProfileKey, newRescueCode, openProfileKey, saveCopilot, type LedgerStore } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication } from './ecran';
 import { contenu, fermerLesConnexions, pannes, toutOublier, versionDe } from './baseEnMemoire';
-import { abrisGardes, jeuGarde, listeGardee, poserLaListe, poserLeJeu, poserUnRepere, repere, suivreLeProfil, toutGarde } from './garde';
+import { abrisGardes, jeuGarde, listeGardee, poserLaListe, poserLeJeu, poserUnAbri, poserUnRepere, repere, suivreLeProfil, toutGarde } from './garde';
 import { aLaCategorie, categorie, deuxJeux, ouvrir, retenu } from './jeuxDEssai';
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
 
@@ -34,6 +35,19 @@ const duProfil = (id: string) => {
   const de = (o: Array<[unknown, unknown]>) => Object.fromEntries(o.filter(([c]) => String(c).includes(`profil/${id}/`)));
   return { base: de([...base]), local: de(Object.entries(local)) };
 };
+/** « Tout comme avant » (point 12) : ni un octet, ni une entrée de plus ou de moins. Partagée avec le témoin rouge. */
+function verifierQueRienNaChange(avant: ReturnType<typeof instantane>): void {
+  expect(instantane(), 'ce qui était gardé a changé').toEqual(avant);
+}
+/** Le navigateur emporte la page sans qu'elle ait enregistré : ni sa minuterie ni ses connexions ne lui survivent. */
+function emporterLaPage(): void {
+  const page = app as unknown as { page: string; opened: { store: LedgerStore } | undefined };
+  page.page = 'attente';
+  page.opened?.store.close();
+  page.opened = undefined;
+  fermerLesConnexions();
+  pannes.ecriture = undefined;
+}
 const jour = () => projet().settings.periodStartDay;
 const fermer = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 /** Ferme la page alors que l'enregistrement en cours n'aboutit pas. */
@@ -84,7 +98,7 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #908 · sans profil', () => {
+describe('[niveau 1] C8 · #908 · sans profil', () => {
   it('1 · la base garde son numéro, ses entrées et leur forme', async () => {
     app.setSetting('periodStartDay', 8);
     await app.ecrireMaintenant();
@@ -98,7 +112,7 @@ describe('[niveau 4] #908 · sans profil', () => {
   });
 });
 
-describe('[niveau 4] #908 · protéger', () => {
+describe('[niveau 0] C4 · #908 · protéger', () => {
   it('9, 10 · deux jeux, un abri, des repères : tout y est, à l’octet près ; la copie d’avant ne change rien', async () => {
     const second = await deuxJeux();
     categorie('vacances');
@@ -121,10 +135,7 @@ describe('[niveau 4] #908 · protéger', () => {
     expect(instantane()).toEqual(garde);
 
     // La page meurt sans avoir enregistré : l'abri reste, et une autre protège.
-    (app as unknown as { page: string; opened: undefined }).page = 'attente';
-    (app as unknown as { opened: undefined }).opened = undefined;
-    fermerLesConnexions();
-    pannes.ecriture = undefined;
+    emporterLaPage();
     const p = await autrePage();
     await p.proteger(secret);
     await suivreLeProfil(secret);
@@ -203,11 +214,20 @@ describe('[niveau 4] #908 · protéger', () => {
       if (!refus) break;
       essais++;
       expect(refus.message).toMatch(/refuse d’enregistrer : vos données ne sont pas protégées.*rien n’a été effacé.*recommencez/);
-      expect(instantane()).toEqual(avant);
+      verifierQueRienNaChange(avant);
       expect([versionDe(), app.page, app.ready]).toEqual([1, 'active', true]);
     }
     expect(essais).toBeGreaterThan(8);
     expect([versionDe(), app.ready, app.jeux.length]).toEqual([2, true, 2]);
+  });
+
+  it.fails('témoin rouge · une protection en deux temps, interrompue entre les deux, qui mélange le clair et le chiffré', async () => {
+    await app.ecrireMaintenant();
+    const avant = instantane();
+    // Ce que ferait une protection jeu par jeu, ou entrée par entrée, hors d'une seule transaction.
+    contenu().set('profil/x/premier/ledger.sqlite', new Uint8Array([1, 2, 3]));
+    contenu().delete('ledger.sqlite');
+    verifierQueRienNaChange(avant);
   });
 
   it('12 · interrompue une fois tout chiffré : l’abri resté en clair ne survit pas à l’ouverture, sa saisie revient', async () => {
@@ -217,10 +237,7 @@ describe('[niveau 4] #908 · protéger', () => {
     const [abri] = abrisGardes();
     pannes.ecriture = () => true;
     await pause(500);
-    pannes.ecriture = undefined;
-    (app as unknown as { page: string; opened: undefined }).page = 'attente';
-    (app as unknown as { opened: undefined }).opened = undefined;
-    fermerLesConnexions();
+    emporterLaPage();
     localStorage.clear();
     localStorage.setItem(abri!.cle, abri!.brut);
     const oter = vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(() => {
@@ -290,8 +307,10 @@ describe('[niveau 4] #908 · protéger', () => {
       o.ifAvailable ? Promise.resolve(tenir(null)) : new Promise((_r, non) => o.signal?.addEventListener('abort', () => non(new DOMException('délai', 'AbortError'))));
     Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
     const p = await autrePage();
+    const avant = instantane();
     await expect(p.proteger(secret)).rejects.toBeInstanceOf(p.AutresPagesOuvertes);
     expect(versionDe()).toBe(1);
+    verifierQueRienNaChange(avant);
   });
 
   it('15 · sans donnée en clair, un profil vide naît à côté des autres', async () => {
@@ -311,7 +330,7 @@ describe('[niveau 4] #908 · protéger', () => {
   });
 });
 
-describe('[niveau 4] #908 · sous un profil', () => {
+describe('[niveau 0] C4 · #908 · sous un profil', () => {
   beforeEach(async () => {
     await app.ecrireMaintenant();
     await proteger();
@@ -456,7 +475,7 @@ describe('[niveau 4] #908 · sous un profil', () => {
   });
 });
 
-describe('[niveau 4] #908 · plusieurs profils', () => {
+describe('[niveau 0] C4 · #908 · plusieurs profils', () => {
   it('18, 19 · chaque geste de l’un laisse l’autre et l’inconnu à l’octet près, dans les deux sens', async () => {
     categorie('foyer');
     await app.ecrireMaintenant();
@@ -471,7 +490,12 @@ describe('[niveau 4] #908 · plusieurs profils', () => {
     localStorage.setItem('tirelire/profil/futur/premier/abri/x', 'inconnu');
     const futur = duProfil('futur');
     const tourner = async (s: { code: string }, id: string, intact: string) => {
+      // L'autre a, sous le même nom de jeu, une saisie à l'abri et un repère.
+      await suivreLeProfil(s.code === CODE ? { code: AUTRE } : secret);
+      poserUnAbri('voisin', { forme: 1, le: 1, marques: ['m'], taille: 1, somme: 1, blocs: [], contenu: new Uint8Array(), instance: '{}' });
+      poserUnRepere('dernierPatron', 'du-voisin');
       const avant = duProfil(intact);
+      expect(Object.keys(avant.local).filter((c) => /abri\/voisin$|dernierPatron$/.test(c))).toHaveLength(2);
       await rouvrirLApplication();
       await suivreLeProfil(s);
       await deverrouiller(s);
@@ -480,6 +504,7 @@ describe('[niveau 4] #908 · plusieurs profils', () => {
       expect(app.jeux.map((j) => j.nom)).toEqual(['Jeu 1', 'Jeu 2']);
       if (id === b.id) expect(await app.importFile(fichier)).toBe(true); // le même jeu, dans les deux profils
       poserUnRepere('dernierPatron', id);
+      poserUnRepere('dernierPatron', id, second);
       await app.renommerJeu(second, 'Autre nom');
       app.setSetting('periodStartDay', 5);
       await mourirPuisRouvrir();
@@ -528,7 +553,7 @@ describe('[niveau 4] #908 · plusieurs profils', () => {
   });
 });
 
-describe('[niveau 4] #908 · des données abîmées', () => {
+describe('[niveau 0] C4 · #908 · des données abîmées', () => {
   const abimer = (cle: string) => {
     const v = (contenu().get(cle) as Uint8Array).slice();
     v[v.length - 1]! ^= 1;

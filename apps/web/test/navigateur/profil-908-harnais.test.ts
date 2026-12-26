@@ -1,5 +1,6 @@
 /**
- * #908, dans un vrai navigateur : ce que de vraies pages, de vraies connexions à la base et un vrai `localStorage` font
+ * Harnais d'audit de #908, second fichier : C4 et C8, niveau 0, au registre — les points que l'issue nomme à sa ligne
+ * « Navigateur : », composé des tests du codeur. Dans un vrai navigateur : ce que de vraies pages, de vraies connexions à la base et un vrai `localStorage` font
  * seuls — la saisie à la fermeture (point 3), une page qui empêche de protéger (point 14), la version précédente sur un
  * appareil protégé (points 16 et 17). Le site est construit avec de quoi appeler l'application, qu'aucun écran n'appelle.
  *
@@ -37,7 +38,7 @@ const ATTEINDRE: Plugin = {
   transform: (code, id) => (id.endsWith('/lib/state.svelte.ts') ? `${code}\n(globalThis as any).__app = app;` : undefined),
 };
 
-describe.skipIf(!navigateur)('[niveau 4] #908 · de vraies pages', () => {
+describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
   let serveur: PreviewServer;
   let chrome: Browser;
   let contexte: BrowserContext;
