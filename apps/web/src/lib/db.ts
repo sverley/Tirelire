@@ -244,16 +244,16 @@ export async function openStore(
     if (contenu && err instanceof ProfileRefused) return undefined;
     throw err;
   };
-  const enregistre = {
+  const etatLu = {
     bytes: await relire(lieu.profil, dernierEtat.fichier).catch(abimeSiRemplace),
     instance: await (async () => lireLInstance(relireLeTexte(lieu.profil, dernierEtat.instance)))().catch(abimeSiRemplace),
   };
-  const lu: EtatEcrit = { marque: dernierEtat.marque, octets: enregistre.bytes ?? vide };
+  const lu: EtatEcrit = { marque: dernierEtat.marque, octets: etatLu.bytes ?? vide };
   // Ce que la page précédente avait mis à l'abri en se fermant ; il s'efface une fois enregistré (#675).
   const abri = contenu ? undefined : reprendreLAbri(lieu, lu, dernierEtat.recueillis);
   const repris = legs ?? abri?.etat;
-  const saved = contenu ? undefined : (repris?.octets ?? enregistre.bytes);
-  const known = instanceTenue ?? lireLInstance(repris?.instance) ?? enregistre.instance;
+  const saved = contenu ? undefined : (repris?.octets ?? etatLu.bytes);
+  const known = instanceTenue ?? lireLInstance(repris?.instance) ?? etatLu.instance;
   const source = bytes ?? saved;
   // Ce que l'instance sait ne vaut que pour l'état qu'elle a enregistré : un autre état (fichier
   // importé, départ à neuf) est celui d'une nouvelle instance, par la règle du cœur (D58, #561, #741).
@@ -295,7 +295,7 @@ export async function openStore(
   const base = () => {
     if (connexion) return connexion;
     const ouverte = openIdb(!!lieu.profil, true).then((db) => {
-      if (retenue) setTimeout(reessayer); // elle se faisait attendre : ce qu'elle retenait s'enregistre
+      if (retenue) setTimeout(reessayer); // elle se faisait attendre : le dépôt reprend ce qu'elle retenait
       const oublier = () => {
         if (connexion === ouverte) connexion = undefined;
       };

@@ -109,8 +109,8 @@ export function entrer(db: IDBDatabase, magasin: IDBObjectStore, profil: Profil 
   }
   const r = rangement(profil.id);
   const cle = magasin.get(r.cle);
-  const efface = magasin.get(r.efface);
-  efface.onsuccess = () => (efface.result === undefined ? suite(cle.result === undefined) : refuser(new ProfilEfface()));
+  const traceEffacement = magasin.get(r.efface);
+  traceEffacement.onsuccess = () => (traceEffacement.result === undefined ? suite(cle.result === undefined) : refuser(new ProfilEfface()));
 }
 
 export function remettreLaCle(magasin: IDBObjectStore, profil: Profil | undefined, manque: boolean): void {
