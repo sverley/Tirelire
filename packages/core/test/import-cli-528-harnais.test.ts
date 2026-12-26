@@ -18,7 +18,7 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import initSqlJs from 'sql.js';
-import * as XLSX from 'xlsx';
+import * as XLSX from '@e965/xlsx';
 import { describe, expect, it } from 'vitest';
 import * as coeur from '../src/index.js';
 import {
@@ -459,9 +459,9 @@ describe('[niveau 1] #528 · 8 et 9. l’écran prend du cœur ; chaque fonction
   });
   it('l’application ne lit plus elle-même un fichier Excel', () => {
     const ecran = readFileSync(join(RACINE, ECRAN), 'utf8');
-    expect(ecran).not.toMatch(/import\('xlsx'\)|XLSX|parseCsv|decodeBytes|prepareImport|runPipeline|matchAccountByNumber|newProfileFromRows/);
+    expect(ecran).not.toMatch(/import\('@e965\/xlsx'\)|XLSX|parseCsv|decodeBytes|prepareImport|runPipeline|matchAccountByNumber|newProfileFromRows/);
     const web = JSON.parse(readFileSync(join(RACINE, 'apps/web/package.json'), 'utf8')) as { dependencies: Record<string, string> };
-    expect(web.dependencies['xlsx']).toBeUndefined();
+    expect(web.dependencies['@e965/xlsx']).toBeUndefined();
   });
 });
 
