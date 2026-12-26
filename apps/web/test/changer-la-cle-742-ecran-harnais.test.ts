@@ -188,7 +188,7 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     relais.requetes.length = 0;
     await presser('Changer la clé');
     expect(String(demande.mock.calls[1]![0])).toMatch(/Un message chiffré le dira aux autres appareils/);
-    expect([vers(salon).filter((r) => r.startsWith('POST')), deposes(salon).length]).toEqual([[`POST ${salon}`], 1]);
+    expect([vers(salon).filter((r) => !r.startsWith('GET')), deposes(salon).length]).toEqual([[`DELETE ${salon}`], 1]);
     demande.mockRestore();
   });
 });

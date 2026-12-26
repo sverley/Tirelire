@@ -36,7 +36,7 @@ export class RelaisEnMemoire {
   /** Sait-il effacer à la demande (#913) ? Un relais d'avant, non. */
   efface = true;
   /** Sait-il fermer un salon (#913) ? Sinon, il efface sans ranger l'annonce, que l'instance dépose alors. */
-  sachantFermer = false;
+  sachantFermer = true;
 
   /** Tous les dépôts gardés, salon après salon. */
   get depots(): Depot[] {

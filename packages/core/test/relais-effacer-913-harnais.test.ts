@@ -3,10 +3,11 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { cheminInstance } from '../bin/commandes.js';
-import { RELAY_ERASE_OFFER, RELAY_FULL_TEXT, relayRoom, relayStoppedText } from '../src/index.js';
-import { contenu, ecrire, memes, paire, relais, relaisNeufs, sync, terminal } from './synchroniser-562-essai.js';
+import { RELAY_ERASE_OFFER, RELAY_FULL_TEXT, relayRoom, RelayRoomClosed, relayStoppedText } from '../src/index.js';
+import { contenu, ecrire, lignes, memes, paire, relais, relais2, relaisNeufs, sync, terminal } from './synchroniser-562-essai.js';
 
 relaisNeufs();
+const gestes = (r = relais) => r.requetes.map((q) => [q.methode, Boolean(q.corps)]);
 const gardes = () => [...relais.salons.values()].map((s) => s.depots.length);
 
 describe('[niveau 1] #913 · arreter-relais --effacer', () => {
@@ -55,15 +56,67 @@ describe('[niveau 1] #913 · arreter-relais --effacer', () => {
   });
 });
 
-describe('[niveau 1] #913 · synchroniser', () => {
-  it('après changer-cle : l’ancien salon s’efface, et ne garde que l’annonce', async () => {
+describe('[niveau 1] #913 · arreter-relais --effacer, une annonce restant à faire', () => {
+  it('la proposition dit que l’annonce chiffrée part, et où ; validée, l’ancien salon se ferme et le nouveau s’efface', async () => {
     const { app, t } = await paire();
     await t.valider('changer-cle', 'budget.sqlite');
-    expect((await t.jouer('synchroniser', 'budget.sqlite')).json()['toDeposit']).toMatchObject({ text: expect.stringMatching(/ancien salon gardait s’efface/) });
-    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, keyNoticesLeft: [] });
-    expect(relais.requetes.map((q) => q.methode)).toEqual(['DELETE', 'POST', 'GET', 'POST']);
-    expect(relais.salons.get(`/r/${relayRoom(app)}`)!.depots).toHaveLength(1);
+    const p = await t.jouer('arreter-relais', 'budget.sqlite', '--effacer');
+    const { text, keyNotices } = p.json();
+    expect(keyNotices).toEqual([relais.adresse]);
+    expect(text.startsWith(RELAY_ERASE_OFFER)).toBe(true);
+    expect(text).toContain(`l’annonce que la clé a été remplacée y part, chiffrée, à ${relais.adresse}`);
+    expect(relais.requetes).toEqual([]);
+    expect((await t.jouer('arreter-relais', 'budget.sqlite', '--effacer', '--valider', p.json()['proposal'])).json()).toMatchObject({ written: true, erased: true });
+    expect(gestes()).toEqual([['DELETE', true], ['DELETE', false]]);
+    expect(relais.salons.get(`/r/${relayRoom(app)}`)).toMatchObject({ ferme: true, depots: [expect.anything()] });
     expect((await sync(app)).keyReplaced).toBe(true);
+  });
+
+  it('l’annonce part au relais où est l’ancien salon, qui peut en être un autre, et la proposition le nomme', async () => {
+    const { t } = await paire();
+    await t.valider('changer-cle', 'budget.sqlite');
+    await t.jouer('arreter-relais', 'budget.sqlite');
+    relais.avant = () => ({ code: 500 });
+    await t.valider('synchroniser', 'budget.sqlite', '--relais', relais2.adresse);
+    delete relais.avant;
+    relais.requetes = [];
+    relais2.requetes = [];
+    const p = (await t.jouer('arreter-relais', 'budget.sqlite', '--effacer')).json();
+    expect([p['relay'], p['keyNotices']]).toEqual([relais2.adresse, [relais.adresse]]);
+    expect(p['text']).toContain(`chiffrée, à ${relais.adresse}`);
+    await t.jouer('arreter-relais', 'budget.sqlite', '--effacer', '--valider', p['proposal']);
+    expect([gestes(), gestes(relais2)]).toEqual([[['DELETE', true]], [['DELETE', false]]]);
+  });
+});
+
+describe('[niveau 1] #913 · synchroniser', () => {
+  it('synchroniser ferme l’ancien salon d’un seul geste, après l’avoir dit', async () => {
+    const { app, t } = await paire();
+    await t.valider('changer-cle', 'budget.sqlite');
+    expect((await t.jouer('synchroniser', 'budget.sqlite')).json()['toDeposit'].text).toMatch(/l’annonce que la clé a été remplacée y part, chiffrée, à .* ce salon est alors fermé/);
+    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, keyNoticesLeft: [] });
+    expect(gestes()).toEqual([['DELETE', true], ['GET', false], ['POST', true]]);
+    expect(relais.salons.get(`/r/${relayRoom(app)}`)).toMatchObject({ ferme: true, depots: [expect.anything()] });
+    expect((await sync(app)).keyReplaced).toBe(true);
+  });
+
+  it.each([['a expiré', []], ['est illisible', [{ id: 99, site: 'z', envelope: { v: 1 } }]]])('un salon fermé dont l’annonce %s : le dit, sans proposer de relancer, et rien ne se perd', async (_, depots) => {
+    const { app, t } = await paire();
+    Object.assign(relais.salons.get(`/r/${relayRoom(app)}`)!, { ferme: true, latest: 99, depots });
+    await t.regler(500);
+    const s = await t.ouvrir();
+    const avant = lignes(s);
+    s.close();
+    const r = await t.valider('synchroniser', 'budget.sqlite');
+    expect(r.erreur).toContain(new RelayRoomClosed().message);
+    expect(r.erreur).not.toMatch(/Relancez/);
+    expect(r.code).toBe(depots.length ? 3 : 1); // rien reçu ni déposé, ou un dépôt passé
+    const apres = await t.ouvrir();
+    expect(lignes(apres)).toEqual(avant);
+    apres.close();
+    // L'application le dit de même.
+    ecrire(app, 'deux');
+    await expect(sync(app)).rejects.toThrow(RelayRoomClosed);
   });
 
   it('un relais plein : le dit, ce qui est reçu s’écrit, et ce qui restait part ensuite', async () => {

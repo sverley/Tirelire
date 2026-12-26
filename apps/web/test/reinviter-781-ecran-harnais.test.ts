@@ -176,6 +176,7 @@ describe('[niveau 1] #781 · rejoindre ne dit pas la clé quittée remplacée', 
   });
 
   it('6 · une annonce déjà à déposer, pour une clé changée ici, part comme avant', async () => {
+    relais.sachantFermer = false; // sinon, A a fermé ce salon, et il n'est plus à prévenir (#913)
     const a = await chacunLaSienne();
     const quitte = relayRoom(app.store);
     app.changerLaCle(); // l'annonce n'est pas encore partie

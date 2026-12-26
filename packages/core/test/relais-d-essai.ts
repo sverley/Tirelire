@@ -16,7 +16,7 @@ export interface Requete {
 export class RelaisDEssai {
   salons = new Map<string, { generation: string; latest: number; depots: Array<{ id: number; site: string; envelope: unknown }>; ferme?: boolean }>();
   /** Sait-il fermer un salon (#913) ? Sinon, il efface sans ranger l'annonce, que l'instance dépose alors. */
-  sachantFermer = false;
+  sachantFermer = true;
   requetes: Requete[] = [];
   /** Appelé avant chaque réponse ; ce qu'il rend remplace la réponse : un code, avec ses en-têtes. */
   avant?: (r: Requete, n: number) => void | Promise<void> | { code: number; entetes?: Record<string, string>; texte?: string };

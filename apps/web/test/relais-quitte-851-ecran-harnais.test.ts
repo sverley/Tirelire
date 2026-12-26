@@ -50,7 +50,7 @@ describe('[niveau 2] #851 · pendant « Changer la clé », rien ne relance un �
     await presser('Rejoindre');
     await attendre(() => !!bouton('Réessayer'), 'l’échec');
     reprendre();
-    const porte = retenir((u, m) => u.origin === A && m === 'POST');
+    const porte = retenir((u, m) => u.origin === A && m !== 'GET');
     await presser('Changer la clé');
     await attendre(() => porte.retenus() === 1, 'l’annonce');
     expect([bouton('Synchroniser maintenant')?.disabled, bouton('Réessayer')?.disabled]).toEqual([true, true]);
