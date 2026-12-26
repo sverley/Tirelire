@@ -6,12 +6,14 @@
  *   POST /r/<salon>                 { site, envelope }  → 201 { id, generation }
  *   GET  /r/<salon>?site=X&after=N  → 200 { generation, oldest, latest, records: [{ id, envelope }] }
  *   DELETE /r/<salon>               → 200 { generation, latest } : plus aucun dépôt gardé
+ *   DELETE /r/<salon>               { site, envelope }  → 200 { id, generation } : ce seul dépôt gardé, salon fermé
+ * Un salon fermé se lit, et refuse pour toujours, par 409, tout dépôt et tout effacement.
  * Le salon est un secret partagé ; le contenu est chiffré côté client, et l'enveloppe se rend sans être lue.
  *
  * Rangement, dans le dossier `donnees`, que son `.htaccess` interdit au web. Tout y finit par `.jsonl` :
  * c'est ce que le dépôt du site laisse en place (D37).
- *   <salon>.depots.jsonl  une ligne { generation, latest }, puis une ligne { id, at, site, envelope } par
- *                         dépôt. Une ligne sans fin de ligne est un dépôt interrompu, qui n'a pas eu d'`id`.
+ *   <salon>.depots.jsonl  une ligne { generation, latest }, et `ferme` si le salon l'est, puis une ligne
+ *                         { id, at, site, envelope } par dépôt. Une ligne sans fin de ligne est un dépôt interrompu, qui n'a pas eu d'`id`.
  *   <salon>.neuf.jsonl    le même, en cours de réécriture : il prend la place de l'autre d'un seul geste.
  *   <salon>.jsonl         les dépôts du relais d'avant ce contrat : ils ne se rendent plus, ils s'effacent.
  *   relais.etat.jsonl     { at } : le dernier passage sur tous les salons. Son verrou (flock) est celui de
@@ -32,6 +34,9 @@ const PLACE_SALON = 100 * 1024 * 1024;
 const PLACE_RELAIS = 2 * 1024 * 1024 * 1024;
 const PLACE_SALON_NEUF = 1024 * 1024 * 1024;
 const ENVELOPPE = ',"envelope":';
+/** Les refus, avec leur code. */
+const PLEIN = [507, ['error' => 'relais plein']];
+const FERME = [409, ['error' => 'salon fermé']];
 const EN_JSON = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
 
 $config = is_file(__DIR__ . '/relais.config.php') ? (require __DIR__ . '/relais.config.php') : [];
@@ -117,9 +122,9 @@ function remplacer(string $salon, string $sorte, string $tete, $h = null, int $d
     }
 }
 
-function tete(string $generation, int $latest): string
+function tete(string $generation, int $latest, bool $ferme = false): string
 {
-    return json_encode(['generation' => $generation, 'latest' => $latest], EN_JSON) . "\n";
+    return json_encode(['generation' => $generation, 'latest' => $latest, ...($ferme ? ['ferme' => true] : [])], EN_JSON) . "\n";
 }
 
 function expire(mixed $at): bool
@@ -144,6 +149,11 @@ function lireSalon(string $salon): ?array
         return null;
     }
     ['generation' => $generation, 'latest' => $latest] = $t;
+    $ferme = ($t['ferme'] ?? false) === true;
+    if ($ferme) {
+        // Fermer s'est arrêté avant d'ôter ce qu'avait rangé le relais d'avant ce contrat.
+        oter(fichier($salon, ''));
+    }
     $depots = [];
     $fin = $apresLaTete = ftell($h);
     // Du plus ancien au plus récent : ce qui reste se suit sans trou.
@@ -165,11 +175,11 @@ function lireSalon(string $salon): ?array
         $depots[] = ['id' => $d['id'], 'site' => $d['site'] ?? '', 'debut' => $debut + $place, 'taille' => strlen($ligne) - $place - 2];
     }
     if (($garde ?? $fin) > $apresLaTete) {
-        remplacer($salon, '.depots', tete($generation, $latest), $h, $garde ?? $fin, $fin);
+        remplacer($salon, '.depots', tete($generation, $latest, $ferme), $h, $garde ?? $fin, $fin);
         fclose($h);
         return lireSalon($salon);
     }
-    return ['h' => $h, 'generation' => $generation, 'latest' => $latest, 'depots' => $depots, 'fin' => $fin];
+    return ['h' => $h, 'generation' => $generation, 'latest' => $latest, 'ferme' => $ferme, 'depots' => $depots, 'fin' => $fin];
 }
 
 /** Efface les dépôts expirés rangés par le relais d'avant ce contrat. */
@@ -214,32 +224,67 @@ function oter(string $f): void
     }
 }
 
-/** Efface tous les dépôts d'un salon ; il garde sa génération et son compteur, s'il en a. */
+/** Le début de la ligne d'un dépôt, jusqu'à son enveloppe. */
+function debutDeLigne(int $id, string $site): string
+{
+    return substr(json_encode(['id' => $id, 'at' => gmdate('Y-m-d\TH:i:s\Z'), 'site' => $site], EN_JSON), 0, -1) . ENVELOPPE;
+}
+
+/** Efface tous les dépôts d'un salon ; il garde sa génération et son compteur, s'il en a. Rend le code et la réponse. */
 function effacer(string $salon): array
 {
     $s = lireSalon($salon);
+    if ($s['ferme'] ?? false) {
+        return FERME;
+    }
     oter(fichier($salon, ''));
     if ($s === null) {
         oter(fichier($salon));
-        return ['latest' => 0];
+        return [200, ['latest' => 0]];
     }
     remplacer($salon, '.depots', tete($s['generation'], $s['latest']));
     fclose($s['h']);
-    return ['generation' => $s['generation'], 'latest' => $s['latest']];
+    return [200, ['generation' => $s['generation'], 'latest' => $s['latest']]];
 }
 
-/** Range un dépôt, et rend son numéro : il est sur le disque, ou rien n'a changé. Rien : la place manque. */
-function deposer(string $salon, string $site, string $envelope): ?array
+/**
+ * Ferme un salon, d'un seul geste : ce dépôt y reste seul, à la suite des numéros, et il n'en prend ni n'en efface
+ * plus aucun. Ce qui libère de la place ne se refuse pas. Rend le code et la réponse.
+ */
+function fermer(string $salon, string $site, string $envelope): array
 {
     $s = lireSalon($salon);
+    if ($s['ferme'] ?? false) {
+        return FERME;
+    }
     $generation = $s['generation'] ?? bin2hex(random_bytes(16));
     $id = ($s['latest'] ?? 0) + 1;
-    $debut = substr(json_encode(['id' => $id, 'at' => gmdate('Y-m-d\TH:i:s\Z'), 'site' => $site], EN_JSON), 0, -1) . ENVELOPPE;
+    $texte = tete($generation, $id, true) . debutDeLigne($id, $site) . "$envelope}\n";
+    $total = octetsDuRelais();
+    $gagne = strlen($texte) - octets(fichier($salon)) - octets(fichier($salon, ''));
+    if ($gagne > 0 && $total + $gagne > ($s === null ? PLACE_SALON_NEUF : PLACE_RELAIS)) {
+        return PLEIN;
+    }
+    remplacer($salon, '.depots', $texte);
+    oter(fichier($salon, ''));
+    return [200, ['id' => $id, 'generation' => $generation]];
+}
+
+/** Range un dépôt : il est sur le disque, ou rien n'a changé. Rend le code et la réponse. */
+function deposer(string $salon, string $site, string $envelope): array
+{
+    $s = lireSalon($salon);
+    if ($s['ferme'] ?? false) {
+        return FERME;
+    }
+    $generation = $s['generation'] ?? bin2hex(random_bytes(16));
+    $id = ($s['latest'] ?? 0) + 1;
+    $debut = debutDeLigne($id, $site);
     $neuf = $s === null ? tete($generation, 0) : '';
     $taille = ($s['fin'] ?? 0) + strlen($neuf) + strlen($debut) + strlen($envelope) + 2;
     $total = octetsDuRelais() - octets(fichier($salon)) + $taille;
     if ($taille + octets(fichier($salon, '')) > PLACE_SALON || $total > ($s === null ? PLACE_SALON_NEUF : PLACE_RELAIS)) {
-        return null;
+        return PLEIN;
     }
     if ($s === null) {
         remplacer($salon, '.depots', $neuf . "$debut$envelope}\n");
@@ -259,7 +304,43 @@ function deposer(string $salon, string $site, string $envelope): ?array
         }
         fclose($h);
     }
-    return ['id' => $id, 'generation' => $generation];
+    return [201, ['id' => $id, 'generation' => $generation]];
+}
+
+/** Le dépôt que porte la requête, son site et son enveloppe ; rien si elle n'a pas de corps. Un autre corps se refuse. */
+function depotRecu(): ?array
+{
+    if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > MAX_BODY) {
+        repondre(413, ['error' => 'trop gros']);
+    }
+    $raw = file_get_contents('php://input', false, null, 0, MAX_BODY + 1);
+    if ($raw === false || strlen($raw) > MAX_BODY) {
+        repondre(413, ['error' => 'trop gros']);
+    }
+    if ($raw === '') {
+        return null;
+    }
+    $body = json_decode($raw);
+    unset($raw);
+    $site = $body->site ?? null;
+    $envelope = $body->envelope ?? null;
+    if (!$body instanceof stdClass || !is_string($site) || !$envelope instanceof stdClass) {
+        repondre(400, ['error' => 'dépôt invalide']);
+    }
+    unset($body);
+    return [$site, json_encode($envelope, EN_JSON)];
+}
+
+/** Crée au besoin le dossier des données, fermé au web. */
+function preparerLeDossier(): void
+{
+    $dataDir = $GLOBALS['dataDir'];
+    if (!is_dir($dataDir) && !@mkdir($dataDir, 0750, true) && !is_dir($dataDir)) {
+        repondre(500, ['error' => 'dossier de données inaccessible']);
+    }
+    if (!is_file("$dataDir/.htaccess")) {
+        @file_put_contents("$dataDir/.htaccess", "Require all denied\n");
+    }
 }
 
 /** Une fois par jour, à une requête : ce qui a expiré quitte aussi les salons que plus personne n'ouvre. */
@@ -318,11 +399,16 @@ if (!preg_match(SALON, $salon)) {
     repondre(400, ['error' => 'salon invalide']);
 }
 
-// Ni lire ni effacer ne crée rien : sans aucun dépôt rangé, il n'y a ni verrou à prendre, ni salon à passer.
+// Ni lire ni effacer sans fermer ne crée rien : sans aucun dépôt rangé, il n'y a ni verrou à prendre, ni salon à passer.
 $range = fn(): bool => is_dir($dataDir) && glob("$dataDir/*.jsonl");
 
 if ($method === 'DELETE') {
-    repondre(200, $range() ? seul(fn() => effacer($salon)) : ['latest' => 0]);
+    $depot = depotRecu();
+    if ($depot === null) {
+        repondre(...($range() ? seul(fn() => effacer($salon)) : [200, ['latest' => 0]]));
+    }
+    preparerLeDossier();
+    repondre(...seul(fn() => fermer($salon, ...$depot)));
 }
 
 if ($method === 'GET') {
@@ -350,31 +436,9 @@ if ($method === 'GET') {
 }
 
 if ($method === 'POST') {
-    if ((int) ($_SERVER['CONTENT_LENGTH'] ?? 0) > MAX_BODY) {
-        repondre(413, ['error' => 'trop gros']);
-    }
-    $raw = file_get_contents('php://input', false, null, 0, MAX_BODY + 1);
-    if ($raw === false || strlen($raw) > MAX_BODY) {
-        repondre(413, ['error' => 'trop gros']);
-    }
-    $body = json_decode($raw);
-    unset($raw);
-    $site = $body->site ?? null;
-    $envelope = $body->envelope ?? null;
-    if (!$body instanceof stdClass || !is_string($site) || !$envelope instanceof stdClass) {
-        repondre(400, ['error' => 'dépôt invalide']);
-    }
-    unset($body);
-    $envelope = json_encode($envelope, EN_JSON);
-
-    if (!is_dir($dataDir) && !@mkdir($dataDir, 0750, true) && !is_dir($dataDir)) {
-        repondre(500, ['error' => 'dossier de données inaccessible']);
-    }
-    if (!is_file("$dataDir/.htaccess")) {
-        @file_put_contents("$dataDir/.htaccess", "Require all denied\n");
-    }
-    $depot = seul(fn() => deposer($salon, $site, $envelope));
-    repondre($depot ? 201 : 507, $depot ?? ['error' => 'relais plein']);
+    $depot = depotRecu() ?? repondre(400, ['error' => 'dépôt invalide']);
+    preparerLeDossier();
+    repondre(...seul(fn() => deposer($salon, ...$depot)));
 }
 
 repondre(405, ['error' => 'méthode']);

@@ -16,7 +16,7 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 
 | Fichier | Rôle |
 |---|---|
-| `serveur/relais.php` | le relais : `POST /r/<salon>` dépose une enveloppe, `GET /r/<salon>?site=&after=` rend celles des autres appareils, `DELETE /r/<salon>` les efface toutes ; son contrat est dans `docs/synchronisation.md` (« Le contrat du relais ») |
+| `serveur/relais.php` | le relais : `POST /r/<salon>` dépose une enveloppe, `GET /r/<salon>?site=&after=` rend celles des autres appareils, `DELETE /r/<salon>` les efface toutes, et ferme le salon s'il porte une enveloppe ; son contrat est dans `docs/synchronisation.md` (« Le contrat du relais ») |
 | `serveur/.htaccess` | HTTPS forcé, réécriture `/r/<salon>` → `relais.php`, types MIME (`.wasm`, `.webmanifest`), cache, dossiers interdits |
 | `serveur/.ovhconfig` | PHP 8.3 sur conteneur `stable64` (à garder, ou à fusionner avec un `.ovhconfig` existant à la racine) |
 | `serveur/donnees/` | ce que garde le relais, jamais servi (`Require all denied`) : un fichier `<salon>.depots.jsonl` par salon, sa génération et son compteur en tête, et `relais.etat.jsonl`, la date du dernier passage d'effacement. Un `<salon>.jsonl` vient du relais d'avant ce contrat : il ne se lit plus et s'efface de même |
@@ -281,7 +281,9 @@ variable en cause. Il ne dépose ni ne supprime rien ailleurs que dans `<dossier
   Le nombre de salons n'est borné que par là.
 - Un dépôt est gardé 90 jours, puis effacé, à la requête suivante : rien à programmer ni à lancer. Un appareil du jeu
   peut le faire effacer plus tôt, avec tout son salon : en arrêtant le relais, s'il le choisit, et en changeant la clé.
-  Il ne reste d'un salon effacé que sa génération et son compteur. Qui connaît le salon peut l'effacer : les appareils
+  Changer la clé ferme en plus l'ancien salon : il ne garde que l'annonce, et refuse pour toujours tout dépôt et tout effacement
+  (`409`), même de qui a été écarté.
+  Il ne reste d'un salon effacé que sa génération, son compteur et, s'il l'est, qu'il est fermé. Qui connaît le salon peut l'effacer, ou le fermer : les appareils
   gardent leurs données, et redemandent ce qu'ils n'avaient pas lu.
 - Écriture sous verrou `flock` : deux appareils qui poussent en même temps n'obtiennent
   jamais le même `id`. Un fichier réécrit prend la place de l'ancien d'un seul geste : un arrêt brutal ne

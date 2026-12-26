@@ -3,8 +3,8 @@
  * perdu, puisque qui a la clé lit et modifie tout. Le jeu garde ses données et son identité ; les autres
  * appareils se réinvitent (`createInvitation`).
  *
- * L'ancien salon s'efface, puis l'apprend par un `cle_remplacee`, sous l'ancienne clé (#913). L'instance garde celle-ci, à côté du
- * fichier, le temps de le déposer, et pas au-delà.
+ * L'ancien salon se ferme (#913) : il n'y reste que l'annonce, un `cle_remplacee` sous l'ancienne clé. L'instance
+ * garde celle-ci, à côté du fichier, le temps de le faire, et pas au-delà.
  */
 import { datasetKey, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, roomAt, sealWithKey, type Envelope, type RelayRoom } from './enveloppe.js';
 import { relayAddress } from './invitation.js';

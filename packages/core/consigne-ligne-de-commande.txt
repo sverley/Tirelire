@@ -26,7 +26,7 @@ Dis-le à l'utilisateur avant de lire un fichier réel :
 
 - la commande lit le fichier sur la machine où elle tourne, et ne fait partir aucune requête d'elle-même ;
   seules sortent, vers le relais et validées, `synchroniser`, et `arreter-relais --effacer`, qui ne porte
-  aucune donnée ;
+  aucune donnée du fichier, mais dépose, s'il en reste, l'annonce chiffrée d'une clé remplacée ;
 - mais ce que tu lis de sa sortie, ton client l'envoie à ton fournisseur, sauf si tu tournes toi-même sur la
   machine ;
 - et un environnement cloud garde les fichiers dans son conteneur le temps de la session.

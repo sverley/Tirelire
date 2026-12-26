@@ -17,6 +17,8 @@ export interface Salon {
   generation: string;
   latest: number;
   depots: Depot[];
+  /** Fermé (#913) : il se lit, et refuse tout dépôt et tout effacement. */
+  ferme?: boolean;
 }
 
 const GARDE = 90 * 24 * 60 * 60 * 1000;
@@ -33,6 +35,8 @@ export class RelaisEnMemoire {
   refus = 500;
   /** Sait-il effacer à la demande (#913) ? Un relais d'avant, non. */
   efface = true;
+  /** Sait-il fermer un salon (#913) ? Sinon, il efface sans ranger l'annonce, que l'instance dépose alors. */
+  sachantFermer = false;
 
   /** Tous les dépôts gardés, salon après salon. */
   get depots(): Depot[] {
@@ -58,6 +62,7 @@ export class RelaisEnMemoire {
     const lu = corps === undefined ? undefined : (JSON.parse(corps) as Record<string, unknown>);
     this.requetes.push({ methode, url, corps: lu });
     const adresse = url.origin + url.pathname;
+    if (methode !== 'GET' && this.salons.get(adresse)?.ferme) return { statut: 409, reponse: { error: 'salon fermé' } };
     if (methode === 'POST') {
       if (typeof lu?.['site'] !== 'string' || !lu['envelope'] || typeof lu['envelope'] !== 'object') return { statut: 400, reponse: { error: 'dépôt invalide' } };
       if (this.accepte-- <= 0) return { statut: this.refus, reponse: { error: 'dépôt refusé' } };
@@ -68,6 +73,12 @@ export class RelaisEnMemoire {
     if (methode === 'DELETE') {
       if (!this.efface) return { statut: 405, reponse: { error: 'méthode' } };
       if (salon) salon.depots = [];
+      if (lu && this.sachantFermer) {
+        const { id } = this.ranger(adresse, lu['site'] as string, lu['envelope']);
+        const ferme = this.salons.get(adresse)!;
+        ferme.ferme = true;
+        return { statut: 200, reponse: { id, generation: ferme.generation } };
+      }
       return { statut: 200, reponse: salon ? { generation: salon.generation, latest: salon.latest } : { latest: 0 } };
     }
     if (!salon) return { statut: 200, reponse: { latest: 0, records: [] } };

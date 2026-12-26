@@ -23,6 +23,7 @@ Le contrat — `POST /r/<salon>`, `GET /r/<salon>?site=&after=` et `DELETE /r/<s
 **Ce que le serveur voit et garde** : le salon, des enveloppes chiffrées, l'heure de leur dépôt et, pour
 chaque appareil, un pseudonyme propre au salon. Un dépôt s'efface après 90 jours, sans réglage : à la requête
 suivante sur son salon ou, au plus un jour après, à une requête sur un autre ; plus tôt, si un appareil du
-jeu le demande. Un salon garde 100 Mio au plus, et le serveur 2 Gio. Il ne reste alors que la
-génération et le compteur du salon. Vider ou perdre le dossier des données ne perd rien : à leur
-synchronisation suivante, les appareils y redéposent tout. Un seul serveur à la fois par dossier.
+jeu le demande. Il ne reste alors que la génération et le compteur du salon. Changer la clé du jeu ferme
+l'ancien salon : il ne garde que l'annonce, et refuse pour toujours tout dépôt et tout effacement. Un salon garde
+100 Mio au plus, et le serveur 2 Gio. Vider ou perdre le dossier des données ne perd rien : à leur
+synchronisation suivante, les appareils y redéposent tout ; mais le serveur oublie alors quels salons étaient fermés. Un seul serveur à la fois par dossier.
