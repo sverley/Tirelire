@@ -13,14 +13,14 @@
  */
 import { closeProfileKey, newProfileKey, uuidv7, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
 import { cles as clesLocales, fermer, lireEnClair, nomDeLaMarque, ouvrir, reprendre, stockage, type Abri } from './abri';
-import { AutresPagesOuvertes, EnregistrementRefuse, openIdb, ouvrirSous } from './base';
+import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, openIdb, ouvrirSous } from './base';
 import { JEUX_KEY, lieuDans, lireLeRegistre, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
 import { entrer, profilDe, profilOuvert, rangement, rangerSync, tenirLeProfil, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
 import { deplacerLesReperes, effacerLesReperes } from './rapport/reperes';
 import { UneSeulePage } from './uneSeulePage';
 
 /** Le temps laissé aux autres pages, en tout, avant de refuser : moins de dix secondes, travail compris. */
-const PATIENCE = 8000;
+export const PATIENCE = 8000;
 /** Dont celui de rendre la main d'un jeu ; le reste, pour fermer la base. */
 const PATIENCE_DE_LA_MAIN = 4000;
 
@@ -204,10 +204,10 @@ function chiffrerTout(magasin: IDBObjectStore, profil: Profil, annuler: (err: un
 }
 
 /** Demande la main sur ces jeux, sans la retirer à personne, puis fait ; elles se rendent ensuite. */
-async function enTenantLesJeux<T>(verrous: string[], faire: () => Promise<T>): Promise<T> {
+async function enTenantLesJeux<T>(verrous: string[], attente: number, faire: () => Promise<T>): Promise<T> {
   const mains = verrous.map((v) => new UneSeulePage(v));
   try {
-    const obtenues = await Promise.all(mains.map((m) => m.obtenir(PATIENCE_DE_LA_MAIN)));
+    const obtenues = await Promise.all(mains.map((m) => m.obtenir(attente)));
     if (obtenues.includes(false)) throw new AutresPagesOuvertes();
     return await faire();
   } finally {
@@ -219,17 +219,18 @@ async function enTenantLesJeux<T>(verrous: string[], faire: () => Promise<T>): P
  * Protège cet appareil par un profil neuf, que ces secrets ouvrent : tout ce qui y est en clair est à lui, chiffré, sans
  * qu'un octet en change ; rien n'est en clair, il naît vide. La page tient ensuite ce profil. Refusé — un secret impropre,
  * une autre page qui ne se ferme pas (`AutresPagesOuvertes`), le navigateur qui n'enregistre pas (`EnregistrementRefuse`) —,
- * rien n'a changé. `tenus` : les verrous des jeux que cette page tient déjà, tout enregistré.
+ * rien n'a changé. `tenus` : les verrous des jeux que cette page tient déjà, tout enregistré. `fin` : l'instant où renoncer
+ * (`performance.now`), si le geste a commencé avant cet appel.
  */
-export async function proteger(secrets: ProfileSecrets, { tenus = [] }: { tenus?: readonly string[] } = {}): Promise<Profil> {
+export async function proteger(secrets: ProfileSecrets, { tenus = [], fin = performance.now() + PATIENCE }: { tenus?: readonly string[]; fin?: number } = {}): Promise<Profil> {
   const cle = newProfileKey();
   const profil: Profil = { id: uuidv7(), cle, fermee: await closeProfileKey(cle, secrets) };
-  const fin = performance.now() + PATIENCE;
   const reste = () => Math.max(0, fin - performance.now());
-  const { version, jeux, rienEnClair } = await ceQuilYA(reste());
+  const { version, jeux, rienEnClair } = await auPlus(ceQuilYA(reste()), reste());
   const verrous = [...new Set([PREMIER, ...jeux])].map((id) => lieuEnClair(id).verrou);
   await enTenantLesJeux(
     rienEnClair ? [] : verrous.filter((v) => !tenus.includes(v)),
+    Math.min(PATIENCE_DE_LA_MAIN, reste()),
     async () => {
       let fait = version > 1 && rienEnClair;
       try {
@@ -286,6 +287,7 @@ export async function ouvrirLeProfil(secret: ProfileSecret): Promise<Profil> {
   try {
     await reprendreLeClair(profil);
   } catch (err) {
+    if (err instanceof AutresPagesOuvertes) throw err;
     // S'ouvrir sans elle la perdrait au premier enregistrement.
     throw new EnregistrementRefuse('une saisie faite juste avant de fermer n’a pas pu être reprise ; elle est toujours là, et rien n’a été effacé', err);
   }
@@ -300,8 +302,8 @@ export async function ouvrirLeProfil(secret: ProfileSecret): Promise<Profil> {
 export async function effacerLeProfil(id: string): Promise<void> {
   const r = rangement(id);
   const abris = abrisEnClair();
-  let laisses: { venu: boolean; siens: string[]; enClair: Set<string>; autres: unknown[] };
   const db = await openIdb();
+  let laisses: { venu: boolean; siens: string[]; enClair: Set<string>; autres: unknown[] };
   try {
     laisses = await transigerSur(db, 'readwrite', (magasin, { rendre }) => {
       const venu = magasin.get(r.venu);

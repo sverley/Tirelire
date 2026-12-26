@@ -82,12 +82,29 @@ export function ouvrirSous(version: number | undefined, delai?: number, changer?
   });
 }
 
-/** Le temps laissé aux autres pages pour fermer la base, quand il faut en changer le numéro pour y écrire. */
-const PATIENCE = 5000;
+/**
+ * Ce qu'on attend la base avant d'y renoncer, et de le dire. Le navigateur la fait attendre quand une page a demandé d'en
+ * changer le numéro et qu'une autre ne la ferme pas : la demande abandonnée ne se retire pas (`protection.ts`).
+ */
+export const PATIENCE = 5000;
 
-/** Ouvre la base. `protegee` : ce qui s'y écrira l'est ; si le navigateur a tout effacé, elle renaît hors de portée de la version précédente. */
-export async function openIdb(protegee = false): Promise<IDBDatabase> {
-  const db = await ouvrirSous(undefined);
+/** Attend cela ; au-delà de `delai`, y renonce (`AutresPagesOuvertes`). Ce qui a commencé se poursuit : à l'appelant de n'en plus rien faire. */
+export function auPlus<T>(attendu: Promise<T>, delai = PATIENCE): Promise<T> {
+  let minuterie: ReturnType<typeof setTimeout>;
+  const trop = new Promise<never>((_, reject) => (minuterie = setTimeout(() => reject(new AutresPagesOuvertes()), delai)));
+  return Promise.race([attendu, trop]).finally(() => clearTimeout(minuterie));
+}
+
+/** Cette page a déjà ouvert la base. Avant, elle s'ouvre elle-même, et n'a rien d'autre à faire que l'attendre. */
+let dejaOuverte = false;
+
+/**
+ * Ouvre la base. `protegee` : ce qui s'y écrira l'est ; si le navigateur a tout effacé, elle renaît hors de portée de la version précédente.
+ * `sansFin` : l'attendre aussi longtemps qu'il faut ; sinon, une page déjà ouverte y renonce après `PATIENCE`.
+ */
+export async function openIdb(protegee = false, sansFin = !dejaOuverte): Promise<IDBDatabase> {
+  const db = await ouvrirSous(undefined, sansFin ? undefined : PATIENCE);
+  dejaOuverte = true;
   if (!protegee || db.version !== 1) return db;
   db.close();
   return ouvrirSous(2, PATIENCE).catch((err: unknown) => {

@@ -305,13 +305,18 @@ export function jeuAOuvrir({ jeux, dernier }: Tenus): string {
   return [page, dernier].find((id) => jeux.some((j) => j.id === id)) ?? jeux[0]?.id ?? PREMIER;
 }
 
-/** Retient le jeu que cette page ouvre, pour elle et, s'il y en a plusieurs, pour le prochain lancement. */
-export async function retenirLeJeu(id: string, { jeux, dernier }: Tenus): Promise<void> {
-  const profil = profilOuvert();
+/** Retient le jeu de cette page, pour elle seule. */
+export function retenirPourLaPage(id: string): void {
   try {
-    sessionStorage.setItem(cleDeLaPage(profil), id);
+    sessionStorage.setItem(cleDeLaPage(profilOuvert()), id);
   } catch {
     /* idem */
   }
+}
+
+/** Retient le jeu que cette page ouvre, pour elle et, s'il y en a plusieurs, pour le prochain lancement. */
+export async function retenirLeJeu(id: string, { jeux, dernier }: Tenus): Promise<void> {
+  const profil = profilOuvert();
+  retenirPourLaPage(id);
   if (jeux.length > 1 && dernier !== id) await changerLaListe(profil, (tenus) => ({ ...tenus, dernier: tenus.jeux.some((j) => j.id === id) ? id : tenus.dernier }));
 }
