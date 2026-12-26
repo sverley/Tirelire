@@ -7,7 +7,8 @@
  * Les lectures ouvrent un fichier comme l'application l'ouvre (D58), ou l'exemple de l'application en
  * mémoire (D89), et rendent en JSON ce que le cœur calcule, à une date de lecture (D52) : la commande ne
  * calcule rien elle-même. Le fichier est lu sur la machine ; rien n'y est écrit, et rien ne sort de la
- * machine (I7). Une seule commande en sort : `synchroniser`, vers le relais, sur validation (#562).
+ * machine (I7). Deux commandes en sortent, vers le relais, sur validation : `synchroniser` (#562), et `arreter-relais`
+ * quand elle demande au relais d'effacer (#913).
  *
  * Le copilote de l'application se sert de la même table, sur les données que la page tient (`Io.page`,
  * `copilote.ts`, D103, #615) : elle se charge donc aussi dans une page, sans module de Node (`#machine`).
@@ -20,11 +21,13 @@ import {
   ALERT_CODES,
   FORMAT_VERSION,
   OLDEST_READ,
+  RELAY_ERASE_OFFER,
   RELAY_STOPPED_TEXT,
   TOO_RECENT_DEPOSIT_TEXT,
   UNANSWERED_REQUEST_TEXT,
   awaitingRest,
   declineRelay,
+  eraseRelayDeposits,
   depositsDue,
   holdsInvitation,
   joinThroughRelay,
@@ -34,6 +37,7 @@ import {
   pendingKeyNotices,
   relayAddressProblem,
   relayDeclined,
+  relayStoppedText,
   relayRoomAt,
   relaySync,
   relayWarning,
@@ -763,7 +767,7 @@ export interface Commande {
    * dossier — ce que le test de la table joue sur chaque commande qui écrit.
    */
   ecrit?: { essai(dossier: string): Promise<readonly string[]> };
-  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. Seule `synchroniser` l'a. */
+  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. `synchroniser` l'a, et `arreter-relais`, pour --effacer (#913). */
   sort?: string;
   lancer(args: readonly string[], io: Io): Promise<number>;
 }
@@ -1158,14 +1162,14 @@ async function enregistrerInstance(session: Session, avant?: () => Promise<void>
   }
 }
 
-/** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. */
-async function exigerInchange({ chemin, octets, instanceLue }: Session): Promise<void> {
+/** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. `auRelais` : ce qu'il en est de ses dépôts. */
+async function exigerInchange({ chemin, octets, instanceLue }: Session, auRelais = 'ce qui était au relais y est encore'): Promise<void> {
   const [fichier, instance] = await Promise.all([
     readFile(chemin).then(empreinte, () => undefined),
     readFile(cheminInstance(chemin), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? null : undefined)),
   ]);
   if (fichier !== empreinte(octets) || instance !== instanceLue)
-    throw new Arret(3, 'Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ce qui était au relais y est encore.');
+    throw new Arret(3, `Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ${auRelais}.`);
 }
 
 /**
@@ -1472,7 +1476,7 @@ function echangePropose(store: LedgerStore, relais: string, retenu: string | und
       rows,
       request,
       keyNotices: annonces,
-      text: `À déposer aujourd’hui à ${relais} : ${depots.join(' et ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.${annonces.length ? ` D’abord, l’annonce que la clé a été remplacée, à ${annonces.join(' et à ')}.` : ''}`,
+      text: `À déposer aujourd’hui à ${relais} : ${depots.join(' et ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.${annonces.length ? ` D’abord, ce que l’ancien salon gardait s’efface, et l’annonce que la clé a été remplacée y part, à ${annonces.join(' et à ')}.` : ''}`,
     },
     toReceive: 'Ce que les autres appareils ont déposé s’écrira dans le fichier. Rien ne peut en être montré d’avance : le relais ne s’interroge qu’une fois l’échange validé. Le résultat dira ce qui a été reçu, et chaque ligne modifiée des deux côtés.',
     ...manqueRendu(store),
@@ -1565,6 +1569,46 @@ async function echanger(session: Session, relais: string, retenu: string | undef
   // La clé remplacée et retenue comme telle, relancer serait refusé : il faut une invitation.
   io.erreur(`La synchronisation a commencé sans aboutir. ${problemes.join(' ')}${cleRemplacee && ecrit ? '' : relance}`);
   return 3;
+}
+
+/** « Arrêter et effacer » (#913) : proposé, rien ne part ; validé, le relais efface, puis l'instance l'oublie, qu'il ait effacé ou non. */
+async function arreterEtEffacer(lu: Lu, io: Io): Promise<number> {
+  const valider = lu.options.get('--valider');
+  const fixe = valider === undefined ? undefined : lireJeton(valider);
+  const session = await ouvrirSession(lu.fichier!, io, fixe, false, () => Date.now());
+  const { store, at } = session;
+  try {
+    exigerLIdentite(session, lu.fichier!, 'Rien n’est envoyé, et le relais n’est pas arrêté.');
+    const relay = relayAddress(store);
+    const sansObjet =
+      relay === undefined ? 'Aucun relais n’est retenu pour ces données.'
+      : relayAddressProblem(relay) ? `Le relais retenu ne peut pas servir. ${relayAddressProblem(relay)}`
+      : !hasDatasetKey(store) ? 'Ces données n’ont pas de clé : rien d’elles n’est au relais.'
+      : needsNewInvitation(store) ? 'La clé de ce jeu a été remplacée : ce que le relais garde sous l’ancienne sert à prévenir les autres appareils.'
+      : undefined;
+    if (relay === undefined || sansObjet) throw new Arret(1, `${sansObjet} Pour vous passer de relais, relancez sans --effacer. Rien n’a été écrit ni envoyé.`);
+    const digest = empreinte(JSON.stringify({ commande: 'arreter-relais', chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, relay }));
+    if (!fixe) {
+      const annonces = pendingKeyNotices(store).map((a) => a.relay);
+      io.sortie(JSON.stringify({ source: { file: lu.fichier }, written: false, proposal: jeton(at, store.siteId, digest), text: RELAY_ERASE_OFFER, relay, ...(annonces.length ? { keyNotices: annonces } : {}), instance: store.siteId }, null, 2));
+      return 0;
+    }
+    if (fixe.digest !== digest)
+      throw new Arret(1, 'La proposition ne correspond plus à ce qui se ferait : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis. Rien n’a été écrit ni envoyé ; faites une nouvelle proposition.');
+    const erased = await eraseRelayDeposits(store, { url: relay, redirect: 'manual' }, deviceName(store));
+    declineRelay(store);
+    const auRelais = erased ? 'ce que le relais gardait est effacé, et il n’est pas arrêté : relancez arreter-relais' : 'le relais n’a pas confirmé l’effacement, et il n’est pas arrêté : relancez arreter-relais';
+    try {
+      await enregistrerInstance(session, () => exigerInchange(session, auRelais));
+    } catch (err) {
+      if (err instanceof Arret) throw err;
+      throw new Arret(2, `Écriture impossible à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)} ; ${auRelais}.`);
+    }
+    io.sortie(JSON.stringify({ source: { file: lu.fichier }, written: true, erased, text: relayStoppedText(erased), relay, instance: store.siteId }, null, 2));
+    return 0;
+  } finally {
+    store.close();
+  }
 }
 
 // ── Les commandes ─────────────────────────────────────────────────────────────────────────────
@@ -4919,7 +4963,7 @@ export const COMMANDES: readonly Commande[] = [
           ? {
               notice: remplacee
                 ? 'La clé de ce jeu avait déjà été remplacée : aucun message ne préviendra les autres appareils. Réinvitez chacun de ceux que vous gardez, et lancez synchroniser, qui dépose toutes les données sous la nouvelle clé.'
-                : 'Rien n’est encore parti. C’est la commande synchroniser, à lancer ensuite, qui prévient les autres appareils, par le relais, que la clé a changé, puis dépose toutes les données sous la nouvelle clé. Réinvitez chacun de ceux que vous gardez.',
+                : 'Rien n’est encore parti. C’est la commande synchroniser, à lancer ensuite, qui prévient les autres appareils, par le relais, que la clé a changé — cette annonce remplace tout ce que le relais gardait sous l’ancienne clé —, puis dépose toutes les données sous la nouvelle clé. Réinvitez chacun de ceux que vous gardez.',
             }
           : {}),
         invitation: chemin,
@@ -5030,16 +5074,24 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'arreter-relais',
     portee: { hors: 'elle décrit l’instance ; arrêter le relais se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. « text » : ce que devient ce qui a été déposé ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
-    arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance se passe de relais ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
+      'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. Avec --effacer, le geste « Arrêter et effacer » : elle fait d’abord effacer au relais tout ce qu’il garde de ces données ; cela sort de la machine, donc se propose, sans qu’aucune requête parte, puis se valide par --valider. « text » : ce que devient ce qui a été déposé, ou, proposé, ce que l’effacement entraîne, à montrer avant de valider ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; avec --effacer, « erased » : si le relais a effacé — sinon, il est arrêté quand même, et ses dépôts s’effacent d’eux-mêmes ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance se passe de relais ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--effacer', dit: 'fait d’abord effacer au relais tout ce qu’il garde de ces données, pour tous les appareils, qui gardent les leurs' },
+      { forme: '--valider <proposition>', dit: 'avec --effacer : fait ce que la commande a proposé sans lui (« proposal »), à relancer avec les mêmes arguments ; sans lui, rien ne part et le relais n’est pas arrêté' },
+    ],
     sorties: {
-      0: 'le relais est arrêté',
-      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données : rien n’est écrit',
-      2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
+      0: 'le relais est arrêté, qu’il ait effacé ou non ; avec --effacer, sans --valider : l’arrêt est proposé, rien n’est parti ni écrit',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données ; avec --effacer, aussi : aucun relais n’est retenu, le jeu n’a pas de clé, ou elle a été remplacée, ou la proposition ne correspond plus. Rien n’est parti ni écrit',
+      2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit ; après --effacer validé, le message dit si le relais a effacé',
+      3: 'avec --effacer : ce qui décrit l’instance, ou le fichier, a changé pendant que le relais effaçait ; rien n’est écrit par-dessus, le relais n’est pas arrêté, et le message dit s’il a effacé',
     },
-    fait: [verifierFichier, LedgerStore, relayAddress, declineRelay],
+    fait: [verifierFichier, LedgerStore, relayAddress, declineRelay, eraseRelayDeposits, relayStoppedText, hasDatasetKey, needsNewInvitation, relayAddressProblem, pendingKeyNotices],
+    sort: 'non — avec --effacer, propose sans --valider ; avec, demande au relais, hors de la machine, d’effacer ce qu’il garde, sans y porter aucune donnée',
     async lancer(args, io) {
-      const lu = lireArguments(args, [], 'Donnez le chemin du fichier dont arrêter le relais.');
+      const lu = lireArguments(args, ['--valider'], 'Donnez le chemin du fichier dont arrêter le relais.', ['--effacer']);
+      if (lu.options.has('--effacer')) return await arreterEtEffacer(lu, io);
+      if (lu.options.has('--valider')) throw new MalAppelee('--valider ne va qu’avec --effacer : sans lui, arrêter le relais ne se propose pas.');
       const session = await ouvrirSession(lu.fichier!, io);
       const { store } = session;
       try {
@@ -7703,7 +7755,7 @@ export const COLONNES_PROPOSEES = 'chaque colonne qui change, avec sa valeur ava
 /** L'aide, produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
 export function aide(commandes: readonly Commande[] = COMMANDES): string {
   const lignes = [
-    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Une seule commande sort de la machine, synchroniser : vers le relais, seulement sur validation, et rien n’y part qui ne soit chiffré. Des autres, rien ne sort de la machine.',
+    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Deux commandes sortent de la machine, vers le relais et seulement sur validation : synchroniser, dont rien ne part qui ne soit chiffré, et arreter-relais avec --effacer, qui ne porte aucune donnée. Des autres, rien ne sort de la machine.',
     '',
     ...LIEU.aide,
     '',

@@ -179,12 +179,12 @@ describe('[niveau 1] #781 · rejoindre ne dit pas la clé quittée remplacée', 
     const a = await chacunLaSienne();
     const quitte = relayRoom(app.store);
     app.changerLaCle(); // l'annonce n'est pas encore partie
-    const depots = deposes(quitte).length;
+    const depots = deposes(quitte).at(-1)!.id;
     await recevoir(createInvitation(a), 'Rejoindre sans relais');
     expect(pendingKeyNotices(app.store).map((n) => n.room.url.endsWith(quitte))).toEqual([true]);
     setRelayAddress(app.store, RELAIS.url);
     await sync(app.store);
     expect(pendingKeyNotices(app.store)).toEqual([]);
-    expect(deposes(quitte)).toHaveLength(depots + 1);
+    expect(deposes(quitte).map((d) => d.id)).toEqual([depots + 1]); // elle seule (#913)
   });
 });

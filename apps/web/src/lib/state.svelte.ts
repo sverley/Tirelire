@@ -26,6 +26,7 @@ import {
   hasDatasetKey,
   awaitingRest,
   declineRelay,
+  eraseRelayDeposits,
   joinThroughRelay,
   joinWithoutRelay,
   relayAddress,
@@ -830,6 +831,18 @@ class AppState {
     this.arreterLesEchangesParLeRelais();
     declineRelay(this.store);
     this.lireDates();
+  }
+
+  /** Fait effacer ce que le relais garde de ce jeu, avant de l'arrêter (#913) ; rien, si un autre geste l'a interrompu. */
+  async effacerAuRelais(): Promise<boolean | undefined> {
+    const { store, relais } = this;
+    const cours = this.signalDuRelais(this.arret);
+    try {
+      const abouti = await eraseRelayDeposits(store, { url: relais! }, nomDeLAppareil(), cours.signal);
+      return cours.signal.aborted || !this.tient(store) ? undefined : abouti;
+    } finally {
+      cours.fini();
+    }
   }
 
   /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. `offer` relie en direct (#31). */

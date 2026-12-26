@@ -48,6 +48,10 @@ export class RelaisDEssai {
       s.depots.push({ id: ++s.latest, ...requete.corps });
       return rendre(201, { id: s.latest, generation: s.generation });
     }
+    if (requete.methode === 'DELETE') {
+      if (salon) salon.depots = [];
+      return rendre(200, salon ? { generation: salon.generation, latest: salon.latest } : { latest: 0 });
+    }
     if (!salon) return rendre(200, { latest: 0, records: [] });
     const { generation, latest, depots } = salon;
     const records = depots.filter((d) => d.id > Number(url.searchParams.get('after')) && d.site !== url.searchParams.get('site')).map(({ id, envelope }) => ({ id, envelope }));

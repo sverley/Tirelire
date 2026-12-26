@@ -25,7 +25,8 @@ ou une invitation.
 Dis-le à l'utilisateur avant de lire un fichier réel :
 
 - la commande lit le fichier sur la machine où elle tourne, et ne fait partir aucune requête d'elle-même ;
-  `synchroniser` est la seule qui sorte, vers le relais, et seulement validée ;
+  seules sortent, vers le relais et validées, `synchroniser`, et `arreter-relais --effacer`, qui ne porte
+  aucune donnée ;
 - mais ce que tu lis de sa sortie, ton client l'envoie à ton fournisseur, sauf si tu tournes toi-même sur la
   machine ;
 - et un environnement cloud garde les fichiers dans son conteneur le temps de la session.
@@ -163,7 +164,8 @@ sans passer par la conversation, et la colle dans Synchronisation, « Rejoindre 
 données, et écrit la nouvelle invitation comme `inviter`, à ne pas lire non plus. Avant de valider, dis à
 l'utilisateur ce que rendent « text » et « notice » : chaque autre appareil, son application comprise, ne se
 synchronisera plus sans cette invitation ; ce que la personne exclue a déjà reçu, elle le garde. Rien n'est
-encore parti : quand un relais est renseigné, propose ensuite `synchroniser`, qui prévient les autres appareils.
+encore parti : quand un relais est renseigné, propose ensuite `synchroniser`, qui y fait effacer ce qu'il garde sous
+l'ancienne clé et prévient les autres appareils.
 
 ## Synchroniser par le relais
 
@@ -175,7 +177,11 @@ ensemble.
 - L'invitation de l'application apporte la clé et l'adresse. Quand aucun relais n'est renseigné, ou que
   l'invitation n'en portait pas, demande l'adresse à l'utilisateur, et donne-la par `--relais`. Elle n'est
   pas un secret ; ne la choisis ni ne la devines jamais.
-- Pour cesser de s'en servir : `arreter-relais`, seulement si l'utilisateur le demande.
+- Pour cesser de s'en servir : `arreter-relais`, seulement si l'utilisateur le demande. Dis-lui qu'il peut
+  aussi faire effacer ce que le relais garde : `--effacer`, qui se propose puis se valide. Montre-lui « text ».
+- Un relais plein le dit : les données du fichier sont intactes, et ce qui restait à déposer partira à une
+  synchronisation suivante. Propose à l'utilisateur ce que dit le message : faire de la place, ou changer
+  de relais.
 
 ### À chaque synchronisation
 

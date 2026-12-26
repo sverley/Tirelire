@@ -90,6 +90,16 @@ export function declineRelay(store: LedgerStore): void {
 /** Ce qui se dit une fois le relais arrêté. */
 export const RELAY_STOPPED_TEXT = `Le relais est arrêté : plus rien n’y part. Ce que cet appareil y a déposé s’effacera de lui-même, ${RELAY_RETENTION_DAYS} jours après son dépôt.`;
 
+/** Ce qui se propose à qui arrête le relais (#913). */
+export const RELAY_ERASE_OFFER = `Ce que vos appareils ont déposé au relais y reste jusqu’à ${RELAY_RETENTION_DAYS} jours. En l’arrêtant, vous pouvez le lui faire effacer aussitôt : cela vaut pour tous les appareils de ces données, qui les gardent toutes.`;
+
+/** Ce qui se dit une fois le relais arrêté, selon qu'il a effacé ou non ce qu'il gardait (#913). */
+export function relayStoppedText(erased: boolean): string {
+  return erased
+    ? 'Le relais est arrêté, et ce qu’il gardait de ces données est effacé. Vos appareils gardent toutes leurs données.'
+    : `Le relais est arrêté : plus rien n’y part d’ici. Il n’a pas confirmé l’effacement : ce qu’il garde encore s’effacera de lui-même au bout de ${RELAY_RETENTION_DAYS} jours.`;
+}
+
 // ── Inviter ───────────────────────────────────────────────────────────────────────────────────
 
 /**

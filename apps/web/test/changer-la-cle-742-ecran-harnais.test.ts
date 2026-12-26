@@ -117,7 +117,7 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     app.go('sync');
     await rendu();
     await presser('Synchroniser maintenant');
-    await vi.waitFor(() => expect(deposes(salon)).toHaveLength(2));
+    await vi.waitFor(() => expect(deposes(salon).map((d) => d.id)).toEqual([2])); // l'annonce seule (#913)
     demande.mockRestore();
   });
 
@@ -185,11 +185,10 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     // La clé qu'elle vient de poser est la sienne : la changer encore s'annonce.
     const salon = relayRoom(app.store);
     await vi.waitFor(() => expect(deposes(salon).length).toBeGreaterThan(0));
-    const avant = deposes(salon).length;
     relais.requetes.length = 0;
     await presser('Changer la clé');
     expect(String(demande.mock.calls[1]![0])).toMatch(/Un message chiffré le dira aux autres appareils/);
-    expect([vers(salon).filter((r) => r.startsWith('POST')), deposes(salon).length]).toEqual([[`POST ${salon}`], avant + 1]);
+    expect([vers(salon).filter((r) => r.startsWith('POST')), deposes(salon).length]).toEqual([[`POST ${salon}`], 1]);
     demande.mockRestore();
   });
 });

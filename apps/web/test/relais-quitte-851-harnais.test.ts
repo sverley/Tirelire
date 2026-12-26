@@ -109,8 +109,8 @@ describe('[niveau 0] I7 · #851 · rien ne part vers un relais quitté, et il ne
       await laisser();
       porte.lacher();
       await laisser();
-      // Vers A, seule l'annonce restée due peut partir, par le relais B mis en service (#742, point 2).
-      expect(vers(A, depuis).filter((d) => !d.startsWith('POST ') || d.endsWith(salonNeuf))).toEqual([]);
+      // Vers A, seuls l'effacement et l'annonce restés dus peuvent partir (#913), par le relais B mis en service (#742, point 2).
+      expect(vers(A, depuis).filter((d) => !/^(POST|DELETE) /.test(d) || d.endsWith(salonNeuf))).toEqual([]);
       if (geste === 'Rejoindre sans relais') expect(vers(A, depuis)).toEqual([]);
       expect(app.relais).toBe(geste === 'Rejoindre sans relais' ? undefined : B);
     });

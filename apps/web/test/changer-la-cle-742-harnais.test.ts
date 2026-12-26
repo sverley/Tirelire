@@ -16,12 +16,11 @@ describe('[niveau 0] I8 · #742 · 1 et 2. changer la clé, et le dire à l’an
   it('une clé neuve, les mêmes données, la même identité ; l’annonce ne porte ni la nouvelle clé ni rien qui y mène', async () => {
     const [a, b] = (await groupe('b')) as [LedgerStore, LedgerStore];
     const [octets, jeu, kid, salon] = [Buffer.from(a.export()), a.datasetId, keyId(a), relayRoom(a)];
-    const avant = deposes(salon).length;
     changeDatasetKey(a);
     expect(Buffer.from(a.export()).equals(octets)).toBe(true);
     expect([a.datasetId, keyId(a) === kid, relayRoom(a) === salon]).toEqual([jeu, false, false]);
     expect(await announceKeyChange(a, 'Téléphone')).toBe(true);
-    expect(deposes(salon)).toHaveLength(avant + 1);
+    expect(deposes(salon)).toHaveLength(1); // il ne reste que l'annonce (#913)
     const { envelope } = deposes(salon).at(-1)!;
     expect(envelope['kid']).toBe(kid);
     const message = (await openMessage(b, envelope)) as Record<string, unknown>;
@@ -46,12 +45,11 @@ describe('[niveau 0] I8 · #742 · 1 et 2. changer la clé, et le dire à l’an
     await expect(sync(a)).rejects.toThrow('réseau coupé');
     relais.muet = false;
     a = await copie(a);
-    const avant = deposes(salon).length;
     await sync(a);
-    expect(deposes(salon)).toHaveLength(avant + 1);
+    expect(deposes(salon)).toHaveLength(1); // il ne reste que l'annonce (#913)
     expect((await sync(b)).keyReplaced).toBe(true);
     await sync(a);
-    expect(deposes(salon)).toHaveLength(avant + 1);
+    expect(deposes(salon)).toHaveLength(1); // il ne reste que l'annonce (#913)
   });
 
   it('un échange en cours quand la clé change ne dépose ni ne retient rien de l’ancien salon', async () => {
@@ -77,6 +75,7 @@ async function labsenteLApprend(muette = false) {
   ecrire(c, 'de-c');
   changeDatasetKey(a);
   if (muette) for (const annonce of pendingKeyNotices(a)) annonce.accepted();
+  relais.efface = false; // un relais d'avant, qui garde ce qui précède l'annonce (#913)
   await announceKeyChange(a);
   ecrire(z, 'apres');
   deposer(salon, await sealMessage(z, exportBundle(z)));

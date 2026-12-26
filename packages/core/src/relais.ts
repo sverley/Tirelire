@@ -8,7 +8,7 @@
  */
 import { pendingKeyNotices } from './changer-cle.js';
 import { nextDeposit, openDeposits, receiveDeposits, type DepositsResult } from './depots.js';
-import { keyId, needsNewInvitation, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
+import { hasDatasetKey, keyId, needsNewInvitation, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 import { relayAddressProblem, setRelayAddress } from './invitation.js';
 import { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 import type { LedgerStore } from './store.js';
@@ -28,6 +28,10 @@ export interface RelayResult extends Omit<DepositsResult, 'bundles'> {
 }
 
 const PAS_UN_RELAIS = 'Relais : cette adresse ne répond pas comme un relais Tirelire à jour. Vérifiez-la, ou mettez le relais à jour.';
+
+/** Ce qui se dit quand le relais refuse un dépôt faute de place (#913). */
+export const RELAY_FULL_TEXT =
+  'Le relais est plein : il n’a pas pris ce dépôt. Les données de cet appareil sont intactes. Pour faire de la place, arrêtez le relais en effaçant ce qu’il garde, puis activez-le de nouveau ; ou changez de relais.';
 
 /** Au-delà, un relais qui se tait n'est plus attendu, en millisecondes. */
 export const SILENCE = 10_000;
@@ -84,6 +88,7 @@ async function demander(url: string, init: RequestInit, suite: string, delai = S
     if (err instanceof SansReponse) throw new Error(`Le relais n’a pas répondu à temps : vérifiez son adresse et la connexion, ou réessayez plus tard. ${suite}`);
     throw new Error(`Relais injoignable : vérifiez son adresse et la connexion (${err instanceof Error ? err.message : String(err)}). ${suite}`);
   }
+  if (res.status === 507) throw new Error(`${RELAY_FULL_TEXT} ${suite}`);
   if (!res.ok) throw new Error(`Relais : ${res.status}. Il n’a pas accepté la demande : vérifiez son adresse, ou réessayez plus tard. ${suite}`);
   let lu: unknown;
   try {
@@ -127,12 +132,40 @@ async function deposer({ url, site }: RelayRoom, envelope: Envelope, init: Reque
   return { id, generation };
 }
 
+/**
+ * Fait effacer tous les dépôts d'un salon (#913). Rend faux si le relais répond, mais ne sait pas effacer ; lève
+ * s'il ne répond pas.
+ */
+async function effacer(room: RelayRoom, init: RequestInit): Promise<boolean> {
+  let appel: Awaited<ReturnType<typeof appeler>>;
+  try {
+    appel = await appeler(room.url, { ...init, method: 'DELETE' }, SILENCE);
+  } catch (err) {
+    if (init.signal?.aborted || err instanceof SansReponse) throw err;
+    // Un relais d'avant, à une autre adresse que la page : le navigateur retient la demande, sans dire pourquoi. S'il se lit, il répond.
+    await lire(room, Number.MAX_SAFE_INTEGER, init);
+    return false;
+  }
+  const { res, texte } = appel;
+  if (!res.ok) {
+    if ((res.status >= 400 && res.status < 500) || res.status === 501) return false;
+    throw new Error(`Relais : ${res.status}.`);
+  }
+  try {
+    const { generation, latest } = JSON.parse(texte) as Record<string, unknown>;
+    return generation === undefined ? latest === 0 : estUneGeneration(generation) && estUnNumero(latest);
+  } catch {
+    return false;
+  }
+}
+
 /** Ce que toutes les requêtes d'un échange ont en commun. */
 const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirect']): RequestInit => ({ signal: signal ?? null, ...(redirect ? { redirect } : {}) });
 
 /**
- * Dit aux anciens salons que la clé a été remplacée, s'il en reste à prévenir (#742). Un relais qui ne répond
- * pas n'est pas une erreur : son annonce part à une synchronisation suivante. Rend faux s'il en reste.
+ * Fait effacer les anciens salons, et leur dit que la clé a été remplacée, s'il en reste à prévenir (#742, #913) :
+ * l'annonce y reste seule. Un relais qui ne sait pas effacer la reçoit quand même ; un relais qui ne répond pas
+ * n'est pas une erreur : tout se refait à une synchronisation suivante. Rend faux s'il en reste.
  * `cesser` : plus aucune annonce ne part ensuite ; celle qui est déjà partie compte si le relais l'accepte (#851).
  */
 export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal, redirect?: RelayConfig['redirect'], cesser?: AbortSignal): Promise<boolean> {
@@ -140,6 +173,9 @@ export async function announceKeyChange(store: LedgerStore, deviceName?: string,
   for (const { room, seal, accepted } of pendingKeyNotices(store, deviceName)) {
     try {
       const enveloppe = await seal();
+      arret?.throwIfAborted();
+      cesser?.throwIfAborted();
+      await effacer(room, reglage(AbortSignal.timeout(SILENCE), redirect));
       arret?.throwIfAborted();
       cesser?.throwIfAborted();
       await deposer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect));
@@ -150,6 +186,22 @@ export async function announceKeyChange(store: LedgerStore, deviceName?: string,
     }
   }
   return toutes;
+}
+
+/**
+ * Fait effacer tout ce que le relais garde de ce jeu, avant de cesser de s'en servir (#913) : les anciens salons
+ * qui restent à prévenir, puis le sien. Rend faux, sans rien lever, s'il ne répond pas, ne sait pas effacer, ou si
+ * l'instance n'a pas la clé en service. Ce que l'instance retient du salon ne change pas : elle, comme les autres,
+ * y reprendrait comme après des dépôts expirés.
+ */
+export async function eraseRelayDeposits(store: LedgerStore, { url, redirect }: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
+  if (!hasDatasetKey(store) || needsNewInvitation(store)) return false;
+  await announceKeyChange(store, deviceName, arret, redirect);
+  try {
+    return (await effacer(relayRoomAt(store, url), reglage(arret, redirect))) && !pendingKeyNotices(store).some((n) => n.relay === url);
+  } catch {
+    return false;
+  }
 }
 
 /** Au-delà, un salon qui change à chaque échange n'est pas un relais sur qui compter. */
