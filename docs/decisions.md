@@ -3532,9 +3532,11 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
   rapports : deux rapports ne s'additionnent pas.
 - **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
   ce n'est pas un solde.
-- **Il se lit depuis le Bilan** (#629), en pleine page, et s'ouvre sur le dernier patron affiché sur
-  l'appareil, à défaut le patron général. Ce souvenir est un choix de l'instance, gardé hors du fichier : il ne
-  se synchronise pas et ne se sauvegarde pas.
+- **L'onglet Bilan affiche un bilan à la fois** (#895), choisi par un seul bouton : un rapport, selon son
+  patron, en pleine page (#629), ou l'une des lectures « Où j'en suis », « À ajuster », « Ce qui a été
+  dépensé ». Il s'ouvre sur celui que l'appareil désigne, à défaut le dernier choisi, à défaut le Rapport
+  général. Ces choix sont de l'instance, gardés hors du fichier : ils ne se synchronisent pas et ne se
+  sauvegardent pas.
 - **Les patrons de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un patron **lié**
   garde le patron fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un patron
   **personnel** garde tout, options par défaut comprises, et aucune mise à jour ne le change. Changer la

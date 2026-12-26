@@ -32,10 +32,9 @@ async function poser(l: Ledger) {
 }
 async function ouvrir() {
   await allerA('Bilan');
-  await presser(tous('main [data-entree-rapport] button')[0]!);
 }
 async function choisirPatron(id: string) {
-  await presser(tous('[data-patron-lu]')[0]!);
+  await presser(tous('[data-bilan-affiche]')[0]!);
   await presser(tous(`[data-patron="${id}"]`)[0]!);
 }
 
@@ -76,7 +75,7 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
   it('[niveau 0] partir de rien : sans bloc, refusé en le disant ; ajouter deux fois le même, déplacer, enregistrer', async () => {
     await poser(tousLesBlocs());
     await ouvrir();
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     await presser(bouton('Nouveau patron vide'));
     expect(composes()).toEqual([]);
     await presser(bouton('Enregistrer'));
@@ -99,8 +98,8 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     expect(lignes()).toMatchObject([{ name: 'Le mien', blocks: [{ block: 'durationTotals', options: { periods: 'all' } }, { block: 'upcomingDueDates' }, { block: 'durationTotals', options: { periods: 6 } }] }]);
     expect(blocs()).toEqual(['durationTotals', 'upcomingDueDates', 'durationTotals']);
     await presser(bouton('Dupliquer'));
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le mien (copie)');
-    await presser(tous('[data-patron-lu]')[0]!);
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le mien (copie)');
+    await presser(tous('[data-bilan-affiche]')[0]!);
     expect(t(tous('[data-patron="general"] [data-sorte]')[0])).toBe('Fourni');
     expect(t(tous(`[data-patron="${lignes()[0]!.id}"] [data-sorte]`)[0])).toBe('Personnel');
   });
@@ -201,18 +200,18 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     ];
     await poser(l);
     await ouvrir();
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     expect(t(tous('[data-patron="x"]')[0])).toContain('Rapport général');
     expect(t(tous('[data-patron="x"]')[0]).toLowerCase()).toContain('suit');
     await presser(tous('[data-patron="x"]')[0]!);
     await presser(tous('[data-ouvrir-d-office]')[0]!);
     await choisirPatron('y');
     await presser(bouton('Supprimer'));
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le mien');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le mien');
     localStorage.setItem('tirelire.patronDOuverture', 'disparu');
     await choisirPatron('general');
     await ouvrir();
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Rapport général');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Rapport général');
   });
 
   it('[niveau 1] I3 · un patron lié à un patron inconnu : ni blocs ni geste à part, et pourquoi', async () => {
@@ -241,11 +240,11 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     expect(JSON.stringify(app.store.load())).toBe(avant);
     await choisirPatron('general');
     await ouvrir();
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le mien');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le mien');
     await presser(tous('[data-ouvrir-d-office]')[0]!);
     await choisirPatron('general');
     await ouvrir();
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Rapport général');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Rapport général');
   });
 
   it('après une mise à jour : dit une fois, avec le geste qui le garde personnel', async () => {

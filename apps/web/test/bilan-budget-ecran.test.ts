@@ -19,7 +19,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, dueDateShortfalls, exampleLedger, formatCents, readBudgetAhead, type Ledger } from '@tirelire/core';
-import { JOUR, allerA, app, attendre, cliquer, cliquerExactement, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { JOUR, allerA, app, attendre, cliquer, cliquerExactement, ouvrirLApplication, presser, rendu, t, tous, choisirLecture } from './ecran';
 
 /** Un montant tel que l'écran l'écrit, espaces resserrés comme `t` les resserre. */
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
@@ -53,15 +53,10 @@ function lireLeBilan() {
   };
 }
 
-/** Va au Bilan ; avec un groupe, à ce groupe (#473 : « Où j’en suis », « À ajuster », « Ce qui a été dépensé »). */
+/** Va au Bilan ; avec une lecture, à celle-ci (#473, #895 : « Où j’en suis », « À ajuster », « Ce qui a été dépensé »). */
 async function allerAuBilan(groupe?: string): Promise<void> {
   await allerA('Bilan');
-  expect(t(document.querySelector('main h1'))).toBe('Bilan');
-  if (groupe) {
-    const b = tous<HTMLButtonElement>('main [data-groupes] button').find((x) => t(x).startsWith(groupe));
-    expect(b, `pas de groupe « ${groupe} »`).toBeTruthy();
-    await presser(b!);
-  }
+  if (groupe) await choisirLecture(groupe);
 }
 
 async function allerAuPlan(): Promise<void> {
@@ -258,8 +253,9 @@ describe('#420 · #320 — un budget sans aucune opération, dont les revenus ne
     // Aucun geste d'aucun groupe du Bilan ne mène à l'écran Import (#473 : les trois groupes).
     for (const groupe of ['Où j’en suis', 'À ajuster', 'Ce qui a été dépensé']) {
       await allerAuBilan(groupe);
-      expect(lireLeBilan().boutons.filter((x) => /import/i.test(x)), 'aucun bouton ne mène à importer').toEqual([]);
-      for (const bouton of tous<HTMLButtonElement>('main button')) {
+      // Les signaux du haut de l'écran sont ceux de l'application, pas d'un bilan.
+      expect(tous('main button').filter((b) => !b.closest('.signal')).map(t).filter((x) => /import/i.test(x)), 'aucun bouton ne mène à importer').toEqual([]);
+      for (const bouton of tous<HTMLButtonElement>('main button').filter((b) => !b.closest('.signal'))) {
         if (/périodes$|^Détail ·|^Masquer le détail$|^×$/.test(t(bouton)) || !bouton.isConnected) continue;
         const vue = app.view;
         await presser(bouton);
@@ -291,7 +287,7 @@ describe('#420 · #320 — des opérations, et aucun besoin (U5), sans navigateu
 describe('#420 · #320 — une base vide, sans navigateur', () => {
   it('[niveau 1] #320 point 7, I5, I3 (table #420, bilan 7) — sans besoin ni opération, le Bilan dit ce qu’il lira, et mène à « Construire mon budget »', async () => {
     await ouvrirLApplication();
-    await allerAuBilan();
+    await allerAuBilan('Où j’en suis');
     const b = lireLeBilan();
     expect(b.texte).toContain('dès qu’il y en aura un');
     expect(b.texte).toContain('dès qu’il y aura des opérations');

@@ -2,7 +2,7 @@
 /** Harnais d'audit de #845, à l'écran : une répartition qui attend, l'avance, et le chemin vers Opérations. La règle est au cœur : `packages/core/test/suivi-avance-845-harnais.test.ts`. Données inventées (D84). */
 import { describe, expect, it } from 'vitest';
 import { acceptTransferSplits, applyPatchToLedger, type Ledger } from '@tirelire/core';
-import { allerA, app, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { allerA, app, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous, allerAuBilan } from './ecran';
 import { livreCumule } from './virement-cumule-817';
 
 fixerLeJour('2026-10-22');
@@ -11,8 +11,7 @@ async function ouvrir(l: Ledger) {
   await ouvrirLApplication();
   await app.replaceWith(l);
   await rendu();
-  await allerA('Bilan');
-  await presser(document.querySelector('main [data-groupe="ajuster"]')!);
+  await allerAuBilan('À ajuster');
 }
 const carte = () => document.querySelector('main [data-virements-compte="livret"]')!;
 

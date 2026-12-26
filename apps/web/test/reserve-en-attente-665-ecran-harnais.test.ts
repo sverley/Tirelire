@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, addMonths, budgetPeriodContaining, emptyLedger, euros, readToAdjust } from '@tirelire/core';
-import { JOUR, allerA, allerAuBilan, app, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, ouvrirLApplication, rendu, t, tous, lecturesDuBilan } from './ecran';
 
 describe('[niveau 2] #665 · points 1, 3 et 4 — le point à l’écran', () => {
   it('« À ajuster · 1 » : la réserve, son message, aucun geste, et rien d’autre sur elle', async () => {
@@ -23,8 +23,8 @@ describe('[niveau 2] #665 · points 1, 3 et 4 — le point à l’écran', () =>
     await ouvrirLApplication();
     await app.replaceWith(l);
     await rendu();
-    await allerA('Bilan');
-    expect(t(tous('main [data-groupes] button')[1])).toBe('À ajuster · 1');
+    await allerAuBilan('Où j’en suis');
+    expect((await lecturesDuBilan())[1]).toBe('À ajuster · 1');
     await allerAuBilan('À ajuster');
     const [point, ...autres] = tous('main [data-reserve-en-attente]');
     expect(autres).toEqual([]);

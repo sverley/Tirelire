@@ -181,6 +181,7 @@ async function ouvrirUnePage(adresse: string): Promise<void> {
 export async function ouvrirLApplication(adresse = '/'): Promise<void> {
   await fermerLaPage();
   stockage.clear();
+  localStorage.clear();
   await ouvrirUnePage(adresse);
 }
 
@@ -239,14 +240,37 @@ export async function allerA(onglet: string): Promise<void> {
 }
 
 /**
- * Va au Bilan, puis à l'un de ses groupes (#473, point 1) : « Où j’en suis », « À ajuster » ou « Ce qui a été
- * dépensé », par le début du libellé de son bouton. Sans les groupes — une base sans besoin ni opération —, le
- * Bilan reste où il est.
+ * Va au Bilan, puis, par le bouton de l'en-tête (#895), à l'une de ses lectures « En détail » : « Où j’en suis »,
+ * « À ajuster » ou « Ce qui a été dépensé », par le début de son titre.
  */
-export async function allerAuBilan(groupe: string): Promise<void> {
+export async function allerAuBilan(lecture: string): Promise<void> {
   await allerA('Bilan');
-  const b = tous<HTMLButtonElement>('main [data-groupes] button').find((x) => t(x).startsWith(groupe));
-  if (b) await presser(b);
+  await choisirLecture(lecture);
+}
+
+/** Sur le Bilan, choisit une lecture par le bouton de l'en-tête. */
+export async function choisirLecture(lecture: string): Promise<void> {
+  await ouvrirLaListeDesBilans();
+  const b = tous<HTMLButtonElement>('main [data-lecture]').find((x) => t(x).startsWith(lecture));
+  if (!b) throw new Error(`pas de bilan « ${lecture} »`);
+  await presser(b);
+}
+
+/** Ouvre, si elle ne l'est pas, la liste du bouton de l'en-tête du Bilan (#895). */
+export async function ouvrirLaListeDesBilans(): Promise<void> {
+  const bouton = tous('main [data-bilan-affiche]')[0]!;
+  if (bouton.getAttribute('aria-expanded') !== 'true') await presser(bouton);
+}
+
+/** Le titre de la lecture que le Bilan affiche (#895) ; vide quand il montre un rapport. */
+export const lectureAffichee = (): string => t(document.querySelector('main h1[data-groupe]'));
+
+/** Les lignes « En détail » de la liste du bouton (#895), « À ajuster » avec son nombre ; la liste est refermée. */
+export async function lecturesDuBilan(): Promise<string[]> {
+  await ouvrirLaListeDesBilans();
+  const noms = tous('main [data-lecture] .nom').map((x) => t(x).replace(/ ?✓ affiché$/, ''));
+  await presser(tous('main [data-bilan-affiche]')[0]!);
+  return noms;
 }
 
 /**

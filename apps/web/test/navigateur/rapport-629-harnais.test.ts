@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { build, preview, type Plugin, type PreviewServer } from 'vite';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { REPORT_BLOCKS, REPORT_PATTERNS, exampleLedger, type Ledger, type ReportPattern } from '@tirelire/core';
-import { RACINE, allerÀ, cliquer, navigateur } from '../harnais.js';
+import { RACINE, allerÀ, navigateur } from '../harnais.js';
 import { JOUR, patron, pireCas } from '../rapport-629-donnees.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
@@ -97,10 +97,9 @@ describe.skipIf(!navigateur)('[niveau 1] #629 · le rapport sur un téléphone (
       f.__patrons.miens = p;
     }, ledger as never, jour, miens as never);
     await allerÀ(page, 'Bilan');
-    expect(await cliquer(page, 'Ce qu’il faut mettre en place à la banque')).toBe(true);
     await page.evaluate(() => {
       document.querySelectorAll('main details').forEach((d) => ((d as HTMLDetailsElement).open = true));
-      document.querySelector<HTMLElement>('main button[data-patron-lu]')?.click();
+      document.querySelector<HTMLElement>('main button[data-bilan-affiche]')?.click();
     });
     await new Promise((r) => setTimeout(r, 200));
     return page;

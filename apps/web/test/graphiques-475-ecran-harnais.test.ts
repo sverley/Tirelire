@@ -182,7 +182,8 @@ describe('[niveau 2] #475 · le Bilan, « Ce qui a été dépensé »', () => {
     const lus = readDurationTotals(app.ledger, durationPeriods(app.ledger, JOUR as never, { periods: 3 }), JOUR as never).periods;
     const [g] = parNom('Entrées, sorties');
     expect(tous('.barre', g).map((b) => net(b.title))).toEqual(lus.flatMap((p) => ([['Entrées', p.income], ['Sorties', p.expense], ['Mis de côté', p.setAside]] as const).filter(([, m]) => m !== 0).map(([n, m]) => `${p.label} · ${n} : ${euros(m)}`)));
-    await presser(tous('main [data-entree-rapport] button')[0]!);
+    await presser(tous('main [data-bilan-affiche]')[0]!);
+    await presser(tous('main [data-patron="general"]')[0]!);
     expect(parNom('Entrées, sorties')).toHaveLength(1);
   });
   it('point 8 : une barre par dépense à moyenne positive, à une seule échelle ; le repère pour les seules lignes comparées', async () => {

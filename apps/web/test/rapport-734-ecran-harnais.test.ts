@@ -34,7 +34,6 @@ async function offrirEtOuvrir(countSpent?: boolean) {
   }
   await rendu();
   await allerA('Bilan');
-  await presser(tous('main [data-entree-rapport] button')[0]!);
 }
 const lus = () => {
   const b = readReport(app.ledger, { ...REPORT_PATTERNS[0]!, blocks: [{ block: 'goalProgress' }] }, JOUR).blocks[0]!;

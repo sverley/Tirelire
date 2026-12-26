@@ -25,8 +25,7 @@
   import Operations from './views/Operations.svelte';
   import Import from './views/Import.svelte';
   import More from './views/More.svelte';
-  import Review from './views/Review.svelte';
-  import Rapport from './views/Rapport.svelte';
+  import Bilan from './views/Bilan.svelte';
   import Automations from './views/Automations.svelte';
   import Wizard from './views/Wizard.svelte';
   import ChoixAssistant from './views/ChoixAssistant.svelte';
@@ -321,10 +320,8 @@
       <Operations />
     {:else if app.view === 'import'}
       <Import />
-    {:else if app.view === 'review'}
-      <Review />
-    {:else if app.view === 'report'}
-      <Rapport />
+    {:else if app.view === 'review' || app.view === 'report'}
+      <Bilan />
     {:else if app.view === 'more'}
       <More />
     {:else if app.view === 'wizard'}

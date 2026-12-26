@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, formatCents, readRealProposals, readToAdjust, simulateAdjustments, type Ledger, type Need } from '@tirelire/core';
-import { JOUR, allerAuBilan, app, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { JOUR, allerAuBilan, app, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, lecturesDuBilan } from './ecran';
 
 const mensuel = (anchorDate: string) => ({ interval: 1, unit: 'month' as const, anchorDate });
 const fmt = (c: number) => formatCents(c).replace(/\s+/g, ' ');
@@ -40,7 +40,7 @@ const geste = (key: string, nom: string) => presser(boutons(key).find((b) => t(b
 const caseDe = (key: string) => gestes(key)?.querySelector<HTMLInputElement>('input[type=checkbox]') ?? null;
 const cocher = (key: string) => presser(caseDe(key)!);
 const carte = () => document.querySelector('[data-simulation]');
-const nombre = () => t(tous('main [data-groupes] button')[1]);
+const nombre = async () => (await lecturesDuBilan())[1];
 
 describe('[niveau 2] #570 · les gestes, à l’écran', () => {
   it('1. chaque proposition offre les gestes que le cœur lui donne, dans leur ordre, et aucun autre', async () => {
@@ -54,16 +54,16 @@ describe('[niveau 2] #570 · les gestes, à l’écran', () => {
   it('2 et 4. un clic écrit et se relit : la réponse, le geste qui la retire, le nombre ; la phrase s’annonce', async () => {
     await ouvrirSur(foyer());
     await allerAuBilan('À ajuster');
-    const avant = nombre();
+    const avant = (await nombre());
     await geste('provisionAtTarget:n-tf', 'Suspendre la dotation');
     expect(projet().adjustmentAnswers).toHaveLength(1);
     expect(boutons('provisionAtTarget:n-tf').map(t)).toEqual(['Retirer le lissage']);
     expect(caseDe('provisionAtTarget:n-tf')).toBeNull();
-    expect(nombre()).toBe(`À ajuster · ${readToAdjust(app.ledger, JOUR).count}`);
-    expect(nombre()).not.toBe(avant);
+    expect((await nombre())).toBe(`À ajuster · ${readToAdjust(app.ledger, JOUR).count}`);
+    expect((await nombre())).not.toBe(avant);
     expect(t(document.querySelector('main [data-fait][role=status]'))).toMatch(/^La dotation de « tf » est suspendue .* « Retirer le lissage »\.$/);
     await geste('provisionAtTarget:n-tf', 'Retirer le lissage');
-    expect(nombre()).toBe(avant);
+    expect((await nombre())).toBe(avant);
     await geste('goalReached:n-prec', 'Refuser');
     expect(boutons('goalReached:n-prec').map(t)).toEqual(['Revenir sur le refus']);
   });
