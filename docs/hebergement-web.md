@@ -17,7 +17,7 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 | Fichier | Rôle |
 |---|---|
 | `serveur/relais.php` | le relais : `POST /r/<salon>` dépose une enveloppe, `GET /r/<salon>?site=&after=` rend celles des autres appareils ; son contrat est dans `docs/synchronisation.md` (« Le contrat du relais ») |
-| `serveur/.htaccess` | HTTPS forcé, réécriture `/r/<salon>` → `relais.php`, types MIME (`.wasm`, `.webmanifest`), cache, dossiers interdits |
+| `serveur/.htaccess` | HTTPS forcé, réécriture `/r/<salon>` → `relais.php`, types MIME, ce que le serveur dit au navigateur (« Les règles données au navigateur »), cache, dossiers interdits |
 | `serveur/.ovhconfig` | PHP 8.3 sur conteneur `stable64` (à garder, ou à fusionner avec un `.ovhconfig` existant à la racine) |
 | `serveur/donnees/` | ce que garde le relais, jamais servi (`Require all denied`) : un fichier `<salon>.depots.jsonl` par salon, sa génération et son compteur en tête, et `relais.etat.jsonl`, la date du dernier passage d'effacement. Un `<salon>.jsonl` vient du relais d'avant ce contrat : il ne se lit plus et s'efface de même |
 | `serveur/relais.config.exemple.php` | pour déplacer `donnees` hors du dossier web (recommandé quand on a accès au dossier parent de `www`) |
@@ -48,6 +48,22 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 Le premier déploiement est le vrai test des règles `.htaccess` (réécriture et HTTPS) : elles
 sont écrites pour Apache 2.4 tel que configuré chez OVHcloud, mais n'ont été vérifiées ici
 qu'avec le serveur intégré de PHP.
+
+## Les règles données au navigateur
+
+La page n'exécute que son code et ne joint personne sans un choix de l'utilisateur (D106).
+
+- **Dans la page** (`apps/web/index.html`, `Content-Security-Policy`) : elles valent sur tout serveur, et dans l'APK. Ne
+  s'exécutent que les scripts et le WebAssembly du site ; la page ne joint que sa propre adresse, une adresse en `https://`, et la
+  machine même en `http://` ; elle ne charge rien d'ailleurs et n'envoie aucun formulaire. Les styles écrits dans la
+  page restent permis : l'application s'en sert.
+- **En en-têtes** (`serveur/.htaccess`, module `mod_headers` d'Apache) : aucune autre page n'affiche le site dans la sienne ; le
+  type annoncé d'un fichier est le bon ; aucune adresse de provenance n'est transmise ; HTTPS toujours, un an, pour ce seul nom
+  d'hôte et sans préchargement ; les capacités du navigateur dont l'application ne se sert pas sont fermées, la caméra
+  restant permise à la page. Sans ce module, le site est servi sans ces en-têtes. Un aperçu `pr-<numéro>` porte les mêmes.
+
+Une adresse, une ressource ou une capacité nouvelle dont l'application aurait besoin s'ajoute à ces règles, sinon le navigateur la
+refuse, et le dit dans sa console.
 
 ## Mises à jour et dépôt automatique
 

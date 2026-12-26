@@ -3718,3 +3718,17 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
   copilote ne reçoit que la première.
 - **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie
   à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel.
+
+### D106 · La page n'exécute que son code, et ne joint personne sans un choix
+
+Le porteur, le 26 décembre 2026 (#912) : « Corrige ce qui doit l'être pour être private&secure by design ».
+
+- **Son code seul.** La page n'exécute que les scripts et le WebAssembly que le site ou l'APK portent, et ne charge rien
+  d'ailleurs. Cela réduit le risque d'un code qui s'introduirait dans la page ; non celui d'un code malveillant servi par le site.
+- **Les adresses de l'utilisateur seules.** Elle ne peut joindre que la sienne, une adresse en HTTPS — le relais et le
+  copilote qu'il renseigne — et la machine même (C3).
+- **La règle est dans la page**, pour valoir sur tout serveur et dans l'APK ; le serveur y ajoute ce que lui seul peut dire
+  (`docs/hebergement-web.md`, « Les règles données au navigateur »).
+- **Se relier sans relais ne joint aucun tiers.** Interroger le serveur public de Google, pour deux appareils qui ne sont pas sur le
+  même réseau, est un choix, décoché, dit avec ce que ce serveur verra, sur chaque appareil, et qui ne vaut que pour cette fois
+  (`docs/synchronisation.md`, « Se relier » ; principe 4).

@@ -129,6 +129,8 @@ export interface SuiteDeRejoindre {
   nom?: string | undefined;
   relais?: string | undefined;
   offre?: string | undefined;
+  /** Pour se relier en direct en passant par Internet (D106) : le temps de cette fois, jamais enregistré. */
+  parInternet?: boolean;
 }
 
 /** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
@@ -1588,12 +1590,12 @@ class AppState {
    * s'ouvre s'il est déjà tenu, ou se crée vierge à côté, et prend la clé (D100). Tenu, mais ouvert dans une autre
    * page, il ne la prend qu'une fois utilisé ici. L'échange se poursuit dans son écran Synchronisation (`suite`).
    */
-  rejoindreACote(relais: string | false | undefined, noms: NomsDonnes): Promise<boolean> {
+  rejoindreACote(relais: string | false | undefined, noms: NomsDonnes, parInternet = false): Promise<boolean> {
     return this.changerDeJeu(async () => {
       const texte = this.invitationRecue;
       const invitation = readInvitation(texte);
       const par = relais === false ? undefined : (relais ?? invitation.relay);
-      const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer };
+      const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer, parInternet };
       let noter: (() => void) | undefined;
       const prendre = (store: LedgerStore) => void ({ noter } = this.prendreLInvitation(store, invitation, relais));
       await this.enBloc(async () => {
