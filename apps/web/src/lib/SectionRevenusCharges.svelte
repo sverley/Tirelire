@@ -13,6 +13,7 @@
   (l'assistant) ou ouvert à la demande (un écran).
 -->
 <script lang="ts">
+  import OrigineDesRaccourcis from './OrigineDesRaccourcis.svelte';
   import { onDestroy, type Snippet } from 'svelte';
   import { exceptMonths, flowQuestionText, flowRemovalQuestionText, isOnce, longDate, nextOccurrence, parseDate, type PlannedFlow, type SeasonRow, type SpreadReading, type SpreadStep } from '@tirelire/core';
   import { UNITS, centsToInput, money, placementLisible, shortDate, validityBadge, validityLabel } from './format';
@@ -64,7 +65,7 @@
   const avecCompte = $derived(s.comptesOuverts.length > 1 || lignes.some((f) => s.comptesDeLaLigne(f).length > 1));
   const restants = $derived(s.restants(genre));
   /** Ce que la ligne dit de ses champs avancés, là où l'endroit les montre (D59). */
-  const avance = (f: PlannedFlow) => [f.variable ? 'montant variable' : '', f.action?.state === 'lock' ? 'verrouille les opérations reprises' : ''].filter(Boolean).join(' · ');
+  const avance = (f: PlannedFlow) => [f.variable ? 'montant variable' : '', f.action?.state === 'lock' ? 'verrouille les opérations rapprochées' : ''].filter(Boolean).join(' · ');
   /** Ce qu'un revenu réparti donne par période, maintenant, puis à chaque changement qui vient. */
   const parPeriode = (steps: SpreadStep[]) => steps.map((e) => `${money(e.perPeriod)} par période${e.from ? ` à partir du ${longDate(e.from)}` : ''}`).join(', puis ');
   /** Les mois d'un revenu saisonnier en cours de correction, et le refus de sa ligne (#626) : rien ne s'écrit avant « Enregistrer les mois ». */
@@ -153,7 +154,7 @@
     {#if v.periodicity.unit === 'month' && v.periodicity.interval === 1}
       <input class="jour" type="number" min="1" max="31" value={parseDate(v.periodicity.anchorDate).d} aria-label="Jour du mois" onchange={(e) => s.changerJour(f, e.currentTarget.value)} />
     {:else}
-      <input class="date" type="date" value={v.periodicity.anchorDate} aria-label="Première échéance" onchange={(e) => s.changerDate(f, e.currentTarget.value)} title="Première échéance ; les suivantes en découlent" />
+      <input class="date" type="date" value={v.periodicity.anchorDate} aria-label="Première date" onchange={(e) => s.changerDate(f, e.currentTarget.value)} title="Première date ; les suivantes en découlent" />
     {/if}
     <input class="jour" type="number" min="1" value={v.periodicity.interval} aria-label="Tous les" onchange={(e) => s.changerRythme(f, 'interval', e.currentTarget.value)} />
     <select class="unite" value={v.periodicity.unit} aria-label="Unité" onchange={(e) => s.changerRythme(f, 'unit', e.currentTarget.value)}>
@@ -206,6 +207,7 @@
       </button>
     {/each}
   </div>
+  <OrigineDesRaccourcis />
 {/if}
 {#if formulaire}
   <FormulaireFlux {s} {genre} />

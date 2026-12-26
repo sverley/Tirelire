@@ -47,7 +47,7 @@ const offertes = () => tous('.operation-offerte .label', panneaux()[0]!).map((e)
 const manquants = () => readAlerts(projet(), { today: app.asOf }, ['missingFlow']).map((m) => [m.flowId, m.expectedDate]);
 const lignes = () => JSON.stringify({ ...projet(), settings: undefined });
 const NON_RECU = [['f-salaire', NOEL]];
-const TROIS = ['Reprendre une opération', 'Saisir l’opération', 'N’aura pas lieu'];
+const TROIS = ['Rapprocher une opération', 'Saisir l’opération', 'N’aura pas lieu'];
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -56,8 +56,8 @@ describe('[niveau 2] #549 · les gestes d’un attendu non reçu, au Bilan', () 
     await ouvrir(paie());
     const avant = lignes();
     expect(boutons()).toEqual(TROIS);
-    await cliquerExactement('Reprendre une opération');
-    expect(titre()).toBe('Reprendre une opération — Salaire, 25 déc. 2026');
+    await cliquerExactement('Rapprocher une opération');
+    expect(titre()).toBe('Rapprocher une opération — Salaire, 25 déc. 2026');
     expect(offertes()).toEqual(['PAIE']);
     expect(t(panneaux()[0])).toContain('19 déc. 2026 · écart −20,00 €');
     await cliquerExactement('Saisir l’opération');
@@ -68,25 +68,25 @@ describe('[niveau 2] #549 · les gestes d’un attendu non reçu, au Bilan', () 
     expect(lignes()).toBe(avant);
   });
 
-  it('point 1 : sans opération offerte, « Reprendre une opération » est absent', async () => {
+  it('point 1 : sans opération offerte, « Rapprocher une opération » est absent', async () => {
     await ouvrir(base([salaire()], [op('courses', '2026-12-28', -euros(30))]));
     expect(boutons()).toEqual(TROIS.slice(1));
   });
 
   it('points 4, 7 et 8 : reprendre, défaire, reprendre ; l’écran quitté, l’attendu n’est plus dans le bloc, et l’écran Opérations dit la reprise', async () => {
     await ouvrir(paie());
-    await cliquerExactement('Reprendre une opération');
-    await cliquerExactement('Reprendre');
+    await cliquerExactement('Rapprocher une opération');
+    await cliquerExactement('Rapprocher');
     expect(manquants()).toEqual([]);
     expect(projet().operations.find((o) => o.id === 'paie')).toMatchObject({ state: 'locked', plannedFlowId: 'f-salaire', plannedDate: NOEL });
-    expect(t(bloc())).toContain('reprise par l’opération du 19 déc. 2026 de 2 480,00 €');
-    expect(boutons()).toEqual(['Défaire la reprise']);
-    await cliquerExactement('Défaire la reprise');
+    expect(t(bloc())).toContain('rapprochée de l’opération du 19 déc. 2026 de 2 480,00 €');
+    expect(boutons()).toEqual(['Défaire le rapprochement']);
+    await cliquerExactement('Défaire le rapprochement');
     expect(manquants()).toEqual(NON_RECU);
     expect(boutons()).toEqual(TROIS);
     expect(projet().operations.find((o) => o.id === 'paie')!.state).toBe('locked');
-    await cliquerExactement('Reprendre une opération');
-    await cliquerExactement('Reprendre');
+    await cliquerExactement('Rapprocher une opération');
+    await cliquerExactement('Rapprocher');
     await allerA('Opérations');
     await allerAuBilan('Où j’en suis');
     expect(bloc()).toBeUndefined();
@@ -96,15 +96,15 @@ describe('[niveau 2] #549 · les gestes d’un attendu non reçu, au Bilan', () 
     await ouvrir(doute());
     expect(manquants()).toEqual([['flow-electricite', '2026-12-15']]);
     expect(t(bloc())).toContain('1 opération se propose');
-    await cliquerExactement('Reprendre une opération');
+    await cliquerExactement('Rapprocher une opération');
     expect(offertes()).toEqual(['O140', 'LOIN', 'COURSES']);
     expect(t(tous('.operation-offerte', panneaux()[0]!)[0])).toMatch(/se propose \(\d+ %, /);
-    await cliquerExactement('Reprendre');
+    await cliquerExactement('Rapprocher');
     expect(projet().operations.find((o) => o.id === 'o140')!.plannedFlowId).toBe('flow-electricite');
     // L'autre flux n'a plus de proposition : il devient l'attendu non reçu, et la ligne répondue reste.
     expect(manquants()).toEqual([['flux-135', '2026-12-15']]);
     expect(tous('[data-attendu]').map((e) => e.dataset['attendu'])).toEqual(['flow-electricite|2026-12-15', 'flux-135|2026-12-15']);
-    await cliquerExactement('Défaire la reprise');
+    await cliquerExactement('Défaire le rapprochement');
     expect(manquants()).toEqual([['flow-electricite', '2026-12-15']]);
   });
 
@@ -180,7 +180,7 @@ describe('[niveau 2] #549 · les gestes d’un attendu non reçu, au Bilan', () 
   it('point 3 : cinq opérations d’abord, puis « Voir les N autres »', async () => {
     await ouvrir(paie(Array.from({ length: 6 }, (_, i) => op(`r-${i}`, '2026-12-20', euros(100 + i)))));
     const avant = lignes();
-    await cliquerExactement('Reprendre une opération');
+    await cliquerExactement('Rapprocher une opération');
     expect(offertes()).toHaveLength(5);
     await cliquerExactement('Voir les 2 autres');
     expect(offertes()).toHaveLength(7);

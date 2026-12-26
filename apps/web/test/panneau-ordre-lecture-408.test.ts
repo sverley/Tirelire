@@ -22,8 +22,8 @@ describe('[niveau 4] #408 · 2 — le panneau lit ses parts en saisie, une ligne
     const parts = [p({ valeur: '100' }), p({ tirelireId: '', valeur: '' }), p({ tirelireId: 't2', forme: 'variable', valeur: '' })];
     const l = lireVentilation(30000, allocationDeSaisie(parts), noms);
     expect(l.lignes.map((x) => [x.nom, x.forme, x.montant])).toEqual([
-      ['Vacances', 'part fixe', 10000],
-      ['', 'part fixe', 0],
+      ['Vacances', 'montant fixe', 10000],
+      ['', 'montant fixe', 0],
       ['Taxe', 'le reste', 20000],
     ]);
   });

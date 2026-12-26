@@ -106,7 +106,7 @@
   function ecrireFlux(r: { flow: PlannedFlow; patch: Patch }) {
     if (!app.applyEcriture({ ...r.patch, plannedFlows: [r.flow] })) return;
     const n = r.patch.operations.length;
-    messageEnregistre = `Flux prévu « ${r.flow.name} » enregistré · il reprend ${n} opération${n > 1 ? 's' : ''}.`;
+    messageEnregistre = `Flux prévu « ${r.flow.name} » enregistré · il rapproche ${n} opération${n > 1 ? 's' : ''}.`;
     panneau = undefined;
   }
 </script>

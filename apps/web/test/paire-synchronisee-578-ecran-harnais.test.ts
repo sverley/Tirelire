@@ -41,7 +41,7 @@ describe('[niveau 2] #578 · l’écran Opérations', () => {
     await rendu();
     expect([op('op-a').resumedOperationId, op('op-b').resumedOperationId]).toEqual(['op-b', undefined]);
     expect(propositions()).toEqual([]);
-    expect(main()).toContain('reprend l’opération importée « CB EPICERIE EXEMPLE »');
+    expect(main()).toContain('rapprochée de l’opération importée « CB EPICERIE EXEMPLE »');
 
     // Verrouillées et classées autrement : un geste par classement.
     for (const [id, date, label, cat] of [['op-a', '2026-09-02', 'Epicerie Exemple', 'cat-alim'], ['op-b', '2026-09-04', 'CB EPICERIE EXEMPLE', 'cat-sante']] as const) {

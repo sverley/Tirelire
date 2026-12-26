@@ -34,7 +34,7 @@ describe('[niveau 2] #823 · la validation d’ensemble', () => {
     await presser(carte().querySelector('button')!);
     expect(JSON.stringify([projet().operations, projet().subOperations])).toBe(avant);
     const [oct, ponctuel] = lignes().map(t);
-    expect(oct).toMatch(/« VIR LIVRET EXEMPLE » du 3 .*vers « Livret ».*Vacances 100,00 €, Épargne 400,00 €.*Non affecté : 0,00 €.*Reprend « Virement Livret » du .*n’aura pas lieu.*« ponctuelle ».*500,00 €/);
+    expect(oct).toMatch(/« VIR LIVRET EXEMPLE » du 3 .*vers « Livret ».*Vacances 100,00 €, Épargne 400,00 €.*Non affecté : 0,00 €.*Rapprochée de « Virement Livret » prévu le .*n’aura pas lieu.*« ponctuelle ».*500,00 €/);
     expect(ponctuel).toMatch(/du 20 .*Vacances 60,00 €, Épargne 240,00 €/);
     expect(t(valider())).toBe('Valider 2 répartitions');
     await presser(valider());
@@ -72,12 +72,12 @@ describe('[niveau 2] #823 · 2. ce que dit chaque répartition', () => {
   const nu: TransferSplit = {
     operationId: 'x', operationLabel: 'VIR', date: '2026-10-03', amount: 50000, accountId: 'livret', accountName: 'Livret',
     parts: [{ tirelireId: 'vacances', tirelireName: 'Vacances', amount: 0, filled: 0, advance: 0, missing: 0 }],
-    unallocated: 50000, forCharges: 3000, occurrences: [], oneOff: false, unknownBalanceNote: 'Le solde de départ de « Livret » n’est pas connu.',
+    unallocated: 50000, forCharges: 3000, occurrences: [], oneOff: false, unknownBalanceNote: 'Le solde initial de « Livret » n’est pas connu.',
   };
   const dit = (x: TransferSplit) => t({ textContent: lignesRepartition(x).join(' / ') } as Element);
 
   it('une part nulle, les charges, le solde inconnu ; sur un retour, ce qui vient du non affecté et ce que rien ne donne', () => {
-    expect(dit(nu)).toMatch(/^Vacances 0,00 € \/ Non affecté : 500,00 €, dont 30,00 € pour les charges de ce compte \/ Le solde de départ/);
+    expect(dit(nu)).toMatch(/^Vacances 0,00 € \/ Non affecté : 500,00 €, dont 30,00 € pour les charges de ce compte \/ Le solde initial/);
     expect(dit({ ...nu, forCharges: 0, takenBack: { fromUnallocated: 40000, uncovered: 10000 } })).toMatch(/Sans part : 500,00 €, dont 400,00 € de l’argent non affecté de ce compte et 100,00 € que ses tirelires ne peuvent pas donner/);
   });
 });

@@ -328,7 +328,7 @@
 <details class="explication muted small">
   <summary>Comment ça marche ?</summary>
   {#each GENRES as genre}<p>{GENRES_DE_FLUX[genre].explication}</p>{/each}
-  <p>Le compte, le motif de libellé, la tolérance de montant et la fenêtre de dates sont les critères du flux : eux seuls reconnaissent l’opération du relevé qui réalise chaque échéance, qu’elle reprend et classe. Un virement du compte principal vers un autre compte est un <strong>ordre permanent</strong> : le Plan le compare à ce que le budget demande, et propose de l’enregistrer avec sa ventilation.</p>
+  <p>Le compte, le motif de libellé, la tolérance de montant et la fenêtre de dates sont les critères du flux : eux seuls reconnaissent l’opération du relevé qui réalise chaque opération prévue. Le flux la classe et l’en rapproche : l’opération prévue ne compte plus, celle du relevé compte à sa place. Un virement du compte principal vers un autre compte est un <strong>ordre permanent</strong> : le Plan le compare à ce que le budget demande, et propose de l’enregistrer avec sa ventilation.</p>
 </details>
 
 <FiltreEtat bind:value={etatsVisibles} counts={états} quoi="les flux" />
@@ -346,16 +346,16 @@
       <OptionsCategories />
     </select>
   </label>
-  <label class="f">Fenêtre des échéances (± jours) <input type="number" min="0" value={v.dateWindowDays} oninput={(e) => poser('dateWindowDays', e.currentTarget.value)} /></label>
+  <label class="f">Fenêtre de dates (± jours) <input type="number" min="0" value={v.dateWindowDays} oninput={(e) => poser('dateWindowDays', e.currentTarget.value)} /></label>
   {#if !saison}
   <label class="f">Tolérance de montant (€) <input value={v.toleranceAbs} inputmode="decimal" placeholder={aide?.toleranceAbs} oninput={(e) => poser('toleranceAbs', e.currentTarget.value)} /></label>
   <label class="f">Tolérance de montant (%) <input type="number" min="0" value={v.tolerancePct} oninput={(e) => poser('tolerancePct', e.currentTarget.value)} /></label>
   {/if}
-  <label class="f">Motif de libellé (regex) <input value={v.labelPattern} placeholder={aide?.labelPattern} oninput={(e) => poser('labelPattern', e.currentTarget.value)} /></label>
+  <label class="f">Motif de libellé (expression régulière) <input value={v.labelPattern} placeholder={aide?.labelPattern} oninput={(e) => poser('labelPattern', e.currentTarget.value)} /></label>
   <label class="f">Actif à partir du <input type="date" value={v.activeFrom} oninput={(e) => poser('activeFrom', e.currentTarget.value)} /></label>
   <label class="f">Actif jusqu'au <input type="date" value={v.activeTo} oninput={(e) => poser('activeTo', e.currentTarget.value)} /></label>
-  {#if !saison}<label class="f check"><input type="checkbox" checked={v.variable} onchange={(e) => poser('variable', e.currentTarget.checked)} /> Montant variable (reprise à confirmer)</label>{/if}
-  <label class="f check"><input type="checkbox" checked={v.locks} onchange={(e) => poser('locks', e.currentTarget.checked)} /> Verrouiller les opérations que ce flux reprend</label>
+  {#if !saison}<label class="f check"><input type="checkbox" checked={v.variable} onchange={(e) => poser('variable', e.currentTarget.checked)} /> Montant variable (rapprochement à confirmer)</label>{/if}
+  <label class="f check"><input type="checkbox" checked={v.locks} onchange={(e) => poser('locks', e.currentTarget.checked)} /> Verrouiller les opérations que ce flux rapproche</label>
 {/snippet}
 
 {#snippet questionDuPanneau(q: FlowQuestion, repondre: (r: PastAnswer) => void)}
@@ -452,18 +452,18 @@
       </label>
       {#if choisitSesMois(form.interval, form.unit)}<ChampMois mois={form.months} poser={(m) => (form.months = m)} />{/if}
       <label class="f">Première date <input type="date" bind:value={form.anchorDate} /></label>
-      <label class="f">Fenêtre des échéances (± jours) <input type="number" min="0" bind:value={form.dateWindowDays} /></label>
+      <label class="f">Fenêtre de dates (± jours) <input type="number" min="0" bind:value={form.dateWindowDays} /></label>
       <label class="f">Tolérance de montant (€) <input bind:value={form.toleranceAbs} inputmode="decimal" /></label>
       <label class="f">Tolérance de montant (%) <input type="number" min="0" bind:value={form.tolerancePct} /></label>
-      <label class="f">Motif de libellé (regex) <input bind:value={form.labelPattern} placeholder={aides.labelPattern} /></label>
+      <label class="f">Motif de libellé (expression régulière) <input bind:value={form.labelPattern} placeholder={aides.labelPattern} /></label>
       <label class="f">Actif à partir du <input type="date" bind:value={form.activeFrom} /></label>
       {#if resteUnique}
         <p class="muted small" style="grid-column:1/-1;margin:0">Ce flux arrive une seule fois, à sa première date. Changer son rythme le fait se répéter.</p>
       {:else}
         <label class="f">Actif jusqu'au <input type="date" value={editing && isOnce(editing) && form.activeTo === editing.activeTo ? '' : form.activeTo} oninput={(e) => (form.activeTo = e.currentTarget.value)} /></label>
       {/if}
-      <label class="f check"><input type="checkbox" bind:checked={form.variable} /> Montant variable (reprise à confirmer)</label>
-      <label class="f check"><input type="checkbox" bind:checked={form.locks} /> Verrouiller les opérations que ce flux reprend</label>
+      <label class="f check"><input type="checkbox" bind:checked={form.variable} /> Montant variable (rapprochement à confirmer)</label>
+      <label class="f check"><input type="checkbox" bind:checked={form.locks} /> Verrouiller les opérations que ce flux rapproche</label>
     </div>
     {#if error}<div class="err">{error}</div>{/if}
     {#if question}{@render questionDuPanneau(question, (r) => save(undefined, r))}{/if}
@@ -508,7 +508,7 @@
               {@const occurrences = recentOrderOccurrences(app.ledger, f, principalId, app.asOf)}
               {#if occurrences.length}
                 <span class="sub">{occurrences
-                  .map((o) => `${shortDate(o.date)} : ${o.status === 'pointee' ? 'repris' : o.status === 'aConfirmer' ? 'à confirmer' : o.status === 'attendue' ? 'attendu' : 'attendu, non reçu'}`)
+                  .map((o) => `${shortDate(o.date)} : ${o.status === 'pointee' ? 'rapproché' : o.status === 'aConfirmer' ? 'à confirmer' : o.status === 'attendue' ? 'attendu' : 'attendu, non reçu'}`)
                   .join(' · ')}</span>
               {/if}
             {/if}

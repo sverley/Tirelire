@@ -173,7 +173,7 @@ describe('#458 · 8, 9, 11 — garder, modifier', () => {
     await presser(bouton(panneau()!, 'Enregistrer ce flux prévu'));
     expect(panneau()).toBeNull();
     expect(series().map((s) => t(s.querySelector('.label')))).not.toContainEqual(expect.stringContaining('LOYER'));
-    expect(t(bloc())).toMatch(/Flux prévu « .* » enregistré · il reprend 4 opérations\./);
+    expect(t(bloc())).toMatch(/Flux prévu « .* » enregistré · il rapproche 4 opérations\./);
     expect(t(bloc())).toContain('2 séries proposées');
     const p = projet();
     expect(p.plannedFlows).toHaveLength(1);
@@ -200,7 +200,7 @@ describe('#458 · 8, 9, 11 — garder, modifier', () => {
     expect(t(panneau())).toContain('Ordre permanent de « Compte principal » vers « Livret A »');
     await presser(bouton(panneau()!, 'Tout décocher'));
     await presser(bouton(panneau()!, 'Enregistrer mon ordre permanent'));
-    expect(t(bloc())).toContain('il reprend 0 opération.');
+    expect(t(bloc())).toContain('il rapproche 0 opération.');
     expect(projet().plannedFlows[0]!.kind).toBe('transfer');
     expect(series()).toHaveLength(2);
   });

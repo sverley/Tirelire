@@ -48,7 +48,7 @@ const attendues = (x: Totals): Array<[string, string]> => [
   ['sorties', `Sorties ${fmt(x.expense)}`],
   ['solde', `Solde ${fmt(x.balance)}`],
   ['mis-de-cote', `Mis de côté ${fmt(x.setAside)}`],
-  ['revenu', `Revenu de ce qui a été mis de côté ${fmt(x.takenBack)}`],
+  ['revenu', `Repris sur ce qui a été mis de côté ${fmt(x.takenBack)}`],
   ['non-classe-entrees', `Non classé en entrées ${operations(x.unclassifiedIncome.count)} ${fmt(x.unclassifiedIncome.total)}`],
   ['non-classe-sorties', `Non classé en sorties ${operations(x.unclassifiedExpense.count)} ${fmt(x.unclassifiedExpense.total)}`],
 ];
@@ -284,8 +284,8 @@ describe('#563 · la synthèse du Bilan', () => {
     expect(t(hors).split(operations(reste.count))).toHaveLength(2);
     expect(groupe).not.toContain('à classer sur ces périodes');
     expect(groupe).not.toContain('sous le budget');
-    expect(groupe).not.toContain('Cible suggérée');
-    await presser(tous<HTMLButtonElement>('button.row').find((b) => t(b).includes('cible'))!);
+    expect(groupe).not.toContain('Montant par période suggéré');
+    await presser(tous<HTMLButtonElement>('button.row').find((b) => t(b).includes('par période'))!);
     expect(tous('main tbody tr')).toHaveLength(lu({ all: true }).periods.length);
   });
 });

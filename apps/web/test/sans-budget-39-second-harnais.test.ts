@@ -57,7 +57,7 @@ describe('#39 [niveau 3] l’accueil d’une base vide', () => {
     expect(app.view).toBe('import');
     await allerA('Opérations');
     expect(t(document.querySelector('[data-sans-operation] p'))).toBe('Aucune opération pour l\'instant : votre budget et votre plan se tiennent sans elles ; des opérations, importées d\'un relevé ou saisies, les confronteront au réel ; sans budget, elles se classent et s\'analysent par catégorie.');
-    expect(boutons('main [data-sans-operation]')).toEqual(['Importer un relevé', 'Saisir une opération']);
+    expect(boutons('main [data-sans-operation]')).toEqual(['Importer un relevé', 'Saisie manuelle']);
   });
 });
 
@@ -124,7 +124,7 @@ describe('#39 [niveau 3] point 5 : aucun choix de tirelire sans tirelire', () =>
       await presser(tous('main [data-operation="achat"] button.label')[0]!);
       expect(await cliquer('Actions sur')).toBe(true);
       vus['groupe'] = choixDeTirelire().length;
-      await ecran('Saisie');
+      await ecran('Saisie manuelle');
       const intro = texte().includes('Une catégorie et une tirelire par opération ; pour la diviser');
       expect(texte().includes('Une catégorie par opération ; pour la diviser')).toBe(!intro);
       await cliquerExactement('Saisir une opération');
@@ -173,7 +173,7 @@ describe('#39 [niveau 3] point 5 : aucun choix de tirelire sans tirelire', () =>
       await saisir(tous<HTMLLabelElement>('main form.edit label.f').filter((x) => t(x).startsWith('Catégorie'))[1]!.querySelector('select')!, 'courses');
       expect(await cliquerExactement('Enregistrer')).toBe(true);
       // Saisir une dépense à la main.
-      await ecran('Saisie');
+      await ecran('Saisie manuelle');
       await cliquerExactement('Saisir une opération');
       await saisirQuiCommence('Libellé', 'Marché');
       await saisirQuiCommence('Montant', '5');

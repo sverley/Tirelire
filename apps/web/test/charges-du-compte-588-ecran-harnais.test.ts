@@ -37,7 +37,7 @@ describe('#588 · les écrans', () => {
     await allerA('Plan');
     const carte = () => tous('main .card').find((c) => t(c.querySelector('strong')) === 'Joint')!;
     expect(t(carte())).toContain('et des charges fixes payées de ce compte');
-    expect(tous('.proposition .ventilation .row', carte()).map(t)).toEqual(['Coursespart fixe 500,00 €', RESTE]);
+    expect(tous('.proposition .ventilation .row', carte()).map(t)).toEqual(['Coursesmontant fixe 500,00 €', RESTE]);
     await presser(tous('button', carte()).find((b) => t(b) === 'Détail')!);
     expect(tous('.orders .row', carte()).map(t)).toEqual(['Loyercharge fixe payée de ce compte 900,00 €', 'Courses 500,00 €']);
     await presser(tous('button', carte()).find((b) => t(b) === 'Modifier avant d’enregistrer')!);

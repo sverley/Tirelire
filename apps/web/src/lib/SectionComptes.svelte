@@ -7,9 +7,10 @@
   (`apresCompte`), et si le texte d'explication est affiché (l'assistant) ou replié (un écran).
 -->
 <script lang="ts">
+  import OrigineDesRaccourcis from './OrigineDesRaccourcis.svelte';
   import type { Snippet } from 'svelte';
   import type { Account } from '@tirelire/core';
-  import { ACCOUNT_KINDS, money, centsToInput, validityBadge, validityLabel } from './format';
+  import { ACCOUNT_KINDS, money, centsToInput, shortDate, validityBadge, validityLabel } from './format';
   import { montantAide } from './aides';
   import { NATURES_DE_COMPTE, SENS_DE_REGLEMENT, type SectionComptes } from './sectionComptes.svelte';
 
@@ -62,7 +63,7 @@
 
 {@render entete?.()}
 
-<div class="tete tete-compte"><span>Nom du compte</span><span>Banque</span><span>Numéro ou IBAN</span><span class="d">Solde actuel</span><span>Type</span><span></span></div>
+<div class="tete tete-compte"><span>Nom du compte</span><span>Banque</span><span>Numéro ou IBAN</span><span class="d">Solde initial</span><span>Type</span><span></span></div>
 
 {#snippet ligne(a: Account)}
   {#if a.kind === 'principal'}
@@ -127,6 +128,7 @@
       </button>
     {/each}
   </div>
+  <OrigineDesRaccourcis />
 {/if}
 <form class="edit" onsubmit={(e) => { e.preventDefault(); s.ajouter(); }}>
   <div class="grid">
@@ -136,8 +138,9 @@
         {#each NATURES_DE_COMPTE as k}<option value={k}>{ACCOUNT_KINDS[k]}</option>{/each}
       </select>
     </label>
-    <label class="f">Solde actuel <input bind:value={s.saisie.balance} inputmode="decimal" placeholder={s.aide ? montantAide(s.aide.balance) : undefined} /></label>
+    <label class="f">Solde initial <input bind:value={s.saisie.balance} inputmode="decimal" placeholder={s.aide ? montantAide(s.aide.balance) : undefined} /></label>
   </div>
+  <p class="muted small" style="margin:0">Le solde initial est celui du début de la période en cours, le {shortDate(s.debutDePeriode)}.</p>
   {#if s.saisieError}<div class="err">{s.saisieError}</div>{/if}
   <div class="actions" style="margin:0"><button class="btn primary" type="submit">Ajouter un compte</button></div>
 </form>

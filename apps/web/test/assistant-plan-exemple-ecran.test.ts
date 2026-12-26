@@ -233,7 +233,7 @@ describe('#418 · #324 — ce que l’assistant propose se corrige, sans navigat
     const lu = await resumeEtPlan([
       ['Numéro ou IBAN', () => saisirDans('input[aria-label="Marge minimum"]', 0, '450,00')],
       [
-        "Rentrées d'argent",
+        "Qu'est-ce qui rentre, et quand ?",
         async () => {
           const lignes = tous('main .ligne-flux').filter((l) => l.querySelector('input.jour'));
           const montant = (l: HTMLElement) => centimes((l.querySelector('input.mt') as HTMLInputElement).value);
@@ -265,7 +265,7 @@ describe('#418 · #324 — le résumé dit ce que dira le Plan, sur des budgets 
   it('[niveau 1] #324 point 4 (table #418, plan 8) — les quatre revenus à 100,00 € : chaque ligne non couverte et la marge négative sont dites, pas « Tout est finançable »', async () => {
     const lu = await resumeEtPlan([
       [
-        "Rentrées d'argent",
+        "Qu'est-ce qui rentre, et quand ?",
         async () => {
           for (let i = 0; i < 4; i++) await saisirDans('main .ligne-flux > input.mt', i, '100,00');
         },

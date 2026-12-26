@@ -50,10 +50,10 @@
 </script>
 
 {#snippet texte()}
-  Une catégorie dit à quoi sert une opération : les courses, le loyer, un salaire. Elle classe vos
-  opérations sans demander de tirelire. Une catégorie de dépense peut avoir une tirelire par défaut :
-  une opération ou un flux classé dans cette catégorie sans tirelire prend alors celle-là. Ce n’est
-  qu’un raccourci de saisie, pas un lien comptable.
+  Une catégorie dit à quoi sert une opération : les courses, le loyer, un salaire. Elle s’utilise
+  seule, sans tirelire. Une catégorie de dépense peut avoir une tirelire par défaut : une opération ou un
+  flux classé dans cette catégorie est alors payé par cette tirelire, sauf si vous en choisissez une
+  autre. Le Bilan compare ce que vous dépensez au montant par période de la tirelire, si elle en a un.
 {/snippet}
 
 {#if explicationRepliee}

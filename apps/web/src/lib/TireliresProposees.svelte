@@ -154,7 +154,7 @@
         <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
       </div>
     {:else}
-      <p class="small muted" style="margin:4px 0">Aucune opération reprise.</p>
+      <p class="small muted" style="margin:4px 0">Aucune opération rapprochée.</p>
     {/each}
     {#if operations.length > nb}
       <div class="row">

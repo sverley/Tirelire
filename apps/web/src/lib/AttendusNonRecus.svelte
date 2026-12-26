@@ -8,7 +8,7 @@
   lignes ne se gardent que dans ce composant, et ce qu'elles disent se lit sur le grand livre.
 -->
 <script lang="ts">
-  import { applyMatch, correctionRemovalIds, hidePlannedOperation, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
+  import { applyMatch, correctionRemovalIds, hidePlannedOperation, isChargeFlow, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
@@ -38,6 +38,9 @@
 
   const offertes = $derived(new Map(missing.map((m) => [cleDe(m), offeredOperations(app.ledger, m.flowId, m.expectedDate)])));
 
+  /** Les attendus d'une charge, qui se disent « pas encore payé » (#838, point 1). */
+  const charges = $derived(new Set(app.ledger.plannedFlows.filter(isChargeFlow).map((f) => f.id)));
+
   /** Le panneau ouvert, un seul à la fois ; son titre, figé à l'ouverture, nomme le flux et la date (D59). */
   let panneau = $state<{ cle: string; geste: 'reprendre' | 'saisir'; titre: string; montant: string; jour: string; toutes: boolean } | undefined>(undefined);
   /** Le refus d'un geste, sous la ligne qu'il visait. */
@@ -52,7 +55,7 @@
     panneau = {
       cle,
       geste,
-      titre: `${geste === 'reprendre' ? 'Reprendre une opération' : 'Saisir l’opération'} — ${m.name}, ${shortDate(m.expectedDate)}`,
+      titre: `${geste === 'reprendre' ? 'Rapprocher une opération' : 'Saisir l’opération'} — ${m.name}, ${shortDate(m.expectedDate)}`,
       montant: centsToInput(depart.amount),
       jour: depart.day,
       toutes: false,
@@ -84,11 +87,11 @@
     repondre(m, r.patch);
   }
 
-  const INVERSES: Record<OccurrenceAnswer['gesture'], string> = { resumed: 'Défaire la reprise', entered: 'Retirer la saisie', hidden: 'Rétablir l’opération prévue' };
+  const INVERSES: Record<OccurrenceAnswer['gesture'], string> = { resumed: 'Défaire le rapprochement', entered: 'Retirer la saisie', hidden: 'Rétablir l’opération prévue' };
 
   function reponseDite({ gesture, operation }: OccurrenceAnswer): string {
     if (gesture === 'hidden') return 'n’aura pas lieu';
-    return gesture === 'resumed' ? `reprise par l’opération du ${shortDate(operation.date)} de ${money(operation.amount)}` : `saisie le ${shortDate(operation.date)} pour ${money(operation.amount)}`;
+    return gesture === 'resumed' ? `rapprochée de l’opération du ${shortDate(operation.date)} de ${money(operation.amount)}` : `saisie le ${shortDate(operation.date)} pour ${money(operation.amount)}`;
   }
 
   function revenir(m: MissingFlowAlert, { gesture, operation }: OccurrenceAnswer) {
@@ -106,7 +109,7 @@
     {#each lignes as { m, cle, reponse } (cle)}
       {@const options = offertes.get(cle) ?? []}
       <div class="row" data-attendu={cle}>
-        <div class="label">{m.name}<span class="sub">attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)}</span>
+        <div class="label">{m.name}<span class="sub">{!reponse && charges.has(m.flowId) ? 'pas encore payé · ' : ''}attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)}</span>
           {#if reponse}<span class="sub attendu-reponse">{reponseDite(reponse)}</span>
           {:else if m.proposals?.length}<span class="sub">{m.proposals.length > 1 ? `${m.proposals.length} opérations se proposent` : '1 opération se propose'}</span>{/if}
         </div>
@@ -117,7 +120,7 @@
           <button class="btn small" type="button" onclick={() => revenir(m, reponse)}>{INVERSES[reponse.gesture]}</button>
         {:else}
           {#if options.length}
-            <button class="btn small" type="button" aria-expanded={panneau?.cle === cle && panneau.geste === 'reprendre'} onclick={() => basculer(m, 'reprendre')}>Reprendre une opération</button>
+            <button class="btn small" type="button" aria-expanded={panneau?.cle === cle && panneau.geste === 'reprendre'} onclick={() => basculer(m, 'reprendre')}>Rapprocher une opération</button>
           {/if}
           <button class="btn small" type="button" aria-expanded={panneau?.cle === cle && panneau.geste === 'saisir'} onclick={() => basculer(m, 'saisir')}>Saisir l’opération</button>
           <button class="btn small" type="button" onclick={() => repondre(m, hidePlannedOperation(app.ledger, m.flowId, m.expectedDate).patch)}>N’aura pas lieu</button>
@@ -126,6 +129,7 @@
       {#if !reponse && panneau?.cle === cle && panneau.geste === 'reprendre'}
         <form class="edit attached" use:revealed onsubmit={(e) => e.preventDefault()}>
           <p class="titre-panneau">{panneau.titre}</p>
+          <p class="small muted" style="margin:0">L’opération choisie compte à la place de l’opération prévue, qui ne compte plus.</p>
           {#each panneau.toutes ? options : options.slice(0, PREMIERES) as o (o.operation.id)}
             <div class="row operation-offerte">
               <div class="label">{o.operation.label}
@@ -133,7 +137,7 @@
                 {#if o.proposal}<span class="sub">se propose ({Math.round(o.proposal.score * 100)} %, {o.proposal.reasons.join(', ')})</span>{/if}
               </div>
               <div class={moneyClass(o.operation.amount)}>{money(o.operation.amount)}</div>
-              <button class="btn small" type="button" onclick={() => reprendre(m, o)}>Reprendre</button>
+              <button class="btn small" type="button" onclick={() => reprendre(m, o)}>Rapprocher</button>
             </div>
           {/each}
           {#if erreur?.cle === cle}<div class="err">{erreur.message}</div>{/if}

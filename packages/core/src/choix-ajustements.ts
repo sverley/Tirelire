@@ -67,7 +67,7 @@ export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, ge
   if (gesture === 'once') {
     if (p.code !== 'flowAdjustment') throw introuvable();
     const write = takeFlowOnce(ledger, today, p.flowId)!;
-    return { gesture, write, message: `L’opération « ${p.operationLabel} » du ${shortDate(p.observedDate!)} reprend « ${p.flowName} » du ${shortDate(p.occurrenceDate)}, cette fois seulement : le flux ne change pas.` };
+    return { gesture, write, message: `L’opération « ${p.operationLabel} » du ${shortDate(p.observedDate!)} est rapprochée de « ${p.flowName} » prévu le ${shortDate(p.occurrenceDate)}, cette fois seulement : le flux ne change pas.` };
   }
   if (gesture === 'withdraw') return { gesture, withdrawn: withdrawnAdjustmentAnswer(ledger, p.answer!.answerId) };
   if (gesture === 'refuse') return { gesture, write: refuseAdjustment(ledger, today, p.subject as RefusableSubject) };

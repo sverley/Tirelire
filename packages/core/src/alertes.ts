@@ -20,7 +20,7 @@
  * et aucune proposition qu'elle rend ne s'applique, pas même une reprise que D12 dit automatique.
  */
 import { lectureUnie } from './copies.js';
-import type { Cents, Id, ISODate, Ledger, Operation, Tirelire } from './model.js';
+import type { Cents, Id, ISODate, Ledger, Operation, Tirelire, PlannedFlow } from './model.js';
 import { alive } from './model.js';
 import { addDays, diffDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
@@ -577,6 +577,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
  */
 export function missingFlowAlerts(ledger: Ledger, today: ISODate, periodStart: ISODate): MissingFlowAlert[] {
   const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
+  const charges = chargeFlowIds(ledger);
   return missingFlows(ledger, addDays(periodStart, -ATTENDUS_AVANT), today).map(({ proposals, ...m }) => {
     const n = proposals?.length ?? 0;
     return {
@@ -584,11 +585,19 @@ export function missingFlowAlerts(ledger: Ledger, today: ISODate, periodStart: I
       ...m,
       ...(proposals ? { proposals: proposals.map((p) => ({ ...p, operationLabel: libelles.get(p.operationId) ?? '' })) } : {}),
       message:
-        `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, n’est pas reçu : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
+        `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, ${missingWords(charges.has(m.flowId))} : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
         (n ? ` ${n > 1 ? `${n} opérations se proposent` : '1 opération se propose'} encore pour lui.` : ''),
     };
   });
 }
+
+/** Un flux de charge : une sortie qui n'est pas un virement entre ses comptes (#838, point 1). Il se paie, il ne se reçoit pas. */
+export const isChargeFlow = (flow: Pick<PlannedFlow, 'kind' | 'amount'>): boolean => flow.kind !== 'transfer' && flow.amount < 0;
+
+const chargeFlowIds = (ledger: Ledger): Set<Id> => new Set(ledger.plannedFlows.filter(isChargeFlow).map((f) => f.id));
+
+/** Ce qui se dit d'une occurrence attendue dont la fenêtre est close (#838, point 1). */
+const missingWords = (charge: boolean): string => (charge ? 'n’est pas encore payé' : 'n’est pas reçu');
 
 const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent'] as const;
 
@@ -754,7 +763,7 @@ function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAle
     return (
       `${constate} Il vous est proposé ${change}${x.matchesOperation ? ' ; cette opération sera rapprochée de cette occurrence' : ''}.` +
       (x.standingOrder ? ` Votre banque l’exécute ${ordre ? 'à ce montant' : 'à cette date'} : le changer à la banque reste possible.` : '') +
-      (x.once ? ' Si ce n’est que cette fois, reprenez cette opération cette fois seulement : le flux ne change pas.' : ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».')
+      (x.once ? ' Si ce n’est que cette fois, rapprochez cette opération cette fois seulement : le flux ne change pas.' : ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».')
     );
   };
   return flowAdjustments(ledger, today).map((x) => ({
@@ -937,6 +946,7 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
   );
   const premiere = proposees.reduce((d, m) => (m.expectedDate < d ? m.expectedDate : d), today);
   const douteuses = new Map(proposees.length ? doubtedOccurrences(ledger, premiere, today).map((o) => [occurrenceKey(o.flowId, o.expectedDate), o]) : []);
+  const charges = chargeFlowIds(ledger);
   return proposees.map((m) => {
     const op = ops.get(m.operationId)!;
     const douteuse = m.resumedOperationId ? undefined : douteuses.get(occurrenceKey(m.flowId, m.expectedDate));
@@ -952,11 +962,11 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
       ...(saisie ? { resumedOperationLabel: saisie.label } : {}),
       ...(douteuse ? { windowEnd: douteuse.windowEnd } : {}),
       message:
-        `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut reprendre l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
+        `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut être rapprochée de l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
         (saisie ? `, par la saisie « ${saisie.label} » qui la corrige` : '') +
         (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.') +
         (douteuse
-          ? ` Si ${douteuse.proposals!.length > 1 ? 'aucune des opérations proposées pour elle n’est' : 'cette opération n’est pas'} la bonne, « ${flowName} » du ${shortDate(m.expectedDate)} n’est pas reçu : sa fenêtre s’est close le ${shortDate(douteuse.windowEnd)}.`
+          ? ` Si ${douteuse.proposals!.length > 1 ? 'aucune des opérations proposées pour elle n’est' : 'cette opération n’est pas'} la bonne, « ${flowName} » du ${shortDate(m.expectedDate)} ${missingWords(charges.has(m.flowId))} : sa fenêtre s’est close le ${shortDate(douteuse.windowEnd)}.`
           : ''),
     };
   });

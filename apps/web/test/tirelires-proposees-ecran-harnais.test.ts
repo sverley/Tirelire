@@ -91,7 +91,7 @@ describe('#459 · le bloc « Tirelires proposées »', () => {
     expect(taxe).toMatch(/La tirelire recevra 100,00/);
     expect(taxe).toContain('Elle part de zéro');
     await presser(bouton(ligne('Taxe'), 'Ses opérations (0)'));
-    expect(t(ligne('Taxe'))).toContain('Aucune opération reprise.');
+    expect(t(ligne('Taxe'))).toContain('Aucune opération rapprochée.');
     await presser(bouton(ligne('« Courses 0 »'), 'Ses opérations (6)'));
     expect(tous('.operation-proposition', ligne('« Courses 0 »')).map((x) => t(x))[0]).toContain('CARTE 0-13');
     await presser(bouton(bloc(), 'Voir les dépenses à classer (1)'));

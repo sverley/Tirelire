@@ -47,14 +47,14 @@ export type GenreDeFlux = 'income' | 'fixedCharge';
 /** Ce que la section dit de chaque genre : le titre de ses lignes dans l'assistant, le texte qui l'explique, ses refus. */
 export const GENRES_DE_FLUX: Record<GenreDeFlux, { titre: string; explication: string; sansNom: string; jourParDefaut: number }> = {
   income: {
-    titre: "Rentrées d'argent",
+    titre: 'Revenus',
     explication: 'Déclarez ce qui rentre, avec la date à laquelle ça tombe. Le montant se saisit en positif.',
     ...INCOME_CHARGE_RULES.income,
   },
   fixedCharge: {
     titre: 'Charges fixes',
     explication:
-      'Loyer, abonnements, mensualités : le montant est connu et il part chaque mois. Pas besoin de réserve — il suffit que le plan sache que cet argent est déjà engagé.',
+      'Loyer, abonnements, mensualités : le montant est connu et il part chaque mois. Pas besoin de tirelire — il suffit que le plan sache que cet argent est déjà engagé.',
     ...INCOME_CHARGE_RULES.fixedCharge,
   },
 };

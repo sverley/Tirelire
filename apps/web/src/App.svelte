@@ -197,7 +197,7 @@
         {#snippet geste()}
           <!-- Importer et saisir au même rang (#321) : l'import n'est qu'un des deux moyens (D57). -->
           <button class="btn small primary" aria-label="Importer un relevé" onclick={() => app.switchTab('import')}>Importer</button>
-          <button class="btn small primary" aria-label="Saisir une opération" onclick={() => app.go('entries')}>Saisir</button>
+          <button class="btn small primary" onclick={() => app.go('entries')}>Saisie manuelle</button>
         {/snippet}
         {#snippet detail()}
           <p>

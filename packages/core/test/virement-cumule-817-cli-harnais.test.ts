@@ -61,7 +61,7 @@ describe('[niveau 1] #817 · 12. la ligne de commande', () => {
     const l: Ledger = { ...L, accounts: L.accounts.map(({ openingBalance, openingDate, ...a }) => (a.id === 'livret' ? a : { ...a, openingBalance, openingDate })) as Ledger['accounts'], operations: L.operations.map((o) => (o.id === 'oct' ? { ...o, amount: -60000 } : o)) };
     const rendue = (await jouer(await poser(l), 'operation', '--operation', 'oct')).json()['transferSplit'];
     expect(rendue).toMatchObject(JSON.parse(JSON.stringify(transferSplits(l, DATE)[0])));
-    expect(rendue['unknownBalanceNote']).toMatch(/^Le solde de départ de « Livret » n’est pas connu : .* en plus, l’application ne sait pas dire/);
+    expect(rendue['unknownBalanceNote']).toMatch(/^Le solde initial de « Livret » n’est pas connu : .* en plus, l’application ne sait pas dire/);
     expect(rendue['message']).toContain(rendue['unknownBalanceNote']);
     expect(readAlerts(l, { today: DATE }).find((a) => a.code === 'transferSplit')!.message).toBe(rendue['message']);
   });

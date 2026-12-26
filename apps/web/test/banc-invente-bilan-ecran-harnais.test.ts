@@ -33,7 +33,7 @@ async function bilanDuBanc(): Promise<void> {
 describe('[niveau 2] #515 · T11, sur le banc', () => {
   it('[niveau 2] T11 préalable : le Bilan montre « Alimentation » et « Essence » avec leur cible, et des achats de la période restent à classer', async () => {
     await bilanDuBanc();
-    for (const nom of ['Alimentation', 'Essence']) expect(ligne(nom), nom).toContain('cible');
+    for (const nom of ['Alimentation', 'Essence']) expect(ligne(nom), nom).toContain('par période');
     const periode = readPeriods(comptes.ledger, { today: FIN })[0]!;
     const classees = new Set(alive(comptes.ledger.subOperations).map((s) => s.operationId));
     const aClasser = alive(comptes.ledger.operations).filter((o) => o.date >= periode.start && o.date <= periode.end && o.amount < 0 && !o.transferAccountId && !classees.has(o.id));

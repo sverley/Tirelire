@@ -292,7 +292,7 @@ describe('[niveau 2] #473 · points 5 et 6 — ce qui sort du Bilan, ce qui quit
     for (let i = 0; i < n; i++) {
       await presser(boutons()[i]!);
       const x = texte();
-      for (const motif of [/Soldes prévus/, /Attendus, non reçus/, /Échéances en manque/, /à virer/, /rien à virer ce mois-ci/, /Complément exceptionnel/, /Règlement :/, /à rapatrier/, /non couvertes par le solde/, /Total net à sortir/, /Écarts entre deux comptes/, /retenu /, /Non affecté sur le compte principal au/, /pointé sur le relevé/, /attendu, non reçu/])
+      for (const motif of [/Soldes prévus/, /Attendus, non reçus/, /Échéances en manque/, /à virer/, /rien à virer ce mois-ci/, /Complément exceptionnel/, /Règlement :/, /à rapatrier/, /non couvertes par le solde/, /Total net à sortir/, /Écarts entre deux comptes/, /retenu /, /Non affecté sur le compte principal au/, /rapproché d’une opération du relevé/, /attendu, non reçu/])
         expect(x, `${t(boutons()[i])} : ${motif}`).not.toMatch(motif);
       expect(titres().at(-1)).toBe('Le budget, période par période');
     }

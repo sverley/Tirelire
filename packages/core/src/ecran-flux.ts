@@ -66,7 +66,7 @@ export type IncomeChargeKind = 'income' | 'fixedCharge';
 
 /** Le refus d'un ajout sans nom, et le jour qu'un formulaire propose sans ligne d'aide, par genre. */
 export const INCOME_CHARGE_RULES: Record<IncomeChargeKind, { sansNom: string; jourParDefaut: number }> = {
-  income: { sansNom: 'Donnez un nom à cette rentrée d’argent.', jourParDefaut: 1 },
+  income: { sansNom: 'Donnez un nom à ce revenu.', jourParDefaut: 1 },
   fixedCharge: { sansNom: 'Donnez un nom à cette charge.', jourParDefaut: 5 },
 };
 

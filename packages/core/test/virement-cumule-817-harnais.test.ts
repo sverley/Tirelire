@@ -278,7 +278,7 @@ describe('[niveau 2] #817 · 15. un compte d’accueil au solde inconnu', () => 
   ];
   const inconnu = (operations: Operation[], flux = [ordre()], plus: Partial<Ledger> = {}) => livre([aout, temoin, ...operations], flux, { accounts, ...plus });
   const lu = (s: TransferSplit | undefined) => Object.fromEntries((s?.parts ?? []).map((p) => [p.tirelireId, [p.amount, p.advance, p.missing]]));
-  const DIT = 'Le solde de départ de « Livret » n’est pas connu : seuls les virements prévus et non reçus comptent comme un retard.';
+  const DIT = 'Le solde initial de « Livret » n’est pas connu : seuls les virements prévus et non reçus comptent comme un retard.';
   const lectures = ['2026-10-05', '2026-11-10'];
 
   it.each([

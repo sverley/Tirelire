@@ -24,7 +24,7 @@
   <div class="actions">
     {#if a('completePeriods')}
       <button class="btn small" type="button" onclick={gestes.importer}>Importer un relevé</button>
-      <button class="btn small" type="button" onclick={gestes.saisir}>Saisir une opération</button>
+      <button class="btn small" type="button" onclick={gestes.saisir}>Saisie manuelle</button>
     {/if}
     {#if a('toClassify')}<button class="btn small" type="button" onclick={() => gestes.nonClassees(-1)}>Classer ces dépenses</button>{/if}
     {#if aRelier}<button class="btn small" type="button" onclick={gestes.depense}>Relier une catégorie</button>{/if}

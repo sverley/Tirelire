@@ -1192,7 +1192,7 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel,
   if (form.activeTo) row.activeTo = form.activeTo;
   if (row.activeFrom && row.activeTo && row.activeFrom > row.activeTo) return non('La fin de validité est avant le début.');
   if (form.kind === 'goal') {
-    if (form.monthlyAmount === undefined) return non('Mensualité invalide.');
+    if (form.monthlyAmount === undefined) return non('Montant par période invalide.');
     row.monthlyAmount = form.monthlyAmount;
     if (form.amount !== undefined) row.amount = form.amount;
     return { ok: true, row };

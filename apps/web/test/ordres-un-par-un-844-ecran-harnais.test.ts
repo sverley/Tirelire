@@ -48,7 +48,7 @@ describe('[niveau 2] #844 · la carte du Plan', () => {
     expect(t(bloc('taxe'))).toContain('au montant du budget');
     await presser(bouton(bloc('vacances'), 'Garder mon ordre tel quel'));
     expect(flux('vacances').kept?.amount).toBe(16000);
-    expect(boutons(bloc('vacances'))).toEqual(['Reprendre la proposition', 'Corriger mon ordre']);
+    expect(boutons(bloc('vacances'))).toEqual(['Revenir à la proposition', 'Corriger mon ordre']);
   });
 
   it('point 6 : « Corriger mon ordre » ouvre le panneau dans le cadre de cet ordre, et lui seul', async () => {

@@ -184,10 +184,10 @@ describe('#488 · 8. dans le doute, la reprise se propose avec chacun, à l’é
     const ligne = tous('main .card > .row').find((r) => t(r.querySelector(':scope > button.label strong')) === 'VIR SEPA ARGENT POCHE LEA')!;
     expect(ligne, 'la ligne du virement n’est pas à l’écran').toBeTruthy();
     const texte = t(ligne.querySelector(':scope > button.label'));
-    expect(texte).toMatch(/Proposition : reprendre l’opération prévue « Argent de poche Léa »/);
-    expect(texte).toMatch(/Proposition : reprendre l’opération prévue « Argent de poche Léane »/);
+    expect(texte).toMatch(/Proposition : rapprocher de « Argent de poche Léa »/);
+    expect(texte).toMatch(/Proposition : rapprocher de « Argent de poche Léane »/);
     await presser(ligne.querySelector<HTMLButtonElement>(':scope > button.label')!);
-    const boutons = tous<HTMLButtonElement>('main button.primary').filter((b) => /^Reprendre l’opération prévue/.test(t(b)));
+    const boutons = tous<HTMLButtonElement>('main button.primary').filter((b) => /^Rapprocher de «/.test(t(b)));
     expect(boutons.map(t).sort()).toEqual([
       expect.stringMatching(/« Argent de poche Léa »/),
       expect.stringMatching(/« Argent de poche Léane »/),

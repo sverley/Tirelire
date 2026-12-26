@@ -69,7 +69,7 @@ const COMPTES = { menu: 'Comptes', titre: 'Comptes' };
 const TIRELIRES = { menu: 'Tirelires', titre: 'Tirelires' };
 const CATÉGORIES = { menu: 'Catégories', titre: 'Catégories' };
 const FLUX = { menu: 'Flux prévus', titre: 'Flux prévus' };
-const SAISIE = { menu: 'Saisie manuelle', titre: 'Saisie', onglet: 'Opérations' };
+const SAISIE = { menu: 'Saisie manuelle', titre: 'Saisie manuelle', onglet: 'Opérations' };
 
 /** Les panneaux que chaque écran doit avoir ouverts, sur les éléments que le harnais a créés. */
 const ÉCRANS: Array<{ menu: string; titre: string; couverture: Couverture[] }> = [

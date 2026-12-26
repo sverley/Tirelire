@@ -212,7 +212,7 @@ describe('[niveau 2] #629 · lire (points 3 à 6, 15)', () => {
     await offrir([], [{ ...GENERAL, scope: { accounts: ['acc-principal', 'disparu'] } }]);
     await ouvrir();
     expect(bloc('durationTotals').dataset['statut']).toBe('inconclusive');
-    expect(tous('button', bloc('durationTotals')).map(t)).toEqual(['Importer un relevé', 'Saisir une opération']);
+    expect(tous('button', bloc('durationTotals')).map(t)).toEqual(['Importer un relevé', 'Saisie manuelle']);
     expect(bloc('incomeSplit').dataset['statut']).toBe('notApplicable');
     expect(t(bloc('incomeSplit'))).toContain('le périmètre ne s’y applique pas');
     expect(t(tous('[data-laisse-de-cote]')[0])).toContain('« disparu »');

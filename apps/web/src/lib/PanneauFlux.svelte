@@ -26,6 +26,8 @@
     monthlyRhythm,
     flowFromOperations,
     flowPanelOccurrences,
+    orderPatternReading,
+    alsoRecognizedSays,
     readFlowPanel,
     recordFlowPanel,
     rhythmKnown,
@@ -175,6 +177,10 @@
     if ([...coches].some((id) => !proposees.has(id))) coches = new Set([...coches].filter((id) => proposees.has(id)));
   });
   const cochees = $derived(passees?.checked ?? []);
+  // Ce que le motif de l'ordre prendrait aussi (#874) : il suit le dernier flux valable, et rien ne s'écrit.
+  const motifLu = $derived(flux && flux.kind === 'transfer' ? orderPatternReading(app.ledger, flux, ids, cochees.map((o) => o.operation.id)) : undefined);
+  const aussi = $derived(motifLu?.others ?? []);
+  let vuesAussi = $state(TRANCHE);
   /** Celles qui ont une occurrence à reprendre : une opération désignée d'un mois décoché n'en a pas (#550, point 5). */
   const reprenables = $derived(occurrences.filter((o) => o.uncheckedMonth === undefined));
   const toutCoche = $derived(reprenables.length > 0 && reprenables.every((o) => coches.has(o.operation.id)));
@@ -247,8 +253,8 @@
     <h4>Occurrences passées</h4>
     {#if occurrences.length}
       <p class="small" style="margin:4px 0">
-        {cochees.length} cochée(s) sur {occurrences.length} : chacune cochée reprendra une occurrence du flux, à son enregistrement ; aucune autre n’est reprise.
-        {#if debut}Le flux commencera le {shortDate(debut)}{decocheesAvant ? ` : ${decocheesAvant > 1 ? `les ${decocheesAvant} occurrences décochées plus anciennes ne seront pas reprises` : 'l’occurrence décochée plus ancienne ne sera pas reprise'}` : ''}.{/if}
+        {cochees.length} cochée(s) sur {occurrences.length} : chacune cochée sera rapprochée d’une occurrence du flux, à son enregistrement, et comptera à sa place ; aucune autre n’est rapprochée.
+        {#if debut}Le flux commencera le {shortDate(debut)}{decocheesAvant ? ` : ${decocheesAvant > 1 ? `les ${decocheesAvant} occurrences décochées plus anciennes ne seront pas rapprochées` : 'l’occurrence décochée plus ancienne ne sera pas rapprochée'}` : ''}.{/if}
       </p>
       {#if reprenables.length}
         <div class="actions" style="margin:0">
@@ -257,14 +263,14 @@
       {/if}
       {#each occurrences.slice(0, vues) as o (o.operation.id)}
         <div class="row occurrence">
-          <label class="cocher" aria-label="Reprendre « {o.operation.label} » du {shortDate(o.operation.date)}">
+          <label class="cocher" aria-label="Rapprocher « {o.operation.label} » du {shortDate(o.operation.date)}">
             <input type="checkbox" checked={coches.has(o.operation.id)} onchange={() => basculer(o.operation.id)} />
           </label>
           <div class="label">{o.operation.label}
             <span class="sub">
-              {shortDate(o.operation.date)} · {{ untreated: 'non traitée', reconciled: 'rapprochée', locked: 'verrouillée' }[o.operation.state]}
-              {#if o.expectedDate} · reprendrait l’occurrence du {shortDate(o.expectedDate)} · écart de {o.days} jour(s){/if}
-              {#if o.uncheckedMonth !== undefined} · {MONTHS_FR[o.uncheckedMonth - 1]} n’est pas coché : aucune occurrence à reprendre{/if}
+              {shortDate(o.operation.date)} · {{ untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' }[o.operation.state]}
+              {#if o.expectedDate} · serait rapprochée de l’occurrence du {shortDate(o.expectedDate)} · écart de {o.days} jour(s){/if}
+              {#if o.uncheckedMonth !== undefined} · {MONTHS_FR[o.uncheckedMonth - 1]} n’est pas coché : aucune occurrence à rapprocher{/if}
               · écart de montant {o.gap === 0 ? 'nul' : money(o.gap)}
             </span>
           </div>
@@ -278,9 +284,34 @@
         </div>
       {/if}
     {:else}
-      <p class="small muted" style="margin:4px 0">Aucune opération n’est reconnue comme occurrence de ce flux : il s’enregistrera sans reprise.</p>
+      <p class="small muted" style="margin:4px 0">Aucune opération n’est reconnue comme occurrence de ce flux : il s’enregistrera sans rapprochement.</p>
     {/if}
   </div>
+{/snippet}
+
+{#snippet aussiReconnues()}
+  {#if motifLu?.missesDesignated}
+    <p class="small motif-manque" style="margin:4px 0">Le motif ne reconnaît plus un des virements dont on fait l’ordre : les virements suivants au même libellé ne seraient pas reconnus.</p>
+  {/if}
+  {#if aussi.length}
+    <div class="aussi-reconnues">
+      <h4>Le motif reconnaît aussi {aussi.length > 1 ? `${aussi.length} autres opérations déjà importées` : '1 autre opération déjà importée'}</h4>
+      {#each aussi.slice(0, vuesAussi) as o (o.operation.id)}
+        <div class="row aussi" style="align-items:flex-start">
+          <div class="label">{o.operation.label}
+            <span class="sub">{shortDate(o.operation.date)} · {alsoRecognizedSays(o, compteDe(flux?.counterpartAccountId))}</span>
+          </div>
+          <div class="num">{money(o.operation.amount)}</div>
+        </div>
+      {/each}
+      {#if aussi.length > vuesAussi}
+        <div class="row">
+          <div class="label sub">{vuesAussi} affichée(s) sur {aussi.length}</div>
+          <button class="btn small" type="button" onclick={() => (vuesAussi += TRANCHE)}>Afficher {Math.min(TRANCHE, aussi.length - vuesAussi)} de plus</button>
+        </div>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet effetVentilation()}
@@ -306,23 +337,25 @@
       <VentilationOrdre montant={Math.abs(ordre.amount)} allocation={orderAllocation(ordre, app.ledger.categories)} compte={ordre435.compte} {noms} charges={base.charges} />
       <ConsigneOrdre {ordre} constate />
       <p class="small" style="margin:4px 0">
-        L’enregistrer fait de cette opération la première occurrence de l’ordre, qu’elle reprend :
+        L’enregistrer rapproche cette opération de la première occurrence de l’ordre, et elle compte à sa place :
         {liveSubOperations(app.ledger.subOperations).some((s) => s.operationId === op.id) ? 'elle garde sa propre ventilation, et ne prend pas les parts de l’ordre.' : 'elle prend ses parts.'}
       </p>
       {#if ordre435.anciens.length && coches.size === 1 && coches.has(op.id)}
         {@const anciens = ordre435.anciens}
         <p class="small" style="margin:4px 0">
-          L’ordre commencera avec ce virement du {shortDate(op.date)} : {anciens.length > 1 ? `les ${anciens.length} virements plus anciens` : 'le virement plus ancien'} vers « {ordre435.compte} » ({anciens.map((o) => shortDate(o.date)).join(', ')}) ne {anciens.length > 1 ? 'seront' : 'sera'} pas repris.
+          L’ordre commencera avec ce virement du {shortDate(op.date)} : {anciens.length > 1 ? `les ${anciens.length} virements plus anciens` : 'le virement plus ancien'} vers « {ordre435.compte} » ({anciens.map((o) => shortDate(o.date)).join(', ')}) ne {anciens.length > 1 ? 'seront' : 'sera'} pas {anciens.length > 1 ? 'rapprochés' : 'rapproché'}.
         </p>
       {/if}
       {@render listeOccurrences()}
-      {#if erreur}<div class="err" role="alert">{erreur}</div>{/if}
+      {@render aussiReconnues()}
+      {#if !lecture.ok && lecture.message}<div class="err" role="alert">{lecture.message}</div>{:else if erreur}<div class="err" role="alert">{erreur}</div>{/if}
       {#if !panneau435}
         <div class="actions" style="margin:6px 0 0">
           <button class="btn primary" type="button" onclick={() => enregistrer()}>Enregistrer mon ordre permanent</button>
           <button class="btn small" type="button" onclick={() => (panneau435 = true)}>Modifier avant d’enregistrer</button>
         </div>
       {:else}
+        <label class="f">Motif de libellé (expression régulière) <input class="motif-ordre" bind:value={motif} oninput={() => (erreur = '')} /></label>
         <PanneauVentilation
           titre={`Enregistrer mon ordre permanent — ${ordre435.compte}`}
           montant={Math.abs(ordre.amount)}
@@ -335,7 +368,12 @@
             corrige435 = { montant: m, allocation: al };
             enregistrer();
           }}
-          onannuler={() => (panneau435 = false)}
+          onannuler={() => {
+            panneau435 = false;
+            motif = depart?.labelPattern ?? '';
+            corrige435 = undefined;
+            erreur = '';
+          }}
         />
       {/if}
     </div>
@@ -406,7 +444,7 @@
                 </label>
                 <label class="f">Forme
                   <select bind:value={p.forme} onchange={toucher}>
-                    <option value="fixed">Part fixe (€)</option>
+                    <option value="fixed">Montant fixe</option>
                     <option value="percent">Pourcentage</option>
                     <option value="variable">Le reste</option>
                   </select>
@@ -439,13 +477,14 @@
             <label class="f">Montant (€) <input bind:value={montant} inputmode="decimal" /></label>
             <label class="f check"><input type="checkbox" bind:checked={variable} /> Montant variable</label>
             <label class="f">Tolérance du montant (%) <input bind:value={tolerance} inputmode="decimal" /></label>
-            <label class="f">Fenêtre (jours) <input type="number" min="0" bind:value={fenetre} /></label>
+            <label class="f">Fenêtre de dates (± jours) <input type="number" min="0" bind:value={fenetre} /></label>
             <label class="f">Motif de libellé (expression régulière) <input bind:value={motif} /></label>
           </div>
           <p class="small muted" style="margin:4px 0">Le compte, le genre et le sens sont ceux de {ids.length > 1 ? 'ces opérations' : 'cette opération'}.</p>
         </fieldset>
       {/if}
       {@render listeOccurrences()}
+      {@render aussiReconnues()}
       {#if !lecture.ok && lecture.message}<div class="err" role="alert">{lecture.message}</div>{:else if refusMois}<div class="err" role="alert">{refusMois}</div>{:else if erreur}<div class="err" role="alert">{erreur}</div>{/if}
       <div class="actions" style="margin:6px 0 0">
         <button class="btn primary" type="submit" disabled={!rythmeConnu || !lecture.ok || !!refusMois}>{libelleEnregistrer}</button>
@@ -459,6 +498,8 @@
 
 <style>
   .panneau-flux h4 { margin: 8px 0 2px; font-size: 14px; }
+  .aussi-reconnues .label { min-width: 0; overflow-wrap: anywhere; }
+  .motif-ordre { max-width: 100%; }
   .panneau-flux .motif { font-family: monospace; overflow-wrap: anywhere; }
   .occurrence { align-items: flex-start; }
   .correction, .part-saisie { border: 1px solid var(--line, #ddd); border-radius: 8px; padding: 6px 8px; margin: 6px 0; min-width: 0; }

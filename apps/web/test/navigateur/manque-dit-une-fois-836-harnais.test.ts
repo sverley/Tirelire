@@ -63,7 +63,7 @@ describe.skipIf(!navigateur)('[niveau 3] #836 · à 375 px', () => {
   it('« Reprendre cette fois seulement » ne déborde pas', async () => {
     expect(await cliquer(page, 'À ajuster')).toBe(true);
     await pause();
-    expect(await page.evaluate(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Reprendre cette fois seulement'))).toBe(true);
+    expect(await page.evaluate(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Rapprocher cette fois seulement'))).toBe(true);
     const l = await largeur();
     expect(l.contenu).toBeLessThanOrEqual(l.ecran);
   });

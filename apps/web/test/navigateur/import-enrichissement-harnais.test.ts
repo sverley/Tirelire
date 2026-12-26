@@ -155,10 +155,10 @@ async function vérifierLÉcranSansOpération(page: Page, où: string) {
   await allerÀ(page, 'Opérations');
   await attendreTitre(page, 'Opérations');
   const é = await lireLÉcran(page);
-  const phrase = é.bloc.texte.replace('Importer un relevé', '').replace('Saisir une opération', '').trim();
+  const phrase = é.bloc.texte.replace('Importer un relevé', '').replace('Saisie manuelle', '').trim();
   expect(idéesAbsentes(phrase, IDÉES_DE_LA_PHRASE), `${où} : la phrase ne dit pas tout (« ${phrase} »)`).toEqual([]);
   expect((phrase.match(/[.!?](?=\s|$)/g) ?? []).length, `${où} : en une phrase (« ${phrase} »)`).toBe(1);
-  expect(é.bloc.boutons, `${où} : les deux moyens, et rien d'autre`).toEqual(['Importer un relevé', 'Saisir une opération']);
+  expect(é.bloc.boutons, `${où} : les deux moyens, et rien d'autre`).toEqual(['Importer un relevé', 'Saisie manuelle']);
   const rang = await page.evaluate(() => {
     const [a, b] = [...document.querySelectorAll('main [data-sans-operation] button')] as HTMLElement[];
     return { classes: [a?.className, b?.className], mêmeRangée: !!a && a.parentElement === b?.parentElement };
@@ -191,8 +191,8 @@ describe.skipIf(!navigateur)('#321 · l’import, un enrichissement et non un pr
       await menerLAssistant(page);
       await vérifierLÉcranSansOpération(page, 'après l’assistant');
 
-      expect(await cliquer(page, 'Saisir une opération')).toBe(true);
-      await attendreTitre(page, 'Saisie');
+      expect(await cliquer(page, 'Saisie manuelle')).toBe(true);
+      await attendreTitre(page, 'Saisie manuelle');
 
       await allerÀ(page, 'Opérations');
       await attendreTitre(page, 'Opérations');
@@ -210,8 +210,8 @@ describe.skipIf(!navigateur)('#321 · l’import, un enrichissement et non un pr
       await menerLAssistant(page);
       await vérifierLÉcranSansOpération(page, 'avant la première opération');
 
-      expect(await cliquer(page, 'Saisir une opération')).toBe(true);
-      await attendreTitre(page, 'Saisie');
+      expect(await cliquer(page, 'Saisie manuelle')).toBe(true);
+      await attendreTitre(page, 'Saisie manuelle');
       expect(await cliquer(page, 'Saisir une opération')).toBe(true);
       // Les aides de Saisie sont celles d'une même opération de l'exemple (#214) : « Dentiste (payé par Marie) », 80,00 €.
       await page.type('main input[placeholder="Dentiste (payé par Marie)"]', 'Boulangerie');
@@ -256,7 +256,7 @@ describe.skipIf(!navigateur)('#321 · l’import, un enrichissement et non un pr
       expect(apport, 'le bloc de ce que l’import apporte doit paraître').not.toBeNull();
       expect(apport!.items, 'trois apports, au même rang : U3, U4, U5').toHaveLength(3);
       const [u3, u4, u5] = apport!.items;
-      expect(idéesAbsentes(u3 ?? '', { rapprocher: /rapproch/i, 'un budget': /budget/i }), `U3 : « ${u3} »`).toEqual([]);
+      expect(idéesAbsentes(u3 ?? '', { comparer: /compar/i, 'un budget': /budget/i }), `U3 : « ${u3} »`).toEqual([]);
       expect(idéesAbsentes(u4 ?? '', { reconstruire: /reconstruire/i, 'un budget': /budget/i, 'l’historique': /historique/i }), `U4 : « ${u4} »`).toEqual([]);
       expect(idéesAbsentes(u5 ?? '', { classer: /class/i, analyser: /analys/i, 'sans budget': /sans budget/i }), `U5 : « ${u5} »`).toEqual([]);
       const bas = apport!.paragraphes.join(' ');
@@ -277,13 +277,13 @@ describe.skipIf(!navigateur)('#321 · l’import, un enrichissement et non un pr
       expect(bandeau, 'le bandeau des opérations anciennes doit paraître').not.toBeNull();
       expect(idéesAbsentes(bandeau!.texte, { importer: /import/i, saisir: /saisi/i }), `le bandeau ne nomme pas les deux moyens : « ${bandeau!.texte} »`).toEqual([]);
       const textes = bandeau!.boutons.map((b) => b.texte);
-      expect(textes.slice(0, 2)).toEqual(['Importer un relevé', 'Saisir une opération']);
+      expect(textes.slice(0, 2)).toEqual(['Importer un relevé', 'Saisie manuelle']);
       expect(textes[2]).toMatch(/^Lire au /);
       expect(bandeau!.boutons[0]?.classe, 'importer et saisir au même rang').toBe(bandeau!.boutons[1]?.classe);
       expect(bandeau!.deborde, 'le bandeau déborde à 375 px (C9)').toBe(false);
 
-      expect(await cliquerDansLeBandeau(page, 'Saisir une opération')).toBe(true);
-      await attendreTitre(page, 'Saisie');
+      expect(await cliquerDansLeBandeau(page, 'Saisie manuelle')).toBe(true);
+      await attendreTitre(page, 'Saisie manuelle');
     } finally {
       await page.close();
     }

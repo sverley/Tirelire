@@ -33,7 +33,7 @@ function courses(): Ledger {
 }
 
 /** Le texte de la ligne « Budget « … » » du Bilan. */
-const ligneCourses = () => t(tous('main .card > div').find((d) => t(d).startsWith('Budget « ') && t(d).includes('cible'))!);
+const ligneCourses = () => t(tous('main .card > div').find((d) => t(d).startsWith('Budget « ') && t(d).includes('par période'))!);
 
 describe('#497 — l’écart au budget suit la moyenne affichée', () => {
   it('[niveau 2] point 4 : à 3, 6 et 12 périodes, l’écart se calcule sur avg3, avg6, avg12', async () => {
