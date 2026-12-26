@@ -52,7 +52,7 @@ const { metafile } = await build({
   minifyWhitespace: true,
   legalComments: 'none',
   charset: 'utf8',
-  // sql.js et xlsx se disent en CommonJS : `require`, et le dossier où sql.js cherche son module.
+  // sql.js se dit en CommonJS : `require`, et le dossier où sql.js cherche son module.
   banner: {
     js: "import{createRequire as __creer}from'node:module';const require=__creer(import.meta.url),__dirname=import.meta.dirname,__filename=import.meta.filename;",
   },
