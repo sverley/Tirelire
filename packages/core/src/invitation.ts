@@ -8,7 +8,8 @@
  */
 import { LIEU } from '#lieu';
 import { sha256 } from '@noble/hashes/sha2';
-import { datasetKey, fromBase64Url, isDatasetKey, isKeyReplaced, needsNewInvitation, newDatasetKey, openMessage, sealMessage, toBase64Url } from './enveloppe.js';
+import { fromBase64Url, toBase64Url } from './chiffrement.js';
+import { datasetKey, isDatasetKey, isKeyReplaced, needsNewInvitation, newDatasetKey, openMessage, sealMessage } from './enveloppe.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { RELAY_RETENTION_DAYS, requestUnanswered } from './depots.js';
 import { CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_SANS_RELAIS } from './sauvegarde.js';
