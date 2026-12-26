@@ -1,5 +1,6 @@
 /**
- * #914, point 6 · Ce que la construction met dans le site est confronté aux avis publics : chaque paquet
+ * Harnais d'audit de #914, point 6 : test du codeur, retenu au niveau 2 comme le reste du point
+ * (`packages/gardes/publication-sure-914-harnais.test.mjs`). Ce que la construction met dans le site est confronté aux avis publics : chaque paquet
  * qui s'y trouve est une dépendance de production, ou l'un de ceux que `avis.mjs` nomme (`CONSTRUITES`).
  */
 import { execFile } from 'node:child_process';
@@ -22,7 +23,7 @@ const noms = (a: Arbre, vus = new Set<string>()): Set<string> => {
   return vus;
 };
 
-it('[niveau 4] chaque paquet du site construit est confronté aux avis publics', async () => {
+it('[niveau 2] chaque paquet du site construit est confronté aux avis publics', async () => {
   const sortie = mkdtempSync(path.join(tmpdir(), 'tirelire-914-site-'));
   try {
     const { NODE_ENV: _n, VITEST: _v, ...env } = process.env;

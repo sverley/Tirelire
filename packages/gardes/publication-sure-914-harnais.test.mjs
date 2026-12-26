@@ -1,7 +1,11 @@
 /**
- * #914 · Ce qui se publie vient de nous, et ne laisse rien sortir du téléphone : la signature d'un APK
- * publié, la sauvegarde d'Android, les actions figées, les droits de la CI, les avis publics sur les
- * dépendances livrées. Rien n'y sort de la machine : `pnpm` et l'API de GitHub y sont joués en local.
+ * Harnais d'audit de #914 : ce qui se publie vient de nous, et ne laisse rien sortir du téléphone.
+ * Composé des tests du codeur, complétés. La signature d'un APK publié, la sauvegarde d'Android, les
+ * actions figées, les droits de la CI, les avis publics sur les dépendances livrées — ce dernier point
+ * aussi dans `apps/web/test/dependances-livrees-914-harnais.test.ts`.
+ *
+ * Niveaux (D83) : 0 pour ce qui ne se rattrape pas, un secret qui paraît (point 1) ou une donnée qui sort
+ * du téléphone (point 3) ; 2 pour les règles que l'issue pose (points 1, 4, 5 et 6). Rien n'y sort de la machine : `pnpm` et l'API de GitHub y sont joués en local.
  */
 import assert from 'node:assert/strict';
 import { execFile, execFileSync, spawnSync } from 'node:child_process';
@@ -37,7 +41,7 @@ function actionsNonFigées(yaml) {
     .filter((v) => !/^["']?\.\//.test(v) && !/^[\w.-]+(?:\/[\w.-]+)+@[0-9a-f]{40} # v\d+(?:\.\d+)*\b/.test(v));
 }
 
-describe('[niveau 4] #914, point 4 · chaque action est désignée par l’empreinte complète d’un commit', () => {
+describe('[niveau 2] #914, point 4 · chaque action est désignée par l’empreinte complète d’un commit', () => {
   test('aucun workflow du dépôt n’emploie une action désignée autrement', () => {
     const fichiers = readdirSync(join(RACINE, '.github'), { recursive: true }).map(String).filter((f) => /\.ya?ml$/.test(f) && !f.startsWith('ISSUE_TEMPLATE'));
     assert.ok(fichiers.length >= 11, 'les workflows ne se trouvent plus');
@@ -56,7 +60,7 @@ describe('[niveau 4] #914, point 4 · chaque action est désignée par l’empre
 
 // ─── Point 5 : les droits ────────────────────────────────────────────────────────────────────────
 
-describe('[niveau 4] #914, point 5 · par défaut, un job de `ci.yml` ne fait que lire', () => {
+describe('[niveau 2] #914, point 5 · par défaut, un job de `ci.yml` ne fait que lire', () => {
   test('n’écrivent que les jobs qui posent un tag ou publient une release, et tous ceux-là', () => {
     assert.match(CI, /^permissions:\n {2}contents: read\n\n/m);
     const écrit = (lignes) => lignes.filter((l) => /^ {6}[a-z-]+: write\b/.test(l)).map((l) => l.trim().split(' #')[0]);
@@ -71,7 +75,7 @@ describe('[niveau 4] #914, point 5 · par défaut, un job de `ci.yml` ne fait qu
 
 // ─── Point 3 : la sauvegarde d'Android ───────────────────────────────────────────────────────────
 
-describe('[niveau 4] #914, point 3 · Android ne sauvegarde ni ne transfère rien de l’application', () => {
+describe('[niveau 0] #914, point 3 · Android ne sauvegarde ni ne transfère rien de l’application', () => {
   test('la sauvegarde est refusée ; les règles d’extraction excluent chaque domaine, au nuage comme au transfert', () => {
     const main = 'apps/web/android/app/src/main';
     const manifeste = lire(`${main}/AndroidManifest.xml`);
@@ -93,7 +97,7 @@ const SIGNATURE = join(RACINE, 'apps/web/android/keystore/signature.sh');
 const outils = ['keytool', 'openssl', 'bash'].filter((o) => spawnSync('sh', ['-c', `command -v ${o}`]).status !== 0);
 const sansOutils = outils.length && !process.env.TIRELIRE_STRICT ? `outils absents : ${outils.join(', ')}` : false;
 
-describe('[niveau 4] #914, point 1 · un APK ne se publie que signé par une autre clé que celle du dépôt', { skip: sansOutils }, () => {
+describe('[niveau 2] #914, point 1 · un APK ne se publie que signé par une autre clé que celle du dépôt', { skip: sansOutils }, () => {
   const MDP = 'motdepasse-invente-914';
   let secrets;
   const keytool = (...a) => execFileSync('keytool', a, { stdio: 'pipe' });
@@ -113,8 +117,7 @@ describe('[niveau 4] #914, point 1 · un APK ne se publie que signé par une aut
     const r = spawnSync('bash', [SIGNATURE, 'cle', join(d, 'cle')], { encoding: 'utf8', env: { ...env, ...donnés, GITHUB_OUTPUT: join(d, 'sortie'), GITHUB_STEP_SUMMARY: join(d, 'resume') } });
     const lu = (f) => (existsSync(join(d, f)) ? readFileSync(join(d, f), 'utf8') : '');
     const dit = r.stdout + r.stderr + lu('resume') + lu('sortie');
-    for (const [nom, v] of Object.entries(donnés)) if (v) assert.ok(!dit.includes(v), `la valeur de ${nom} paraît : ${dit}`);
-    return { code: r.status, publiable: lu('sortie').trim(), résumé: lu('resume'), écrite: existsSync(join(d, 'cle')) };
+    return { code: r.status, dit, publiable: lu('sortie').trim(), résumé: lu('resume'), écrite: existsSync(join(d, 'cle')) };
   }
   const refusée = (donnés, raison) => {
     const r = clé(donnés);
@@ -140,6 +143,20 @@ describe('[niveau 4] #914, point 1 · un APK ne se publie que signé par une aut
     refusée({ ...secrets, ANDROID_KEYSTORE_BASE64: b64(f) }, /clé de test du dépôt\./);
   });
 
+  test('[niveau 0] aucun secret ne paraît dans ce que le job écrit, clé acceptée, refusée ou qui ne s’ouvre pas', () => {
+    const cas = [
+      [secrets, /portent une clé de publication/],
+      [{ ...secrets, ANDROID_KEY_PASSWORD: '' }, /non renseigné/],
+      [{ ...secrets, ANDROID_KEYSTORE_PASSWORD: 'autre-invente' }, /ne s'ouvre pas/],
+      [{ ...secrets, ANDROID_KEY_ALIAS: 'nom-absent' }, /ne s'ouvre pas/],
+    ];
+    for (const [donnés, attendu] of cas) {
+      const { dit } = clé(donnés);
+      assert.match(dit, attendu);
+      for (const [nom, v] of Object.entries(donnés)) if (v) assert.ok(!dit.includes(v), `la valeur de ${nom} paraît`);
+    }
+  });
+
   test('une clé qui ne s’ouvre pas : non', () => {
     refusée({ ...secrets, ANDROID_KEYSTORE_BASE64: '%%%' }, /ne s'ouvre pas/);
     refusée({ ...secrets, ANDROID_KEYSTORE_PASSWORD: 'autre-invente' }, /ne s'ouvre pas/);
@@ -162,7 +179,7 @@ describe('[niveau 4] #914, point 1 · un APK ne se publie que signé par une aut
   });
 });
 
-describe('[niveau 4] #914, point 1 · sans clé de publication, la release sort sans APK', () => {
+describe('[niveau 2] #914, point 1 · sans clé de publication, la release sort sans APK', () => {
   const ctx = (publiable, forcée) => ({
     github: { event_name: forcée ? 'workflow_dispatch' : 'push', ref: forcée ? 'refs/heads/main' : 'refs/tags/v0.9', event: {} },
     inputs: forcée ? { version_forcee: true } : {},
@@ -182,11 +199,13 @@ describe('[niveau 4] #914, point 1 · sans clé de publication, la release sort 
     });
   }
 
-  test('l’APK ne se transmet qu’une fois sa signature constatée, et son journal ne sort qu’expurgé', () => {
+  test('l’APK ne se transmet qu’une fois sa signature constatée', () => {
     const étapes = jouer(CI, ctx('oui', false)).find((j) => j.nom === 'android').joués.map(commande);
     const construit = étapes.find((é) => /assembleRelease/.test(é));
     assert.ok(construit.indexOf('assembleRelease') < construit.indexOf('signature.sh apk') && construit.indexOf('signature.sh apk') < construit.indexOf('APK=$RUNNER_TEMP'));
+  });
 
+  test('[niveau 0] le journal d’une construction ratée ne sort, en commentaire, qu’expurgé des secrets', () => {
     // L'étape du commentaire, jouée : `gh` garde ce qu'on lui donne.
     const lignes = CI.split('\n');
     const début = lignes.findIndex((l) => l.includes('publier la fin du journal Gradle'));
@@ -214,7 +233,7 @@ const rapport = (...a) => ({ advisories: Object.fromEntries(a.map((x, i) => [i, 
 const PROD = rapport(avis('GHSA-aaaa', 'livree', 'high', { patched_versions: '<0.0.0', title: 'Faille `x` de @quelqu-un' }), avis('GHSA-bbbb', 'livree', 'moderate'));
 const DEV = rapport(avis('GHSA-cccc', 'svelte', 'critical'), avis('GHSA-dddd', 'vitest', 'critical'), avis('GHSA-eeee', 'workbox-build', 'high'), avis('GHSA-ffff', 'workbox-core', 'high'));
 
-describe('[niveau 4] #914, point 6 · une faille publiée dans une dépendance livrée ouvre une issue', () => {
+describe('[niveau 2] #914, point 6 · une faille publiée dans une dépendance livrée ouvre une issue', () => {
   test('graves et livrées seulement : ni une gravité modérée, ni un outil du poste', () => {
     assert.deepEqual(avisLivres(PROD, DEV).map((a) => a.id), ['GHSA-aaaa', 'GHSA-cccc', 'GHSA-ffff']);
   });
