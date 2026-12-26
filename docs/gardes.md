@@ -543,8 +543,8 @@ Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/we
   Témoin rouge : « témoin rouge · une archive sans son module SQLite ne lit plus un fichier »
 - **Vérification manuelle** · `VM-I9-apk` — Si la PR touche la construction de l'application (ses
   dépendances, Vite, Capacitor, le projet Android, les jobs de la CI qui construisent ou publient) :
-  construire l'APK depuis la branche en local (`pnpm build`, `npx cap sync android`, puis
-  `./gradlew assembleRelease` dans `apps/web/android`). Sinon, et notamment si elle ne touche que des
+  construire l'APK depuis la branche en local (`TIRELIRE_APK=1 pnpm build`, `npx cap sync android`,
+  puis `./gradlew assembleRelease` dans `apps/web/android`). Sinon, et notamment si elle ne touche que des
   tests, de l'outillage ou de la documentation : dire dans le compte rendu du codeur pourquoi la construction
   n'est pas atteinte, et ce qui dépend de ce qu'elle change. L'APK n'est vérifié que par sa
   construction : son comportement réel n'est pas analysé tant que l'APK est de côté au catalogue

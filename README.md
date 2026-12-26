@@ -75,7 +75,7 @@ L'application Android est le même code web emballé avec Capacitor (`apps/web/a
   s'installe par-dessus la précédente : même clé de test (voir `apps/web/android/keystore/README.md`).
 - Pour une vraie clé de publication : renseigner les secrets `ANDROID_KEYSTORE_*` (voir le même README).
 
-En local (Android Studio ou SDK installé) : `pnpm build && cd apps/web && npx cap sync android && npx cap open android`.
+En local (Android Studio ou SDK installé) : `TIRELIRE_APK=1 pnpm build && cd apps/web && npx cap sync android && npx cap open android`.
 
 ## Crochets git
 
