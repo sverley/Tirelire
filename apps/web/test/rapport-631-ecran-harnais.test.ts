@@ -34,10 +34,9 @@ async function poser(l: Ledger) {
 }
 async function ouvrir() {
   await allerA('Bilan');
-  await presser(tous('main [data-entree-rapport] button')[0]!);
 }
 async function choisirPatron(id: string) {
-  await presser(tous('[data-patron-lu]')[0]!);
+  await presser(tous('[data-bilan-affiche]')[0]!);
   await presser(tous(`[data-patron="${id}"]`)[0]!);
 }
 
@@ -50,7 +49,7 @@ describe('[niveau 2] #631 · l’écran', () => {
   it('[niveau 1] I10 · la liste offre les dédiés ; en toucher un ouvre le panneau, sans rien écrire ni changer le dernier patron', async () => {
     await poser(tousLesBlocs());
     await ouvrir();
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     expect(tous('[data-patron]').map((x) => x.dataset['patron'])).toEqual(['general', 'works', 'rental', 'children']);
     expect(t(tous('[data-patron="rental"] [data-precisions]')[0])).toBe('Demande ce qu’il doit lire');
     await presser(tous('[data-patron="rental"]')[0]!);
@@ -64,7 +63,7 @@ describe('[niveau 2] #631 · l’écran', () => {
     await presser(bouton('Annuler'));
     expect(h1()).not.toContain('Nouveau rapport');
     expect(lignes()).toEqual([]);
-    expect(localStorage.getItem('tirelire.dernierPatron')).toBe('general');
+    expect(localStorage.getItem('tirelire.dernierPatron')).toBeNull();
   });
 
   it('retenir, suivre le brouillon, enregistrer, modifier, supprimer', async () => {
@@ -89,11 +88,11 @@ describe('[niveau 2] #631 · l’écran', () => {
     await taper(nom(), 'Le studio');
     await presser(bouton('Enregistrer'));
     expect(lignes()).toMatchObject([{ name: 'Le studio', follows: 'rental', scope: { categories: ['maison', 'marche'] } }]);
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le studio');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le studio');
     expect(localStorage.getItem('tirelire.dernierPatron')).toBe(lignes()[0]!.id);
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     expect(t(tous(`[data-patron="${lignes()[0]!.id}"] [data-precisions]`)[0])).toBe('Suit « Gestion immobilière » · Maison, Marché');
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     await presser(bouton('Modifier'));
     expect(h1()).toBe('Modifier « Le studio »');
     await presser(bouton('Retirer « Marché »'));
@@ -101,7 +100,7 @@ describe('[niveau 2] #631 · l’écran', () => {
     expect(lignes()).toMatchObject([{ follows: 'rental', scope: { categories: ['maison'] } }]);
     await presser(bouton('Supprimer'));
     expect(lignes()).toEqual([]);
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Rapport général');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Rapport général');
   });
 
   it('[niveau 1] I3, I5 · un projet sans rien à retenir le dit, avec les deux voies ; un patron inconnu se lit comme tel', async () => {
@@ -183,7 +182,7 @@ describe('[niveau 2] #631 · l’écran', () => {
     }
     expect(demandes).toEqual([expect.stringContaining('Le studio')]);
     expect(lignes()).toMatchObject([BIEN]);
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le studio');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le studio');
   });
 
   it('[niveau 1] I10 · « Annuler » ou un autre patron revient au rapport lu, sans rien écrire (point 8)', async () => {
@@ -192,7 +191,7 @@ describe('[niveau 2] #631 · l’écran', () => {
     await choisirPatron('works');
     await presser(element('marche'));
     await presser(bouton('Annuler'));
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le studio');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le studio');
     await presser(bouton('Modifier'));
     await presser(element('marche'));
     await choisirPatron('general');
@@ -217,7 +216,7 @@ describe('[niveau 2] #631 · l’écran', () => {
 
   it('[niveau 1] I4 · avec des patrons à soi mais sans rien choisir, le rapport général s’ouvre, sans panneau (point 13)', async () => {
     await poserLeBien();
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Rapport général');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Rapport général');
     expect(tous('form.panneau')).toHaveLength(0);
   });
 
@@ -230,7 +229,7 @@ describe('[niveau 2] #631 · l’écran', () => {
       await presser(element(id));
       await presser(bouton('Enregistrer'));
     }
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     const [atelier, zinc] = lignes().sort((x, y) => x.name.localeCompare(y.name, 'fr'));
     expect(tous('[data-patron]').map((x) => x.dataset['patron'])).toEqual([atelier!.id, zinc!.id, 'general', 'works', 'rental', 'children']);
   });

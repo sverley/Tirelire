@@ -43,7 +43,7 @@ describe('[niveau 2] #616 · où elle s’ouvre', () => {
     await toucher('Ouvrir la conversation');
     expect(app.view).toBe('conversation');
     app.back();
-    expect(app.view).toBe('review');
+    expect(app.view).toBe('report');
   });
 
   it('2. sans copilote prêt, rien n’y mène, renseigné mais pas accepté compris ; retiré, aucun retour n’y ramène', async () => {

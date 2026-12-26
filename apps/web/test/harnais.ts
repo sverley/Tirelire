@@ -274,3 +274,20 @@ export async function cliquer(page: Page, texte: string): Promise<boolean> {
   if (trouvé) await new Promise((r) => setTimeout(r, 150));
   return trouvé;
 }
+
+/** Choisit, par le bouton de l'en-tête du Bilan (#895), une lecture « En détail », par le début de son titre. */
+export async function choisirLecture(page: Page, titre: string): Promise<boolean> {
+  const trouvé = await page.evaluate((t: string) => {
+    const bouton = document.querySelector<HTMLButtonElement>('main [data-bilan-affiche]');
+    if (bouton && bouton.getAttribute('aria-expanded') !== 'true') bouton.click();
+    return new Promise<boolean>((fin) =>
+      requestAnimationFrame(() => {
+        const b = [...document.querySelectorAll<HTMLButtonElement>('main [data-lecture]')].find((x) => x.textContent?.trim().startsWith(t));
+        b?.click();
+        fin(!!b);
+      }),
+    );
+  }, titre);
+  await new Promise((r) => setTimeout(r, 150));
+  return trouvé;
+}

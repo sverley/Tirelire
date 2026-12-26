@@ -14,7 +14,7 @@ import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore } from '@tirelire/core';
 import { CHAINE, CHAINE_REVENUS, SERIE, projetANiveaux } from '../categories-niveaux-565.js';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 
 const SQL = await initSqlJs();
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
@@ -144,7 +144,7 @@ describe.skipIf(!navigateur)('[niveau 1] #565 · les niveaux de catégories à 3
     await choisirEtMesurer(page, 'Plan, ventilation d’un ordre');
 
     await allerÀ(page, 'Bilan');
-    await cliquer(page, 'À ajuster');
+    await choisirLecture(page, 'À ajuster');
     await presser(page, '.series-reperees .ouvrir-series');
     await pause();
     await presser(page, '.serie .modifier');

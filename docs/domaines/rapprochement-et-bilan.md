@@ -52,6 +52,7 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    Il montre aussi l'avancement des objectifs, par la même lecture que le rapport (#475).
 4. Le **rapport** (glossaire, D101) reprend ce que le Plan, le suivi et le Bilan lisent déjà, dans l'ordre et sur
    le périmètre d'un patron. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). La ligne de
-   commande le rend ; il se lit depuis le Bilan, sur le dernier patron affiché sur l'appareil, un choix de
-   l'instance gardé hors du fichier (#629).
+   commande le rend ; l'onglet Bilan l'affiche, ou l'une de ses trois autres lectures, une à la fois, au choix
+   d'un seul bouton, et s'ouvre sur ce que l'appareil désigne, à défaut le dernier choisi, à défaut le Rapport
+   général, un choix de l'instance gardé hors du fichier (#895).
 5. L’année des tirelires — ce que chacune a reçu, payé et contient, période par période — se lit au Bilan, dans « Ce qui a été dépensé », sous « Vos tirelires, période par période » (#816).

@@ -2,7 +2,7 @@
 /** Harnais d'audit de #548 (1/2), sans navigateur : chaque avertissement du budget mène à ce qui le corrige, au Plan (points 1 à 5, 7) et dans l'assistant (point 6). */
 import { beforeEach, describe, expect, it } from 'vitest';
 import { computePlan, periodReadingDate, periodsAround, readPlanScreenWarnings, smoothingAnswer, validityState, writeSmoothingAnswer, type Ledger } from '@tirelire/core';
-import { allerA, app, cliquerExactement, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous, validerTelQuel } from './ecran';
+import { allerA, app, cliquerExactement, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous, validerTelQuel, lectureAffichee } from './ecran';
 import { LECTURE, quiNeTientPas, sansRevenu, sousLaMarge } from './avertissements-548-donnees';
 import { money } from '../src/lib/format';
 
@@ -206,7 +206,7 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     expect(t(b)).toBe('Voir dans « À ajuster »');
     await presser(b);
     expect(app.view).toBe('review');
-    expect(tous('main [data-groupes] [aria-pressed="true"]').map((x) => t(x).split(' ·')[0])).toEqual(['À ajuster']);
+    expect(lectureAffichee()).toBe('À ajuster');
     expect(actif().dataset['groupe']).toBe('ajuster');
     await revenir();
     expect(app.view).toBe('plan');
@@ -218,15 +218,15 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     expect(ligne.querySelector('button')).toBeNull();
   });
 
-  it('[niveau 3] « À ajuster » : le focus à l’ouverture par l’avertissement, pas au retour du rapport ; « ‹ Plan » reste', async () => {
+  it('[niveau 3] « À ajuster » : le focus à l’ouverture par l’avertissement, pas au retour d’un autre écran ; « ‹ Plan » reste', async () => {
     await poser(quiNeTientPas());
     writeSmoothingAnswer(app.store, smoothingAnswer(app.ledger, 'need-tf', '2026-10-15', [{ date: '2026-08-28', amount: 90000 }]));
     app.remove('needs', 'need-tf');
     await rendu();
     await presser(tous('main .avertissement button').find((b) => t(b) === 'Voir dans « À ajuster »')!);
     expect(actif().dataset['groupe']).toBe('ajuster');
-    await presser(tous('main [data-entree-rapport] button')[0]!);
-    expect(app.view).toBe('report');
+    app.go('accounts');
+    await rendu();
     app.retourner();
     await rendu();
     expect(app.view).toBe('review');

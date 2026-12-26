@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 import { livreCumule } from '../virement-cumule-817.js';
 
 const SQL = await initSqlJs();
@@ -48,12 +48,14 @@ describe.skipIf(!navigateur)('[niveau 1] #845 · à 375 px', () => {
   const mesure = () => page.evaluate(() => ({ contenu: document.documentElement.scrollWidth, ecran: document.documentElement.clientWidth, attend: document.querySelectorAll('[data-repartition-attend], [data-virement="waitingSplit"]').length, avance: document.querySelectorAll('[data-avance], [data-virement="advance"]').length }));
 
   it('au Bilan, puis au rapport', async () => {
-    await page.evaluate(() => document.querySelector<HTMLButtonElement>('[data-groupe="ajuster"]')!.click());
+    await choisirLecture(page, 'À ajuster');
     await pause();
     const bilan = await mesure();
     expect(bilan).toMatchObject({ ecran: 375, attend: 2 });
     expect(bilan.contenu).toBeLessThanOrEqual(375);
-    await page.evaluate(() => document.querySelector<HTMLButtonElement>('.entree-rapport')!.click());
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('main [data-bilan-affiche]')!.click());
+    await pause();
+    await page.evaluate(() => document.querySelector<HTMLButtonElement>('main [data-patron="general"]')!.click());
     await pause(600);
     const rapport = await mesure();
     expect(rapport.attend).toBe(2);

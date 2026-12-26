@@ -47,8 +47,12 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'plan', nom: 'Plan', par: 'onglet', point: 'Plan', marque: 'Bienvenue dans Tirelire', amorce: 'Construire mon budget' },
   { vue: 'operations', nom: 'Opérations', par: 'onglet', point: 'Opérations', marque: 'Opérations', amorce: 'Importer un relevé' },
   { vue: 'import', nom: 'Import', par: 'onglet', point: 'Import', marque: "Import d'un relevé", amorce: 'compte principal' },
-  { vue: 'review', nom: 'Bilan', par: 'onglet', point: 'Bilan', marque: 'Bilan', amorce: 'Construire mon budget' },
-  { vue: 'report', nom: 'Rapport', par: 'Bilan', point: 'Rapport', marque: 'Ce rapport n’a encore rien à lire', amorce: 'Importer un relevé' },
+  // Le Bilan (#895) : l'onglet ouvre le Rapport général ; au deuxième geste, la liste de son bouton nomme chaque
+  // lecture « En détail » et dit à quoi elle sert.
+  { vue: 'report', nom: 'Rapport', par: 'onglet', point: 'Bilan', marque: 'Ce rapport n’a encore rien à lire', amorce: 'Importer un relevé' },
+  { vue: 'review', nom: 'Où j’en suis', par: 'Bilan', point: 'Où j’en suis', marque: 'Où j’en suis', amorce: 'Construire mon budget' },
+  { vue: 'review', nom: 'À ajuster', par: 'Bilan', point: 'À ajuster', marque: 'À ajuster', amorce: 'Construire mon budget' },
+  { vue: 'review', nom: 'Ce qui a été dépensé', par: 'Bilan', point: 'Ce qui a été dépensé', marque: 'Ce qui a été dépensé', amorce: 'Importer un relevé' },
   { vue: 'more', nom: 'Configuration', par: 'onglet', point: 'Plus', marque: 'Configuration', amorce: 'Construire mon budget' },
   { vue: 'wizard', nom: 'Construire mon budget', par: 'Configuration', point: 'Lancer', marque: 'Le problème que Tirelire résout', amorce: 'Commencer' },
   { vue: 'accounts', nom: 'Comptes', par: 'Configuration', point: 'Comptes', marque: 'Comptes', amorce: 'Ajouter un compte' },
@@ -172,7 +176,7 @@ const lirePoint = (page: Page, libellé: string) =>
       boutons.find((x) => t(x.querySelector('strong')) === l) ?? boutons.find((x) => t(x) === l) ?? boutons.find((x) => t(x).includes(l));
     if (!b) return { point: '', annonce: '', description: '' };
     const ligne = b.closest('.row') ?? b;
-    return { point: t(b.querySelector('strong')) || t(b), annonce: t(ligne), description: t(ligne.querySelector('.sub')) };
+    return { point: t(b.querySelector('strong, .nom')) || t(b), annonce: t(ligne), description: t(ligne.querySelector('.sub, .phrase')) };
   }, libellé);
 
 /** Suit un point d'entrée par son libellé : un geste. */
@@ -219,6 +223,8 @@ async function visiter(page: Page, f: Fonction): Promise<Visite> {
   } else {
     await allerÀ(page, f.par === 'Configuration' ? 'Plus' : f.par);
     gestes = 1;
+    // Le Bilan : le premier geste est l'onglet ; le second, le bouton de l'en-tête puis la ligne de la liste.
+    if (f.par === 'Bilan') await page.evaluate(() => document.querySelector<HTMLElement>('main [data-bilan-affiche]')!.click());
     const lu = await lirePoint(page, f.point);
     point = lu.point || f.point;
     annonce = lu.annonce;

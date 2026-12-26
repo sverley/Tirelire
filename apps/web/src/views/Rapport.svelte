@@ -34,9 +34,12 @@
   import { gestesDuBloc } from '../lib/rapport/gestes';
   import { blocsVus, dernierPatron, noterLePatron, noterLesBlocs, ouverture, patrons } from '../lib/rapport/patrons.svelte';
   import CeQuiManque from '../lib/rapport/CeQuiManque.svelte';
-  import ChoixDuPatron from '../lib/rapport/ChoixDuPatron.svelte';
+  import { lectureRetenue } from '../lib/rapport/bilans';
   import PanneauPatron from '../lib/rapport/PanneauPatron.svelte';
   import type { BrouillonDePatron } from '../lib/rapport/brouillonDePatron';
+
+  /** Ce que la liste de l'en-tête demandait en ouvrant le rapport (#895) : un patron, ou `null` pour partir de rien. */
+  let { demande: aLArrivee }: { demande?: string | null | undefined } = $props();
 
   const tous = $derived([...patrons.miens, ...patrons.livres]);
   ouverture.relire();
@@ -145,6 +148,12 @@
   }
   function fermer() {
     erreur = '';
+    // Ouvert depuis une lecture, rien n'a été choisi : on y revient.
+    if (app.rapport.depuis) {
+      app.lecture = app.rapport.depuis;
+      app.view = 'review';
+      return;
+    }
     app.rapport = { patron: patron.id };
     void tick().then(() => document.querySelector<HTMLElement>('main h1')?.focus({ preventScroll: true }));
   }
@@ -157,13 +166,13 @@
   }
 
   /** Depuis la liste : un patron dédié ouvre le panneau ; un autre s'affiche, comme avant (#631, point 2). */
-  function toucher(id: string) {
+  export function toucher(id: string) {
     const p = tous.find((x) => x.id === id);
     if (p && demande(p)) void ouvrir({ titre: `Nouveau rapport : ${p.name}`, fourni: p.id, nom: p.name, scope: vide(), touche: true, ...composition(p), replie: true });
     else choisir(id);
   }
 
-  function partirDeRien() {
+  export function partirDeRien() {
     void ouvrir({ titre: 'Nouveau patron', nom: '', scope: vide(), touche: true, composition: { description: '', blocks: [] }, cles: [] });
   }
 
@@ -211,7 +220,13 @@
     const r = removeReportTemplate(app.ledger, patron.id);
     if (!r.ok || !confirm(`Supprimer le patron « ${patron.name} » ?`)) return;
     app.remove('reportTemplates', patron.id);
-    // Le patron désigné, s'il existe encore ; sinon le général.
+    // Le bilan désigné, s'il existe encore ; sinon le général.
+    const lecture = lectureRetenue(ouverture.id);
+    if (lecture) {
+      app.lecture = lecture;
+      app.view = 'review';
+      return;
+    }
     choisir(tous.find((p) => p.id === ouverture.id)?.id ?? 'general');
   }
 
@@ -244,9 +259,10 @@
 
   onMount(() => {
     // Un brouillon ne se retrouve qu'au retour d'un geste du rapport qu'il montrait.
-    const { bloc, brouillon: garde } = app.rapport;
-    app.rapport = { patron: patron.id, ...(bloc !== undefined && garde ? { brouillon: garde } : {}) };
-    noterLePatron(patron.id);
+    const { bloc, brouillon: garde, depuis } = app.rapport;
+    app.rapport = { patron: patron.id, ...(depuis ? { depuis } : {}), ...(bloc !== undefined && garde ? { brouillon: garde } : {}) };
+    if (aLArrivee === null) partirDeRien();
+    else if (aLArrivee !== undefined) toucher(aLArrivee);
     // Au retour d'un geste : le bloc quitté ; s'il n'a plus rien à dire, le titre, qui a changé.
     if (bloc === undefined) return;
     if (suites.some((s) => s.blocs.some((x) => x.cle === bloc))) montrerLaCible('data-cle', bloc);
@@ -257,8 +273,6 @@
   });
 </script>
 
-<p class="small"><a href="#top" style="min-width:44px" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('review'); }}>‹ Bilan</a></p>
-<ChoixDuPatron lu={patron} onchoisir={toucher} onvide={partirDeRien} />
 <p class="small muted" data-date-lue>Rapport lu au {shortDate(app.asOf)}</p>
 {#if brouillon}
   <h1 tabindex="-1" data-titre-panneau>{brouillon.titre}</h1>
@@ -266,14 +280,6 @@
   {#if !enAttente}<p class="titre-apercu" data-titre-rapport={rapport?.headline.state}>{titre}</p>{/if}
 {:else}
   <h1 tabindex="-1" data-titre-rapport={rapport?.headline.state}>{titre}</h1>
-  <div class="actions gestes" data-gestes-patron>
-    <button class="btn small" type="button" onclick={modifier}>Modifier ce patron</button>
-    {#if aMoi}
-      <button class="btn small" type="button" onclick={dupliquer}>Dupliquer</button>
-      <button class="btn small danger" type="button" onclick={supprimer}>Supprimer</button>
-    {/if}
-    <button class="btn small" type="button" aria-pressed={ouverture.id === patron.id} data-ouvrir-d-office onclick={() => (ouverture.id = ouverture.id === patron.id ? undefined : patron.id)}>{ouverture.id === patron.id ? '✓ Le rapport s’ouvre sur ce patron' : 'Ouvrir le rapport sur ce patron'}</button>
-  </div>
   {#if maj && maj.id === patron.id && patron.origin?.kind === 'linked'}
     <div class="card warn" data-mise-a-jour>
       <p><strong>Une mise à jour de l’application a changé la composition de ce patron.</strong></p>
@@ -344,6 +350,17 @@
       {#each reste as x, i (i)}<p class="small">{x.message}</p>{/each}
     </div>
   {/if}
+{/if}
+
+{#if !brouillon}
+  <div class="actions gestes" data-gestes-patron>
+    <button class="btn small" type="button" onclick={modifier}>Modifier ce patron</button>
+    {#if aMoi}
+      <button class="btn small" type="button" onclick={dupliquer}>Dupliquer</button>
+      <button class="btn small danger" type="button" onclick={supprimer}>Supprimer</button>
+    {/if}
+    <button class="btn small" type="button" aria-pressed={ouverture.id === patron.id} data-ouvrir-d-office onclick={() => (ouverture.id = ouverture.id === patron.id ? undefined : patron.id)}>{ouverture.id === patron.id ? '✓ Le rapport s’ouvre sur ce patron' : 'Ouvrir le rapport sur ce patron'}</button>
+  </div>
 {/if}
 
 <style>

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { build, preview, type Plugin, type PreviewServer } from 'vite';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import type { Ledger } from '@tirelire/core';
-import { RACINE, allerÀ, cliquer, navigateur } from '../harnais.js';
+import { RACINE, allerÀ, navigateur } from '../harnais.js';
 import { JOUR, pireCas } from '../rapport-629-donnees.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
@@ -60,7 +60,6 @@ describe.skipIf(!navigateur)('[niveau 1] C9 · #733 · composer sur un télépho
       localStorage.setItem('tirelire.blocsVus.q', '[]');
     }, vingt() as never, JOUR);
     await allerÀ(page, 'Bilan');
-    expect(await cliquer(page, 'Ce qu’il faut mettre en place à la banque')).toBe(true);
     const verifier = async () => {
       const m = await page.evaluate(mesurer);
       expect(m.scrollWidth, 'défile en largeur').toBeLessThanOrEqual(l);
@@ -73,7 +72,7 @@ describe.skipIf(!navigateur)('[niveau 1] C9 · #733 · composer sur un télépho
       await new Promise((r) => setTimeout(r, 150));
     };
     for (const id of ['q', 'p']) {
-      await presser('main button[data-patron-lu]');
+      await presser('main button[data-bilan-affiche]');
       await verifier();
       await presser(`[data-patron="${id}"]`);
       await verifier();

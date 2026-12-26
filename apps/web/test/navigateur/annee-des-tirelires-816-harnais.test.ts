@@ -10,7 +10,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { LEDGER_KEYS, LedgerStore, exampleLedger } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 
 const SQL = await initSqlJs();
 const pause = (ms = 200) => new Promise((r) => setTimeout(r, ms));
@@ -54,7 +54,7 @@ describe.skipIf(!navigateur)('#816 · « Vos tirelires, période par période »
     await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
     await pause(1_500);
     await allerÀ(page, 'Bilan');
-    expect(await cliquer(page, 'Ce qui a été dépensé')).toBe(true);
+    expect(await choisirLecture(page, 'Ce qui a été dépensé')).toBe(true);
     await pause();
     expect(await cliquer(page, '12 périodes')).toBe(true);
     await pause();

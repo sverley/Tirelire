@@ -5,7 +5,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REPORT_BLOCKS, REPORT_PATTERNS, SCOPED_REPORT_PATTERNS, exampleLedger, formatCents, readReport, type Ledger, type ReportPattern } from '@tirelire/core';
-import { allerA, app, attendre, ouvrirLApplication, presser, rendu, rouvrirLApplication, t, tous } from './ecran';
+import { allerA, app, attendre, ouvrirLApplication, presser, rendu, rouvrirLApplication, t, tous, lectureAffichee } from './ecran';
 import { JOUR, enPlace, patron, tousLesBlocs } from './rapport-629-donnees';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
@@ -28,7 +28,6 @@ async function poser(l: Ledger, jour = JOUR) {
 }
 async function ouvrir() {
   await allerA('Bilan');
-  await presser(tous('main [data-entree-rapport] button')[0]!);
 }
 async function offrir(miens: ReportPattern[], livres: readonly ReportPattern[] = REPORT_PATTERNS.filter((p) => !SCOPED_REPORT_PATTERNS.has(p.id))) {
   const { patrons } = await import('../src/lib/rapport/patrons.svelte');
@@ -43,21 +42,21 @@ beforeEach(async () => {
 });
 
 describe('[niveau 2] #629 · ouvrir (points 1 et 2)', () => {
-  it('[niveau 1] I3, I5 · base vide : l’entrée est sous « Construire mon budget », et le rapport dit ce qui le remplira, au même rang', async () => {
+  it('[niveau 1] I3, I5 · base vide : le rapport s’ouvre d’office, et dit ce qui le remplira, au même rang', async () => {
     await allerA('Bilan');
-    expect(t(document.querySelector('main')).indexOf('Construire mon budget')).toBeLessThan(t(document.querySelector('main')).indexOf('Rapport'));
     await ouvrir();
     expect(h1()).toBe('Ce rapport n’a encore rien à lire');
     expect(tous('main [data-amorce] button.primary').map(t)).toEqual(['Construire mon budget', 'Importer un relevé']);
     expect(blocs()).toEqual([]);
   });
-  it('l’entrée est au-dessus des groupes, qui ne changent pas', async () => {
+  it('un seul bouton, au-dessus du titre, dit le bilan affiché ; ni carte ni rangée de boutons (#895, point 1)', async () => {
     await poser(tousLesBlocs());
     await allerA('Bilan');
-    const [entree, groupes] = [tous('[data-entree-rapport]')[0]!, tous('[data-groupes]')[0]!];
-    expect(entree.compareDocumentPosition(groupes) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    expect(tous('[data-groupes] button').map((b) => t(b).split(' ·')[0])).toEqual(['Où j’en suis', 'À ajuster', 'Ce qui a été dépensé']);
-    expect(tous('[data-groupes] [aria-pressed="true"]').map(t)).toEqual(['Où j’en suis']);
+    const [bouton, ...autres] = tous('main [data-bilan-affiche]');
+    expect(autres).toEqual([]);
+    expect(bouton!.getAttribute('aria-label')).toBe('Bilan affiché : Rapport général. Choisir un autre bilan');
+    expect(bouton!.compareDocumentPosition(tous('main h1')[0]!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(tous('main [data-entree-rapport], main [data-groupes]')).toEqual([]);
   });
   it('le titre donne le total du cœur, et le nombre de chaque bloc, qui y amène', async () => {
     await poser(tousLesBlocs());
@@ -116,7 +115,7 @@ describe('[niveau 2] #629 · lire (points 3 à 6, 15)', () => {
     await poser(tousLesBlocs());
     await offrir([patron('a', [{ block: 'missingFlows' }, { block: 'durationTotals', options: { periods: 3 } }, { block: 'incomeSplit' }, { block: 'durationTotals', options: { periods: 'all' } }, { block: 'demain' }], { scope: undefined as never })].map(({ scope: _, ...p }) => p));
     await ouvrir();
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     await presser(tous('[data-patron="a"]')[0]!);
     expect(blocs()).toEqual(['missingFlows', 'durationTotals', 'incomeSplit', 'durationTotals']);
     expect(tous('main h2').map(t)).toEqual(['Ce que disent les comptes', 'À la banque', 'Ce que disent les comptes', 'Laissé de côté']);
@@ -241,8 +240,8 @@ describe('[niveau 2] #629 · agir (points 7 à 9)', () => {
     for (const [id, libelle, groupe] of [['oneOffTransfers', 'Ouvrir « À ajuster »', 'À ajuster'], ['adjustments', 'Ouvrir « À ajuster »', 'À ajuster'], ['missingFlows', 'Ouvrir « Où j’en suis »', 'Où j’en suis'], ['categorySpending', 'Ouvrir « Ce qui a été dépensé »', 'Ce qui a été dépensé'], ['budgetComparison', 'Ouvrir « Ce qui a été dépensé »', 'Ce qui a été dépensé']] as const) {
       await presser(bouton(libelle, bloc(id)));
       expect(app.view).toBe('review');
-      expect(t(tous('[data-groupes] [aria-pressed="true"]')[0])).toContain(groupe);
-      if (groupe === 'Ce qui a été dépensé') expect(t(tous('main [aria-pressed="true"]')[1])).toBe('6 périodes');
+      expect(lectureAffichee()).toBe(groupe);
+      if (groupe === 'Ce qui a été dépensé') expect(t(tous('main [aria-pressed="true"]')[0])).toBe('6 périodes');
       await revenu(id);
     }
 
@@ -306,17 +305,17 @@ describe('[niveau 2] #629 · agir (points 7 à 9)', () => {
 });
 
 describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
-  const nom = () => tous('[data-patron-lu]')[0]!;
+  const nom = () => tous('[data-bilan-affiche]')[0]!;
   const touche = async (key: string) => {
     document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     await rendu();
   };
-  it('un seul patron : son nom, sans rien à ouvrir', async () => {
+  it('un seul patron : la liste s’ouvre quand même, sur lui et les lectures « En détail » (#895)', async () => {
     await poser(tousLesBlocs());
     await offrir([]);
     await ouvrir();
-    expect(nom().tagName).toBe('P');
-    expect(t(nom())).toBe(GENERAL.name);
+    await presser(nom());
+    expect(tous('#liste-des-bilans .eyebrow').map(t)).toEqual(['Patrons de l’application', 'En détail']);
   });
   it('plusieurs : les siens d’abord, puis ceux de l’application ; en toucher un l’affiche, l’annonce, et n’écrit rien', async () => {
     await poser(tousLesBlocs());
@@ -326,7 +325,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
     expect(nom().getAttribute('aria-expanded')).toBe('false');
     await presser(nom());
     expect(nom().getAttribute('aria-expanded')).toBe('true');
-    expect(tous('#liste-des-patrons .eyebrow').map(t)).toEqual(['Vos patrons', 'Patrons de l’application']);
+    expect(tous('#liste-des-bilans .eyebrow').map(t)).toEqual(['Vos patrons', 'Patrons de l’application', 'En détail']);
     expect(tous('[data-patron]').map((x) => x.dataset['patron'])).toEqual(['b', 'c', 'general']);
     expect(tous('[data-patron="c"] .phrase')).toHaveLength(0);
     expect(tous('[data-patron][aria-current="true"]').map(t)[0]).toContain('✓ affiché');
@@ -336,7 +335,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
     await touche('ArrowDown');
     expect((document.activeElement as HTMLElement).dataset['patron']).toBe('c');
     await touche('Escape');
-    expect(tous('#liste-des-patrons')).toHaveLength(0);
+    expect(tous('#liste-des-bilans')).toHaveLength(0);
     expect(document.activeElement).toBe(nom());
     await presser(nom());
     await presser(tous('[data-patron="b"]')[0]!);
@@ -367,13 +366,13 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
     app.asOf = JOUR;
     await offrir([]);
     await ouvrir();
-    expect(t(nom())).toBe(GENERAL.name);
+    expect(t(nom())).toBe(`${GENERAL.name} ▾`);
 
     const lire = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('refusé'); });
     const ecrire = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('refusé'); });
     await allerA('Plan');
     await ouvrir();
-    expect(t(nom())).toBe(GENERAL.name);
+    expect(t(nom())).toBe(`${GENERAL.name} ▾`);
     lire.mockRestore();
     ecrire.mockRestore();
   });

@@ -7,7 +7,7 @@
  * Niveau (D83) : 2, ce que l'écran demande, refuse, dit et écrit (points 1, 5, 7, 8, 9 et 10).
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { app, arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous, validerTelQuel } from './ecran';
+import { app, arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous, validerTelQuel, allerAuBilan } from './ecran';
 
 const etiquette = (libelle: string, dans: ParentNode) => tous('label', dans).find((l) => t(l).startsWith(libelle));
 async function poser(e: HTMLInputElement | HTMLSelectElement, valeur: string | boolean) {
@@ -158,7 +158,7 @@ describe('[niveau 2] #626 — l’assistant, les Opérations, le Bilan', () => {
     await presser(bouton('CHEQUE', lue)!);
     await presser(bouton('Reprendre une occurrence')!);
     expect(t(document.querySelector('main')!)).toContain('Location d’été, mai à août 2026');
-    await ecran('Bilan');
+    await allerAuBilan('Où j’en suis');
     const point = document.querySelector<HTMLElement>('main [data-saison]')!;
     expect(t(point)).toContain('Location d’été, mai à août 2026');
     expect(t(point)).toContain('1 versement, dont 1 à confirmer · 8 100,00 € encore attendus');

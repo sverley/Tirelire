@@ -1,39 +1,40 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { ouverture as patronDOuverture } from '../lib/rapport/patrons.svelte';
+  import { ouverture } from '../lib/rapport/patrons.svelte';
+  import { pointsAAjuster, repereDeLecture, titreDeLecture, type Lecture } from '../lib/rapport/bilans';
   import { app } from '../lib/state.svelte';
   import { montrerLaCible } from '../lib/actions';
-  import RetourConfiguration from '../lib/RetourConfiguration.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import BilanSituation from '../lib/BilanSituation.svelte';
   import BilanAjuster from '../lib/BilanAjuster.svelte';
   import RelierCategories from '../lib/RelierCategories.svelte';
-  import { seriesProposees } from '../lib/seriesEcartees.svelte';
-  import { propositionsProposees } from '../lib/propositionsEcartees.svelte';
-  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, proposalKey, readAdoption, readBilanOpening, hasImportedOperations, readDetectedSeries, readTirelireProposals, readToAdjust, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
+  import { alive, durationPeriods, readDurationTotals, readBudgetComparison, reviewProvisionsAt, reviewReplenishments, reviewRowShown, reviewVariableCharges, adoptSuggestion, proposalKey, readAdoption, readBilanOpening, hasImportedOperations, REVIEW_HORIZONS, DEFAULT_REVIEW_HORIZON, isTirelireLine, type CategoryReview, type BudgetLine, type Duration } from '@tirelire/core';
   import BarreEtCible from '../lib/graphiques/BarreEtCible.svelte';
   import BarresParPeriode from '../lib/graphiques/BarresParPeriode.svelte';
   import BilanSynthese from '../lib/BilanSynthese.svelte';
   import TirelireParPeriode from '../lib/TirelireParPeriode.svelte';
 
   /*
-   * Les trois groupes du Bilan (#473, point 1, D96) : un seul affiché à la fois, « Où j'en suis » à
-   * chaque ouverture de l'écran. Le choix est un curseur de l'écran : il ne change pas la date de
-   * lecture et ne se garde pas d'une visite à l'autre.
+   * Les trois lectures « En détail » du Bilan (#473, D96, #895) : une à la fois, celle que dit `app.lecture`, que
+   * le bouton du haut choisit.
    */
-  type Groupe = 'situation' | 'ajuster' | 'depense';
-  // Sauf au retour de la liste qu'une ligne « non classé » a ouverte (#563, point 9) : la même durée, au même groupe.
+  // Au retour de la liste qu'une ligne « non classé » a ouverte (#563, point 9) : la même durée, à la même lecture.
   const auRetour = app.bilanAuRetour;
   app.bilanAuRetour = undefined;
-  // Ou ouvert par un geste du rapport, sur le groupe et la durée qu'il nomme (#629, point 7).
+  // Ou ouvert par un geste d'un autre écran, sur la lecture et la durée qu'il nomme (#629, point 7).
   const duRapport = auRetour ? undefined : app.groupeDuBilan;
   app.groupeDuBilan = undefined;
-  // Ouvert par un avertissement du Plan (#548) : le focus est sur le groupe qu'il nomme, à cette ouverture-là
-  // seulement, pas quand on revient au Bilan d'un autre écran.
+  // Ouvert par un avertissement du Plan (#548) : le focus est sur le titre de la lecture qu'il nomme, à cette
+  // ouverture-là seulement, pas quand on revient au Bilan d'un autre écran.
   const demande = app.aCorriger;
   app.aCorriger = undefined;
+  if (auRetour) app.lecture = 'depense';
+  else if (duRapport) app.lecture = duRapport.groupe;
+  else if (demande?.quoi === 'ajuster') app.lecture = 'ajuster';
   onMount(() => montrerLaCible('data-groupe', demande?.quoi === 'ajuster' ? 'ajuster' : undefined));
-  let groupe = $state<Groupe>(auRetour ? 'depense' : (duRapport?.groupe ?? 'situation'));
+  const groupe = $derived(app.lecture);
+  ouverture.relire();
+  const dOffice = $derived(ouverture.id === repereDeLecture(groupe));
 
   /*
    * La durée lue par « Ce qui a été dépensé » (#563) : ses périodes sont celles du cœur (#560). Une durée
@@ -85,12 +86,6 @@
     app.bilanAuRetour = { duree, showIncome };
     app.go('operations');
   }
-  /** L'entrée du rapport (#629, point 1) : il s'ouvre en haut. */
-  function ouvrirLeRapport() {
-    app.rapport = app.rapport.patron && !patronDOuverture.id ? { patron: app.rapport.patron } : {};
-    app.go('report');
-    window.scrollTo(0, 0);
-  }
   /** La comparaison au budget, lue au cœur (D89, #534) : ce que chaque ligne peut conclure, et ce qui reste à classer. */
   const comparaison = $derived(readBudgetComparison(app.ledger, periods, periods.length, app.asOf));
   const rows = $derived(comparaison.lines.filter((l) => reviewRowShown(l.review, showIncome)));
@@ -110,15 +105,11 @@
   const hasOps = $derived(app.ledger.operations.some((o) => !o.deletedAt));
   /** Les blocs « Séries repérées » (#458, point 1) et « Tirelires proposées » (#459, point 1) : la condition est lue au cœur. */
   const hasImported = $derived(hasImportedOperations(app.ledger));
-  /** Les trois groupes ou l'accueil, et si un budget a été commencé (#705) : lu au cœur. */
-  const ouverture = $derived(readBilanOpening(app.ledger, app.asOf));
+  /** Les lectures ou l'accueil, et si un budget a été commencé (#705) : lu au cœur. */
+  const accueil = $derived(readBilanOpening(app.ledger, app.asOf));
 
-  /** « À ajuster », lu au cœur (#473, point 3), et son nombre de points, séries (vi) et tirelires (vii) proposées comprises. */
-  const aAjuster = $derived(readToAdjust(app.ledger, app.asOf));
-  const seriesLues = $derived(hasImported ? readDetectedSeries(app.ledger, app.asOf) : undefined);
-  const nbSeries = $derived(seriesLues ? seriesProposees(seriesLues.series).length : 0);
-  const nbTirelires = $derived(seriesLues ? propositionsProposees(readTirelireProposals(app.ledger, app.asOf, seriesLues).proposals).length : 0);
-  const nbAAjuster = $derived(aAjuster.count + nbSeries + nbTirelires);
+  const ajuster = $derived(pointsAAjuster(app.ledger, app.asOf));
+  const aAjuster = $derived(ajuster.aAjuster);
 
   const keyOf = (l: BudgetLine) => { const r = l.review; return `${r.categoryId ?? ''}|${r.tirelireId ?? ''}|${r.withoutSubcategory ?? ''}`; };
   const tirelireName = (id: string | undefined) => tirelires.find((e) => e.id === id)?.name;
@@ -150,9 +141,13 @@
    */
   /** La proposition que « À ajuster » montre d'abord, quand une ligne y mène (#570, point 12). */
   let propositionOuverte = $state<string | undefined>(undefined);
-  function choisirGroupe(g: Groupe, proposition?: string) {
+  // Quittée par le bouton du haut, « À ajuster » ne rouvre pas la proposition d'avant.
+  $effect(() => {
+    if (groupe !== 'ajuster') propositionOuverte = undefined;
+  });
+  function choisirGroupe(g: Lecture, proposition?: string) {
     propositionOuverte = proposition;
-    groupe = g;
+    app.lecture = g;
   }
 
   function adopt(r: CategoryReview) {
@@ -170,19 +165,9 @@
   <button class="btn small" type="button" aria-expanded={relier?.tirelireId === id && !relier.rattacher} onclick={() => ouvrirRelier(id, false)}>Relier une catégorie</button>
 {/snippet}
 
-{#snippet entreeDuRapport()}
-  <div data-entree-rapport>
-    <button class="card entree-rapport" type="button" onclick={ouvrirLeRapport}>
-      <span><strong>Rapport</strong><span class="sub small muted">Ce qu’il faut mettre en place à la banque, ce que disent les comptes et ce qu’il y aurait à ajuster, sur une page.</span></span>
-      <span class="muted" aria-hidden="true">›</span>
-    </button>
-  </div>
-{/snippet}
+<h1 tabindex="-1" data-groupe={groupe}>{titreDeLecture(groupe)}</h1>
 
-{#if app.ouvertDuPlan}<RetourConfiguration />{/if}
-<h1 style="margin-bottom:10px">Bilan</h1>
-
-{#if !ouverture.showsGroups}
+{#if !accueil.showsGroups}
   <div class="card accent">
     <p style="margin-top:0">Le Bilan lira votre budget, période par période, dès qu’il y en aura un ; et ce que vous avez dépensé dès qu’il y aura des opérations, importées ou saisies.</p>
     <div class="actions" style="margin-bottom:0">
@@ -190,19 +175,11 @@
       <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
     </div>
   </div>
-  {@render entreeDuRapport()}
 {:else}
-  {@render entreeDuRapport()}
-  <div class="actions groupes" style="margin-top:0" data-groupes>
-    <button class="btn" class:primary={groupe === 'situation'} aria-pressed={groupe === 'situation'} onclick={() => choisirGroupe('situation')}>Où j’en suis</button>
-    <button class="btn" data-groupe="ajuster" class:primary={groupe === 'ajuster'} aria-pressed={groupe === 'ajuster'} onclick={() => choisirGroupe('ajuster')}>À ajuster{nbAAjuster > 0 ? ` · ${nbAAjuster}` : ''}</button>
-    <button class="btn" class:primary={groupe === 'depense'} aria-pressed={groupe === 'depense'} onclick={() => choisirGroupe('depense')}>Ce qui a été dépensé</button>
-  </div>
-
   {#if groupe === 'situation'}
     <BilanSituation />
   {:else if groupe === 'ajuster'}
-    <BilanAjuster {aAjuster} nbPoints={nbAAjuster} {hasImported} ouvrir={propositionOuverte} />
+    <BilanAjuster {aAjuster} nbPoints={ajuster.nombre} {hasImported} ouvrir={propositionOuverte} />
   {:else if hasOps}
     <div class="actions" style="margin-top:0">
       {#each REVIEW_HORIZONS as n}
@@ -362,14 +339,18 @@
     </div>
   {/if}
   {:else}
-    <h2>Ce qui a été dépensé</h2>
-    <div class="empty">Avec des opérations, importées ou saisies, le Bilan ajoutera ici ce qui a été dépensé{ouverture.budgetStarted ? ', face à ce budget' : ''}.</div>
+    <div class="empty">Avec des opérations, importées ou saisies, le Bilan ajoutera ici ce qui a été dépensé{accueil.budgetStarted ? ', face à ce budget' : ''}.</div>
   {/if}
 {/if}
 
+<div class="actions" data-gestes-bilan>
+  <button class="btn small" style="min-height:44px" type="button" aria-pressed={dOffice} data-ouvrir-d-office onclick={() => (ouverture.id = dOffice ? undefined : repereDeLecture(groupe))}>{dOffice ? '✓ Le Bilan s’ouvre sur' : 'Ouvrir le Bilan sur'} « {titreDeLecture(groupe)} »</button>
+</div>
+
 <style>
-  .entree-rapport { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 44px; text-align: left; cursor: pointer; }
-  .entree-rapport .sub { display: block; }
+  h1 { margin-bottom: 10px; }
+  h1:focus { outline: none; }
+  h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   /* La barre d'une sous-catégorie part du même bord que celle d'une catégorie principale : une même longueur dit partout le même montant. */
   .barre-de-ligne { margin-left: calc(-1 * min(var(--crans, 0), 3) * 20px); }
 </style>

@@ -79,6 +79,7 @@ import {
   direLaissees,
   VentilationProtegee,
   writeEcriture,
+  reportPatterns,
 } from '@tirelire/core';
 import type { LedgerKey } from '@tirelire/core';
 import { flushSync } from 'svelte';
@@ -97,7 +98,8 @@ import {
 } from './brouillon';
 import { EnregistrementRefuse, EtatPlusRecent, eraseStore, JeuRetire, lireUnFichier, openStore, OuvertureRefusee, preparerUnJeu, scellerLEtat, type OpenedStore } from './db';
 import { viderLesAbris } from './abri';
-import { oublierLesReperes } from './rapport/reperes';
+import { cleDuRepere, DERNIER, lireRepere, oublierLesReperes, OUVERTURE } from './rapport/reperes';
+import { lectureRetenue, type Lecture } from './rapport/bilans';
 import { accueillir, creerLeJeu, DejaTenu, JeuRefuse, jeuAOuvrir, lieuDe, lireLesJeux, PREMIER, problemeDeNom, renommerLeJeu, retenirLeJeu, retirerLeJeu, type Jeu, type Tenus } from './jeux';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
 import { signauxApres } from './horlogesEnAvance';
@@ -246,7 +248,13 @@ class AppState {
    * Le rapport (#629) : le patron affiché, pour qu'un retour le retrouve même si l'appareil ne garde rien, et le
    * bloc que l'utilisateur a quitté par un geste, où l'écran revient (point 7).
    */
-  rapport = $state.raw<{ patron?: string; bloc?: string; brouillon?: BrouillonDePatron }>({});
+  rapport = $state.raw<{ patron?: string; bloc?: string; brouillon?: BrouillonDePatron; depuis?: Lecture }>({});
+  /** La lecture « En détail » que l'onglet Bilan affiche, quand il ne montre pas un rapport (#895). */
+  lecture = $state<Lecture>('situation');
+  /** Change à chaque fois que l'onglet Bilan se rouvre : l'écran repart de zéro. */
+  bilanOuvert = $state(0);
+  /** Le rapport quitté, au rang de `history` où il attend : un autre patron choisi entre-temps ne le remplace pas. */
+  private rapportsQuittes = $state.raw<Array<AppState['rapport'] | undefined>>([]);
   /** Ce qu'un geste du rapport demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#629, point 7). */
   compteAuPlan = $state.raw<string | undefined>(undefined);
   operationAMontrer = $state.raw<string | undefined>(undefined);
@@ -784,10 +792,11 @@ class AppState {
     this.copilote = readCopilot(this.store);
     this.conversation.suivreLeReglage();
     if (this.copilotePret) return;
-    const gardees = this.history.map((v, i) => ({ v, p: this.periodesQuittees[i] })).filter((x) => x.v !== 'conversation');
+    const gardees = this.history.map((v, i) => ({ v, p: this.periodesQuittees[i], r: this.rapportsQuittes[i] })).filter((x) => x.v !== 'conversation');
     while (gardees.at(-1)?.v === this.view) gardees.pop();
     this.history = gardees.map((x) => x.v);
     this.periodesQuittees = gardees.map((x) => x.p);
+    this.rapportsQuittes = gardees.map((x) => x.r);
     if (this.view === 'conversation' && !this.back()) this.view = 'plan';
   }
 
@@ -1028,11 +1037,38 @@ class AppState {
 
   /** Change d'onglet principal : repart d'une pile vide (nouveau contexte de navigation). */
   switchTab(view: View): void {
+    // Toucher l'onglet Bilan à la racine d'une lecture ne la rouvre pas : la durée lue et les lignes dépliées restent.
+    if (view === 'review' && !this.history.length && this.view === 'review') return;
+    const bilan = view === 'review' ? this.bilanAOuvrir() : undefined;
     this.nonClassees = undefined;
     this.bilanAuRetour = undefined;
     this.history = [];
     this.periodesQuittees = [];
+    this.rapportsQuittes = [];
+    if (bilan) {
+      this.bilanOuvert++;
+      this.groupeDuBilan = undefined;
+      this.rapport = bilan.patron ? { patron: bilan.patron } : {};
+      if (bilan.lecture) this.lecture = bilan.lecture;
+      view = bilan.lecture ? 'review' : 'report';
+    }
     this.view = view;
+  }
+
+  /**
+   * Ce que l'onglet Bilan affiche à son ouverture (#895, point 5) : le bilan désigné, à défaut le dernier choisi,
+   * à défaut, ou s'il n'existe plus, le Rapport général (ni lecture, ni patron nommé).
+   */
+  private bilanAOuvrir(): { lecture?: Lecture; patron?: string } {
+    if (!this.ready) return {};
+    const patrons = new Set(reportPatterns(this.ledger).map((p) => p.id));
+    for (const repere of [OUVERTURE, DERNIER]) {
+      const garde = lireRepere(cleDuRepere(this.jeu, repere));
+      const lecture = lectureRetenue(garde);
+      if (lecture) return { lecture };
+      if (garde && patrons.has(garde)) return { patron: garde };
+    }
+    return {};
   }
 
   /** Mène, depuis un avertissement du Plan, à l'écran qui le corrige, ouvert sur ce qu'il nomme (#548) ; le retour ramène à `periode`. Rien ne s'écrit (I10). */
@@ -1053,6 +1089,9 @@ class AppState {
     const quittees = this.periodesQuittees.slice(0, this.history.length);
     quittees[this.history.length] = periode;
     this.periodesQuittees = quittees;
+    const rapports = this.rapportsQuittes.slice(0, this.history.length);
+    rapports[this.history.length] = this.view === 'report' ? this.rapport : undefined;
+    this.rapportsQuittes = rapports;
     this.history = [...this.history, this.view];
     this.view = view;
   }
@@ -1075,6 +1114,8 @@ class AppState {
     if (this.view === 'operations' && (previous === 'review' || previous === 'report')) this.nonClassees = undefined;
     this.periodeAuPlan = previous === 'plan' ? this.periodesQuittees[rest.length] : undefined;
     this.periodesQuittees = this.periodesQuittees.slice(0, rest.length);
+    this.rapport = (previous === 'report' && this.rapportsQuittes[rest.length]) || this.rapport;
+    this.rapportsQuittes = this.rapportsQuittes.slice(0, rest.length);
     this.history = rest;
     this.view = previous;
     return true;
@@ -1458,6 +1499,7 @@ class AppState {
     this.automatismeAModifier = undefined;
     this.nonClassees = this.bilanAuRetour = this.groupeDuBilan = undefined;
     this.rapport = {};
+    this.lecture = 'situation';
     this.compteAuPlan = this.operationAMontrer = this.aCorriger = this.periodeAuPlan = undefined;
     this.saisiesNonEnregistrees = this.enregistrementRefuse = false;
     this.copieGardee = undefined;

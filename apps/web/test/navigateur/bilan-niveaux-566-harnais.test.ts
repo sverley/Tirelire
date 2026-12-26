@@ -10,7 +10,7 @@ import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore } from '@tirelire/core';
 import { foyer, poser } from '../../../../packages/core/test/bilan-niveaux-566-foyer.js';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
@@ -53,7 +53,7 @@ describe.skipIf(!navigateur)('[niveau 1] #566 · les niveaux du Bilan à 375 px'
 
   it('7 — rien ne défile en largeur, chaque niveau est plus en retrait, aucun libellé ne recouvre son montant', async () => {
     await allerÀ(page, 'Bilan');
-    expect(await cliquer(page, 'Ce qui a été dépensé')).toBe(true);
+    expect(await choisirLecture(page, 'Ce qui a été dépensé')).toBe(true);
     await pause();
     const lu = await page.evaluate(() => ({
       fenetre: document.documentElement.clientWidth,

@@ -10,7 +10,7 @@ import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { LEDGER_KEYS, LedgerStore, emptyLedger, euros, type Ledger, type Need } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
 const pause = (ms = 250) => new Promise((r) => setTimeout(r, ms));
@@ -52,7 +52,7 @@ async function ouvrirSur(site: Site, l: Ledger, largeur: number): Promise<Page> 
     await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
     await pause(1_500);
     await allerÀ(page, 'Bilan');
-    expect(await cliquer(page, 'À ajuster')).toBe(true);
+    expect(await choisirLecture(page, 'À ajuster')).toBe(true);
     await pause();
     return page;
   } finally {
