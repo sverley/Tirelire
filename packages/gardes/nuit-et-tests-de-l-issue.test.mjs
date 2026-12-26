@@ -447,7 +447,7 @@ describe('[niveau 1] #307, point 4 · une nuit rouge — même sans avoir pu jou
     const déclencheurs = w.slice(w.indexOf('\non:'), w.indexOf('\npermissions:'));
     assert.deepEqual([...déclencheurs.matchAll(/^ {2}([a-z_]+):/gm)].map((m) => m[1]).sort(), ['schedule', 'workflow_dispatch'], 'ni pull_request, ni push : aucune tête de PR ne porte son résultat');
     assert.match(w, /^permissions: \{\}/m, 'aucun droit par défaut');
-    const droits = [...w.matchAll(/^ {6}([a-z-]+): (?:read|write)/gm)].map((m) => m[1]).sort();
+    const droits = [...new Set([...w.matchAll(/^ {6}([a-z-]+): (?:read|write)/gm)].map((m) => m[1]))].sort();
     assert.deepEqual(droits, ['contents', 'issues'], 'ni statut, ni vérification, ni commentaire de PR');
     for (const f of readdirSync(join(RACINE, '.github/workflows')).filter((x) => x !== 'nuit.yml')) {
       const autre = lireFichier(`.github/workflows/${f}`);

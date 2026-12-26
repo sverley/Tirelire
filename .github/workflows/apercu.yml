@@ -60,7 +60,7 @@ jobs:
       NUMERO: ${{ github.event.pull_request.number }}
       SHA: ${{ github.event.pull_request.head.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           sparse-checkout: packages/gardes
@@ -183,7 +183,7 @@ jobs:
       VERIFIER_CERTIFICAT: ${{ vars.TIRELIRE_FTP_VERIFIER_CERTIFICAT || 'oui' }}
     steps:
       # Rien de la branche : seul le bornage de `main` décide de ce qui se supprime (#155).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           sparse-checkout: apps/hebergement

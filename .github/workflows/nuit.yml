@@ -29,6 +29,10 @@ name: La suite de la nuit
 # - `suite` lit des fichiers suivis : il joue la suite sur `main`, en mode strict (`TIRELIRE_STRICT`,
 #   un outil manquant fait échouer le job) ; il écrit l'attestation de la nuit sur sa branche et
 #   signale une nuit rouge par une issue, par l'API.
+# - `avis` lit hors des fichiers suivis (#914) : il confronte les dépendances livrées aux avis publics du
+#   registre npm (`packages/gardes/avis.mjs`). Une faille haute ou critique ouvre son issue, à part de
+#   celle d'une nuit rouge, ou la complète ; le job reste vert, et ne bloque rien. Un registre
+#   injoignable se dit dans le journal, sans issue.
 
 on:
   schedule:
@@ -50,10 +54,10 @@ jobs:
       contents: write # l'attestation de la nuit, sur sa branche
       issues: write # la nuit rouge, signalée
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       # Ce que les nuits précédentes ont trouvé vert ; rien ne s'installe si rien ne se joue.
@@ -65,7 +69,7 @@ jobs:
           node .githooks/attestation.mjs nuit "$NUIT" "$GITHUB_STEP_SUMMARY"
           echo "jouer=$(cat "$NUIT/jouer")" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
         if: steps.plan.outputs.jouer == 'oui'
       - if: steps.plan.outputs.jouer == 'oui'
         run: pnpm install --frozen-lockfile
@@ -158,3 +162,24 @@ jobs:
             gh issue create --title "$titre" --body "<!-- nuit : tests navigateur -->
           $texte"
           fi
+
+  avis:
+    name: Avis publics sur les dépendances livrées
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write # la faille, signalée
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: main
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 22
+      - name: Confronter les dépendances livrées aux avis publics
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          EXECUTION: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node packages/gardes/avis.mjs
