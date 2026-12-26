@@ -87,6 +87,7 @@ describe('[niveau 2] #473 · point 1 — trois groupes', () => {
     await allerAuBilan('Où j’en suis');
     expect(texte()).toContain('Le Bilan lira votre budget');
     expect(tous('main button').map(t)).toContain('Construire mon budget');
+    expect(titres(), 'l’accueil seul, rien d’une lecture').toEqual([]);
   });
 });
 

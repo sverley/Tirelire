@@ -79,6 +79,7 @@ describe('#39 [niveau 3] point 2 : le Plan sans budget', () => {
     expect(app.view).toBe('plan');
     await allerA('Bilan');
     expect(app.view).toBe('report');
+    expect(t(document.querySelector('main [data-bilan-affiche] span'))).toBe('Rapport général');
   });
 
   it('[niveau 3] avec une opération saisie : le même bloc ; sans opération, un livret seul : construire, puis importer', async () => {

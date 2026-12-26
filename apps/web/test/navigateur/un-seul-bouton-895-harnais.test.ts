@@ -1,5 +1,5 @@
 /**
- * #895 · point 12 — le bouton de l'en-tête et sa liste sur un téléphone (D54, D55, C9), avec trente patrons aux noms
+ * Harnais d'audit de #895, au navigateur : point 12, le bouton de l'en-tête et sa liste sur un téléphone (D54, D55, C9), avec trente patrons aux noms
  * longs, liste fermée puis ouverte, en clair et en sombre. Données inventées (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -30,7 +30,7 @@ const ATTEINDRE: Plugin = {
   },
 };
 
-describe.skipIf(!navigateur)('[niveau 4] #895 · point 12 — se lire partout', () => {
+describe.skipIf(!navigateur)('[niveau 1] #895 · point 12 — se lire partout', () => {
   let serveur: PreviewServer;
   let chrome: Browser;
   let sortie: string;

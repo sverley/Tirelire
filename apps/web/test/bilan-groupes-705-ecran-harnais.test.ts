@@ -27,14 +27,15 @@ async function auBilan(l: Ledger): Promise<HTMLElement> {
   await allerAuBilan('Où j’en suis');
   return document.querySelector('main')!;
 }
-const groupe = async (_main: HTMLElement, nom: string) => choisirLecture(nom);
+const groupe = async (nom: string) => choisirLecture(nom);
 const accueil = (main: HTMLElement) => {
   expect(t(main)).toContain('Le Bilan lira votre budget');
   expect(tous('button', main).map(t)).toContain('Construire mon budget');
+  expect(tous('h2', main), 'l’accueil seul, rien d’une lecture').toEqual([]);
 };
 
 describe('[niveau 2] #705 · le Bilan sans besoin ni opération', () => {
-  it('2, 5 · « Où j’en suis » d’abord, « À ajuster · 1 » et les 700,00 à rapatrier, « Joint » courant ou d’épargne', async () => {
+  it('2, 5 · « Où j’en suis », « À ajuster · 1 » et les 700,00 à rapatrier, « Joint » courant ou d’épargne', async () => {
     for (const kind of ['courant', 'epargne'] as const) {
       const main = await auBilan(cas({ kind }));
       expect(await lecturesDuBilan()).toEqual(['Où j’en suis', 'À ajuster · 1', 'Ce qui a été dépensé']);
@@ -42,18 +43,18 @@ describe('[niveau 2] #705 · le Bilan sans besoin ni opération', () => {
       expect(t(main)).toContain('Soldes prévus au 31 janv');
       expect(t(main)).toContain('8 000,00');
       expect(t(main)).toContain('700,00');
-      await groupe(main, 'À ajuster');
+      await groupe('À ajuster');
       expect(t(main)).toContain('Non affecté sur ce compte, à rapatrier');
       expect(t(main)).toContain('700,00');
       expect(t(main)).toMatch(/Total net à sortir du compte principal.*[-−]700,00/);
-      await groupe(main, 'Ce qui a été dépensé');
+      await groupe('Ce qui a été dépensé');
       expect(t(main)).toContain('face à ce budget');
     }
   });
   it('3 · le loyer : « À ajuster · 2 », le manque du 5 janvier et les 900,00 à virer', async () => {
     const main = await auBilan(cas({ solde: 0, loyer: true }));
     expect((await lecturesDuBilan())[1]).toBe('À ajuster · 2');
-    await groupe(main, 'À ajuster');
+    await groupe('À ajuster');
     expect(t(main.querySelector('[data-manque-solde]'))).toContain('5 janv');
     expect(t(main.querySelector('[data-manque-solde]'))).toContain('900,00');
     expect(t(main.querySelector('[data-reste-charges]'))).toContain('à virer : 900,00');
@@ -61,7 +62,7 @@ describe('[niveau 2] #705 · le Bilan sans besoin ni opération', () => {
   it('3, 5 · un manque sans besoin ni flux : « À ajuster · 1 », et « Ce qui a été dépensé » ne parle pas de budget', async () => {
     const main = await auBilan(cas({ solde: -50, salaire: false }));
     expect((await lecturesDuBilan())[1]).toBe('À ajuster · 1');
-    await groupe(main, 'Ce qui a été dépensé');
+    await groupe('Ce qui a été dépensé');
     expect(t(main)).toContain('le Bilan ajoutera ici ce qui a été dépensé.');
     expect(t(main)).not.toContain('face à ce budget');
   });
@@ -74,7 +75,7 @@ describe('[niveau 2] #705 · le Bilan sans besoin ni opération', () => {
     const fevrier = lignes.find((r) => t(r).includes('1 févr'))!;
     expect(t(fevrier)).toContain('Salaire');
     expect(tous('button', fevrier.nextElementSibling as HTMLElement).map(t)).toEqual(['Corriger', 'Masquer']);
-    await groupe(main, 'À ajuster');
+    await groupe('À ajuster');
     expect(t(main)).toContain('Rien à ajuster pour l’instant');
   });
   it('4 · une base vide, des soldes positifs ou inconnus : l’accueil', async () => {

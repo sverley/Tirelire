@@ -208,6 +208,7 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     expect(app.view).toBe('review');
     expect(lectureAffichee()).toBe('À ajuster');
     expect(actif().dataset['groupe']).toBe('ajuster');
+    expect(localStorage.getItem('tirelire.dernierPatron'), 'un geste d’ailleurs ne fait rien retenir (#895, point 9)').toBeNull();
     await revenir();
     expect(app.view).toBe('plan');
     // Dans l'assistant, qui ne touche pas aux lissages, la même ligne n'a pas de bouton (point 6).
