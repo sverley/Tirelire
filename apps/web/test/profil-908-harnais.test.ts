@@ -10,7 +10,7 @@ import { closeProfileKey, newProfileKey, newRescueCode, openProfileKey, saveCopi
 import { app, attendre, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication } from './ecran';
 import { contenu, fermerLesConnexions, pannes, toutOublier, versionDe } from './baseEnMemoire';
 import { abrisGardes, jeuGarde, listeGardee, poserLaListe, poserLeJeu, poserUnAbri, poserUnRepere, repere, suivreLeProfil, toutGarde } from './garde';
-import { aLaCategorie, categorie, deuxJeux, ouvrir, retenu } from './jeuxDEssai';
+import { aLaCategorie, categorie, deuxJeux, ouvrir, page, retenu } from './jeuxDEssai';
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
 
 const CODE = newRescueCode();
@@ -64,6 +64,23 @@ async function mourirPuisRouvrir(): Promise<void> {
 async function deverrouiller(s = secret): Promise<void> {
   await app.ouvrirProfil(s);
   await rendu();
+}
+
+/** Fait échouer l'abri écrit dans `localStorage`, faute de place. */
+const sansPlaceLocale = () =>
+  vi.spyOn(Storage.prototype, 'setItem').mockImplementation((cle: string) => {
+    if (cle.includes('abri/')) throw new DOMException('plein', 'QuotaExceededError');
+  });
+/** Joue `geste` quand la base s'ouvre sous ce numéro : la page qui protège, ou qui change de profil, ne s'enregistre déjà plus. */
+function aLOuverture(numero: number | undefined, geste: () => void): void {
+  const open = indexedDB.open;
+  indexedDB.open = ((nom: string, version?: number) => {
+    if (version === numero) {
+      indexedDB.open = open;
+      geste();
+    }
+    return open.call(indexedDB, nom, version);
+  }) as typeof open;
 }
 
 /** Ce qui ne doit paraître sous aucune forme dans ce que le navigateur garde. */
@@ -252,7 +269,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     expect(jour()).toBe(17);
   });
 
-  it('13, 14 · sans verrous : la page qui s’en sert enregistre, rend la main et le dit ; une connexion qui reste fait refuser, et rien ne change après', async () => {
+  it('13, 14 · sans verrous : la page qui s’en sert enregistre, rend la main et le dit ; une connexion qui reste fait refuser, une fois puis deux ; une modification faite entre-temps se dit, se met à l’abri, et s’enregistre quand elle se ferme ; la page tuée avant, elle revient', async () => {
     app.setSetting('periodStartDay', 17);
     const p = await autrePage();
     await p.proteger(secret);
@@ -271,15 +288,109 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
       r.onsuccess = () => fin(r.result);
     });
     const avant = instantane();
-    const debut = performance.now();
-    await expect(app.proteger(secret)).rejects.toThrow(/Fermez ses autres pages.*rien n’a été effacé/);
-    expect(performance.now() - debut).toBeLessThan(10_000);
+    const essayer = async () => {
+      const debut = performance.now();
+      await expect(app.proteger(secret)).rejects.toThrow(/Fermez ses autres pages.*rien n’a été effacé/);
+      expect(performance.now() - debut).toBeLessThan(10_000);
+    };
+    await essayer();
+    expect([versionDe(), instantane(), app.ready]).toEqual([1, avant, true]);
+    app.setSetting('periodStartDay', 18);
+    await essayer();
+    await vi.waitFor(() => expect(app.enregistrementRefuse).toBe(true), { timeout: 8000 });
+    const [abri, ...reste] = abrisGardes();
+    expect(reste).toEqual([]);
+    const garde = new Map(contenu());
     figee.close();
+    await attendre(() => !app.enregistrementRefuse, 'l’enregistrement');
     await pause(100);
-    expect([versionDe(), instantane()]).toEqual([1, avant]);
-    expect(app.ready).toBe(true);
+    expect([versionDe(), [...contenu().keys()].sort(), abrisGardes()]).toEqual([1, ['instance.json', 'ledger.sqlite', 'marque'], []]);
+    expect(contenu().get('ledger.sqlite')).toEqual(app.store.export());
+    // La page tuée avant que l'autre se ferme : l'abri seul reste, et la modification revient.
+    emporterLaPage();
+    for (const [c, v] of garde) contenu().set(c, v);
+    localStorage.setItem(abri!.cle, abri!.brut);
+    await rouvrirLApplication();
+    expect(jour()).toBe(18);
     await proteger();
-    expect(app.ready).toBe(true);
+    expect([app.ready, jour()]).toEqual([true, 18]);
+  }, 40_000);
+
+  it('3, 10 · une saisie faite pendant la protection s’enregistre dans le profil, champ non quitté compris, que l’abri tienne ou non', async () => {
+    for (const plein of [false, true]) {
+      await suivreLeProfil();
+      sessionStorage.clear();
+      await ouvrirLApplication();
+      await app.ecrireMaintenant();
+      const panne = plein ? sansPlaceLocale() : undefined;
+      const champ = document.body.appendChild(document.createElement('input'));
+      champ.addEventListener('change', () => app.setSetting('periodStartDay', Number(champ.value)));
+      aLOuverture(2, () => {
+        champ.value = '17';
+        champ.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+      await app.proteger(secret);
+      champ.remove();
+      expect(jour()).toBe(17);
+      expect(app.enregistrementRefuse).toBe(false);
+      await app.ecrireMaintenant();
+      panne?.mockRestore();
+      await rouvrirLApplication();
+      await deverrouiller();
+      expect(jour()).toBe(17);
+    }
+  });
+
+  it('3, 10 · ni l’abri ni la base ne la prennent : elle reste à l’écran, se dit, et se rattrape', async () => {
+    await app.ecrireMaintenant();
+    const panne = sansPlaceLocale();
+    aLOuverture(2, () => app.setSetting('periodStartDay', 17));
+    pannes.ecriture = (cle) => /^profil\/.*ledger/.test(cle) && versionDe() === 2 && ouverte;
+    let ouverte = false;
+    const entrer = (app as unknown as { entrer(r: unknown): Promise<void> }).entrer.bind(app);
+    vi.spyOn(app as unknown as { entrer(r: unknown): Promise<void> }, 'entrer').mockImplementation((r) => ((ouverte = true), entrer(r)));
+    await app.proteger(secret);
+    expect(jour()).toBe(17);
+    expect(app.enregistrementRefuse).toBe(true);
+    pannes.ecriture = undefined;
+    panne.mockRestore();
+    expect(await app.ecrireMaintenant()).toBe(true);
+    await rouvrirLApplication();
+    await deverrouiller();
+    expect(jour()).toBe(17);
+  });
+
+  it('3, 10 · le jeu ne se rouvre pas : la page le dit et propose une copie de ce qui y était saisi', async () => {
+    await app.ecrireMaintenant();
+    const panne = sansPlaceLocale();
+    let saisi: Uint8Array | undefined;
+    aLOuverture(2, () => {
+      app.setSetting('periodStartDay', 17);
+      saisi = app.store.export();
+    });
+    vi.spyOn(app as unknown as { ouvrirUnDepot(): Promise<never> }, 'ouvrirUnDepot').mockRejectedValue(new Error('illisible'));
+    await app.proteger(secret);
+    await rendu();
+    panne.mockRestore();
+    expect(app.page).toBe('attente');
+    expect(app.copieGardee).toEqual(saisi);
+    expect(page()).toContain('Enregistrer une copie');
+  });
+
+  it('3 · une saisie faite pendant qu’un autre profil s’ouvre, ou se refuse, reste dans celui de la page', async () => {
+    await app.ecrireMaintenant();
+    await proteger();
+    await (await autrePage()).proteger({ code: AUTRE });
+    for (const [s, attendu] of [[{ code: newRescueCode() }, 16], [{ code: AUTRE }, 17]] as const) {
+      await app.ecrireMaintenant();
+      aLOuverture(undefined, () => app.setSetting('periodStartDay', attendu));
+      const refus = await app.ouvrirProfil(s).catch((err: Error) => err);
+      expect(!!refus).toBe(attendu === 16);
+      expect(jour()).toBe(attendu === 16 ? 16 : 1);
+    }
+    await rouvrirLApplication();
+    await deverrouiller();
+    expect(jour()).toBe(17);
   });
 
   it('13 · avec des verrous : la page qui s’en sert, prévenue, enregistre et rend la main', async () => {
@@ -612,6 +723,33 @@ describe('[niveau 0] C4 · #908 · des données abîmées', () => {
     app.setSetting('periodStartDay', 8);
     expect(await app.ecrireMaintenant()).toBe(false);
     expect(contenu().get(cle)).toBe(avant);
+  });
+
+  it.each([true, false])('21 · une liste abîmée, dans l’application : le message du cœur, et aucun jeu à la place (le premier jeu est là : %s)', async (premierLa) => {
+    await deuxJeux();
+    if (!premierLa) await app.retirerJeu('premier');
+    await app.ecrireMaintenant();
+    await proteger();
+    const { listeDe } = await import('../src/lib/jeux');
+    const { profilOuvert } = await import('../src/lib/profil');
+    await app.ecrireMaintenant();
+    abimer(String(listeDe(profilOuvert())));
+    const avant = new Map(contenu());
+    // Dans la page restée ouverte, puis rouverte avec et sans le souvenir de son jeu.
+    for (const oublier of [false, true]) {
+      if (oublier) sessionStorage.clear();
+      await rouvrirLApplication();
+      await deverrouiller();
+      expect(app.ready).toBe(false);
+      expect(app.jeux).toEqual([]);
+      expect(app.error).toMatch(/abîmées/);
+      expect(page()).toContain(`Impossible d'ouvrir la base : ${app.error}`);
+      expect(page()).not.toContain('Bienvenue');
+      await expect((await import('../src/lib/jeux')).lireLesJeux()).rejects.toThrow(app.error);
+      await expect(app.creerJeu({ nom: 'Neuf' })).rejects.toThrow(app.error);
+    }
+    await pause(600);
+    expect(contenu()).toEqual(avant);
   });
 
   it('23 · un abri abîmé : le jeu s’ouvre sur le dernier état enregistré, l’ouverture le dit, l’abri reste jusqu’au prochain enregistrement', async () => {

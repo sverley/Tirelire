@@ -25,6 +25,7 @@ interface Application {
   page: string;
   ready: boolean;
   error?: string;
+  enregistrementRefuse: boolean;
   ledger: { settings: { periodStartDay: number } };
   proteger(s: ProfileSecrets): Promise<void>;
   ouvrirProfil(s: { code: string }): Promise<void>;
@@ -136,7 +137,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
     ['figée, sans verrous', true],
     ['de la version précédente', false],
     ['de la version précédente, sans verrous', true],
-  ])('14 · une page %s fait refuser en moins de dix secondes, et rien ne change quand elle se ferme', async (genre, sansVerrous) => {
+  ])('14 · une page %s fait refuser en moins de dix secondes, une fois puis deux ; rien ne change quand elle se ferme, sauf la modification faite entre-temps, qui se disait et s’enregistre', async (genre, sansVerrous) => {
     const b = await ouvrir({ sansVerrous });
     await saisir(b, 17);
     await enregistrer(b);
@@ -150,19 +151,34 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
       expect(await ouvrirCommeAvant(autre)).toBeUndefined();
     }
     const c = await ouvrir({ sansVerrous });
-    const { refus, duree } = await proteger(c);
-    expect(refus).toMatch(/Fermez ses autres pages/);
-    expect(duree).toBeLessThan(10_000);
+    // Tenue par la page figée, la main manque à celle-ci : rien ne s'y saisit.
+    const active = await c.evaluate(() => (window as unknown as Fenetre).__app.ready);
+    expect(active).toBe(genre !== 'figée');
+    for (const modifier of [active, false]) {
+      const { refus, duree } = await proteger(c);
+      expect(refus).toMatch(/Fermez ses autres pages/);
+      expect(duree).toBeLessThan(10_000);
+      if (modifier) await saisir(c, 18);
+    }
+    if (active) {
+      await c.waitForFunction(() => (window as unknown as Fenetre).__app.enregistrementRefuse, { timeout: 8000 });
+      expect(await c.evaluate(() => document.body.textContent)).toContain('Vos dernières modifications ne sont pas enregistrées');
+      expect(await c.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('tirelire/abri/')).length)).toBe(1);
+    }
     if (genre.startsWith('figée')) await figer(autre, 'active');
     await autre.close();
+    await c.waitForFunction(() => !(window as unknown as Fenetre).__app.enregistrementRefuse, { timeout: 8000 });
     await pause(500);
     const { version, base } = await stockageBrut(c);
     expect(version).toBe(1);
     expect([...base.keys()].sort()).toEqual(['instance.json', 'ledger.sqlite', 'marque']);
+    await c.reload({ waitUntil: 'load' });
+    await prete(c);
+    expect(await jour(c)).toBe(active ? 18 : 17);
     expect((await proteger(c)).refus).toBeUndefined();
     await c.waitForFunction(() => (window as unknown as Fenetre).__app.ready);
-    expect(await jour(c)).toBe(17);
-  }, 60_000);
+    expect(await jour(c)).toBe(active ? 18 : 17);
+  }, 90_000);
 
   it('16, 17 · la version précédente n’ouvre plus la base ; l’abri qu’une de ses pages laisse en clair se reprend s’il s’applique, et s’efface', async () => {
     const p = await ouvrir();
