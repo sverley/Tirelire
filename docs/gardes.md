@@ -363,6 +363,12 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/
   chiffrée ; tout changement depuis la proposition la refuse sans requête ; aucune sortie, d'erreur comprise, ne
   porte la clé, le salon ni une invitation (#562).
   Témoin rouge : « témoin rouge · une synchronisation qui interroge le relais avant d’être validée »
+- **Harnais** · `packages/core/test/copilote-cli-790-harnais.test.ts` — par la ligne de commande, rien ne part
+  vers un copilote avant que l'essai proposé soit validé, même vers la machine, et chaque essai se valide ; l'essai ne
+  va qu'à l'adresse que la proposition a dite, redirection comprise, sans aucune donnée ; une nouvelle adresse n'a ni
+  l'accord ni l'ancienne clé ; aucune sortie, d'erreur comprise, ne porte la clé ; le réglage n'est ni dans le fichier,
+  ni dans une copie, ni dans un paquet, ni dans une invitation ; le retirer, ou tout effacer, n'en laisse rien (D103, #790).
+  Témoin rouge : « témoin rouge · un essai parti avant d’être validé »
 - **Harnais** · `apps/web/test/relais-quitte-851-harnais.test.ts` — un relais qu'on vient de quitter ne
   reçoit plus rien et ne revient pas de lui-même : adresse changée pendant un échange, qu'il réponde ou
   échoue, avant ou après le nouveau ; relais arrêté ou autre geste pendant « Changer la clé » ;
@@ -617,7 +623,6 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 

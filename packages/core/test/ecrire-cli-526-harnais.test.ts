@@ -30,6 +30,7 @@ import { COMMANDES, aide, cheminInstance, ecriture, executer, type Commande } fr
 import { TEMOINS_ROUGES, lancerSansSortie, type Job } from './sans-sortie-cli.js';
 import { contenuDuPaquet, relie, relierLeFichier } from './jeu-d-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
+import { ServiceDEssai } from './service-d-essai.js';
 
 const SQL = await initSqlJs();
 const RACINE = resolve(import.meta.dirname, '../../..');
@@ -104,11 +105,12 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
     expect(ecrivent).toEqual(expect.arrayContaining(['regler', 'recevoir-paquet', 'ventiler', 'saisir']));
     for (const n of ['appareil', 'soldes', 'plan', 'alertes', 'operations', 'operation', 'propositions-groupe', 'saisies', 'faire-paquet']) expect(ecrivent).not.toContain(n);
     for (const c of COMMANDES) expect(texte).toContain(`${c.nom} `);
-    // `synchroniser` écrit aussi, mais ne peut pas montrer d'avance ce qu'elle écrira (#562).
+    // `synchroniser` écrit aussi, mais ne peut pas montrer d'avance ce qu'elle écrira (#562) ; `essayer-copilote` sort, sans jamais écrire dans le fichier (#790).
     const sortent = COMMANDES.filter((c) => c.sort).map((c) => c.nom);
-    expect(sortent).toEqual(['synchroniser']);
-    expect(ecrivent).not.toContain('synchroniser');
-    expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length + sortent.length);
+    expect(sortent).toEqual(['synchroniser', 'essayer-copilote']);
+    for (const n of sortent) expect(ecrivent).not.toContain(n);
+    expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length + 1);
+    expect(texte.match(/  Écrit dans le fichier : jamais/g)?.length).toBe(1);
     expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - sortent.length);
     expect(texte).toContain('--valider <proposition>');
   });
@@ -381,6 +383,8 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
     const relais = await new RelaisDEssai().demarrer();
     onTestFinished(() => relais.arreter());
+    const service = await new ServiceDEssai().demarrer();
+    onTestFinished(() => service.arreter());
     const octets = readFileSync(fichier);
     const chemin = join(dossier, 'app.json');
     await writeFile(chemin, (await makeBundleFile(app, undefined, 'Téléphone')).text);
@@ -389,7 +393,12 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
       { nom: 'recevoir-paquet', args: ['budget.sqlite', '--paquet', 'app.json'], cwd: dossier, valide: true },
       { nom: 'faire-paquet', args: ['budget.sqlite'], cwd: dossier },
       { nom: 'arreter-relais', args: ['budget.sqlite'], cwd: dossier },
-      // Vers un relais de la machine (#562) : la seule commande qui sorte, et seulement validée.
+      // Le copilote (#790) : son essai part vers un service de la machine, une fois validé.
+      { nom: 'renseigner-copilote', args: ['budget.sqlite', '--adresse', service.adresse], cwd: dossier },
+      { nom: 'copilote', args: ['budget.sqlite'], cwd: dossier },
+      { nom: 'essayer-copilote', args: ['budget.sqlite'], cwd: dossier, valide: true },
+      { nom: 'retirer-copilote', args: ['budget.sqlite'], cwd: dossier },
+      // Vers un relais de la machine (#562) : validée seulement.
       { nom: 'synchroniser', args: ['budget.sqlite', '--relais', relais.adresse], cwd: dossier, valide: true },
     ];
     // Chaque autre commande de la table qui écrit, sur un export à elle, avec son essai (#527) ;
@@ -406,12 +415,15 @@ describe('[niveau 0] #526 · 13. Rien ne sort (I7)', () => {
     const rejeu = await lancerSansSortie(['regler', 'budget.sqlite', '--coussin', '777'], dossier, preparer());
     expect(rejeu.manques, rejeu.stderr).toEqual([]);
     expect(typeof (JSON.parse(rejeu.etapes[0]!.sortie) as { proposal: string }).proposal).toBe('string');
-    // Le point d'entrée, puis deux étapes par commande, sauf « appareil », « faire-paquet » et « arreter-relais », qui n'attendent pas de validation.
-    expect(rejeu.etapes).toHaveLength(1 + 2 * jobs.length - 3);
-    // Même vers la machine, une seule étape ouvre une connexion : l'échange validé, vers l'adresse que la proposition a dite.
+    // Le point d'entrée, puis deux étapes par commande, sauf celles qui n'attendent pas de validation.
+    expect(jobs.filter((j) => !j.valide).map((j) => j.nom)).toEqual(['appareil', 'faire-paquet', 'arreter-relais', 'renseigner-copilote', 'copilote', 'retirer-copilote']);
+    expect(rejeu.etapes).toHaveLength(1 + 2 * jobs.length - 6);
+    // Même vers la machine, deux étapes seules ouvrent une connexion : l'essai et l'échange validés, vers l'adresse que la proposition a dite.
     const versLaMachine = rejeu.etapes.filter((e) => e.versLaMachine.length);
-    expect(versLaMachine.map((e) => [e.nom, e.etape])).toEqual([['synchroniser', 'validation']]);
-    expect([...new Set(versLaMachine[0]!.versLaMachine)]).toEqual([relais.adresse.replace('http://', '')]);
+    expect(versLaMachine.map((e) => [e.nom, e.etape])).toEqual([['essayer-copilote', 'validation'], ['synchroniser', 'validation']]);
+    expect(versLaMachine[0]!.versLaMachine).toEqual([new URL(service.adresse).host]);
+    expect(service.requetes).toHaveLength(1);
+    expect([...new Set(versLaMachine[1]!.versLaMachine)]).toEqual([relais.adresse.replace('http://', '')]);
     expect(relais.requetes.map((r) => r.methode)).toEqual(['GET', 'POST']);
     const paquet = rejeu.etapes.find((e) => e.nom === 'faire-paquet')!;
     expect(readdirSync(dossier).sort()).toEqual(['app.json', 'budget.sqlite', 'budget.sqlite.instance.json', JSON.parse(paquet.sortie).bundle.split('/').at(-1)].sort());

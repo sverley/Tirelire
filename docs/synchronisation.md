@@ -127,7 +127,8 @@ Un dépôt perdu se découvre ainsi au dépôt suivant de la même instance, et 
 même par une troisième instance si la première n'est jamais rouverte.
 
 **Par la ligne de commande** (#562), `synchroniser` fait le même échange, depuis un fichier de la machine ; un
-appareil du groupe peut donc être une ligne de commande. C'est sa seule commande qui sort de la machine (I7).
+appareil du groupe peut donc être une ligne de commande. C'est sa seule commande qui fait sortir des données de
+la machine (I7) ; l'autre qui en sort, l'essai du copilote, n'en porte aucune (D103, #790).
 
 - Elle propose d'abord, sans aucune requête : l'adresse, l'avertissement de l'écran, ce que l'instance a à déposer
   et où. Ce qui sera reçu ne s'y montre pas : il faudrait interroger le relais. L'échange se fait une fois la

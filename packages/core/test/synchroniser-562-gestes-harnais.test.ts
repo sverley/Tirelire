@@ -157,9 +157,9 @@ describe('[niveau 2] #562 · 9 à 12. les refus, et les autres commandes', () =>
 });
 
 describe('[niveau 3] #562 · 15. l’aide', () => {
-  it('15 · l’aide dit que synchroniser est la seule commande qui sort', () => {
-    expect(COMMANDES.filter((c) => c.sort).map((c) => c.nom)).toEqual(['synchroniser']);
-    expect(aide()).toMatch(/Une seule commande sort de la machine, synchroniser/);
+  it('15 · l’aide dit quelles commandes sortent : synchroniser et essayer-copilote (#790)', () => {
+    expect(COMMANDES.filter((c) => c.sort).map((c) => c.nom)).toEqual(['synchroniser', 'essayer-copilote']);
+    expect(aide()).toMatch(/Deux commandes sortent de la machine, chacune seulement sur validation : synchroniser/);
     expect(aide()).toMatch(/sa proposition ne montre pas les lignes à recevoir/);
   });
 });
