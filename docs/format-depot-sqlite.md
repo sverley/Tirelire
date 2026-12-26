@@ -45,7 +45,7 @@ version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 1
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
 du jeu de données, `dataset_id` dans `meta`, et n'a plus de table `devices` (#671, #484) ; la version 13
-porte les patrons de rapport de l'utilisateur, `report_templates` (#630) ; la version 14 porte les reports
+porte les modèles de rapport de l'utilisateur, `report_templates` (#630) ; la version 14 porte les reports
 d'une tirelire en liste, datés après le premier (#680), et admet dans `adjustment_answers` le refus de
 trois propositions de plus (#748) ; la version 15 porte le matelas, le genre de besoin `buffer`, la charge
 fixe qui s'y rattache, `buffer_tirelire_id`, et ses deux propositions, `bufferFull` et `bufferSpent`
@@ -519,18 +519,18 @@ colonnes, le format des dates (`docs/formats-import.md` décrit les relevés).
 
 ### Table `report_templates`
 
-Les patrons de rapport de l'utilisateur (glossaire, « Patron » ; D101), une ligne par patron. Ceux que
+Les modèles de rapport de l'utilisateur (glossaire, « Modèle de rapport » ; D101), une ligne par modèle. Ceux que
 l'application fournit n'y sont pas. Une ligne est d'une sorte ou de l'autre, ce que tient la contrainte
-`report_templates.sorte` : elle porte `follows`, et le patron est lié, ou `blocks`, et il est personnel —
+`report_templates.sorte` : elle porte `follows`, et le modèle est lié, ou `blocks`, et il est personnel —
 jamais les deux, ni aucun ; `description` ne va qu'avec `blocks`.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `id` | TEXT | oui | non | établie | texte | — | Identifiant du patron. |
+| `id` | TEXT | oui | non | établie | texte | — | Identifiant du modèle. |
 | `name` | TEXT | oui | non | saisie | texte | — | Son nom. |
-| `follows` | TEXT | non | oui | établie | texte | — | Patron lié : l'identifiant du patron de l'application qu'il suit, comme `general`. Il ne désigne pas une ligne du fichier et ne se vérifie pas : si l'application ne fournit pas ce patron, le rapport le dit. |
-| `description` | TEXT | non | oui | saisie | texte | — | Patron personnel : la phrase qui dit à quoi il répond. |
-| `blocks` | TEXT | non | oui | saisie | JSON, forme « blocs » | — | Patron personnel : ses blocs, dans l'ordre. |
+| `follows` | TEXT | non | oui | établie | texte | — | Modèle lié : l'identifiant du modèle de l'application qu'il suit, comme `general`. Il ne désigne pas une ligne du fichier et ne se vérifie pas : si l'application ne fournit pas ce modèle, le rapport le dit. |
+| `description` | TEXT | non | oui | saisie | texte | — | Modèle personnel : la phrase qui dit à quoi il répond. |
+| `blocks` | TEXT | non | oui | saisie | JSON, forme « blocs » | — | Modèle personnel : ses blocs, dans l'ordre. |
 | `scope` | TEXT | non | oui | saisie | JSON, forme « périmètre » | — | Ce que le rapport lit ; vide, tout le projet. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
@@ -836,7 +836,7 @@ le compte de Tirelire qu'elle désigne. Colonne : `import_profiles.account_map`.
 
 ### Forme « blocs »
 
-Les blocs d'un patron de rapport personnel, dans l'ordre : au moins un. Colonne :
+Les blocs d'un modèle de rapport personnel, dans l'ordre : au moins un. Colonne :
 `report_templates.blocks`. Les blocs du catalogue et leurs options se lisent par la commande
 `catalogue-rapport`. Un bloc ou une option que l'application ne connaît pas ne fait pas refuser le
 fichier : le rapport le nomme et le laisse de côté. `options` admet donc tout champ, par exception ; seul
@@ -857,7 +857,7 @@ fichier : le rapport le nomme et le laisse de côté. `options` admet donc tout 
 
 ### Forme « périmètre »
 
-Ce qu'un patron de rapport retient du projet, par genre. Colonne : `report_templates.scope`. Une ligne
+Ce qu'un modèle de rapport retient du projet, par genre. Colonne : `report_templates.scope`. Une ligne
 désignée peut être supprimée : le rapport la nomme et n'en retient rien.
 
 | Champ | Obligatoire | Forme | Désigne | Seulement si |
