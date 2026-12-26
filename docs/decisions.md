@@ -427,6 +427,15 @@ qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; 
 à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742) ; le contrat du
 relais, le même sur les deux, qui efface ce qu'il garde et ne perd rien (#673) ; la mise en relation (#31).
 
+Amendé le 26 décembre 2026 (#913) : le relais efface aussi à la demande, et borne la place qu'il prend. Qui connaît
+le salon peut l'effacer : il tient la clé, et lit et modifie déjà tout le jeu (D100) ; rien ne s'y perd, puisque
+les appareils gardent les données. Arrêter le relais le propose, sans l'imposer. « Changer la clé »
+ferme l'ancien salon, d'un seul geste : il n'y reste que l'annonce, et il refuse pour toujours tout dépôt et tout effacement ;
+la personne écartée, qui le connaît encore, ne peut donc ni cacher l'annonce, ni recevoir ce qu'un appareil gardé y déposerait. Un salon garde 100 Mio au plus, le relais 2 Gio, et au-delà de 1 Gio il
+n'ouvre plus de salon neuf : un dépôt de trop se refuse, sans rien effacer. Écartés : effacer de soi-même
+le plus ancien dépôt à la limite, qui contredirait les 90 jours d'I8 ; limiter par adresse internet, qui ferait
+garder une trace des utilisateurs.
+
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
 passe par lui, et non par un direct mis en relation par le salon : qui rejoint a tout, même si l'autre s'est fermé.
 Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en

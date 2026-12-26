@@ -480,6 +480,19 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   l'enveloppe se rend telle quelle ; un dépôt de plus de 90 jours ne se rend plus et quitte le disque, dans un
   salon abandonné aussi ; un refus ne change rien (#673, #603).
   Témoin rouge : « témoin rouge · un relais qui oublie son compteur en effaçant »
+- **Harnais** · `apps/hebergement/effacer-limiter-913-harnais.test.mjs` — le même test sur le relais PHP et sur
+  le relais Node : un salon qu'on fait effacer ne laisse sur le disque aucun dépôt, ceux d'avant ce contrat
+  compris, garde sa génération et continue ses numéros ; un dépôt qui dépasserait 100 Mio dans un salon, 2 Gio au
+  relais, ou 1 Gio en ouvrant un salon est refusé sans rien changer, et lire et effacer restent possibles ; un
+  salon fermé ne garde que l'annonce et refuse pour toujours, l'annonce expirée comprise, dépôt et effacement (#913).
+  Témoin rouge : « témoin rouge · un relais qui dit avoir effacé, et garde les dépôts d’avant ce contrat »
+- **Harnais** · `apps/web/test/relais-effacer-913-harnais.test.ts` — un salon effacé à la demande, même pendant un
+  échange, ne perd aucune ligne : les autres instances et un nouvel arrivant finissent dans le même état sans
+  geste ; « Arrêter et effacer » efface puis arrête, et arrête quand même si le relais ne répond pas ou ne sait pas
+  effacer ; « Changer la clé » ferme l'ancien salon : il ne garde que l'annonce, que la
+  personne écartée ne peut ni effacer ni remplacer, et un appareil gardé l'y apprend ; un relais plein se dit, et ce qui
+  restait part ensuite (#913).
+  Témoin rouge : « témoin rouge · un ancien salon prévenu, mais pas effacé »
 - **Harnais** · `apps/web/test/contrat-du-relais-673-harnais.test.ts` — sans autre geste que synchroniser, les
   instances retrouvent ce qui leur manque : un autre relais, un relais vidé ou remis à une copie plus ancienne,
   des dépôts effacés avant d'être lus, un dépôt illisible, passé en le disant ; un dépôt trop récent arrête la

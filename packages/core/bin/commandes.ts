@@ -7,7 +7,8 @@
  * Les lectures ouvrent un fichier comme l'application l'ouvre (D58), ou l'exemple de l'application en
  * mémoire (D89), et rendent en JSON ce que le cœur calcule, à une date de lecture (D52) : la commande ne
  * calcule rien elle-même. Le fichier est lu sur la machine ; rien n'y est écrit, et rien ne sort de la
- * machine (I7). Une seule commande en sort : `synchroniser`, vers le relais, sur validation (#562).
+ * machine (I7). Deux commandes en sortent, vers le relais, sur validation : `synchroniser` (#562), et `arreter-relais`
+ * quand elle demande au relais d'effacer (#913).
  *
  * Le copilote de l'application se sert de la même table, sur les données que la page tient (`Io.page`,
  * `copilote.ts`, D103, #615) : elle se charge donc aussi dans une page, sans module de Node (`#machine`).
@@ -20,11 +21,14 @@ import {
   ALERT_CODES,
   FORMAT_VERSION,
   OLDEST_READ,
+  RELAY_ERASE_OFFER,
   RELAY_STOPPED_TEXT,
+  RelayRoomClosed,
   TOO_RECENT_DEPOSIT_TEXT,
   UNANSWERED_REQUEST_TEXT,
   awaitingRest,
   declineRelay,
+  eraseRelayDeposits,
   depositsDue,
   holdsInvitation,
   joinThroughRelay,
@@ -34,6 +38,7 @@ import {
   pendingKeyNotices,
   relayAddressProblem,
   relayDeclined,
+  relayStoppedText,
   relayRoomAt,
   relaySync,
   relayWarning,
@@ -763,7 +768,7 @@ export interface Commande {
    * dossier — ce que le test de la table joue sur chaque commande qui écrit.
    */
   ecrit?: { essai(dossier: string): Promise<readonly string[]> };
-  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. Seule `synchroniser` l'a. */
+  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. `synchroniser` l'a, et `arreter-relais`, pour --effacer (#913). */
   sort?: string;
   lancer(args: readonly string[], io: Io): Promise<number>;
 }
@@ -1158,14 +1163,14 @@ async function enregistrerInstance(session: Session, avant?: () => Promise<void>
   }
 }
 
-/** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. */
-async function exigerInchange({ chemin, octets, instanceLue }: Session): Promise<void> {
+/** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. `auRelais` : ce qu'il en est de ses dépôts. */
+async function exigerInchange({ chemin, octets, instanceLue }: Session, auRelais = 'ce qui était au relais y est encore'): Promise<void> {
   const [fichier, instance] = await Promise.all([
     readFile(chemin).then(empreinte, () => undefined),
     readFile(cheminInstance(chemin), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? null : undefined)),
   ]);
   if (fichier !== empreinte(octets) || instance !== instanceLue)
-    throw new Arret(3, 'Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ce qui était au relais y est encore.');
+    throw new Arret(3, `Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ${auRelais}.`);
 }
 
 /**
@@ -1454,6 +1459,10 @@ const manqueRendu = (store: LedgerStore) => ({
   ...(awaitingRest(store) ? { missingText: requestUnanswered(store) ? UNANSWERED_REQUEST_TEXT : 'Il manque encore des données : elles sont demandées aux autres appareils, et viendront quand l’un d’eux se synchronisera.' } : {}),
 });
 
+/** Ce qui part d'abord aux anciens salons qui restent à prévenir (#742, #913), avec l'adresse de leurs relais ; rien s'il n'y en a pas. */
+const annoncesDites = (annonces: readonly string[]) =>
+  annonces.length ? ` D’abord, ce que l’ancien salon gardait s’efface, et l’annonce que la clé a été remplacée y part, chiffrée, à ${annonces.join(' et à ')} ; ce salon est alors fermé.` : '';
+
 /** Ce que rend `synchroniser` avant qu'on la valide ; aucune requête ne part. */
 function echangePropose(store: LedgerStore, relais: string, retenu: string | undefined): Record<string, unknown> {
   const salon = relayRoomAt(store, relais).url;
@@ -1472,7 +1481,7 @@ function echangePropose(store: LedgerStore, relais: string, retenu: string | und
       rows,
       request,
       keyNotices: annonces,
-      text: `À déposer aujourd’hui à ${relais} : ${depots.join(' et ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.${annonces.length ? ` D’abord, l’annonce que la clé a été remplacée, à ${annonces.join(' et à ')}.` : ''}`,
+      text: `À déposer aujourd’hui à ${relais} : ${depots.join(' et ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.${annoncesDites(annonces)}`,
     },
     toReceive: 'Ce que les autres appareils ont déposé s’écrira dans le fichier. Rien ne peut en être montré d’avance : le relais ne s’interroge qu’une fois l’échange validé. Le résultat dira ce qui a été reçu, et chaque ligne modifiée des deux côtés.',
     ...manqueRendu(store),
@@ -1493,6 +1502,7 @@ async function echanger(session: Session, relais: string, retenu: string | undef
   let depots = 0;
   let pushed = 0;
   const problemes: string[] = [];
+  /** La clé a été remplacée, ou le salon est fermé : relancer n'y changerait rien. */
   let cleRemplacee = false;
   try {
     const r = await relaySync(
@@ -1510,6 +1520,7 @@ async function echanger(session: Session, relais: string, retenu: string | undef
       else setRelayAddress(store, retenu ?? '');
     } else noterSynchronisation(store, { date: todayISO(), moyen: 'relais' });
   } catch (err) {
+    cleRemplacee = err instanceof RelayRoomClosed;
     // Ce qui a été écrit ou non se dit ci-dessous, d'après tout l'échange, et pas d'après la seule requête qui a manqué.
     problemes.push(sansSalon(err instanceof Error ? err.message : String(err)).replace(' Rien n’a été écrit ni déposé.', ''));
   }
@@ -1562,9 +1573,49 @@ async function echanger(session: Session, relais: string, retenu: string | undef
   // L'adresse que la prochaine synchronisation trouvera : ce que l'instance a appris ne vaut que s'il est écrit.
   const gardee = ecrit ? relayAddress(store) : retenu;
   const relance = ` Relancez synchroniser${relais === gardee ? '' : ` avec --relais ${relais}, que l’instance n’a pas retenu`} : elle reprendra, sans perte ni doublon.`;
-  // La clé remplacée et retenue comme telle, relancer serait refusé : il faut une invitation.
+  // La clé remplacée et retenue comme telle, ou le salon fermé, relancer serait refusé : il faut une invitation.
   io.erreur(`La synchronisation a commencé sans aboutir. ${problemes.join(' ')}${cleRemplacee && ecrit ? '' : relance}`);
   return 3;
+}
+
+/** « Arrêter et effacer » (#913) : proposé, rien ne part ; validé, le relais efface, puis l'instance l'oublie, qu'il ait effacé ou non. */
+async function arreterEtEffacer(lu: Lu, io: Io): Promise<number> {
+  const valider = lu.options.get('--valider');
+  const fixe = valider === undefined ? undefined : lireJeton(valider);
+  const session = await ouvrirSession(lu.fichier!, io, fixe, false, () => Date.now());
+  const { store, at } = session;
+  try {
+    exigerLIdentite(session, lu.fichier!, 'Rien n’est envoyé, et le relais n’est pas arrêté.');
+    const relay = relayAddress(store);
+    const sansObjet =
+      relay === undefined ? 'Aucun relais n’est retenu pour ces données.'
+      : relayAddressProblem(relay) ? `Le relais retenu ne peut pas servir. ${relayAddressProblem(relay)}`
+      : !hasDatasetKey(store) ? 'Ces données n’ont pas de clé : rien d’elles n’est au relais.'
+      : needsNewInvitation(store) ? 'La clé de ce jeu a été remplacée : ce que le relais garde sous l’ancienne sert à prévenir les autres appareils.'
+      : undefined;
+    if (relay === undefined || sansObjet) throw new Arret(1, `${sansObjet} Pour vous passer de relais, relancez sans --effacer. Rien n’a été écrit ni envoyé.`);
+    const digest = empreinte(JSON.stringify({ commande: 'arreter-relais', chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, relay }));
+    if (!fixe) {
+      const annonces = pendingKeyNotices(store).map((a) => a.relay);
+      io.sortie(JSON.stringify({ source: { file: lu.fichier }, written: false, proposal: jeton(at, store.siteId, digest), text: RELAY_ERASE_OFFER + annoncesDites(annonces), relay, ...(annonces.length ? { keyNotices: annonces } : {}), instance: store.siteId }, null, 2));
+      return 0;
+    }
+    if (fixe.digest !== digest)
+      throw new Arret(1, 'La proposition ne correspond plus à ce qui se ferait : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis. Rien n’a été écrit ni envoyé ; faites une nouvelle proposition.');
+    const erased = await eraseRelayDeposits(store, { url: relay, redirect: 'manual' }, deviceName(store));
+    declineRelay(store);
+    const auRelais = erased ? 'ce que le relais gardait est effacé, et il n’est pas arrêté : relancez arreter-relais' : 'le relais n’a pas confirmé l’effacement, et il n’est pas arrêté : relancez arreter-relais';
+    try {
+      await enregistrerInstance(session, () => exigerInchange(session, auRelais));
+    } catch (err) {
+      if (err instanceof Arret) throw err;
+      throw new Arret(2, `Écriture impossible à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)} ; ${auRelais}.`);
+    }
+    io.sortie(JSON.stringify({ source: { file: lu.fichier }, written: true, erased, text: relayStoppedText(erased), relay, instance: store.siteId }, null, 2));
+    return 0;
+  } finally {
+    store.close();
+  }
 }
 
 // ── Les commandes ─────────────────────────────────────────────────────────────────────────────
@@ -4919,7 +4970,7 @@ export const COMMANDES: readonly Commande[] = [
           ? {
               notice: remplacee
                 ? 'La clé de ce jeu avait déjà été remplacée : aucun message ne préviendra les autres appareils. Réinvitez chacun de ceux que vous gardez, et lancez synchroniser, qui dépose toutes les données sous la nouvelle clé.'
-                : 'Rien n’est encore parti. C’est la commande synchroniser, à lancer ensuite, qui prévient les autres appareils, par le relais, que la clé a changé, puis dépose toutes les données sous la nouvelle clé. Réinvitez chacun de ceux que vous gardez.',
+                : 'Rien n’est encore parti. C’est la commande synchroniser, à lancer ensuite, qui prévient les autres appareils, par le relais, que la clé a changé — cette annonce remplace tout ce que le relais gardait sous l’ancienne clé —, puis dépose toutes les données sous la nouvelle clé. Réinvitez chacun de ceux que vous gardez.',
             }
           : {}),
         invitation: chemin,
@@ -4984,7 +5035,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'synchroniser',
     portee: { hors: 'elle décrit l’instance et sort de la machine, vers le relais ; synchroniser se fait à l’écran Synchronisation' },
     rend:
-      'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. C’est la seule commande qui sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas.',
+      'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. Elle sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier à synchroniser ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--relais <adresse>', dit: 'l’adresse du relais, en https://, ou en http:// sur cette machine ; sans elle, celle que l’instance retient. Elle n’est pas un secret, et l’utilisateur la choisit' },
@@ -4992,9 +5043,9 @@ export const COMMANDES: readonly Commande[] = [
     ],
     sorties: {
       0: 'sans --valider : l’échange est proposé, rien n’est parti ni écrit ; avec : il a abouti',
-      1: 'refusé, sans qu’aucune requête parte — le fichier ou ce qui décrit l’instance est refusé, aucun relais n’est retenu ni donné, le jeu n’a pas de clé, ou elle a été remplacée, le fichier ne porte pas l’identité de son jeu, la proposition ne correspond plus — ; ou le relais n’a pas répondu, ou pas comme un relais, sans que rien n’ait été reçu ni déposé : rien n’est écrit',
+      1: 'refusé, sans qu’aucune requête parte — le fichier ou ce qui décrit l’instance est refusé, aucun relais n’est retenu ni donné, le jeu n’a pas de clé, ou elle a été remplacée, le fichier ne porte pas l’identité de son jeu, la proposition ne correspond plus — ; ou le relais n’a pas répondu, ou pas comme un relais, ou le salon est fermé et l’annonce de la clé remplacée n’y est plus (il faut alors une nouvelle invitation), sans que rien n’ait été reçu ni déposé : rien n’est écrit',
       2: 'la commande est mal appelée (une adresse de relais refusée comprise), ou un fichier ne se lit pas : rien n’est parti ni écrit',
-      3: 'commencé sans aboutir : le relais a lâché, et ce qui a été reçu et déposé avant est écrit et rendu ; ou la clé a été remplacée ; ou le fichier, ou ce qui décrit l’instance, a changé pendant l’échange ou ne s’écrit pas, et rien n’est écrit par-dessus. La synchronisation n’est pas datée ; relancer reprend',
+      3: 'commencé sans aboutir : le relais a lâché, et ce qui a été reçu et déposé avant est écrit et rendu ; ou la clé a été remplacée, ou le salon est fermé : il faut une nouvelle invitation ; ou le fichier, ou ce qui décrit l’instance, a changé pendant l’échange ou ne s’écrit pas, et rien n’est écrit par-dessus. La synchronisation n’est pas datée ; relancer reprend',
     },
     fait: [
       verifierFichier, LedgerStore, relayAddress, setRelayAddress, relayDeclined, declineRelay, relayAddressProblem, relayWarning, hasDatasetKey, needsNewInvitation, relayRoomAt, coeur.keyId, depositsDue,
@@ -5030,16 +5081,24 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'arreter-relais',
     portee: { hors: 'elle décrit l’instance ; arrêter le relais se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. « text » : ce que devient ce qui a été déposé ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
-    arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance se passe de relais ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
+      'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. Avec --effacer, le geste « Arrêter et effacer » : elle fait d’abord effacer au relais tout ce qu’il garde de ces données ; si une clé remplacée reste à annoncer, l’annonce, chiffrée, y part aussi, avec le nom de l’appareil ; cela sort de la machine, donc se propose, sans qu’aucune requête parte, puis se valide par --valider. « text » : ce que devient ce qui a été déposé, ou, proposé, ce que l’effacement entraîne et l’annonce qui part, à montrer avant de valider ; « keyNotices », s’il en reste : l’adresse de chaque annonce d’une clé remplacée, qui peut être celle d’un relais précédent ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; avec --effacer, « erased » : si le relais a effacé — sinon, il est arrêté quand même, et ses dépôts s’effacent d’eux-mêmes ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance se passe de relais ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--effacer', dit: 'fait d’abord effacer au relais tout ce qu’il garde de ces données, pour tous les appareils, qui gardent les leurs' },
+      { forme: '--valider <proposition>', dit: 'avec --effacer : fait ce que la commande a proposé sans lui (« proposal »), à relancer avec les mêmes arguments ; sans lui, rien ne part et le relais n’est pas arrêté' },
+    ],
     sorties: {
-      0: 'le relais est arrêté',
-      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données : rien n’est écrit',
-      2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit',
+      0: 'le relais est arrêté, qu’il ait effacé ou non ; avec --effacer, sans --valider : l’arrêt est proposé, rien n’est parti ni écrit',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données ; avec --effacer, aussi : aucun relais n’est retenu, le jeu n’a pas de clé, ou elle a été remplacée, ou la proposition ne correspond plus. Rien n’est parti ni écrit',
+      2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit ; après --effacer validé, le message dit si le relais a effacé',
+      3: 'avec --effacer : ce qui décrit l’instance, ou le fichier, a changé pendant que le relais effaçait ; rien n’est écrit par-dessus, le relais n’est pas arrêté, et le message dit s’il a effacé',
     },
-    fait: [verifierFichier, LedgerStore, relayAddress, declineRelay],
+    fait: [verifierFichier, LedgerStore, relayAddress, declineRelay, eraseRelayDeposits, relayStoppedText, hasDatasetKey, needsNewInvitation, relayAddressProblem, pendingKeyNotices],
+    sort: 'non — avec --effacer, propose sans --valider ; avec, demande au relais, hors de la machine, d’effacer ce qu’il garde ; aucune donnée du fichier n’y part, seulement, s’il en reste, l’annonce chiffrée d’une clé remplacée',
     async lancer(args, io) {
-      const lu = lireArguments(args, [], 'Donnez le chemin du fichier dont arrêter le relais.');
+      const lu = lireArguments(args, ['--valider'], 'Donnez le chemin du fichier dont arrêter le relais.', ['--effacer']);
+      if (lu.options.has('--effacer')) return await arreterEtEffacer(lu, io);
+      if (lu.options.has('--valider')) throw new MalAppelee('--valider ne va qu’avec --effacer : sans lui, arrêter le relais ne se propose pas.');
       const session = await ouvrirSession(lu.fichier!, io);
       const { store } = session;
       try {
@@ -7603,6 +7662,11 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
+    dit: 'l’erreur que le cœur lève quand le relais a fermé le salon (#913) ; synchroniser la rend en message, code 1 si rien n’a commencé, code 3 sinon',
+    fonctions: [coeur.RelayRoomClosed],
+  },
+  {
+    raison: 'autre',
     dit: 'la clé d’un profil, son code de secours et ce qu’elle chiffre (#903) : rien n’est encore protégé, aucun écran ni aucune commande ne s’en sert avant la tâche suivante (#904)',
     fonctions: [
       coeur.newRescueCode, coeur.newProfileKey, coeur.closeProfileKey, coeur.profileOpeners, coeur.openProfileKey,
@@ -7703,7 +7767,7 @@ export const COLONNES_PROPOSEES = 'chaque colonne qui change, avec sa valeur ava
 /** L'aide, produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
 export function aide(commandes: readonly Commande[] = COMMANDES): string {
   const lignes = [
-    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Une seule commande sort de la machine, synchroniser : vers le relais, seulement sur validation, et rien n’y part qui ne soit chiffré. Des autres, rien ne sort de la machine.',
+    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Deux commandes sortent de la machine, vers le relais et seulement sur validation : synchroniser, dont rien ne part qui ne soit chiffré, et arreter-relais avec --effacer, qui ne porte aucune donnée du fichier, mais dépose, s’il en reste, l’annonce chiffrée d’une clé remplacée. Des autres, rien ne sort de la machine.',
     '',
     ...LIEU.aide,
     '',
