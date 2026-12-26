@@ -99,17 +99,21 @@ describe('[niveau 2] #464 · 1 à 3. une seule table, dont l’aide est produite
       ...Object.entries(c.sorties).filter(([k, d]) => !texte.includes(`${k} : ${d}`)).map(([k]) => `${c.nom} : sortie ${k}`),
     ]);
 
-  it('sans commande, pour l’aide, ou avec une commande inconnue : l’aide, qui nomme chaque commande de la table', async () => {
+  it('sans commande, pour l’aide, la liste, qui nomme chaque commande de la table ; `aide tout`, l’aide entière ; une commande inconnue renvoie à la liste (#611)', async () => {
     for (const args of [[], ['aide'], ['--help'], ['-h']]) {
       const r = await jouer(args);
       expect(r.code, args.join(' ')).toBe(0);
-      expect(manques(r.sortie, COMMANDES)).toEqual([]);
+      for (const c of COMMANDES) expect(r.sortie, c.nom).toMatch(new RegExp(`\n${c.nom}( \\(écrit\\))? : `));
     }
+    const entiere = await jouer(['aide', 'tout']);
+    expect(entiere.code).toBe(0);
+    expect(manques(entiere.sortie, COMMANDES)).toEqual([]);
     const inconnue = await jouer(['n-existe-pas']);
     expect(inconnue.code).toBe(2);
     expect(inconnue.sortie).toBe('');
     expect(inconnue.erreur).toContain('Commande inconnue : n-existe-pas.');
-    expect(manques(inconnue.erreur, COMMANDES)).toEqual([]);
+    expect(inconnue.erreur).toContain(`${APPEL} aide`);
+    expect(inconnue.erreur.length).toBeLessThan(300);
   });
 
   it('une commande ajoutée à la table paraît dans l’aide sans autre changement ; témoin : une aide qui l’omet rougit', async () => {
@@ -122,7 +126,7 @@ describe('[niveau 2] #464 · 1 à 3. une seule table, dont l’aide est produite
       lancer: async () => 0,
     };
     const table = [...COMMANDES, ajoutee];
-    expect(manques((await jouer(['aide'], COEUR, table)).sortie, table)).toEqual([]);
+    expect(manques((await jouer(['aide', 'tout'], COEUR, table)).sortie, table)).toEqual([]);
     expect(manques(aide(COMMANDES), table)).toEqual(['temoin : nom', 'temoin : ce qu’elle rend', 'temoin : --rien', 'temoin : sortie 0']);
   });
 

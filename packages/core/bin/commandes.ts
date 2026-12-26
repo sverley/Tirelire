@@ -740,10 +740,11 @@ export interface Argument {
 
 /**
  * La portée du copilote (D103, #615) : la commande y est, avec ce qu'elle fait en une ligne d'au plus 120
- * caractères (`dit`), ou elle en est hors, avec sa raison (`hors`). `rend` : ce qu'elle rend, dit au copilote,
+ * caractères (`dit`), ou elle en est hors, avec sa raison (`hors`) et la même sorte de ligne (`ligne`), que
+ * seule l'aide de la ligne de commande montre (#611). `rend` : ce qu'elle rend, dit au copilote,
  * là où l'aide de la ligne de commande renvoie à ce qu'il ne peut pas lire (#616).
  */
-export type Portee = { dit: string; rend?: string } | { hors: string };
+export type Portee = { dit: string; rend?: string } | { hors: string; ligne?: string };
 
 /** Une commande de la table. */
 export interface Commande {
@@ -3671,7 +3672,7 @@ const rendDAppliquerBudget = (ou: string) =>
 export const COMMANDES: readonly Commande[] = [
   {
     nom: 'verifier-fichier',
-    portee: { hors: 'elle demande un autre fichier de l’utilisateur ; l’application n’offre pas de vérifier un fichier sans l’ouvrir, et l’ouvrir remplacerait toutes les données' },
+    portee: { hors: 'elle demande un autre fichier de l’utilisateur ; l’application n’offre pas de vérifier un fichier sans l’ouvrir, et l’ouvrir remplacerait toutes les données', ligne: 'Vérifie un fichier SQLite comme l’application le ferait à son ouverture, sans l’ouvrir' },
     rend:
       'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il est au format 11, celui de Tirelire v0.4 ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à vérifier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
@@ -4581,7 +4582,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'importer',
-    portee: { hors: 'elle demande un relevé, un autre fichier de l’utilisateur ; l’import se fait à l’écran Import' },
+    portee: { hors: 'elle demande un relevé, un autre fichier de l’utilisateur ; l’import se fait à l’écran Import', ligne: 'Importe un relevé de banque (CSV, Excel, OFX) : aperçu, classement et rapprochements d’office' },
     rend:
       `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro ; à défaut, pour la colonne compte, le seul qui porte ce nom ; sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Opérations ignorées » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
     arguments: [
@@ -4803,7 +4804,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'appareil',
-    portee: { hors: 'elle décrit l’appareil ; son nom se donne aux écrans Synchronisation et Réglages' },
+    portee: { hors: 'elle décrit l’appareil ; son nom se donne aux écrans Synchronisation et Réglages', ligne: 'Lit ou change le nom de cet appareil' },
     rend:
       'le geste « Enregistrer » du nom de l’appareil, écrans Synchronisation et Réglages, pour l’instance de la ligne de commande : le nom se garde dans ce qui la décrit, à côté du fichier, et y reste quand le fichier change ; rien ne s’écrit dans le fichier, donc rien ne se valide. Ses paquets portent ce nom (faire-paquet), et l’application dit avec qui elle a échangé. « name » : le nom, null s’il est vide ; « instance » : l’identité de l’instance.',
     arguments: [
@@ -4837,7 +4838,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'inviter',
-    portee: { hors: 'elle fait une invitation, qui porte la clé des données ; inviter un appareil se fait à l’écran Synchronisation' },
+    portee: { hors: 'elle fait une invitation, qui porte la clé des données ; inviter un appareil se fait à l’écran Synchronisation', ligne: 'Écrit dans un fichier l’invitation qui fait rejoindre le jeu à un autre appareil' },
     rend:
       'le geste « Inviter un autre appareil » de l’écran Synchronisation : l’invitation qui fait rejoindre ce jeu de données à un autre appareil, écrite dans un fichier, et nulle part ailleurs. Qui l’a peut lire et modifier toutes les données du jeu : ce fichier ne se montre ni ne se copie dans une conversation. Le jeu qui n’a pas de clé en reçoit une ; sinon l’invitation porte la même. La clé se garde dans ce qui décrit l’instance, à côté du fichier ; rien ne s’écrit dans le fichier, donc rien ne se valide. L’autre appareil colle le contenu dans Synchronisation, « Rejoindre », ou le donne à la commande rejoindre. « invitation » : le chemin du fichier ; « keyCreated » : si la clé vient d’être créée ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un (commande appareil) ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une ; « instance » : l’identité de l’instance.',
     arguments: [
@@ -4879,7 +4880,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'changer-cle',
-    portee: { hors: 'elle change la clé des données et fait une nouvelle invitation ; ce geste se fait à l’écran Synchronisation' },
+    portee: { hors: 'elle change la clé des données et fait une nouvelle invitation ; ce geste se fait à l’écran Synchronisation', ligne: 'Change la clé du jeu de données, pour exclure quelqu’un ou un appareil perdu' },
     rend:
       'le geste « Changer la clé » de l’écran Synchronisation, pour exclure quelqu’un ou un appareil perdu : le jeu de données reçoit une clé neuve, tirée au sort ; ses données et son identité ne changent pas, et le fichier non plus. Écrite, la commande pose la nouvelle invitation dans un fichier, comme inviter ; proposée, elle n’en écrit pas. Ce fichier ne se montre ni ne se copie dans une conversation. « text » : ce que cela entraîne ; « notice », seulement si ce jeu a une adresse de relais : cette commande n’envoie rien ; c’est synchroniser, à lancer ensuite, qui prévient les autres appareils et dépose toutes les données sous la nouvelle clé — ou, si la clé était déjà remplacée ailleurs, que rien ne les préviendra ; « invitation » : le chemin du fichier ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une. La clé ne paraît dans rien de ce que rend la commande.',
     arguments: [
@@ -4930,7 +4931,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'rejoindre',
-    portee: { hors: 'elle demande une invitation, qui porte la clé des données ; rejoindre se fait à l’écran Synchronisation' },
+    portee: { hors: 'elle demande une invitation, qui porte la clé des données ; rejoindre se fait à l’écran Synchronisation', ligne: 'Rejoint un jeu de données par une invitation posée dans un fichier' },
     rend:
       `le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu — ; « held » : si le fichier tenait déjà ce jeu et cette clé ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. « next » : par où les données viendront, synchroniser ou un paquet ; cette commande n’envoie rien. Quand l’invitation porte un relais, la première synchroniser dépose une demande, à laquelle l’autre appareil voit que celui-ci est arrivé ; avec --sans-relais, « Rejoindre sans relais », l’instance ne retient aucun relais. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et ${LIEU.hors}, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.`,
     arguments: [
@@ -4982,7 +4983,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'synchroniser',
-    portee: { hors: 'elle décrit l’instance et sort de la machine, vers le relais ; synchroniser se fait à l’écran Synchronisation' },
+    portee: { hors: 'elle décrit l’instance et sort de la machine, vers le relais ; synchroniser se fait à l’écran Synchronisation', ligne: 'Synchronise avec les autres appareils par le relais : seule commande qui envoie, sur validation' },
     rend:
       'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. C’est la seule commande qui sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas.',
     arguments: [
@@ -5028,7 +5029,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'arreter-relais',
-    portee: { hors: 'elle décrit l’instance ; arrêter le relais se fait à l’écran Synchronisation' },
+    portee: { hors: 'elle décrit l’instance ; arrêter le relais se fait à l’écran Synchronisation', ligne: 'Cesse d’utiliser le relais : l’instance oublie son adresse' },
     rend:
       'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. « text » : ce que devient ce qui a été déposé ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance se passe de relais ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
@@ -5060,7 +5061,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'faire-paquet',
-    portee: { hors: 'elle dépose un paquet des données ; l’échange par fichier se fait à l’écran Réglages' },
+    portee: { hors: 'elle dépose un paquet des données ; l’échange par fichier se fait à l’écran Réglages', ligne: 'Fait un paquet chiffré des données, à importer sur un autre appareil' },
     rend:
       `le paquet de l’échange par fichier que fait Réglages, « Exporter un paquet », depuis l’instance de la ligne de commande : toutes les données, ou ce qu’une instance connue n’avait pas au dernier échange ; il est chiffré avec la clé du jeu de données, qu’une invitation donne (commandes inviter et rejoindre), et ne se lit pas sans elle ; il porte l’identité du jeu de données, le nom de l’instance, si la commande appareil lui en a donné un, et l’heure de cet ordinateur : l’appareil qui le reçoit signale ainsi une heure de 24 heures ou plus en avance sur la sienne (#604). Il s’écrit dans le dossier du fichier, sous le nom que Réglages donne à ses paquets, ou au chemin donné, jamais ${LIEU.dans} ; rien ne s’écrit dans le fichier. « bundle » : le chemin du paquet ; « rows » : son nombre de lignes ; « instance » : l’identité de l’instance ; « knownPeers » : les instances connues.`,
     arguments: [
@@ -5112,7 +5113,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'recevoir-paquet',
-    portee: { hors: 'elle demande un paquet, un autre fichier de l’utilisateur ; l’échange par fichier se fait à l’écran Réglages' },
+    portee: { hors: 'elle demande un paquet, un autre fichier de l’utilisateur ; l’échange par fichier se fait à l’écran Réglages', ligne: 'Applique le paquet exporté par un autre appareil' },
     rend:
       'l’application au fichier d’un paquet que l’application a exporté (Réglages, « Exporter un paquet »), comme « Importer un paquet… » : « bundle », d’où il vient ; « applied », les lignes qui s’appliquent ; « ignored », celles déjà connues ; « stale », celles plus anciennes que celles du fichier ; « conflicts », chaque ligne modifiée des deux côtés, comme l’application la montre — sa table, son identifiant, son nom, la version retenue (« kept »), l’écartée (« discarded ») et ce qui les distingue (« differences » : « deleted », la ligne supprimée d’un côté ; « columns », chaque colonne qui diffère) ; « clockAhead », seulement si l’heure de l’instance du paquet avait, quand elle l’a fait, 24 heures d’avance ou plus sur celle de cet ordinateur (#604) : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days »), comme l’application le signale. Le paquet s’ouvre avec la clé du jeu de données : sans elle, avec une autre, ou abîmé, il se refuse, code 1, en disant quoi faire ; un paquet qui suppose connues des données que le fichier n’a pas se refuse de même, sans rien écrire : il faut un paquet de toutes les données ; l’identité d’un jeu ne se prend que par une invitation (commande rejoindre). Ensuite, la ligne de commande connaît l’instance du paquet, et sa dernière synchronisation se date de ce jour, par paquet.',
     arguments: [
@@ -5140,7 +5141,7 @@ export const COMMANDES: readonly Commande[] = [
   // ── Réglages : régler, sauvegarder, remplacer les données (#561) ──
   {
     nom: 'reglages',
-    portee: { hors: 'elle décrit l’appareil, avec ses sauvegardes et ses synchronisations ; le jour de début de période et le coussin se lisent par la commande budget' },
+    portee: { hors: 'elle décrit l’appareil, avec ses sauvegardes et ses synchronisations ; le jour de début de période et le coussin se lisent par la commande budget', ligne: 'Les réglages et ce que l’écran Réglages montre des données et de leur sauvegarde' },
     rend:
       'ce que l’écran Réglages et le signal de l’accueil montrent des données, pour l’instance de la ligne de commande, au jour de la machine (« today »). « settings » : le jour de début de la période budgétaire (« periodStartDay »), le coussin du compte principal (« principalCushion ») et le pas d’arrondi des ordres permanents (« orderRounding ») ; « lastBackup » : le jour de la dernière sauvegarde, ou « jamais » ; « lastSync » : le jour (« date ») et le moyen (« means » : paquet, relais, direct) de la dernière synchronisation, ou « jamais » ; « backupReminder » : s’il faut rappeler de sauvegarder (« remind »), et pourquoi (« reason » : jamais, aucune copie encore ; changees, des données changées depuis une copie qui date de plus d’une période budgétaire ; « text », la raison en clair) ; « beta » : vrai tant que la version est une bêta, où la version suivante ouvre un fichier d’aujourd’hui, mais une version plus lointaine peut le refuser ; « instance » : l’identité de l’instance, null tant qu’elle n’existe pas, ou quand le fichier n’est plus tel qu’elle l’a laissé : la prochaine écriture en donnera une nouvelle. Ces dates sont celles de la ligne de commande, pas celles de l’application. Cette lecture n’écrit rien.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à lire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
@@ -5212,7 +5213,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'sauvegarder',
-    portee: { hors: 'elle dépose une copie des données ; la sauvegarde se fait à l’écran Réglages' },
+    portee: { hors: 'elle dépose une copie des données ; la sauvegarde se fait à l’écran Réglages', ligne: 'Fait une copie du fichier, en clair' },
     rend:
       `une copie du fichier, identique à l’octet près, comme « Exporter le fichier SQLite » de l’écran Réglages : c’est la sauvegarde, en clair, qui porte les données. Elle s’écrit dans le dossier du fichier, sous le nom que l’application donne à sa copie, au jour de la machine — suivi d’un numéro si un autre fichier le porte déjà —, ou au chemin donné ; jamais ${LIEU.dans}. Rien ne s’écrit dans le fichier ; la sauvegarde se date à côté, dans ce qui décrit l’instance, et le rappel disparaît (reglages). « copy » : le chemin de la copie ; « backupDate » : le jour de la sauvegarde ; « instance » : l’identité de l’instance.`,
     arguments: [
@@ -5263,7 +5264,7 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'remplacer-donnees',
-    portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages' },
+    portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages', ligne: 'Remplace toutes les données du fichier : par un autre fichier, l’exemple ou rien' },
     rend:
       'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier au format 11, celui de Tirelire v0.4, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
@@ -7692,9 +7693,9 @@ export const VALEURS_RENDUES =
 export const LIGNES_PROPOSEES = '« changes », chaque ligne, avec sa table (« table »), son identifiant (« id »), le nom que l’application lui montre (« name »), si elle est créée, modifiée ou supprimée (« change » : created, modified, deleted';
 export const COLONNES_PROPOSEES = 'chaque colonne qui change, avec sa valeur avant (« before ») et après (« after »)';
 
-/** L'aide, produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
-export function aide(commandes: readonly Commande[] = COMMANDES): string {
-  const lignes = [
+/** Ce que les deux aides, la liste et l'aide entière, disent d'abord : une seule fois ici (D78). */
+function enTete(): string[] {
+  return [
     'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Une seule commande sort de la machine, synchroniser : vers le relais, seulement sur validation, et rien n’y part qui ne soit chiffré. Des autres, rien ne sort de la machine.',
     '',
     ...LIEU.aide,
@@ -7706,15 +7707,37 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
     `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
     `Un fichier ${FORMAT_11_ORIGIN}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier au format ${FORMAT_11.format}>.`,
     '',
-    'Les commandes :',
   ];
-  for (const c of commandes) {
-    lignes.push('', `${c.nom} ${synopsis(c.arguments)}`.trimEnd(), `  Rend ${c.rend}`);
-    lignes.push(`  Écrit dans le fichier : ${c.sort ?? (c.ecrit ? 'oui — propose sans --valider, écrit avec' : 'non')}`);
-    if (c.arguments.length) lignes.push('  Arguments :', ...c.arguments.map((a) => `    ${a.forme} : ${a.dit}`));
-    lignes.push('  Codes de sortie :', ...Object.entries(c.sorties).map(([code, dit]) => `    ${code} : ${dit}`));
-  }
+}
+
+/** La ligne d'une commande dans la liste : celle que le copilote reçoit, ou, hors de sa portée, `ligne`. */
+export const ligneDe = ({ portee }: Commande): string => (!portee ? '' : 'dit' in portee ? portee.dit : (portee.ligne ?? ''));
+
+/** L'aide d'une commande : sa forme, ce qu'elle rend, si elle écrit, ses arguments et ses codes de sortie. */
+export function aideDe(c: Commande): string {
+  const lignes = [`${c.nom} ${synopsis(c.arguments)}`.trimEnd(), `  Rend ${c.rend}`];
+  lignes.push(`  Écrit dans le fichier : ${c.sort ?? (c.ecrit ? 'oui — propose sans --valider, écrit avec' : 'non')}`);
+  if (c.arguments.length) lignes.push('  Arguments :', ...c.arguments.map((a) => `    ${a.forme} : ${a.dit}`));
+  lignes.push('  Codes de sortie :', ...Object.entries(c.sorties).map(([code, dit]) => `    ${code} : ${dit}`));
   return lignes.join('\n');
+}
+
+/** La liste, l'aide par défaut (#611) : l'en-tête, puis chaque commande en une ligne. Au plus 20 000 caractères. */
+export function liste(commandes: readonly Commande[] = COMMANDES): string {
+  return [
+    ...enTete(),
+    '',
+    `L’aide d’une commande : ${APPEL} aide <commande> — ce qu’elle rend, ses arguments, ses codes de sortie ; plusieurs noms rendent plusieurs aides. Lisez-la avant de vous servir de la commande. L’aide entière, très longue : ${APPEL} aide tout.`,
+    '',
+    'Les commandes (« (écrit) » : elle écrit dans le fichier, en proposant d’abord ; sans ce mot, non) :',
+    '',
+    ...commandes.map((c) => `${c.nom}${c.ecrit || c.sort ? ' (écrit)' : ''} : ${ligneDe(c)}`),
+  ].join('\n');
+}
+
+/** L'aide entière (`aide tout`), produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
+export function aide(commandes: readonly Commande[] = COMMANDES): string {
+  return [...enTete(), '', 'Les commandes :', ...commandes.flatMap((c) => ['', aideDe(c)])].join('\n');
 }
 
 /** Un refus dit : son message et son code de sortie ; rien pour une erreur que la commande n'a pas prévue. */
@@ -7726,7 +7749,8 @@ export function refusDit(err: unknown): { message: string; code: 1 | 2 | 3 } | u
 
 /**
  * Lance la commande que nomment les arguments, et rend son code de sortie. Sans commande, ou pour
- * l'aide (`aide`, `--help`, `-h`) : l'aide, code 0 ; une commande inconnue : l'aide, code 2.
+ * l'aide (`aide`, `--help`, `-h`) : la liste, code 0 ; `aide <commande>…`, l'aide de ces commandes ;
+ * `aide tout`, l'aide entière. Une commande inconnue : le renvoi à la liste, code 2.
  */
 export async function executer(args: readonly string[], io: Io, commandes: readonly Commande[] = COMMANDES): Promise<number> {
   const [nom, ...reste] = args;
@@ -7735,16 +7759,23 @@ export async function executer(args: readonly string[], io: Io, commandes: reado
     io.erreur('Une invitation ne se donne pas en argument : elle porte la clé des données. Posez-la dans un fichier et donnez son chemin. Rien n’a été écrit.');
     return 2;
   }
+  const inconnue = (noms: readonly string[]) => {
+    io.erreur(`Commande inconnue : ${noms.join(', ')}. La liste des commandes : ${APPEL} aide`);
+    return 2;
+  };
+  const trouver = (n: string) => commandes.find((c) => c.nom === n);
   if (nom === undefined || nom === 'aide' || nom === '--help' || nom === '-h') {
-    io.sortie(aide(commandes));
+    if (!reste.length) io.sortie(liste(commandes));
+    else if (reste.length === 1 && reste[0] === 'tout') io.sortie(aide(commandes));
+    else {
+      const absentes = reste.filter((n) => !trouver(n));
+      if (absentes.length) return inconnue(absentes);
+      io.sortie(reste.map((n) => aideDe(trouver(n)!)).join('\n\n'));
+    }
     return 0;
   }
-  const commande = commandes.find((c) => c.nom === nom);
-  if (!commande) {
-    io.erreur(`Commande inconnue : ${nom}.\n`);
-    io.erreur(aide(commandes));
-    return 2;
-  }
+  const commande = trouver(nom);
+  if (!commande) return inconnue([nom]);
   try {
     return await commande.lancer(reste, io);
   } catch (err) {
@@ -7753,7 +7784,7 @@ export async function executer(args: readonly string[], io: Io, commandes: reado
       return err.code;
     }
     if (!(err instanceof MalAppelee)) throw err;
-    io.erreur(`${err.message} L’aide : ${APPEL} aide`);
+    io.erreur(`${err.message} L’aide : ${APPEL} aide ${commande.nom}`);
     return 2;
   }
 }

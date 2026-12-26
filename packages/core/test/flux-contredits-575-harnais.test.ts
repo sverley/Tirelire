@@ -441,7 +441,7 @@ describe('[niveau 2] #575 · comme les autres', () => {
     expect(await executer(['a-ajuster', chemin, '--date', '2026-11-06'], { cwd: tmpdir(), sortie: (x) => (sortie += x), erreur: () => {} })).toBe(0);
     expect(JSON.parse(sortie).proposals).toMatchObject([{ code: 'flowAdjustment', proposedAmount: euros(-830), from: '2026-12-01' }]);
     sortie = '';
-    await executer(['aide'], { cwd: tmpdir(), sortie: (x) => (sortie += x), erreur: () => {} });
+    await executer(['aide', 'tout'], { cwd: tmpdir(), sortie: (x) => (sortie += x), erreur: () => {} });
     expect(sortie).toContain('flowAdjustment');
   });
 });

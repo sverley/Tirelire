@@ -476,7 +476,7 @@ describe('[niveau 2] #574 · 13. ajouté par l’auditeur : « À ajuster », au
     expect(rendu.count).toBe(lu.count + rendu.series.length + rendu.tirelires.length);
     expect(rendu.proposals.map((p) => [p.code, p.message])).toEqual(lu.proposals.map((p) => [p.code, p.message]));
     sortie = '';
-    await jouer(['aide']);
+    await jouer(['aide', 'tout']);
     for (const code of NOUVELLES) expect(sortie).toContain(code);
   });
 });
