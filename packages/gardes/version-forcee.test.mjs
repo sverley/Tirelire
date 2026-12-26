@@ -41,6 +41,8 @@ const FORCÉE = {
   inputs: { version_forcee: true },
   // Les secrets FTP présents : les étapes de dépôt, que l'étape « pret » conditionne, se jouent.
   steps: { pret: { outputs: { pret: 'oui' } } },
+  // La clé de publication présente : l'APK se construit (#914).
+  needs: { 'cle-de-signature': { outputs: { publiable: 'oui' } } },
 };
 const AU_TAG = { ...FORCÉE, github: { ...FORCÉE.github, event_name: 'push', ref: 'refs/tags/v0.2' }, inputs: {} };
 

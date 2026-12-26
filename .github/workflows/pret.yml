@@ -53,7 +53,7 @@ jobs:
       ETIQUETTE_WORKFLOW: touche un workflow
       CONTEXTE: Toute la CI sur ce commit
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: github.event.action != 'converted_to_draft' && github.event.action != 'closed'
         with:
           ref: main
