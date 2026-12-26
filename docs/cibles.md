@@ -91,7 +91,8 @@ construisent.
 - **Ce qu'elle est** : l'application emballée par Capacitor, installée hors magasin (C7).
 - **État** : de côté
 - **Construction** : `./gradlew --no-daemon assembleRelease`, seulement à un tag `v*`.
-- **Livraison** : l'APK signé de test, publié dans la release du tag.
+- **Livraison** : l'APK signé par la clé du porteur, publié dans la release du tag ; sans cette clé, il
+  manque à la release (D84).
 - **Étiquette** : `cible:apk`
 
 ## Application Apple

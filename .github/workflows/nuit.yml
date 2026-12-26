@@ -32,7 +32,8 @@ name: La suite de la nuit
 # - `avis` lit hors des fichiers suivis (#914) : il confronte les dépendances livrées aux avis publics du
 #   registre npm (`packages/gardes/avis.mjs`). Une faille haute ou critique ouvre son issue, à part de
 #   celle d'une nuit rouge, ou la complète ; le job reste vert, et ne bloque rien. Un registre
-#   injoignable se dit dans le journal, sans issue.
+#   injoignable se dit dans le journal, sans issue ; un registre qui refuse la demande pour de bon
+#   rougit le job.
 
 on:
   schedule:
