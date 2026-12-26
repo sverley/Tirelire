@@ -85,7 +85,7 @@ describe('[niveau 2] #614 · l’envoi et l’essai', () => {
     const dit = (outcome: CopilotTrial['outcome'], status?: number) => Object.values(copilotTrialText({ outcome, ...(status ? { status } : {}) })).join(' ');
     for (const [outcome, attendu] of [
       ['ready', /est prêt/], ['noCommands', /ne sait pas se servir des commandes.*rien lire de vos comptes.*autre modèle/], ['keyRefused', /clé manque ou est refusée/],
-      ['notFound', /adresse ou le modèle n’existe pas/], ['redirected', /pas été suivie, et rien n’est parti ailleurs.*bonne adresse/],
+      ['notFound', /adresse ou le modèle de langage n’existe pas/], ['redirected', /pas été suivie, et rien n’est parti ailleurs.*bonne adresse/],
       ['otherLanguage', /ne parle pas le langage/], ['permission', /réglages du site/],
     ] as const) expect(dit(outcome), outcome).toMatch(attendu);
     expect(dit('refused', 429)).toMatch(/refuse \(code 429\)/);

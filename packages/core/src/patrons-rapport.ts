@@ -101,7 +101,7 @@ export function reportComposition(pattern: ReportPattern, offer: ReportOffer = R
 
 function nomLu(name: string): string {
   const n = name.trim();
-  if (!n) throw new Refus('Donnez un nom au patron.');
+  if (!n) throw new Refus('Donnez un nom au modèle.');
   return n;
 }
 
@@ -132,7 +132,7 @@ function perimetreLu(ledger: Ledger, given: unknown, avant: TemplateScope = {}):
  * pas ; s'il est déjà dans le patron (`avant`), il se garde tel quel.
  */
 function blocsLus(given: unknown, offer: ReportOffer, avant?: ReportPattern): Blocks {
-  if (!Array.isArray(given) || !given.length) throw new Refus('Un patron porte au moins un bloc.');
+  if (!Array.isArray(given) || !given.length) throw new Refus('Un modèle porte au moins un bloc.');
   let leftAside;
   try {
     ({ leftAside } = checkPattern({ id: 'compose', name: 'compose', description: 'compose', blocks: given }, offer.blocks));
@@ -147,7 +147,7 @@ function blocsLus(given: unknown, offer: ReportOffer, avant?: ReportPattern): Bl
     const d = offer.blocks.find((x) => x.id === b.block);
     if (!d) {
       const i = portes.findIndex((p) => memes(p, b));
-      if (i < 0) throw new Refus(`Le bloc « ${b.block} » n’est pas au catalogue de cette version : il ne s’ajoute pas${portes.some((p) => p.block === b.block) ? ', et celui du patron se garde tel quel ou se retire' : ''}.`);
+      if (i < 0) throw new Refus(`Le bloc « ${b.block} » n’est pas au catalogue de cette version : il ne s’ajoute pas${portes.some((p) => p.block === b.block) ? ', et celui du modèle se garde tel quel ou se retire' : ''}.`);
       portes.splice(i, 1);
       continue;
     }
@@ -175,15 +175,15 @@ function lisible(follows: string, scope: TemplateScope | undefined, offer: Repor
 /** Le patron de l'utilisateur que le geste désigne ; un patron fourni ne se modifie ni ne se supprime. */
 function leSien(ledger: Ledger, id: string, offer: ReportOffer): { t: ReportTemplate; pattern: ReportPattern } {
   const fourni = offer.patterns.find((p) => p.id === id);
-  if (fourni) throw new Refus(`« ${fourni.name} » est fourni avec l’application : il ne se modifie pas et ne se supprime pas. Créez un patron à partir de lui.`);
+  if (fourni) throw new Refus(`« ${fourni.name} » est fourni avec l’application : il ne se modifie pas et ne se supprime pas. Créez un modèle à partir de lui.`);
   const t = alive(ledger.reportTemplates).find((x) => x.id === id);
-  if (!t) throw new Refus(`Aucun patron de rapport de ce projet n’a l’identifiant « ${id} ».`);
+  if (!t) throw new Refus(`Aucun modèle de rapport de ce projet n’a l’identifiant « ${id} ».`);
   return { t, pattern: patternOf(t, offer) };
 }
 
 function leFourni(id: string, offer: ReportOffer): ReportPattern {
   const p = offer.patterns.find((x) => x.id === id);
-  if (!p) throw new Refus(`L’application ne fournit pas de patron « ${id} » : ${offer.patterns.map((x) => x.id).join(', ')}.`);
+  if (!p) throw new Refus(`L’application ne fournit pas de modèle « ${id} » : ${offer.patterns.map((x) => x.id).join(', ')}.`);
   return p;
 }
 
@@ -202,7 +202,7 @@ function delie(t: ReportTemplate, offer: ReportOffer): { follows: string; messag
 }
 
 function sansPatronSuivi(pattern: ReportPattern): Refus {
-  return new Refus(`« ${pattern.name} » suit le patron « ${pattern.origin!.follows} », que cette version de l’application ne fournit pas : il n’a pas de blocs à garder ni à changer. Il peut se renommer ou se supprimer.`);
+  return new Refus(`« ${pattern.name} » suit le modèle « ${pattern.origin!.follows} », que cette version de l’application ne fournit pas : il n’a pas de blocs à garder ni à changer. Il peut se renommer ou se supprimer.`);
 }
 
 // ── Les gestes ────────────────────────────────────────────────────────────────────────────────

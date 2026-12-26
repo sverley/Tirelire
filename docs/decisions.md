@@ -3514,9 +3514,9 @@ solde comme de l'argent disponible.
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
 
-### D101 · Un rapport suit un patron, qui est une donnée
+### D101 · Un rapport suit un modèle, qui est une donnée
 
-Un **rapport** est la lecture d'un projet à une date (#628), selon un **patron** : une liste ordonnée de
+Un **rapport** est la lecture d'un projet à une date (#628), selon un **modèle** : une liste ordonnée de
 **blocs** pris dans un catalogue, leurs options, et un **périmètre** facultatif. Ajouter, retirer ou déplacer
 un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
 
@@ -3526,13 +3526,13 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
   qui restent où ils sont (I10).
 - **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
   manque.
-- **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
+- **Un modèle livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
   réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
   laissent de côté (C8).
-- **Général ou dédié.** L'application livre un patron général, qui se lit sans rien régler, et des patrons dédiés
+- **Général ou dédié.** L'application livre un modèle général, qui se lit sans rien régler, et des modèles dédiés
   à un usage — travaux, gestion immobilière, enfants —, qui ne se lisent qu'avec un périmètre (#734). Ce qui reste
-  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le patron, pas selon une donnée du projet.
-  Un patron de l'utilisateur lié à un patron dédié demande un périmètre lui aussi ; un patron personnel, non :
+  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le modèle, pas selon une donnée du projet.
+  Un modèle de l'utilisateur lié à un modèle dédié demande un périmètre lui aussi ; un modèle personnel, non :
   sans périmètre, il lit tout le projet (#631).
 - **Ce qui complète un périmètre se propose d'après les liens que portent les données**, jamais d'après un nom
   (#631).
@@ -3542,17 +3542,17 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
 - **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
   ce n'est pas un solde.
 - **L'onglet Bilan affiche un bilan à la fois** (#895), choisi par un seul bouton : un rapport, selon son
-  patron, en pleine page (#629), ou l'une des lectures « Où j'en suis », « À ajuster », « Ce qui a été
+  modèle, en pleine page (#629), ou l'une des lectures « Où j'en suis », « À ajuster », « Ce qui a été
   dépensé ». Il s'ouvre sur celui que l'appareil désigne, à défaut le dernier choisi, à défaut le Rapport
   général. Ces choix sont de l'instance, gardés hors du fichier : ils ne se synchronisent pas et ne se
   sauvegardent pas.
-- **Les patrons de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un patron **lié**
-  garde le patron fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un patron
+- **Les modèles de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un modèle **lié**
+  garde le modèle fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un modèle
   **personnel** garde tout, options par défaut comprises, et aucune mise à jour ne le change. Changer la
-  composition d'un patron lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
-- **L'application peut donc changer un patron fourni** ; elle ne réemploie jamais l'identifiant d'un patron, d'un
+  composition d'un modèle lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
+- **L'application peut donc changer un modèle fourni** ; elle ne réemploie jamais l'identifiant d'un modèle, d'un
   bloc ou d'une option pour un autre sens. Une option ajoutée à un bloc a pour valeur par défaut ce que le bloc
-  faisait avant elle, sans quoi elle changerait les patrons personnels.
+  faisait avant elle, sans quoi elle changerait les modèles personnels.
 - **Ce qu'un appareil ouvre d'office et ce qu'il a déjà montré** restent à l'instance (D58).
 
 ### D102 · Le fichier classe, sur demande
