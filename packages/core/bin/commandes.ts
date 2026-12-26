@@ -5043,7 +5043,7 @@ export const COMMANDES: readonly Commande[] = [
     ],
     sorties: {
       0: 'sans --valider : l’échange est proposé, rien n’est parti ni écrit ; avec : il a abouti',
-      1: 'refusé, sans qu’aucune requête parte — le fichier ou ce qui décrit l’instance est refusé, aucun relais n’est retenu ni donné, le jeu n’a pas de clé, ou elle a été remplacée, le fichier ne porte pas l’identité de son jeu, la proposition ne correspond plus — ; ou le relais n’a pas répondu, ou pas comme un relais, sans que rien n’ait été reçu ni déposé : rien n’est écrit',
+      1: 'refusé, sans qu’aucune requête parte — le fichier ou ce qui décrit l’instance est refusé, aucun relais n’est retenu ni donné, le jeu n’a pas de clé, ou elle a été remplacée, le fichier ne porte pas l’identité de son jeu, la proposition ne correspond plus — ; ou le relais n’a pas répondu, ou pas comme un relais, ou le salon est fermé et l’annonce de la clé remplacée n’y est plus (il faut alors une nouvelle invitation), sans que rien n’ait été reçu ni déposé : rien n’est écrit',
       2: 'la commande est mal appelée (une adresse de relais refusée comprise), ou un fichier ne se lit pas : rien n’est parti ni écrit',
       3: 'commencé sans aboutir : le relais a lâché, et ce qui a été reçu et déposé avant est écrit et rendu ; ou la clé a été remplacée, ou le salon est fermé : il faut une nouvelle invitation ; ou le fichier, ou ce qui décrit l’instance, a changé pendant l’échange ou ne s’écrit pas, et rien n’est écrit par-dessus. La synchronisation n’est pas datée ; relancer reprend',
     },

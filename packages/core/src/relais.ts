@@ -145,15 +145,17 @@ async function deposer(room: RelayRoom, envelope: Envelope, init: RequestInit): 
 
 /**
  * Demande l'effacement d'un salon (#913), avec ou sans corps. Rend la réponse ; `ferme`, si le salon l'est déjà ; rien,
- * si le relais répond, mais ne sait pas le faire. Lève s'il ne répond pas, ou remet à plus tard.
+ * si le relais répond, mais ne sait pas le faire. Lève s'il ne répond pas, ou remet à plus tard. `poursuivre` lève
+ * s'il ne faut plus rien demander à ce relais, la première demande partie (#851).
  */
-async function supprimer(room: RelayRoom, init: RequestInit, corps: RequestInit = {}): Promise<Record<string, unknown> | 'ferme' | undefined> {
+async function supprimer(room: RelayRoom, init: RequestInit, corps: RequestInit = {}, poursuivre?: () => void): Promise<Record<string, unknown> | 'ferme' | undefined> {
   let appel: Awaited<ReturnType<typeof appeler>>;
   try {
     appel = await appeler(room.url, { ...init, ...corps, method: 'DELETE' }, SILENCE);
   } catch (err) {
     if (init.signal?.aborted || err instanceof SansReponse) throw err;
     // Un relais d'avant, à une autre adresse que la page : le navigateur retient la demande, sans dire pourquoi. S'il se lit, il répond.
+    poursuivre?.();
     await lire(room, Number.MAX_SAFE_INTEGER, init);
     return undefined;
   }
@@ -183,8 +185,8 @@ async function effacer(room: RelayRoom, init: RequestInit): Promise<boolean> {
  * Ferme un salon : tout s'y efface, `envelope` y reste seule, et plus rien ne s'y dépose. Rend vrai aussi s'il l'était
  * déjà ; faux si le relais répond, mais ne sait pas le faire, ou a effacé sans ranger l'enveloppe.
  */
-async function fermer(room: RelayRoom, envelope: Envelope, init: RequestInit): Promise<boolean> {
-  const r = await supprimer(room, init, corpsDuDepot(room, envelope));
+async function fermer(room: RelayRoom, envelope: Envelope, init: RequestInit, poursuivre: () => void): Promise<boolean> {
+  const r = await supprimer(room, init, corpsDuDepot(room, envelope), poursuivre);
   return r === 'ferme' || (r !== undefined && estUnNumero(r['id']) && estUneGeneration(r['generation']));
 }
 
@@ -195,19 +197,21 @@ const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirec
  * Ferme les anciens salons qui restent à prévenir que la clé a été remplacée (#742, #913) : tout s'y efface, l'annonce
  * y reste seule. Un relais qui ne sait pas fermer la reçoit comme un dépôt ; un salon déjà fermé n'est plus à
  * prévenir ; un relais qui ne répond pas n'est pas une erreur : tout se refait à une synchronisation suivante. Rend
- * faux s'il en reste. `cesser` : plus aucune annonce ne part ensuite ; celle qui est déjà partie compte si le relais
+ * faux s'il en reste. `cesser` : plus aucune requête ne part ensuite ; celle qui est déjà partie compte si le relais
  * l'accepte (#851).
  */
 export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal, redirect?: RelayConfig['redirect'], cesser?: AbortSignal): Promise<boolean> {
   let toutes = true;
+  const poursuivre = () => {
+    arret?.throwIfAborted();
+    cesser?.throwIfAborted();
+  };
   for (const { room, seal, accepted } of pendingKeyNotices(store, deviceName)) {
     try {
       const enveloppe = await seal();
-      arret?.throwIfAborted();
-      cesser?.throwIfAborted();
-      if (!(await fermer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect)))) {
-        arret?.throwIfAborted();
-        cesser?.throwIfAborted();
+      poursuivre();
+      if (!(await fermer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect), poursuivre))) {
+        poursuivre();
         await deposer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect)).catch((err) => {
           if (!(err instanceof RelayRoomClosed)) throw err;
         });
