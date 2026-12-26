@@ -7662,6 +7662,11 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
+    dit: 'l’erreur que le cœur lève quand le relais a fermé le salon (#913) ; synchroniser la rend en message, code 1 si rien n’a commencé, code 3 sinon',
+    fonctions: [coeur.RelayRoomClosed],
+  },
+  {
+    raison: 'autre',
     dit: 'la clé d’un profil, son code de secours et ce qu’elle chiffre (#903) : rien n’est encore protégé, aucun écran ni aucune commande ne s’en sert avant la tâche suivante (#904)',
     fonctions: [
       coeur.newRescueCode, coeur.newProfileKey, coeur.closeProfileKey, coeur.profileOpeners, coeur.openProfileKey,
