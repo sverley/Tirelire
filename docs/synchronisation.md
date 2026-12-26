@@ -127,7 +127,8 @@ Un dépôt perdu se découvre ainsi au dépôt suivant de la même instance, et 
 même par une troisième instance si la première n'est jamais rouverte.
 
 **Par la ligne de commande** (#562), `synchroniser` fait le même échange, depuis un fichier de la machine ; un
-appareil du groupe peut donc être une ligne de commande. C'est sa seule commande qui sort de la machine (I7).
+appareil du groupe peut donc être une ligne de commande. Avec `arreter-relais --effacer`, qui ne porte
+aucune donnée, c'est sa seule commande qui sort de la machine (I7).
 
 - Elle propose d'abord, sans aucune requête : l'adresse, l'avertissement de l'écran, ce que l'instance a à déposer
   et où. Ce qui sera reçu ne s'y montre pas : il faudrait interroger le relais. L'échange se fait une fois la
@@ -154,11 +155,20 @@ enveloppe : il la rend telle quelle, champs inconnus compris ; un relais ancien 
   celui qui lit. `latest` est le dernier `id` donné, même effacé ; `oldest`, le plus ancien encore gardé, dépôts
   de qui lit compris, absent quand rien ne l'est. Un salon où rien n'a été déposé rend `latest: 0` et
   `records: []`, sans `generation` ni `oldest` ; le lire ne crée rien.
+- **Effacer** : `DELETE /r/<salon>` efface aussitôt du disque tous les dépôts du salon, de tous les appareils, ceux
+  du relais d'avant ce contrat compris, et rend `200` et `{ generation, latest }` (#913). Le salon garde sa
+  `generation` et son compteur. Un salon où rien n'a été déposé rend `latest: 0`, sans `generation`, et ne se crée
+  pas. Une page d'une autre adresse peut le demander, comme déposer et lire. Un relais d'avant répond `405`.
+- **La place** (#913) : un salon garde **100 Mio** au plus, et le relais **2 Gio** au plus ; un dépôt qui porterait le
+  relais au-delà de **1 Gio** n'ouvre pas de salon neuf. Un dépôt qui dépasserait une de ces limites est refusé en
+  entier par `507`, sans rien effacer ni changer ; lire et effacer restent possibles, et ce qui s'efface se compte aussitôt. Les
+  limites sont les mêmes partout, sans réglage. Elles se comptent en octets de fichiers, compteurs et dépôts expirés
+  pas encore effacés compris, sans lire les dépôts ni rien retenir de qui dépose.
 - **Les `id`** d'un salon partent de 1, se suivent de 1 en 1 et ne resservent jamais, même après un
   effacement ou un redémarrage.
 - **`generation`** est un texte tiré au sort au premier dépôt. Un salon vidé, ou dont le compteur est perdu,
   en prend une autre à son dépôt suivant.
-- **L'effacement.** Le relais garde un dépôt **90 jours**, pour des appareils qui se synchronisent une ou deux
+- **La durée de garde.** Le relais garde un dépôt **90 jours**, ou moins si un appareil du jeu fait effacer le salon, pour des appareils qui se synchronisent une ou deux
   fois par mois. La durée est la même partout, sans réglage. Il efface du plus ancien au plus récent : ce qu'il garde se
   suit sans trou. Le contenu quitte le disque à la requête suivante sur son salon, et, pour un salon que plus
   personne n'ouvre, à une requête sur un autre, un jour au plus après l'expiration.
@@ -181,7 +191,7 @@ compte ses propres dépôts ; ceux qu'elle fait ensuite l'avancent tant qu'aucun
 - **Un salon vidé, ou remis à une copie plus ancienne** : la `generation` a changé, ou `latest` est au-dessous du
   plus grand `id` connu. Elle relit depuis le début et redépose tout son état ; de même si elle le découvre à la
   réponse d'un dépôt.
-- **Des dépôts effacés avant d'être lus** : `oldest` dépasse le curseur de plus de 1, ou rien n'est gardé et
+- **Des dépôts effacés avant d'être lus**, expirés ou à la demande : `oldest` dépasse le curseur de plus de 1, ou rien n'est gardé et
   `latest` dépasse le curseur. Elle dépose une `demande`. Une demande effacée sans réponse se dépose de nouveau.
 - **Un dépôt qui ne sera jamais lisible** — abîmé, d'une autre clé, d'un autre jeu, d'une version que l'application ne lit plus,
   ou dont le fichier refuse une ligne — se passe : rien n'en est écrit, les suivants se lisent, le curseur
@@ -190,6 +200,12 @@ compte ses propres dépôts ; ceux qu'elle fait ensuite l'avancent tant qu'aucun
 - **Un dépôt trop récent** (son `min`, ou le `v` de son enveloppe, dépasse ce que l'application sait lire)
   arrête la lecture juste avant lui : ce qui précède s'applique, ni lui ni la suite. L'écran demande de mettre à
   jour cet appareil, qui dépose quand même ses changements.
+
+**Faire effacer le relais** (#913) se propose à qui l'arrête (« Arrêter et effacer », ou `arreter-relais --effacer`) :
+l'instance fait effacer le salon, et d'abord les anciens qui restaient à prévenir (« Changer la clé »), puis oublie
+l'adresse. Sans réponse, ou d'un relais qui ne sait pas effacer, il s'arrête quand même, et ses dépôts expirent. Cela ne se propose pas à qui
+sait sa clé remplacée : l'annonce doit rester. **Un relais plein** (`507`) se dit, avec quoi faire ; ce qui restait à
+déposer part à une synchronisation suivante.
 
 Un relais remis à une copie ancienne, puis rempli au-delà de ce que l'instance connaît avant qu'elle ne lise, ne se
 distingue pas.
@@ -327,11 +343,11 @@ Qui a la clé lit et modifie tout. Exclure quelqu'un, ou un appareil perdu, c'es
 données et son identité. Ce que la personne exclue a déjà reçu, elle le garde ; avec l'ancienne clé, elle
 n'ouvre rien de ce qui s'échange ensuite, et rien de ce qu'elle dépose ne parvient à qui tient la nouvelle.
 
-**L'ancien salon l'apprend.** L'instance y dépose un `cle_remplacee`, dans une enveloppe fermée avec l'ancienne
-clé ; il ne porte ni la nouvelle clé ni rien qui y mène. Sans relais enregistré, rien ne part. Si le relais ne
-répond pas, la clé change quand même, et l'annonce part à une synchronisation suivante, à la même adresse ;
+**L'ancien salon s'efface, et l'apprend.** L'instance le fait effacer (#913), puis y dépose un `cle_remplacee`, dans une enveloppe fermée avec l'ancienne
+clé ; il ne porte ni la nouvelle clé ni rien qui y mène. Sans relais enregistré, rien ne part. Un relais qui ne sait pas
+effacer reçoit l'annonce de même. S'il ne répond pas, la clé change quand même, et les deux se font à une synchronisation suivante, à la même adresse ;
 l'instance oublie alors l'ancienne clé. La commande `changer-cle` n'envoie rien : c'est `synchroniser`, à lancer
-ensuite, qui dépose l'annonce, puis tout l'état dans le nouveau salon.
+ensuite, qui fait effacer l'ancien salon, y dépose l'annonce, puis tout l'état dans le nouveau salon.
 
 **Qui le lit** applique ce qui le précède, rien de ce qui le suit, et ne dépose rien. Elle dit qu'il faut une
 nouvelle invitation, le redit à chaque synchronisation sans plus rien lire ni déposer dans ce salon, et
