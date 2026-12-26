@@ -3,6 +3,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { computePlan, periodReadingDate, periodsAround, readPlanScreenWarnings, smoothingAnswer, validityState, writeSmoothingAnswer, type Ledger } from '@tirelire/core';
 import { allerA, app, cliquerExactement, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, t, tous, validerTelQuel, lectureAffichee } from './ecran';
+import { repere } from './garde';
 import { LECTURE, quiNeTientPas, sansRevenu, sousLaMarge } from './avertissements-548-donnees';
 import { money } from '../src/lib/format';
 
@@ -208,7 +209,7 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     expect(app.view).toBe('review');
     expect(lectureAffichee()).toBe('À ajuster');
     expect(actif().dataset['groupe']).toBe('ajuster');
-    expect(localStorage.getItem('tirelire.dernierPatron'), 'un geste d’ailleurs ne fait rien retenir (#895, point 9)').toBeNull();
+    expect(repere('dernierPatron'), 'un geste d’ailleurs ne fait rien retenir (#895, point 9)').toBeNull();
     await revenir();
     expect(app.view).toBe('plan');
     // Dans l'assistant, qui ne touche pas aux lissages, la même ligne n'a pas de bouton (point 6).

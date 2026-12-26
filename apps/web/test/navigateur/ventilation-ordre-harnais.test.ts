@@ -26,6 +26,7 @@ import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LedgerStore, type AllocationLine, type PlannedFlow } from '@tirelire/core';
 import { allerÀ, cliquer, navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
+import { gardeDe } from './garde.js';
 
 const SQL = await initSqlJs();
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
@@ -33,26 +34,8 @@ const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 /** Les ordres vers le Livret A, lus dans le fichier que l'application a conservé. */
 async function ordresConservés(page: Page): Promise<PlannedFlow[]> {
   await pause(1200);
-  const b64 = await page.evaluate(
-    () =>
-      new Promise<string | null>((ok) => {
-        const req = indexedDB.open('tirelire');
-        req.onerror = () => ok(null);
-        req.onsuccess = () => {
-          const db = req.result;
-          const get = db.transaction('files', 'readonly').objectStore('files').get('ledger.sqlite');
-          get.onerror = () => (db.close(), ok(null));
-          get.onsuccess = () => {
-            db.close();
-            const v = get.result as Uint8Array;
-            let s = '';
-            for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000));
-            ok(btoa(s));
-          };
-        };
-      }),
-  );
-  const store = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(Buffer.from(b64!, 'base64')) });
+  const { fichier } = (await gardeDe(page)).jeu();
+  const store = await LedgerStore.create({ sqlJs: SQL, bytes: fichier! });
   const flux = store.load().plannedFlows.filter((f) => !f.deletedAt && f.kind === 'transfer' && f.counterpartAccountId === 'acc-livret');
   store.close();
   return flux;

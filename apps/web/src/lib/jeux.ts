@@ -8,11 +8,14 @@
  * La liste des jeux est une entrée de cette base (`JEUX_KEY`), écrite dans la transaction qui crée, renomme ou
  * retire : jamais un jeu sans son nom, ni un nom sans son jeu. Elle naît avec le second jeu ; avec un seul, rien
  * ne s'ajoute. Le nom ne sort pas de l'appareil : ni dans un fichier, ni dans un échange, ni dans une invitation.
+ *
+ * Sous un profil ouvert (`profil.ts`, #908), les mêmes gestes valent, par le même chemin : ses jeux ont leurs propres
+ * clés, sa liste aussi, et leur contenu est chiffré. Rien n'y voit ni n'y compte ce qui est à un autre profil.
  */
-import { lireSauvegarde, lireSynchronisation, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type InstanceState } from '@tirelire/core';
+import { lireSauvegarde, lireSynchronisation, ProfileRefused, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type InstanceState } from '@tirelire/core';
+import { DB_NAME } from './base';
+import { profilOuvert, rangement, ranger, rangerSync, relire, relireLeTexte, remettreLaCle, transiger, type Profil } from './profil';
 
-export const DB_NAME = 'tirelire';
-export const STORE = 'files';
 export const JEUX_KEY = 'jeux.json';
 
 /** Le jeu que le navigateur tenait seul avant #299. */
@@ -21,6 +24,8 @@ export const PREMIER = 'premier';
 /** Où se garde un jeu. */
 export interface Lieu {
   id: string;
+  /** Le profil à qui est ce jeu, et dont la clé chiffre ce qui s'y range ; sans profil, tout y est en clair. */
+  profil?: Profil | undefined;
   fichier: string;
   instance: string;
   marque: string;
@@ -28,9 +33,32 @@ export interface Lieu {
   verrou: string;
   /** Ce qui précède le nom de ses abris (`abri.ts`). Une version d'avant #299 efface ceux du premier sans regarder : les autres n'y ressemblent pas. */
   abri: string;
+  /** Les abris d'une page restée en clair, recueillis dans la base en protégeant (`protection.ts`). Sous un profil seulement. */
+  recueillis?: string;
+  /** Ce qui précède les repères du Bilan de ce jeu, dans `localStorage`. */
+  reperes: string;
 }
 
-export function lieuDe(id: string): Lieu {
+/** Où se garde ce jeu : dans le profil que la page tient à cet instant, si elle en tient un. */
+export const lieuDe = (id: string): Lieu => lieuDans(profilOuvert(), id);
+
+/** Où un jeu se garde dans ce profil, ou en clair s'il n'y en a pas. */
+export function lieuDans(profil: Profil | undefined, id: string): Lieu {
+  if (profil) {
+    const { prefixe, prefixeLocal } = rangement(profil.id);
+    const [p, local] = [`${prefixe}${id}/`, `${prefixeLocal}${id}/`];
+    return {
+      id,
+      profil,
+      fichier: `${p}ledger.sqlite`,
+      instance: `${p}instance.json`,
+      marque: `${p}marque`,
+      verrou: `${DB_NAME}/${p}ledger.sqlite`,
+      abri: `${local}abri/`,
+      recueillis: `${p}abris`,
+      reperes: local,
+    };
+  }
   const p = id === PREMIER ? '' : `jeu/${id}/`;
   return {
     id,
@@ -39,8 +67,12 @@ export function lieuDe(id: string): Lieu {
     marque: `${p}marque`,
     verrou: `${DB_NAME}/${p}ledger.sqlite`,
     abri: id === PREMIER ? 'tirelire/abri/' : `tirelire/jeu/${id}/abri/`,
+    reperes: id === PREMIER ? 'tirelire.' : `tirelire/jeu/${id}/`,
   };
 }
+
+/** Où se garde la liste des jeux. */
+export const listeDe = (profil: Profil | undefined): string => (profil ? `${rangement(profil.id).prefixe}${JEUX_KEY}` : JEUX_KEY);
 
 /** Un jeu tenu, tel que la liste le montre. */
 export interface Jeu {
@@ -51,6 +83,8 @@ export interface Jeu {
   dataset?: string | undefined;
   sauvegarde?: DerniereSauvegarde | undefined;
   synchronisation?: DerniereSynchronisation | undefined;
+  /** Son fichier ou son état ne se déchiffre pas (#908) : ce qu'il faut en dire. Rien n'en est effacé. */
+  abime?: string | undefined;
 }
 
 /** La liste gardée. `dernier` : le dernier jeu ouvert dans ce navigateur. */
@@ -74,15 +108,6 @@ export function lireLInstance(json: unknown): InstanceState | undefined {
   } catch {
     return undefined;
   }
-}
-
-export function openIdb(): Promise<IDBDatabase> {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, 1);
-    req.onupgradeneeded = () => req.result.createObjectStore(STORE);
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
-  });
 }
 
 // ── Les noms ──────────────────────────────────────────────────────────────────────────────────
@@ -138,22 +163,33 @@ export interface Tenus {
   dernier?: string | undefined;
 }
 
-/** Dans une transaction, lit la liste et ce que chaque instance garde, puis `suite`. */
-function lireDans(magasin: IDBObjectStore, suite: (tenus: Tenus) => void): void {
-  const liste = magasin.get(JEUX_KEY);
+/** Dans une transaction, lit la liste et ce que chaque instance garde, puis `suite`. Une liste qui ne se déchiffre pas fait tout refuser. */
+function lireDans(magasin: IDBObjectStore, profil: Profil | undefined, suite: (tenus: Tenus) => void, annuler: (err: unknown) => void): void {
+  const liste = magasin.get(listeDe(profil));
   liste.onsuccess = () => {
-    const registre = lireLeRegistre(liste.result);
+    let registre: Registre | undefined;
+    try {
+      registre = lireLeRegistre(relireLeTexte(profil, liste.result));
+    } catch (err) {
+      return annuler(err);
+    }
     const ids = (registre?.jeux ?? []).map((j) => j.id);
-    const lues = [...new Set([PREMIER, ...ids])].map((id) => ({ id, r: magasin.get(lieuDe(id).instance) }));
+    const lues = [...new Set([PREMIER, ...ids])].map((id) => ({ id, r: magasin.get(lieuDans(profil, id).instance) }));
     lues.at(-1)!.r.onsuccess = () => {
       const jeux: Jeu[] = registre ? [...registre.jeux] : [{ id: PREMIER, nom: '' }];
       // Retiré, puis rempli de nouveau par une page restée dans la version précédente : il se liste, rien ne s'en perd.
       if (registre && !ids.includes(PREMIER) && lues[0]!.r.result) jeux.push({ id: PREMIER, nom: nomPropose(jeux.map((j) => j.nom)) });
       suite({
         jeux: jeux.map((j) => {
-          const instance = lireLInstance(lues.find((l) => l.id === j.id)?.r.result);
+          let instance: InstanceState | undefined;
+          let abime: string | undefined;
+          try {
+            instance = lireLInstance(relireLeTexte(profil, lues.find((l) => l.id === j.id)?.r.result));
+          } catch (err) {
+            abime = direLAbime(err);
+          }
           const local = { getLocal: (c: string) => instance?.local?.[c] };
-          return { id: j.id, nom: j.nom, dataset: instance?.dataset, sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local) };
+          return { id: j.id, nom: j.nom, dataset: instance?.dataset, sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local), ...(abime ? { abime } : {}) };
         }),
         dernier: registre?.dernier,
       });
@@ -161,52 +197,43 @@ function lireDans(magasin: IDBObjectStore, suite: (tenus: Tenus) => void): void 
   };
 }
 
-/** Ce qu'une transaction rend une fois terminée, ou l'erreur qui l'annule en entier. */
-interface Issue<T> {
-  rendre: (v: T) => void;
-  annuler: (err: unknown) => void;
+/** Ce que le cœur dit d'une donnée qui ne se déchiffre pas ; toute autre erreur en est une vraie. */
+function direLAbime(err: unknown): string {
+  if (err instanceof ProfileRefused) return err.message;
+  throw err;
 }
 
-async function transiger<T>(mode: IDBTransactionMode, faire: (magasin: IDBObjectStore, issue: Issue<T>) => void): Promise<T> {
-  const db = await openIdb();
-  try {
-    return await new Promise<T>((resolve, reject) => {
-      const tx = db.transaction(STORE, mode);
-      let rendu: T;
-      tx.oncomplete = () => resolve(rendu);
-      // Un refus se signale par une erreur, ou par un simple abandon (#594).
-      tx.onerror = () => reject(tx.error);
-      tx.onabort = () => reject(tx.error);
-      faire(tx.objectStore(STORE), {
-        rendre: (v) => (rendu = v),
-        annuler: (err) => {
-          reject(err);
-          tx.abort();
-        },
-      });
-    });
-  } finally {
-    db.close();
+/** Les jeux tenus. Sans liste, un seul : celui d'avant #299, même s'il n'a encore rien. Sous un profil, dit ceux qui sont abîmés. */
+export async function lireLesJeux(): Promise<Tenus> {
+  const profil = profilOuvert();
+  const { tenus, fichiers } = await transiger<{ tenus: Tenus; fichiers: Map<string, IDBRequest> }>('readonly', profil, (magasin, { rendre, annuler }) =>
+    lireDans(magasin, profil, (tenus) => rendre({ tenus, fichiers: new Map(profil ? tenus.jeux.map((j) => [j.id, magasin.get(lieuDans(profil, j.id).fichier)]) : []) }), annuler),
+  );
+  for (const j of tenus.jeux) {
+    const fichier = fichiers.get(j.id);
+    if (fichier && !j.abime) await relire(profil, fichier.result).catch((err: unknown) => (j.abime = direLAbime(err)));
   }
-}
-
-/** Les jeux tenus. Sans liste, un seul : celui d'avant #299, même s'il n'a encore rien. */
-export function lireLesJeux(): Promise<Tenus> {
-  return transiger<Tenus>('readonly', (magasin, { rendre }) => lireDans(magasin, rendre));
+  return tenus;
 }
 
 /** Change la liste et ce que `changer` écrit avec elle, d'un trait ou pas du tout. `changer` vérifie, puis écrit ; s'il lève, rien ne change. */
-function changerLaListe(changer: (tenus: Tenus, magasin: IDBObjectStore) => Tenus): Promise<void> {
-  return transiger<void>('readwrite', (magasin, { annuler }) =>
-    lireDans(magasin, (tenus) => {
-      try {
-        const { jeux, dernier } = changer(tenus, magasin);
-        const registre: Registre = { jeux: jeux.map(({ id, nom }) => ({ id, nom: net(nom) })), ...(dernier ? { dernier } : {}) };
-        magasin.put(JSON.stringify(registre), JEUX_KEY);
-      } catch (err) {
-        annuler(err);
-      }
-    }),
+function changerLaListe(profil: Profil | undefined, changer: (tenus: Tenus, magasin: IDBObjectStore) => Tenus): Promise<void> {
+  return transiger<void>('readwrite', profil, (magasin, { annuler }, manque) =>
+    lireDans(
+      magasin,
+      profil,
+      (tenus) => {
+        try {
+          const { jeux, dernier } = changer(tenus, magasin);
+          const registre: Registre = { jeux: jeux.map(({ id, nom }) => ({ id, nom: net(nom) })), ...(dernier ? { dernier } : {}) };
+          magasin.put(rangerSync(profil, JSON.stringify(registre)), listeDe(profil));
+          remettreLaCle(magasin, profil, manque);
+        } catch (err) {
+          annuler(err);
+        }
+      },
+      annuler,
+    ),
   );
 }
 
@@ -234,10 +261,11 @@ export function accueillir(jeux: readonly Jeu[], { nom, nomDuSeul, instance, ouv
 export async function creerLeJeu(nouveau: NouveauJeu): Promise<string> {
   const id = uuidv7();
   const lieu = lieuDe(id);
-  await changerLaListe((tenus, magasin) => {
+  const [octets, instance] = [await ranger(lieu.profil, nouveau.octets), await ranger(lieu.profil, JSON.stringify(nouveau.instance))];
+  await changerLaListe(lieu.profil, (tenus, magasin) => {
     const jeux = accueillir(tenus.jeux, nouveau);
-    magasin.put(nouveau.octets, lieu.fichier);
-    magasin.put(JSON.stringify(nouveau.instance), lieu.instance);
+    magasin.put(octets, lieu.fichier);
+    magasin.put(instance, lieu.instance);
     magasin.put(uuidv7(), lieu.marque);
     return { jeux: [...jeux, { id, nom: nouveau.nom }], dernier: tenus.dernier };
   });
@@ -245,7 +273,7 @@ export async function creerLeJeu(nouveau: NouveauJeu): Promise<string> {
 }
 
 export function renommerLeJeu(id: string, nom: string): Promise<void> {
-  return changerLaListe(({ jeux, dernier }) => {
+  return changerLaListe(profilOuvert(), ({ jeux, dernier }) => {
     const probleme = problemeDeNom(nom, jeux.filter((j) => j.id !== id).map((j) => j.nom));
     if (probleme) throw new JeuRefuse(probleme);
     return { jeux: jeux.map((j) => (j.id === id ? { ...j, nom } : j)), dernier };
@@ -255,22 +283,22 @@ export function renommerLeJeu(id: string, nom: string): Promise<void> {
 /** Efface de ce navigateur le fichier, l'instance et la marque du jeu, et son nom. Ses abris sont à `abri.ts`. */
 export function retirerLeJeu(id: string): Promise<void> {
   const lieu = lieuDe(id);
-  return changerLaListe(({ jeux, dernier }, magasin) => {
-    for (const c of [lieu.fichier, lieu.instance, lieu.marque]) magasin.delete(c);
+  return changerLaListe(lieu.profil, ({ jeux, dernier }, magasin) => {
+    for (const c of [lieu.fichier, lieu.instance, lieu.marque, lieu.recueillis]) if (c) magasin.delete(c);
     return { jeux: jeux.filter((j) => j.id !== id), dernier: dernier === id ? undefined : dernier };
   });
 }
 
 // ── Lequel ouvrir ─────────────────────────────────────────────────────────────────────────────
 
-/** Le jeu de cette page, gardé le temps de son onglet : rechargée, elle le retrouve. */
-const CLE_DE_LA_PAGE = 'tirelire.jeu';
+/** Où se retient le jeu de cette page, le temps de son onglet : rechargée, elle le retrouve. Chaque profil a le sien. */
+const cleDeLaPage = (profil: Profil | undefined) => (profil ? `${rangement(profil.id).prefixeLocal}jeu` : 'tirelire.jeu');
 
 /** Au lancement : celui de cette page si elle se recharge, sinon le dernier ouvert dans ce navigateur. */
 export function jeuAOuvrir({ jeux, dernier }: Tenus): string {
   let page: string | null = null;
   try {
-    page = sessionStorage.getItem(CLE_DE_LA_PAGE);
+    page = sessionStorage.getItem(cleDeLaPage(profilOuvert()));
   } catch {
     /* sans stockage de page : le dernier ouvert */
   }
@@ -279,10 +307,11 @@ export function jeuAOuvrir({ jeux, dernier }: Tenus): string {
 
 /** Retient le jeu que cette page ouvre, pour elle et, s'il y en a plusieurs, pour le prochain lancement. */
 export async function retenirLeJeu(id: string, { jeux, dernier }: Tenus): Promise<void> {
+  const profil = profilOuvert();
   try {
-    sessionStorage.setItem(CLE_DE_LA_PAGE, id);
+    sessionStorage.setItem(cleDeLaPage(profil), id);
   } catch {
     /* idem */
   }
-  if (jeux.length > 1 && dernier !== id) await changerLaListe((tenus) => ({ ...tenus, dernier: tenus.jeux.some((j) => j.id === id) ? id : tenus.dernier }));
+  if (jeux.length > 1 && dernier !== id) await changerLaListe(profil, (tenus) => ({ ...tenus, dernier: tenus.jeux.some((j) => j.id === id) ? id : tenus.dernier }));
 }

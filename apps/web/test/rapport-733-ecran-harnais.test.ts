@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REPORT_OFFER, type Ledger } from '@tirelire/core';
 import { allerA, app, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { poserUnRepere } from './garde';
 import { JOUR, tousLesBlocs } from './rapport-629-donnees';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
@@ -208,7 +209,7 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await choisirPatron('y');
     await presser(bouton('Supprimer'));
     expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le mien');
-    localStorage.setItem('tirelire.patronDOuverture', 'disparu');
+    poserUnRepere('patronDOuverture', 'disparu');
     await choisirPatron('general');
     await ouvrir();
     expect(t(tous('[data-bilan-affiche]')[0])).toContain('Rapport général');
@@ -254,14 +255,14 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await ouvrir();
     await choisirPatron('x');
     expect(tous('[data-mise-a-jour]')).toHaveLength(0);
-    localStorage.setItem('tirelire.blocsVus.x', JSON.stringify([{ block: 'durationTotals', options: { periods: 2 } }]));
+    poserUnRepere('blocsVus.x', JSON.stringify([{ block: 'durationTotals', options: { periods: 2 } }]));
     await choisirPatron('general');
     await choisirPatron('x');
     expect(t(tous('[data-mise-a-jour]')[0])).toContain('Blocs ajoutés');
     await choisirPatron('general');
     await choisirPatron('x');
     expect(tous('[data-mise-a-jour]')).toHaveLength(0);
-    localStorage.setItem('tirelire.blocsVus.x', '[]');
+    poserUnRepere('blocsVus.x', '[]');
     await choisirPatron('general');
     await choisirPatron('x');
     await presser(bouton('Le garder ainsi'));

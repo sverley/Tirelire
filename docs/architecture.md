@@ -39,6 +39,9 @@ Tirelire/
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
+│   ├── src/lib/base.ts     la base IndexedDB : l'ouvrir, en changer le numéro, et ce qu'elle refuse
+│   ├── src/lib/profil.ts   le profil ouvert dans la page : où se range ce qui est à lui, chiffré par le cœur, et ce qu'une transaction vérifie avant tout
+│   ├── src/lib/protection.ts  protéger ce qui est en clair, ouvrir un profil, en effacer un
 │   ├── src/lib/state.svelte.ts  état réactif (ledger, asOf, plan dérivé, vue)
 │   ├── src/lib/accesMachine.ts  la permission du navigateur d'accéder à la machine même (copilote)
 │   ├── src/lib/copilote.ts  ce que l'application offre au copilote : la consigne, la liste, l'aide, les commandes et la validation ; se charge à son premier message
@@ -220,7 +223,10 @@ autre instance, la plus récente gagne, et rend l'écartée d'un conflit sans la
 (`apps/web/src/lib/jeux.ts`, #299) : dans une même base IndexedDB, chacun a son fichier, son instance, sa marque, ses
 abris (`abri.ts`) et le verrou d'une seule page (`uneSeulePage.ts`) ; le premier garde les noms d'avant #299. La liste
 des jeux, avec leurs noms, s'écrit dans la transaction qui en crée, en renomme ou en retire un. Le nom de l'appareil et
-l'installation sont communs à tous. Un fichier ouvert
+l'installation sont communs à tous. Un appareil protégé (#908) garde tout cela par profil, chiffré avec sa clé :
+`profil.ts` dit où, et `db.ts`, `jeux.ts` et `abri.ts` suivent le même chemin avec ou sans profil ; `protection.ts` chiffre
+ce qui est en clair en une transaction, celle qui change le numéro de la base (`base.ts`), que la version précédente
+n'ouvre plus. Aucun écran ne fait protéger encore. Un fichier ouvert
 sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`).
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application

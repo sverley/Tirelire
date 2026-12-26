@@ -6,6 +6,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REPORT_PATTERNS, formatCents, readReport } from '@tirelire/core';
 import { allerA, app, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { poserUnRepere } from './garde';
 import { operation, part } from '../../../packages/core/test/rapport-628-foyer.js';
 import { JOUR, patron, tousLesBlocs } from './rapport-629-donnees';
 
@@ -30,7 +31,7 @@ async function offrirEtOuvrir(countSpent?: boolean) {
   if (countSpent !== undefined) {
     const { patrons } = await import('../src/lib/rapport/patrons.svelte');
     patrons.miens = [patron('travaux-a-moi', [{ block: 'goalProgress', options: { countSpent } }])];
-    localStorage.setItem('tirelire.dernierPatron', 'travaux-a-moi');
+    poserUnRepere('dernierPatron', 'travaux-a-moi');
   }
   await rendu();
   await allerA('Bilan');
