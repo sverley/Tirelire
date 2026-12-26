@@ -11,9 +11,16 @@
  * enregistré ou retiré la main, les données ont été effacées ou remplacées —, il ne vaut plus rien, et s'efface.
  *
  * Chaque page a le sien : celui d'une page qui a perdu la main n'en remplace aucun autre. Chaque jeu de données
- * aussi (#299) : son `prefixe` (`jeux.ts`) ouvre leurs noms, et rien d'un jeu ne reprend ni n'efface l'abri d'un autre.
+ * aussi (#299) : son lieu (`jeux.ts`) donne ce qui ouvre leurs noms, et rien d'un jeu ne reprend ni n'efface l'abri d'un autre.
+ *
+ * Sous un profil (#908), l'abri est chiffré avant de s'écrire, par la voie synchrone du cœur : la page peut se fermer
+ * aussitôt après. Ses octets s'écrivent quinze bits par caractère, sans quoi il tiendrait moins bien qu'en clair dans
+ * une place comptée en caractères. Un abri qui ne se déchiffre pas n'empêche pas d'ouvrir le jeu : il se dit, et reste
+ * jusqu'au prochain enregistrement.
  */
-import { uuidv7 } from '@tirelire/core';
+import { ProfileRefused, uuidv7 } from '@tirelire/core';
+import type { Lieu } from './jeux';
+import { rangement, rangerSync, relireSync, type Profil } from './profil';
 
 const BLOC = 4096;
 const FORME = 1;
@@ -30,25 +37,25 @@ export interface EtatComplet {
   instance: string;
 }
 
-interface Abri {
+export interface Abri {
   forme: typeof FORME;
   /** Quand il a été écrit : de deux abris qui s'appliquent, le dernier vaut. */
   le: number;
   marques: Array<string | null>;
   taille: number;
   somme: number;
-  /** Les numéros des blocs, et leur contenu bout à bout, en base 64. */
+  /** Les numéros des blocs, et leur contenu bout à bout. */
   blocs: number[];
-  contenu: string;
+  contenu: Uint8Array;
   instance: string;
 }
 
 const maPage = uuidv7();
 
-const nom = (marque: string | undefined) => marque ?? null;
+export const nomDeLaMarque = (marque: string | undefined) => marque ?? null;
 
 /** Le stockage synchrone du navigateur, s'il l'offre : y accéder peut lever une erreur. */
-function stockage(): Storage | undefined {
+export function stockage(): Storage | undefined {
   try {
     return typeof localStorage === 'undefined' ? undefined : localStorage;
   } catch {
@@ -56,7 +63,7 @@ function stockage(): Storage | undefined {
   }
 }
 
-function cles(s: Storage, prefixe: string): string[] {
+export function cles(s: Storage, prefixe: string): string[] {
   return Array.from({ length: s.length }, (_, i) => s.key(i)).filter((c): c is string => !!c?.startsWith(prefixe));
 }
 
@@ -82,10 +89,85 @@ function versBase64(octets: Uint8Array): string {
 
 const depuisBase64 = (s: string): Uint8Array => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 
-/** Met cet état à l'abri, en ce qui le sépare de `ecrits`. Faux si le navigateur ne le peut pas, faute de place par exemple. */
-export function abriter(prefixe: string, etat: EtatComplet, ecrits: EtatEcrit[]): boolean {
+// ── Ce qu'un abri devient dans `localStorage` ─────────────────────────────────────────────────
+
+/** Les 32 768 caractères qui portent quinze bits chacun : aucun n'est la moitié d'un autre. */
+const PREMIER_CARACTERE = 0x3400;
+
+/** Des octets en texte, quinze bits par caractère ; le premier dit si leur nombre est impair. */
+export function versTexte(octets: Uint8Array): string {
+  const codes = new Uint16Array(1 + Math.ceil((octets.length * 8) / 15));
+  codes[0] = PREMIER_CARACTERE + (octets.length & 1);
+  let [n, reste, bits] = [1, 0, 0];
+  for (let i = 0; i < octets.length; i++) {
+    reste = (reste << 8) | octets[i]!;
+    bits += 8;
+    if (bits < 15) continue;
+    bits -= 15;
+    codes[n++] = PREMIER_CARACTERE + (reste >> bits);
+    reste &= (1 << bits) - 1;
+  }
+  if (bits) codes[n++] = PREMIER_CARACTERE + (reste << (15 - bits));
+  let s = '';
+  for (let i = 0; i < codes.length; i += 0x8000) s += String.fromCharCode(...codes.subarray(i, i + 0x8000));
+  return s;
+}
+
+/** Les octets d'un tel texte ; d'un autre, n'importe lesquels, que le déchiffrement refuse. */
+export function depuisTexte(s: string): Uint8Array {
+  let taille = Math.max(0, Math.floor(((s.length - 1) * 15) / 8));
+  if ((taille & 1) !== ((s.charCodeAt(0) - PREMIER_CARACTERE) & 1)) taille--;
+  const octets = new Uint8Array(Math.max(0, taille));
+  let [n, reste, bits] = [0, 0, 0];
+  for (let i = 1; i < s.length && n < octets.length; i++) {
+    reste = (reste << 15) | ((s.charCodeAt(i) - PREMIER_CARACTERE) & 0x7fff);
+    bits += 15;
+    while (bits >= 8 && n < octets.length) {
+      bits -= 8;
+      octets[n++] = reste >> bits;
+      reste &= (1 << bits) - 1;
+    }
+  }
+  return octets;
+}
+
+/** Un abri chiffré pour ce profil : la taille de son en-tête, celui-ci en JSON, puis le contenu des blocs. */
+export function fermer(profil: Profil, { contenu, ...entete }: Abri): Uint8Array {
+  const json = new TextEncoder().encode(JSON.stringify(entete));
+  const clair = new Uint8Array(4 + json.length + contenu.length);
+  new DataView(clair.buffer).setUint32(0, json.length);
+  clair.set(json, 4);
+  clair.set(contenu, 4 + json.length);
+  return rangerSync(profil, clair);
+}
+
+/** Un abri que ce profil a chiffré ; `illisible` s'il ne se déchiffre pas, ou si une version plus récente l'a écrit. */
+export function ouvrir(profil: Profil, ferme: unknown): Abri | 'illisible' {
+  try {
+    const clair = relireSync(profil, ferme);
+    const debut = 4 + new DataView(clair.buffer, clair.byteOffset).getUint32(0);
+    const entete = JSON.parse(new TextDecoder().decode(clair.subarray(4, debut))) as Omit<Abri, 'contenu'>;
+    return entete.forme === FORME ? { ...entete, contenu: clair.subarray(debut) } : 'illisible';
+  } catch (err) {
+    if (err instanceof ProfileRefused || err instanceof SyntaxError || err instanceof RangeError) return 'illisible';
+    throw err;
+  }
+}
+
+/** Un abri en clair, tel qu'une page sans profil l'a écrit ; `undefined` si ce n'en est pas un. */
+export function lireEnClair(texte: string | null): Abri | undefined {
+  try {
+    const a = JSON.parse(texte ?? '') as Omit<Abri, 'contenu'> & { contenu: string };
+    return a.forme === FORME ? { ...a, contenu: depuisBase64(a.contenu) } : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Met cet état à l'abri, en ce qui le sépare de `ecrits`. Faux si le navigateur ne le peut pas, faute de place par exemple, ou si le profil a été effacé. */
+export function abriter(lieu: Pick<Lieu, 'abri' | 'profil'>, etat: EtatComplet, ecrits: EtatEcrit[]): boolean {
   const s = stockage();
-  if (!s) return false;
+  if (!s || (lieu.profil && s.getItem(rangement(lieu.profil.id).effaceLocal) !== null)) return false;
   const { octets, instance } = etat;
   const bases = ecrits.filter((e) => e.octets !== octets);
   const blocs: number[] = [];
@@ -95,27 +177,18 @@ export function abriter(prefixe: string, etat: EtatComplet, ecrits: EtatEcrit[])
   const abri: Abri = {
     forme: FORME,
     le: Date.now(),
-    marques: ecrits.map((e) => nom(e.marque)),
+    marques: ecrits.map((e) => nomDeLaMarque(e.marque)),
     taille: octets.length,
     somme: sommeDe(octets),
     blocs,
-    contenu: versBase64(contenu),
+    contenu,
     instance,
   };
   try {
-    s.setItem(prefixe + maPage, JSON.stringify(abri));
+    s.setItem(lieu.abri + maPage, lieu.profil ? versTexte(fermer(lieu.profil, abri)) : JSON.stringify({ ...abri, contenu: versBase64(contenu) }));
     return true;
   } catch {
     return false;
-  }
-}
-
-function lire(s: Storage, cle: string): Abri | undefined {
-  try {
-    const a = JSON.parse(s.getItem(cle) ?? '') as Abri;
-    return a.forme === FORME ? a : undefined;
-  } catch {
-    return undefined;
   }
 }
 
@@ -123,8 +196,7 @@ function recomposer(a: Abri, enregistre: Uint8Array): EtatComplet | undefined {
   try {
     const octets = new Uint8Array(a.taille);
     octets.set(enregistre.subarray(0, a.taille));
-    const contenu = depuisBase64(a.contenu);
-    a.blocs.forEach((n, i) => octets.set(contenu.subarray(i * BLOC, (i + 1) * BLOC), n * BLOC));
+    a.blocs.forEach((n, i) => octets.set(a.contenu.subarray(i * BLOC, (i + 1) * BLOC), n * BLOC));
     return sommeDe(octets) === a.somme ? { octets, instance: a.instance } : undefined;
   } catch {
     return undefined;
@@ -132,31 +204,35 @@ function recomposer(a: Abri, enregistre: Uint8Array): EtatComplet | undefined {
 }
 
 /**
- * L'état mis à l'abri par-dessus celui qui est enregistré, s'il y en a un. Rien ne s'écrit ici : ce qui ne s'y
- * applique pas s'efface par `effacerLesPerimes`, une fois les données ouvertes. Celles de la version précédente
- * attendent un geste, et rien de ce que garde le navigateur ne change avant lui (#818).
+ * L'état mis à l'abri par-dessus celui qui est enregistré, s'il y en a un ; `recueillis`, ceux que la base garde.
+ * Rien ne s'écrit ici : ce qui ne s'y applique pas s'efface par `effacerLesPerimes`, une fois les données ouvertes.
+ * Celles de la version précédente attendent un geste, et rien de ce que garde le navigateur ne change avant lui (#818).
+ * `illisible` : une saisie mise à l'abri n'a pas pu être lue ; elle n'est pas de celles qui s'effacent.
  */
-export function reprendre(prefixe: string, enregistre: EtatEcrit): { etat?: EtatComplet | undefined; effacerLesPerimes: () => void } {
+export function reprendre(lieu: Pick<Lieu, 'abri' | 'profil'>, enregistre: EtatEcrit, recueillis?: unknown): { etat?: EtatComplet | undefined; illisible: boolean; effacerLesPerimes: () => void } {
   const s = stockage();
-  if (!s) return { effacerLesPerimes: () => undefined };
+  const { profil } = lieu;
   const perimes: string[] = [];
+  let illisible = false;
   let dernier: { le: number; etat: EtatComplet } | undefined;
-  for (const cle of cles(s, prefixe)) {
-    const a = lire(s, cle);
-    const etat = a?.marques.includes(nom(enregistre.marque)) ? recomposer(a, enregistre.octets) : undefined;
-    if (!etat) perimes.push(cle);
-    else if (!dernier || a!.le > dernier.le) dernier = { le: a!.le, etat };
-  }
-  return { etat: dernier?.etat, effacerLesPerimes: () => perimes.forEach((cle) => s.removeItem(cle)) };
+  const essayer = (a: Abri | 'illisible' | undefined, cle?: string) => {
+    if (a === 'illisible') return void (illisible = true);
+    const etat = a?.marques.includes(nomDeLaMarque(enregistre.marque)) ? recomposer(a, enregistre.octets) : undefined;
+    if (etat && (!dernier || a!.le > dernier.le)) dernier = { le: a!.le, etat };
+    if (!etat && cle) perimes.push(cle);
+  };
+  if (s) for (const cle of cles(s, lieu.abri)) essayer(profil ? ouvrir(profil, depuisTexte(s.getItem(cle) ?? '')) : lireEnClair(s.getItem(cle)), cle);
+  if (profil && Array.isArray(recueillis)) for (const r of recueillis) essayer(ouvrir(profil, r));
+  return { etat: (dernier as { etat: EtatComplet } | undefined)?.etat, illisible, effacerLesPerimes: () => perimes.forEach((cle) => s?.removeItem(cle)) };
 }
 
 /** Efface ce que cette page a mis à l'abri pour ce jeu. */
-export function quitterLAbri(prefixe: string): void {
-  stockage()?.removeItem(prefixe + maPage);
+export function quitterLAbri(lieu: Pick<Lieu, 'abri'>): void {
+  stockage()?.removeItem(lieu.abri + maPage);
 }
 
 /** Efface tout ce qui a été mis à l'abri pour ce jeu : l'état enregistré le contient, ou l'a remplacé. */
-export function viderLesAbris(prefixe: string): void {
+export function viderLesAbris(lieu: Pick<Lieu, 'abri'>): void {
   const s = stockage();
-  if (s) for (const cle of cles(s, prefixe)) s.removeItem(cle);
+  if (s) for (const cle of cles(s, lieu.abri)) s.removeItem(cle);
 }

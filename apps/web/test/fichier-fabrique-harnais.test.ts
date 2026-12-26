@@ -57,6 +57,7 @@ function navigateurNeuf(): void {
   };
   const base = {
     createObjectStore: () => objectStore,
+    close: () => undefined,
     transaction: () => {
       const tx: { oncomplete?: () => void; objectStore: () => typeof objectStore } = { objectStore: () => objectStore };
       const terminer = () => void (enCours ? setTimeout(terminer, 0) : tx.oncomplete?.());

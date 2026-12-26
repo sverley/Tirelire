@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { REPORT_PATTERNS, createReportTemplate, exampleLedger, type Ledger } from '@tirelire/core';
 import { allerA, app, choisirLecture, lectureAffichee, lecturesDuBilan, ouvrirLApplication, ouvrirLaListeDesBilans, presser, rendu, rouvrirLApplication, t, tous } from './ecran';
+import { poserUnRepere, repere } from './garde';
 import { JOUR, tousLesBlocs } from './rapport-629-donnees';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
@@ -26,7 +27,7 @@ const touche = async (key: string) => {
   await rendu();
 };
 const focus = () => document.activeElement as HTMLElement;
-const garde = () => localStorage.getItem('tirelire.dernierPatron');
+const garde = () => repere('dernierPatron');
 const patron = async (id: string) => {
   await ouvrirLaListeDesBilans();
   await presser(tous(`main [data-patron="${id}"]`)[0]!);
@@ -202,13 +203,13 @@ describe('[niveau 2] #895 · ouvrir', () => {
 
   it('point 6 · chaque jeu a son bilan choisi et son bilan désigné', async () => {
     await poser(tousLesBlocs());
-    localStorage.setItem('tirelire.dernierPatron', 'lecture:depense');
-    localStorage.setItem('tirelire/jeu/autre/dernierPatron', 'lecture:ajuster');
+    poserUnRepere('dernierPatron', 'lecture:depense');
+    poserUnRepere('dernierPatron', 'lecture:ajuster', 'autre');
     const premierJeu = app.jeu;
     app.jeu = 'autre';
     await allerA('Bilan');
     expect(affiche()).toBe('À ajuster');
-    localStorage.setItem('tirelire/jeu/autre/patronDOuverture', 'lecture:situation');
+    poserUnRepere('patronDOuverture', 'lecture:situation', 'autre');
     await allerA('Plan');
     await allerA('Bilan');
     expect(affiche()).toBe('Où j’en suis');
@@ -220,12 +221,12 @@ describe('[niveau 2] #895 · ouvrir', () => {
 
   it('point 5 · ce qu’un appareil a retenu avant vaut encore ; un bilan inconnu rend le Rapport général', async () => {
     await poser(tousLesBlocs());
-    localStorage.setItem('tirelire.dernierPatron', aMoi());
-    localStorage.setItem('tirelire.patronDOuverture', 'disparu');
+    poserUnRepere('dernierPatron', aMoi());
+    poserUnRepere('patronDOuverture', 'disparu');
     await allerA('Bilan');
     expect(affiche()).toBe('Le mien');
     await allerA('Plan');
-    localStorage.setItem('tirelire.dernierPatron', 'lecture:inconnue');
+    poserUnRepere('dernierPatron', 'lecture:inconnue');
     await allerA('Bilan');
     expect(affiche()).toBe('Rapport général');
   });
@@ -277,7 +278,7 @@ describe('[niveau 2] #895 · agir', () => {
     const bloc = () => tous('main [data-bloc="categorySpending"]')[0]!;
     await presser(geste('Ouvrir « Ce qui a été dépensé »', bloc()));
     expect(affiche()).toBe('Ce qui a été dépensé');
-    expect(localStorage.getItem('tirelire.dernierPatron')).toBeNull();
+    expect(repere('dernierPatron')).toBeNull();
     await patron(aMoi());
     expect(app.view).toBe('report');
     expect(affiche()).toBe('Le mien');

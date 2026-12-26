@@ -8,7 +8,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, relayRoom, setRelayAddress } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, saisir } from './ecran';
-import { aLaCategorie, bouton, categorie, champ, cleDe, deuxJeux, duPremier, garde, invite, magasin, ouvrir, page, presser, retenu } from './jeuxDEssai';
+import { contenu } from './baseEnMemoire';
+import { abrisGardes, poserLeJeu, poserLeJeuDeLaPage, remettreUnAbri } from './garde';
+import { aLaCategorie, bouton, categorie, champ, cleDe, deuxJeux, duPremier, garde, invite, ouvrir, page, presser, retenu } from './jeuxDEssai';
 import { ecrire, neuf, relais, RELAIS, sync } from './salonDEssai';
 
 const jour = () => projet().settings.periodStartDay;
@@ -18,8 +20,8 @@ async function verifierIntact(avant: Record<string, unknown>): Promise<void> {
 }
 /** Ce que le navigateur garde de ce jeu, trois entrées. */
 async function dUnJeu(id: string): Promise<Record<string, unknown>> {
-  const { lieuDe } = await import('../src/lib/jeux');
-  const { fichier, instance, marque } = lieuDe(id);
+  const { lieuDans } = await import('../src/lib/jeux');
+  const { fichier, instance, marque } = lieuDans(undefined, id); // les noms de `garde`
   const tout = await garde();
   expect([tout[fichier], tout[instance], tout[marque]]).not.toContain(undefined);
   return { [fichier]: tout[fichier], [instance]: tout[instance], [marque]: tout[marque] };
@@ -143,14 +145,12 @@ async function unAutreJeuPuisLePremier(entreTemps: () => void = () => undefined)
   const avant = await duPremier();
   app.setSetting('periodStartDay', 17);
   window.dispatchEvent(new Event('pagehide'));
-  const cle = Object.keys(localStorage).find((c) => c.startsWith('tirelire/abri/'))!;
-  const abri = localStorage.getItem(cle)!;
+  const [abri] = abrisGardes();
   await pause(100);
   // Le navigateur a interrompu l'enregistrement : il ne reste que l'abri, sur l'état d'avant.
-  const m = await magasin('readwrite');
-  for (const [c, v] of Object.entries(avant)) m.put(c === 'ledger.sqlite' ? new Uint8Array(Buffer.from(v as string, 'base64')) : v, c);
-  localStorage.setItem(cle, abri);
-  sessionStorage.setItem('tirelire.jeu', second);
+  poserLeJeu({ fichier: new Uint8Array(Buffer.from(avant['ledger.sqlite'] as string, 'base64')), instance: avant['instance.json'] as string, marque: avant['marque'] as string });
+  remettreUnAbri(abri!);
+  poserLeJeuDeLaPage(second);
   await rouvrirLApplication();
   expect(app.jeu).toBe(second);
   await retenu();
@@ -159,7 +159,7 @@ async function unAutreJeuPuisLePremier(entreTemps: () => void = () => undefined)
   window.dispatchEvent(new Event('pagehide'));
   await app.ecrireMaintenant();
   entreTemps();
-  sessionStorage.setItem('tirelire.jeu', 'premier');
+  poserLeJeuDeLaPage('premier');
   await rouvrirLApplication();
   expect(jour(), 'la saisie mise à l’abri dans le premier jeu manque').toBe(17);
   await ouvrir(second);
@@ -181,11 +181,10 @@ describe('[niveau 0] C4 · #299 · 2, 6, 8 · ce que le navigateur tenait s’ou
     s.setLocal('derniere_sauvegarde', JSON.stringify({ date: '2026-01-02', marque: 'x' }));
     s.setLocal('derniere_synchronisation', JSON.stringify({ date: '2026-01-03', moyen: 'relais' }));
     const instance = s.instanceState();
-    const m = await magasin('readwrite');
-    m.put(s.export(), 'ledger.sqlite');
-    m.put(JSON.stringify(instance), 'instance.json');
+    const m = contenu();
+    m.set('ledger.sqlite', s.export());
+    m.set('instance.json', JSON.stringify(instance));
     m.delete('marque');
-    await pause();
     const verrous: string[] = [];
     Object.defineProperty(navigator, 'locks', { configurable: true, value: { request: async (nom: string, _o: unknown, tenir: (v: unknown) => unknown) => (verrous.push(nom), tenir({})) } });
     sessionStorage.clear();
