@@ -1,4 +1,6 @@
 // @vitest-environment jsdom
+// Harnais d'audit de #913 : niveaux 0 et 1, cité en entier par le registre (I8, docs/gardes.md). Tests du codeur retenus.
+// Le contrat des deux relais est jugé dans apps/hebergement, la ligne de commande dans packages/core.
 /** #913 — faire effacer le relais, et un relais plein : l'écran, et les autres appareils. Données inventées (D84). */
 import { describe, expect, it, vi } from 'vitest';
 import { announceKeyChange, changeDatasetKey, createInvitation, eraseRelayDeposits, joinWithInvitation, openMessage, pendingKeyNotices, readInvitation, RELAY_FULL_TEXT, RELAY_STOPPED_TEXT, relayRoom, relayStoppedText, setRelayAddress } from '@tirelire/core';
@@ -12,7 +14,7 @@ function sansPreVol() {
   vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => (i?.method === 'DELETE' ? Promise.reject(new TypeError('Failed to fetch')) : vrai(u, i)));
 }
 
-describe('[niveau 4] #913 · 2. les autres appareils s’en remettent sans geste', () => {
+describe('[niveau 0] I8 · #913 · 2. les autres appareils s’en remettent sans geste', () => {
   it('ce que B n’avait pas lu, ses propres dépôts non lus, une demande et un nouvel arrivant : tous finissent dans le même état', async () => {
     const [a, b, c] = await groupe('b', 'c');
     ecrire(a!, 'de-a');
@@ -33,7 +35,16 @@ describe('[niveau 4] #913 · 2. les autres appareils s’en remettent sans geste
     expect(deposes(relayRoom(a!))).toHaveLength(calme);
   });
 
-  it('effacé pendant un échange, entre la lecture et le dépôt : rien ne se perd', async () => {
+  it('un appareil qui n’avait rien lu le demande de lui-même, sans qu’aucun autre ne dépose avant lui', async () => {
+    const [a, , c] = await groupe('b', 'c');
+    ecrire(a!, 'de-a');
+    await sync(a!);
+    await eraseRelayDeposits(a!, RELAIS);
+    for (const s of [c!, a!, c!]) await sync(s);
+    expect(lignes(c!)).toEqual(lignes(a!));
+  });
+
+  it('effacé pendant un échange, après la lecture puis après le dépôt : rien ne se perd', async () => {
     const [a, b] = await groupe('b');
     ecrire(a!, 'de-a');
     await sync(a!);
@@ -41,7 +52,7 @@ describe('[niveau 4] #913 · 2. les autres appareils s’en remettent sans geste
     const vrai = globalThis.fetch;
     vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => {
       const r = await vrai(u, i);
-      if (!i?.method) relais.salon(relayRoom(a!))!.depots = [];
+      relais.salon(relayRoom(a!))!.depots = [];
       return r;
     });
     await sync(b!);
@@ -52,7 +63,7 @@ describe('[niveau 4] #913 · 2. les autres appareils s’en remettent sans geste
   });
 });
 
-describe('[niveau 4] #913 · 3. « Arrêter et effacer »', () => {
+describe('[niveau 1] I8 · #913 · 3. « Arrêter et effacer »', () => {
   it('se propose à part ; « Arrêter le relais » seul n’efface rien ; effacé, l’écran le dit, et plus rien ne part', async () => {
     await reliee();
     const salon = relayRoom(app.store);
@@ -113,7 +124,19 @@ describe('[niveau 4] #913 · 3. « Arrêter et effacer »', () => {
   });
 });
 
-describe('[niveau 4] #913 · 4. « Changer la clé » efface l’ancien salon, puis y dépose l’annonce', () => {
+/** 4. L'ancien salon après un changement de clé : la personne écartée n'y lit plus que l'annonce. */
+async function ancienSalonApres() {
+  const [a, , z] = await groupe('b', 'z');
+  ecrire(a!, 'de-a');
+  await sync(a!);
+  const salon = relayRoom(a!);
+  changeDatasetKey(a!);
+  await announceKeyChange(a!);
+  const lus = await Promise.all(deposes(salon).map((d) => openMessage(z!, d.envelope)));
+  expect(lus.map((m) => (m as { type: string }).type)).toEqual(['cle_remplacee']);
+}
+
+describe('[niveau 1] I8 · #913 · 4. « Changer la clé » efface l’ancien salon, puis y dépose l’annonce', () => {
   it('à l’écran, il ne reste que l’annonce ; le nouveau salon reçoit tout', async () => {
     await reliee();
     const salon = relayRoom(app.store);
@@ -155,7 +178,7 @@ describe('[niveau 4] #913 · 4. « Changer la clé » efface l’ancien salon, p
     expect((await sync(b!)).keyReplaced).toBe(true);
   });
 
-  it('le relais quitté pendant l’effacement : l’annonce ne part pas (#851)', async () => {
+  it('[niveau 0] le relais quitté pendant l’effacement : l’annonce ne part pas (#851)', async () => {
     await reliee();
     const porte = retenir((_, m) => m === 'DELETE');
     vi.spyOn(window, 'confirm').mockReturnValue(true);
@@ -169,7 +192,7 @@ describe('[niveau 4] #913 · 4. « Changer la clé » efface l’ancien salon, p
   });
 });
 
-describe('[niveau 4] #913 · 8. un relais plein', () => {
+describe('[niveau 1] I8 · #913 · 8. un relais plein', () => {
   it('l’écran le dit, rien ne se perd, et ce qui restait part ensuite', async () => {
     await reliee();
     const salon = relayRoom(app.store);
@@ -183,5 +206,14 @@ describe('[niveau 4] #913 · 8. un relais plein', () => {
     await presser('Synchroniser maintenant');
     await attendre(() => deposes(salon).length === avant + 1, 'le dépôt');
     expect(page()).not.toContain(RELAY_FULL_TEXT);
+  });
+});
+
+describe('[niveau 1] I8 · #913 · 4. qui est écarté', () => {
+  it('la clé changée, qui est écarté ne lit plus que l’annonce', ancienSalonApres);
+
+  it.fails('témoin rouge · un ancien salon prévenu, mais pas effacé', () => {
+    relais.efface = false;
+    return ancienSalonApres();
   });
 });

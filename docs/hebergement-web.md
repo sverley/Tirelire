@@ -23,7 +23,7 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 | `serveur/relais.config.exemple.php` | pour déplacer `donnees` hors du dossier web (recommandé quand on a accès au dossier parent de `www`) |
 | `assembler.mjs` | construit la PWA avec le bon préfixe et produit `dist/` et `tirelire-hebergement.zip` |
 | `relais.test.mjs` | vérifie le relais PHP avec le serveur intégré de PHP (sauté si `php` est absent) |
-| `contrat-relais-673-harnais.test.mjs`, `effacer-limiter-913.test.mjs` | vérifient le contrat du relais, par le même test, sur le relais PHP et sur le relais Node |
+| `contrat-relais-673-harnais.test.mjs`, `effacer-limiter-913-harnais.test.mjs` | vérifient le contrat du relais, par le même test, sur le relais PHP et sur le relais Node |
 | `deposer.sh` | dépôt du site par FTPS ou SFTP (`lftp`), utilisé par la CI et à la main |
 | `deposer.test.mjs` | vérifie le dépôt contre un vrai serveur FTP local (sauté si `lftp` ou `pyftpdlib` manquent) |
 | `ftp-d-essai.mjs` | le serveur FTP local de ces tests, sur un port libre |

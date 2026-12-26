@@ -1,3 +1,4 @@
+// Harnais d'audit de #913 : niveau 1, cité en entier par le registre (I8, docs/gardes.md). Tests du codeur retenus.
 // #913 : effacer à la demande, et borner la place prise. Le même test sur le relais PHP et sur le relais Node ;
 // PHP absent : sauté, sauf si `TIRELIRE_STRICT` est posé (#59). Données inventées (D84).
 import { describe, test } from 'node:test';
@@ -54,24 +55,28 @@ async function avecRelais(lancer, f) {
   }
 }
 
+/** 1. Un salon effacé ne laisse rien de ses dépôts, d'avant ce contrat compris, et continue ses numéros. */
+async function effacerToutLeSalon(r) {
+  const { generation } = await r.deposer(SALON, 5, 'a');
+  await r.deposer(SALON, 5, 'b');
+  await r.deposer(AUTRE, 7);
+  writeFileSync(path.join(r.donnees, `${SALON}.jsonl`), `${JSON.stringify({ id: 1, site: 'x', blob: 'ancien', at: new Date().toISOString() })}\n`);
+  writeFileSync(path.join(r.donnees, `${SALON}.neuf.jsonl`), 'coupe');
+  assert.deepEqual(await r.effacer(), { statut: 200, generation, latest: 2 });
+  assert.ok(!/ancien|coupe|"x{5}"/.test(r.disque()), 'plus rien du salon sur le disque');
+  assert.ok(r.disque().includes('x'.repeat(7)));
+  assert.deepEqual(await r.lire(), { statut: 200, generation, latest: 2, records: [] });
+  assert.deepEqual(await r.effacer(), { statut: 200, generation, latest: 2 });
+  assert.deepEqual(await r.deposer(), { statut: 201, id: 3, generation });
+  assert.equal((await r.lire()).oldest, 3);
+  assert.equal((await r.lire(AUTRE)).records.length, 1);
+}
+
 for (const [nom, lancer] of Object.entries(RELAIS))
-  describe(`[niveau 4] #913 · le relais ${nom}`, { skip: nom === 'PHP' && !phpPresent && !strict && 'php absent' }, () => {
+  describe(`[niveau 1] I8 · #913 · le relais ${nom}`, { skip: nom === 'PHP' && !phpPresent && !strict && 'php absent' }, () => {
     const cas = (titre, f) => test(titre, () => avecRelais(lancer, f));
 
-    cas('1. effacer : plus rien sur le disque, la génération et le compteur continuent, les autres salons restent', async (r) => {
-      const { generation } = await r.deposer(SALON, 5, 'a');
-      await r.deposer(SALON, 5, 'b');
-      await r.deposer(AUTRE, 7);
-      writeFileSync(path.join(r.donnees, `${SALON}.jsonl`), `${JSON.stringify({ id: 1, site: 'x', blob: 'ancien', at: new Date().toISOString() })}\n`);
-      writeFileSync(path.join(r.donnees, `${SALON}.neuf.jsonl`), 'coupe');
-      assert.deepEqual(await r.effacer(), { statut: 200, generation, latest: 2 });
-      assert.ok(!/ancien|coupe|"x{5}"/.test(r.disque()) && r.disque().includes('x'.repeat(7)));
-      assert.deepEqual(await r.lire(), { statut: 200, generation, latest: 2, records: [] });
-      assert.deepEqual(await r.effacer(), { statut: 200, generation, latest: 2 });
-      assert.deepEqual(await r.deposer(), { statut: 201, id: 3, generation });
-      assert.equal((await r.lire()).oldest, 3);
-      assert.equal((await r.lire(AUTRE)).records.length, 1);
-    });
+    cas('1. effacer : plus rien sur le disque, la génération et le compteur continuent, les autres salons restent', effacerToutLeSalon);
 
     cas('1. un salon où rien n’a été déposé : `latest: 0`, et rien ne se crée ; un compteur perdu s’efface aussi', async (r) => {
       assert.deepEqual(await r.effacer(), { statut: 200, latest: 0 });
@@ -137,3 +142,21 @@ for (const [nom, lancer] of Object.entries(RELAIS))
       assert.equal((await r.deposer()).id, 3);
     });
   });
+
+describe('[niveau 1] I8 · #913 · témoin rouge du contrat', () => {
+  // Faute de `test.fails` dans `node:test`, l'échec attendu tient dans `assert.rejects` (docs/gardes.md, #66).
+  test('témoin rouge · un relais qui dit avoir effacé, et garde les dépôts d’avant ce contrat', async () => {
+    const dossier = mkdtempSync(path.join(tmpdir(), 'relais-913-temoin-'));
+    try {
+      const vrai = readFileSync(path.join(ici, '../relay/server.mjs'), 'utf8');
+      const casse = vrai.replace("  await rm(fichier(salon, ''), { force: true });\n  if (!s) {", '  if (!s) {');
+      assert.notEqual(casse, vrai);
+      const script = path.join(dossier, 'server.mjs');
+      writeFileSync(script, casse);
+      const lancer = (donnees) => demarrerServeurNode(script, { cwd: ici, env: { ...process.env, PORT: '0', TIRELIRE_RELAY_DATA: donnees } });
+      await assert.rejects(() => avecRelais(lancer, effacerToutLeSalon), (e) => e.code === 'ERR_ASSERTION' && /plus rien du salon/.test(e.message));
+    } finally {
+      rmSync(dossier, { recursive: true, force: true });
+    }
+  });
+});

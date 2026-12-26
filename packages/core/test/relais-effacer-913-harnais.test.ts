@@ -1,3 +1,4 @@
+// Harnais d'audit de #913 : niveau 1, hors registre — le côté ligne de commande (I12, points 4, 5 et 8). Tests du codeur retenus.
 /** #913 · 4, 5 et 8 — la ligne de commande : arrêter le relais en l'effaçant, changer la clé, un relais plein. Données inventées (D84). */
 import { readFileSync, writeFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -8,7 +9,7 @@ import { contenu, ecrire, memes, paire, relais, relaisNeufs, sync, terminal } fr
 relaisNeufs();
 const gardes = () => [...relais.salons.values()].map((s) => s.depots.length);
 
-describe('[niveau 4] #913 · arreter-relais --effacer', () => {
+describe('[niveau 1] #913 · arreter-relais --effacer', () => {
   it('propose sans requête ni écriture ; validé, efface puis arrête, sans toucher au fichier ; l’autre appareil s’en remet', async () => {
     const { app, t } = await paire();
     const avant = contenu(t.cwd);
@@ -54,7 +55,7 @@ describe('[niveau 4] #913 · arreter-relais --effacer', () => {
   });
 });
 
-describe('[niveau 4] #913 · synchroniser', () => {
+describe('[niveau 1] #913 · synchroniser', () => {
   it('après changer-cle : l’ancien salon s’efface, et ne garde que l’annonce', async () => {
     const { app, t } = await paire();
     await t.valider('changer-cle', 'budget.sqlite');
