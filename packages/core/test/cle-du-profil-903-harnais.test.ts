@@ -1,4 +1,7 @@
-/** #903 : la clé d'un profil, son code de secours et ce qu'elle chiffre. Clés, codes et données inventés. */
+/**
+ * Harnais d'audit de #903 : la clé d'un profil, son code de secours et ce qu'elle chiffre, point par point du
+ * « Fait quand ». Hors registre : rien ne s'en sert avant #904, qui inscrira ce qui garde I7. Tout est inventé.
+ */
 import { createDecipheriv, hkdfSync } from 'node:crypto';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -54,8 +57,8 @@ function abimees(f: ClosedProfileKey): Array<[string, unknown]> {
   ];
 }
 
-describe('[niveau 4] #903 · 1 à 3. le code de secours', () => {
-  it('1. au moins 128 bits, en groupes, sans deux caractères qui se confondent ; chaque caractère sort, et deux tirages diffèrent', () => {
+describe('#903 · 1 à 3. le code de secours', () => {
+  it('[niveau 0] 1. au moins 128 bits, en groupes, sans deux caractères qui se confondent ; chaque caractère sort, et deux tirages diffèrent', () => {
     const codes = Array.from({ length: 2000 }, newRescueCode);
     expect(new Set(codes).size).toBe(codes.length);
     for (const c of codes) expect(c).toMatch(/^[2-9A-HJKMNP-Z]{4}(-[2-9A-HJKMNP-Z]{4}){6}$/);
@@ -67,7 +70,7 @@ describe('[niveau 4] #903 · 1 à 3. le code de secours', () => {
     for (const n of comptes.values()) expect(Math.abs(n - attendu)).toBeLessThan(attendu * 0.2);
   });
 
-  it('2. il ouvre la même clé quelle que soit la façon de le taper', async () => {
+  it('[niveau 2] 2. il ouvre la même clé quelle que soit la façon de le taper', async () => {
     const code = newRescueCode();
     const nu = code.replaceAll('-', '');
     const f = await closeProfileKey(CLE, { code: code.toLowerCase() });
@@ -78,7 +81,7 @@ describe('[niveau 4] #903 · 1 à 3. le code de secours', () => {
     for (const t of tapes) expect(await ouvrir(f, { code: t }), JSON.stringify(t)).toEqual(CLE);
   });
 
-  it('3. un caractère changé, ôté ou ajouté, un texte vide ou quelconque : un mauvais code, rien d’autre', async () => {
+  it('[niveau 2] 3. un caractère changé, ôté ou ajouté, un texte vide ou quelconque : un mauvais code, rien d’autre', async () => {
     const f = await closeProfileKey(CLE, { passkey: PASSKEY, code: CODE });
     const faux = ['', ' ', '-', 'n’importe quoi', '🔑', 'é'.repeat(28), CODE + CODE, `${CODE}A`, `A${CODE}`, CODE.replace('A', '0'), 'ſ'.repeat(28)];
     for (let i = 0; i < CODE.length; i++) if (CODE[i] !== '-') faux.push(CODE.slice(0, i) + CODE.slice(i + 1), CODE.slice(0, i) + (CODE[i] === 'Z' ? 'Y' : 'Z') + CODE.slice(i + 1));
@@ -87,14 +90,14 @@ describe('[niveau 4] #903 · 1 à 3. le code de secours', () => {
   });
 });
 
-describe('[niveau 4] #903 · 4 à 10. la clé du profil', () => {
-  it('4. 32 octets, jamais deux fois les mêmes', () => {
+describe('#903 · 4 à 10. la clé du profil', () => {
+  it('[niveau 0] 4. 32 octets, jamais deux fois les mêmes', () => {
     const cles = Array.from({ length: 100 }, newProfileKey);
     for (const c of cles) expect(c.length).toBe(32);
     expect(new Set(cles.map((c) => Buffer.from(c).toString('hex'))).size).toBe(100);
   });
 
-  it('5 et 6. fermée par l’un, l’autre ou les deux : chacun l’ouvre seul, elle dit par quoi, et passe par du JSON', async () => {
+  it('[niveau 0] 5 et 6. fermée par l’un, l’autre ou les deux : chacun l’ouvre seul, elle dit par quoi, et passe par du JSON', async () => {
     const cas: Array<[Parameters<typeof closeProfileKey>[1], string[]]> = [[{ passkey: PASSKEY }, ['passkey']], [{ code: CODE }, ['code']], [{ passkey: PASSKEY, code: CODE }, ['passkey', 'code']]];
     for (const [secrets, dit] of cas) {
       const f = await closeProfileKey(CLE, secrets);
@@ -107,12 +110,12 @@ describe('[niveau 4] #903 · 4 à 10. la clé du profil', () => {
     }
   });
 
-  it('5. sans secret, avec un secret de passkey qui n’a pas 32 octets, ou un code qui n’en est pas un : rien n’est rendu', async () => {
+  it('[niveau 2] 5. sans secret, avec un secret de passkey qui n’a pas 32 octets, ou un code qui n’en est pas un : rien n’est rendu', async () => {
     for (const s of [{}, { passkey: suite(31) }, { passkey: suite(33) }, { passkey: suite(0), code: CODE }, { code: '' }, { passkey: PASSKEY, code: 'azerty' }]) expect(await raison(() => closeProfileKey(CLE, s))).toBe('secret-impropre');
     await expect(closeProfileKey(suite(16), { code: CODE })).rejects.toThrow('32 octets');
   });
 
-  it('7. parmi plusieurs : le profil qui s’ouvre et sa clé, quel que soit son rang, à côté de clés abîmées ou plus récentes', async () => {
+  it('[niveau 2] 7. parmi plusieurs : le profil qui s’ouvre et sa clé, quel que soit son rang, à côté de clés abîmées ou plus récentes', async () => {
     const profils = await Promise.all([0, 1, 2].map(async (i) => {
       const secrets = { passkey: suite(32, 10 * i), code: newRescueCode() };
       const key = newProfileKey();
@@ -134,7 +137,7 @@ describe('[niveau 4] #903 · 4 à 10. la clé du profil', () => {
     expect(await raison(() => openProfileKey([gene[0]!, ...profils, gene.at(-1)!], { code: newRescueCode() }))).toBe('cle-recente');
   });
 
-  it('8. une clé abîmée se dit abîmée, même devant un bon secret ; une plus récente demande la mise à jour', async () => {
+  it('[niveau 2] 8. une clé abîmée se dit abîmée, même devant un bon secret ; une plus récente demande la mise à jour', async () => {
     const f = await closeProfileKey(CLE, { passkey: PASSKEY, code: CODE });
     for (const [nom, closed] of abimees(f)) {
       for (const s of [{ passkey: PASSKEY }, { code: CODE }, { passkey: AUTRE_PASSKEY }, { code: newRescueCode() }]) expect(await raison(() => ouvrir(closed, s)), nom).toBe('cle-abimee');
@@ -145,14 +148,34 @@ describe('[niveau 4] #903 · 4 à 10. la clé du profil', () => {
     expect(await raison(() => profileOpeners(recente))).toBe('cle-recente');
   });
 
-  it('8. une serrure abîmée ne ferme pas l’autre : le secret de la serrure intacte ouvre encore', async () => {
+  it('[niveau 2] 8. un caractère quelconque changé : le bon secret ouvre la bonne clé ou se dit devant une clé abîmée, jamais mauvais', async () => {
+    const ecrit = JSON.stringify(await closeProfileKey(CLE, { passkey: PASSKEY, code: CODE }));
+    for (let i = 0; i < ecrit.length; i++) {
+      for (const c of ['A', '7', '_']) {
+        const change = ecrit.slice(0, i) + c + ecrit.slice(i + 1);
+        let closed: unknown = change;
+        try {
+          closed = JSON.parse(change);
+        } catch {
+          // Illisible comme JSON : l'appareil n'a que le texte à donner.
+        }
+        for (const s of [{ passkey: PASSKEY }, { code: CODE }]) {
+          const lu = await ouvrir(closed, s).catch((e: unknown) => (e instanceof ProfileRefused ? e.reason : e));
+          if (lu instanceof Uint8Array) expect(lu).toEqual(CLE);
+          else expect(lu, change).toBe(/"v":[2-9]/.test(change) ? 'cle-recente' : 'cle-abimee');
+        }
+      }
+    }
+  });
+
+  it('[niveau 2] 8. une serrure abîmée ne ferme pas l’autre : le secret de la serrure intacte ouvre encore', async () => {
     const f = await closeProfileKey(CLE, { passkey: PASSKEY, code: CODE });
     f.serrures[0]!.cle = changer(f.serrures[0]!.cle);
     expect(await ouvrir(f, { code: CODE })).toEqual(CLE);
     expect(await raison(() => ouvrir(f, { passkey: PASSKEY }))).toBe('cle-abimee');
   });
 
-  it('9. un secret donné pour l’autre n’ouvre rien', async () => {
+  it('[niveau 2] 9. un secret donné pour l’autre n’ouvre rien', async () => {
     const f = await closeProfileKey(CLE, { passkey: PASSKEY, code: CODE });
     const b = Buffer.from(PASSKEY);
     for (const code of [b.toString('base64'), b.toString('base64url'), b.toString('hex'), b.toString('latin1')]) expect(await raison(() => ouvrir(f, { code }))).toBe('mauvais-code');
@@ -160,7 +183,7 @@ describe('[niveau 4] #903 · 4 à 10. la clé du profil', () => {
     for (const passkey of [texte(CODE), texte(nu), texte(nu.padEnd(32)), Uint8Array.from([...texte(nu), 0, 0, 0, 0])]) expect(await raison(() => ouvrir(f, { passkey }))).toBe('passkey-inconnue');
   });
 
-  it('10. remplacer : la même clé, les seuls nouveaux secrets ; l’ancienne clé fermée ne bouge pas', async () => {
+  it('[niveau 0] 10. remplacer : la même clé, les seuls nouveaux secrets ; l’ancienne clé fermée ne bouge pas', async () => {
     const avant = await closeProfileKey(CLE, { passkey: PASSKEY, code: CODE });
     const copie = json(avant);
     const donnee = await sealProfileData(CLE, texte('avant'));
@@ -175,8 +198,8 @@ describe('[niveau 4] #903 · 4 à 10. la clé du profil', () => {
   });
 });
 
-describe('[niveau 4] #903 · 11 à 13. ce que l’appareil garde', () => {
-  it('11 et 12. des octets quelconques, vides et plusieurs mégaoctets, par chaque voie et relus par l’autre ; deux fois, deux résultats', async () => {
+describe('#903 · 11 à 13. ce que l’appareil garde', () => {
+  it('[niveau 0] 11 et 12. des octets quelconques, vides et plusieurs mégaoctets, par chaque voie et relus par l’autre ; deux fois, deux résultats', async () => {
     const gros = Uint8Array.from({ length: 3_000_001 }, (_, i) => (i * 7919) >> 5);
     // Une vue décalée dans un plus grand tampon, comme en rend une tranche.
     for (const clair of [new Uint8Array(), suite(1), texte('Épicerie 12,34 €'), gros, gros.subarray(1, 1000)]) {
@@ -191,7 +214,7 @@ describe('[niveau 4] #903 · 11 à 13. ce que l’appareil garde', () => {
     expect(sealProfileDataSync(CLE, suite(3))).toBeInstanceOf(Uint8Array);
   });
 
-  it('13. tronquée, changée d’un octet, ou d’un autre profil : refusée, sans rien rendre ni toucher', async () => {
+  it('[niveau 0] 13. tronquée, changée d’un octet, ou d’un autre profil : refusée, sans rien rendre ni toucher', async () => {
     const f = sealProfileDataSync(CLE, texte('Loyer 700,00 €'));
     const mauvaises: Array<[string, Uint8Array]> = [];
     for (let i = 0; i < f.length; i++) {
@@ -229,8 +252,8 @@ const FERMEES_FIGEES = {
   synchrone: 'VElSUAHkGVajb0H3Ljogl4fxYT7NM6nNsQCq1jnt7j8JELgJyx2hdxKh2Zs4KZrLvNRUcd3qFvlFa3I2-O0RvrR2FrvRpBFZ',
 };
 
-describe('[niveau 4] #903 · 14 à 17. partout', () => {
-  it('14 et 15. ni la clé, ni un secret, ni la donnée ne se lisent dans ce qui est fermé ni dans un refus, qui dit quoi faire', async () => {
+describe('#903 · 14 à 17. partout', () => {
+  it('[niveau 0] 14. ni la clé, ni un secret, ni la donnée ne se lisent dans ce qui est fermé ni dans un refus', async () => {
     const [cle, passkey, code, clair] = [newProfileKey(), newProfileKey(), newRescueCode(), texte('Une donnée inventée, assez longue pour ne pas se trouver là par hasard')];
     const f = await closeProfileKey(cle, { passkey, code });
     const donnees = [await sealProfileData(cle, clair), sealProfileDataSync(cle, clair)];
@@ -250,15 +273,22 @@ describe('[niveau 4] #903 · 14 à 17. partout', () => {
       // Le dernier caractère d'un base64 dépend de ce qui suivrait : le début suffit à trouver le secret.
       for (const e of [b.toString('latin1'), b.toString('hex'), b.toString('base64').replace(/=+$/, '').slice(0, -1), b.toString('base64url').slice(0, -1)]) expect(cherche.includes(e.toLowerCase())).toBe(false);
     }
-    const [mauvais, inconnue, abime, recente, , , , donneeAbimee, donneeRecente] = refuses.map((r) => r.message);
-    expect(mauvais).toMatch(/pas le bon.*recommencez/);
-    expect(inconnue).toMatch(/n’ouvre rien ici.*code de secours/);
-    expect(abime).toMatch(/peut-être le bon.*abîmé.*Rien n’a été effacé/);
-    expect(donneeAbimee).toMatch(/abîmées, ou ne sont pas de ce profil.*Rien n’a été effacé/);
-    for (const m of [recente, donneeRecente]) expect(m).toMatch(/version plus récente.*mettez à jour Tirelire.*Rien n’a été effacé/);
   });
 
-  it('16. l’exemplaire figé s’ouvre avec ses secrets, par les deux voies', async () => {
+  it('[niveau 3] 15. les refus disent quoi faire, et que rien n’a été effacé quand une donnée est abîmée', async () => {
+    const f = await closeProfileKey(CLE, { passkey: PASSKEY, code: CODE });
+    const donnee = sealProfileDataSync(CLE, suite(3));
+    const dit = async (g: () => unknown) => (await refusDe(g)).message;
+    expect(await dit(() => ouvrir(f, { code: newRescueCode() }))).toMatch(/pas le bon.*recommencez/);
+    expect(await dit(() => ouvrir(f, { passkey: AUTRE_PASSKEY }))).toMatch(/n’ouvre rien ici.*code de secours/);
+    expect(await dit(() => ouvrir({ ...f, serrures: [] }, { code: CODE }))).toMatch(/peut-être le bon.*abîmé.*Rien n’a été effacé/);
+    expect(await dit(() => openProfileData(newProfileKey(), donnee))).toMatch(/abîmées, ou ne sont pas de ce profil.*Rien n’a été effacé/);
+    expect(await dit(() => closeProfileKey(CLE, {}))).toMatch(/Il faut une passkey ou un code de secours/);
+    expect(await dit(() => closeProfileKey(CLE, { passkey: suite(31) }))).toMatch(/Choisissez-en une autre/);
+    for (const g of [() => ouvrir({ ...f, v: 2 }, { code: CODE }), () => openProfileDataSync(CLE, donnee.map((o, i) => (i === 4 ? 2 : o)))]) expect(await dit(g)).toMatch(/version plus récente.*mettez à jour Tirelire.*Rien n’a été effacé/);
+  });
+
+  it('[niveau 0] 16. l’exemplaire figé s’ouvre avec ses secrets, par les deux voies', async () => {
     expect(profileOpeners(FIGEE)).toEqual(['passkey', 'code']);
     for (const s of [{ passkey: PASSKEY }, { code: CODE }]) {
       const cle = await ouvrir(FIGEE, s);
@@ -267,7 +297,7 @@ describe('[niveau 4] #903 · 14 à 17. partout', () => {
     }
   });
 
-  it('16. l’exemplaire figé se lit sans le code du cœur : HKDF-SHA-256 et AES-256-GCM de Node', () => {
+  it('[niveau 4] 16. l’exemplaire figé se lit sans le code du cœur : HKDF-SHA-256 et AES-256-GCM de Node', () => {
     const lire = (secret: Uint8Array, etiquette: string, authentifie: Uint8Array, iv: Buffer, blob: Buffer) => {
       const d = createDecipheriv('aes-256-gcm', Buffer.from(hkdfSync('sha256', secret, '', etiquette, 32)), iv);
       d.setAAD(authentifie);
@@ -282,7 +312,7 @@ describe('[niveau 4] #903 · 14 à 17. partout', () => {
     }
   });
 
-  it('17. le chiffrement n’est écrit qu’une fois, dans `chiffrement.ts`', () => {
+  it('[niveau 4] 17. le chiffrement n’est écrit qu’une fois, dans `chiffrement.ts`', () => {
     const src = join(import.meta.dirname, '../src');
     const qui = readdirSync(src).filter((f) => /AES-GCM'|noble\/ciphers|noble\/hashes\/hkdf|\.subtle|btoa\(/.test(readFileSync(join(src, f), 'utf8')));
     expect(qui).toEqual(['chiffrement.ts']);
