@@ -1,6 +1,12 @@
 /**
- * #896 — l'APK mis à jour montre son interface dès le premier lancement : points 1 à 5, et 7 par la façon
- * dont les contenus se construisent. Le point 6, dans le navigateur, est à `version-affichee.test.ts`.
+ * Harnais d'audit de #896, composé parmi les tests du codeur : l'APK mis à jour montre son interface dès le
+ * premier lancement. Hors registre : l'issue n'y demande aucune ligne ; chaque suite marque son niveau (D83).
+ *
+ * Ici, les points 1 à 5 du « Fait quand », qui n'existent que dans un navigateur. Le point 7 est à
+ * `../apk-contenu-896-harnais.test.ts`, le point 6 à `version-affichee.test.ts`.
+ *
+ * Niveau 0 : ce qui était enregistré, ou saisi juste avant le remplacement, ne se perd pas (C4, C5).
+ * Niveau 1 : mettre à jour ne demande aucun geste (C1), et l'application reste utilisable ensuite.
  *
  * Les contenus : celui de l'APK est construit avec l'environnement que le job `android` de `ci.yml` donne à
  * `pnpm build` ; celui d'avant, sans rien, comme les APK déjà publiés : son service worker est celui du site,
@@ -8,12 +14,13 @@
  * contenu servi à la même adresse change, et le navigateur se rouvre sur le même profil.
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { execFileSync } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { extname, join } from 'node:path';
+import { promisify } from 'node:util';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 // @ts-ignore — module JavaScript sans déclaration de types
 import { interpoler, jobs, étapes } from '../../../../packages/gardes/workflow-a-blanc.mjs';
@@ -42,15 +49,18 @@ let serveur: Server;
 let url: string;
 /** Le contenu installé : le dossier que l'adresse sert. */
 let installé: string;
+/** Tant qu'elle tient, `sw.js` n'est pas rendu : l'ancienne interface reste le temps d'une saisie. */
+let retenue: Promise<void> | undefined;
 
-function construire(nom: string, env: Record<string, string>): string {
+async function construire(nom: string, env: Record<string, string>): Promise<string> {
   const sortie = join(essai, nom);
   const { TIRELIRE_APK: _a, TIRELIRE_BASE: _b, TIRELIRE_VERSION: _v, NODE_ENV: _n, VITEST: _t, ...poste } = process.env;
-  execFileSync('pnpm', ['exec', 'vite', 'build', '--outDir', sortie], { cwd: RACINE, env: { ...poste, ...env }, stdio: 'pipe' });
+  await promisify(execFile)('pnpm', ['exec', 'vite', 'build', '--outDir', sortie], { cwd: RACINE, env: { ...poste, ...env } });
   return sortie;
 }
 
 const AVANT = 'v1.0';
+const AVANT_SUIVANTE = 'v1.1';
 const APK1 = 'v2.0-aaaaaaa';
 const APK2 = 'v3.0-bbbbbbb';
 const contenus: Record<string, string> = {};
@@ -172,14 +182,16 @@ async function enServiceAvant(): Promise<Record<string, unknown>> {
   return données(p);
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #896 · l’APK mis à jour montre son interface', () => {
+describe.skipIf(!navigateur)('#896 · l’APK mis à jour montre son interface', () => {
   beforeAll(async () => {
     essai = mkdtempSync(join(tmpdir(), 'tirelire-896-'));
-    contenus[AVANT] = construire('avant', { TIRELIRE_VERSION: AVANT });
-    for (const v of [APK1, APK2]) contenus[v] = construire(v, environnementDeLApk(v));
-    serveur = createServer((q, r) => {
+    contenus[AVANT] = await construire('avant', { TIRELIRE_VERSION: AVANT });
+    contenus[AVANT_SUIVANTE] = await construire('avant-suivante', { TIRELIRE_VERSION: AVANT_SUIVANTE });
+    for (const v of [APK1, APK2]) contenus[v] = await construire(v, environnementDeLApk(v));
+    serveur = createServer(async (q, r) => {
       const chemin = new URL(q.url!, 'http://x').pathname;
       const fichier = join(installé, chemin === '/' ? 'index.html' : chemin);
+      if (chemin === '/sw.js') await retenue;
       if (!existsSync(fichier)) return void r.writeHead(404).end();
       r.writeHead(200, { 'content-type': TYPES[extname(fichier)] ?? 'application/octet-stream', 'cache-control': 'no-cache' }).end(readFileSync(fichier));
     });
@@ -194,71 +206,86 @@ describe.skipIf(!navigateur)('[niveau 4] #896 · l’APK mis à jour montre son 
   afterEach(async () => {
     await chrome?.close();
     chrome = undefined;
+    retenue = undefined;
   });
 
-  it('témoin · un contenu construit comme avant laisse l’ancienne interface au premier lancement', async () => {
-    await enServiceAvant();
-    contenus['témoin'] = construire('témoin', { TIRELIRE_VERSION: 'v1.1' });
-    const o = await lancer('témoin');
-    await expect(devient(o.page, 'témoin')).rejects.toThrow("n'exécute pas");
-    expect(await versionDite(o.page)).toBe(`Tirelire ${AVANT}`);
+  describe('[niveau 1] C1 · la mise à jour se montre sans geste, une fois', () => {
+    it('témoin · un contenu construit comme avant laisse l’ancienne interface au premier lancement', async () => {
+      await enServiceAvant();
+      const o = await lancer(AVANT_SUIVANTE);
+      await expect(devient(o.page, AVANT_SUIVANTE)).rejects.toThrow("n'exécute pas");
+      expect(await versionDite(o.page)).toBe(`Tirelire ${AVANT}`);
+    });
+
+    it('1, 2 et 4 · venant d’une version d’avant : la nouvelle interface, seule, une fois ; puis d’emblée', async () => {
+      await enServiceAvant();
+      const o = await lancer(APK1);
+      expect(await exécute(o.page, AVANT), 'l’ancien service worker sert d’abord l’ancienne interface').toBe(true);
+      await devient(o.page, APK1);
+      await pause(5000);
+      expect(o.chargements, 'l’ancienne interface, puis la nouvelle, une fois').toBe(2);
+      expect(await o.vues()).toEqual([]);
+      expect(o.dialogues).toEqual([]);
+      expect(await restes(o.page)).toEqual(RIEN);
+      expect(await versionDite(o.page)).toBe(`Tirelire ${APK1} (version forcée)`);
+      expect(await nomDuJeu(o.page)).toBe('Vacances');
+
+      const suivante = await lancer(APK2);
+      expect(await exécute(suivante.page, APK2), 'l’interface d’avant paraît encore').toBe(true);
+      expect(await versionDite(suivante.page)).toBe(`Tirelire ${APK2} (version forcée)`);
+      await pause(3000);
+      expect(suivante.chargements).toBe(1);
+      expect(await suivante.vues()).toEqual([]);
+      expect(await restes(suivante.page)).toEqual(RIEN);
+    });
+
+    it('5 · installation neuve : elle s’ouvre et fonctionne, sans service worker ni annonce', async () => {
+      const o = await lancer(APK1);
+      await prête(o.page);
+      await cliquer(o.page, "Charger l'exemple");
+      await o.page.waitForFunction(() => [...document.querySelectorAll('h2')].some((h) => h.textContent === 'Tirelires'));
+      await pause(3000);
+      expect(await restes(o.page)).toEqual(RIEN);
+      expect(o.chargements).toBe(1);
+      expect(await o.vues()).toEqual([]);
+      // Revenir dans l'application, une version plus récente installée entre-temps : rien ne s'annonce.
+      installé = contenus[APK2]!;
+      await o.page.evaluate(() => window.dispatchEvent(new Event('focus')));
+      await pause(2000);
+      expect(await o.vues()).toEqual([]);
+      expect(await restes(o.page)).toEqual(RIEN);
+    });
   });
 
-  it('1 à 4 · venant d’une version d’avant : la nouvelle interface, seule, une fois, avec les données ; puis d’emblée', async () => {
-    const gardées = await enServiceAvant();
-    expect(Object.keys(gardées).length).toBeGreaterThan(3);
+  describe('[niveau 0] 3 · les données restent (C4, C5)', () => {
+    it('tout ce que la version d’avant avait enregistré est là, à l’octet près, après une mise à jour, puis une autre', async () => {
+      const gardées = await enServiceAvant();
+      expect(Object.keys(gardées).length).toBeGreaterThan(3);
+      const o = await lancer(APK1);
+      expect(await exécute(o.page, AVANT), 'l’ancien service worker sert d’abord l’ancienne interface').toBe(true);
+      await devient(o.page, APK1);
+      expect(await données(o.page)).toEqual(gardées);
+      const suivante = await lancer(APK2);
+      await prête(suivante.page);
+      expect(await données(suivante.page)).toEqual(gardées);
+    });
 
-    const o = await lancer(APK1);
-    expect(await exécute(o.page, AVANT), 'l’ancien service worker sert d’abord l’ancienne interface').toBe(true);
-    await devient(o.page, APK1);
-    expect(await données(o.page)).toEqual(gardées);
-    const chargements = o.chargements;
-    await pause(5000);
-    expect(o.chargements, 'la nouvelle interface se recharge').toBe(chargements);
-    expect(await o.vues()).toEqual([]);
-    expect(o.dialogues).toEqual([]);
-    expect(await restes(o.page)).toEqual(RIEN);
-    expect(await versionDite(o.page)).toBe(`Tirelire ${APK1} (version forcée)`);
-    expect(await nomDuJeu(o.page)).toBe('Vacances');
-
-    const suivante = await lancer(APK2);
-    expect(await exécute(suivante.page, APK2), 'l’interface d’avant paraît encore').toBe(true);
-    expect(await versionDite(suivante.page)).toBe(`Tirelire ${APK2} (version forcée)`);
-    await pause(3000);
-    expect(suivante.chargements).toBe(1);
-    expect(await suivante.vues()).toEqual([]);
-    expect(await restes(suivante.page)).toEqual(RIEN);
-    expect(await données(suivante.page)).toEqual(gardées);
-  });
-
-  it.each([true, false])('3 · une saisie faite dans l’ancienne interface avant son remplacement se retrouve, champ quitté : %s', async (quitté) => {
-    await enServiceAvant();
-    const o = await lancer(APK1);
-    await auxComptes(o.page);
-    await o.page.click(NUMERO, { count: 3 });
-    await o.page.keyboard.type('FR76 0896');
-    if (quitté) await o.page.keyboard.press('Tab');
-    expect(await exécute(o.page, AVANT), 'la saisie s’est faite après le remplacement').toBe(true);
-    await devient(o.page, APK1);
-    await auxComptes(o.page);
-    expect(await o.page.$eval(NUMERO, (i) => (i as HTMLInputElement).value)).toBe('FR76 0896');
-    expect(o.dialogues).toEqual([]);
-  });
-
-  it('5 · installation neuve : elle s’ouvre et fonctionne, sans service worker ni annonce', async () => {
-    const o = await lancer(APK1);
-    await prête(o.page);
-    await cliquer(o.page, "Charger l'exemple");
-    await o.page.waitForFunction(() => [...document.querySelectorAll('h2')].some((h) => h.textContent === 'Tirelires'));
-    await pause(3000);
-    expect(await restes(o.page)).toEqual(RIEN);
-    expect(o.chargements).toBe(1);
-    expect(await o.vues()).toEqual([]);
-    // Revenir dans l'application, une version plus récente installée entre-temps : rien ne s'annonce.
-    installé = contenus[APK2]!;
-    await o.page.evaluate(() => window.dispatchEvent(new Event('focus')));
-    await pause(2000);
-    expect(await o.vues()).toEqual([]);
-    expect(await restes(o.page)).toEqual(RIEN);
+    it.each([true, false])('une saisie faite dans l’ancienne interface juste avant son remplacement se retrouve, champ quitté : %s', async (quitté) => {
+      await enServiceAvant();
+      let rendre!: () => void;
+      retenue = new Promise((fin) => (rendre = fin));
+      const o = await lancer(APK1);
+      await auxComptes(o.page);
+      await o.page.click(NUMERO, { count: 3 });
+      await pause(4000); // le remplacement n'attend plus que `sw.js`
+      await o.page.keyboard.type('FR76 0896');
+      if (quitté) await o.page.keyboard.press('Tab');
+      expect(await exécute(o.page, AVANT), 'la saisie s’est faite après le remplacement').toBe(true);
+      rendre();
+      await devient(o.page, APK1);
+      await auxComptes(o.page);
+      expect(await o.page.$eval(NUMERO, (i) => (i as HTMLInputElement).value)).toBe('FR76 0896');
+      expect(o.dialogues).toEqual([]);
+    });
   });
 });
