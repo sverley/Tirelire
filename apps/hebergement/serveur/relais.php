@@ -5,6 +5,7 @@
  * `docs/synchronisation.md` :
  *   POST /r/<salon>                 { site, envelope }  → 201 { id, generation }
  *   GET  /r/<salon>?site=X&after=N  → 200 { generation, oldest, latest, records: [{ id, envelope }] }
+ *   DELETE /r/<salon>               → 200 { generation, latest } : plus aucun dépôt gardé
  * Le salon est un secret partagé ; le contenu est chiffré côté client, et l'enveloppe se rend sans être lue.
  *
  * Rangement, dans le dossier `donnees`, que son `.htaccess` interdit au web. Tout y finit par `.jsonl` :
@@ -26,6 +27,10 @@ const SALON = '/^[A-Za-z0-9_-]{8,64}$/D';
 const JOUR = 24 * 60 * 60;
 /** La durée de garde d'un dépôt, en secondes : la même sur tous les relais, sans réglage (I8 ; `RELAY_RETENTION_DAYS`). */
 const GARDE = 90 * JOUR;
+/** Les places, en octets : les mêmes sur tous les relais, sans réglage. Un salon ; le relais ; le relais, pour ouvrir un salon neuf. */
+const PLACE_SALON = 100 * 1024 * 1024;
+const PLACE_RELAIS = 2 * 1024 * 1024 * 1024;
+const PLACE_SALON_NEUF = 1024 * 1024 * 1024;
 const ENVELOPPE = ',"envelope":';
 const EN_JSON = JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES | JSON_PRESERVE_ZERO_FRACTION | JSON_THROW_ON_ERROR;
 
@@ -45,7 +50,7 @@ function entetes(int $status): void
     header('Content-Type: application/json; charset=utf-8');
     header('Cache-Control: no-store');
     header('Access-Control-Allow-Origin: *');
-    header('Access-Control-Allow-Methods: GET, POST, OPTIONS');
+    header('Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS');
     header('Access-Control-Allow-Headers: content-type');
 }
 
@@ -186,15 +191,58 @@ function effacerDAvant(string $salon): void
     fclose($h);
 }
 
-/** Range un dépôt, et rend son numéro : il est sur le disque, ou rien n'a changé. */
-function deposer(string $salon, string $site, string $envelope): array
+function octets(string $f): int
+{
+    return is_file($f) ? (int) filesize($f) : 0;
+}
+
+/** Tout ce que range le relais, en octets : la taille des fichiers, sans les ouvrir. */
+function octetsDuRelais(): int
+{
+    clearstatcache();
+    $total = 0;
+    foreach (scandir($GLOBALS['dataDir']) ?: [] as $f) {
+        $total += str_ends_with($f, '.jsonl') ? octets("{$GLOBALS['dataDir']}/$f") : 0;
+    }
+    return $total;
+}
+
+function oter(string $f): void
+{
+    if (is_file($f) && !unlink($f)) {
+        throw new RuntimeException('effacement impossible');
+    }
+}
+
+/** Efface tous les dépôts d'un salon ; il garde sa génération et son compteur, s'il en a. */
+function effacer(string $salon): array
+{
+    $s = lireSalon($salon);
+    oter(fichier($salon, ''));
+    if ($s === null) {
+        oter(fichier($salon));
+        return ['latest' => 0];
+    }
+    remplacer($salon, '.depots', tete($s['generation'], $s['latest']));
+    fclose($s['h']);
+    return ['generation' => $s['generation'], 'latest' => $s['latest']];
+}
+
+/** Range un dépôt, et rend son numéro : il est sur le disque, ou rien n'a changé. Rien : la place manque. */
+function deposer(string $salon, string $site, string $envelope): ?array
 {
     $s = lireSalon($salon);
     $generation = $s['generation'] ?? bin2hex(random_bytes(16));
     $id = ($s['latest'] ?? 0) + 1;
     $debut = substr(json_encode(['id' => $id, 'at' => gmdate('Y-m-d\TH:i:s\Z'), 'site' => $site], EN_JSON), 0, -1) . ENVELOPPE;
+    $neuf = $s === null ? tete($generation, 0) : '';
+    $taille = ($s['fin'] ?? 0) + strlen($neuf) + strlen($debut) + strlen($envelope) + 2;
+    $total = octetsDuRelais() - octets(fichier($salon)) + $taille;
+    if ($taille + octets(fichier($salon, '')) > PLACE_SALON || $total > ($s === null ? PLACE_SALON_NEUF : PLACE_RELAIS)) {
+        return null;
+    }
     if ($s === null) {
-        remplacer($salon, '.depots', tete($generation, 0) . "$debut$envelope}\n");
+        remplacer($salon, '.depots', $neuf . "$debut$envelope}\n");
     } else {
         $h = fopen(fichier($salon), 'r+');
         if ($h === false || !ftruncate($h, $s['fin']) || fseek($h, $s['fin']) !== 0) {
@@ -270,11 +318,17 @@ if (!preg_match(SALON, $salon)) {
     repondre(400, ['error' => 'salon invalide']);
 }
 
+// Ni lire ni effacer ne crée rien : sans aucun dépôt rangé, il n'y a ni verrou à prendre, ni salon à passer.
+$range = fn(): bool => is_dir($dataDir) && glob("$dataDir/*.jsonl");
+
+if ($method === 'DELETE') {
+    repondre(200, $range() ? seul(fn() => effacer($salon)) : ['latest' => 0]);
+}
+
 if ($method === 'GET') {
     $site = is_string($_GET['site'] ?? null) ? $_GET['site'] : '';
     $after = preg_match('/^\d+$/D', (string) ($_GET['after'] ?? '')) ? (int) $_GET['after'] : 0;
-    // Lire ne crée rien : sans aucun dépôt rangé, il n'y a ni verrou à prendre, ni salon à passer.
-    $s = is_dir($dataDir) && glob("$dataDir/*.jsonl") ? seul(fn() => lireSalon($salon)) : null;
+    $s = $range() ? seul(fn() => lireSalon($salon)) : null;
     if ($s === null) {
         repondre(200, ['latest' => 0, 'records' => []]);
     }
@@ -319,7 +373,8 @@ if ($method === 'POST') {
     if (!is_file("$dataDir/.htaccess")) {
         @file_put_contents("$dataDir/.htaccess", "Require all denied\n");
     }
-    repondre(201, seul(fn() => deposer($salon, $site, $envelope)));
+    $depot = seul(fn() => deposer($salon, $site, $envelope));
+    repondre($depot ? 201 : 507, $depot ?? ['error' => 'relais plein']);
 }
 
 repondre(405, ['error' => 'méthode']);

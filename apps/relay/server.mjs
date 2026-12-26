@@ -2,6 +2,7 @@
 // le même que celui d'`apps/hebergement/serveur/relais.php`, est dans `docs/synchronisation.md` :
 //   POST /r/:salon                 { site, envelope }  → 201 { id, generation }
 //   GET  /r/:salon?site=X&after=N  → 200 { generation, oldest, latest, records: [{ id, envelope }] }
+//   DELETE /r/:salon               → 200 { generation, latest } : plus aucun dépôt gardé
 // Le salon est un secret partagé ; le contenu est chiffré côté client, et l'enveloppe se rend sans être lue.
 //
 // Rangement, dans le dossier des données, où tout finit par `.jsonl` (D37) :
@@ -12,7 +13,7 @@
 //   relais.etat.jsonl     { at } : le dernier passage sur tous les salons.
 import { randomBytes } from 'node:crypto';
 import { createServer } from 'node:http';
-import { mkdir, open, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, open, readdir, readFile, rename, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 const PORT = Number(process.env.PORT ?? 8787);
@@ -22,6 +23,10 @@ const ROOM = /^[A-Za-z0-9_-]{8,64}$/;
 const JOUR = 24 * 60 * 60 * 1000;
 /** La durée de garde d'un dépôt : la même sur tous les relais, sans réglage (I8 ; `RELAY_RETENTION_DAYS`). */
 const GARDE = 90 * JOUR;
+/** Les places, en octets : les mêmes sur tous les relais, sans réglage. Un salon ; le relais ; le relais, pour ouvrir un salon neuf. */
+const PLACE_SALON = 100 * 1024 * 1024;
+const PLACE_RELAIS = 2 * 1024 * 1024 * 1024;
+const PLACE_SALON_NEUF = 1024 * 1024 * 1024;
 const ETAT = path.join(DATA, 'relais.etat.jsonl');
 const ENVELOPPE = ',"envelope":';
 
@@ -35,7 +40,7 @@ function repondre(res, status, texte) {
     'content-type': 'application/json; charset=utf-8',
     'cache-control': 'no-store',
     'access-control-allow-origin': '*',
-    'access-control-allow-methods': 'GET, POST, OPTIONS',
+    'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS',
     'access-control-allow-headers': 'content-type',
   });
   res.end(texte);
@@ -111,14 +116,38 @@ async function effacerDAvant(salon) {
   else if (reste.length < tous.length) await remplacer(salon, '', reste.map((d) => `${d.ligne}\n`).join(''));
 }
 
-/** Range un dépôt, et rend son numéro : il est sur le disque, ou rien n'a changé. */
+const octets = (f) => stat(f).then((s) => s.size, (e) => (e.code === 'ENOENT' ? 0 : Promise.reject(e)));
+/** Tout ce que range le relais, en octets : la taille des fichiers, sans les ouvrir. */
+async function octetsDuRelais() {
+  let total = 0;
+  for (const f of await readdir(DATA)) if (f.endsWith('.jsonl')) total += await octets(path.join(DATA, f));
+  return total;
+}
+
+/** Efface tous les dépôts d'un salon ; il garde sa génération et son compteur, s'il en a. */
+async function effacer(salon) {
+  const s = await lireSalon(salon);
+  await rm(fichier(salon, ''), { force: true });
+  if (!s) {
+    await rm(fichier(salon), { force: true });
+    return { latest: 0 };
+  }
+  await remplacer(salon, '.depots', enSalon(s.generation, s.latest, []));
+  return { generation: s.generation, latest: s.latest };
+}
+
+/** Range un dépôt, et rend son numéro : il est sur le disque, ou rien n'a changé. Rien : la place manque. */
 async function deposer(salon, site, envelope) {
   const s = await lireSalon(salon);
   const { generation, latest } = s ?? { generation: randomBytes(16).toString('hex'), latest: 0 };
   const id = latest + 1;
   const tete = JSON.stringify({ id, at: new Date().toISOString(), site });
   const ligne = `${tete.slice(0, -1)}${ENVELOPPE}${JSON.stringify(envelope)}}`;
-  if (!s) await remplacer(salon, '.depots', enSalon(generation, 0, [ligne]));
+  const neuf = s ? '' : enSalon(generation, 0, [ligne]);
+  const taille = s ? s.fin + Buffer.byteLength(ligne) + 1 : Buffer.byteLength(neuf);
+  const total = (await octetsDuRelais()) - (await octets(fichier(salon))) + taille;
+  if (taille + (await octets(fichier(salon, ''))) > PLACE_SALON || total > (s ? PLACE_RELAIS : PLACE_SALON_NEUF)) return undefined;
+  if (!s) await remplacer(salon, '.depots', neuf);
   else {
     const f = await open(fichier(salon), 'r+');
     try {
@@ -206,7 +235,14 @@ createServer(async (req, res) => {
         await passerPartout();
         return deposer(salon, depot.site, depot.envelope);
       });
-      return json(res, 201, range);
+      return range ? json(res, 201, range) : json(res, 507, { error: 'relais plein' });
+    }
+    if (req.method === 'DELETE') {
+      const reste = await seul(async () => {
+        await passerPartout();
+        return effacer(salon);
+      });
+      return json(res, 200, reste);
     }
     return json(res, 405, { error: 'méthode' });
   } catch (err) {

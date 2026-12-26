@@ -17,11 +17,12 @@ Il lui faut une adresse en HTTPS, par un reverse proxy (Caddy, nginx) : l'applic
 `http://`, que le navigateur bloquerait, sauf sur la machine même (`localhost`, `127.0.0.1`, `[::1]`). Aucun compte : le salon,
 que personne ne devine, donne accès au dépôt ; la clé, que le serveur n'a pas, permet de le lire.
 
-Le contrat — `POST /r/<salon>` et `GET /r/<salon>?site=&after=` — est le même que celui du relais PHP
+Le contrat — `POST /r/<salon>`, `GET /r/<salon>?site=&after=` et `DELETE /r/<salon>` — est le même que celui du relais PHP
 (`apps/hebergement`) ; il est dans `docs/synchronisation.md`, « Le contrat du relais ».
 
 **Ce que le serveur voit et garde** : le salon, des enveloppes chiffrées, l'heure de leur dépôt et, pour
 chaque appareil, un pseudonyme propre au salon. Un dépôt s'efface après 90 jours, sans réglage : à la requête
-suivante sur son salon ou, au plus un jour après, à une requête sur un autre. Il ne reste alors que la
+suivante sur son salon ou, au plus un jour après, à une requête sur un autre ; plus tôt, si un appareil du
+jeu le demande. Un salon garde 100 Mio au plus, et le serveur 2 Gio. Il ne reste alors que la
 génération et le compteur du salon. Vider ou perdre le dossier des données ne perd rien : à leur
 synchronisation suivante, les appareils y redéposent tout. Un seul serveur à la fois par dossier.
