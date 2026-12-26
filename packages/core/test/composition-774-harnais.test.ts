@@ -68,7 +68,7 @@ describe('[niveau 2] #774 · --depuis avec une composition bien formée : le mê
     const avant = fichier();
     const r = await creer('--depuis', 'general', '--composition', 'c.json');
     expect(r).toMatchObject({ code: 1, sortie: '' });
-    expect(r.erreur).toContain('Donnez un nom au patron.');
+    expect(r.erreur).toContain('Donnez un nom au modèle.');
     expect(fichier().equals(avant)).toBe(true);
   });
 

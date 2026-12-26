@@ -33,7 +33,7 @@ export const NOMS_DES_TABLES: Record<string, string> = {
   automations: 'Automatisme',
   import_profiles: 'Profil d’import',
   settings: 'Réglage',
-  report_templates: 'Patron de rapport',
+  report_templates: 'Modèle de rapport',
 };
 
 /** Le nom de chaque colonne ; `table.colonne` quand la même colonne se dit autrement dans une table. */
@@ -264,7 +264,7 @@ export function valeurEnMots(table: string, colonne: string, v: SqlValue | undef
   if (colonne === 'deleted_at') return vide ? 'non' : `oui, le ${shortDate(String(v).slice(0, 10))}`;
   if (table === 'report_templates' && vide) {
     if (colonne === 'scope') return 'tout le projet';
-    if (colonne === 'follows') return 'aucun : patron personnel';
+    if (colonne === 'follows') return 'aucun : modèle de rapport personnel';
   }
   // Le solde initial d'un compte peut ne pas être saisi (#535) : il se dit tel, ni 0 ni vide.
   if (vide && (colonne === 'opening_balance' || colonne === 'opening_date')) return 'non saisi';
