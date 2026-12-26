@@ -7598,7 +7598,15 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused, coeur.ProfileRefused,
+    ],
+  },
+  {
+    raison: 'autre',
+    dit: 'la clé d’un profil, son code de secours et ce qu’elle chiffre (#903) : rien n’est encore protégé, aucun écran ni aucune commande ne s’en sert avant la tâche suivante (#904)',
+    fonctions: [
+      coeur.newRescueCode, coeur.newProfileKey, coeur.closeProfileKey, coeur.profileOpeners, coeur.openProfileKey,
+      coeur.sealProfileData, coeur.openProfileData, coeur.sealProfileDataSync, coeur.openProfileDataSync,
     ],
   },
   {

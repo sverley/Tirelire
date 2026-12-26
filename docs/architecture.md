@@ -31,7 +31,9 @@ Tirelire/
 │   ├── src/sync.ts         synchronisation par delta d'état : les messages, le direct, les paquets par fichier
 │   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
 │   ├── src/relais.ts       le client du relais, le même pour l'application et la ligne de commande : les requêtes, leurs délais, l'enchaînement lire puis déposer
+│   ├── src/chiffrement.ts  le chiffrement, le même pour l'enveloppe et le profil : clés dérivées, AES-256-GCM par deux voies, base64url
 │   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
+│   ├── src/cle-profil.ts   clé d'un profil, code de secours, ce qui se chiffre pour rester sur l'appareil
 │   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
 │   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
 │   └── src/example.ts      jeu de données de l'analyse
