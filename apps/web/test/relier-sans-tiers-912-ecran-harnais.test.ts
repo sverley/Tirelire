@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #912, points 5 à 7, sans navigateur : « Relier sans relais » n'interroge aucun serveur, sauf si l'utilisateur coche
+ * Harnais d'audit de #912 · points 5 à 7, sans navigateur : « Relier sans relais » n'interroge aucun serveur, sauf si l'utilisateur coche
  * « Passer par Internet », sur l'appareil qui invite comme sur celui qui rejoint ; un échec le propose. La connexion
  * est remplacée par une connexion muette qui retient les serveurs qu'on lui a donnés. Données inventées (D84).
  */
@@ -76,7 +76,7 @@ async function echouer() {
   await attendre(() => !!bouton('Recommencer'), 'l’échec');
 }
 
-describe('[niveau 4] #912 · se relier sans relais ne joint aucun tiers, sauf choix', () => {
+describe('[niveau 1] principe 4 · #912 · se relier sans relais ne joint aucun tiers, sauf choix', () => {
   it('5 et 6 · celui qui invite : aucun serveur par défaut, à la première fois comme aux suivantes ; coché, pour cette fois', async () => {
     await ouvrir();
     await presser('Inviter un autre appareil');
@@ -139,7 +139,7 @@ describe('[niveau 4] #912 · se relier sans relais ne joint aucun tiers, sauf ch
     }
   });
 
-  it('7 · un échec sans ce serveur le dit, et propose le choix, le relais ou un fichier ; avec lui, il ne le propose plus', async () => {
+  it('[niveau 3] 7 · un échec sans ce serveur le dit, et propose le choix, le relais ou un fichier ; avec lui, il ne le propose plus', async () => {
     await ouvrir();
     await presser('Inviter un autre appareil');
     await presser('Relier sans relais');

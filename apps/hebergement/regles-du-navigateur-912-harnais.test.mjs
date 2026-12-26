@@ -1,6 +1,7 @@
 /**
- * #912, point 3 : ce que `serveur/.htaccess` fait dire à Apache, à la racine et dans un aperçu `pr-<numéro>` posé dessous ;
- * et, sans `mod_headers`, le site servi comme avant. Vérifié sur un vrai Apache ; sauté s'il est absent.
+ * Harnais d'audit de #912 · point 3 : ce que `serveur/.htaccess` fait dire à Apache, à la racine et dans un aperçu `pr-<numéro>` posé dessous ;
+ * et, sans `mod_headers`, le site servi comme avant. Vérifié sur un vrai Apache ; absent, sauté, sauf si
+ * `TIRELIRE_STRICT` est posé, comme en CI : il échoue alors (#59).
  */
 import { after, before, describe, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -15,6 +16,7 @@ const ici = path.dirname(new URL(import.meta.url).pathname);
 const APACHE = ['/usr/sbin/apache2', '/usr/sbin/httpd'].find((c) => existsSync(c));
 const MODULES = ['/usr/lib/apache2/modules', '/usr/lib64/httpd/modules', '/usr/libexec/apache2'].find((c) => existsSync(c));
 const FICHIERS = { 'index.html': /^text\/html/, 'a.js': /^text\/javascript/, 'a.css': /^text\/css/, 'icon.svg': /^image\/svg\+xml/, 'a.wasm': /^application\/wasm/, 'manifest.webmanifest': /^application\/manifest\+json/ };
+const strict = Boolean(process.env.TIRELIRE_STRICT);
 const REGLES = ['content-security-policy', 'x-frame-options', 'x-content-type-options', 'referrer-policy', 'strict-transport-security', 'permissions-policy'];
 
 const portLibre = () => new Promise((fin) => {
@@ -52,9 +54,10 @@ async function lancer(dossier, avecEntetes) {
   throw new Error(`Apache ne répond pas : ${existsSync(`${dossier}/${port}.log`) ? readFileSync(`${dossier}/${port}.log`, 'utf8') : 'aucun journal'}`);
 }
 
-describe('[niveau 4] #912 · les en-têtes du serveur', { skip: !(APACHE && MODULES) && 'Apache absent' }, () => {
+describe('[niveau 2] #912 · les en-têtes du serveur', { skip: !(APACHE && MODULES) && !strict && 'Apache absent' }, () => {
   let dossier, avec, sans;
   before(async () => {
+    assert.ok(APACHE && MODULES, 'Apache absent, alors que TIRELIRE_STRICT le rend obligatoire');
     dossier = mkdtempSync(path.join(tmpdir(), 'tirelire-apache-'));
     for (const d of ['site', 'site/pr-12']) {
       mkdirSync(path.join(dossier, d), { recursive: true });
@@ -66,7 +69,7 @@ describe('[niveau 4] #912 · les en-têtes du serveur', { skip: !(APACHE && MODU
   after(() => {
     avec?.arreter();
     sans?.arreter();
-    rmSync(dossier, { recursive: true, force: true, maxRetries: 5 });
+    if (dossier) rmSync(dossier, { recursive: true, force: true, maxRetries: 5 });
   });
 
   for (const racine of ['/', '/pr-12/']) {
@@ -80,7 +83,7 @@ describe('[niveau 4] #912 · les en-têtes du serveur', { skip: !(APACHE && MODU
         assert.equal(e['x-frame-options'], 'DENY');
         assert.equal(e['x-content-type-options'], 'nosniff');
         assert.equal(e['referrer-policy'], 'no-referrer');
-        assert.match(e['strict-transport-security'], /^max-age=\d{8,}$/);
+        assert.match(e['strict-transport-security'], /^max-age=\d{8,}$/, 'ni sous-domaines, ni préchargement');
         assert.match(e['permissions-policy'], /camera=\(self\)/);
         for (const c of ['microphone', 'geolocation', 'payment', 'usb']) assert.ok(e['permissions-policy'].includes(`${c}=()`), c);
         assert.doesNotMatch(e['permissions-policy'], /publickey|clipboard-write/);

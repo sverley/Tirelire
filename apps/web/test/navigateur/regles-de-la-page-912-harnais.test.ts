@@ -1,5 +1,5 @@
 /**
- * #912, points 1, 2, 4, 5 et 6 dans le navigateur : les règles de la page (`index.html`) et les en-têtes du serveur, lus de
+ * Harnais d'audit de #912 · points 1, 2, 4, 5 et 6 dans le navigateur : les règles de la page (`index.html`) et les en-têtes du serveur, lus de
  * `apps/hebergement/serveur/.htaccess`, refusent ce qui n'est pas l'application, et ne lui refusent rien.
  * Données inventées (D84).
  */
@@ -78,7 +78,7 @@ async function deposer(page: Page, accepte: string, chemin: string) {
   await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #912 · les règles de la page', () => {
+describe.skipIf(!navigateur)('[niveau 2] #912 · les règles de la page', () => {
   let nu: Servi;
   let complet: Servi;
   let ailleurs: Servi;
@@ -144,24 +144,6 @@ describe.skipIf(!navigateur)('[niveau 4] #912 · les règles de la page', () => 
     expect(ailleurs.recus, 'seuls les deux appels permis sont partis').toEqual(['/', '/']);
     for (const r of ['script-src-elem inline', 'script-src-attr inline', `script-src-elem ${ailleurs.url}intrus.js`, 'img-src', 'frame-src', 'object-src', 'style-src-elem', 'font-src', 'form-action', 'script-src eval', 'connect-src http://192.0.2.1'])
       expect(vu.refus.some((x) => x.startsWith(r)), `${r} dans ${vu.refus.join(' | ')}`).toBe(true);
-    await page.close();
-  });
-
-  it('3 · aucune autre page n’affiche le site dans la sienne', async () => {
-    const page = await (await chrome.createBrowserContext()).newPage();
-    await page.goto(`${ailleurs.url}icon.svg`);
-    const cadre = async (u: string) => {
-      const p = await (await chrome.createBrowserContext()).newPage();
-      const s = createServer((_, r) => r.writeHead(200, { 'content-type': 'text/html' }).end(`<iframe src="${u}"></iframe>`));
-      await new Promise<void>((f) => s.listen(0, '127.0.0.1', f));
-      serveurs.push(s);
-      await p.goto(`http://localhost:${(s.address() as AddressInfo).port}/`, { waitUntil: 'load' });
-      await pause(500);
-      const montré = await p.frames()[1]!.evaluate(() => !!document.querySelector('#app')).catch(() => false);
-      await p.close();
-      return montré;
-    };
-    expect([await cadre(nu.url), await cadre(complet.url)]).toEqual([true, false]);
     await page.close();
   });
 
@@ -236,7 +218,7 @@ describe.skipIf(!navigateur)('[niveau 4] #912 · les règles de la page', () => 
     await b.close();
   });
 
-  it('4, 5 et 6 · en direct : sans rien cocher, aucun serveur n’est demandé et les deux se relient ; coché, sur le seul appareil où il l’est', async () => {
+  it('[niveau 1] principe 4 · 4, 5 et 6 · en direct : sans rien cocher, aucun serveur n’est demandé et les deux se relient ; coché, sur le seul appareil où il l’est', async () => {
     const [a, b] = [await nouvellePage(site(complet)), await nouvellePage(site(complet))];
     const dits = [ecouter(a), ecouter(b)];
     for (const p of [a, b]) {
