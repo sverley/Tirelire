@@ -310,11 +310,11 @@ export function copilotTrialText({ outcome, status }: CopilotTrial): { title: st
     case 'ready':
       return { title: 'Le copilote est prêt.', todo: 'Le service répond et sait se servir des commandes de l’application.' };
     case 'noCommands':
-      return { title: 'Le service répond, mais ce modèle ne sait pas se servir des commandes.', todo: 'Il ne pourra rien lire de vos comptes. Choisissez un autre modèle, qui sait appeler des outils.' };
+      return { title: 'Le service répond, mais ce modèle de langage ne sait pas se servir des commandes.', todo: 'Il ne pourra rien lire de vos comptes. Choisissez un autre modèle, qui sait appeler des outils.' };
     case 'keyRefused':
       return { title: `La clé manque ou est refusée par le service (code ${status}).`, todo: 'Copiez de nouveau la clé que le service vous donne, enregistrez-la, puis refaites l’essai.' };
     case 'notFound':
-      return { title: `L’adresse ou le modèle n’existe pas chez ce service (code ${status}).`, todo: 'Vérifiez l’adresse « compatible OpenAI » et le nom exact du modèle dans la documentation du service.' };
+      return { title: `L’adresse ou le modèle de langage n’existe pas chez ce service (code ${status}).`, todo: 'Vérifiez l’adresse « compatible OpenAI » et le nom exact du modèle dans la documentation du service.' };
     case 'refused':
       return { title: `Le service refuse (code ${status}).`, todo: 'Son message dit pourquoi, s’il en donne un. Corrigez le réglage, ou refaites l’essai plus tard.' };
     case 'redirected':
@@ -389,7 +389,7 @@ export function copilotExchangeText(failure: CopilotFailure): { title: string; t
     case 'notFound':
       return { title, todo: 'Vérifiez l’adresse et le nom exact du modèle dans le réglage du copilote, puis renvoyez votre message.' };
     case 'refused':
-      return { title, todo: 'Son message dit pourquoi, s’il en donne un. Renvoyez le vôtre plus tard. La conversation est peut-être aussi devenue trop longue pour ce modèle : commencez-en alors une nouvelle.' };
+      return { title, todo: 'Son message dit pourquoi, s’il en donne un. Renvoyez le vôtre plus tard. La conversation est peut-être aussi devenue trop longue pour ce modèle de langage : commencez-en alors une nouvelle.' };
     case 'redirected':
       return { title, todo: 'La redirection n’a pas été suivie, et rien n’est parti ailleurs. Renseignez la bonne adresse dans le réglage du copilote.' };
     case 'otherLanguage':

@@ -59,9 +59,9 @@ describe('[niveau 2] #895 · choisir', () => {
     expect(h1()).toHaveLength(1);
     expect((await lecturesDuBilan())[1]).toMatch(/^À ajuster · \d+$/);
     await ouvrirLaListeDesBilans();
-    expect(tous('main #liste-des-bilans .eyebrow').map(t)).toEqual(['Patrons de l’application', 'En détail']);
+    expect(tous('main #liste-des-bilans .eyebrow').map(t)).toEqual(['Modèles de l’application', 'En détail']);
     expect(tous('main [data-lecture] .phrase').map(t).every((x) => x.length > 20)).toBe(true);
-    expect(t(tous('main #liste-des-bilans button').at(-1))).toBe('Nouveau patron vide');
+    expect(t(tous('main #liste-des-bilans button').at(-1))).toBe('Nouveau modèle vide');
     expect(t(tous('main #liste-des-bilans [aria-current="true"]')[0])).toContain('✓ affiché');
     for (const p of REPORT_PATTERNS) {
       const ligne = tous(`main [data-patron="${p.id}"]`)[0]!;
@@ -75,7 +75,7 @@ describe('[niveau 2] #895 · choisir', () => {
     const id = aMoi();
     await allerA('Bilan');
     await ouvrirLaListeDesBilans();
-    expect(tous('main #liste-des-bilans .eyebrow').map(t)).toEqual(['Vos patrons', 'Patrons de l’application', 'En détail']);
+    expect(tous('main #liste-des-bilans .eyebrow').map(t)).toEqual(['Vos modèles', 'Modèles de l’application', 'En détail']);
     expect(tous('main #liste-des-bilans [data-patron]')[0]!.dataset['patron']).toBe(id);
   });
 
@@ -108,7 +108,7 @@ describe('[niveau 2] #895 · choisir', () => {
     await ouvrirLaListeDesBilans();
     expect(focus().dataset['patron']).toBe('general');
     await touche('End');
-    expect(t(focus())).toBe('Nouveau patron vide');
+    expect(t(focus())).toBe('Nouveau modèle vide');
     await touche('ArrowUp');
     expect(focus().dataset['lecture']).toBe('depense');
     await touche('Home');
@@ -141,7 +141,7 @@ describe('[niveau 2] #895 · choisir', () => {
     expect(haut).toHaveBeenCalledWith(0, 0);
     haut.mockRestore();
     expect(affiche()).toBe('Rapport général');
-    expect(annonces()).toContain('Patron affiché : Rapport général.');
+    expect(annonces()).toContain('Modèle affiché : Rapport général.');
     expect(app.view).toBe('report');
     expect(app.history).toEqual([]);
     expect(app.asOf).toBe(JOUR);
@@ -233,13 +233,13 @@ describe('[niveau 2] #895 · ouvrir', () => {
   it('point 5 · un patron créé, dupliqué ou enregistré devient le dernier choisi', async () => {
     await poser(tousLesBlocs());
     await allerA('Bilan');
-    await presser(geste('Modifier ce patron'));
+    await presser(geste('Modifier ce modèle'));
     await presser(geste('Enregistrer'));
     const cree = app.store.load().reportTemplates[0]!;
     expect(garde()).toBe(cree.id);
     await choisirLecture('À ajuster');
     await patron('general');
-    await presser(geste('Modifier ce patron'));
+    await presser(geste('Modifier ce modèle'));
     await presser(geste('Annuler'));
     expect(garde()).toBe('general');
     await patron(cree.id);
@@ -292,7 +292,7 @@ describe('[niveau 2] #895 · agir', () => {
     await allerA('Bilan');
     const gestes = () => tous('main [data-gestes-patron]')[0]!;
     expect(tous('main .bloc').at(-1)!.compareDocumentPosition(gestes()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    await presser(geste('Modifier ce patron'));
+    await presser(geste('Modifier ce modèle'));
     await presser(geste('Enregistrer'));
     await choisirLecture('Où j’en suis');
     await presser(tous('main [data-ouvrir-d-office]')[0]!);

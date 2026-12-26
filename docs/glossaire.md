@@ -10,7 +10,7 @@ parlent.
 # Le produit
 
 
-Ces définitions viennent de l'analyse du besoin du 6 septembre 2026, corrigées du modèle d'aujourd'hui
+Ces définitions viennent de l'analyse du besoin du 6 septembre 2026, corrigées du modèle de données d'aujourd'hui
 (D19, I2 : une tirelire se répartit sur plusieurs comptes).
 
 ## Compte principal
@@ -350,22 +350,26 @@ L'intervalle sur lequel se lit un budget : de date de paie à date de paie, ou l
 
 ## Rapport
 
-La lecture d'un projet à une date, selon un **patron** (D101) : des **blocs**, dans l'ordre du patron, et ce
+La lecture d'un projet à une date, selon un **modèle de rapport** (D101) : des **blocs**, dans l'ordre du modèle, et ce
 qui a été laissé de côté. Il ne se stocke pas et n'écrit rien.
 
-## Patron
+## Modèle de rapport
 
 Ce qui compose un **rapport** (D101) : un nom, une phrase, une liste ordonnée de **blocs** avec leurs options,
-et, s'il en a un, un **périmètre**. C'est une donnée : le modifier ne demande pas de code. Un patron livré avec
-l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler, ou **dédié** à un usage, et
-se lit avec un périmètre.
+et, s'il en a un, un **périmètre**. Il se dit **modèle** ensuite. C'est une donnée : le modifier ne demande pas de
+code. Un modèle livré avec l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler,
+ou **dédié** à un usage, et se lit avec un périmètre.
 
-Selon d'où il vient, un patron est :
+Selon d'où il vient, un modèle est :
 
-- **fourni** : un patron de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
-- **lié** : un patron de l'utilisateur qui suit un patron fourni ; le fichier garde le lien, le nom et le
+- **fourni** : un modèle de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
+- **lié** : un modèle de l'utilisateur qui suit un modèle fourni ; le fichier garde le lien, le nom et le
   périmètre, et le reste suit les mises à jour de l'application ;
-- **personnel** : un patron de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+- **personnel** : un modèle de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+
+Il ne se confond pas avec le **modèle de langage**, celui que le service du copilote fait tourner, toujours nommé
+en entier dans l'application. Les commandes de la ligne de commande, leurs options et le code gardent « patron » :
+c'est l'exception à « Un terme employé ici vaut partout ailleurs ».
 
 ## Bloc
 

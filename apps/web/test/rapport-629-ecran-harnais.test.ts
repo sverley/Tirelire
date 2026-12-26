@@ -315,7 +315,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
     await offrir([]);
     await ouvrir();
     await presser(nom());
-    expect(tous('#liste-des-bilans .eyebrow').map(t)).toEqual(['Patrons de l’application', 'En détail']);
+    expect(tous('#liste-des-bilans .eyebrow').map(t)).toEqual(['Modèles de l’application', 'En détail']);
   });
   it('plusieurs : les siens d’abord, puis ceux de l’application ; en toucher un l’affiche, l’annonce, et n’écrit rien', async () => {
     await poser(tousLesBlocs());
@@ -325,7 +325,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
     expect(nom().getAttribute('aria-expanded')).toBe('false');
     await presser(nom());
     expect(nom().getAttribute('aria-expanded')).toBe('true');
-    expect(tous('#liste-des-bilans .eyebrow').map(t)).toEqual(['Vos patrons', 'Patrons de l’application', 'En détail']);
+    expect(tous('#liste-des-bilans .eyebrow').map(t)).toEqual(['Vos modèles', 'Modèles de l’application', 'En détail']);
     expect(tous('[data-patron]').map((x) => x.dataset['patron'])).toEqual(['b', 'c', 'general']);
     expect(tous('[data-patron="c"] .phrase')).toHaveLength(0);
     expect(tous('[data-patron][aria-current="true"]').map(t)[0]).toContain('✓ affiché');
@@ -382,7 +382,7 @@ describe('[niveau 2] #629 · choisir le patron (points 10 à 12)', () => {
     await ouvrir();
     await presser(nom());
     await presser(tous('[data-patron="faux"]')[0]!);
-    expect(h1()).toBe('Ce patron ne se lit pas');
+    expect(h1()).toBe('Ce modèle ne se lit pas');
     expect(t(document.querySelector('main'))).toContain('nombre entier de périodes');
   });
 });
