@@ -15,7 +15,7 @@
  * l'application se rouvre sur ce qu'elle a enregistré.
  *
  * Ce qui diffère du site servi, et seulement cela :
- * - le stockage du navigateur (IndexedDB) est une table en mémoire : son écriture sur l'appareil est une capacité
+ * - le stockage du navigateur (IndexedDB) est en mémoire (`baseEnMemoire.ts`) : son écriture sur l'appareil est une capacité
  *   du navigateur (C4, D83), qui ne se vérifie pas ici ; ce que l'application y lit et y écrit (`src/lib/db.ts`),
  *   « Tout effacer » et l'ouverture d'un fichier sont les siens ;
  * - sql.js reçoit son binaire du disque, au lieu de le télécharger ;
@@ -32,6 +32,7 @@ import { resolve } from 'node:path';
 import { vi } from 'vitest';
 import initSqlJs from 'sql.js';
 import type { Ledger } from '@tirelire/core';
+import { fermerLesConnexions, installerLaBase, toutOublier } from './baseEnMemoire';
 import { JOUR_DES_TESTS } from './jour-des-tests';
 
 /** La date de lecture que le jour des tests donne à l'application. */
@@ -55,62 +56,7 @@ const BINAIRE = readFileSync(requerir.resolve('sql.js/dist/sql-wasm.wasm')) as u
 const SQL = initSqlJs({ wasmBinary: BINAIRE });
 vi.doMock('sql.js', () => ({ default: () => SQL }));
 
-/**
- * Le stockage du navigateur, en mémoire : une base par nom, une table par magasin. Il répond comme IndexedDB, de
- * façon asynchrone — chaque requête, puis la fin de sa transaction —, à ce que `src/lib/db.ts` en utilise.
- */
-const stockage = new Map<string, Map<string, Map<IDBValidKey, unknown>>>();
-const plusTard = (f: () => void) => setTimeout(f, 0);
-type Requete = { result?: unknown; error: unknown; onsuccess: (() => void) | null; onerror: (() => void) | null; onupgradeneeded?: (() => void) | null };
-function requete(faire: () => unknown): Requete {
-  const r: Requete = { error: null, onsuccess: null, onerror: null };
-  plusTard(() => {
-    r.result = faire();
-    r.onsuccess?.();
-  });
-  return r;
-}
-const copie = (v: unknown) => (v instanceof Uint8Array ? v.slice() : v);
-function baseOuverte(base: Map<string, Map<IDBValidKey, unknown>>) {
-  return {
-    objectStoreNames: { contains: (nom: string) => base.has(nom) },
-    createObjectStore: (nom: string) => void base.set(nom, new Map()),
-    close: () => {},
-    transaction(nom: string) {
-      const magasin = base.get(nom)!;
-      const tx = { error: null, oncomplete: null as (() => void) | null, onerror: null as (() => void) | null, onabort: null as (() => void) | null, abort: () => tx.onabort?.(), objectStore: () => objet };
-      // La transaction se termine après sa dernière requête, y compris celles qu'une réponse a lancées.
-      let enCours = 0;
-      const suivie = (faire: () => unknown): Requete => {
-        enCours++;
-        const r = requete(faire);
-        plusTard(() => enCours--);
-        return r;
-      };
-      const objet = {
-        get: (cle: IDBValidKey) => suivie(() => copie(magasin.get(cle))),
-        put: (valeur: unknown, cle: IDBValidKey) => suivie(() => (magasin.set(cle, copie(valeur)), cle)),
-        delete: (cle: IDBValidKey) => suivie(() => void magasin.delete(cle)),
-      };
-      const terminer = () => void (enCours ? plusTard(terminer) : tx.oncomplete?.());
-      plusTard(() => plusTard(terminer));
-      return tx;
-    },
-  };
-}
-(globalThis as unknown as { indexedDB: unknown }).indexedDB = {
-  open(nom: string) {
-    const r: Requete = { error: null, onsuccess: null, onerror: null, onupgradeneeded: null };
-    plusTard(() => {
-      const neuve = !stockage.has(nom);
-      if (neuve) stockage.set(nom, new Map());
-      r.result = baseOuverte(stockage.get(nom)!);
-      if (neuve) r.onupgradeneeded?.();
-      r.onsuccess?.();
-    });
-    return r;
-  },
-};
+installerLaBase();
 
 /** Attend que ce que l'application a lancé de façon asynchrone — une écriture, une ouverture — soit fini. */
 export const pause = (ms = 30) => new Promise<void>((fin) => setTimeout(fin, ms));
@@ -153,6 +99,7 @@ async function fermerLaPage(): Promise<void> {
   const page = app as unknown as { opened: { store: { close(): void } } | undefined };
   page.opened?.store.close();
   page.opened = undefined;
+  fermerLesConnexions();
   cible?.remove();
   for (const a of ecoutes) window.removeEventListener(a[0], a[1], a[2]);
   ecoutes = [];
@@ -180,7 +127,8 @@ async function ouvrirUnePage(adresse: string): Promise<void> {
  */
 export async function ouvrirLApplication(adresse = '/'): Promise<void> {
   await fermerLaPage();
-  stockage.clear();
+  toutOublier();
+  localStorage.clear();
   await ouvrirUnePage(adresse);
 }
 
@@ -239,14 +187,37 @@ export async function allerA(onglet: string): Promise<void> {
 }
 
 /**
- * Va au Bilan, puis à l'un de ses groupes (#473, point 1) : « Où j’en suis », « À ajuster » ou « Ce qui a été
- * dépensé », par le début du libellé de son bouton. Sans les groupes — une base sans besoin ni opération —, le
- * Bilan reste où il est.
+ * Va au Bilan, puis, par le bouton de l'en-tête (#895), à l'une de ses lectures « En détail » : « Où j’en suis »,
+ * « À ajuster » ou « Ce qui a été dépensé », par le début de son titre.
  */
-export async function allerAuBilan(groupe: string): Promise<void> {
+export async function allerAuBilan(lecture: string): Promise<void> {
   await allerA('Bilan');
-  const b = tous<HTMLButtonElement>('main [data-groupes] button').find((x) => t(x).startsWith(groupe));
-  if (b) await presser(b);
+  await choisirLecture(lecture);
+}
+
+/** Sur le Bilan, choisit une lecture par le bouton de l'en-tête. */
+export async function choisirLecture(lecture: string): Promise<void> {
+  await ouvrirLaListeDesBilans();
+  const b = tous<HTMLButtonElement>('main [data-lecture]').find((x) => t(x).startsWith(lecture));
+  if (!b) throw new Error(`pas de bilan « ${lecture} »`);
+  await presser(b);
+}
+
+/** Ouvre, si elle ne l'est pas, la liste du bouton de l'en-tête du Bilan (#895). */
+export async function ouvrirLaListeDesBilans(): Promise<void> {
+  const bouton = tous('main [data-bilan-affiche]')[0]!;
+  if (bouton.getAttribute('aria-expanded') !== 'true') await presser(bouton);
+}
+
+/** Le titre de la lecture que le Bilan affiche (#895) ; vide quand il montre un rapport. */
+export const lectureAffichee = (): string => t(document.querySelector('main h1[data-groupe]'));
+
+/** Les lignes « En détail » de la liste du bouton (#895), « À ajuster » avec son nombre ; la liste est refermée. */
+export async function lecturesDuBilan(): Promise<string[]> {
+  await ouvrirLaListeDesBilans();
+  const noms = tous('main [data-lecture] .nom').map((x) => t(x).replace(/ ?✓ affiché$/, ''));
+  await presser(tous('main [data-bilan-affiche]')[0]!);
+  return noms;
 }
 
 /**

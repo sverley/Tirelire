@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { alive, bilanPeriods, computeForecast, computePlan, emptyLedger, euros, exampleLedger, formatCents, periodReadingDate, normalizeLabel, readAlerts, readDetectedSeries, readTirelireProposals, readToAdjust, refuseAdjustment, shortDate, type Forecast, type ForecastBalance, type Ledger } from '@tirelire/core';
-import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous, choisirLecture, lectureAffichee, lecturesDuBilan } from './ecran';
 
 const LECTURE_EXEMPLE = '2026-09-06';
 
@@ -34,8 +34,6 @@ async function ouvrirSur(l: Ledger): Promise<void> {
   expect(app.asOf).toBe(JOUR);
 }
 
-const groupes = () => tous<HTMLButtonElement>('main [data-groupes] button');
-const choisi = () => groupes().find((b) => b.getAttribute('aria-pressed') === 'true');
 const titres = () => tous('main h2').map(t);
 const texte = () => t(document.querySelector('main'));
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ').trim();
@@ -66,30 +64,30 @@ function soldePrevu(l: Ledger, i: number): Forecast {
 }
 
 describe('[niveau 2] #473 · point 1 — trois groupes', () => {
-  it('trois boutons ; « Où j’en suis » à l’ouverture ; le nombre de points sur « À ajuster » ; le choix ne change pas la date de lecture et ne se garde pas', async () => {
+  it('trois lectures dans la liste ; le nombre de points sur « À ajuster » ; le choix ne change pas la date de lecture, et se retrouve (#895)', async () => {
     await ouvrirLExemple();
-    await allerA('Bilan');
+    await allerAuBilan('Où j’en suis');
     const n = readToAdjust(app.ledger, app.asOf).count;
     expect(n, 'l’exemple n’a rien à ajuster : ce test ne vérifie pas le nombre').toBeGreaterThan(0);
-    expect(groupes().map(t)).toEqual(['Où j’en suis', `À ajuster · ${n}`, 'Ce qui a été dépensé']);
-    expect(t(choisi())).toBe('Où j’en suis');
+    expect(await lecturesDuBilan()).toEqual(['Où j’en suis', `À ajuster · ${n}`, 'Ce qui a été dépensé']);
+    expect(lectureAffichee()).toBe('Où j’en suis');
     expect(titres().some((x) => x.startsWith('Soldes prévus au'))).toBe(true);
-    await presser(groupes()[2]!);
-    expect(t(choisi())).toBe('Ce qui a été dépensé');
+    await choisirLecture('Ce qui a été dépensé');
+    expect(lectureAffichee()).toBe('Ce qui a été dépensé');
     expect(titres().some((x) => x.startsWith('Soldes prévus au'))).toBe(false);
     expect(app.asOf).toBe(LECTURE_EXEMPLE);
-    // Quitter le Bilan et y revenir : « Où j’en suis » de nouveau.
+    // Quitter le Bilan et y revenir : le dernier choisi (#895, point 5).
     await allerA('Plan');
     await allerA('Bilan');
-    expect(t(choisi())).toBe('Où j’en suis');
+    expect(lectureAffichee()).toBe('Ce qui a été dépensé');
   });
 
-  it('sur une base sans besoin ni opération : le texte d’aujourd’hui et « Construire mon budget », sans les groupes', async () => {
+  it('sur une base sans besoin ni opération : le texte d’aujourd’hui et « Construire mon budget »', async () => {
     await ouvrirLApplication();
-    await allerA('Bilan');
-    expect(groupes()).toEqual([]);
+    await allerAuBilan('Où j’en suis');
     expect(texte()).toContain('Le Bilan lira votre budget');
     expect(tous('main button').map(t)).toContain('Construire mon budget');
+    expect(titres(), 'l’accueil seul, rien d’une lecture').toEqual([]);
   });
 });
 
@@ -184,7 +182,7 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     const avertissements = tous('main .warnings > div').length;
     expect(comptes, 'l’exemple n’a aucun virement tiré du réel : ce test ne vérifie pas leur compte').toBeGreaterThan(0);
     const n = echeances + manques + propositions + comptes + ecarts + avertissements;
-    expect(t(tous<HTMLButtonElement>('main [data-groupes] button')[1])).toBe(`À ajuster · ${n}`);
+    expect((await lecturesDuBilan())[1]).toBe(`À ajuster · ${n}`);
   });
 
   it('iii. chaque proposition que le réel fait au budget, avec le message que le cœur lui donne et lui seul, répondue ou non, sans geste (#547)', async () => {
@@ -215,7 +213,7 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     expect(lues.map((r) => [r.getAttribute('data-proposition'), t(r)])).toEqual(attendues.map((a) => [a.code, a.message.replace(/[\s  ]+/g, ' ').trim()]));
     for (const r of lues) expect(tous('button', r)).toEqual([]);
     const sansReponse = readToAdjust({ ...app.ledger, adjustmentAnswers: [] }, app.asOf).count;
-    expect(t(groupes()[1])).toBe(`À ajuster · ${sansReponse - 1}`);
+    expect((await lecturesDuBilan())[1]).toBe(`À ajuster · ${sansReponse - 1}`);
   });
 
   it('vii. les tirelires proposées se lisent sous les séries, dans leur groupe seul, et comptent chacune un point dès l’ouverture ; écartée ou gardée, elle ne compte plus', async () => {
@@ -234,24 +232,24 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     }
     await ouvrirSur(l);
     await allerA('Bilan');
-    const nombre = () => Number(t(groupes()[1]).split('·')[1] ?? 0);
+    const nombre = async () => Number((await lecturesDuBilan())[1]!.split('·')[1] ?? 0);
     const bloc = () => document.querySelector<HTMLElement>('main .tirelires-proposees');
     const bouton = (debut: string) => tous<HTMLButtonElement>('button', bloc()!).find((b) => t(b).startsWith(debut))!;
     const points = () => readToAdjust(app.ledger, JOUR).count + readDetectedSeries(app.ledger, JOUR).series.length + readTirelireProposals(app.ledger, JOUR).proposals.length;
     expect(readTirelireProposals(app.ledger, JOUR).proposals).toHaveLength(2);
     const total = points();
-    expect(nombre()).toBe(total);
+    expect(await nombre()).toBe(total);
     expect(bloc()).toBeNull();
     await allerAuBilan('À ajuster');
     expect(document.querySelector('main .series-reperees')!.nextElementSibling).toBe(bloc());
     await presser(bouton('Voir les propositions'));
     await presser(bouton('Écarter'));
-    expect(nombre()).toBe(total - 1);
+    expect(await nombre()).toBe(total - 1);
     await presser(bouton('Remettre'));
-    expect(nombre()).toBe(total);
+    expect(await nombre()).toBe(total);
     await presser(bouton('Garder'));
     expect(readTirelireProposals(app.ledger, JOUR).proposals).toHaveLength(1);
-    expect(nombre()).toBe(points());
+    expect(await nombre()).toBe(points());
   });
 
   it('[niveau 1] sans aucun point, le groupe le dit, et dit ce qui le remplirait, sans inviter à importer (I3, I5)', async () => {
@@ -276,7 +274,7 @@ describe('[niveau 2] #473 · points 5 et 6 — ce qui sort du Bilan, ce qui quit
     const avec: boolean[] = [];
     for (const g of ['Où j’en suis', 'À ajuster', 'Ce qui a été dépensé']) {
       await allerAuBilan(g);
-      expect(t(choisi()), g).toMatch(new RegExp(`^${g}`));
+      expect(lectureAffichee(), g).toBe(g);
       avec.push(titres().includes('Automatismes'));
       expect(titres(), g).not.toContain('Le budget, période par période');
     }
@@ -373,7 +371,7 @@ describe('[niveau 1] #473 · point 10 — la ligne de commande dit ce que l’é
 
       await allerAuBilan('À ajuster');
       const a = commande(dossier, 'a-ajuster');
-      expect(t(groupes()[1])).toBe(`À ajuster · ${a.count}`);
+      expect((await lecturesDuBilan())[1]).toBe(`À ajuster · ${a.count}`);
       expect(a.series.length, 'aucune série : ce test ne vérifie pas leur compte').toBeGreaterThan(0);
       expect(a.dueDates.length, 'aucune échéance en manque : ce test ne vérifie pas leur lecture').toBeGreaterThan(0);
       for (const x of a.dueDates) expect(texte()).toContain(fmt(x.amount));
@@ -403,10 +401,10 @@ describe('[niveau 1] #473 · point 10 — la ligne de commande dit ce que l’é
     try {
       writeFileSync(join(dossier, 'export.sqlite'), app.store.export());
       await allerAuBilan('À ajuster');
-      expect(groupes()).toHaveLength(3);
+      expect(await lecturesDuBilan()).toHaveLength(3);
       expect(document.querySelector('main .tirelires-proposees')).toBeNull();
       const a = commande(dossier, 'a-ajuster');
-      expect(t(groupes()[1])).toBe(a.count ? `À ajuster · ${a.count}` : 'À ajuster');
+      expect((await lecturesDuBilan())[1]).toBe(a.count ? `À ajuster · ${a.count}` : 'À ajuster');
       expect(a.tirelires).toEqual([]);
     } finally {
       rmSync(dossier, { recursive: true, force: true });

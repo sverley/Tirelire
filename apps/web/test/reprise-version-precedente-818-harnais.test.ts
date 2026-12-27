@@ -6,7 +6,8 @@
 import { describe, expect, it } from 'vitest';
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
 import { app, attendre, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
-import { bouton, categorie, deuxJeux, garde, magasin, page, presser, retenu } from './jeuxDEssai';
+import { poserLeJeu } from './garde';
+import { bouton, categorie, deuxJeux, garde, page, presser, retenu } from './jeuxDEssai';
 import { ANNONCE, apresLaV04, base64, demanderLOuverture, demandes, formatGarde, INSTANCE, remis, toutCeQuiEstGarde, V04 } from './reprise-818-scene';
 
 describe('[niveau 0] #818 · point 4 — l’écran qui précède l’ouverture', () => {
@@ -128,10 +129,7 @@ describe('[niveau 0] #818 · point 4 — à plusieurs jeux', () => {
     await retenu();
     await app.ecrireMaintenant();
     await pause();
-    const m = await magasin('readwrite');
-    m.put(V04, 'ledger.sqlite');
-    m.put(JSON.stringify(INSTANCE), 'instance.json');
-    await pause();
+    poserLeJeu({ fichier: V04, instance: JSON.stringify(INSTANCE) });
     const avant = (await garde())['ledger.sqlite'];
     await app.ouvrirJeu('premier');
     await rendu();

@@ -83,7 +83,6 @@ describe('[niveau 2] #844 · la carte du Plan', () => {
   it('point 11 : le rapport dit chaque ordre, sa demande et son état', async () => {
     await poser(constat1());
     await allerA('Bilan');
-    await presser(document.querySelector<HTMLElement>('.entree-rapport')!);
     await rendu();
     const cartes = tous('[data-ordre="livret"]');
     expect(cartes.map((c) => c.dataset['flux'])).toEqual(['ordre-taxe', 'ordre-vacances']);
@@ -95,7 +94,6 @@ describe('[niveau 2] #844 · la carte du Plan', () => {
       await app.replaceWith(trimestriel(seul, garde));
       await rendu();
       await allerA('Bilan');
-      await presser(document.querySelector<HTMLElement>('.entree-rapport')!);
       await rendu();
       const carte = t(tous('[data-ordre="livret"]').find((c) => t(c).includes('Taxe')));
       expect(carte).toContain('le budget demande 900,00 € par virement, soit 300,00 € par période');

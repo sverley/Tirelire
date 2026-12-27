@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, alive, emptyLedger, euros, liveSubOperations, shortDate, type Ledger } from '@tirelire/core';
-import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, saisirQuiCommence, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, saisirQuiCommence, t, tous, lectureAffichee } from './ecran';
 
 const PRINCIPAL = 'acc-principal';
 const TIRELIRE = { id: 'ti', name: 'Vacances', placement: [], openingBalances: [], openingDate: addDays(JOUR, -60) };
@@ -48,11 +48,10 @@ describe('#39 [niveau 3] l’accueil d’une base vide', () => {
 
   it('[niveau 3] points 3 et 4 : le Bilan et Opérations vides gardent leur texte et disent l’import', async () => {
     await ouvrirLApplication();
-    await allerA('Bilan');
+    await allerAuBilan('Où j’en suis');
     expect(texte()).toContain('Le Bilan lira votre budget, période par période');
     expect(boutons('main .card.accent')).toEqual(['Construire mon budget', 'Importer un relevé']);
     expect(primaires()).toEqual(['Construire mon budget']);
-    expect(tous('main [data-entree-rapport]')).toHaveLength(1);
     await cliquerExactement('Importer un relevé');
     expect(app.view).toBe('import');
     await allerA('Opérations');
@@ -72,14 +71,15 @@ describe('#39 [niveau 3] point 2 : le Plan sans budget', () => {
     expect(primaires()).toEqual(['Voir ce qui a été dépensé']);
     await cliquer('Voir ce qui a été dépensé');
     expect(app.view).toBe('review');
-    expect(tous('main [data-groupes] button[aria-pressed="true"]').map(t)).toEqual(['Ce qui a été dépensé']);
+    expect(lectureAffichee()).toBe('Ce qui a été dépensé');
     expect(document.querySelector('main [data-synthese]')).not.toBeNull();
-    // Le retour ramène au Plan ; le Bilan rouvert ensuite s'ouvre sur « Où j'en suis » (#473).
+    // Le retour ramène au Plan ; le geste n'a rien fait retenir : le Bilan rouvert s'ouvre sur le Rapport général (#895).
     app.back();
     await rendu();
     expect(app.view).toBe('plan');
     await allerA('Bilan');
-    expect(tous('main [data-groupes] button[aria-pressed="true"]').map(t)).toEqual(['Où j’en suis']);
+    expect(app.view).toBe('report');
+    expect(t(document.querySelector('main [data-bilan-affiche] span'))).toBe('Rapport général');
   });
 
   it('[niveau 3] avec une opération saisie : le même bloc ; sans opération, un livret seul : construire, puis importer', async () => {

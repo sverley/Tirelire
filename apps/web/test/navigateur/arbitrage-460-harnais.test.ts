@@ -12,7 +12,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore, emptyLedger, euros, normalizeLabel, type Ledger } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 
 const SQL = await initSqlJs();
 const pause = (ms = 200) => new Promise((r) => setTimeout(r, ms));
@@ -58,7 +58,7 @@ async function pageAvec(site: Site, l: Ledger): Promise<Page> {
     await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
     await pause(1_500);
     await allerÀ(page, 'Bilan');
-    expect(await cliquer(page, 'À ajuster')).toBe(true);
+    expect(await choisirLecture(page, 'À ajuster')).toBe(true);
     await pause(300);
     return page;
   } finally {

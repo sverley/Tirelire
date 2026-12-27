@@ -432,9 +432,9 @@ export const TABLES: Record<string, TableDef> = {
         problem: (id, v) => {
           const lie = v['follows'] != null;
           const personnel = v['blocks'] != null;
-          if (lie && personnel) return `report_templates.follows et report_templates.blocks sont donnés ensemble pour « ${id} » : un patron suit celui de l’application, ou porte ses blocs.`;
-          if (!lie && !personnel) return `report_templates.blocks manque pour « ${id} », qui ne suit aucun patron : un patron suit celui de l’application (follows), ou porte ses blocs.`;
-          if (lie && v['description'] != null) return `report_templates.description est donnée pour « ${id} », qui suit un patron de l’application : sa phrase est celle de ce patron.`;
+          if (lie && personnel) return `report_templates.follows et report_templates.blocks sont donnés ensemble pour « ${id} » : un modèle suit celui de l’application, ou porte ses blocs.`;
+          if (!lie && !personnel) return `report_templates.blocks manque pour « ${id} », qui ne suit aucun modèle : un modèle suit celui de l’application (follows), ou porte ses blocs.`;
+          if (lie && v['description'] != null) return `report_templates.description est donnée pour « ${id} », qui suit un modèle de l’application : sa phrase est celle de ce modèle.`;
           return undefined;
         },
       },
