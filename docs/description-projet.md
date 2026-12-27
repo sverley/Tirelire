@@ -1179,9 +1179,11 @@ Dans #902, le 26 décembre :
 
 > Il faut essayer de tout combiner si c'est utile, faire simple
 
-Puis, sur deux personnes dans le même profil de navigateur :
+Puis, sur la conception :
 
 > Est-ce que ca reste compatible en multi utilisateurs
+
+À la limite dite dans la réponse, deux personnes dans le même profil de navigateur :
 
 > Par conception, il faut que l'on puisse partager certains comptes et tirelire d'un foyer avec 2 profils différents qui peuvent aussi avoir des comptes et tirelire cachés des autres profils. Idem pour le partage entre amis qui peut partager une tirelire sans compte d'hébergement à partir de plusieurs profiles.
 

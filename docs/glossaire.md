@@ -334,13 +334,15 @@ données, qui se partage.
 
 La clé d'accès que garde un téléphone, un ordinateur ou un gestionnaire de mots de passe, et que l'on donne en
 déverrouillant l'appareil. Tirelire en tire un secret qui ouvre le **profil** (D107) ; celle qui n'en donne pas ne convient
-pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée.
+pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée. L'application ne la
+demande pas encore (dette : #909).
 
 ## Code de secours
 
 Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, et les fichiers chiffrés qu'on y enregistre,
 sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
-LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5).
+LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5). L'application ne le donne pas encore (dette :
+#909), et aucun fichier ne s'ouvre encore avec lui (dette : #905).
 
 ## Jeu de données
 

@@ -18,7 +18,8 @@ et se code dans la première version qui l'exerce (D87). Ce que le fichier doit 
 porte de vraies données, pour qu'elle vienne sans migration cassante, est dans D58 ; ce que plusieurs appareils, plusieurs personnes et un pot commun lui demanderont,
 dans D100.
 
-**La protection de l'appareil** est dans D107. Elle vise un appareil volé, éteint ou verrouillé, et un profil de
+**La protection de l'appareil** est dans D107. Aucun écran ne la fait encore : ce que l'appareil garde reste en
+clair (dette : #909), comme les fichiers que l'on enregistre (dette : #905). Une fois faite, elle vise un appareil volé, éteint ou verrouillé, et un profil de
 navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
 fichiers enregistrés en clair ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
 disque. Entre deux profils d'un même appareil, elle vaut ce que vaut l'endroit où chacun garde sa passkey et son code :
