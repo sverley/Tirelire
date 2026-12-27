@@ -21,7 +21,7 @@ import { writeEcriture } from './ecran-operations.js';
 import { editDivision, type SubOperationDraft } from './edit.js';
 import { normalizeLabel } from './ids.js';
 import { applyPatchToLedger, emptyPatch, type Patch } from './matching.js';
-import { alive, countedOperations, isLocked, realizedOccurrence, standingOrderTarget, validityState, type Account, type AdjustmentAnswer, type Cents, type Id, type ISODate, type Ledger, type Operation, type PlacementPart, type PlannedFlow, type SubOperation, type Tirelire } from './model.js';
+import { adjustmentAnswerId, alive, countedOperations, isLocked, realizedOccurrence, standingOrderTarget, validityState, type Account, type AdjustmentAnswer, type Cents, type Id, type ISODate, type Ledger, type Operation, type PlacementPart, type PlannedFlow, type SubOperation, type Tirelire } from './model.js';
 import { computePlan, surplusReading } from './plan.js';
 import { ventilationsProtegees } from './protection.js';
 import { estRepartie, transferPairs } from './repartition-virement.js';
@@ -117,7 +117,7 @@ export interface Consolidation {
   flows: Array<{ flowId: Id; name: string; amount: Cents }>;
   /** Ce que les retours cochés gardent sans part et que les tirelires ne tiennent pas : un solde de départ manque peut-être. */
   missing: Cents;
-  /** Les tirelires pour lesquelles la proposition inverse se refuse, puisqu'on vient d'en décider autrement (#748). */
+  /** Les tirelires pour lesquelles la reprise répond « je vais les virer » (#930) : la question ne se pose pas aussitôt. La valeur enregistrée reste `refused`. */
   refused: Array<{ tirelireId: Id; tirelireName: string }>;
   /** Ce que « Enregistrer » écrira ; absent quand rien n'est coché. */
   write?: ConsolidationWrite;
@@ -431,10 +431,11 @@ function aRamener(ledger: Ledger, compte: Account, principal: Account, today: IS
 }
 
 /**
- * Le refus de remettre sur le compte ces tirelires (point 15 ; D96, #748) : la proposition qui naît aussitôt, ou, si elle
- * ne peut naître que plus tard, ce qui y dort encore. Celle qui viserait deux autres comptes n'est pas refusée.
+ * La réponse « je vais les virer » (#930), à la date de lecture, pour l'argent de ces tirelires qui dort encore sur le
+ * compte (#514, point 15 ; D96) : la question ne naît pas aussitôt, et revient par sa règle si rien n'est viré. Une
+ * question qui porterait sur deux autres comptes ne reçoit pas de réponse.
  */
-function refus(ledger: Ledger, reprises: Tirelire[], compte: Id, today: ISODate): AdjustmentAnswer[] {
+function aVirer(ledger: Ledger, reprises: Tirelire[], compte: Id, today: ISODate): AdjustmentAnswer[] {
   if (!reprises.length) return [];
   const nees = new Map(placementAdjustments(ledger, today).map((x) => [x.tirelireId, x]));
   const idx = indexLedger(ledger);
@@ -443,7 +444,7 @@ function refus(ledger: Ledger, reprises: Tirelire[], compte: Id, today: ISODate)
     if (nee && nee.fromAccountId !== compte) return [];
     const magnitude = nee?.amount ?? tirelireComponents(e, idx, today).get(compte) ?? 0;
     const sujet = { kind: 'placementAdjustment', tirelireId: e.id } as const;
-    return magnitude > 0 ? [{ id: adjustmentSubjectAnswerId(sujet), ...sujet, response: 'refused', magnitude, date: today }] : [];
+    return magnitude > 0 ? [{ id: adjustmentAnswerId(sujet.kind, e.id), ...sujet, response: 'refused', magnitude, date: today }] : [];
   });
 }
 
@@ -479,7 +480,7 @@ export function readConsolidation(ledger: Ledger, accountId: Id, today: ISODate,
     for (const id of fin.removed) removedFlows.add(id);
   }
   const apres: Ledger = { ...ecrit, plannedFlows: ecrit.plannedFlows.flatMap((f) => (removedFlows.has(f.id) ? [] : [plannedFlows.get(f.id) ?? f])) };
-  const answers = refus(apres, reprises, compte.id, today);
+  const answers = aVirer(apres, reprises, compte.id, today);
 
   const idx = coche ? indexLedger(apres) : l.idx;
   const touchees = new Set([...nouveaux.keys(), ...lus.lignes.flatMap((r) => (r.checked ? [...r.parts.map((p) => p.tirelireId), ...(r.tirelireId ? [r.tirelireId] : [])] : []))]);
@@ -514,7 +515,7 @@ export function sameConsolidation(a: Consolidation | undefined, b: Consolidation
 export function writeConsolidation(store: LedgerStore, { write }: Pick<Consolidation, 'write'>): boolean {
   if (!write) return false;
   store.toutOuRien(() => {
-    // Le placement d'abord : le changer retire le refus de le corriger que le fichier gardait (#748).
+    // Le placement d'abord : le changer retire la réponse que le fichier gardait à la question de ce placement (#930).
     writeEcriture(store, { ...emptyPatch(), ...write.patch, tirelires: write.tirelires, plannedFlows: write.plannedFlows });
     for (const id of write.removedFlows) store.remove('plannedFlows', id);
     for (const a of write.answers) store.upsert('adjustmentAnswers', a);

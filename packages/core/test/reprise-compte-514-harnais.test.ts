@@ -169,41 +169,46 @@ describe('[niveau 2] #514 · où, et le geste', () => {
     expect([c.toConfirm, c.returns.map((r) => r.operationId)]).toEqual([1, ['retour']]);
   });
 
-  it('15. la proposition inverse, née aussitôt ou plus tard, reste refusée', async () => {
+  const posees = (l: Ledger, jour: ISODate) => placements({ ...l, operations: [...l.operations, op('courses', jour, -100, 'COURSES')] }, jour).map((x) => x.tirelireId);
+  const sansReponse = async (l: Ledger) => { const store = await magasin(l); const c = lire(store.load()); writeConsolidation(store, { write: { ...c.write!, answers: [] } }); return store.load(); };
+
+  it('15. la question ne naît pas aussitôt : la reprise répond « je vais les virer », et elle revient à la deuxième période si rien n’est viré (#930)', async () => {
     const l = livre();
-    const sansRefus = async () => { const store = await magasin(l); const c = lire(store.load()); writeConsolidation(store, { write: { ...c.write!, answers: [] } }); return store.load(); };
-    expect(placements(await sansRefus(), JOUR).map((x) => [x.tirelireId, x.answer?.response])).toEqual([['assurance', undefined]]);
+    expect(posees(await sansReponse(l), JOUR)).toEqual(['assurance']);
     const { lu, apres } = await reprendre(l);
     expect(lu.refused.map((x) => x.tirelireId)).toEqual(['assurance']);
-    for (const jour of [JOUR, '2026-10-31', '2026-11-05', '2026-12-10', '2027-02-10']) {
-      const suivi = { ...apres, operations: [...apres.operations, op('courses', jour, -100, 'COURSES')] };
-      expect(placements(suivi, jour).map((x) => [x.tirelireId, x.answer?.response])).toEqual([['assurance', 'refused']]);
+    expect(apres.adjustmentAnswers).toMatchObject([{ kind: 'placementAdjustment', tirelireId: 'assurance', response: 'refused', date: JOUR }]);
+    for (const jour of [JOUR, '2026-10-31', '2026-11-05', '2026-11-30']) expect(posees(apres, jour), jour).toEqual([]);
+    for (const jour of ['2026-12-01', '2026-12-10', '2027-02-10']) expect(posees(apres, jour), jour).toEqual(['assurance']);
+  });
+
+  it('15. un compte ouvert depuis peu : rien aussitôt, et la question, née plus tard, suit la même règle (#930)', async () => {
+    for (const ouvre of ['2026-09-01', '2026-10-01']) {
+      const l = livre({ ouvre });
+      const { apres } = await reprendre(l);
+      expect(apres.adjustmentAnswers).toMatchObject([{ tirelireId: 'assurance', response: 'refused', date: JOUR }]);
+      for (const jour of [JOUR, '2026-10-31', '2026-11-05', '2026-11-30']) expect(posees(apres, jour), `${ouvre} ${jour}`).toEqual([]);
+      expect(posees(apres, '2026-12-10'), ouvre).toEqual(['assurance']);
     }
+    // Ouvert le 1er septembre, la réponse est ce qui la tait en novembre.
+    expect(posees(await sansReponse(livre({ ouvre: '2026-09-01' })), '2026-11-05')).toEqual(['assurance']);
   });
 
-  it('15. un compte ouvert depuis peu : la proposition inverse ne naît que plus tard, déjà refusée', async () => {
-    const { apres } = await reprendre(livre({ ouvre: '2026-10-01' }));
-    expect(placements(apres, JOUR)).toEqual([]);
-    const suivi = { ...apres, operations: [...apres.operations, op('courses', '2026-12-10', -100, 'COURSES')] };
-    expect(placements(suivi, '2026-12-10').map((x) => x.answer?.response).every((r) => r === 'refused')).toBe(true);
-    expect(placements({ ...suivi, adjustmentAnswers: [] }, '2026-12-10').length).toBeGreaterThan(0);
-  });
-
-  it('15, hors de toute reprise (D96). un autre refus ne tient pas de la dotation du mois, pas encore virée : comblé avant le mois du geste, l’écart attend de nouveau une réponse', () => {
+  it('15, hors de toute reprise (D96, #930). « je vais les virer » fait taire la question ; comblé puis rouvert par les dotations, l’écart la repose', () => {
     const l = livre({ ouvre: '2026-06-01', ordre: false });
     l.tirelires = [tirelire('vacances', 'Vacances', reste(LIVRET), '2026-06-01', { openingBalances: [{ accountId: PRINCIPAL, amount: 130000 }] })];
     l.needs = [{ id: 'b-vacances', tirelireId: 'vacances', kind: 'recurring', amount: 10000, priority: 10 }];
     l.operations = [op('juillet', '2026-07-08', -100, 'COURSES')];
-    const w = answerAdjustment(l, '2026-07-10', proposalKey({ kind: 'placementAdjustment', tirelireId: 'vacances' }), 'refuse').write!;
-    if (!('answer' in w)) throw new Error('un refus enregistre une réponse');
+    const w = answerAdjustment(l, '2026-07-10', proposalKey({ kind: 'placementAdjustment', tirelireId: 'vacances' }), 'transfer').write!;
+    if (!('answer' in w)) throw new Error('« je vais les virer » enregistre une réponse');
     l.adjustmentAnswers.push(w.answer);
-    expect(placements(l, '2026-07-10').map((x) => x.answer?.response)).toEqual(['refused']);
+    expect(placements(l, '2026-07-10')).toEqual([]);
     // Importé après le geste, daté d'avant son mois : au 1er juillet, rien n'était plus à déplacer.
     l.operations.push(op('comble', '2026-06-30', -140000, 'VIR LIVRET', { state: 'locked', transferAccountId: LIVRET }));
     l.subOperations.push({ id: 's-comble', operationId: 'comble', tirelireId: 'vacances', share: { kind: 'variable' } });
     for (const jour of ['2026-09-14', '2026-10-14', '2026-11-14']) {
       l.operations.push(op(`courses-${jour}`, jour, -100, 'COURSES'));
-      expect(placements(l, jour).map((x) => [x.tirelireId, x.answer?.response]), jour).toEqual([['vacances', undefined]]);
+      expect(placements(l, jour).map((x) => x.tirelireId), jour).toEqual(['vacances']);
     }
   });
 });

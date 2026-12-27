@@ -53,12 +53,14 @@ import {
   dueDateAdjustments,
   placementAdjustments,
   recurringAdjustments,
+  placementState,
   lifestyleGaps,
   type LifestyleGap,
   type DueDateAdjustmentProposal,
   type PlacementAdjustmentProposal,
   type RecurringAdjustmentProposal,
   type RefusableCorrection,
+  type CorrectionSubject,
 } from './contredits.js';
 import { ATTENDUS_AVANT, flowAdjustments, type FlowAdjustmentProposal } from './flux-contredits.js';
 import { placementText } from './balances.js';
@@ -289,8 +291,8 @@ export interface DueDateAdjustmentAlert extends Said, DueDateAdjustmentProposal,
   code: 'dueDateAdjustment';
 }
 
-/** Un placement que l'argent ne suit pas : le corriger (#574, points 9 à 12, D20, D38, D96). */
-export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'placementAdjustment' }>> {
+/** Un placement que l'argent ne suit pas : demander à quoi il sert (#574, points 9 à 12, #930, D20, D38, D96). */
+export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, AdjustmentState<Extract<CorrectionSubject, { kind: 'placementAdjustment' }>> {
   code: 'placementAdjustment';
 }
 
@@ -558,7 +560,7 @@ function lireLesAlertes<C extends AlertCode = AlertCode>(ledger: Ledger, reading
   out.push(...propositions.filter((a) => voulu(a.code)));
   if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
   if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
-  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
+  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today));
   if (voulu('flowAdjustment')) out.push(...flowAdjustmentAlerts(ledger, today));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
@@ -737,16 +739,16 @@ function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentRe
   }));
 }
 
-function placementAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): PlacementAdjustmentAlert[] {
+function placementAdjustmentAlerts(ledger: Ledger, today: ISODate): PlacementAdjustmentAlert[] {
   const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
   const nom = (id: Id) => `« ${noms.get(id) ?? id} »`;
   return placementAdjustments(ledger, today).map((x) => ({
     code: 'placementAdjustment',
     ...x,
-    ...refusableState(r, { kind: 'placementAdjustment', tirelireId: x.tirelireId }, { kind: 'placementAdjustment', x }),
+    ...placementState(ledger, today, x),
     message:
-      `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. Il manque ${formatCents(x.amount)} sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
-      `Il vous est proposé de corriger ce placement : ${placementText(x.proposedPlacement, nom)}. Faire le virement reste possible.`,
+      `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. ${formatCents(x.amount)} sont sur ${nom(x.fromAccountId)} et devraient être sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
+      `À quoi servent ces ${formatCents(x.amount)} ? S’ils restent sur ${nom(x.fromAccountId)}, le placement devient : ${placementText(x.proposedPlacement, nom)}.`,
   }));
 }
 

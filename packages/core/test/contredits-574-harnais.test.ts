@@ -359,7 +359,7 @@ describe('[niveau 2] #574 · un placement que l’argent ne suit pas', () => {
     const [a] = placements(reserve());
     expect(a).toMatchObject({ fromAccountId: 'acc-principal', toAccountId: 'l', amount: euros(700), since: '2026-06-01' });
     expect(a!.proposedPlacement).toEqual([{ accountId: 'acc-principal', share: { kind: 'variable' } }, { accountId: 'l', share: { kind: 'fixed', amount: euros(500) } }]);
-    expect(dit(a)).toBe('L’argent de « Vacances » n’est pas où son placement le veut : le reste sur « Livret ». Il manque 700,00 € sur « Livret », où aucun virement n’est arrivé pour elle depuis le 1 juin 2026 au moins. Il vous est proposé de corriger ce placement : le reste sur « Courant », 500,00 € sur « Livret ». Faire le virement reste possible.');
+    expect(dit(a)).toBe('L’argent de « Vacances » n’est pas où son placement le veut : le reste sur « Livret ». 700,00 € sont sur « Courant » et devraient être sur « Livret », où aucun virement n’est arrivé pour elle depuis le 1 juin 2026 au moins. À quoi servent ces 700,00 € ? S’ils restent sur « Courant », le placement devient : le reste sur « Courant », 500,00 € sur « Livret ».');
     const egal = placements(reserve({ openingBalances: [{ accountId: 'acc-principal', amount: euros(500) }, { accountId: 'l', amount: euros(500) }] }))[0]!;
     expect(egal.proposedPlacement[0]!.accountId).toBe('acc-principal');
   });
@@ -427,7 +427,7 @@ describe('[niveau 1] #574 · pour les trois', () => {
       const avant = structuredClone(l);
       const [a] = lire(l);
       expect(l).toEqual(avant);
-      expect(a!.options.map((o) => o.gesture)).toEqual(['accept', 'refuse']);
+      expect(a!.options.map((o) => o.gesture)).toEqual(a!.code === 'placementAdjustment' ? ['transfer', 'accept', 'elsewhere'] : ['accept', 'refuse']);
       expect(() => acceptAdjustment(l, JOUR, a!.subject, { gesture: 'stop' })).toThrow();
       expect(() => acceptAdjustment(l, '2025-02-01', a!.subject)).toThrow(/ne se lit pas/);
     }
