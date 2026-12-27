@@ -33,7 +33,7 @@
  * - **l'accueil** : l'écran que l'application montre à l'ouverture, sans aucun geste ;
  * - **les données de `main`** : le fichier de l'exemple, écrit avant toute ouverture là où `main`
  *   l'écrit — base IndexedDB « tirelire », magasin « files », clé « ledger.sqlite » —, sur la même
- *   origine, puis relu au même endroit après l'ouverture.
+ *   origine, puis relu après l'ouverture là où l'application le garde une fois l'appareil protégé (D107).
  *
  * Chaque `describe` reprend un point du « Fait quand » de l'issue, sous son numéro :
  *
@@ -76,6 +76,7 @@ import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore, exampleLedger } from '@tirelire/core';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { gardeDe } from './garde';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 
@@ -191,7 +192,7 @@ interface Base {
 }
 
 function vérifierBaseIntacte(b: Base): void {
-  expect(b.après, `${b.où} : la base de main n'est plus à son adresse (IndexedDB « tirelire », « files », « ledger.sqlite »)`).not.toBeNull();
+  expect(b.après, `${b.où} : la base de main n'est plus là où l'application la garde`).not.toBeNull();
   for (const table of Object.keys(b.avant)) {
     const perdues = b.avant[table]!.filter((id) => !b.après![table]?.includes(id));
     expect(perdues, `${b.où} : des lignes de ${table} ont disparu`).toEqual([]);
@@ -434,31 +435,8 @@ async function semerLaBaseDeMain(page: Page, site: Site, octets: Uint8Array): Pr
   }, enBase64(octets));
 }
 
-/** Relit le fichier à l'endroit où `main` l'écrit, ou `null` s'il n'y est plus. */
-async function relireLaBaseDeMain(page: Page): Promise<Uint8Array | null> {
-  const b64 = await page.evaluate(
-    () =>
-      new Promise<string | null>((ok) => {
-        const req = indexedDB.open('tirelire');
-        req.onerror = () => ok(null);
-        req.onsuccess = () => {
-          const db = req.result;
-          if (!db.objectStoreNames.contains('files')) return (db.close(), ok(null));
-          const get = db.transaction('files', 'readonly').objectStore('files').get('ledger.sqlite');
-          get.onerror = () => (db.close(), ok(null));
-          get.onsuccess = () => {
-            db.close();
-            const v = get.result as Uint8Array | undefined;
-            if (!(v instanceof Uint8Array)) return ok(null);
-            let s = '';
-            for (let i = 0; i < v.length; i += 0x8000) s += String.fromCharCode(...v.subarray(i, i + 0x8000));
-            ok(btoa(s));
-          };
-        };
-      }),
-  );
-  return b64 === null ? null : new Uint8Array(Buffer.from(b64, 'base64'));
-}
+/** Relit le fichier là où l'application le garde une fois l'appareil protégé (D107), ou `null` s'il n'y est plus. */
+const relireLaBaseDeMain = async (page: Page): Promise<Uint8Array | null> => (await gardeDe(page)).jeu().fichier ?? null;
 
 const donnéesMontrées = (page: Page) => page.evaluate(() => ![...document.querySelectorAll('button')].some((b) => b.textContent?.includes("Charger l'exemple")));
 
