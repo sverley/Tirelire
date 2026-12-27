@@ -1,4 +1,4 @@
-/** #909, point 30 : la clé de fichier qu'un secret donne. Tests du codeur ; tout est inventé. */
+/** Harnais d'audit de #909, au cœur, hors registre : point 30, la clé de fichier qu'un secret donne. Composé des tests du codeur. Tout est inventé (D84). */
 import { hkdfSync } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { closeProfileKey, fileKeyFromSecret, newProfileKey, openProfileKey, ProfileRefused } from '../src/index.js';
@@ -8,7 +8,7 @@ const CODE = 'ABCD-EFGH-JKMN-PQRS-TUVW-XYZ2-3456';
 const hex = (o: Uint8Array) => Buffer.from(o).toString('hex');
 const attendue = (secret: Uint8Array | string, etiquette: string) => Buffer.from(hkdfSync('sha256', secret, new Uint8Array(), etiquette, 32)).toString('hex');
 
-describe('[niveau 4] #909 · 30 · la clé de fichier', () => {
+describe('[niveau 0] #909 · 30 · la clé de fichier', () => {
   it('l’exemplaire figé : HKDF-SHA-256 du secret et de son étiquette seuls', () => {
     expect(hex(fileKeyFromSecret({ code: CODE }))).toBe('d61b55a5e5cb8ee1462a5d51c0b33d19b039eeb54bed3d2f3250f9f19c8bb96c');
     expect(hex(fileKeyFromSecret({ passkey: PASSKEY }))).toBe('ebdf589c62b5fe5d082910de2adf316dec2d622077c70fbf5b24155b3b736034');

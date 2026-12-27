@@ -1,8 +1,9 @@
 /**
- * Protéger et ouvrir dans un vrai navigateur (#909, D107) : la passkey que rend l'authentificateur simulé de Chromium, avec
+ * Harnais d'audit de #909, dans le navigateur, hors registre — composé des tests du codeur ; chaque test dit son niveau.
+ * Protéger et ouvrir dans un vrai navigateur (D107) : la passkey que rend l'authentificateur simulé de Chromium, avec
  * et sans secret, hors ligne, la mise en page, la base qui se fait attendre, et les requêtes. Le site est celui qui est servi, son navigateur
  * ne passe pas par l'entrée commune (`ouvrirParLeCode`) : les écrans sont l'objet de ce fichier. Chaque titre dit le point du « Fait
- * quand ». Le reste est dans `../protection-909.test.ts`. Données inventées (D84).
+ * quand ». Le reste est dans `../protection-909-harnais.test.ts`. Données inventées (D84).
  */
 import puppeteer, { type Browser, type BrowserContext, type Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -12,7 +13,7 @@ const PASSKEY = 'Protégez Tirelire sur cet appareil';
 const CODE = 'Gardez votre code de secours';
 const VERROU = 'Tirelire est verrouillé';
 
-describe.skipIf(!navigateur)('[niveau 4] #909 · la passkey et le code, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 1] #909 · la passkey et le code, dans le navigateur', () => {
   let site: Site;
   let chrome: Browser;
   let contexte: BrowserContext;
@@ -127,7 +128,7 @@ describe.skipIf(!navigateur)('[niveau 4] #909 · la passkey et le code, dans le 
     });
   }
 
-  it('4 · une passkey n’en remplace pas une autre ; choisie, elle protège telle quelle, et ouvre sa protection', async () => {
+  it('4 · une passkey n’en remplace pas une autre ; choisie, elle protège telle quelle, et ouvre sa protection [niveau 0]', async () => {
     const { p, passkeys } = await appareil();
     p.on('dialog', (d) => void d.accept());
     await proteger(p);
@@ -154,7 +155,7 @@ describe.skipIf(!navigateur)('[niveau 4] #909 · la passkey et le code, dans le 
     await plan(p);
   });
 
-  it('5 · un appareil dont les passkeys ne donnent pas de secret : dit, avec le nom à retirer ; le code protège seul', async () => {
+  it('5 · un appareil dont les passkeys ne donnent pas de secret : dit, avec le nom à retirer ; le code protège seul [niveau 2]', async () => {
     const { p, passkeys } = await appareil({ prf: false });
     await aller(p, PASSKEY);
     await presser(p, 'Créer ma passkey');
@@ -174,7 +175,7 @@ describe.skipIf(!navigateur)('[niveau 4] #909 · la passkey et le code, dans le 
     await plan(p);
   });
 
-  it('5 · l’appareil ne se laisse pas déverrouiller : dit ; recommencer aboutit une fois qu’il le veut bien', async () => {
+  it('5 · l’appareil ne se laisse pas déverrouiller : dit ; recommencer aboutit une fois qu’il le veut bien [niveau 2]', async () => {
     const { p, deverrouiller } = await appareil({ deverrouille: false });
     await aller(p, PASSKEY);
     await presser(p, 'Créer ma passkey');
@@ -219,7 +220,7 @@ describe.skipIf(!navigateur)('[niveau 4] #909 · la passkey et le code, dans le 
     await titre(q, VERROU);
   });
 
-  it('25 · la base retenue par une autre page : dit en dix secondes au plus de fermer les autres, puis s’ouvre d’elle-même', async () => {
+  it('25 · la base retenue par une autre page : dit en dix secondes au plus de fermer les autres, puis s’ouvre d’elle-même [niveau 3]', async () => {
     const { p } = await appareil();
     await proteger(p);
     const tenir = async () => {
@@ -246,7 +247,7 @@ describe.skipIf(!navigateur)('[niveau 4] #909 · la passkey et le code, dans le 
     await plan(p);
   });
 
-  it('28 · protéger et ouvrir ne font partir aucune requête', async () => {
+  it('28 · protéger et ouvrir ne font partir aucune requête [niveau 0]', async () => {
     const { p } = await appareil();
     await p.goto(site.url, { waitUntil: 'networkidle0' });
     await titre(p, PASSKEY);
