@@ -118,7 +118,7 @@ describe('[niveau 0] I7 · #851 · rien ne part vers un relais quitté, et il ne
     });
 
   it('8. une demande d’entrer qui attend au relais de l’invitation ne le ramène pas après la mise en service d’un autre', async () => {
-    await reliee(true);
+    await reliee();
     // Un membre qui passe par A invite celui-ci de nouveau : la demande y attend. Puis B est mis en service.
     const autre = await neuf('cccccccccccc');
     await faireEntrer(app.store, autre);
