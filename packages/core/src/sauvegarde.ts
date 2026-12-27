@@ -128,9 +128,11 @@ export const CLE_RELAIS_GENERATION = 'relay_generation';
 export const CLE_RELAIS_DERNIER = 'relay_latest';
 /** Clé, dans l'état de l'instance, de ce qu'elle retient des autres salons où elle est allée (#673). */
 export const CLE_RELAIS_AUTRES = 'relay_other_rooms';
+/** Clé, dans l'état de l'instance, de la liste des membres que porte ce salon : ce qui y a été lu et déposé (#932). */
+export const CLE_RELAIS_MEMBRES = 'relay_members';
 /** Tout ce que l'instance retient de ses échanges par le relais. */
 export const CLES_DU_RELAIS: readonly string[] = [
-  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES,
+  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES, CLE_RELAIS_MEMBRES,
 ];
 /** La valeur de `CLE_RELAIS_DEMANDE` d'une instance qui doit demander et ne l'a pas encore fait. */
 export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
@@ -144,6 +146,13 @@ export const CLE_DU_JEU = 'dataset_key';
 export const CLE_CLES_REMPLACEES = 'replaced_keys';
 /** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
 export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
+
+/** Clé, dans l'état de l'instance, du secret d'où dérive son identité pour ce jeu (#932, `identite.ts`) : il ne la quitte pas. */
+export const CLE_SECRET_IDENTITE = 'identity_secret';
+/** Clé, dans l'état de l'instance, de la liste des membres du groupe (#932, `membres.ts`). */
+export const CLE_MEMBRES = 'members';
+/** Clé, dans l'état de l'instance, des auteurs inconnus dont un dépôt au relais a été passé (#932). */
+export const CLE_AUTEURS_INCONNUS = 'unknown_authors';
 
 /** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `format-11.ts`). */
 export const CLE_REPRISE = 'taken_over';
@@ -208,7 +217,7 @@ export function newSiteId(): string {
  * des lignes à l'ouverture ; ses écritures suivent toutes celles que cet appareil a faites (`lastHlc`).
  *
  * De l'ancienne, elle garde ce qui vaut encore : le nom de l'appareil, sa dernière synchronisation, la clé
- * du jeu (#740), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
+ * du jeu (#740), l'identité et la liste du groupe (#932), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
  * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
  * l'état qu'elle a copié : elle redevient « jamais » ; ce qu'une reprise avait à dire (#818), que pour les données
  * remplacées. L'état nomme encore son jeu de données : ouvert sur un

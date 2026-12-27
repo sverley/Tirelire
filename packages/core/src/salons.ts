@@ -6,7 +6,7 @@
  * Les clés de l'état de l'instance (`sauvegarde.ts`) décrivent le salon courant ; ce qui vaut des autres attend,
  * rangé par adresse, sous `CLE_RELAIS_AUTRES`.
  */
-import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_AUTRES, CLE_RELAIS_DEPOSE, CLE_RELAIS_DERNIER, CLE_RELAIS_GENERATION, CLE_RELAIS_RETIRE, CLE_RELAIS_SALON } from './sauvegarde.js';
+import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_AUTRES, CLE_RELAIS_DEPOSE, CLE_RELAIS_DERNIER, CLE_RELAIS_GENERATION, CLE_RELAIS_MEMBRES, CLE_RELAIS_RETIRE, CLE_RELAIS_SALON } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 import { readRequest, writeRequest, type PendingRequest } from './sync.js';
 
@@ -22,7 +22,7 @@ export interface RoomReading {
   latest: number;
 }
 
-const DU_SALON = [CLE_RELAIS_RETIRE, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_DEPOSE, CLE_RELAIS_A_REPONDRE];
+const DU_SALON = [CLE_RELAIS_RETIRE, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_DEPOSE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_MEMBRES];
 interface SalonRange {
   local: Record<string, string>;
   /** La demande déposée dans ce salon. Ce qui manque, lui, manque partout. */
@@ -51,6 +51,11 @@ export function roomCursor(store: LedgerStore, room: string): number {
 /** Ce que les dépôts ordinaires de l'instance ont déjà porté dans ce salon, sans y entrer. */
 export function roomDeposited(store: LedgerStore, room: string): string | undefined {
   return duSalon(store, room, CLE_RELAIS_DEPOSE);
+}
+
+/** La liste des membres que l'instance sait dans ce salon, sans y entrer (#932). */
+export function roomMembers(store: LedgerStore, room: string): string | undefined {
+  return duSalon(store, room, CLE_RELAIS_MEMBRES);
 }
 
 /** La demande telle qu'elle serait dans ce salon, sans y entrer : ce qui manque manque partout, ce qui est déposé l'est dans un salon. */

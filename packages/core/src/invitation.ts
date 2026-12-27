@@ -14,6 +14,7 @@ import { estIdentiteDeJeu } from './ids.js';
 import { RELAY_RETENTION_DAYS, requestUnanswered } from './depots.js';
 import { CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_SANS_RELAIS } from './sauvegarde.js';
 import { FormatRefused, OtherDatasetRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
+import { holdsMemberList } from './membres.js';
 import { noteArrival, renewRequest } from './sync.js';
 
 /** Version de l'invitation. */
@@ -300,7 +301,8 @@ export async function readAnswer(store: LedgerStore, offer: string, texte: strin
     lu = (await openMessage(store, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fromBase64Url(t.slice(i + ANSWER_HASH.length)))))) as typeof lu;
   } catch (err) {
     if (err instanceof FormatRefused && err.reason === 'autre-cle') throw new FormatRefused('autre-cle', AUTRE_INVITATION);
-    if (err instanceof FormatRefused && err.reason === 'recent') throw err;
+    // Qui n'est pas du groupe, ou ne signe pas ce qu'il envoie, est à faire approuver (#932).
+    if (err instanceof FormatRefused && (['recent', 'inconnu'].includes(err.reason) || (err.reason === 'ancien' && holdsMemberList(store)))) throw err;
     throw new FormatRefused('abime', REPONSE_ABIMEE);
   }
   if (lu?.type !== 'reponse' || typeof lu.answer !== 'string') throw new FormatRefused('abime', REPONSE_ABIMEE);
