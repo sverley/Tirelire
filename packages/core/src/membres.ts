@@ -160,10 +160,12 @@ export function ownerOf(list: MemberList, site: string): Member | undefined {
   return list.members.filter((m) => sitesDe(m).includes(site)).sort((a, b) => dans(a.at - b.at, compare(a.id, b.id)))[0];
 }
 
-const estRadie = (list: MemberList, id: string) => list.removed.some((r) => r.id === id);
-const entre = (list: MemberList, id: string) => list.members.find((m) => m.id === id);
+/** Cet `id` est-il radié ? */
+export const estRadie = (list: MemberList, id: string) => list.removed.some((r) => r.id === id);
+/** L'entré qui a cet `id`, s'il y en a un. */
+export const entre = (list: MemberList, id: string) => list.members.find((m) => m.id === id);
 /** Ce membre écrit-il dans le jeu ? */
-const ecrivain = (list: MemberList, id: string): Member | undefined => {
+export const ecrivain = (list: MemberList, id: string): Member | undefined => {
   const m = entre(list, id);
   return m && ECRIVENT.includes(m.kind) ? m : undefined;
 };
@@ -247,6 +249,17 @@ export interface NewMember {
   site?: string;
   name: string;
   kind: string;
+}
+
+/** L'instance tient désormais cette liste, à la place de la sienne (#933). */
+export function replaceMembers(store: LedgerStore, list: MemberList): void {
+  garder(store, list);
+}
+
+/** L'instance est-elle un `appareil` du groupe qu'elle tient ? Lui seul invite, approuve et refuse. */
+export function isTrustedDevice(store: LedgerStore): boolean {
+  const list = memberList(store);
+  return !!list && entre(list, instanceIdentity(store).id)?.kind === KIND_DEVICE;
 }
 
 /**

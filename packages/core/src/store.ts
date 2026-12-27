@@ -31,7 +31,7 @@ import { estUnReglage, settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_AUTEURS_INCONNUS, CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_MEMBRES, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLE_SECRET_IDENTITE, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_AUTEURS_INCONNUS, CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_MEMBRES, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_IDENTITE_RADIEE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLE_SECRET_IDENTITE, CLES_DE_L_ENTREE, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import { resemblingPairs } from './paires.js';
 import { MESSAGE_PROTEGEE } from './protection.js';
 import { aPlat, aRelire, ecrireExtra, lireExtra, memeJson, ranger, reecrire, type Rangee } from './rangement.js';
@@ -258,8 +258,8 @@ export function knowledgeUnion(a: Knowledge, b: Knowledge): Knowledge {
 }
 
 export class LedgerStore {
-  readonly siteId: string;
-  private readonly hlc: HLC;
+  private site: string;
+  private hlc: HLC;
   private listeners = new Set<() => void>();
   /** Un geste « tout ou rien » est en cours : a-t-il changé quelque chose ? */
   private enSuspens: { change: boolean } | undefined;
@@ -297,7 +297,7 @@ export class LedgerStore {
     /** L'identité que l'ouverture a tirée au sort, s'il en a fallu une (D100). */
     private readonly identiteTiree: string | undefined,
   ) {
-    this.siteId = instance.siteId;
+    this.site = instance.siteId;
     this.hlc = new HLC(this.siteId, now);
     const found = this.scanKnowledge();
     // Ce que l'instance retient des échanges d'un autre jeu ne vaut rien pour celui-ci (D100, #671).
@@ -393,6 +393,11 @@ export class LedgerStore {
     const pairs = resemblingPairs(this.load());
     this.writeRows(pairs.map((p) => ({ t: TABLES.distinctPairs!.name, id: p.id, v: { first_operation_id: p.firstOperationId, second_operation_id: p.secondOperationId, deleted_at: null } })));
     (this as { takeover?: Takeover }).takeover = { pairs: pairs.length, devices: devices.filter((d) => d !== this.siteId) };
+  }
+
+  /** L'identité de l'instance (D58) : la même toute sa vie, sauf `takeSite`. */
+  get siteId(): string {
+    return this.site;
   }
 
   /** Ce qui décrit cette instance, à garder à côté du fichier, jamais dedans. */
@@ -800,6 +805,18 @@ export class LedgerStore {
     this.notify();
   }
 
+  /**
+   * Continue sous une autre identité d'instance, sans rien changer au fichier (#933) : ce qu'elle a écrit garde l'ancienne,
+   * qu'elle sait en entier, et ses écritures à venir suivent tout ce qu'elle a déjà écrit ou reçu.
+   */
+  takeSite(siteId: string): void {
+    const horloge = new HLC(siteId, this.now);
+    horloge.receive(this.hlc.etat());
+    this.hlc = horloge;
+    this.site = siteId;
+    this.notify();
+  }
+
   private oublierLeRelais(): void {
     for (const cle of CLES_DU_RELAIS) delete this.local[cle];
   }
@@ -815,6 +832,8 @@ export class LedgerStore {
     delete this.local[CLE_SECRET_IDENTITE];
     delete this.local[CLE_MEMBRES];
     delete this.local[CLE_AUTEURS_INCONNUS];
+    delete this.local[CLE_IDENTITE_RADIEE];
+    for (const cle of CLES_DE_L_ENTREE) delete this.local[cle];
   }
 
   /**
@@ -1017,7 +1036,7 @@ export class LedgerStore {
    */
   toutOuRien<T>(f: () => T): T {
     if (this.enSuspens) return f();
-    const avant = { hlc: this.hlc.etat(), lastHlc: this.lastHlc, knowledge: { ...this.knowledge }, peers: { ...this.peers }, local: { ...this.local } };
+    const avant = { siteId: this.siteId, horloge: this.hlc, hlc: this.hlc.etat(), lastHlc: this.lastHlc, knowledge: { ...this.knowledge }, peers: { ...this.peers }, local: { ...this.local } };
     const suspens = (this.enSuspens = { change: false });
     let rendu!: T;
     try {
@@ -1026,6 +1045,8 @@ export class LedgerStore {
         this.verifierVentilations();
       });
     } catch (err) {
+      this.site = avant.siteId;
+      this.hlc = avant.horloge;
       this.hlc.restore(avant.hlc);
       this.lastHlc = avant.lastHlc;
       this.knowledge = avant.knowledge;

@@ -10,10 +10,10 @@
 import { ed25519, x25519 } from '@noble/curves/ed25519';
 import { sha256 } from '@noble/hashes/sha2';
 import { auHasard, deriver, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
-import { CLE_SECRET_IDENTITE } from './sauvegarde.js';
+import { CLE_SECRET_DEMANDE, CLE_SECRET_IDENTITE } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 
-const ETIQUETTES = { signature: 'tirelire/signature/v1', reception: 'tirelire/reception/v1' } as const;
+const ETIQUETTES = { signature: 'tirelire/signature/v1', reception: 'tirelire/reception/v1', accueil: 'tirelire/accueil/v1' } as const;
 
 /** La taille d'un `id`, en octets. */
 const TAILLE_ID = 16;
@@ -65,9 +65,11 @@ export function instanceIdentity(store: LedgerStore): PublicIdentity {
   return publique(secretDe(store));
 }
 
+const signeAvec = (secret: Uint8Array, octets: Uint8Array) => toBase64Url(ed25519.sign(octets, deriver(secret, ETIQUETTES.signature, TAILLE_CLE)));
+
 /** Signe ces octets au nom de l'instance. */
 export function signer(store: LedgerStore, octets: Uint8Array): string {
-  return toBase64Url(ed25519.sign(octets, deriver(secretDe(store), ETIQUETTES.signature, TAILLE_CLE)));
+  return signeAvec(secretDe(store), octets);
 }
 
 /** Cette signature est-elle celle de ces octets par qui tient `sign` ? */
@@ -84,3 +86,56 @@ export function signatureTient(sign: string, sig: string, octets: Uint8Array): b
 /** Est-ce l'écriture d'une signature ? */
 export const estUneSignature = (v: unknown): v is string => octetsDe(v, TAILLE_SIGNATURE) !== undefined;
 
+
+/** L'instance a-t-elle déjà une identité pour ce jeu ? */
+export const hasIdentity = (store: LedgerStore): boolean => store.getLocal(CLE_SECRET_IDENTITE) !== undefined;
+
+// ── Demander à entrer (#933) ──────────────────────────────────────────────────────────────────
+
+/** L'identité avec laquelle l'instance demande à entrer : la sienne, ou une neuve, qui ne le devient qu'à l'accueil. Son secret ne sort pas d'ici. */
+export interface AskingIdentity extends PublicIdentity {
+  signer(octets: Uint8Array): string;
+  /** La clé d'un accueil fermé pour elle : ce qu'elle partage avec la clé éphémère `epk`. */
+  received(epk: unknown, kid: string): Uint8Array | undefined;
+}
+
+/** Tire au sort l'identité neuve d'une demande. */
+export const drawAskingIdentity = (store: LedgerStore): void => store.setLocal(CLE_SECRET_DEMANDE, toBase64Url(auHasard(TAILLE_CLE)));
+
+/** `fresh` : l'identité neuve de la demande en cours ; sinon, celle de l'instance. */
+export function askingIdentity(store: LedgerStore, fresh: boolean): AskingIdentity {
+  const garde = fresh ? octetsDe(store.getLocal(CLE_SECRET_DEMANDE), TAILLE_CLE) : secretDe(store);
+  if (!garde) throw new Error('Aucune demande d’entrer n’est en cours sur cet appareil. Rien n’a changé.');
+  const moi = publique(garde);
+  return {
+    ...moi,
+    signer: (octets) => signeAvec(garde, octets),
+    received: (epk, kid) => cleDAccueil(partage(deriver(garde, ETIQUETTES.reception, TAILLE_CLE), epk), kid, epk as string, moi.seal),
+  };
+}
+
+/** L'instance prend l'identité neuve avec laquelle elle a demandé : `toutOuRien` autour, une fois le jeu rejoint. */
+export function takeAskingIdentity(store: LedgerStore): () => void {
+  const secret = store.getLocal(CLE_SECRET_DEMANDE);
+  return () => store.setLocal(CLE_SECRET_IDENTITE, secret);
+}
+
+/** Ce que deux clés X25519 partagent ; rien si `publicKey` n'en est pas une qui serve. */
+function partage(privee: Uint8Array, publicKey: unknown): Uint8Array | undefined {
+  const p = octetsDe(publicKey, TAILLE_CLE);
+  try {
+    return p && x25519.getSharedSecret(privee, p);
+  } catch {
+    return undefined; // un point dont le secret serait nul
+  }
+}
+
+const cleDAccueil = (commun: Uint8Array | undefined, kid: string, epk: string, seal: string) => commun && deriver(commun, `${ETIQUETTES.accueil}\n${kid}\n${epk}\n${seal}`, TAILLE_CLE);
+
+/** De quoi fermer pour qui tient `seal`, et pour lui seul : la clé, et `epk`, à joindre ; rien si `seal` ne peut rien recevoir. */
+export function sealingKeyFor(seal: string, kid: string): { epk: string; key: Uint8Array } | undefined {
+  const ephemere = auHasard(TAILLE_CLE);
+  const epk = toBase64Url(x25519.getPublicKey(ephemere));
+  const key = cleDAccueil(partage(ephemere, seal), kid, epk, seal);
+  return key && { epk, key };
+}

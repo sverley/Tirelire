@@ -4951,7 +4951,13 @@ export const COMMANDES: readonly Commande[] = [
         const avait = hasDatasetKey(store);
         const nom = deviceName(store);
         const relay = relayAddress(store);
-        const texte = createInvitation(store, { name: nom, ...adresse });
+        let texte: string;
+        try {
+          texte = createInvitation(store, { name: nom, ...adresse });
+        } catch (err) {
+          if (err instanceof FormatRefused) throw new Arret(1, err.message);
+          throw err;
+        }
         try {
           // La clé d'abord : une invitation dont l'instance n'aurait pas gardé la clé n'ouvrirait rien.
           await enregistrerInstance(session);
@@ -7744,6 +7750,15 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'l’identité d’une instance et les membres d’un groupe (#932) : aucun écran ne les appelle, et aucune commande ne commence de groupe avant que l’application et la ligne de commande n’en prennent l’échange ensemble (#925)',
     fonctions: [coeur.instanceIdentity, coeur.memberList, coeur.mergeMemberLists, coeur.startGroup, coeur.addMember, coeur.enterGroup],
+  },
+  {
+    raison: 'autre',
+    dit: 'inviter sans donner la clé, demander à entrer dans un groupe, approuver et refuser (#933) : aucun écran ne les appelle, et l’application et la ligne de commande gardent leur invitation jusqu’à ce qu’elles en changent ensemble (#925)',
+    fonctions: [
+      coeur.beginGroup, coeur.beginGroupThroughRelay, coeur.inviteToGroup, coeur.inviteThroughRelay, coeur.cancelInvitation, coeur.currentInvitation, coeur.readEntryInvitation,
+      coeur.datasetEffect, coeur.requestEntry, coeur.currentEntryRequest, coeur.cancelEntryRequest, coeur.entryRequestText, coeur.readEntryRequest, coeur.pursueEntryThroughRelay, coeur.serveEntryThroughRelay,
+      coeur.approveEntry, coeur.refuseEntry, coeur.pendingEntryReplies, coeur.entryReplyText, coeur.readEntryReply, coeur.createEntryAnswer, coeur.readEntryAnswer, coeur.enterDirect, coeur.welcomeDirect, coeur.entryNumber,
+    ],
   },
   {
     raison: 'autre',

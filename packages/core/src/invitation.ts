@@ -7,8 +7,6 @@
  * rejoint rend une réponse (`createAnswer`). L'adresse d'un relais se juge ici (`relayAddressProblem`, C3).
  */
 import { LIEU } from '#lieu';
-import { sha256 } from '@noble/hashes/sha2';
-import { fromBase64Url, toBase64Url } from './chiffrement.js';
 import { datasetKey, isDatasetKey, isKeyReplaced, needsNewInvitation, newDatasetKey, openMessage, sealMessage } from './enveloppe.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { RELAY_RETENTION_DAYS, requestUnanswered } from './depots.js';
@@ -16,12 +14,12 @@ import { CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_SANS_RELAIS } from './sauvegarde.js
 import { FormatRefused, OtherDatasetRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
 import { holdsMemberList } from './membres.js';
 import { noteArrival, renewRequest } from './sync.js';
+import { ANSWER_HASH, decoder, empreinteDe, enTexte, INVITATION_HASH } from './texte-code.js';
+
+export { ANSWER_HASH, INVITATION_HASH };
 
 /** Version de l'invitation. */
 const VERSION = 1;
-
-/** Ce qui précède, dans une adresse, le texte codé d'une invitation. */
-export const INVITATION_HASH = '#rejoindre=';
 
 /** Ce que dit une invitation lue. */
 export interface Invitation {
@@ -111,6 +109,8 @@ export function relayStoppedText(erased: boolean): string {
  */
 export function createInvitation(store: LedgerStore, { name, appAddress = '', offer }: { name?: string | undefined; appAddress?: string; offer?: string | undefined } = {}): string {
   if (needsNewInvitation(store)) throw new FormatRefused('cle-remplacee', REFUSAL_MESSAGES['cle-remplacee']);
+  // Dans un groupe, on entre par approbation : la clé ne passe jamais dans une invitation (#933).
+  if (holdsMemberList(store)) throw new FormatRefused('ancien', DANS_UN_GROUPE);
   let key = datasetKey(store);
   if (!key) store.setLocal(CLE_DU_JEU, (key = newDatasetKey()));
   const adresse = relayAddress(store);
@@ -118,12 +118,14 @@ export function createInvitation(store: LedgerStore, { name, appAddress = '', of
   const relay = adresse && !offer && !relayAddressProblem(adresse) ? adresse : undefined;
   const nom = name?.trim();
   const contenu = { v: VERSION, dataset: store.datasetId, ...(nom ? { name: nom } : {}), key, ...(relay ? { relay } : {}), ...(offer ? { offer } : {}) };
-  return appAddress.replace(/#.*$/s, '') + INVITATION_HASH + toBase64Url(new TextEncoder().encode(JSON.stringify(contenu)));
+  return enTexte(INVITATION_HASH, contenu, appAddress);
 }
 
 // ── Rejoindre ─────────────────────────────────────────────────────────────────────────────────
 
 const ABIMEE = 'Cette invitation est incomplète ou abîmée : copiez-la de nouveau en entier, ou demandez-en une autre. Rien n’a changé sur cet appareil.';
+
+const DANS_UN_GROUPE = 'Ces appareils font entrer un autre appareil en l’approuvant, et une invitation qui porte la clé n’y sert plus. Mettez à jour Tirelire sur les deux appareils, puis refaites une invitation. Rien n’a changé.';
 
 const CLE_PERIMEE = 'Cette invitation porte une clé qui a été remplacée depuis. Demandez une nouvelle invitation. Rien n’a changé sur cet appareil.';
 
@@ -132,17 +134,10 @@ const CLE_PERIMEE = 'Cette invitation porte une clé qui a été remplacée depu
  * n'y comptent pas. Refuse (`FormatRefused`) ce qui n'en est pas une, sans rien changer ni redire le texte.
  */
 export function readInvitation(texte: string): Invitation {
-  const t = texte.replace(/\s+/g, '');
-  const i = t.indexOf(INVITATION_HASH);
-  if (i < 0) throw new FormatRefused('etranger', 'Ce texte n’est pas une invitation de Tirelire. Collez en entier celle que donne « Inviter un autre appareil » sur l’autre appareil. Rien n’a changé sur cet appareil.');
+  const code = decoder(INVITATION_HASH, texte);
+  if (!code) throw new FormatRefused('etranger', 'Ce texte n’est pas une invitation de Tirelire. Collez en entier celle que donne « Inviter un autre appareil » sur l’autre appareil. Rien n’a changé sur cet appareil.');
   const abimee = new FormatRefused('abime', ABIMEE);
-  const octets = fromBase64Url(t.slice(i + INVITATION_HASH.length));
-  let lu: unknown;
-  try {
-    lu = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(octets));
-  } catch {
-    throw abimee;
-  }
+  const { lu } = code;
   if (!lu || typeof lu !== 'object') throw abimee;
   const { v, dataset, name, key, relay, offer } = lu as Record<string, unknown>;
   if (typeof v === 'number' && v > VERSION)
@@ -169,15 +164,20 @@ export type InvitationEffect = 'key' | 'join' | 'refused' | 'other' | 'beside';
 
 /**
  * Refuse (`FormatRefused`) une invitation dont l'instance sait la clé remplacée (#742) : elle ne mène plus à
- * personne. `others` : les identités des autres jeux que l'application tient ; sans lui, un fichier seul, qui ne
+ * personne ; et, si elle tient une liste de membres, une qui porte une clé à prendre ici (#933). `others` : les identités des autres jeux que l'application tient ; sans lui, un fichier seul, qui ne
  * peut rien ouvrir à côté de lui.
  */
 export function invitationEffect(store: LedgerStore, invitation: Invitation, others?: readonly string[]): InvitationEffect {
-  if (invitation.dataset === store.datasetId) {
-    if (isKeyReplaced(store, invitation.key)) throw new FormatRefused('cle-remplacee', CLE_PERIMEE);
-    return 'key';
-  }
-  if (others?.includes(invitation.dataset)) return 'other';
+  const effect = datasetEffect(store, invitation.dataset, others);
+  if ((effect === 'key' || effect === 'join') && holdsMemberList(store)) throw new FormatRefused('ancien', DANS_UN_GROUPE);
+  if (effect === 'key' && isKeyReplaced(store, invitation.key)) throw new FormatRefused('cle-remplacee', CLE_PERIMEE);
+  return effect;
+}
+
+/** Ce qu'entrer dans ce jeu ferait ici, quelle que soit la version de l'invitation. */
+export function datasetEffect(store: LedgerStore, dataset: string, others?: readonly string[]): InvitationEffect {
+  if (dataset === store.datasetId) return 'key';
+  if (others?.includes(dataset)) return 'other';
   if (store.isBlank()) return 'join';
   return others ? 'beside' : 'refused';
 }
@@ -210,12 +210,12 @@ export const KEY_REPLACED_NOTICE = `La clé de ces données a changé sur cet ap
  * direct (#31) ; sans lui, elle prend la clé et rien ne part. `held` : elle tient déjà ce jeu et cette clé.
  * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu (`other`).
  */
-export function invitationEffectText(effect: InvitationEffect, invitation: Invitation, { replaces = false, ...options }: { syncs?: boolean; held?: boolean; heldName?: string; replaces?: boolean } = {}): string {
+export function invitationEffectText(effect: InvitationEffect, invitation: Pick<Invitation, 'name' | 'relay' | 'relayRefused'>, { replaces = false, ...options }: { syncs?: boolean; held?: boolean; heldName?: string; replaces?: boolean } = {}): string {
   const dit = effectText(effect, invitation, options);
   return replaces ? `${dit} ${KEY_REPLACEMENT_WARNING}` : dit;
 }
 
-function effectText(effect: InvitationEffect, invitation: Invitation, { syncs = false, held = false, heldName }: { syncs?: boolean; held?: boolean; heldName?: string }): string {
+function effectText(effect: InvitationEffect, invitation: Pick<Invitation, 'name' | 'relay' | 'relayRefused'>, { syncs = false, held = false, heldName }: { syncs?: boolean; held?: boolean; heldName?: string }): string {
   if (effect === 'refused') return REFUSAL_MESSAGES['autre-jeu'];
   const de = invitation.name ? ` de « ${invitation.name} »` : '';
   const relais = invitation.relay ? ` Il retiendra aussi l’adresse du relais : ${invitation.relay}.` : invitation.relayRefused ? ` L’adresse du relais que porte l’invitation est écartée. ${invitation.relayRefused}` : '';
@@ -273,19 +273,13 @@ export function joinWithoutRelay(store: LedgerStore, { relay: _relais, ...invita
 
 // ── La réponse, en direct (#31) ───────────────────────────────────────────────────────────────
 
-/** Ce qui précède le texte codé d'une réponse. */
-export const ANSWER_HASH = '#reponse=';
-
-/** L'empreinte d'une offre : les 16 premiers octets de son SHA-256. */
-const empreinteDe = (offer: string) => toBase64Url(sha256(new TextEncoder().encode(offer)).subarray(0, 16));
-
 /**
  * Le texte de la réponse à une invitation qui porte `offer` : `#reponse=<base64url>`, qui code en JSON une
  * enveloppe fermée avec la clé du jeu. Elle dit à quelle offre elle répond.
  */
 export async function createAnswer(store: LedgerStore, offer: string, answer: string): Promise<string> {
   const enveloppe = await sealMessage(store, { type: 'reponse', offer: empreinteDe(offer), answer });
-  return ANSWER_HASH + toBase64Url(new TextEncoder().encode(JSON.stringify(enveloppe)));
+  return enTexte(ANSWER_HASH, enveloppe);
 }
 
 const REPONSE_ABIMEE = 'Cette réponse est incomplète ou abîmée : copiez-la de nouveau en entier, ou scannez-la de nouveau.';
@@ -293,12 +287,12 @@ const AUTRE_INVITATION = 'Cette réponse a été faite pour une autre invitation
 
 /** De quoi se connecter à qui a répondu à cette offre. Refuse (`FormatRefused`) toute autre réponse, en le disant. */
 export async function readAnswer(store: LedgerStore, offer: string, texte: string): Promise<string> {
-  const t = texte.replace(/\s+/g, '');
-  const i = t.indexOf(ANSWER_HASH);
-  if (i < 0) throw new FormatRefused('etranger', 'Ce texte n’est pas la réponse de l’autre appareil. Collez en entier celle qu’il montre après « Rejoindre ».');
+  const code = decoder(ANSWER_HASH, texte);
+  if (!code) throw new FormatRefused('etranger', 'Ce texte n’est pas la réponse de l’autre appareil. Collez en entier celle qu’il montre après « Rejoindre ».');
+  if (code.lu === undefined) throw new FormatRefused('abime', REPONSE_ABIMEE);
   let lu: { type?: unknown; offer?: unknown; answer?: unknown } | null;
   try {
-    lu = (await openMessage(store, JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(fromBase64Url(t.slice(i + ANSWER_HASH.length)))))) as typeof lu;
+    lu = (await openMessage(store, code.lu)) as typeof lu;
   } catch (err) {
     if (err instanceof FormatRefused && err.reason === 'autre-cle') throw new FormatRefused('autre-cle', AUTRE_INVITATION);
     // Qui n'est pas du groupe, ou ne signe pas ce qu'il envoie, est à faire approuver (#932).

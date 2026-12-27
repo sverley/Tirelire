@@ -154,6 +154,19 @@ export const CLE_MEMBRES = 'members';
 /** Clé, dans l'état de l'instance, des auteurs inconnus dont un dépôt au relais a été passé (#932). */
 export const CLE_AUTEURS_INCONNUS = 'unknown_authors';
 
+/** Clé, dans l'état de l'instance, de l'invitation en cours qu'elle a faite, et de la précédente (#933, `entree.ts`). */
+export const CLE_INVITATION = 'entry_invitation';
+/** Clé, dans l'état de l'instance, des réponses données à qui demandait à entrer, et pas encore remises (#933). */
+export const CLE_REPONSES_A_REMETTRE = 'entry_replies';
+/** Clé, dans l'état de l'instance, de la demande par laquelle elle attend d'entrer dans un groupe (#933). */
+export const CLE_DEMANDE_ENTREE = 'entry_request';
+/** Clé, dans l'état de l'instance, du secret de l'identité neuve avec laquelle elle demande à entrer : la sienne à l'accueil, pas avant (#933). */
+export const CLE_SECRET_DEMANDE = 'requested_identity_secret';
+/** Clé, dans l'état de l'instance, de l'`id` sous lequel elle se sait radiée, par un refus (#933). */
+export const CLE_IDENTITE_RADIEE = 'removed_identity';
+/** Ce qui ne vaut que pour cette instance et cette fois : une invitation, une demande d'entrée, leurs réponses (#933). */
+export const CLES_DE_L_ENTREE: readonly string[] = [CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_DEMANDE_ENTREE, CLE_SECRET_DEMANDE];
+
 /** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `format-11.ts`). */
 export const CLE_REPRISE = 'taken_over';
 
@@ -219,13 +232,13 @@ export function newSiteId(): string {
  * De l'ancienne, elle garde ce qui vaut encore : le nom de l'appareil, sa dernière synchronisation, la clé
  * du jeu (#740), l'identité et la liste du groupe (#932), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
  * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
- * l'état qu'elle a copié : elle redevient « jamais » ; ce qu'une reprise avait à dire (#818), que pour les données
+ * l'état qu'elle a copié : elle redevient « jamais » ; l'invitation et la demande d'entrée en cours s'oublient (#933) ; ce qu'une reprise avait à dire (#818), que pour les données
  * remplacées. L'état nomme encore son jeu de données : ouvert sur un
  * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
 export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
   const { [CLE_SAUVEGARDE]: _copie, [CLE_REPRISE]: _reprise, ...local } = instance.local ?? {};
-  for (const cle of CLES_DU_RELAIS) delete local[cle];
+  for (const cle of [...CLES_DU_RELAIS, ...CLES_DE_L_ENTREE]) delete local[cle];
   if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
   return {
     siteId,
