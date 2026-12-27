@@ -1177,6 +1177,63 @@ Dans #894 :
 
 Ce qui en est tiré : D108 ; D43, D51, D53 et D60 amendées ; un passé importé dans l'exemple.
 
+## 26 et 27 décembre 2026 · protéger l'appareil, relier appareils et LLM
+
+Dans #902, le 26 décembre :
+
+> Peut-on ajouter ou modifier le coeur pour que les donnees soient encryptees sur toutes les instances de l'utilisateur avec une passkey qu'il doit utiliser aussi pour déverrouiller l'appli (web ou apk) ?
+
+> Il y a déjà un mécanisme d'encryptage pour la synchro et pour le serveur
+
+> Il faut essayer de tout combiner si c'est utile, faire simple
+
+Puis, sur la conception :
+
+> Est-ce que ca reste compatible en multi utilisateurs
+
+À la limite dite dans la réponse, deux personnes dans le même profil de navigateur :
+
+> Par conception, il faut que l'on puisse partager certains comptes et tirelire d'un foyer avec 2 profils différents qui peuvent aussi avoir des comptes et tirelire cachés des autres profils. Idem pour le partage entre amis qui peut partager une tirelire sans compte d'hébergement à partir de plusieurs profiles.
+
+Réponses choisies, le même jour : la protection est obligatoire pour tous ; un appareil sans passkey compatible s'ouvre
+avec le code de secours ; « Une clé propre à chaque profil » ; sur les fichiers que l'on enregistre, « Non, les chiffrer » ;
+sur ce qui les ouvre, « Code, passkey ou appareil relié » ; sur la ligne de commande, « Garder chaque fichier tel quel » ; sur
+la version, « Dès la v0.6 ». Sur le verrouillage :
+
+> Paramètres sur délai
+
+Sur le budget JSON que l'on enregistre :
+
+> Il faut le chiffrer mais les llm doivent pouvoir accéder aux informations quand elles sont déchiffrées
+
+Sur l'accès d'un LLM, dans #902 et #921 :
+
+> Est-ce qu'à partir de la version cli tu seras en mesure de m'accompagner et d'utiliser l'application avec les données que j'aurais importées depuis l'apk ou la webapp ?
+
+> Je ne veux pas te fournir de code. A la limite, je suis ok pour te fournir une cle qui pourra être radiée
+
+> Pour llm, il faut un moyen de gérer les sessions qui peuvent se synchroniser à partir du réseau de confiance
+
+> Une session sur un nouvel appareil ou via une nouvelle instance peut se faire par passkey ou par approbation depuis une session ouverte et de confiance (équivalent du protocole matrix par exemple)
+
+> Matrix n'est qu'un exemple de concept
+
+> Syncthing est plus proche du p2p que l'on cher he
+
+Sur ce qu'un LLM écrit :
+
+> Il peu modifier mais une copie doit pouvoir permettre un retour en arrière
+
+Réponses choisies, les 26 et 27 décembre : sur le modèle qui relie appareils et LLM, « Identité par appareil, clé auto » ; sur
+la version, « Tout en v0.6 ».
+
+Sur la sauvegarde d'Android, dans #917, le 26 décembre :
+
+> On peut laisser les sauvegardes Android tant que rien n'est en clair
+
+Ce qui en est tiré : D107 ; D08, D58, D88 et D100 amendées ; C5 ; le glossaire (profil, clé du profil, passkey, code de
+secours) ; l'entrée `v0.6` du catalogue des versions. Ce qui relie les appareils et les LLM reste à écrire (#921).
+
 ## 27 décembre 2026 · un virement importé des deux relevés reste deux lignes
 
 À la question « Garder les deux lignes d'un virement importé des deux relevés, simplement reliées ? »,
