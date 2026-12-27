@@ -59,8 +59,11 @@ name: CI et livraison
 # - `etiquette` est hors harnais : il pose le tag d'une version forcée, sans rien vérifier.
 # - `production` lit hors des fichiers suivis : après le dépôt d'une version publiée, l'étape
 #   « Vérifier le site en ligne » (`verifier.sh`) lit le site déployé.
-# - `android` est hors harnais : il construit l'APK, sans rien vérifier ; s'il échoue, il dit dans le
-#   résumé de l'exécution que la release sort sans APK (#289).
+# - `cle-de-signature` est hors harnais : il dit si les secrets portent une clé de signature qui n'est pas
+#   la clé de test du dépôt (#914) ; sinon, `android` et `apk-de-la-release` ne partent pas, et son
+#   résumé dit pourquoi la release sort sans APK.
+# - `android` est hors harnais : il construit l'APK, et ne le transmet que signé par cette clé ; s'il
+#   échoue, il dit dans le résumé de l'exécution que la release sort sans APK (#289).
 # - `publication` est hors harnais : il publie la release du tag avec `tirelire-hebergement.zip` et
 #   `tirelire-ligne-de-commande.zip`. Il n'attend que ces deux archives et le tag posé, jamais l'APK (#289). Quand le porteur crée la release à
 #   la main dans GitHub, ce qui pose le tag, l'exécution du tag met cette release à jour au lieu d'en
@@ -98,8 +101,11 @@ on:
         type: boolean
         default: false
 
+# Par défaut, un job ne fait que lire (#914). N'écrivent que ceux qui posent un tag ou publient une
+# release — `etiquette`, `publication`, `apk-de-la-release` —, chacun par sa propre ligne. Un
+# commentaire de commit (`production`, `android`) ne demande que la lecture du contenu.
 permissions:
-  contents: write
+  contents: read
 
 # Sur une PR, un passage en Ready rend caduc celui d'avant ; un push sur `main` ou un tag ne
 # s'annule pas.
@@ -119,7 +125,7 @@ jobs:
     outputs:
       version_forcee: ${{ steps.version_forcee.outputs.nom }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # Toute l'histoire : le harnais du besoin se lit depuis la base commune avec `main` (#232),
           # et la tête de la PR doit contenir le dernier `main` (#237) ; les tags aussi, pour le nom
@@ -148,8 +154,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: node .githooks/attestation.mjs apres-fusion "$GITHUB_SHA" "$GITHUB_REPOSITORY" "$RUNNER_TEMP/attestation.json" "$GITHUB_STEP_SUMMARY"
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -159,7 +165,7 @@ jobs:
         id: typecheck
         run: pnpm typecheck
       - name: Transmettre les empreintes vertes
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: empreintes-vertes
           path: ${{ runner.temp }}/attestation.json
@@ -196,11 +202,11 @@ jobs:
       # obligatoires, pour qu'un test muet ne passe pas pour vert (D54, #59).
       TIRELIRE_STRICT: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # comme `prealables`
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -218,7 +224,7 @@ jobs:
       # Ce que `prealables` a trouvé vert ; sans lui (tag, version forcée), rien ne se télécharge, et
       # sans fichier le lanceur joue tout.
       - name: Empreintes vertes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: empreintes-vertes
           merge-multiple: true
@@ -267,7 +273,7 @@ jobs:
           printf '### %s\n\n- %s, %s : %s\n' "$NOM" "$NOM" "$SEUIL" "$v" >> "$GITHUB_STEP_SUMMARY"
       - name: Bilan des fichiers, si l'ensemble a rougi
         if: failure() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bilan-${{ matrix.id }}
           path: ${{ runner.temp }}/bilans
@@ -285,11 +291,11 @@ jobs:
     env:
       TIRELIRE_STRICT: '1'
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0 # comme `prealables`
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -297,7 +303,7 @@ jobs:
       # Ce que `prealables` a trouvé vert ; sans lui (tag, version forcée), rien ne se télécharge, et
       # sans fichier le lanceur joue tout.
       - name: Empreintes vertes
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: empreintes-vertes
           merge-multiple: true
@@ -346,7 +352,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Bilan des fichiers, si un test navigateur a rougi
         if: failure() && github.event_name == 'pull_request'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: bilan-navigateur
           path: ${{ runner.temp }}/bilans
@@ -368,9 +374,9 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -384,7 +390,7 @@ jobs:
           # Le nom d'une version forcée, que l'application affiche (#142) ; vide ailleurs.
           TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
         run: pnpm --filter @tirelire/hebergement assembler
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tirelire-hebergement
           path: apps/hebergement/tirelire-hebergement.zip
@@ -400,9 +406,9 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -412,7 +418,7 @@ jobs:
           # Le nom d'une version forcée, que l'archive dit comme l'application (#142) ; vide ailleurs.
           TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
         run: pnpm --filter @tirelire/ligne-de-commande assembler
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee
         with:
           name: tirelire-ligne-de-commande
@@ -449,7 +455,7 @@ jobs:
       VERIFIER_CERTIFICAT: ${{ vars.TIRELIRE_FTP_VERIFIER_CERTIFICAT || 'oui' }}
       NETTOYER: ${{ vars.TIRELIRE_FTP_NETTOYER || 'non' }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Secrets présents ?
         id: pret
         run: |
@@ -473,7 +479,7 @@ jobs:
 
       - name: Récupérer le site assemblé
         if: steps.pret.outputs.pret == 'oui'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: tirelire-hebergement
           path: ${{ runner.temp }}/archive
@@ -544,7 +550,7 @@ jobs:
         id: poussee
         if: startsWith(github.ref, 'refs/tags/v') && !inputs.version_forcee
         run: echo "nom=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: inputs.version_forcee
         with:
           fetch-depth: 0 # les tags, pour relire le nom
@@ -599,7 +605,7 @@ jobs:
       # de repli ; sans elle, le résumé dit que le site n'est pas vérifié en ligne.
       ADRESSE_SITE: ${{ vars.TIRELIRE_SITE_URL }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       - name: Secrets présents ?
         id: pret
         run: |
@@ -620,7 +626,7 @@ jobs:
 
       - name: Récupérer le site assemblé
         if: steps.pret.outputs.pret == 'oui'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: tirelire-hebergement
           path: ${{ runner.temp }}/archive
@@ -737,12 +743,12 @@ jobs:
       contents: read
     steps:
       # La version de la branche, telle que la PR la montre : son dernier commit.
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
-      - uses: actions/setup-node@v4
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
@@ -753,7 +759,7 @@ jobs:
           TIRELIRE_BASE: /pr-${{ github.event.pull_request.number }}/
           TIRELIRE_COMMIT: ${{ github.event.pull_request.head.sha }}
         run: pnpm --filter @tirelire/hebergement assembler
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: apercu-pr-${{ github.event.pull_request.number }}
           path: apps/hebergement/tirelire-hebergement.zip
@@ -761,32 +767,56 @@ jobs:
           # `depot-apercu.yml` le reprend, case cochée, si toute la CI de la PR a fini verte (#169, #175).
           retention-days: 7
 
-  android:
-    name: APK Android
-    needs: [prealables, test, etiquette]
-    # Le job le plus lourd : seulement à un tag, poussé ou posé pour une version forcée après le seuil 3
-    # vert (#274), plus à chaque fusion.
+  # Un APK ne se publie que signé par une clé que nous sommes seuls à avoir (#914) : celle du dépôt est
+  # publique. Sans les quatre secrets, ou avec la clé de test, la release sort sans APK (#289).
+  cle-de-signature:
+    name: Clé de signature de l'APK
+    needs: etiquette
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee)
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      publiable: ${{ steps.cle.outputs.publiable }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - name: Les secrets portent-ils une clé de publication ?
+        id: cle
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash apps/web/android/keystore/signature.sh cle "$RUNNER_TEMP/publication.p12"
+
+  android:
+    name: APK Android
+    needs: [prealables, test, etiquette, cle-de-signature]
+    # Le job le plus lourd : seulement à un tag, poussé ou posé pour une version forcée après le seuil 3
+    # vert (#274), plus à chaque fusion ; et seulement si une clé de publication le signe (#914).
+    if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee) && needs.cle-de-signature.outputs.publiable == 'oui'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
     outputs:
       version: ${{ steps.version.outputs.name }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4 # version lue dans package.json (packageManager)
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4.3.0 ; pnpm à la version de package.json (packageManager)
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: pnpm
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
+      - uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407 # v3.2.2
         with:
           # Rien à installer en plus : le paquet `tools`, demandé par défaut, n'existe plus chez Google et
           # faisait échouer l'action (#887) ; le serveur porte déjà `platform-tools`, et Gradle prend le reste.
           packages: ''
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@ed408507eac070d1f99cc633dbcf757c94c7933a # v4.4.3
       - run: pnpm install --frozen-lockfile
       - run: pnpm build
         env:
@@ -813,36 +843,29 @@ jobs:
           fi
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Clé de signature (secrets si présents, sinon clé de test)
-        id: keystore
+      - name: Clé de publication
         env:
-          KS_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-        run: |
-          if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "file=$RUNNER_TEMP/release.jks" >> "$GITHUB_OUTPUT"
-            echo "custom=true" >> "$GITHUB_OUTPUT"
-          else
-            echo "custom=false" >> "$GITHUB_OUTPUT"
-          fi
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: bash apps/web/android/keystore/signature.sh cle "$RUNNER_TEMP/publication.p12"
 
       - name: Construire l'APK
         working-directory: apps/web/android
         env:
           TIRELIRE_VERSION_CODE: ${{ steps.version.outputs.code }}
           TIRELIRE_VERSION_NAME: ${{ steps.version.outputs.name }}
-          TIRELIRE_KEYSTORE_FILE: ${{ steps.keystore.outputs.custom == 'true' && steps.keystore.outputs.file || '' }}
+          TIRELIRE_KEYSTORE_FILE: ${{ runner.temp }}/publication.p12
           TIRELIRE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TIRELIRE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           TIRELIRE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
-          # Les variables vides sont retirées pour laisser jouer les valeurs par défaut (clé de test).
-          for v in TIRELIRE_KEYSTORE_FILE TIRELIRE_KEYSTORE_PASSWORD TIRELIRE_KEY_ALIAS TIRELIRE_KEY_PASSWORD; do
-            [ -z "${!v}" ] && unset "$v"
-          done
           chmod +x gradlew
           set -o pipefail
           ./gradlew --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
+          # La signature se constate sur l'APK lui-même : jamais celle de la clé de test (#914).
+          bash keystore/signature.sh apk app/build/outputs/apk/release/app-release.apk
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/tirelire-${TIRELIRE_VERSION_NAME}.apk"
           echo "APK=$RUNNER_TEMP/tirelire-${TIRELIRE_VERSION_NAME}.apk" >> "$GITHUB_ENV"
 
@@ -860,17 +883,25 @@ jobs:
         if: failure()
         env:
           GH_TOKEN: ${{ github.token }}
+          SECRET_1: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          SECRET_2: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SECRET_3: ${{ secrets.ANDROID_KEY_ALIAS }}
         run: |
+          # GitHub masque les secrets dans ses journaux, pas dans un commentaire (#914).
+          journal=$(grep -vE '^\s*at |^\s*\.\.\. [0-9]+ more' "$RUNNER_TEMP/gradle.log" | tail -n 120)
+          for secret in "$SECRET_1" "$SECRET_2" "$SECRET_3"; do
+            [ -z "$secret" ] || journal=${journal//"$secret"/«secret»}
+          done
           {
             echo "La construction de l'APK a échoué (run ${GITHUB_RUN_NUMBER}). Fin du journal Gradle :"
             echo
             echo '```'
-            grep -vE '^\s*at |^\s*\.\.\. [0-9]+ more' "$RUNNER_TEMP/gradle.log" | tail -n 120
+            printf '%s\n' "$journal"
             echo '```'
           } > "$RUNNER_TEMP/comment.md"
           gh api "repos/${GITHUB_REPOSITORY}/commits/${GITHUB_SHA}/comments" -F body=@"$RUNNER_TEMP/comment.md" > /dev/null
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: tirelire-apk
           path: ${{ env.APK }}
@@ -884,17 +915,19 @@ jobs:
     needs: [hebergement, ligne-de-commande, etiquette]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # publier la release, y joindre ses fichiers
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Récupérer le site pour hébergement
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: tirelire-hebergement
           path: ${{ runner.temp }}/publication
 
       - name: Récupérer l'archive de la ligne de commande
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: tirelire-ligne-de-commande
           path: ${{ runner.temp }}/publication
@@ -910,7 +943,7 @@ jobs:
       # téléverse le fichier, au lieu d'en créer une autre.
       - name: Release taguée
         if: startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           # Le tag poussé, ou celui de la version forcée, posé par `etiquette` (#274).
           tag_name: ${{ needs.etiquette.outputs.nom }}
@@ -922,22 +955,25 @@ jobs:
           fail_on_unmatched_files: true
 
   # Le job n'existe que si `android` a construit l'APK : sans lui, la release reste telle que
-  # `publication` l'a publiée, et le résumé d'`android` le dit (#289). Ni le titre ni les notes de la
-  # release ne sont redonnés : l'action garde ceux de la release que `publication` vient de publier.
+  # `publication` l'a publiée, et le résumé d'`android` ou de `cle-de-signature` le dit (#289, #914). Ni
+  # le titre ni les notes de la release ne sont redonnés : l'action garde ceux de la release que
+  # `publication` vient de publier.
   apk-de-la-release:
     name: APK joint à la release
     needs: [etiquette, android, publication]
     if: startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee
     runs-on: ubuntu-latest
+    permissions:
+      contents: write # publier la release, y joindre ses fichiers
     steps:
       - name: Récupérer l'APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: tirelire-apk
           path: ${{ runner.temp }}/publication
 
       - name: Joindre l'APK à la release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2.6.2
         with:
           tag_name: ${{ needs.etiquette.outputs.nom }}
           files: ${{ runner.temp }}/publication/tirelire-${{ needs.android.outputs.version }}.apk
