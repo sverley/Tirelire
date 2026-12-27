@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -153,7 +154,7 @@ describe('[niveau 1] #677 — arrêter le versement d’une réserve (point 5)',
     expect(r.ok ? '' : r.message).not.toContain('Prime');
     b.s.removeNeed(n, 'arreter');
     expect(b.revenu()).toEqual(revenu);
-    expect(b.l.needs.map((x) => x.activeTo)).toEqual(['2026-06-30', undefined]);
+    expect(alive(b.l.needs).map((x) => x.activeTo)).toEqual(['2026-06-30', undefined]);
   });
   it('un revenu saisonnier s’arrête à la même date, et la question le dit', () => {
     const b = reserve(SAISON);

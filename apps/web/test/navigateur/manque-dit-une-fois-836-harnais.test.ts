@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LedgerStore, addDays } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 
 const SQL = await initSqlJs();
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
@@ -44,6 +44,7 @@ describe.skipIf(!navigateur)('[niveau 3] #836 · à 375 px', () => {
     await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
     await pause(1_500);
     await allerÀ(page, 'Bilan');
+    await choisirLecture(page, 'Où j’en suis');
     await pause();
   }, 120_000);
   afterAll(async () => {
@@ -61,7 +62,7 @@ describe.skipIf(!navigateur)('[niveau 3] #836 · à 375 px', () => {
   });
 
   it('« Reprendre cette fois seulement » ne déborde pas', async () => {
-    expect(await cliquer(page, 'À ajuster')).toBe(true);
+    expect(await choisirLecture(page, 'À ajuster')).toBe(true);
     await pause();
     expect(await page.evaluate(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.trim() === 'Reprendre cette fois seulement'))).toBe(true);
     const l = await largeur();

@@ -11,7 +11,7 @@ import * as coeur from '../src/index.js';
 import { COMMANDES, INTERNES } from '../bin/commandes.js';
 
 const RACINE = resolve(import.meta.dirname, '../../..');
-const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette']);
+const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette', 'exception']);
 
 /** Les noms que les fichiers de l'interface importent ou réexportent de `@tirelire/core`, types exclus. */
 function appeleesParLInterface(): Map<string, string[]> {
@@ -35,7 +35,7 @@ function appeleesParLInterface(): Map<string, string[]> {
 describe('[niveau 4] #530 · 7 et 8. Chaque fonction du cœur, faite par une commande ou déclarée interne', () => {
   const interface_ = appeleesParLInterface();
 
-  it('les fonctions de l’écran Bilan sont faites par une commande ; ce que l’interface appelle sans commande est déclaré pour afficher, saisir ou la dette', () => {
+  it('les fonctions de l’écran Bilan sont faites par une commande ; ce que l’interface appelle sans commande est déclaré pour afficher, saisir, la dette ou l’exception', () => {
     const faites = new Set<unknown>(COMMANDES.flatMap((c) => c.fait));
     for (const n of ['lastPeriods', 'readBudgetComparison', 'reviewCategories', 'reviewProvisionsAt', 'reviewReplenishments', 'automationsByRank', 'automationLabel', 'readBudgetAhead', 'readReviewAlerts', 'reviewAverage', 'reviewGap', 'reviewRowShown', 'adoptSuggestion', 'readDetectedSeries', 'seriesKey', 'reviseNeed'])
       expect(faites.has((coeur as Record<string, unknown>)[n]), n).toBe(true);

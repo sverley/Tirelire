@@ -29,7 +29,7 @@ import { transferDoubts } from './retours-virement.js';
 import { carryOccurrences, openFlowVersion, stopSpread, writeIncome, writtenIncome, type SpreadTarget } from './revenu-reparti.js';
 import { isSeasonal } from './saison.js';
 import type { LedgerKey } from './schema.js';
-import { newVersion } from './version-besoin.js';
+import { newVersion, writeNeed } from './version-besoin.js';
 import { closeFlow, inValidity, newFlowVersionId, versionsAfter } from './version-flux.js';
 
 /** Les attendus non reçus se cherchent depuis ce nombre de jours avant la première période lue (D12). */
@@ -392,5 +392,5 @@ function stopNeed(d: SpreadTarget, need: Need, end: Period['end']): void {
   const opening = alive(d.ledger.tirelires).find((t) => t.id === need.tirelireId)!.openingDate;
   const first = firstPeriodFrom(need.activeFrom ? maxDate(need.activeFrom, opening) : opening, d.ledger.settings.periodStartDay);
   if (first.start > end) d.remove('needs', need.id);
-  else d.upsert('needs', closeNeed(d.ledger, need, need.activeTo ? minDate(need.activeTo, end) : end));
+  else writeNeed(d, need, closeNeed(d.ledger, need, need.activeTo ? minDate(need.activeTo, end) : end));
 }

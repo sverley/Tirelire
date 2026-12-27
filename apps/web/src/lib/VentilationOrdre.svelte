@@ -22,6 +22,7 @@
     noms,
     charges,
     ecarts = new Map(),
+    parVirement = false,
     modifier,
     ouverte,
     edition,
@@ -34,6 +35,8 @@
     /** Sur une ventilation que le plan propose : la part des charges du compte d'accueil, que le reste sans part sert d'abord (#588). */
     charges?: AccountCharges | undefined;
     ecarts?: Map<Id, Cents>;
+    /** Les écarts se disent pour un virement : l'ordre n'est pas mensuel (#844). */
+    parVirement?: boolean;
     /** Ouvre la part `i` pour la corriger (#408, point 3). */
     modifier?: ((i: number) => void) | undefined;
     /** La part dont `edition` tient la place de la ligne. */
@@ -54,7 +57,7 @@
     {:else}
       {@const demande = !l.retiree && l.share.kind === 'fixed' && l.tirelireId ? ecarts.get(l.tirelireId) : undefined}
       {#snippet ligne()}
-        <div class="label">{l.nom || `Part ${i + 1} : à compléter`}<span class="sub">{l.forme}{#if l.retiree} · tirelire retirée : le budget ne lui demande plus rien{:else if demande !== undefined} · le budget demande {money(demande)} par période{/if}</span></div>
+        <div class="label">{l.nom || `Part ${i + 1} : à compléter`}<span class="sub">{l.forme}{#if l.retiree} · tirelire retirée : le budget ne lui demande plus rien{:else if demande !== undefined} · le budget demande {money(demande)} par {parVirement ? 'virement' : 'période'}{/if}</span></div>
         <div class="num {demande !== undefined || l.retiree ? 'neg' : ''}">{money(l.montant)}</div>
       {/snippet}
       {#if modifier}

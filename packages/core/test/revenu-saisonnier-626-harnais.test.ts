@@ -16,6 +16,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -96,7 +97,7 @@ function banc(asOf: ISODate = LE_5, startDay = 1) {
   const s = new IncomeChargesSection(cible as never);
   const ete = () => l.plannedFlows.find((f) => f.name.startsWith('Location'))!;
   const saison = () => seasonalIncome(l, ete())!;
-  const versements = () => l.needs.filter((x) => x.kind === 'payout').sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
+  const versements = () => alive(l.needs).filter((x) => x.kind === 'payout').sort((a, b) => (a.activeFrom ?? '').localeCompare(b.activeFrom ?? ''));
   const appliquer = (p: Patch) => {
     const { operations, subOperations } = applyPatchToLedger(l, p);
     l.operations.splice(0, Infinity, ...operations);

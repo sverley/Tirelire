@@ -4,6 +4,7 @@
   import { onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
+  import DivisionOrdres from '../lib/DivisionOrdres.svelte';
   import VentilationOrdre from '../lib/VentilationOrdre.svelte';
   import PanneauVentilation from '../lib/PanneauVentilation.svelte';
   import ExplicationVentilation from '../lib/ExplicationVentilation.svelte';
@@ -16,7 +17,8 @@
   import BarrePartagee from '../lib/graphiques/BarrePartagee.svelte';
   import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
   import { gesteDuPlan } from '../lib/avertissements';
-  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, orderAllocation, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, type Period, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
+  import { etatEnMots } from '../lib/etatOrdre';
+  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, orderCards, proposedCharges, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, orderAllocation, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, divisionOffered, type Period, type OrderReading, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -87,7 +89,8 @@
    * puis corrigeable pour coller à ce qui a réellement été posé. Ce que le budget demande, lui, se
    * recalcule seul. L'ordre s'enregistre avec la ventilation que le plan propose pour le montant
    * validé (D21, D60, #393) ; un compte qui a plusieurs ordres ne se voit proposer aucun
-   * enregistrement (#393, point 10).
+   * enregistrement (#393, point 10), sauf quand chacun se lit pour lui-même : ses gestes sont alors les
+   * siens (`orderCards`, #844). `ordreEdite` : le compte, ou cet ordre.
    */
   let ordreEdite = $state<string | undefined>(undefined);
   /** Ce qu'annonce le panneau (D59) : figé à l'ouverture, pour ne pas suivre la saisie en cours. */
@@ -97,10 +100,12 @@
 
   /*
    * La carte montre une somme, pas la liste des tirelires : quatre lignes de plus sur un téléphone
-   * noient le seul chiffre qu'on vient chercher. « Détail » les rend à qui les demande — et ce sera
-   * l'endroit où diviser le virement en plusieurs ordres.
+   * noient le seul chiffre qu'on vient chercher. « Détail » les rend à qui les demande, et offre de
+   * diviser le virement en plusieurs ordres (#25).
    */
   let detaille = $state<string[]>([]);
+  /** Le compte dont le panneau de division est ouvert (#25). */
+  let divise = $state<string | undefined>(undefined);
 
   function basculerDetail(t: PlanTransfer) {
     detaille = detaille.includes(t.accountId) ? detaille.filter((x) => x !== t.accountId) : [...detaille, t.accountId];
@@ -111,8 +116,8 @@
   /** Les noms des parts : les tirelires vivantes, et les retirées qu'un ordre enregistré nomme encore (#407, point 5). */
   const noms = $derived({ tirelires: alive(app.ledger.tirelires), categories: alive(app.ledger.categories), retirees: app.ledger.tirelires.filter((t) => t.deletedAt) });
 
-  function ouvrirOrdre(t: PlanTransfer, proposition: boolean) {
-    ordreEdite = t.accountId;
+  function ouvrirOrdre(t: PlanTransfer, proposition: boolean, cle: string) {
+    ordreEdite = cle;
     surProposition = proposition;
     const existant = soleOrder(app.ledger, t);
     titreOrdre = proposition ? `Enregistrer mon ordre permanent — ${t.accountName}` : `Corriger mon ordre — ${existant?.name ?? t.accountName}`;
@@ -124,6 +129,9 @@
    * et les gestes qu'elle offre (#545).
    */
   const gestes = (t: PlanTransfer) => planCardGestures(app.ledger, t);
+
+  /** Le nom d'un geste pour un lecteur d'écran : il nomme l'ordre, quand la carte en a plusieurs (#844). */
+  const nomDuGeste = (texte: string, ordre?: OrderReading) => (ordre ? `${texte} : « ${ordre.flowName} »` : undefined);
 
   /** Garde l'ordre tel quel, en un geste : rien de son montant ni de sa ventilation ne change (#205, points 1 et 2, I10). */
   function garderOrdre(t: PlanTransfer) {
@@ -169,10 +177,10 @@
     ordreEdite = undefined;
   }
 
-  function supprimerOrdre(t: PlanTransfer) {
+  function supprimerOrdre(t: PlanTransfer, nom?: string) {
     const id = t.bankOrder?.flowId;
     if (!id) return;
-    if (!confirm(`Supprimer l'ordre permanent vers « ${t.accountName} » ?\n\nÀ faire une fois qu'il est supprimé chez votre banque — sinon le virement continuera d'arriver sans être reconnu.`)) return;
+    if (!confirm(`Supprimer l'ordre permanent ${nom ? `« ${nom} » ` : ''}vers « ${t.accountName} » ?\n\nÀ faire une fois qu'il est supprimé chez votre banque — sinon le virement continuera d'arriver sans être reconnu.`)) return;
     app.remove('plannedFlows', id);
   }
 
@@ -189,6 +197,111 @@
         </div>
       {/each}
     </div>
+  {/if}
+{/snippet}
+
+{#snippet boutonDetail(t: PlanTransfer)}
+  <button class="btn small" onclick={() => basculerDetail(t)}>{detaille.includes(t.accountId) ? 'Masquer le détail' : 'Détail'}</button>
+{/snippet}
+
+<!-- L'ordre d'un compte, ou la somme des siens ; avec `ordre`, un de ses ordres lu pour lui-même (`orderCards`, #844). -->
+{#snippet ordrePermanent(t: PlanTransfer, ordre?: OrderReading)}
+  {@const offerts = gestes(t)}
+  {@const cle = ordre?.flowId ?? t.accountId}
+  {#if t.bankOrder}
+    {@const etat = bankOrderStatus(t, pasArrondi)}
+    {@const occurrence = t.bankOrder.occurrence}
+    <div class="row">
+      <div class="label">{#if ordre}<strong>{ordre.flowName}</strong>{:else}Ordre permanent chez la banque{/if}
+        {#if ordre && t.permanent > 0}<span class="sub">le budget lui demande {money(t.permanent)} par période</span>{/if}
+        <span class="sub">
+          {etatEnMots(etat, t.permanent, occurrence)}
+        </span>
+        {#if occurrence}<span class="sub">montant d’un virement, soit {money(t.bankOrder.amount)} par période</span>{/if}
+      </div>
+      <div class="num {t.bankOrder.drift === 0 || t.bankOrder.kept ? '' : 'neg'}">{money(occurrence?.amount ?? t.bankOrder.amount)}</div>
+    </div>
+    <!-- Chaque ordre enregistré, son nom, son montant et sa ventilation telle qu'elle est enregistrée (#394, point 3). -->
+    {#each recordedOrders(app.ledger, t) as f (f.id)}
+      <div class="ordre-enregistre">
+        {#if !ordre}<div class="row"><div class="label">{f.name}<span class="sub">enregistré</span></div><div class="num">{money(Math.abs(f.amount))}</div></div>{/if}
+        <VentilationOrdre montant={Math.abs(f.amount)} allocation={orderAllocation(f, app.ledger.categories)} compte={t.accountName} {noms} ecarts={signaledPartRequests(t)} parVirement={!!occurrence} />
+        <ConsigneOrdre ordre={f} />
+      </div>
+    {/each}
+  {/if}
+  {#if t.proposal && proposalShown(t)}
+    <!-- L'ordre que le plan propose (#394, points 2 et 5) : rien ne s'écrit avant le geste (I10). -->
+    <div class="proposition">
+      <div class="row"><div class="label">{t.bankOrder ? 'Ordre que le plan propose' : 'Ordre permanent proposé'}<span class="sub">arrondi au pas au-dessus de {money(t.bankOrder?.occurrence?.requested ?? t.permanent)}{#if t.bankOrder?.occurrence} par virement, soit {money(t.permanent)} par période{/if}</span></div><div class="num">{money(t.proposal.amount)}</div></div>
+      <VentilationOrdre montant={t.proposal.amount} allocation={t.proposal.allocation} compte={t.accountName} {noms} charges={proposedCharges(app.ledger, t)} />
+      {#each [proposedOrder(app.ledger, plan, t)].filter((x) => !!x) as aPoser (aPoser.flow.id)}<ConsigneOrdre ordre={aPoser.flow} libelleDejaDit={aPoser.labelAlreadyShown} />
+        {#if aPoser.postponed}<p class="small premier-virement" style="margin:0">{premierVirement(aPoser.postponed)}</p>{/if}
+      {/each}
+      {#if !t.bankOrder && virementsQuiSeProposent.get(t.accountId)?.length}
+        {@const virements = virementsQuiSeProposent.get(t.accountId)!}
+        <!-- Un virement importé vers ce compte peut devenir l'ordre (#435, point 9) : il se lit, avec sa proposition, sur l'écran Opérations. -->
+        <div class="virements-ordre">
+          <p class="small" style="margin:6px 0 2px">
+            {virements.length > 1 ? 'Ces virements importés vers' : 'Ce virement importé vers'} « {t.accountName} » {virements.length > 1 ? 'peuvent' : 'peut'} devenir votre ordre permanent :
+          </p>
+          {#each virements as v (v.operationId)}
+            <div class="row"><div class="label">{v.operationLabel}<span class="sub">du {shortDate(v.date)}</span></div><div class="num">{money(-v.amount)}</div></div>
+          {/each}
+          <div class="actions" style="margin:4px 0 0">
+            <button class="btn small" onclick={() => app.switchTab('operations')}>{virements.length > 1 ? 'Voir ces virements dans les opérations' : 'Voir ce virement dans les opérations'}</button>
+          </div>
+        </div>
+      {/if}
+    </div>
+  {/if}
+  <div class="actions" style="margin:6px 0 0">
+    {#if ordreEdite !== cle}
+      {#if offerts.includes('record')}
+        <button class="btn primary" onclick={() => validerProposition(t)}>Enregistrer mon ordre permanent</button>
+      {/if}
+      {#if offerts.includes('modifyBeforeRecord')}
+        <button class="btn small" onclick={() => ouvrirOrdre(t, true, cle)}>Modifier avant d’enregistrer</button>
+      {/if}
+      {#if offerts.includes('confirm')}
+        <button class="btn primary" aria-label={nomDuGeste('Confirmer mon nouvel ordre', ordre)} onclick={() => validerProposition(t)}>Confirmer mon nouvel ordre</button>
+      {/if}
+    {/if}
+    {#if offerts.includes('keep') && ordreEdite !== cle}
+      <button class="btn small" aria-label={nomDuGeste('Garder mon ordre tel quel', ordre)} onclick={() => garderOrdre(t)}>Garder mon ordre tel quel</button>
+    {:else if offerts.includes('resume')}
+      <button class="btn small" aria-label={nomDuGeste('Reprendre la proposition', ordre)} onclick={() => reprendreProposition(t)}>Reprendre la proposition</button>
+    {/if}
+    {#if !ordre && (t.breakdown.length || t.charges)}{@render boutonDetail(t)}{/if}
+    {#if offerts.includes('correct') && ordreEdite !== cle}
+      <button class="btn small" aria-label={nomDuGeste('Corriger mon ordre', ordre)} onclick={() => ouvrirOrdre(t, false, cle)}>Corriger mon ordre</button>
+    {:else if offerts.includes('remove')}
+      <button class="btn small danger" aria-label={nomDuGeste('Supprimer l’ordre enregistré', ordre)} onclick={() => supprimerOrdre(t, ordre?.flowName)}>Supprimer l’ordre enregistré</button>
+    {/if}
+  </div>
+  {#if !ordre && (t.bankOrder || t.proposal)}<ExplicationVentilation repliee />{/if}
+  {#if !ordre && hasOrderInstruction(app.ledger, t)}<ExplicationSuite repliee />{/if}
+  {#if ordreEdite === cle}
+    {@const depart = orderPanelStart(app.ledger, t, surProposition)}
+    <PanneauVentilation
+      titre={titreOrdre}
+      montant={depart.amount}
+      allocation={depart.allocation}
+      compte={t.accountName}
+      {noms}
+      charges={surProposition ? t.charges : undefined}
+      suivre={surProposition ? (m) => proposedOrderAllocation(plan, t, m) : undefined}
+      avis={surProposition ? (m) => avisDuPanneau(t, m) : undefined}
+      onenregistrer={(m, al) => enregistrerPanneau(t, m, al)}
+      onannuler={() => (ordreEdite = undefined)}
+    >
+      {#snippet aide()}
+        <p class="muted small" style="margin:0">
+          Le montant que <strong>votre ordre exécute chez votre banque</strong> — pas ce que le budget demande, qui se recalcule tout seul.
+          Proposé arrondi au-dessus de {money(t.bankOrder?.occurrence?.requested ?? t.permanent)} ; corrigez-le pour coller à ce que vous avez réellement posé.
+        </p>
+      {/snippet}
+    </PanneauVentilation>
   {/if}
 {/snippet}
 
@@ -270,7 +383,6 @@
         {#each t.labels as l (l)}{#if isPlainLabel(l)}<LibelleACopier libelle={l} />{:else}<MotifReconnu motif={l} />{/if}{/each}
       {/if}
       {#if t.permanent > 0 || t.bankOrder}
-        {@const offerts = gestes(t)}
         <div class="row">
           <div class="label">Virement permanent<span class="sub">somme des montants par période des tirelires placées là et des charges fixes payées de ce compte, moins les revenus qui y arrivent, recalculée</span></div>
           <div class="num">{money(t.permanent)}</div>
@@ -289,103 +401,39 @@
                 <div class="num">{money(b.cruise)}</div>
               </div>
             {/each}
+            {#if divise !== t.accountId && divisionOffered(plan, t)}
+              <div class="actions" style="margin:6px 0 0"><button class="btn small" onclick={() => (divise = t.accountId)}>Diviser en plusieurs ordres</button></div>
+            {/if}
           </div>
         {/if}
-        {#if t.bankOrder}
-          {@const etat = bankOrderStatus(t, pasArrondi)}
-          <div class="row">
-            <div class="label">Ordre permanent chez la banque
-              <span class="sub">
-                {#if etat?.kind === 'kept'}{etat.notRequested
-                    ? 'gardé tel quel, à surveiller : le budget ne le demande plus'
-                    : `gardé tel quel, à surveiller : le budget demande ${money(t.permanent)}`}{:else if etat?.kind === 'notRequested'}plus demandé par le budget : à supprimer chez la banque, puis ici{:else if etat?.kind === 'atBudget'}au montant du budget{:else if etat?.kind === 'withinRounding'}dans le pas d’arrondi du budget : rien à changer{:else if etat?.kind === 'toChange'}à passer à {money(etat.amount)} chez la banque, puis à confirmer ici{/if}
-              </span>
-            </div>
-            <div class="num {t.bankOrder.drift === 0 || t.bankOrder.kept ? '' : 'neg'}">{money(t.bankOrder.amount)}</div>
-          </div>
-          <!-- Chaque ordre enregistré, son nom, son montant et sa ventilation telle qu'elle est enregistrée (#394, point 3). -->
-          {#each recordedOrders(app.ledger, t) as f (f.id)}
-            <div class="ordre-enregistre">
-              <div class="row"><div class="label">{f.name}<span class="sub">enregistré</span></div><div class="num">{money(Math.abs(f.amount))}</div></div>
-              <VentilationOrdre montant={Math.abs(f.amount)} allocation={orderAllocation(f, app.ledger.categories)} compte={t.accountName} {noms} ecarts={signaledPartRequests(t)} />
-              <ConsigneOrdre ordre={f} />
+        {#if divise === t.accountId}<DivisionOrdres {plan} {t} onfermer={() => (divise = undefined)} />{/if}
+        {#if t.inSeveralOrders}
+          <p class="small ordres-meme-tirelire">
+            {t.inSeveralOrders.length > 1 ? 'Ces tirelires sont chacune dans plusieurs ordres' : 'Cette tirelire est dans plusieurs ordres'} vers ce compte : {t.inSeveralOrders.map((x) => `« ${x.tirelireName} »`).join(', ')}.
+            {#if !t.perOrder}Ces ordres se lisent en somme : aucun ne se compare pour lui-même.{/if}
+            Si le même ordre est enregistré deux fois, supprimez celui en trop{t.perOrder ? '' : ' à l’écran Flux prévus'}.
+          </p>
+        {/if}
+        {#if t.perOrder}
+          <!-- Chaque ordre du compte pour lui-même (#844) : sa demande, son état et ses gestes, dans son propre cadre. -->
+          {#each orderCards(t) as o, i (t.perOrder[i]!.flowId)}
+            <div class="ordre-du-compte" role="group" aria-label="Ordre « {t.perOrder[i]!.flowName} »" data-ordre-plan={t.perOrder[i]!.flowId}>
+              {@render ordrePermanent(o, t.perOrder[i])}
             </div>
           {/each}
-        {/if}
-        {#if t.proposal && proposalShown(t)}
-          <!-- L'ordre que le plan propose (#394, points 2 et 5) : rien ne s'écrit avant le geste (I10). -->
-          <div class="proposition">
-            <div class="row"><div class="label">{t.bankOrder ? 'Ordre que le plan propose' : 'Ordre permanent proposé'}<span class="sub">arrondi au pas au-dessus de {money(t.permanent)}</span></div><div class="num">{money(t.proposal.amount)}</div></div>
-            <VentilationOrdre montant={t.proposal.amount} allocation={t.proposal.allocation} compte={t.accountName} {noms} charges={t.charges} />
-            {#each [proposedOrder(app.ledger, plan, t)].filter((x) => !!x) as aPoser (aPoser.flow.id)}<ConsigneOrdre ordre={aPoser.flow} libelleDejaDit={aPoser.labelAlreadyShown} />
-              {#if aPoser.postponed}<p class="small premier-virement" style="margin:0">{premierVirement(aPoser.postponed)}</p>{/if}
-            {/each}
-            {#if !t.bankOrder && virementsQuiSeProposent.get(t.accountId)?.length}
-              {@const virements = virementsQuiSeProposent.get(t.accountId)!}
-              <!-- Un virement importé vers ce compte peut devenir l'ordre (#435, point 9) : il se lit, avec sa proposition, sur l'écran Opérations. -->
-              <div class="virements-ordre">
-                <p class="small" style="margin:6px 0 2px">
-                  {virements.length > 1 ? 'Ces virements importés vers' : 'Ce virement importé vers'} « {t.accountName} » {virements.length > 1 ? 'peuvent' : 'peut'} devenir votre ordre permanent :
-                </p>
-                {#each virements as v (v.operationId)}
-                  <div class="row"><div class="label">{v.operationLabel}<span class="sub">du {shortDate(v.date)}</span></div><div class="num">{money(-v.amount)}</div></div>
-                {/each}
-                <div class="actions" style="margin:4px 0 0">
-                  <button class="btn small" onclick={() => app.switchTab('operations')}>{virements.length > 1 ? 'Voir ces virements dans les opérations' : 'Voir ce virement dans les opérations'}</button>
-                </div>
-              </div>
-            {/if}
-          </div>
-        {/if}
-        <div class="actions" style="margin:6px 0 0">
-          {#if ordreEdite !== t.accountId}
-            {#if offerts.includes('record')}
-              <button class="btn primary" onclick={() => validerProposition(t)}>Enregistrer mon ordre permanent</button>
-            {/if}
-            {#if offerts.includes('modifyBeforeRecord')}
-              <button class="btn small" onclick={() => ouvrirOrdre(t, true)}>Modifier avant d’enregistrer</button>
-            {/if}
-            {#if offerts.includes('confirm')}
-              <button class="btn primary" onclick={() => validerProposition(t)}>Confirmer mon nouvel ordre</button>
-            {/if}
-          {/if}
-          {#if offerts.includes('keep') && ordreEdite !== t.accountId}
-            <button class="btn small" onclick={() => garderOrdre(t)}>Garder mon ordre tel quel</button>
-          {:else if offerts.includes('resume')}
-            <button class="btn small" onclick={() => reprendreProposition(t)}>Reprendre la proposition</button>
-          {/if}
+          {#each t.inNoOrder ?? [] as x (x.tirelireId)}
+            <div class="small dans-aucun-ordre" class:neg={x.signaled} data-tirelire={x.tirelireId}>
+              {x.tirelireName} : {money(x.amount)} par période, dans aucun ordre.
+              {#if divise !== t.accountId && divisionOffered(plan, t)}<div class="actions" style="margin:4px 0 0"><button class="btn small" aria-label="Ranger « {x.tirelireName} »" onclick={() => (divise = t.accountId)}>Ranger</button></div>{/if}
+            </div>
+          {/each}
           {#if t.breakdown.length || t.charges}
-            <button class="btn small" onclick={() => basculerDetail(t)}>{detaille.includes(t.accountId) ? 'Masquer le détail' : 'Détail'}</button>
+            <div class="actions" style="margin:6px 0 0">{@render boutonDetail(t)}</div>
           {/if}
-          {#if offerts.includes('correct') && ordreEdite !== t.accountId}
-            <button class="btn small" onclick={() => ouvrirOrdre(t, false)}>Corriger mon ordre</button>
-          {:else if offerts.includes('remove')}
-            <button class="btn small danger" onclick={() => supprimerOrdre(t)}>Supprimer l’ordre enregistré</button>
-          {/if}
-        </div>
-        {#if t.bankOrder || t.proposal}<ExplicationVentilation repliee />{/if}
-        {#if hasOrderInstruction(app.ledger, t)}<ExplicationSuite repliee />{/if}
-        {#if ordreEdite === t.accountId}
-          {@const depart = orderPanelStart(app.ledger, t, surProposition)}
-          <PanneauVentilation
-            titre={titreOrdre}
-            montant={depart.amount}
-            allocation={depart.allocation}
-            compte={t.accountName}
-            {noms}
-            charges={surProposition ? t.charges : undefined}
-            suivre={surProposition ? (m) => proposedOrderAllocation(plan, t, m) : undefined}
-            avis={surProposition ? (m) => avisDuPanneau(t, m) : undefined}
-            onenregistrer={(m, al) => enregistrerPanneau(t, m, al)}
-            onannuler={() => (ordreEdite = undefined)}
-          >
-            {#snippet aide()}
-              <p class="muted small" style="margin:0">
-                Le montant que <strong>votre ordre exécute chez votre banque</strong> — pas ce que le budget demande, qui se recalcule tout seul.
-                Proposé arrondi au-dessus de {money(t.permanent)} ; corrigez-le pour coller à ce que vous avez réellement posé.
-              </p>
-            {/snippet}
-          </PanneauVentilation>
+          <ExplicationVentilation repliee />
+          <ExplicationSuite repliee />
+        {:else}
+          {@render ordrePermanent(t)}
         {/if}
       {/if}
     </div>
@@ -444,3 +492,8 @@
 
   <BudgetParPeriode {geste} />
 {/if}
+
+<style>
+  .ordre-du-compte { border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px; margin: 8px 0; min-width: 0; overflow-wrap: anywhere; }
+  .dans-aucun-ordre, .ordres-meme-tirelire { margin: 6px 0; overflow-wrap: anywhere; }
+</style>

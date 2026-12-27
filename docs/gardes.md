@@ -316,7 +316,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -423,6 +423,19 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   le conflit qu'elle crée se montre à son tour ; en direct, l'échange attend jusqu'à dix minutes que les deux
   aient lu, et ce qui est écrit avant un échec est rendu, conflits compris (#224).
   Témoin rouge : « témoin rouge · un échange qui écrit avant de montrer »
+- **Harnais** · `packages/core/test/besoin-revise-deux-fois-848-harnais.test.ts` — un besoin révisé, ou clos et
+  rouvert par un autre geste, sur deux ou trois instances pour la même période reste un seul besoin : la
+  dernière écrite est retenue et le conflit se montre, par fichier, en direct et par le relais, de même par
+  la ligne de commande ; sur un seul appareil, réviser après avoir supprimé la version ouverte reprend la
+  ligne supprimée (#848, #855).
+  Témoin rouge : « témoin rouge · une version révisée sous un identifiant que chaque appareil tire au hasard »
+- **Harnais** · `packages/core/test/besoin-arrete-ou-refait-855-harnais.test.ts` — un besoin révisé sur une
+  instance et arrêté sur l'autre à la fin de la même période — par « arrêter », la date de fin du panneau, le
+  versement d'une réserve ou une proposition acceptée — prend sur deux ou trois instances l'état du dernier geste,
+  et le conflit se montre, par fichier, en direct et par le relais, de même par la ligne de commande ; arrêté des
+  deux côtés, sans conflit ; défait et refait d'un côté, un seul besoin vaut à une date ; un fichier de la `v0.4`
+  de même (#855).
+  Témoin rouge : « témoin rouge · un arrêt qui n’écrit que la fin du besoin »
 - **Harnais** · `packages/core/test/horloge-en-avance-604-harnais.test.ts` — avec une instance dont
   l'heure est très en avance, le compteur de l'horloge passe sa limite sans qu'aucune instance cesse
   d'échanger ou de rouvrir son fichier, l'ordre des écritures gardé, et l'appareil en avance est
@@ -530,8 +543,8 @@ Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/we
   Témoin rouge : « témoin rouge · une archive sans son module SQLite ne lit plus un fichier »
 - **Vérification manuelle** · `VM-I9-apk` — Si la PR touche la construction de l'application (ses
   dépendances, Vite, Capacitor, le projet Android, les jobs de la CI qui construisent ou publient) :
-  construire l'APK depuis la branche en local (`pnpm build`, `npx cap sync android`, puis
-  `./gradlew assembleRelease` dans `apps/web/android`). Sinon, et notamment si elle ne touche que des
+  construire l'APK depuis la branche en local (`TIRELIRE_APK=1 pnpm build`, `npx cap sync android`,
+  puis `./gradlew assembleRelease` dans `apps/web/android`). Sinon, et notamment si elle ne touche que des
   tests, de l'outillage ou de la documentation : dire dans le compte rendu du codeur pourquoi la construction
   n'est pas atteinte, et ce qui dépend de ce qu'elle change. L'APK n'est vérifié que par sa
   construction : son comportement réel n'est pas analysé tant que l'APK est de côté au catalogue
@@ -595,7 +608,7 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   exporte est faite par une commande de la table ou déclarée interne avec sa raison, au seul endroit
   du code où elles se déclarent, jamais les deux, ni deux fois, ni sans que le cœur l'exporte ; une
   fonction qu'un fichier de l'interface appelle n'est déclarée interne que pour afficher ou saisir,
-  ou pour la dette d'I12 ; un fichier de l'interface qui nomme le cœur sous une forme que le harnais
+  ou pour la dette ou l'exception d'I12 ; un fichier de l'interface qui nomme le cœur sous une forme que le harnais
   ne lit pas le fait rougir.
   Témoin rouge : « témoin rouge · une fonction exportée sans décision »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
@@ -604,7 +617,6 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · la synchronisation en direct par la ligne de commande (#564).
 - **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
@@ -691,7 +703,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -720,6 +732,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/li
   est saisi s'enregistre avant de quitter un jeu, et une saisie mise à l'abri dans l'un survit à l'usage d'un
   autre (#299).
   Témoin rouge : « témoin rouge · un jeu dont l’usage efface ce qu’un autre avait mis à l’abri »
+- **Harnais** · `apps/web/test/profil-908-harnais.test.ts`, `apps/web/test/navigateur/profil-908-harnais.test.ts` — protéger
+  ce que le navigateur garde n'en perd ni n'en change rien, saisie mise à l'abri comprise ; interrompu ou refusé, il
+  laisse tout comme avant, et ce qui est saisi pendant ce temps se garde ou se dit ; sous un profil, rien n'est gardé en clair et les garanties ci-dessus tiennent ; un profil
+  laisse intact ce qui est à un autre ; ce qui ne se déchiffre pas ne s'efface ni ne se remplace de soi-même (#908).
+  Témoin rouge : « témoin rouge · une protection en deux temps, interrompue entre les deux, qui mélange le clair et le chiffré »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater
@@ -787,6 +804,17 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   sauvegarde se rouvre avec tout ; une ventilation d'une version plus récente ne se redécoupe pas (D100,
   #43).
   Témoin rouge : « témoin rouge · une version plus ancienne qui écarte ce qu’elle ne comprend pas »
+- **Harnais** · `packages/core/test/reprise-version-precedente-818-harnais.test.ts`, `apps/web/test/reprise-version-precedente-818-harnais.test.ts` — un fichier au format 11, celui de la
+  `v0.4`, s'ouvre, dans l'application et par la ligne de commande, avec les mêmes opérations, soldes et
+  plan, sans être modifié ; ce que cette version tenait dans le navigateur aussi, sur un geste, et reste
+  tel quel sinon ; un fichier d'un autre format, ou qui ne respecte pas le sien, est refusé (D30, #818).
+  Témoin rouge : « témoin rouge · une reprise qui perd une opération de la version précédente »
+- **Harnais** · `packages/core/test/formats-publies-821-harnais.test.ts`, `apps/web/test/formats-publies-821-harnais.test.ts` — chaque format publié que
+  cette version doit lire s'ouvre avec les chiffres d'alors, lignes comprises, par le fichier, le paquet, le
+  budget JSON et ce que tenait le navigateur ; un format changé sans sa référence, ou une référence publiée
+  retouchée ou retirée, rougit en disant quoi faire ; un format plus récent est refusé avant toute écriture
+  (D30, D91, #821).
+  Témoin rouge : « témoin rouge · un format publié dont une opération ne se relit plus »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé

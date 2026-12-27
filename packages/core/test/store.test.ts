@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import { computePlan, emptyLedger, exampleLedger, LEDGER_KEYS, LedgerStore, normalizeLabel, operationKey, uuidv7 } from '../src/index.js';
+import { ledgerInReadingOrder } from '../src/ordre-des-lignes.js';
 
 const SQL = await initSqlJs();
 
@@ -38,7 +39,7 @@ describe('[niveau 0] harnais du registre · C5', () => {
     it('écrit, relit, et le plan est identique à celui calculé en mémoire', async () => {
       const s = await seeded('A');
       const loaded = s.load();
-      const fromMemory = computePlan(exampleLedger(), '2026-09-06');
+      const fromMemory = computePlan(ledgerInReadingOrder(exampleLedger()), '2026-09-06');
       const fromStore = computePlan(loaded, '2026-09-06');
       expect(fromStore.totals).toEqual(fromMemory.totals);
       expect(fromStore.transfers).toEqual(fromMemory.transfers);

@@ -105,7 +105,22 @@ function contrepartiesConnues(ledger: Ledger, reconnuesVers: Map<Id, Id>): Connu
   return [...parCle.values()];
 }
 
+/** Une opération qui n'a que ce texte : la même pour le même texte, pour que ce que les motifs y reconnaissent ne se relise pas. */
+const auTexte = new Map<string, Operation>();
+function operationAuTexte(texte: string): Operation {
+  let o = auTexte.get(texte);
+  if (!o) {
+    if (auTexte.size >= 1024) auTexte.clear();
+    auTexte.set(texte, (o = { label: texte, normalizedLabel: normalizeLabel(texte) } as Operation));
+  }
+  return o;
+}
+
 const cache = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFlow[]; doubts: TransferDoubt[] }>();
+
+/** Les mêmes comptes, pour ce que lit un doute : ni leur solde de départ ni leurs dates n'y changent rien. */
+const memesComptes = (a: Account[], b: Account[]): boolean =>
+  a === b || (a.length === b.length && a.every((x, i) => x === b[i] || (['id', 'name', 'kind', 'accountNumber', 'deletedAt'] as const).every((k) => x[k] === b[i]![k])));
 
 /**
  * Les opérations proposées comme virement interne avec un compte du foyer (#533, points 1 à 4), dans
@@ -120,7 +135,7 @@ const cache = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFlow
 export function transferDoubts(ledger: Ledger): TransferDoubt[] {
   ledger = lectureUnie(ledger);
   const vu = cache.get(ledger.operations);
-  if (vu && vu.accounts === ledger.accounts && vu.flows === ledger.plannedFlows) return vu.doubts;
+  if (vu && memesComptes(vu.accounts, ledger.accounts) && vu.flows === ledger.plannedFlows) return vu.doubts;
   const doubts = computeDoubts(ledger);
   cache.set(ledger.operations, { accounts: ledger.accounts, flows: ledger.plannedFlows, doubts });
   return doubts;
@@ -143,7 +158,7 @@ function computeDoubts(ledger: Ledger): TransferDoubt[] {
   const lire = (texte: string) => {
     let l = lectures.get(texte);
     if (!l) {
-      const faux = { label: texte, normalizedLabel: normalizeLabel(texte) } as Operation;
+      const faux = operationAuTexte(texte);
       l = connues.flatMap((c) => {
         const comment = c.reconnait(faux);
         return comment ? [{ c, comment }] : [];
@@ -232,7 +247,7 @@ export function operationsAsRead(ledger: Ledger): Operation[] {
   ledger = lectureUnie(ledger);
   const ops = ledger.operations;
   const vu = lecture.get(ops);
-  if (vu && vu.accounts === ledger.accounts && vu.flows === ledger.plannedFlows) return vu.operations;
+  if (vu && memesComptes(vu.accounts, ledger.accounts) && vu.flows === ledger.plannedFlows) return vu.operations;
   const retenus = transferDoubts(ledger).filter((d) => d.retainedAccountId);
   let operations = ops;
   if (retenus.length) {
@@ -261,6 +276,17 @@ export function operationsAsRead(ledger: Ledger): Operation[] {
   }
   lecture.set(ops, { accounts: ledger.accounts, flows: ledger.plannedFlows, operations });
   return operations;
+}
+
+/**
+ * `partie`, une partie des opérations d'un grand livre, se lira comme lui (#823, point 15) : `lues` rend, par leur
+ * identifiant, celles qu'il lit autrement (`operationsAsRead`). Les doutes s'y lisent ainsi une seule fois, et avec
+ * tout ce qui les départage.
+ */
+export function readPartAs(partie: Ledger, lues: Map<Id, Operation>): Ledger {
+  const operations = partie.operations.some((o) => lues.has(o.id)) ? markAsRead(partie.operations.map((o) => lues.get(o.id) ?? o)) : partie.operations;
+  lecture.set(partie.operations, { accounts: partie.accounts, flows: partie.plannedFlows, operations });
+  return partie;
 }
 
 /** Le grand livre tel que les calculs le lisent (`operationsAsRead`). */

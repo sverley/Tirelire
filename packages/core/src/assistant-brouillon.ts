@@ -35,11 +35,12 @@ import { applyAutomations, previewAutomations, type AutomationDiff } from './aut
 import { writeEcriture } from './ecran-operations.js';
 import { applyPatchToLedger } from './matching.js';
 import { settingProblem } from './formes.js';
-import { DEFAULT_SETTINGS, MAIN_ACCOUNT_ID, alive, standingOrderTarget, type AllocationLine, type Cents, type ISODate, type Ledger, type PlannedFlow, type Settings } from './model.js';
+import { DEFAULT_SETTINGS, MAIN_ACCOUNT_ID, alive, standingOrderTarget, type AllocationLine, type Cents, type ISODate, type Ledger, type Need, type PlannedFlow, type Settings } from './model.js';
 import { TABLES, rowProblem, type ColumnDef, type LedgerKey } from './schema.js';
 import { RowRefused, type LedgerStore } from './store.js';
 import { budgetSuggestions } from './suggestions.js';
 import type { PartNames } from './ventilation-ordre.js';
+import { stoppedSuccessor } from './version-besoin.js';
 import { withCarriedOperations } from './version-flux.js';
 
 /** Ce que porte toute ligne : son identifiant, et sa suppression logique quand sa table en a une. */
@@ -229,10 +230,12 @@ function lignesDuFichier(b: Brouillon, key: LedgerKey) {
 /**
  * Écrit une ligne, entière, dans le fichier : elle remplace celle qui porte le même identifiant, ou
  * s'ajoute à la fin de sa table. Une ligne que le dépôt refuserait d'écrire est refusée ici, au geste
- * qui la prépare, comme le dépôt l'aurait refusée.
+ * qui la prépare, comme le dépôt l'aurait refusée. La suite supprimée d'un besoin arrêté (#855) n'y entre pas :
+ * l'utilisateur ne l'a pas changée, et la validation l'écrit (`suitesDesArrets`).
  */
 export function ecrireDansLeBrouillon<K extends LedgerKey>(b: Brouillon, key: K, row: Ledger[K][number]): void {
   const ligne = row as unknown as Ligne;
+  if (key === 'needs' && ligne.deletedAt) return;
   verifier(key, ligne);
   const lignes = lignesDuFichier(b, key);
   const l = ligneBudgetDuModele(key as CleTableBudget, ligne as Ligne & Record<string, unknown>);
@@ -372,6 +375,18 @@ export function preparerValidation(projet: Ledger, b: Brouillon) {
 }
 
 /**
+ * La suite supprimée de chaque besoin que la validation arrête à la fin d'une période (#855), lue dans ce que le
+ * projet deviendra : un brouillon enregistré puis repris, même un autre mois, l'écrit donc aussi, et un arrêt défait n'en laisse pas.
+ */
+function suitesDesArrets(projet: Ledger, montre: Ledger): Need[] {
+  const apres = new Map(alive(montre.needs).map((n) => [n.id, n]));
+  return alive(projet.needs).flatMap((avant) => {
+    const n = apres.get(avant.id);
+    return (n?.activeTo && stoppedSuccessor(montre, n.activeTo, avant, n)) || [];
+  });
+}
+
+/**
  * Applique au projet la différence entre le fichier et l'état lu, par le cœur (#378) : tout, en une
  * seule suite d'écritures sans rien d'asynchrone entre elles. Ce que le projet a changé ailleurs et
  * que le fichier ne change pas reste ; une ligne changée des deux côtés prend la version de
@@ -390,8 +405,10 @@ export function validerLeBrouillon(store: LedgerStore, projet: Ledger, b: Brouil
   const montre = montrerLeBrouillon(projet, b);
   const portees = montre.operations.filter((o) => !lues.has(o));
   const reclassees = toucheLesAutomatismes(difference) ? applyAutomations(montre, projet.automations) : undefined;
+  const suites = suitesDesArrets(projet, montre);
   store.toutOuRien(() => {
     appliquerBudget(store, preparation);
+    for (const n of suites) store.upsert('needs', n);
     for (const o of portees) store.upsert('operations', o);
     if (reclassees) writeEcriture(store, reclassees);
   });

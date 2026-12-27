@@ -522,7 +522,7 @@ describe('[niveau 1] #544 · 3 à 8 et 11. Chaque geste, par la commande et par 
   it('7. réviser un besoin : clos à la fin de la période, un semblable ouvert au début de la suivante, en une proposition', async () => {
     const p = await memesLignes(FABRIQUE, ['reviser-besoin', '--besoin', 'f-courses-1', '--montant', '42000'], (c) => {
       const n = c.ledger.needs.find((x) => x.id === 'f-courses-1')!;
-      const { closed, opened } = reviseNeed(c.ledger, n, DATE, coeur.uuidv7());
+      const { closed, opened } = reviseNeed(c.ledger, n, DATE);
       const row = ok(saveNeedPanel(opened, { ...needPanelFields(opened, DATE), amount: 42000 }));
       c.d.upsert('needs', closed);
       c.d.upsert('needs', row);

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
+  alive,
   IncomeChargesSection,
   LEDGER_KEYS,
   LedgerStore,
@@ -329,7 +330,7 @@ describe('[niveau 2] #676 — un revenu réparti ou saisonnier (point 9)', () =>
     const [vieille, neuve] = b.versions('Prime');
     expect(vieille).toMatchObject({ activeTo: '2026-06-30', action: { tirelireId: b.l().tirelires[0]!.id } });
     expect(b.s.repartition(neuve!)?.status).toBe('offered');
-    expect(b.l().needs.filter((n) => n.kind === 'payout')).toMatchObject([{ activeTo: '2026-06-30' }]);
+    expect(alive(b.l().needs).filter((n) => n.kind === 'payout')).toMatchObject([{ activeTo: '2026-06-30' }]);
     expect(passe(b.l())).toEqual(avant);
     expect(reserve(b.l(), '2026-05-31')).toBe(solde31);
     // Répartie de nouveau dans la même période, la nouvelle version reprend la même réserve ; le passé ne bouge pas.

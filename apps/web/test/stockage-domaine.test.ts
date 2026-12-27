@@ -69,6 +69,7 @@ import {
   bankMultiAccountProfile,
   computePlan,
   exampleLedger,
+  LEDGER_KEYS,
   exportBundle,
   importBundle,
   memoryTransportPair,
@@ -470,7 +471,13 @@ function sansDemandeSatisfaite(plan: Plan): Plan {
  * Le grand livre sans le prélèvement de la taxe foncière, le 20 octobre, une fois constaté ce qu'il change depuis
  * #590 : 900,00 à ramener du livret, avant le 15 octobre. Le reste du plan est celui d'avant.
  */
-function sansRetour(date: string, lu: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+function sansRetour(date: string, relu: ReturnType<LedgerStore['load']>): ReturnType<LedgerStore['load']> {
+  // Les plans gardés listent les lignes dans l'ordre de l'exemple, celui du fichier d'alors ; les montants n'en dépendent pas (#879).
+  const lu = { ...relu };
+  for (const cle of LEDGER_KEYS) {
+    const rang = new Map(exampleLedger()[cle].map((x, i) => [x.id, i]));
+    (lu[cle] as Array<{ id: string }>) = [...relu[cle]].sort((a, b) => (rang.get(a.id) ?? -1) - (rang.get(b.id) ?? -1));
+  }
   // Le matelas ajouté à l'exemple par #757 (D98) n'était pas dans ces plans : sans lui, tout le reste en est inchangé.
   const l = { ...lu, needs: lu.needs.filter((n) => n.kind !== 'buffer') };
   if (date !== '2026-10-20') return l;

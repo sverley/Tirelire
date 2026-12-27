@@ -7,7 +7,7 @@
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
-import { allerÀ, cliquer, navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, ouvrirLExemple, ouvrirLeSite, type Site, choisirLecture } from '../harnais.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
 const CIBLE = 44;
@@ -15,17 +15,6 @@ const TEXTE = 12;
 const CONTRASTE = 4.5;
 const ÉCART_DESTRUCTIF = 12;
 const GROUPES = ['Où j’en suis', 'À ajuster', 'Ce qui a été dépensé'];
-
-/** Va au groupe du Bilan dont le bouton commence par `groupe`. */
-async function groupe(page: Page, nom: string): Promise<boolean> {
-  const fait = await page.evaluate((n: string) => {
-    const b = [...document.querySelectorAll('main [data-groupes] button')].find((x) => (x.textContent ?? '').trim().startsWith(n));
-    (b as HTMLButtonElement | undefined)?.click();
-    return !!b;
-  }, nom);
-  await new Promise((r) => setTimeout(r, 200));
-  return fait;
-}
 
 describe.skipIf(!navigateur)('[niveau 1] #473 · point 9 — le Bilan en trois groupes, sur un téléphone (C9)', () => {
   let site: Site;
@@ -42,7 +31,7 @@ describe.skipIf(!navigateur)('[niveau 1] #473 · point 9 — le Bilan en trois g
         const page = await ouvrirLExemple(site, largeur);
         try {
           await allerÀ(page, 'Bilan');
-          expect(await groupe(page, nom), `pas de groupe « ${nom} »`).toBe(true);
+          expect(await choisirLecture(page, nom), `pas de groupe « ${nom} »`).toBe(true);
           if (nom === 'Où j’en suis') expect(await cliquer(page, 'Détail ·'), 'aucun détail à déplier').toBe(true);
           const mise = await page.evaluate(mesurer);
           expect(mise.clientWidth).toBe(largeur);

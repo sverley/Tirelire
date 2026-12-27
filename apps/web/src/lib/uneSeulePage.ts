@@ -67,7 +67,7 @@ export class UneSeulePage {
   private figee = false;
 
   constructor(
-    private readonly nom: string,
+    readonly nom: string,
     private readonly navigateur: Navigateur = navigateurCourant(),
     private readonly patience = PATIENCE,
   ) {
@@ -97,17 +97,22 @@ export class UneSeulePage {
    * rendue : ce que cette page écrirait encore doit alors être refusé (`scellerLEtat`, `db.ts`).
    */
   async prendre(): Promise<boolean> {
+    if (await this.obtenir(this.patience.cession)) return false;
+    await this.demander({ steal: true });
+    return true;
+  }
+
+  /** Demande la main à la page qui la tient, sans la lui retirer. Faux si elle ne l'a pas rendue au bout de `attente`. */
+  async obtenir(attente: number): Promise<boolean> {
     this.ecouter();
     const arret = new AbortController();
-    const delai = setTimeout(() => arret.abort(), this.patience.cession);
+    const delai = setTimeout(() => arret.abort(), attente);
     const rappel = setInterval(() => this.dire('cession'), this.patience.rappel);
     this.dire('cession');
     const rendue = await this.demander({ signal: arret.signal });
     clearTimeout(delai);
     clearInterval(rappel);
-    if (rendue !== false) return false;
-    await this.demander({ steal: true });
-    return true;
+    return rendue !== false;
   }
 
   /** Rend la main, si cette page la tient. */

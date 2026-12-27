@@ -236,7 +236,8 @@ function verifierRienEcrit(avant: string, apres: string): void {
  * sauf la ventilation d'une copie, qui pointe l'opération copiée avec elle.
  */
 function source(store: LedgerStore, cle: Cle): Ligne {
-  const rs = lignes(store, cle);
+  // Toujours la même ligne, quel que soit le nom que les gestes lui donnent (#879).
+  const rs = lignes(store, cle).sort((a, b) => (a.id < b.id ? -1 : 1));
   if (cle === 'accounts') return rs.find((r) => r['kind'] !== 'principal')!;
   return rs[0]!;
 }
@@ -430,12 +431,13 @@ describe('[niveau 0] I8, C8 · harnais du registre : le fichier est un état, sy
       const b = await instance();
       await direct(b, c);
       horsLigne(a, b);
-      ecrire(c, 'categories', { ...lignes(c, 'categories')[2]!, name: 'Vue par C' });
+      const vue = lignes(c, 'categories')[2]!;
+      ecrire(c, 'categories', { ...vue, name: 'Vue par C' });
       await direct(a, c);
       await direct(b, c);
       await direct(a, c);
       verifierHorsLigne(a, b, c);
-      verifierPresent(a, 'categories', lignes(c, 'categories')[2]!.id, { name: 'Vue par C' });
+      verifierPresent(a, 'categories', vue.id, { name: 'Vue par C' });
     });
   });
 
@@ -470,9 +472,10 @@ describe('[niveau 0] I8, C8 · harnais du registre : le fichier est un état, sy
       verifierPresent(restauree, 'categories', 'cat-apres-sauvegarde', {});
       verifierPresent(p, 'accounts', compte.id, { name: 'Reçu par P' });
 
-      ecrire(restauree, 'needs', { ...lignes(restauree, 'needs')[0]!, name: 'Écrit après la restauration' });
+      const besoin = lignes(restauree, 'needs')[0]!;
+      ecrire(restauree, 'needs', { ...besoin, name: 'Écrit après la restauration' });
       await direct(restauree, p);
-      verifierPresent(p, 'needs', lignes(restauree, 'needs')[0]!.id, { name: 'Écrit après la restauration' });
+      verifierPresent(p, 'needs', besoin.id, { name: 'Écrit après la restauration' });
       verifierConvergence(restauree, p);
     });
   });

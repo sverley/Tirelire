@@ -31,7 +31,7 @@ import { emptyPatch, type Patch } from './matching.js';
 import { EditError } from './edit.js';
 import { smoothingPatch, type SmoothingPart } from './shortfall.js';
 import { readBudgetPeriod } from './lecture-budget.js';
-import { newVersion } from './version-besoin.js';
+import { newVersion, stoppedSuccessor } from './version-besoin.js';
 import { acceptCorrection, correctionMagnitude, correctionNow, refusalStands, type CorrectionSubject, type CorrectionWrite, type RefusableCorrection, type RefusableProposal } from './contredits.js';
 import {
   cushionProposal,
@@ -468,8 +468,11 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
       const { need } = needAndTirelire(ledger, found.x.needId);
       const { season } = found.x;
       const flow = season && alive(ledger.plannedFlows).find((f) => f.id === season.flowId);
-      if (season?.stopsOn) out.needs = [{ ...need, activeTo: season.stopsOn }];
-      else out.needs = newVersion(ledger, need, found.from, { amount: found.x.proposedAmount });
+      if (season?.stopsOn) {
+        const closed = { ...need, activeTo: season.stopsOn };
+        const stopped = stoppedSuccessor(ledger, today, need, closed);
+        out.needs = stopped ? [stopped, closed] : [closed];
+      } else out.needs = newVersion(ledger, need, found.from, { amount: found.x.proposedAmount });
       // Une saison change aussi le total de son revenu, ou l'arrête (#626, point 7).
       if (season && flow) out.flows = [season.stopsOn ? { ...flow, activeTo: season.stopsOn } : { ...flow, amount: season.proposedMonth }];
       break;

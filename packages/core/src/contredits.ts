@@ -24,6 +24,7 @@ import { newFlowVersionId, closeFlow, carriedOperations } from './version-flux.j
 import { amountWithinTolerance, knownUntil } from './matching.js';
 import { computePlan } from './plan.js';
 import { hasBudget } from './lecture-budget.js';
+import { transferAdvance } from './avance-virement.js';
 import { pairGaps } from './retours-echeance.js';
 import { ANY_DATE, averagedSpending, calibrate, completePeriods, historyStart, isTirelireLine, provisionPayments, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations, recurringPerPeriod, type PeriodSpend, type ProvisionReview } from './review.js';
 import { dueDateShortfalls, type SmoothingPart } from './shortfall.js';
@@ -457,10 +458,20 @@ function gapBetween(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map
   return gaps.find((g) => g.fromAccountId === pair.fromAccountId && g.toAccountId === pair.toAccountId);
 }
 
-/** Cet écart y est-il « à faire » ? */
-function gapOpen(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents> | undefined, pair: AccountPair): boolean {
-  return position !== undefined && gapBetween(ledger, idx, e, position, pair)?.status === 'todo';
+/**
+ * Cet écart y est-il « à faire » ? Ce qui a été viré en avance n'en est pas (D20, #845) : l'avance de la veille de `day`,
+ * ou, `day` étant celui d'un virement, celle de ce jour, sans la dotation de sa période, que la position ne compte pas.
+ */
+function gapOpen(ledger: Ledger, idx: LedgerIndex, e: Tirelire, position: Map<Id, Cents> | undefined, pair: AccountPair, day: ISODate, arrival = false): boolean {
+  const gap = position && gapBetween(ledger, idx, e, position, pair);
+  if (gap?.status !== 'todo' || pair.toAccountId !== idx.principal?.id) return gap?.status === 'todo';
+  const avant = addDays(arrival ? budgetPeriodContaining(day, idx.startDay).start : day, -1);
+  const rest = gap.amount - transferAdvance(e, idx, pair.fromAccountId, arrival ? day : avant, avant);
+  return rest > 0 && rest >= (ledger.settings.transferThreshold ?? 0);
 }
+
+/** L'écart est-il « à faire » au début de cette période, avant sa dotation ? */
+const gapOpenBefore = (ledger: Ledger, idx: LedgerIndex, e: Tirelire, p: Period, pair: AccountPair): boolean => gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, p), pair, p.start);
 
 export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementAdjustmentProposal[] {
   if (nothingToSay(ledger) || !alive(ledger.tirelires).some((t) => t.placement.length > 0)) return [];
@@ -474,7 +485,7 @@ export function placementAdjustments(ledger: Ledger, today: ISODate): PlacementA
     const e = idx.tireliresById.get(g.tirelireId)!;
     if (g.status !== 'todo' || g.before || e.placement.length === 0 || out.some((x) => x.tirelireId === e.id)) continue;
     if (!known(g.fromAccountId) && !known(g.toAccountId)) continue;
-    if (![lue, precedente].every((p) => gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, p), g)) || arrivals(e, idx, g.toAccountId, precedente.start, today).length > 0) continue;
+    if (![lue, precedente].every((p) => gapOpenBefore(ledger, idx, e, p, g)) || arrivals(e, idx, g.toAccountId, precedente.start, today).length > 0) continue;
     // Un compte clos ne se propose pas au placement, même si l'argent y est encore (#12).
     const position = new Map([...tirelireComponents(e, idx, today)].filter(([id]) => !idx.closedAccounts.has(id)));
     if (position.size === 0 || [...position].some(([id, amount]) => amount < 0 || !idx.accountsById.has(id))) continue;
@@ -617,7 +628,7 @@ function sameGap(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposal,
   if (refused) return refused.fromAccountId === x.fromAccountId && refused.toAccountId === x.toAccountId;
   const idx = indexLedger(ledger, today);
   const e = idx.tireliresById.get(x.tirelireId)!;
-  return gapOpen(ledger, idx, e, componentsBeforeDotation(e, idx, budgetPeriodContaining(then, ledger.settings.periodStartDay)), x);
+  return gapOpenBefore(ledger, idx, e, budgetPeriodContaining(then, ledger.settings.periodStartDay), x);
 }
 
 /**
@@ -653,15 +664,14 @@ function gapFilled(ledger: Ledger, today: ISODate, x: PlacementAdjustmentProposa
   const e = idx.tireliresById.get(x.tirelireId)!;
   const known = [x.fromAccountId, x.toAccountId].map((id) => knownUntil(ledger, id, today) ?? '').sort()[1]!;
   const geste = budgetPeriodContaining(a.date, startDay);
-  const closed = (position: Map<Id, Cents> | undefined) => position !== undefined && !gapOpen(ledger, idx, e, position, x);
-  for (let p = nextPeriod(geste, startDay); p.start <= today && p.start <= known; p = nextPeriod(p, startDay)) if (closed(componentsBeforeDotation(e, idx, p))) return true;
+  for (let p = nextPeriod(geste, startDay); p.start <= today && p.start <= known; p = nextPeriod(p, startDay)) if (componentsBeforeDotation(e, idx, p) && !gapOpenBefore(ledger, idx, e, p, x)) return true;
   return arrivals(e, idx, x.toAccountId, geste.start, today).some((date) => {
     const p = budgetPeriodContaining(date, startDay);
     const position = componentsBeforeDotation(e, idx, p);
     if (!position) return false;
     for (const entry of idx.entriesByTirelire.get(e.id) ?? [])
       if (entry.date >= p.start && entry.date <= date) for (const f of entry.effects) position.set(f.accountId, (position.get(f.accountId) ?? 0) + f.amount);
-    return closed(position);
+    return !gapOpen(ledger, idx, e, position, x, date, true);
   });
 }
 

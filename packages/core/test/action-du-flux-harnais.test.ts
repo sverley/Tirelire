@@ -61,6 +61,7 @@ import {
   type Tirelire,
   type PlannedFlow,
 } from '../src/index.js';
+import { ledgerInReadingOrder } from '../src/ordre-des-lignes.js';
 import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
@@ -437,7 +438,7 @@ describe('[niveau 0] #393 · 14. deux instances de formats différents (C8)', ()
       expect(Buffer.from(b.export()).equals(avant)).toBe(true);
     }
     expect(importBundle(b, paquet).applied).toBeGreaterThan(0);
-    expect(b.load().plannedFlows.filter((f) => !f.deletedAt).map((f) => [f.id, f.action])).toEqual(exampleLedger().plannedFlows.map((f) => [f.id, f.action]));
+    expect(b.load().plannedFlows.filter((f) => !f.deletedAt).map((f) => [f.id, f.action])).toEqual(ledgerInReadingOrder(exampleLedger()).plannedFlows.map((f) => [f.id, f.action]));
   });
 });
 

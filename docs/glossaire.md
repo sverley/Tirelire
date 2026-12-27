@@ -10,7 +10,7 @@ parlent.
 # Le produit
 
 
-Ces définitions viennent de l'analyse du besoin du 6 septembre 2026, corrigées du modèle d'aujourd'hui
+Ces définitions viennent de l'analyse du besoin du 6 septembre 2026, corrigées du modèle de données d'aujourd'hui
 (D19, I2 : une tirelire se répartit sur plusieurs comptes).
 
 ## Compte principal
@@ -67,6 +67,13 @@ partir d'une date.
 Ce qui reste d'un compte réel une fois retirées les composantes qu'il héberge. Calculé, jamais saisi :
 pour chaque compte, solde bancaire = composantes hébergées + non affecté (I2). C'est un solde, à une
 date : il se lit dans le **suivi**, jamais comme un montant de la période (D96).
+
+## Avance
+
+Ce que des virements du compte principal ont apporté sur un compte, pour une tirelire, de plus que ce qu'elle avait à y
+mettre au jour de chacun, tant que ses dotations suivantes ne l'ont pas rattrapé (D20). Elle est à surveiller, et non à
+ramener : il restera d'autant moins à virer les mois suivants. À ne pas confondre avec ce qu'une dépense payée du
+compte principal demande de ramener, ni avec ce qu'une **réserve en attente** avance au budget.
 
 ## Train de vie
 
@@ -208,7 +215,9 @@ deux opérations importées, qui comptent toutes les deux (D88, #578).
 ## Appariement
 
 Le lien entre les deux côtés d'un virement interne, un débit et un crédit de deux comptes suivis : chacun
-désigne l'autre, de sorte que le virement ne compte qu'une fois (D88). Il se fait sans confirmation
+désigne l'autre, de sorte que le virement ne compte qu'une fois (D88). Il n'a qu'une répartition entre les
+tirelires, celle d'une seule de ses deux lignes, que chacune montre et que l'on corrige depuis l'une ou l'autre
+(D19, #857). Il se fait sans confirmation
 seulement quand la destination du virement est connue — un compte que l'utilisateur a désigné, ou que
 reconnaît le libellé d'un ordre enregistré vers lui (D11) —, et se propose sinon. À ne pas confondre avec
 le **rapprochement**, le lien entre deux opérations qui désignent le même mouvement.
@@ -287,7 +296,7 @@ reçue » (D12) n'en est pas un : elle cesse de compter dans le solde prévu, qu
 
 La partie de l'application qui lit le réel à une date : soldes réels et prévus des comptes et des
 tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
-exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une échéance (D20), règlements —,
+exceptionnel, à rapatrier, écarts entre comptes, dont le retour avant une échéance (D20), règlements, avances —,
 et les propositions d'ajustement qu'il en tire. Il vit dans le Bilan (D96). À ne pas confondre avec un compte **suivi**, qui porte des
 opérations importées (D88).
 
@@ -342,22 +351,26 @@ L'intervalle sur lequel se lit un budget : de date de paie à date de paie, ou l
 
 ## Rapport
 
-La lecture d'un projet à une date, selon un **patron** (D101) : des **blocs**, dans l'ordre du patron, et ce
+La lecture d'un projet à une date, selon un **modèle de rapport** (D101) : des **blocs**, dans l'ordre du modèle, et ce
 qui a été laissé de côté. Il ne se stocke pas et n'écrit rien.
 
-## Patron
+## Modèle de rapport
 
 Ce qui compose un **rapport** (D101) : un nom, une phrase, une liste ordonnée de **blocs** avec leurs options,
-et, s'il en a un, un **périmètre**. C'est une donnée : le modifier ne demande pas de code. Un patron livré avec
-l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler, ou **dédié** à un usage, et
-se lit avec un périmètre.
+et, s'il en a un, un **périmètre**. Il se dit **modèle** ensuite. C'est une donnée : le modifier ne demande pas de
+code. Un modèle livré avec l'application ne porte rien d'un projet. Il est **général**, et se lit sans rien régler,
+ou **dédié** à un usage, et se lit avec un périmètre.
 
-Selon d'où il vient, un patron est :
+Selon d'où il vient, un modèle est :
 
-- **fourni** : un patron de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
-- **lié** : un patron de l'utilisateur qui suit un patron fourni ; le fichier garde le lien, le nom et le
+- **fourni** : un modèle de l'application ; il n'est pas dans le fichier et ne se modifie pas ;
+- **lié** : un modèle de l'utilisateur qui suit un modèle fourni ; le fichier garde le lien, le nom et le
   périmètre, et le reste suit les mises à jour de l'application ;
-- **personnel** : un patron de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+- **personnel** : un modèle de l'utilisateur, gardé en entier ; une mise à jour n'y change rien.
+
+Il ne se confond pas avec le **modèle de langage**, celui que le service du copilote fait tourner, toujours nommé
+en entier dans l'application. Les commandes de la ligne de commande, leurs options et le code gardent « patron » :
+c'est l'exception à « Un terme employé ici vaut partout ailleurs ».
 
 ## Bloc
 

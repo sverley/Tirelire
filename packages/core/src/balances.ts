@@ -26,6 +26,7 @@ import { addDays } from './dates.js';
 import { rolloverOn } from './report.js';
 import { countedLines, liveSubOperations, type CountedLine } from './suboperations.js';
 import { operationsAsRead } from './retours-virement.js';
+import { estRepartie, retainedSide, sharedLines, transferPairs } from './repartition-virement.js';
 import { tracksOperations, unknownBalanceAccounts } from './matching.js';
 // En dernier : il lit, à son chargement, des modules que `matching.js` doit avoir chargés avant lui.
 import { expectedReserves } from './reserve-attendue.js';
@@ -44,7 +45,7 @@ export interface TirelireEntry {
   line: CountedLine;
   /** Date à laquelle elle compte dans la tirelire : celle de la ligne (#184). */
   date: ISODate;
-  /** Effets par compte (un pour une dépense, deux pour un virement dont l'autre côté n'est pas importé). */
+  /** Effets par compte (un pour une dépense, deux pour un virement interne). */
   effects: ComponentEffect[];
   /** Effet net sur le solde de la tirelire. */
   effect: Cents;
@@ -124,7 +125,10 @@ export interface LedgerIndex {
   operationsById: Map<Id, Operation>;
   /** Sous-opérations vivantes par opération, tous niveaux (`liveSubOperations`). */
   subOperationsByOperation: Map<Id, SubOperation[]>;
-  /** Lignes comptées par opération (`countedLines`), une pour une opération sans sous-opération. */
+  /**
+   * Lignes comptées par opération (`countedLines`), une pour une opération sans sous-opération. Un virement
+   * apparié n'a qu'une répartition (#857) : la ligne qui ne la porte pas la lit de l'autre, dans son signe.
+   */
   linesByOperation: Map<Id, CountedLine[]>;
   /** Écritures vivantes par tirelire, effets déjà calculés, triées par date. */
   entriesByTirelire: Map<Id, TirelireEntry[]>;
@@ -182,6 +186,7 @@ export function indexLedger(ledger: Ledger, placementDate?: ISODate): LedgerInde
   }
   const linesByOperation = new Map<Id, CountedLine[]>();
   for (const op of operationsById.values()) linesByOperation.set(op.id, countedLines(op, subOperationsByOperation.get(op.id) ?? []));
+  const lisentLAutre = readTransfersOnce(operationsById, linesByOperation, tireliresById);
   const principal = [...accountsById.values()].find((a) => a.kind === 'principal');
   const idx: LedgerIndex = {
     accountsById,
@@ -211,11 +216,12 @@ export function indexLedger(ledger: Ledger, placementDate?: ISODate): LedgerInde
     designations.set(answer.operationId, need ? { needId: need.id, kind: need.kind } : {});
   }
   for (const [opId, lines] of linesByOperation) {
+    if (lisentLAutre.has(opId)) continue;
     const op = operationsById.get(opId)!;
     for (const line of lines) {
       const env = line.tirelireId ? tireliresById.get(line.tirelireId) : undefined;
       if (!env) continue;
-      const effects = lineEffects(op, line, idx);
+      const effects = lineEffects(op, line);
       const entry: TirelireEntry = { operation: op, line, date: line.date, effects, effect: effects.reduce((s, x) => s + x.amount, 0) };
       const arr = idx.entriesByTirelire.get(env.id);
       if (arr) arr.push(entry);
@@ -235,26 +241,42 @@ export function indexLedger(ledger: Ledger, placementDate?: ISODate): LedgerInde
 }
 
 /**
+ * Un virement apparié ne compte qu'une fois dans les tirelires (#857, points 1 à 3) : par la ligne qui porte
+ * sa répartition (`retainedSide`), pour les deux comptes, à la date de cette ligne. Les deux lignes se lisent
+ * virement l'une de l'autre, même quand une seule désigne l'autre. Rend celles qui ne comptent pas elles-mêmes.
+ */
+function readTransfersOnce(operationsById: Map<Id, Operation>, linesByOperation: Map<Id, CountedLine[]>, tirelires: Map<Id, Tirelire>): Set<Id> {
+  const lisentLAutre = new Set<Id>();
+  const paires = transferPairs(operationsById.values());
+  for (const [id, autreId] of paires) {
+    const op = operationsById.get(id)!;
+    const compte = operationsById.get(autreId)!.accountId;
+    if (op.transferOperationId !== autreId || op.transferAccountId !== compte) operationsById.set(id, { ...op, transferAccountId: compte, transferOperationId: autreId });
+  }
+  const cote = (id: Id) => ({ operation: operationsById.get(id)!, repartie: estRepartie(linesByOperation.get(id)!, tirelires) });
+  for (const [id, autreId] of paires) {
+    const porteuse = retainedSide(cote(id), cote(autreId));
+    if (!porteuse || porteuse.id === id || lisentLAutre.has(autreId)) continue;
+    linesByOperation.set(id, sharedLines(operationsById.get(id)!, linesByOperation.get(id)!, linesByOperation.get(autreId)!));
+    lisentLAutre.add(id);
+  }
+  return lisentLAutre;
+}
+
+/**
  * Effets par compte d'une ligne comptée (D19).
  *  - dépense ou revenu : `amount` sur le compte de l'opération ;
- *  - virement interne : `amount` sur le compte de départ et `−amount` sur le compte d'arrivée,
- *    sauf si l'autre côté du virement est importé et compte une ligne sur la même tirelire (il
- *    porte alors lui-même sa composante).
+ *  - virement interne : `amount` sur le compte de départ et `−amount` sur le compte d'arrivée, que son autre
+ *    côté soit importé ou non : une seule de ses deux lignes compte (#857).
  */
-export function lineEffects(op: Operation, line: CountedLine, idx: LedgerIndex): ComponentEffect[] {
+export function lineEffects(op: Operation, line: CountedLine): ComponentEffect[] {
   const own: ComponentEffect = { accountId: op.accountId, amount: line.amount };
-  if (!op.transferAccountId) return [own];
-  if (op.transferOperationId) {
-    const twin = idx.operationsById.get(op.transferOperationId);
-    const twinLines = twin ? (idx.linesByOperation.get(twin.id) ?? []) : [];
-    if (twin && twinLines.some((l) => l.tirelireId && l.tirelireId === line.tirelireId)) return [own];
-  }
-  return [own, { accountId: op.transferAccountId, amount: -line.amount }];
+  return op.transferAccountId ? [own, { accountId: op.transferAccountId, amount: -line.amount }] : [own];
 }
 
 /** Effet net d'une ligne comptée sur le solde de sa tirelire (0 pour un virement interne). */
-export function lineEffect(op: Operation, line: CountedLine, idx: LedgerIndex): Cents {
-  return lineEffects(op, line, idx).reduce((s, x) => s + x.amount, 0);
+export function lineEffect(op: Operation, line: CountedLine): Cents {
+  return lineEffects(op, line).reduce((s, x) => s + x.amount, 0);
 }
 
 function entriesUpTo(e: Tirelire, idx: LedgerIndex, asOf: ISODate): TirelireEntry[] {
