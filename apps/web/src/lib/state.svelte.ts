@@ -868,7 +868,7 @@ class AppState {
     const profil = profilOuvert();
     if (!profil || this.verrouillee || this.page === 'protection') return;
     const champ = document.activeElement;
-    quitterLeChamp(); // il s'enregistre comme à la fermeture, avant que rien ne soit caché
+    quitterLeChamp(); // enregistré comme à la fermeture, avant que rien ne soit caché
     this.quittee = { vue: this.view, ouverture: this.ouverture, x: window.scrollX, y: window.scrollY, champ };
     this.conversation.interrompre();
     veille.fermer();
@@ -896,13 +896,13 @@ class AppState {
       trouve = await trouverLeProfil(secret);
     } catch (err) {
       if (!(err instanceof ProfileRefused)) throw err;
-      if (etat === 'efface' && !(await lireLesProfils()).length) await this.enBloc(async () => this.lacherLeProfil());
+      if (etat === 'effacé' && !(await lireLesProfils()).length) await this.enBloc(async () => this.lacherLeProfil());
       if (etat !== 'disparu') throw err;
       trouve = await rouvrirLeProfilTenu(tenu, secret);
     }
     if (trouve.id !== tenu.id) {
       // Un autre profil : tout ce que la page tenait du premier s'en va d'abord.
-      if (etat === 'efface') await this.enBloc(async () => this.lacherLeProfil());
+      if (etat === 'effacé') await this.enBloc(async () => this.lacherLeProfil());
       return this.ouvrirProfil(secret, { listeLisible: true });
     }
     if (trouve !== tenu) adopter(tenu, trouve);

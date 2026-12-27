@@ -270,12 +270,12 @@ export async function garderLeDelai(profil: Profil, delai: Delai): Promise<void>
 }
 
 /** Où en est ce profil sur l'appareil ; `disparu` : il n'y est plus, sans que personne l'ait demandé. */
-export async function etatDuProfil(id: string): Promise<'garde' | 'efface' | 'disparu'> {
+export async function etatDuProfil(id: string): Promise<'garde' | 'effacé' | 'disparu'> {
   const db = await openIdb();
   try {
     return await transigerSur(db, 'readonly', (magasin, { rendre }) => {
       const [cle, trace] = [magasin.get(rangement(id).cle), magasin.get(rangement(id).efface)];
-      trace.onsuccess = () => rendre(trace.result !== undefined ? 'efface' : cle.result === undefined ? 'disparu' : 'garde');
+      trace.onsuccess = () => rendre(trace.result !== undefined ? 'effacé' : cle.result === undefined ? 'disparu' : 'garde');
     });
   } finally {
     db.close();
