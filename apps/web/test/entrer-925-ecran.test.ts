@@ -35,6 +35,8 @@ describe('[niveau 4] #925 · inviter par le relais', () => {
     await presser('Approuver');
     await confirmer('mauvais');
     await attendre(() => !!document.querySelector('[aria-label="Confirmer"] [role="alert"]'), 'le refus');
+    // La passkey d'un autre profil n'est pas celle de celui-ci.
+    await expect(app.confirmer({ passkey: new Uint8Array(32).fill(7) })).rejects.toThrow();
     expect(memberList(app.store)!.members).toHaveLength(1);
     await confirmer();
     await vienne('La réponse est au relais');
