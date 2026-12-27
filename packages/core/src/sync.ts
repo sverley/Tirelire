@@ -25,16 +25,18 @@
  * n'a pas sa clé n'envoie rien et ne lit rien (#740).
  */
 import { LIEU } from '#lieu';
+import { askForWaiting, assistantAuthor, knowledgeOf, noteWaiting, ownRows, rowsToSend, waitingField, type WaitingAssistant } from './assistants.js';
+import { copyToSend, Reception, type AssistantReceipt, type KeptVersion } from './copie.js';
 import { hasDatasetKey, noKey, openEnvelope, readOpened, sealMessage, type Envelope, type Opened } from './enveloppe.js';
 import { parseTimestamp } from './hlc.js';
 import { instanceIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
-import { isTrustedDevice, learnMembers, memberList, membersField, removedAmong, type MemberList } from './membres.js';
+import { clockOwners, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersField, onlyDevice, removedAmong, type MemberList } from './membres.js';
 import { refuseRemoved, renewKey } from './radier.js';
 import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION, OLDEST_READ } from './schema.js';
 import type { Ledger } from './model.js';
-import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
+import { FormatRefused, knowledgeCovers, knowledgeUnion, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
 
 /** Marqueur des messages et des paquets de synchronisation. */
 export const SYNC_FORMAT = 'tirelire-etat';
@@ -84,6 +86,8 @@ export interface StateBundle extends Header {
   rows: RowState[];
   /** Comme dans une demande : elle se lit avant les lignes. */
   appareils?: MemberList;
+  /** Ce que l'émetteur, un appareil d'un groupe, garde de ce que des assistants ont remplacé (#924, `copie.ts`). */
+  avant?: KeptVersion[];
 }
 
 /** Un message de données. */
@@ -111,8 +115,18 @@ export interface Transport {
   close(): void;
 }
 
+/** Dans un groupe qui a des assistants (#924), ce qu'une réception dit d'eux ; chaque champ est absent s'il n'a rien à dire. */
+export interface AssistantsField {
+  /** Quels assistants ont changé des lignes ici, et combien. */
+  assistants?: AssistantReceipt[];
+  /** Combien de lignes qu'un assistant donnait à l'horloge d'un autre ont été écartées. */
+  setAside?: number;
+  /** Les assistants dont des écritures attendent : elles supposent des données que cette instance n'a pas ; en direct, aussi cette instance, si l'autre n'a pas ce que les siennes supposent. */
+  waiting?: WaitingAssistant[];
+}
+
 /** Ce qu'un échange direct a reçu et écrit. */
-export interface DirectReceipt {
+export interface DirectReceipt extends AssistantsField {
   peer: string;
   peerName?: string;
   received: number;
@@ -370,7 +384,17 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
         }),
       over.signal,
     );
-    const receipt = (): DirectReceipt => ({ peer: peer!, ...(peerName ? { peerName } : {}), received, applied, conflicts: [...conflicts], ...clockSignal(store, peer!, ahead, peerName) });
+    let said: AssistantsField = {};
+    /** Ce que l'autre sait, et ce que nos lignes supposaient qu'il sache : seul un assistant peut en supposer plus. */
+    let theirs: Knowledge = {};
+    let supposed: Knowledge = {};
+    const waiting = (): { waiting?: WaitingAssistant[] } => {
+      const { waiting: ici = [] } = waitingField(store);
+      const moi = !knowledgeCovers(theirs, supposed) && memberList(store)?.members.find((m) => m.id === instanceIdentity(store).id);
+      const tous = [...ici, ...(moi ? [{ id: moi.id, name: moi.name }] : [])];
+      return tous.length ? { waiting: tous } : {};
+    };
+    const receipt = (): DirectReceipt => ({ ...said, ...waiting(), peer: peer!, ...(peerName ? { peerName } : {}), received, applied, conflicts: [...conflicts], ...clockSignal(store, peer!, ahead, peerName) });
     const end = () => {
       stopped = true;
       clearTimeout(timer);
@@ -430,17 +454,22 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
       if (msg.type === 'demande') {
         if (members) learnMembers(store, members);
         const reponse = exportBundle(store, msg.knowledge, opts.name);
+        if (clockOwners(memberList(store))(msg.site)?.kind === KIND_ASSISTANT) delete reponse.avant;
+        theirs = knowledgeUnion(theirs, msg.knowledge);
+        supposed = reponse.base;
         sent += reponse.rows.length;
         send(reponse);
         answered = true;
       } else {
         const res = await receiveShowing(() => {
           if (members) learnMembers(store, members);
-          return applyBundle(store, msg, asked);
+          return receiveOrWait(store, msg, asked);
         });
+        theirs = knowledgeUnion(theirs, msg.knowledge);
         received += msg.rows.length;
         applied += res.applied;
         conflicts.push(...res.conflicts);
+        said = { ...(res.assistants ? { assistants: res.assistants } : {}), ...(res.setAside ? { setAside: res.setAside } : {}) };
         served = true;
         opts.received?.(receipt());
         if (stopped) return;
@@ -500,19 +529,22 @@ class KeyRenewed extends Error {
 // Paquets : échange par fichier, dépôts sur le relais
 // ---------------------------------------------------------------------------
 
-/** Paquet des lignes qu'ignore une instance qui sait `since` (rien : tout l'état). */
-export function exportBundle(store: LedgerStore, since?: Knowledge, name?: string): StateBundle {
-  const base = since ? { ...since } : {};
-  return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows: store.rowsNewerThan(base), ...membersField(store, name) };
+/**
+ * Paquet des lignes qu'ignore une instance qui sait `since` (rien : tout l'état). `avant` : ce qu'il porte de la copie d'avant (#924) ;
+ * sans lui, elle entière.
+ */
+export function exportBundle(store: LedgerStore, since?: Knowledge, name?: string, avant = copyToSend(store)): StateBundle {
+  const { base, rows } = rowsToSend(store, since ?? {});
+  return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows, ...membersField(store, name), ...(avant.length ? { avant } : {}) };
 }
 
 /** Paquet pour un pair déjà rencontré : seulement ce qu'il n'avait pas au dernier échange. */
 export function exportBundleFor(store: LedgerStore, peer: string | undefined, name?: string): StateBundle {
   const known = peer ? store.listPeers().find((p) => p.site === peer)?.knowledge : undefined;
-  return exportBundle(store, known, name);
+  return exportBundle(store, known, name, peer !== undefined && clockOwners(memberList(store))(peer)?.kind === KIND_ASSISTANT ? [] : undefined);
 }
 
-export interface BundleResult {
+export interface BundleResult extends AssistantsField {
   applied: number;
   ignored: number;
   stale: number;
@@ -542,17 +574,56 @@ export function bundleCovered(store: LedgerStore, bundle: StateBundle): boolean 
  * rien écrire, un paquet qui suppose connu ce que l'instance n'a pas : ce qu'il apprendrait serait faux.
  * `asked` : ce que l'instance disait savoir en demandant le reste. Le paquet y répond si elle le couvre ;
  * ce qui attendait au relais, lui, manque tant que l'instance ne le sait pas.
+ *
+ * D'un assistant (#924), seules ses lignes s'écrivent, et l'instance n'apprend que ce qu'il sait de lui-même. `reception` suit ce qui
+ * change sur plusieurs messages ; `covered` : d'autres paquets, appliqués du même trait, apportent ce que celui-ci suppose connu.
  */
-export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Knowledge): ReceiveResult {
+export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Knowledge, reception = new Reception(store), covered = false): ReceiveResult & { setAside?: number } {
   return store.toutOuRien(() => {
-    const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, learn: bundle.knowledge, dataset: bundle.dataset, base: bundle.base, min: bundle.min });
-    store.notePeer(bundle.site, bundle.knowledge, bundle.name);
+    const a = assistantAuthor(store, bundle);
+    const { rows, setAside } = a ? ownRows(store, a, bundle.rows) : { rows: bundle.rows, setAside: 0 };
+    const learn = a ? knowledgeOf(bundle.knowledge, a.owns) : bundle.knowledge;
+    const knew = a ? knowledgeUnion(bundle.base, learn) : bundle.knowledge;
+    reception.begin();
+    const res = store.receive(rows, { senderKnowledge: knew, learn, dataset: bundle.dataset, ...(covered ? {} : { base: bundle.base }), min: bundle.min, witness: reception });
+    reception.written(bundle.site, bundle.avant);
+    store.notePeer(bundle.site, knew, bundle.name);
     const { missing, ...request } = readRequest(store);
     const still = missing && !knowledgeCovers(store.getKnowledge(), missing);
-    const answered = asked !== undefined && knowledgeCovers(asked, bundle.base);
+    const answered = answersRequest(store, bundle, asked);
     // Un autre appareil a répondu, même sans tout apporter : le silence se compte de là (#742).
     writeRequest(store, { ...request, wanted: request.wanted && !answered, ...(still ? { missing } : {}), ...(answered && request.id !== undefined ? { at: store.now() } : {}) });
-    return res;
+    return { ...res, ...(setAside ? { setAside } : {}) };
+  });
+}
+
+/**
+ * Ce `lignes` répond-il à la demande de qui savait `asked` ? Un assistant ne donne que ce qu'il a écrit (#924) : sa réponse n'en dispense
+ * aucun appareil, sauf quand l'instance est le seul du groupe.
+ */
+export function answersRequest(store: LedgerStore, bundle: StateBundle, asked: Knowledge | undefined): boolean {
+  if (asked === undefined) return false;
+  return assistantAuthor(store, bundle) ? onlyDevice(store) : knowledgeCovers(asked, bundle.base);
+}
+
+/** Retient ce qu'il faut demander pour lire ce que des assistants ont écrit (#924). */
+export function requestForWaiting(store: LedgerStore): void {
+  const manque = askForWaiting(store);
+  if (!manque) return;
+  const request = readRequest(store);
+  writeRequest(store, { ...request, missing: knowledgeUnion(request.missing ?? {}, manque) });
+}
+
+/** En direct : écrit un `lignes` ; rien d'un assistant qui suppose ce qui manque ici (#924), et le reste est à demander. */
+function receiveOrWait(store: LedgerStore, bundle: StateBundle, asked: Knowledge): (ReceiveResult & AssistantsField) | (AssistantsField & { conflicts: Conflict[]; applied: 0 }) {
+  return store.toutOuRien(() => {
+    const a = assistantAuthor(store, bundle);
+    const attend = a !== undefined && !bundleCovered(store, bundle);
+    if (attend) noteWaiting(store, a, bundle);
+    const reception = new Reception(store);
+    const res = attend ? { applied: 0 as const, conflicts: [] } : applyBundle(store, bundle, asked, reception);
+    requestForWaiting(store);
+    return { ...res, ...reception.assistants() };
   });
 }
 
@@ -642,9 +713,17 @@ export function writeRequest(store: LedgerStore, { at, ...request }: PendingRequ
 /** Reçoit un paquet par fichier ; celui qui suppose connu ce que l'instance n'a pas se refuse (#741). */
 export function importBundle(store: LedgerStore, bundle: StateBundle): BundleResult {
   checkBundle(bundle);
-  const res = applyBundle(store, bundle, readRequest(store).knowledge ?? store.getKnowledge());
-  return { ...res, ...clockOf(store, bundle) };
+  if (assistantAuthor(store, bundle) && !bundleCovered(store, bundle)) throw new FormatRefused('incomplet', ASSISTANT_EN_AVANCE);
+  return store.toutOuRien(() => {
+    const reception = new Reception(store);
+    const res = applyBundle(store, bundle, readRequest(store).knowledge ?? store.getKnowledge(), reception);
+    requestForWaiting(store);
+    return { ...res, ...reception.assistants(), ...waitingField(store), ...clockOf(store, bundle) };
+  });
 }
+
+const ASSISTANT_EN_AVANCE =
+  'Ce paquet vient d’un assistant, qui a écrit d’après des données que cet appareil n’a pas. Synchronisez d’abord avec un autre appareil, ou demandez-lui un paquet. Rien n’a été écrit.';
 
 // ── Le paquet par fichier : une enveloppe ─────────────────────────────────────────────────────
 

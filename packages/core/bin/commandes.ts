@@ -7767,6 +7767,11 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
+    dit: 'dire ce qu’un assistant d’un groupe a changé, montrer un retour en arrière et le faire (#924) : aucun écran ne les appelle, et l’application et la ligne de commande les offriront ensemble (#926)',
+    fonctions: [coeur.assistantChanges, coeur.planRollback, coeur.rollBack],
+  },
+  {
+    raison: 'autre',
     dit: 'le code de secours d’un profil et les façons d’ouvrir sa clé (#903) : aucun écran ne les appelle, et aucune commande n’ouvre encore ce qui est chiffré (#905)',
     fonctions: [coeur.newRescueCode, coeur.profileOpeners],
   },

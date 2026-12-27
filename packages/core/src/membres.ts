@@ -515,17 +515,11 @@ export interface SignedMessage {
   checked?: boolean;
 }
 
-/** L'auteur d'un message, sous la nature que la liste lui connaît. */
-export interface Author {
-  id: string;
-  kind: string;
-}
-
 /**
  * Ce que l'instance croit d'un message : `known`, son auteur est un membre qui écrit, et `members` est la liste
  * qu'il porte, si elle se lit ; `unknown` ; `removed` ; ou `damaged`, il n'est plus tel que son auteur l'a fait.
  */
-export type Trust = { status: 'known'; message: unknown; author: Author; members?: MemberList } | { status: 'unknown'; site?: string } | { status: 'removed' } | { status: 'damaged' };
+export type Trust = { status: 'known'; message: unknown; members?: MemberList } | { status: 'unknown'; site?: string } | { status: 'removed' } | { status: 'damaged' };
 
 export function trust(list: MemberList, s: SignedMessage): Trust {
   if (estRadie(list, s.by)) return { status: 'removed' };
@@ -545,7 +539,7 @@ export function trust(list: MemberList, s: SignedMessage): Trust {
   if (estRadie(lue, s.by)) return { status: 'removed' };
   // Une réponse de mise en relation ne dit pas de `site`.
   if (typeof site === 'string' && ownerOf(lue, site)?.id !== s.by) return { status: 'unknown', site };
-  return { status: 'known', message, author: { id: s.by, kind: auteur.kind }, ...(members ? { members } : {}) };
+  return { status: 'known', message, ...(members ? { members } : {}) };
 }
 
 // ── Au relais ─────────────────────────────────────────────────────────────────────────────────

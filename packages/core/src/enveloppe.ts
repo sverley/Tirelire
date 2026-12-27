@@ -16,7 +16,7 @@
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { estUneSignature, instanceIdentity, signer } from './identite.js';
-import { holdsMemberList, memberList, trust, type Author as MessageAuthor, type MemberList, type SignedMessage } from './membres.js';
+import { holdsMemberList, memberList, trust, type MemberList, type SignedMessage } from './membres.js';
 import { outdatedKeys } from './radier.js';
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU } from './sauvegarde.js';
 import { FormatRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
@@ -244,8 +244,8 @@ export async function openMessage(store: LedgerStore, recu: unknown): Promise<un
   return readOpened(store, await openEnvelope(store, recu)).message;
 }
 
-/** Le message d'une enveloppe ouverte, si l'instance croit son auteur ; `author`, dans un groupe, et `members`, la liste qu'il porte et qui se lit. Rien ne s'en retient. */
-export function readOpened(store: LedgerStore, opened: Opened): { message: unknown; author?: MessageAuthor; members?: MemberList } {
+/** Le message d'une enveloppe ouverte, si l'instance croit son auteur ; `members`, la liste qu'il porte et qui se lit. Rien ne s'en retient. */
+export function readOpened(store: LedgerStore, opened: Opened): { message: unknown; members?: MemberList } {
   const list = memberList(store);
   if (!list && !opened.signed) return opened;
   // La liste est née, ou s'est oubliée, pendant que l'enveloppe s'ouvrait.
