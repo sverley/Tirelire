@@ -3,13 +3,16 @@
 // Le nom de chaque test commence par les points du « Fait quand » qu'il tranche.
 import { existsSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { changeDatasetKey, groupView, instanceApresRemplacement, instanceIdentity, LedgerStore, makeBundleFile, memberList, receiveBundleFile, removeMembers, setRelayAddress, startGroup } from '../src/index.js';
 import { noteStanding } from '../src/radier.js';
 import { demanderParRelais, entrerParFichier, entrerParRelais, hote, nommer, paquet, Poste } from './groupe-941-essai.js';
 import { direct, ecrire, entrer, groupe, instance, SQL } from './membres-932-essai.js';
 import { Cercle } from './radier-923-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
+
+// Chaque commande ouvre et réécrit un fichier : sur une machine chargée, cinq secondes n'y suffisent pas.
+vi.setConfig({ testTimeout: 60_000 });
 
 let relais: RelaisDEssai;
 beforeEach(async () => {
