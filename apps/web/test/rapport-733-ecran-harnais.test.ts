@@ -7,6 +7,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { REPORT_OFFER, type Ledger } from '@tirelire/core';
 import { allerA, app, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { poserUnRepere } from './garde';
 import { JOUR, tousLesBlocs } from './rapport-629-donnees';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
@@ -32,10 +33,9 @@ async function poser(l: Ledger) {
 }
 async function ouvrir() {
   await allerA('Bilan');
-  await presser(tous('main [data-entree-rapport] button')[0]!);
 }
 async function choisirPatron(id: string) {
-  await presser(tous('[data-patron-lu]')[0]!);
+  await presser(tous('[data-bilan-affiche]')[0]!);
   await presser(tous(`[data-patron="${id}"]`)[0]!);
 }
 
@@ -49,21 +49,21 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await poser(tousLesBlocs());
     await ouvrir();
     const avant = blocs();
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     expect(h1()).toBe('Modifier « Rapport général »');
     await taper(tous<HTMLInputElement>('form.panneau input')[0]!, 'Autre nom');
     expect(h1()).toBe('Modifier « Rapport général »');
     expect(lignes()).toEqual([]);
-    expect(sorte()).toContain('Patron lié à « Rapport général »');
+    expect(sorte()).toContain('Modèle lié à « Rapport général »');
     await presser(bouton('Retirer le bloc « Virements permanents »'));
     expect(blocs()).not.toContain('standingTransfers');
-    expect(sorte()).toContain('Patron personnel : il ne suivra pas');
+    expect(sorte()).toContain('Modèle personnel : il ne suivra pas');
     expect(tous('form.panneau input').length).toBeGreaterThan(1);
     expect(lignes()).toEqual([]);
     await presser(bouton('Annuler'));
     expect(blocs()).toEqual(avant);
     expect(lignes()).toEqual([]);
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     await presser(bouton('Retirer le bloc « Virements permanents »'));
     await presser(bouton('Enregistrer'));
     expect(lignes()).toHaveLength(1);
@@ -76,8 +76,8 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
   it('[niveau 0] partir de rien : sans bloc, refusé en le disant ; ajouter deux fois le même, déplacer, enregistrer', async () => {
     await poser(tousLesBlocs());
     await ouvrir();
-    await presser(tous('[data-patron-lu]')[0]!);
-    await presser(bouton('Nouveau patron vide'));
+    await presser(tous('[data-bilan-affiche]')[0]!);
+    await presser(bouton('Nouveau modèle vide'));
     expect(composes()).toEqual([]);
     await presser(bouton('Enregistrer'));
     expect(erreur()).toContain('nom');
@@ -99,8 +99,8 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     expect(lignes()).toMatchObject([{ name: 'Le mien', blocks: [{ block: 'durationTotals', options: { periods: 'all' } }, { block: 'upcomingDueDates' }, { block: 'durationTotals', options: { periods: 6 } }] }]);
     expect(blocs()).toEqual(['durationTotals', 'upcomingDueDates', 'durationTotals']);
     await presser(bouton('Dupliquer'));
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le mien (copie)');
-    await presser(tous('[data-patron-lu]')[0]!);
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le mien (copie)');
+    await presser(tous('[data-bilan-affiche]')[0]!);
     expect(t(tous('[data-patron="general"] [data-sorte]')[0])).toBe('Fourni');
     expect(t(tous(`[data-patron="${lignes()[0]!.id}"] [data-sorte]`)[0])).toBe('Personnel');
   });
@@ -112,7 +112,7 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await ouvrir();
     await choisirPatron('x');
     const avant = blocs();
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     const premier = composes()[0]!;
     const descendre = () => presser(tous(`[data-bloc-compose="${premier}"] [data-deplacer^="bas-"]`)[0]!);
     const monter = () => presser(tous(`[data-bloc-compose="${premier}"] [data-deplacer^="haut-"]`)[0]!);
@@ -120,11 +120,11 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     expect(sorte()).toContain('il ne suivra plus');
     expect(lignes()[0]!.follows).toBe('general');
     await monter();
-    expect(sorte()).toContain('Patron lié');
+    expect(sorte()).toContain('Modèle lié');
     await presser(bouton('Enregistrer'));
     expect(lignes()[0]!.follows).toBe('general');
     expect(lignes()[0]!.blocks).toBeUndefined();
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     await presser(bouton('Le rendre personnel'));
     expect(sorte()).toContain('il ne suivra plus');
     expect(blocs()).toEqual(avant);
@@ -138,7 +138,7 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await poser(tousLesBlocs());
     await ouvrir();
     const avant = blocs();
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     await taper(tous<HTMLInputElement>('form.panneau input')[0]!, 'Ma vue');
     await presser(bouton('Enregistrer'));
     expect(lignes()).toMatchObject([{ name: 'Ma vue', follows: 'general' }]);
@@ -154,12 +154,12 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await poser(l);
     await ouvrir();
     await choisirPatron('x');
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     expect(t(tous('[data-bloc-compose="venuDemain"]')[0])).toContain('venuDemain');
     await presser(tous('[data-bloc-compose="venuDemain"] [data-deplacer^="bas-"]')[0]!);
     await presser(bouton('Enregistrer'));
     expect(lignes()[0]!.blocks?.[1]).toEqual(inconnu);
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     await presser(bouton('Retirer le bloc « venuDemain »'));
     await presser(bouton('Enregistrer'));
     expect(lignes()[0]!.blocks?.map((b) => b.block)).toEqual(['durationTotals']);
@@ -173,7 +173,7 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await ouvrir();
     await choisirPatron('x');
     expect(blocs()).toEqual([]);
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     const condition = REPORT_OFFER.blocks.find((b) => b.id === 'durationTotals')!.shownWhen;
     expect(t(tous('[data-bloc-compose="durationTotals"] [data-muet]')[0])).toContain('Ne paraît pas');
     expect(t(tous('[data-bloc-compose="durationTotals"] [data-muet]')[0])).toContain(condition);
@@ -189,7 +189,7 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     expect(erreur()).not.toBe('');
     expect(lignes()).toEqual([]);
     await presser(bouton('Annuler'));
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     expect(t(tous('[data-retenus]')[0])).toContain('Le rapport lit tout le projet');
   });
 
@@ -201,18 +201,18 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     ];
     await poser(l);
     await ouvrir();
-    await presser(tous('[data-patron-lu]')[0]!);
+    await presser(tous('[data-bilan-affiche]')[0]!);
     expect(t(tous('[data-patron="x"]')[0])).toContain('Rapport général');
     expect(t(tous('[data-patron="x"]')[0]).toLowerCase()).toContain('suit');
     await presser(tous('[data-patron="x"]')[0]!);
     await presser(tous('[data-ouvrir-d-office]')[0]!);
     await choisirPatron('y');
     await presser(bouton('Supprimer'));
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le mien');
-    localStorage.setItem('tirelire.patronDOuverture', 'disparu');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le mien');
+    poserUnRepere('patronDOuverture', 'disparu');
     await choisirPatron('general');
     await ouvrir();
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Rapport général');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Rapport général');
   });
 
   it('[niveau 1] I3 · un patron lié à un patron inconnu : ni blocs ni geste à part, et pourquoi', async () => {
@@ -221,7 +221,7 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await poser(l);
     await ouvrir();
     await choisirPatron('x');
-    await presser(bouton('Modifier ce patron'));
+    await presser(bouton('Modifier ce modèle'));
     expect(composes()).toEqual([]);
     expect(t(tous('[data-blocs-inconnus]')[0])).toContain('futur');
     expect(bouton('Le rendre personnel')).toBeUndefined();
@@ -241,11 +241,11 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     expect(JSON.stringify(app.store.load())).toBe(avant);
     await choisirPatron('general');
     await ouvrir();
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Le mien');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le mien');
     await presser(tous('[data-ouvrir-d-office]')[0]!);
     await choisirPatron('general');
     await ouvrir();
-    expect(t(tous('[data-patron-lu]')[0])).toContain('Rapport général');
+    expect(t(tous('[data-bilan-affiche]')[0])).toContain('Rapport général');
   });
 
   it('après une mise à jour : dit une fois, avec le geste qui le garde personnel', async () => {
@@ -255,14 +255,14 @@ describe('[niveau 2] #733 · composer à l’écran', () => {
     await ouvrir();
     await choisirPatron('x');
     expect(tous('[data-mise-a-jour]')).toHaveLength(0);
-    localStorage.setItem('tirelire.blocsVus.x', JSON.stringify([{ block: 'durationTotals', options: { periods: 2 } }]));
+    poserUnRepere('blocsVus.x', JSON.stringify([{ block: 'durationTotals', options: { periods: 2 } }]));
     await choisirPatron('general');
     await choisirPatron('x');
     expect(t(tous('[data-mise-a-jour]')[0])).toContain('Blocs ajoutés');
     await choisirPatron('general');
     await choisirPatron('x');
     expect(tous('[data-mise-a-jour]')).toHaveLength(0);
-    localStorage.setItem('tirelire.blocsVus.x', '[]');
+    poserUnRepere('blocsVus.x', '[]');
     await choisirPatron('general');
     await choisirPatron('x');
     await presser(bouton('Le garder ainsi'));
@@ -287,7 +287,7 @@ describe('[niveau 2] #733 · le conflit sur un patron (point 14)', () => {
     app.go('sync');
     await rendu();
     const dit = t(tous('.conflit')[0]);
-    expect(dit).toContain('Patron de rapport « Le mien »');
+    expect(dit).toContain('Modèle de rapport « Le mien »');
     expect(dit).toContain('Entré, dépensé, mis de côté (12 périodes)');
     expect(dit).toContain('Catégorie « Maison »');
     expect(dit).toContain('tout le projet');

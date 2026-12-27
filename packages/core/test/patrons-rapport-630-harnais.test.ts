@@ -154,7 +154,7 @@ describe('[niveau 2] #630 · les gestes (points 6 à 11)', () => {
   it('un patron fourni ne se modifie ni ne se supprime, même si une ligne d’un fichier fabriqué porte son identifiant', () => {
     const l = avec({ ...LIE, id: 'general' });
     for (const r of [editReportTemplate(l, 'general', { name: 'X' }), removeReportTemplate(l, 'general'), makeReportTemplatePersonal(l, 'general'), duplicateReportTemplate(l, 'general')])
-      expect(refus(r)).toMatch(/fourni avec l’application.*Créez un patron à partir de lui/);
+      expect(refus(r)).toMatch(/fourni avec l’application.*Créez un modèle à partir de lui/);
     expect(findReportPattern(l, 'general')!.origin!.kind).toBe('provided');
   });
   it.each([

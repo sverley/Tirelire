@@ -8,7 +8,8 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, ecran, ouvrirLApplication, pause, rendu, rouvrirLApplication, tous } from './ecran';
-import { deuxJeux, magasin, page, presser } from './jeuxDEssai';
+import { poserLeJeu } from './garde';
+import { deuxJeux, page, presser } from './jeuxDEssai';
 
 const ADRESSE = '#budget=' + encodeURIComponent('pas un budget');
 const REFUS = "Le budget de l'adresse n'a pas été importé";
@@ -33,8 +34,7 @@ describe('[niveau 2] #785 · des données refusées', () => {
   beforeEach(async () => {
     await ouvrirLApplication();
     await app.ecrireMaintenant();
-    (await magasin('readwrite')).put(new Uint8Array(200), 'ledger.sqlite');
-    await pause();
+    poserLeJeu({ fichier: new Uint8Array(200) });
   });
   for (const bouton of ["Repartir d'un fichier neuf", "Repartir de l'exemple"]) {
     for (const quand of ['à l’ouverture', 'devant le refus']) {
