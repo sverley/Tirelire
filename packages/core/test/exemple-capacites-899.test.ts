@@ -164,6 +164,19 @@ describe('[niveau 4] #899 · 17 à 19 — l’assistant', () => {
     expect(cible.ledger.tirelires.find((t) => t.id === 'autre')!.openingBalances).toEqual([{ accountId: principal, amount: euros(20) }, { accountId: carte, amount: euros(103) }]);
   });
 
+  it('18. un montant unique posé sur le compte retiré se déplace, même hors du placement ; posé sur un compte qui reste, il ne bouge pas', () => {
+    const { cible, precaution, principal, comptes } = enCours();
+    const base = precaution();
+    const placement = [{ accountId: principal, share: { kind: 'variable' as const } }];
+    const sur = (nom: string) => [{ accountId: compte(cible.ledger, nom).id, amount: euros(100) }];
+    const carte = sur('Carte enfants');
+    cible.upsert('tirelires', { ...base, placement, openingBalances: sur('Livret A') });
+    cible.upsert('tirelires', { ...base, id: 'autre', name: 'Autre', placement, openingBalances: carte });
+    comptes.retirer(compte(cible.ledger, 'Livret A'));
+    expect(precaution().openingBalances).toEqual([{ accountId: principal, amount: euros(100) }]);
+    expect(cible.ledger.tirelires.find((t) => t.id === 'autre')!.openingBalances).toEqual(carte);
+  });
+
   it('18. une tirelire déjà enregistrée garde ses montants où ils sont, même sur le compte retiré', () => {
     const projet = exampleLedger();
     let n = 0;
