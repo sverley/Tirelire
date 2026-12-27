@@ -27,8 +27,8 @@ import { allerA, allerAuBilan, app, cliquer, cliquerExactement, fixerLeJour, ouv
 
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 const CC = 'acc-principal';
-const TITRE = 'Reprendre une occurrence d’un flux';
-const GESTE = 'Reprendre une occurrence';
+const TITRE = 'Rapprocher d’une opération prévue';
+const GESTE = 'Rapprocher d’une opération prévue';
 const ATTENDU = 'Paie | attendu le 25 déc. 2026, fenêtre close le 28 déc. 2026';
 
 function flux(f: Partial<PlannedFlow> & Pick<PlannedFlow, 'id' | 'name' | 'amount'>): PlannedFlow {
@@ -92,7 +92,7 @@ async function attendusNonRecus(): Promise<string[]> {
 const premiereOccurrence = (dans: Element) => dans.querySelector('.occurrence-offerte') as HTMLElement | null;
 /** Le choix du flux dans la section ou le panneau : la liste qui offre la paie. */
 const choixDuFlux = (dans: Element) => tous<HTMLSelectElement>('select', dans).find((s) => [...s.options].some((o) => t(o).startsWith('Paie ·')))!;
-const reprendre = (occ: Element) => presser(tous<HTMLButtonElement>('button', occ).find((b) => t(b) === 'Reprendre')!);
+const reprendre = (occ: Element) => presser(tous<HTMLButtonElement>('button', occ).find((b) => t(b) === 'Rapprocher')!);
 /** Le panneau des actions groupées ouvert sur les cibles cochées, et son choix d'un flux. */
 async function actionsSur(libelles: string[]): Promise<{ form: HTMLElement; choix: HTMLSelectElement }> {
   for (const l of libelles) await cocher(l);
@@ -184,7 +184,7 @@ describe('[niveau 0] #445 · 9. rien ne s’écrit avant le geste (I10)', () => 
 });
 
 describe('[niveau 2] #445 · 4. depuis l’opération ouverte', () => {
-  it('la section, avec « Reprendre une saisie » : les flux offerts, du plus proche en montant, et les occurrences de celui qui est choisi, avec l’écart ; ouvrir n’écrit rien', async () => {
+  it('la section, avec « Rapprocher d’une saisie » : les flux offerts, du plus proche en montant, et les occurrences de celui qui est choisi, avec l’écart ; ouvrir n’écrit rien', async () => {
     await ouvrirSur(budget());
     const avant = instantané();
     await ouvrirLOperation('SALAIRE-DEC');
@@ -205,13 +205,13 @@ describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite',
     await ouvrirLOperation('SALAIRE-DEC');
     await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.edit')!)!);
     // Aussitôt : la ligne, restée à l'écran malgré le filtre « Non traitées », dit ce qu'elle reprend.
-    expect(t(ligne('SALAIRE-DEC'))).toContain(`reprend l’opération prévue « Paie » du 25 déc. 2026 · écart ${fmt(-euros(20))}`);
+    expect(t(ligne('SALAIRE-DEC'))).toContain(`rapprochée de « Paie » prévu le 25 déc. 2026 · écart ${fmt(-euros(20))}`);
     expect(geste('SALAIRE-DEC'), 'une opération qui reprend ne porte plus le geste').toBeUndefined();
     expect(await attendusNonRecus()).not.toContain(ATTENDU);
 
     await toutes();
     await ouvrirLOperation('SALAIRE-DEC');
-    expect(await cliquer('Défaire la reprise')).toBe(true);
+    expect(await cliquer('Défaire le rapprochement')).toBe(true);
     expect(lu('salaire-dec').plannedFlowId).toBeUndefined();
     expect(lu('salaire-dec').state).toBe('locked');
     expect(partsDe('salaire-dec')).toEqual(['cat-salaire']);
@@ -261,12 +261,12 @@ describe('[niveau 2] #445 · 6. par la sélection', () => {
     await ouvrirSur(budget());
     await toutes();
     const { form, choix } = await actionsSur(['SALAIRE-DEC', 'SALAIRE-JAN', 'COURSES']);
-    expect([...choix.options].map(t)).toEqual(['— (ne pas reprendre)', `Paie · ${fmt(euros(2500))}`, `Prime · ${fmt(euros(300))}`]);
+    expect([...choix.options].map(t)).toEqual(['— (ne pas rapprocher)', `Paie · ${fmt(euros(2500))}`, `Prime · ${fmt(euros(300))}`]);
     const avant = instantané();
     await saisir(choix, 'f-paie');
     const apercu = tous('.apercu-reprises .row', form).map(t);
-    expect(apercu.find((x) => x.startsWith('SALAIRE-DEC'))).toContain(`reprend l’opération prévue « Paie » du 25 déc. 2026 · écart ${fmt(-euros(20))}`);
-    expect(apercu.find((x) => x.startsWith('SALAIRE-JAN'))).toContain(`reprend l’opération prévue « Paie » du 25 janv. 2027 · écart ${fmt(-euros(10))}`);
+    expect(apercu.find((x) => x.startsWith('SALAIRE-DEC'))).toContain(`rapprochée de « Paie » prévu le 25 déc. 2026 · écart ${fmt(-euros(20))}`);
+    expect(apercu.find((x) => x.startsWith('SALAIRE-JAN'))).toContain(`rapprochée de « Paie » prévu le 25 janv. 2027 · écart ${fmt(-euros(10))}`);
     expect(apercu.find((x) => x.startsWith('COURSES'))).toContain('non concernée');
     expect(tous<HTMLButtonElement>('button', form).map(t), 'une reprise ne s’enregistre pas en automatisme').not.toContain('Enregistrer l’automatisme');
     expect(tous('label.f', form).map(t).some((x) => x.startsWith('Catégorie')), 'ni catégorie ne s’applique avec une reprise').toBe(false);
@@ -277,7 +277,7 @@ describe('[niveau 2] #445 · 6. par la sélection', () => {
     expect(lu('salaire-jan')).toMatchObject({ plannedFlowId: 'f-paie', plannedDate: '2027-01-25', state: 'locked' });
     expect([lu('courses').plannedFlowId, lu('courses').resumedOperationId, lu('courses').state]).toEqual([undefined, undefined, 'locked']);
     expect(alive(projet().automations)).toEqual([]);
-    expect(t(ligne('SALAIRE-JAN'))).toContain('reprend l’opération prévue « Paie » du 25 janv. 2027');
+    expect(t(ligne('SALAIRE-JAN'))).toContain('rapprochée de « Paie » prévu le 25 janv. 2027');
   });
 
   it('sans flux offert, le panneau le dit ; dans un projet sans flux, ni geste, ni section, ni mot (U5)', async () => {

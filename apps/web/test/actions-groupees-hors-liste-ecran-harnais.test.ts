@@ -43,7 +43,7 @@ describe('#500 · actions groupées et lignes hors de la liste', () => {
     await filtre('Toutes');
     for (const l of ['ALPHA', 'BRAVO', 'CHARLIE']) await cocher(l);
     expect(t(bouton('Actions sur'))).toBe('Actions sur 3 opération(s)');
-    await filtre('Rapprochées');
+    await filtre('Classées automatiquement');
     expect(t(bouton('Actions sur'))).toBe('Actions sur 3 opération(s) (dont 2 hors de la liste)');
     await presser(bouton('Actions sur')!);
     expect(panneau()).toContain('3 opération(s) cochée(s) (dont 2 hors de la liste)');

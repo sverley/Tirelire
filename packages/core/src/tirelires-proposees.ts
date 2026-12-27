@@ -43,6 +43,7 @@ import { withoutBuffer } from './matelas.js';
 import { TirelireSection, newTirelire } from './ecran-tirelires.js';
 import { emptyEcriture, type Ecriture } from './ecran-operations.js';
 import type { CountedLine } from './suboperations.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Les périodes lues : celles du Bilan quand on y choisit 12 périodes (point 4). */
 const HORIZON = 12;
@@ -358,6 +359,10 @@ function lire(ledger: Ledger, today: ISODate) {
  * empêche d'en proposer davantage. `series` : la lecture de « Séries repérées », si l'écran l'a déjà.
  */
 export function readTirelireProposals(ledger: Ledger, today: ISODate, series: SeriesReading = readDetectedSeries(ledger, today)): TirelireProposalsReading {
+  return enLecture(ledger, () => lireLesPropositions(ledger, today, series));
+}
+
+function lireLesPropositions(ledger: Ledger, today: ISODate, series: SeriesReading): TirelireProposalsReading {
   const { proposals, tooRecent, nothingClassified, idx, periods, complete, portee } = lire(ledger, today);
   const aClasser = unclassifiedOperations(idx, complete.slice(-PERIODES_A_CLASSER).map((i) => periods[i]!))
     .filter(({ op }) => !portee(op))

@@ -56,9 +56,9 @@ describe('[niveau 2] #836 · A, le paiement en retard', () => {
     expect(dits(l)).toEqual(['flowAdjustment 2026-01-05']);
     const [a] = readAlerts(l, { today: LU }, ['flowAdjustment']) as any[];
     expect(a.message).toMatch(/a été constaté à 60,00\s€ le 15 janv\. 2026/);
-    expect(a.message).toContain('reprenez cette opération cette fois seulement');
+    expect(a.message).toContain('rapprochez cette opération cette fois seulement');
     expect(a.options.map((o: any) => o.gesture)).toEqual(['accept', 'once']);
-    expect(a.options[1].label).toBe('Reprendre cette fois seulement');
+    expect(a.options[1].label).toBe('Rapprocher cette fois seulement');
     expect(situation(l).missing).toEqual([]);
     expect(statut(l)).toBe('nonRecue');
     expect(rapport(l)).toContain('"expectedDate":"2026-01-05"');

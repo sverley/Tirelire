@@ -3,6 +3,7 @@
   import { app } from '../lib/state.svelte';
   import { revealed } from '../lib/actions';
   import FiltreEtat from '../lib/FiltreEtat.svelte';
+  import RepriseCompte from '../lib/RepriseCompte.svelte';
   import SectionComptes from '../lib/SectionComptes.svelte';
   import { SectionComptes as SectionDesComptes } from '../lib/sectionComptes.svelte';
   import { money, moneyClass, shortDate, centsToInput, inputToCents } from '../lib/format';
@@ -23,6 +24,7 @@
     accountPanelDefaults,
     accountRemoval,
     closedAccountUsers,
+    consolidationOffered,
     saveAccountPanel,
     MAIN_ACCOUNT_ID,
     type Account,
@@ -81,6 +83,20 @@
    * (#535, point 3) : ceux qui hébergent une tirelire ou vers lesquels le plan propose un virement.
    */
   const aProposer = $derived(new Set(unknownBalanceProposals(app.ledger, app.plan)));
+  /** Les comptes dont les tirelires peuvent se reprendre sur le compte principal (#514) : le cœur le lit. */
+  const reprenables = $derived(new Set(accounts.filter((a) => consolidationOffered(app.ledger, a.id, app.asOf)).map((a) => a.id)));
+  const nomPrincipal = $derived(accounts.find((a) => a.kind === 'principal')?.name ?? '');
+  /** Le compte dont le panneau de reprise est ouvert ; un seul panneau à la fois sur l'écran. */
+  let reprise = $state<string | undefined>(undefined);
+  function ouvrirReprise(a: Account) {
+    editing = undefined;
+    reprise = a.id;
+  }
+  function saisirSolde(id: string) {
+    const a = accounts.find((x) => x.id === id);
+    if (a) startEdit(a, 'Saisir le solde');
+  }
+
   // Venue d'une proposition d'un autre écran (le Plan) : le formulaire du compte s'ouvre.
   $effect(() => {
     const id = app.compteASaisir;
@@ -112,6 +128,7 @@
 
   /** `annonce` : ce que l'action qui ouvre le panneau annonce ; deux actions ne s'annoncent pas pareil (D59). */
   function startEdit(a: Account, annonce: 'Modifier le compte' | 'Saisir le solde' = 'Modifier le compte') {
+    reprise = undefined;
     editing = a;
     const champs = accountPanelDefaults(a, budgetPeriodContaining(app.asOf, app.ledger.settings.periodStartDay).start);
     form = { ...champs, balance: '', settlementThreshold: centsToInput(champs.settlementThreshold) };
@@ -226,11 +243,16 @@
       </div>
     {/if}
   {/if}
+  {#if reprenables.has(a.id)}
+    <div class="actions" style="margin:0"><button class="btn small" onclick={() => ouvrirReprise(a)}>Reprendre ses tirelires sur « {nomPrincipal} »</button></div>
+  {/if}
 {/snippet}
 
 {#snippet apresCompte(a: Account)}
   {#if editing?.id === a.id}
     {@render editeur()}
+  {:else if reprise === a.id}
+    {#key a.id}<RepriseCompte compte={a} onfermer={() => (reprise = undefined)} onsaisirsolde={saisirSolde} />{/key}
   {/if}
 {/snippet}
 
@@ -240,4 +262,4 @@
   </div>
 {/snippet}
 
-<SectionComptes s={section} comptes={visibles} explicationRepliee carte retrait={false} enEdition={editing?.id} entete={filtre} {suiteCompte} {apresCompte} {vide} />
+<SectionComptes s={section} comptes={visibles} explicationRepliee carte retrait={false} enEdition={editing?.id ?? reprise} entete={filtre} {suiteCompte} {apresCompte} {vide} />

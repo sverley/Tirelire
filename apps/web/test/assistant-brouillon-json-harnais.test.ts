@@ -162,7 +162,7 @@ describe('[niveau 1] #379 · 3 (I10) — le résumé dit la différence, retrait
     expect(flux_.modifications[0]!.texte).toBe('« Salaire »');
     expect(flux_.modifications[0]!.detail).toMatch(/^montant : .*2.?000,00.*→.*2.?100,00/);
     expect(flux_.retraits.map((l) => l.texte)).toEqual(['« Loyer »']);
-    expect(dite.reglages).toEqual([{ texte: 'Jour de début de période', detail: '1 → 5' }]);
+    expect(dite.reglages).toEqual([{ texte: 'Début de la période budgétaire', detail: '1 → 5' }]);
     expect(dite.conflits).toEqual([]);
   });
 
@@ -257,8 +257,8 @@ describe('[niveau 2] #379 · 5 et 6 — enregistrer, puis reprendre', () => {
 
 describe('[niveau 1] #379 · 7 (I4) — les nouveaux gestes de l’écran sont secondaires', () => {
   const ecran = source('views/Wizard.svelte');
-  it('la première page offre « Reprendre un budget (JSON) », vers l’écran d’import, en geste secondaire', () => {
-    expect(ecran).toMatch(/<button class="btn small" onclick=\{\(\) => app\.go\('importBudget'\)\}>Reprendre un budget \(JSON\)<\/button>/);
+  it('la première page offre « Importer un budget (JSON) », vers l’écran d’import, en geste secondaire', () => {
+    expect(ecran).toMatch(/<button class="btn small" onclick=\{\(\) => app\.go\('importBudget'\)\}>Importer un budget \(JSON\)<\/button>/);
   });
   it('le résumé offre « Enregistrer ce brouillon (JSON) », en geste secondaire, nommé avec la date, enregistré sur l’appareil', () => {
     expect(ecran).toMatch(/<button class="btn small" onclick=\{enregistrerBrouillon\}>Enregistrer ce brouillon \(JSON\)<\/button>/);

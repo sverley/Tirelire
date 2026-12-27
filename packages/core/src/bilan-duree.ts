@@ -9,6 +9,7 @@ import type { PartScope } from './perimetre.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { historyStart, lastPeriods, unclassifiedOperations, type ToClassify } from './review.js';
 import { accountTransfers, savingReader } from './virements-comptes.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Les trois formes d'une durée : un nombre de périodes jusqu'à celle de la date de lecture, tout l'historique, ou de date à date. */
 export type Duration = { periods: number } | { all: true } | { from: ISODate; to: ISODate };
@@ -77,6 +78,10 @@ function emptyTotals(): Totals {
  * Avec `scope`, seules comptent les parts qu'il retient (#628).
  */
 export function readDurationTotals(ledger: Ledger, periods: Period[], asOf: ISODate, scope?: PartScope): DurationTotals {
+  return enLecture(ledger, () => lireLesTotaux(ledger, periods, asOf, scope));
+}
+
+function lireLesTotaux(ledger: Ledger, periods: Period[], asOf: ISODate, scope?: PartScope): DurationTotals {
   const idx = indexLedger(ledger);
   const start = historyStart(ledger);
   const out: PeriodTotals[] = periods.map((p) => ({ key: p.key, label: p.label, partial: start === undefined || p.start < start, current: asOf >= p.start && asOf <= p.end, ...emptyTotals() }));

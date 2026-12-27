@@ -12,6 +12,7 @@ import { tirelireBalance, indexLedger, needCruise, needSnapshots, type LedgerInd
 import { occurrencesBetween, budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { addDays, diffDays } from './dates.js';
 import { categoryRows } from './rangement-categories.js';
+import { enLecture } from './lecture-gardee.js';
 
 export interface PeriodSpend {
   key: string;
@@ -432,6 +433,10 @@ function attachmentGaps(ledger: Ledger, periods: Period[], toClassify: number, a
  * De même pour la ligne d'une tirelire à qui des dépenses de ses catégories ne sont pas rattachées (#623).
  */
 export function readBudgetComparison(ledger: Ledger, periods: Period[], horizon: number, asOf?: ISODate): BudgetComparison {
+  return enLecture(ledger, () => lireLaComparaison(ledger, periods, horizon, asOf));
+}
+
+function lireLaComparaison(ledger: Ledger, periods: Period[], horizon: number, asOf?: ISODate): BudgetComparison {
   const classer = unclassifiedSpending(ledger, periods, asOf);
   const pourquoi = attachmentGaps(ledger, periods, classer.count, asOf);
   const lines = reviewCategories(ledger, periods, asOf).map((r): BudgetLine => {
@@ -475,6 +480,10 @@ export function provisionPayments(idx: LedgerIndex, alive: Map<Id, Operation>, t
  * rattaché, rien n'est lu comme payé et l'écart est nul).
  */
 export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): ProvisionReview[] {
+  return enLecture(ledger, () => lireLesProvisions(ledger, from, asOf));
+}
+
+function lireLesProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): ProvisionReview[] {
   const idx = indexLedger(ledger);
   const vivantes = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const out: ProvisionReview[] = [];
@@ -526,6 +535,10 @@ export interface ReplenishmentReview {
  * porte sa répartition (#857).
  */
 export function reviewReplenishments(ledger: Ledger, periods: Period[]): ReplenishmentReview[] {
+  return enLecture(ledger, () => lireLesRenflouements(ledger, periods));
+}
+
+function lireLesRenflouements(ledger: Ledger, periods: Period[]): ReplenishmentReview[] {
   if (periods.length === 0) return [];
   const idx = indexLedger(ledger);
   const debut = periods[0]!.start;

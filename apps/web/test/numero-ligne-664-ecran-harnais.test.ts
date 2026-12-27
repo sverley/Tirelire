@@ -29,7 +29,7 @@ describe('[niveau 2] l’écran Import, le numéro de la ligne du fichier (#664)
     Object.defineProperty(champ, 'files', { configurable: true, value: [fichier] });
     champ.dispatchEvent(new Event('change', { bubbles: true }));
     await attendre(() => document.querySelector('main form') !== null, 'le profil');
-    expect(main()).toContain('6 lignes lues');
+    expect(main()).toContain('4 lignes lues');
     expect(main()).toContain('Ligne 5 : Date illisible : « 31/02/2026 »');
 
     // Une correction du profil relit le relevé : les numéros restent ceux du fichier.

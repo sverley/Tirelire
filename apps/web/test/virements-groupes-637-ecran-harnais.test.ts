@@ -45,7 +45,7 @@ describe('#637 — le panneau', () => {
     const depart = projet();
     const avant = depart.operations;
     await saisir(choix(), CHARGES);
-    expect(champ('Reprendre une occurrence')).toBeUndefined();
+    expect(champ('Rapprocher d’une opération prévue')).toBeUndefined();
     expect(champ('Catégorie')).toBeUndefined();
     expect(champ('État')).toBeUndefined();
     expect(bouton(/Enregistrer l’automatisme/)).toBeUndefined();
@@ -106,12 +106,12 @@ describe('#637 — le panneau', () => {
     const depart = projet();
     await saisir(champ('Catégorie')!, 'cat-eau');
     await saisir(champ('Ponctuelle')!, 'yes');
-    const flux = champ('Reprendre une occurrence')!;
+    const flux = champ('Rapprocher d’une opération prévue')!;
     await saisir(flux, 'f-eau');
     expect(choix()).toBeUndefined();
     await saisir(flux, '');
     await saisir(choix(), CHARGES);
-    for (const libelle of ['Reprendre une occurrence', 'Catégorie', 'Tirelire', 'État', 'Ponctuelle']) expect(champ(libelle), libelle).toBeUndefined();
+    for (const libelle of ['Rapprocher d’une opération prévue', 'Catégorie', 'Tirelire', 'État', 'Ponctuelle']) expect(champ(libelle), libelle).toBeUndefined();
     expect(t(panneau())).not.toContain('Nom de l’automatisme');
     expect(bouton(/Enregistrer l’automatisme/)).toBeUndefined();
     await presser(appliquer());

@@ -209,6 +209,14 @@ export function enTetes(rows: string[][], profile: Pick<ImportProfile, 'headerRo
   return (rows[profile.headerRow] ?? []).map((h) => h.trim());
 }
 
+/**
+ * Ce que l'écran dit avoir lu d'un CSV ou d'un Excel (#838, point 2) : les lignes d'opérations, sous la
+ * ligne d'en-tête — ni elle, ni ce qui la précède, ni les lignes vides ; une ligne illisible compte.
+ */
+export function lignesDOperations(rows: string[][], profile: Pick<ImportProfile, 'headerRow'>): number {
+  return rows.slice(profile.headerRow + 1).filter((r) => r.some((c) => c.trim() !== '')).length;
+}
+
 /** Le nom d'un profil nouveau : le nom du fichier sans son extension. */
 export function nomDeProfil(nomFichier: string): string {
   return nomFichier.replace(/\.[^.]+$/, '');

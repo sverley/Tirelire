@@ -63,10 +63,11 @@ const seRetrouve = (avant: unknown, apres: unknown, ou = ''): string[] => {
 
 /**
  * Les écarts qu'une règle changée depuis la `v0.4` a voulus, et elle seule (point 1) : l'ordre qui nomme sa tirelire
- * directement se lit avec elle, au lieu de « Sans tirelire » (#837).
+ * directement se lit avec elle, au lieu de « Sans tirelire » (#837) ; le geste sur un ordre gardé tel quel a changé de
+ * libellé (#469).
  */
 const VOULUS: Record<string, string[]> = {
-  plan: ['.cards.1.recordedOrders.0.allocation.lines : 0 devient 1', '.cards.1.recordedOrders.0.allocation.unallocated : 6000 devient 0'],
+  plan: ['.cards.1.recordedOrders.0.allocation.lines : 0 devient 1', '.cards.1.recordedOrders.0.allocation.unallocated : 6000 devient 0', '.cards.1.gestures.0.button : "Reprendre la proposition" devient "Revenir à la proposition"'],
 };
 
 describe('[niveau 1] #818 · point 1 — les mêmes soldes, le même plan et les mêmes opérations', () => {
