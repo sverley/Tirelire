@@ -140,5 +140,5 @@
   .cache { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
   form { position: relative; }
   .lisible { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-  summary { padding: 10px 0; cursor: pointer; }
+  summary { padding: 11px 0; cursor: pointer; }
 </style>

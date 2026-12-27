@@ -4,8 +4,6 @@
  * ne passe pas par l'entrée commune (`ouvrirParLeCode`) : les écrans sont l'objet de ce fichier. Chaque titre dit le point du « Fait
  * quand ». Le reste est dans `../protection-909.test.ts`. Données inventées (D84).
  */
-import { mkdirSync } from 'node:fs';
-import { join } from 'node:path';
 import puppeteer, { type Browser, type BrowserContext, type Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { navigateur, ouvrirLeSite, type Site } from '../harnais';
@@ -87,10 +85,6 @@ describe.skipIf(!navigateur)('[niveau 4] #909 · la passkey et le code, dans le 
 
   /** Rien ne déborde, le bouton primaire et ce qu'on touche se voient et se pressent au pouce. */
   async function verifierLaMiseEnPage(p: Page, nom: string): Promise<void> {
-    if (process.env['TIRELIRE_CAPTURES']) {
-      mkdirSync(process.env['TIRELIRE_CAPTURES'], { recursive: true });
-      await p.screenshot({ path: join(process.env['TIRELIRE_CAPTURES'], `${nom}.png`) as `${string}.png`, fullPage: true });
-    }
     const r = await p.evaluate(() => {
       const [l, h] = [innerWidth, innerHeight];
       const b = [...document.querySelectorAll<HTMLElement>('main button, main summary')];

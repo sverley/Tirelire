@@ -42,6 +42,8 @@ Tirelire/
 │   ├── src/lib/base.ts     la base IndexedDB : l'ouvrir, en changer le numéro, et ce qu'elle refuse
 │   ├── src/lib/profil.ts   le profil ouvert dans la page : où se range ce qui est à lui, chiffré par le cœur, et ce qu'une transaction vérifie avant tout
 │   ├── src/lib/protection.ts  protéger ce qui est en clair, ouvrir un profil, en effacer un
+│   ├── src/lib/passkey.ts  la passkey de Tirelire : la créer, la demander, et le secret qu'elle rend ; le nom sous lequel la retrouver
+│   ├── src/lib/verrou.svelte.ts  ce qui passe avant tout le reste : protéger au premier lancement, ouvrir ensuite ; ses écrans sont dans `views/Protection.svelte`
 │   ├── src/lib/state.svelte.ts  état réactif (ledger, asOf, plan dérivé, vue)
 │   ├── src/lib/accesMachine.ts  la permission du navigateur d'accéder à la machine même (copilote)
 │   ├── src/lib/copilote.ts  ce que l'application offre au copilote : la consigne, la liste, l'aide, les commandes et la validation ; se charge à son premier message
@@ -49,7 +51,7 @@ Tirelire/
 │   ├── src/lib/enMots.ts  une ligne du fichier dite dans les mots de l'application : conflits de synchronisation, propositions du copilote
 │   ├── src/lib/platform.ts     navigateur vs Android (enregistrer / partager un fichier)
 │   ├── src/lib/FiltreEtat.svelte  interrupteurs de visibilité par état des écrans de cartes (D56)
-│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings, Copilote (le réglage du copilote), Conversation (lui parler)
+│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings, Copilote (le réglage du copilote), Conversation (lui parler), Protection (protéger et ouvrir)
 │   └── android/            projet Capacitor (icônes, signature, versions par variables d'environnement)
 ├── apps/relay/             relais HTTP minimal (Node), paquets chiffrés
 ├── apps/hebergement/       site pour hébergement mutualisé : PWA + relais PHP, .htaccess, .ovhconfig, assembleur, dépôt FTP
@@ -226,7 +228,8 @@ des jeux, avec leurs noms, s'écrit dans la transaction qui en crée, en renomme
 l'installation sont communs à tous. Un appareil protégé (#908) garde tout cela par profil, chiffré avec sa clé :
 `profil.ts` dit où, et `db.ts`, `jeux.ts` et `abri.ts` suivent le même chemin avec ou sans profil ; `protection.ts` chiffre
 ce qui est en clair en une transaction, celle qui change le numéro de la base (`base.ts`), que la version précédente
-n'ouvre plus. Aucun écran ne fait protéger encore. Un fichier ouvert
+n'ouvre plus. `verrou.svelte.ts` le fait faire au premier lancement, et ouvrir ensuite, avant que la page ne lise un jeu
+(#909) ; la passkey est demandée par `passkey.ts`. Un fichier ouvert
 sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`).
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
