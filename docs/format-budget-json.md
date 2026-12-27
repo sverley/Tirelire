@@ -15,6 +15,10 @@ Le format est libre de changer jusqu'à `v1`, comme celui du fichier (D30, D91) 
 l'application ne lit pas est refusée en le disant. Chaque version du format a sa référence, qu'un test relit :
 `format-depot-sqlite.md`, « Les références des formats publiés », dit comment en écrire une et lesquelles restent (#821).
 
+Un budget peut aussi être enveloppé : enregistré par l'application dans un fichier chiffré, `.tirelire` (D107). Son format
+n'en change pas, ni sa version : l'enveloppe a la sienne, et ce qu'elle porte est ce que décrit ce document, octet pour octet.
+En clair, il se reprend toujours.
+
 ## Forme générale
 
 Un objet JSON, encodé en UTF-8 :

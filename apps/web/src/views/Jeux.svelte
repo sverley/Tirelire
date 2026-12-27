@@ -53,8 +53,15 @@
       await app.renommerJeu(renomme.id, renomme.nom);
       renomme = undefined;
     });
+  /** Un jeu abîmé que la page n'a pas pu ouvrir se retire aussi, même seul : rien d'autre ne le remplacerait (#909). */
+  const retirable = (j: Jeu) => (plusieurs && j.id !== app.jeu) || (!!j.abime && !app.ready);
   const retirer = (j: Jeu) =>
     faire(async () => {
+      if (!plusieurs) {
+        if (!confirm('Effacer ces données de cet appareil ?\nElles ne se lisent plus ici. Si d’autres appareils les tiennent, ils gardent leur copie. Sans sauvegarde ni autre appareil, tout sera perdu. Un jeu vide les remplace.')) return;
+        await app.retirerJeu(j.id);
+        return;
+      }
       if (
         !confirm(
           `Retirer « ${j.nom} » de cet appareil ?\nDernière sauvegarde : ${texteSauvegarde(j.sauvegarde)}.\nSes données, sa clé et ses réglages s’effacent de ce navigateur. Si d’autres appareils le tiennent, ils gardent leur copie. Sans sauvegarde ni autre appareil, tout sera perdu.`,
@@ -75,9 +82,10 @@
     <div class="row">
       <div class="label">
         <strong style="overflow-wrap:anywhere">{plusieurs ? j.nom : 'Vos données'}</strong>
-        <span class="sub">{j.id === app.jeu ? 'Ouvert ici' : 'Fermé'}</span>
+        <span class="sub">{j.id === app.jeu && !j.abime ? 'Ouvert ici' : j.abime ? 'Abîmé' : 'Fermé'}</span>
       </div>
     </div>
+    {#if j.abime}<p class="err" style="margin:0">{j.abime}</p>{/if}
     <div class="small">Dernière sauvegarde : {texteSauvegarde(j.sauvegarde)}</div>
     <div class="small">Dernière synchronisation : {texteSynchronisation(j.synchronisation)}</div>
     {#if plusieurs}
@@ -90,9 +98,11 @@
       <div class="actions" style="margin-bottom:0">
         {#if j.id !== app.jeu}<button class="btn primary" aria-label={`Ouvrir « ${j.nom} »`} onclick={() => faire(() => app.ouvrirJeu(j.id))} disabled={occupe}>Ouvrir</button>{/if}
         <button class="btn" aria-label={`Renommer « ${j.nom} »`} onclick={() => (renomme = renomme?.id === j.id ? undefined : { id: j.id, nom: j.nom })}>{renomme?.id === j.id ? 'Annuler' : 'Renommer'}</button>
-        {#if j.id !== app.jeu}<button class="btn danger" aria-label={`Retirer « ${j.nom} » de cet appareil`} onclick={() => retirer(j)} disabled={occupe}>Retirer de cet appareil</button>{/if}
+        {#if retirable(j)}<button class="btn danger" aria-label={`Retirer « ${j.nom} » de cet appareil`} onclick={() => retirer(j)} disabled={occupe}>Retirer de cet appareil</button>{/if}
       </div>
-      {#if j.id === app.jeu}<p class="small muted" style="margin-bottom:0">Pour retirer ce jeu, ouvrez-en un autre d'abord.</p>{/if}
+      {#if j.id === app.jeu && !retirable(j)}<p class="small muted" style="margin-bottom:0">Pour retirer ce jeu, ouvrez-en un autre d'abord.</p>{/if}
+    {:else if retirable(j)}
+      <div class="actions" style="margin-bottom:0"><button class="btn danger" onclick={() => retirer(j)} disabled={occupe}>Effacer ces données et repartir d'un jeu vide</button></div>
     {/if}
   </div>
 {/each}

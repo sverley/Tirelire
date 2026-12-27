@@ -4,6 +4,7 @@
  * tout ce que l'application garde dans le navigateur.
  */
 import { expect, vi } from 'vitest';
+import { surLesTransactions } from './baseEnMemoire';
 import { toutGarde } from './garde';
 import { attendre, cliquer, ecran, ouvrirLApplication, saisir, t, tous } from './ecran';
 
@@ -14,18 +15,10 @@ export const APPELEE = `${ADRESSE}/chat/completions`;
 // Le stockage refuse d'écrire tant que `refus` est vrai.
 let refus = false;
 export const refuserDEcrire = (oui: boolean) => void (refus = oui);
-interface Base { transaction(nom: string, mode?: string): unknown }
-const vraie = (globalThis as unknown as { indexedDB: { open(n: string): { result?: Base; onsuccess: (() => void) | null } } }).indexedDB;
-const ouvrirLaBase = vraie.open.bind(vraie);
-vraie.open = (nom) => {
-  const r = ouvrirLaBase(nom);
-  let base: Base | undefined;
-  Object.defineProperty(r, 'result', { get: () => base, set: (b: Base) => void (base = { ...b, transaction: (n, mode) => {
-    if (refus && mode === 'readwrite') throw new Error('stockage plein');
-    return b.transaction(n, mode);
-  } }) });
-  return r;
-};
+surLesTransactions((ouvrir, mode) => {
+  if (refus && mode === 'readwrite') throw new Error('stockage plein');
+  return ouvrir();
+});
 
 /** Tout ce que l'application garde dans le navigateur, en texte. */
 export async function garde(): Promise<string> {

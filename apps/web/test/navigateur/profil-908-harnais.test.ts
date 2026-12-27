@@ -59,12 +59,21 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
   beforeEach(async () => void (contexte = await chrome.createBrowserContext()));
   afterEach(async () => await contexte.close());
 
-  const prete = (p: Page) => p.waitForFunction(() => ['active', 'attente'].includes((window as unknown as Fenetre).__app?.page) && ((window as unknown as Fenetre).__app.ready || !!(window as unknown as Fenetre).__app.error || (window as unknown as Fenetre).__app.page === 'attente'));
+  /** Ce qui se gardait en clair avant les écrans de la protection (#909) : ils sont laissés de côté, par des méthodes privées qu'aucun geste n'appelle. */
+  const sansEcrans = async (p: Page) => {
+    await p.waitForFunction(() => ((window as unknown as Fenetre).__app?.page as string) === 'protection');
+    await p.evaluate(async () => {
+      const app = (window as unknown as Fenetre).__app as unknown as { page: string; choisirLeJeu(): Promise<void>; entrer(): Promise<void> };
+      app.page = 'ouverture';
+      await app.choisirLeJeu();
+      await app.entrer();
+    });
+  };
   async function ouvrir({ sansVerrous = false } = {}): Promise<Page> {
     const p = await contexte.newPage();
     if (sansVerrous) await p.evaluateOnNewDocument(() => Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined }));
     await p.goto(url, { waitUntil: 'load' });
-    await prete(p);
+    await sansEcrans(p);
     return p;
   }
   const saisir = (p: Page, jour: number) => p.evaluate((j) => (window as unknown as Fenetre).__app.setSetting('periodStartDay', j), jour);
@@ -114,7 +123,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
     for (let i = 1; i <= FOIS; i++) {
       await saisir(p, i);
       await p.reload({ waitUntil: 'load' });
-      await prete(p);
+      await sansEcrans(p);
       expect(await p.evaluate(() => (window as unknown as Fenetre).__app.error)).toMatch(/sont protégées/);
       await deverrouiller(p);
       if ((await jour(p)) !== i) perdues.push(i);
@@ -173,7 +182,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
     expect(version).toBe(1);
     expect([...base.keys()].sort()).toEqual(['instance.json', 'ledger.sqlite', 'marque']);
     await c.reload({ waitUntil: 'load' });
-    await prete(c);
+    await sansEcrans(c);
     expect(await jour(c)).toBe(active ? 18 : 17);
     expect((await proteger(c)).refus).toBeUndefined();
     await c.waitForFunction(() => (window as unknown as Fenetre).__app.ready);
@@ -197,7 +206,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
     await p.goto(`${url}icon.svg`);
     await ecrireBrut(p, [...avant] as Array<[string, unknown]>);
     await p.goto(url, { waitUntil: 'load' });
-    await prete(p);
+    await sansEcrans(p);
     expect(await jour(p)).toBe(8);
     expect((await proteger(p)).refus).toBeUndefined();
     const avantLAncienne = await stockageBrut(p);
@@ -208,7 +217,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #908 · de vraies pages', () => {
     await poser(abri.cle, abri.texte);
     await poser('tirelire/abri/perime', JSON.stringify({ ...JSON.parse(abri.texte), marques: ['autre'], instance: '{"periodStartDay":"perdu"}' }));
     await p.reload({ waitUntil: 'load' });
-    await prete(p);
+    await sansEcrans(p);
     expect(Object.keys((await stockageBrut(p)).local)).toContain(abri.cle);
     await deverrouiller(p);
     expect(await jour(p)).toBe(17);

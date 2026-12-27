@@ -6,7 +6,6 @@
   import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
-  import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
   import { alive, BETA, nomDeLaCopie, FORMAT_11_ORIGIN, FORMAT_11, FORMAT_VERSION, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
@@ -32,6 +31,8 @@
   import Sync from './views/Sync.svelte';
   import Jeux from './views/Jeux.svelte';
   import OuvertAilleurs from './lib/OuvertAilleurs.svelte';
+  import NouvelleVersion from './lib/NouvelleVersion.svelte';
+  import Protection from './views/Protection.svelte';
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import Signal from './lib/Signal.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
@@ -89,30 +90,21 @@
 
 {#if app.page === 'attente'}
   <main><OuvertAilleurs /></main>
+{:else if app.page === 'protection'}
+  <main><Protection /></main>
 {:else if app.page === 'ouverture'}
-  <main><p class="muted">Ouverture de la base…</p></main>
+  <main>
+    <p class="muted">Ouverture de la base…</p>
+    {#if app.verrou.baseAttendue}
+      <div class="card warn" role="alert">
+        <p style="margin:0"><strong>Fermez les autres pages de Tirelire</strong> : onglets, fenêtres, application installée. L’une d’elles empêche celle-ci de s’ouvrir. Dès qu’elle sera fermée, Tirelire s’ouvrira ici de lui-même.</p>
+      </div>
+    {/if}
+  </main>
 {:else}
 <main>
 {#key app.ouverture}
-  {#if miseAJour.prete && !miseAJour.masquee}
-    <!-- Une version plus récente attend (#142) : l'utilisateur choisit quand recharger ; rien ne
-         se recharge de soi-même. Le signal ne bloque aucun écran. -->
-    <div class="card accent" role="status" aria-live="polite">
-      <div class="row">
-        <div class="label">
-          <strong>Une nouvelle version de Tirelire est prête</strong>
-          <span class="sub">
-            Rechargez pour l'utiliser : vos données restent sur cet appareil. Sinon, elle s'ouvrira la
-            prochaine fois que vous ouvrirez Tirelire.
-          </span>
-        </div>
-      </div>
-      <div class="actions" style="margin:6px 0 0">
-        <button class="btn small primary" onclick={() => miseAJour.recharger(() => app.ecrireMaintenant())}>Recharger</button>
-        <button class="btn small" onclick={() => (miseAJour.masquee = true)}>Plus tard</button>
-      </div>
-    </div>
-  {/if}
+  <NouvelleVersion />
   {#if app.view === 'jeux'}
     <Jeux />
   {:else if app.aReprendre}
@@ -165,6 +157,15 @@
         {#each takeoverTexts(app.reprise) as texte}<p>{texte}</p>{/each}
         <div class="actions" style="margin-bottom:0">
           <button class="btn small" onclick={() => app.dismissReprise()}>J’ai vu</button>
+        </div>
+      </div>
+    {/if}
+    {#if app.abriIllisible}
+      <!-- Une saisie mise à l'abri à la fermeture n'a pas pu être relue (#908) : dit une fois, sans rien bloquer. -->
+      <div class="card warn" role="alert">
+        <p style="margin-top:0">Votre dernière saisie, faite juste avant de fermer Tirelire, n’a pas pu être relue : vérifiez qu’elle est là, et refaites-la s’il le faut. Le reste de vos données est intact.</p>
+        <div class="actions" style="margin-bottom:0">
+          <button class="btn small" onclick={() => (app.abriIllisible = false)}>J’ai vu</button>
         </div>
       </div>
     {/if}

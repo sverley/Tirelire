@@ -216,6 +216,20 @@ export async function lireLesJeux(): Promise<Tenus> {
   return tenus;
 }
 
+/** Lève (`ProfileRefused`) si la liste des jeux de ce profil ne se déchiffre pas : aucun ne s'ouvrirait. */
+export function verifierLaListe(profil: Profil): Promise<void> {
+  return transiger<void>('readonly', profil, (magasin, { annuler }) => {
+    const liste = magasin.get(listeDe(profil));
+    liste.onsuccess = () => {
+      try {
+        relireLeTexte(profil, liste.result);
+      } catch (err) {
+        annuler(err);
+      }
+    };
+  });
+}
+
 /** Change la liste et ce que `changer` écrit avec elle, d'un trait ou pas du tout. `changer` vérifie, puis écrit ; s'il lève, rien ne change. */
 function changerLaListe(profil: Profil | undefined, changer: (tenus: Tenus, magasin: IDBObjectStore) => Tenus): Promise<void> {
   return transiger<void>('readwrite', profil, (magasin, { annuler }, manque) =>

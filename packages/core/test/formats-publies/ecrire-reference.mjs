@@ -1,6 +1,7 @@
 /**
  * Écrit la référence du format d'un code (#821) : le projet inventé (D84) de `projet-invente.mjs`, écrit par ce code en
- * fichier, en paquet et en budget JSON, et ce que sa ligne de commande en rend, dans `fichier-<n>/` et `budget-<n>/`.
+ * fichier, en paquet et en budget JSON, et ce que sa ligne de commande en rend, dans `fichier-<n>/` et `budget-<n>/` ; le même
+ * fichier et le même budget chiffrés, avec de quoi les ouvrir, dans `enveloppe-<n>/` (#940).
  *
  *     node --experimental-transform-types --no-warnings --import ./bin/resolution-ts.mjs \
  *       test/formats-publies/ecrire-reference.mjs [<dossier de packages/core>]
@@ -16,7 +17,7 @@ import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { formatDuBudget, formatDuFichier, tables } from './decrire.ts';
 import { lire } from './lectures.ts';
-import { CLE, COMMANDES, ecrireLeProjet, LU_LE } from './projet-invente.mjs';
+import { chiffrerLeProjet, CLE, COMMANDES, ecrireLeProjet, LU_LE, SECRETS } from './projet-invente.mjs';
 import { PUBLIES } from './publies.ts';
 
 const ici = import.meta.dirname;
@@ -60,15 +61,37 @@ const aEcrire = {
   [`${b}/lectures.json`]: await lus(neuf.export(), coeur.BUDGET_JSON_VERSION),
   [`${b}/format.json`]: json(formatDuBudget(code)),
 };
-for (const [nom, texte] of Object.entries(aEcrire)) {
-  const somme = createHash('sha256').update(texte).digest('hex');
-  if (/"refus":/.test(texte)) throw new Error(`Une lecture est refusée, dans ${nom}.`);
-  if (PUBLIES.empreintes[nom]) {
-    const pareil = (await readFile(join(ici, nom), 'utf8').catch(() => '')) === texte;
-    console.log(`${nom} : publié, ${pareil ? 'identique à ce que ce code écrit' : 'laissé tel quel, et ce code écrirait autre chose'}`);
-    continue;
+async function ecrire(aEcrire) {
+  for (const [nom, texte] of Object.entries(aEcrire)) {
+    const somme = createHash('sha256').update(texte).digest('hex');
+    if (/"refus":/.test(texte)) throw new Error(`Une lecture est refusée, dans ${nom}.`);
+    if (PUBLIES.empreintes[nom]) {
+      const pareil = (await readFile(join(ici, nom), 'utf8').catch(() => '')) === texte;
+      console.log(`${nom} : publié, ${pareil ? 'identique à ce que ce code écrit' : 'laissé tel quel, et ce code écrirait autre chose'}`);
+      continue;
+    }
+    await mkdir(join(ici, nom, '..'), { recursive: true });
+    await writeFile(join(ici, nom), texte);
+    console.log(`    '${nom}': '${somme}',`);
   }
-  await mkdir(join(ici, nom, '..'), { recursive: true });
-  await writeFile(join(ici, nom), texte);
-  console.log(`    '${nom}': '${somme}',`);
+}
+await ecrire(aEcrire);
+
+// Le fichier et le budget chiffrés portent ceux que l'on vient d'écrire, ou de laisser, à côté. Un code d'avant l'enveloppe n'en écrit pas.
+if (coeur.SEALED_FILE_VERSION) {
+  const e = `enveloppe-${coeur.SEALED_FILE_VERSION}`;
+  const base = new SQL.Database();
+  base.run(await readFile(join(ici, f, 'projet.sql'), 'utf8'));
+  const chiffres = await chiffrerLeProjet(coeur, base.export(), await readFile(join(ici, b, 'budget.json')));
+  base.close();
+  await ecrire({
+    [`${e}/jeu.tirelire`]: chiffres.jeu,
+    [`${e}/budget.tirelire`]: chiffres.budget,
+    [`${e}/cles.json`]: json({
+      code: SECRETS.code,
+      passkey: Buffer.from(SECRETS.passkey).toString('base64url'),
+      jeu: CLE,
+      contenu: { fichier: coeur.FORMAT_VERSION, budget: coeur.BUDGET_JSON_VERSION },
+    }),
+  });
 }

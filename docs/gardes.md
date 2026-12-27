@@ -269,6 +269,10 @@ Chemins : `apps/web/src/views/Wizard.svelte`
   franchit par son seul bouton primaire — aucun champ rempli, aucune liste dépliée, aucun détour par
   la Configuration — et le Plan qui suit dote des tirelires et réserve un montant non nul.
   Témoin rouge : « témoin rouge · un parcours simple qui exige un réglage pour avancer »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — au premier lancement, sans donnée déjà là, la protection
+  se franchit par deux boutons primaires, avec une passkey ou sans, sans rien à remplir, et mène au Plan
+  vide (D107, #909).
+  Témoin rouge : « témoin rouge · un premier écran qui donne un champ à remplir »
 - **Vérification manuelle** · `VM-I4-simple` — Suivre l'usage simple que la PR touche (assistant,
   plan, saisie, import) : il aboutit sans ouvrir de réglage avancé, et ce que la PR ajoute pour un
   usage avancé reste replié ou hors de ce chemin.
@@ -316,7 +320,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -369,6 +373,17 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   « Réessayer » après la mise en service d'un autre. L'annonce d'une clé remplacée restée due (#742) n'est
   pas visée (#851).
   Témoin rouge : « témoin rouge · une requête partie vers un relais quitté »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — un appareil protégé, l'écran
+  verrouillé ne montre ni donnée, ni nom de jeu, ni date, et aucun événement ni refus ne l'ouvre ou n'y
+  change rien ; à aucun moment la passkey, le code de secours, la clé du profil ni ce qui en dérive ne sont
+  dans ce que le navigateur garde, un fichier enregistré, l'adresse, un message ou une requête (D107, #909).
+  Témoin rouge : « témoin rouge · un écran verrouillé qui montre le nom d’un jeu »
+- **Vérification manuelle** · `VM-I7-ouvrir` — Si la PR touche la protection de l'appareil, son ouverture ou
+  la passkey : sur Chrome Android et sur un ordinateur, ouvrir avec la passkey, appareil hors ligne ; sur
+  l'ordinateur, ouvrir avec la passkey créée sur le téléphone ; quand un APK est construit, l'ouvrir par le
+  code, rempli par le gestionnaire de mots de passe. Sinon, et notamment si elle ne touche que des tests, de
+  l'outillage ou de la documentation : dire dans le compte rendu du codeur pourquoi ni la protection ni
+  l'ouverture ne sont atteintes.
 - **Harnais** · `packages/core/test/membres-932-harnais.test.ts` — « [niveau 0] #932 · I7 · le secret de l’identité ne sort pas » :
   sous aucune écriture, il ne paraît dans le fichier, le budget JSON, un message ouvert ou fermé, une erreur ni la sortie
   d'une commande (#932).
@@ -383,6 +398,11 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   donnée ; celui qu'il avait fait entrer n'a pas la clé neuve sans être approuvé ; seule l'annonce d'un `appareil` vaut ; aucune clé
   d'avant ne va à un assistant, dans un fichier, une erreur ni la sortie d'une commande (#923).
   Témoin rouge : « témoin rouge · une clé d’avant écrite dans le fichier »
+- **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce que la ligne de commande ne redit pas » :
+  un fichier chiffré ne laisse lire que son format, sa version, ses sortes de serrures et l'empreinte de la clé du jeu ; sans clé,
+  rien n'est rendu ; aucune clé ni aucun `iv` ne se répète ; un code de secours donné à la ligne de commande se refuse sans être
+  redit, et rien de ce qu'un fichier chiffré portait ne paraît dans un refus (D107, #940).
+  Témoin rouge : « témoin rouge · un fichier fermé qui dit ce qu’il porte »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -672,14 +692,18 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   ou pour la dette ou l'exception d'I12 ; un fichier de l'interface qui nomme le cœur sous une forme que le harnais
   ne lit pas le fait rougir.
   Témoin rouge : « témoin rouge · une fonction exportée sans décision »
+- **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 1] #940 · I12 · la ligne de commande reprend un fichier chiffré comme en clair » :
+  un jeu, format 11 compris, et un budget se reprennent dans un fichier de travail relié au même jeu, avec ce qu'ils rendent en
+  clair ; sinon, ou donnés l'un pour l'autre, ou comme fichier de travail, ils se refusent en disant quoi faire ; le fichier
+  chiffré ne change pas d'un octet (D105, D107, #940).
+  Témoin rouge : « témoin rouge · un fichier chiffré qui rend un autre jeu que le fichier en clair »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790) ;
-  ouvrir par la ligne de commande ce que l’application chiffre (#905).
+- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 
@@ -765,7 +789,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -799,6 +823,12 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
   laisse tout comme avant, et ce qui est saisi pendant ce temps se garde ou se dit ; sous un profil, rien n'est gardé en clair et les garanties ci-dessus tiennent ; un profil
   laisse intact ce qui est à un autre ; ce qui ne se déchiffre pas ne s'efface ni ne se remplace de soi-même (#908).
   Témoin rouge : « témoin rouge · une protection en deux temps, interrompue entre les deux, qui mélange le clair et le chiffré »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — protéger des données déjà là, par les écrans, n'en perd
+  ni n'en change rien, saisie mise à l'abri et format plus ancien ou refusé compris ; refusé ou interrompu, rien n'a
+  changé, et recommencer garde la même passkey et le même code ; deux pages ne font pas deux protections ; la valeur
+  qui tire le secret des passkeys ne change pas ; un jeu ou une liste abîmés ne s'effacent ni ne se remplacent
+  d'eux-mêmes (#909).
+  Témoin rouge : « témoin rouge · une protection qui perd le jeu qui n’était pas ouvert »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater
@@ -809,7 +839,7 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
 
 ## C5 · Sans serveur, aucune sauvegarde n'est implicite
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packages/core/src/fichier-chiffre.ts`
 
 - **Harnais** · `packages/core/test/store.test.ts` — « survit à un export / réouverture » : le
   fichier exporté se rouvre à l'identique.
@@ -822,6 +852,10 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`
   rien et se masque ; un geste l'enregistre et la date aussitôt ; ces dates restent à l'instance, et
   remplacer les données oublie la sauvegarde (#41).
   Témoin rouge : « témoin rouge · des données jamais sauvegardées que l’accueil ne rappelle pas »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — la copie de chaque jeu se propose, dite non chiffrée, avant
+  que protéger ne change rien ; l'écran verrouillé dit ce qui reste possible, passkey et code perdus, et n'efface
+  ce que l'appareil garde qu'une fois confirmé, protection abîmée ou plus récente comprise (#909).
+  Témoin rouge : « témoin rouge · des données protégées sans que leur copie ait été proposée »
 
 ## C6 · Une application web ne compte pas sur l'arrière-plan
 
@@ -848,7 +882,7 @@ Chemins : `apps/web/android/**`, `apps/web/capacitor.config.ts`
 
 ## C8 · Les instances ne sont pas toutes à la même version
 
-Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages/core/src/store.ts`, `packages/core/src/sync.ts`
+Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages/core/src/store.ts`, `packages/core/src/sync.ts`, `packages/core/src/fichier-chiffre.ts`
 
 - **Harnais** · `apps/web/test/fichier-etat.test.ts` — « #196 · 6. un fichier étranger au format
   est refusé » : un fichier d'un format antérieur, une base sans le marqueur de Tirelire ou ce qui
@@ -889,6 +923,11 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   ce que cette version ne comprend pas d'une ligne qu'un assistant a changée se garde, voyage et se remet tel quel ; ce qu'elle ne sait pas défaire
   reste, et se dit (#924).
   Témoin rouge : « témoin rouge · une copie qui ne porte que ce que cette version comprend »
+- **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 1] #940 · C8 · ce qui a été fermé se rouvre, et une enveloppe plus récente se refuse » :
+  un jeu et un budget chiffrés de référence, et un exemplaire figé, s'ouvrent par chacune des serrures, avec les lignes et les
+  chiffres des références en clair ; un champ ou une sorte de serrure inconnus s'ignorent ; une enveloppe plus récente se refuse
+  en demandant la mise à jour (D30, D107, #940).
+  Témoin rouge : « témoin rouge · une référence chiffrée qu’une serrure n’ouvre plus »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé

@@ -8,31 +8,23 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exampleLedger } from '@tirelire/core';
+import { surLesTransactions } from './baseEnMemoire';
 import { abrisGardes as abris, jeuGarde, poserLeJeu, remettreUnAbri } from './garde';
 import { app, ecran, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, tous } from './ecran';
 
 interface Tx { oncomplete: unknown; objectStore(n: string): Record<'get' | 'put' | 'delete', (...a: unknown[]) => unknown> }
-interface Base { transaction(nom: string, mode?: string): Tx }
 /** Les écritures n'aboutissent plus, et ne le disent pas : la page est en train de disparaître. */
 let muet = false;
 /** La prochaine écriture aboutit dans le stockage, sans que la page l'apprenne. */
 let inconnue = false;
-const idb = (globalThis as unknown as { indexedDB: { open(n: string): { result?: Base; onsuccess?: () => void } } }).indexedDB;
-const ouvrir = idb.open.bind(idb);
-idb.open = (nom) => {
-  const r = ouvrir(nom);
-  let base: Base | undefined;
-  const transaction = (b: Base) => (n: string, mode?: string): Tx => {
-    const reelle = b.transaction(n, mode);
-    if (mode !== 'readwrite' || (!muet && !inconnue)) return reelle;
-    const ecrit = inconnue;
-    inconnue = false;
-    const magasin = reelle.objectStore(n);
-    return { ...reelle, set oncomplete(_f: unknown) {}, objectStore: () => (ecrit ? magasin : { ...magasin, put: () => undefined, delete: () => undefined }) };
-  };
-  Object.defineProperty(r, 'result', { configurable: true, get: () => base, set: (b: Base) => void (base = { ...b, transaction: transaction(b) }) });
-  return r;
-};
+surLesTransactions<Tx>((ouvrir, mode) => {
+  const reelle = ouvrir();
+  if (mode !== 'readwrite' || (!muet && !inconnue)) return reelle;
+  const ecrit = inconnue;
+  inconnue = false;
+  const magasin = reelle.objectStore('files');
+  return { ...reelle, set oncomplete(_f: unknown) {}, objectStore: () => (ecrit ? magasin : { ...magasin, put: () => undefined, delete: () => undefined }) };
+});
 
 /** Change la marque de l'état enregistré, comme une autre page qui l'a écrit ; sans valeur, l'ôte, comme une version d'avant #593. */
 const marquer = (marque?: string) => poserLeJeu({ marque: marque ?? null });

@@ -127,7 +127,10 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      version (`packages/core/test/parcours-v06.test.ts`) : deux instances reliées tiennent ensemble
      l'année de la `v0.5`, lue au 31 août, chacune modifie sans voir l'autre, puis les deux rendent
      les mêmes soldes, le même plan et le même rapport ; ceux de la protection de l'appareil et des
-     fichiers (D107), au registre sous I7, C4 et C5 ; ceux des appareils et des LLM de confiance :
+     fichiers (D107), au registre sous I7, C4 et C5, dont celui des écrans qui protègent et ouvrent
+     (`apps/web/test/protection-909-harnais.test.ts`, au registre aussi sous I4) et celui des fichiers
+     chiffrés, au cœur et par la ligne de commande (`packages/core/test/fichier-chiffre-940-harnais.test.ts`,
+     au registre sous I7, C8 et I12) ; ceux des appareils et des LLM de confiance :
      entrer (`packages/core/test/entree-933-harnais.test.ts` et
      `packages/core/test/entree-933-document-harnais.test.ts`, au registre sous I7, I8 et C8), radier
      (`packages/core/test/radier-923-harnais.test.ts` et

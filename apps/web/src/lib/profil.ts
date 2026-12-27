@@ -6,20 +6,24 @@
  * (`cle-profil.ts`) : ses fichiers, les états de ses instances, sa liste, ses abris. Restent lisibles sa clé fermée,
  * les marques, les identifiants tirés au sort et les repères du Bilan.
  *
+ * Il garde aussi, chiffrées avec sa clé, les clés de fichier tirées de ses secrets au moment de protéger (#909) : ouvert
+ * par l'un, il n'a pas l'autre sous la main. Rien ne s'en sert encore ; elles sont à ce que l'on enregistre (#905).
+ *
  * La clé ouverte n'est que dans la mémoire de la page : rechargée, le profil est fermé. Rien ne suppose un seul
  * profil, ni que les autres ont la forme de celui-ci : une clé d'entrée qui porte leur préfixe est à eux, quelle qu'elle soit.
  *
  * Effacé, un profil laisse une trace sans donnée : la page qui le tenait encore ouvert sait qu'elle n'a pas à le
  * récrire, alors qu'elle le remet si c'est le navigateur qui a tout effacé.
  */
-import { openProfileData, openProfileDataSync, openProfileKey, sealProfileData, sealProfileDataSync, type ProfileSecret } from '@tirelire/core';
+import { fileKeyFromSecret, openProfileData, openProfileDataSync, openProfileKey, sealProfileData, sealProfileDataSync, type ProfileOpener, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
 import { EtatPlusRecent, JeuRetire, openIdb, STORE } from './base';
 
-/** Un profil dont la page tient la clé. `fermee` : sa clé telle que l'appareil la garde. */
+/** Un profil dont la page tient la clé. `fermee` : sa clé telle que l'appareil la garde ; `fichiers` : ses clés de fichier, de même. */
 export interface Profil {
   readonly id: string;
   readonly cle: Uint8Array;
   readonly fermee: unknown;
+  readonly fichiers?: unknown;
 }
 
 const RACINE = 'profil/';
@@ -32,6 +36,8 @@ export const rangement = (id: string) => ({
   /** De même dans `localStorage` et `sessionStorage`. */
   prefixeLocal: `${RACINE_LOCALE}${id}/`,
   cle: `${RACINE}${id}/cle`,
+  /** Ses clés de fichier, chiffrées. */
+  fichiers: `${RACINE}${id}/fichiers`,
   /** Il vient de données gardées en clair : ce qu'une page restée ouverte en mettrait encore à l'abri est à lui. */
   venu: `${RACINE}${id}/venu`,
   efface: `efface/${id}`,
@@ -114,7 +120,10 @@ export function entrer(db: IDBDatabase, magasin: IDBObjectStore, profil: Profil 
 }
 
 export function remettreLaCle(magasin: IDBObjectStore, profil: Profil | undefined, manque: boolean): void {
-  if (profil && manque) magasin.put(profil.fermee, rangement(profil.id).cle);
+  if (!profil || !manque) return;
+  const r = rangement(profil.id);
+  magasin.put(profil.fermee, r.cle);
+  if (profil.fichiers !== undefined) magasin.put(profil.fichiers, r.fichiers);
 }
 
 /** Ce qu'une transaction rend une fois terminée, ou l'erreur qui l'annule en entier. */
@@ -168,17 +177,40 @@ export async function transiger<T>(mode: IDBTransactionMode, profil: Profil | un
 
 // ── Les profils de l'appareil ─────────────────────────────────────────────────────────────────
 
+/** Une clé de fichier, et ce dont elle est tirée. */
+export interface CleDeFichier {
+  par: ProfileOpener;
+  cle: Uint8Array;
+}
+
+/** Les clés de fichier que donnent ces secrets, telles qu'elles se rangent dans ce profil : une liste, à laquelle d'autres pourront s'ajouter. */
+export function fermerLesClesDeFichier(profil: Profil, { code, passkey }: ProfileSecrets): unknown {
+  const cles = [...(code === undefined ? [] : [{ par: 'code', cle: fileKeyFromSecret({ code }) }]), ...(passkey === undefined ? [] : [{ par: 'passkey', cle: fileKeyFromSecret({ passkey }) }])];
+  return rangerSync(profil, JSON.stringify(cles.map(({ par, cle }) => ({ par, cle: [...cle] }))));
+}
+
+/** Les clés de fichier de ce profil ouvert, quel que soit le secret qui l'a ouvert. */
+export function clesDeFichier(profil: Profil): CleDeFichier[] {
+  if (profil.fichiers === undefined) return [];
+  return (JSON.parse(relireLeTexte(profil, profil.fichiers) as string) as Array<{ par: ProfileOpener; cle: number[] }>).map(({ par, cle }) => ({ par, cle: Uint8Array.from(cle) }));
+}
+
 /** Les clés fermées que l'appareil garde, une par profil, telles que `openProfileKey` les attend, abîmées ou plus récentes comprises. Aucune : il n'est pas protégé. */
 export async function lireLesProfils(): Promise<Array<{ profile: string; closed: unknown }>> {
+  return (await lireLesCles()).map(({ profile, closed }) => ({ profile, closed }));
+}
+
+/** De même, avec ses clés de fichier, telles que l'appareil les garde. */
+async function lireLesCles(): Promise<Array<{ profile: string; closed: unknown; fichiers: unknown }>> {
   const db = await openIdb();
   try {
     if (!(db.version > 1)) return [];
     return await transigerSur(db, 'readonly', (magasin, { rendre }) => {
       const cles = magasin.getAllKeys();
       cles.onsuccess = () => {
-        const lues = [...new Set(cles.result.map(profilDe))].filter((id) => id !== undefined).map((profile) => ({ profile, r: magasin.get(rangement(profile).cle) }));
+        const lues = [...new Set(cles.result.map(profilDe))].filter((id) => id !== undefined).map((profile) => ({ profile, f: magasin.get(rangement(profile).fichiers), r: magasin.get(rangement(profile).cle) }));
         rendre([]);
-        if (lues.length) lues.at(-1)!.r.onsuccess = () => rendre(lues.map(({ profile, r }) => ({ profile, closed: r.result as unknown })));
+        if (lues.length) lues.at(-1)!.r.onsuccess = () => rendre(lues.map(({ profile, r, f }) => ({ profile, closed: r.result as unknown, fichiers: f.result as unknown })));
       };
     });
   } finally {
@@ -188,7 +220,8 @@ export async function lireLesProfils(): Promise<Array<{ profile: string; closed:
 
 /** Le profil que ce secret ouvre, parmi tous ceux de l'appareil ; refuse (`ProfileRefused`) s'il n'en ouvre aucun. La page ne le tient pas encore. */
 export async function trouverLeProfil(secret: ProfileSecret): Promise<Profil> {
-  const profils = await lireLesProfils();
+  const profils = await lireLesCles();
   const { profile: id, key: cle } = await openProfileKey(profils, secret);
-  return { id, cle, fermee: profils.find((p) => p.profile === id)!.closed };
+  const { closed: fermee, fichiers } = profils.find((p) => p.profile === id)!;
+  return { id, cle, fermee, fichiers };
 }

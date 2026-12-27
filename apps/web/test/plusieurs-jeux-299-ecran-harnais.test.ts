@@ -6,7 +6,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, cliquerExactement, ecran, ouvrirLApplication, pause, rendu, rouvrirLApplication, saisir, t } from './ecran';
-import { abrisGardes, poserLeJeu, poserLeJeuDeLaPage, poserUnAbri } from './garde';
+import { abrisGardes, lieuGarde, poserLeJeu, poserLeJeuDeLaPage, poserUnAbri } from './garde';
 import { aLaCategorie, bouton, categorie, champ, deuxJeux, donner, duPremier, garde, invite, ouvrir, page, presser, retenu, sansStockage } from './jeuxDEssai';
 import { ecrire, neuf } from './salonDEssai';
 
@@ -109,7 +109,7 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
   it('10, 16 · un jeu ouvert dans une autre page : « déjà ouvert ailleurs », qui propose l’autre jeu', async () => {
     await deuxJeux();
     const request = (nom: string, o: { ifAvailable?: boolean; signal?: AbortSignal }, tenir: (v: unknown) => unknown) =>
-      nom !== 'tirelire/ledger.sqlite'
+      nom !== lieuGarde().verrou
         ? Promise.resolve(tenir({}))
         : new Promise((_r, non) => (o.ifAvailable ? tenir(null) : o.signal?.addEventListener('abort', () => non(new DOMException('délai', 'AbortError')))));
     Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });

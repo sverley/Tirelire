@@ -5,6 +5,8 @@
 export const LU_LE = '2026-03-20';
 /** La clé du jeu, inventée : elle n'ouvre que le paquet d'à côté. */
 export const CLE = 'Zm9ybWF0cy1wdWJsaWVzLWNsZS1pbnZlbnRlZS04MjE';
+/** Le code de secours et le secret de passkey, inventés, des références chiffrées (#940) ; la clé du jeu est celle du projet. */
+export const SECRETS = { code: 'TJRK-9QXV-4HWC-M7ZE-2NBD-YF6S-P3GA', passkey: Uint8Array.from({ length: 32 }, (_, i) => (i * 73 + 11) % 256) };
 const JEU = '8d21c0de-0821-4821-8821-0123456789ab';
 const SITE = 'aaaaaaaaaaaa';
 
@@ -46,6 +48,13 @@ async function sansHasard(f) {
 }
 
 export const ecrireLeProjet = (c, SQL) => sansHasard((now) => projet(c, SQL, now));
+
+/** Le jeu et le budget chiffrés, chacun fermé par les trois serrures. */
+export const chiffrerLeProjet = (c, octets, budget) =>
+  sansHasard(async () => {
+    const cles = [{ code: c.fileKeyFromSecret({ code: SECRETS.code }) }, { passkey: c.fileKeyFromSecret({ passkey: SECRETS.passkey }) }, { jeu: CLE }];
+    return { jeu: await c.sealFile(octets, cles), budget: await c.sealFile(budget, cles) };
+  });
 
 async function projet(c, SQL, now) {
   // L'identité du jeu se tire au sort : le projet part d'un fichier qui a déjà la sienne.

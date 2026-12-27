@@ -512,7 +512,8 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   commentaires (porteur, 23 décembre 2026 : description, « Dans #730 »). Un exemple s'invente,
   visiblement ; ce qui vient de données réelles reste hors du dépôt. Cela vaut que le dépôt soit
   public ou privé. Les fichiers bancaires servent à vérifier l'import en local et ne se versionnent
-  jamais (`*.csv`, `*.sqlite` ignorés).
+  jamais (`*.csv`, `*.sqlite`, `*.tirelire` ignorés, sauf les références
+  inventées).
 - **Signature des APK** (#914) : un APK n'est publié que signé par la clé du porteur, que portent les
   quatre secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et
   `ANDROID_KEY_PASSWORD` ; sans elle, la release sort sans APK. Cette clé ne passe ni par le dépôt, ni
