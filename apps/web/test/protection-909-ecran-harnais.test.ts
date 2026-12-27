@@ -160,14 +160,18 @@ describe('[niveau 2] #909 · ouvrir', () => {
     miseAJour.prete = false;
   });
 
-  it('19 · ouverte : un autre jeu, l’exemple, « Tout effacer » ne redemandent rien, et la même passkey ouvre ensuite', async () => {
+  it('19 · ouverte : un autre jeu, l’exemple, « Tout effacer », une restauration ne redemandent rien, et la même passkey ouvre ensuite', async () => {
     await taper(code);
     await ouverte();
     await suivreLeProfil({ code });
     await deuxJeux();
     expect(await app.ouvrirJeu('premier')).toBe(true);
+    const copie = await app.exportBytes();
     await app.loadExample();
     await app.eraseAll();
+    expect(aLaCategorie('foyer')).toBe(false);
+    await app.importFile(copie);
+    expect(aLaCategorie('foyer')).toBe(true);
     await app.ecrireMaintenant();
     await retenu();
     expect(app.page).toBe('active');
@@ -175,7 +179,7 @@ describe('[niveau 2] #909 · ouvrir', () => {
     await rouvrirLApplication('/', 'auVerrou');
     await appuyer('Ouvrir avec ma passkey');
     await ouverte();
-    expect(app.jeux).toHaveLength(2);
+    expect([app.jeux.length, aLaCategorie('foyer')]).toEqual([2, true]);
   });
 });
 
