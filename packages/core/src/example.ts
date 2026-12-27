@@ -5,9 +5,16 @@
  *
  * Il a un **passé** (#898) : les comptes s'ouvrent au 27 janvier 2026, et le compte principal porte
  * les opérations importées de sept périodes closes, classées et rapprochées du budget, puis celles du
- * mois en cours, dont quelques-unes restent à traiter. Ce passé mène aux soldes de l'analyse : 2 340 €
- * sur le compte principal et 4 815 € sur le livret au 27 août. Les opérations s'ajoutent librement :
- * un test désigne celle qu'il lit par ce qu'elle est, jamais par son rang ni par leur nombre (D108).
+ * mois en cours, dont quelques-unes restent à traiter ; le livret porte les siennes, l'autre côté de
+ * chaque virement. Ce passé mène aux soldes de l'analyse, à ceci près que 500 € de l'épargne de
+ * précaution dorment sur le compte principal (#899) : 2 840 € sur ce compte et 4 315 € sur le livret au
+ * 27 août. Les opérations s'ajoutent librement : un test désigne celle qu'il lit par ce qu'elle est,
+ * jamais par son rang ni par leur nombre (D108).
+ *
+ * Il montre les **capacités** courantes de l'application (#899) : automatismes, sous-catégories, dépense
+ * ventilée, catégorie donnée par la banque, tirelire sur deux comptes, virement à deux lignes, loyer à
+ * confirmer, série que le budget ne connaît pas. `test/exemple-complet.test.ts` en garde la liste (D53) :
+ * une capacité retirée d'ici y fait rougir le test qui la nomme.
  *
  * Il porte aussi des **changements datés** (D51) : une révision déjà appliquée, deux à venir, un
  * besoin qui apparaît et une charge qui s'arrête. Tous sont placés hors de la période en cours,
@@ -18,6 +25,7 @@ import type { Cents, Id, ISODate, Ledger, Operation } from './model.js';
 import { emptyLedger, shortfallAnswerId } from './model.js';
 import { euros } from './money.js';
 import { normalizeLabel, partKey } from './ids.js';
+import { automationApplies, automationsByRank, outcomeFor } from './automations.js';
 import { flowVentilation } from './matching.js';
 import { copiedVentilation } from './copies.js';
 
@@ -60,8 +68,8 @@ const FLUX_DU_RELEVE: Array<{ flux: Id; cle: string; libelle: string; occurrence
       ['2026-05-07', '2026-05-05'],
       ['2026-06-05', '2026-06-05'],
       ['2026-07-04', '2026-07-05'],
+      // Celui de septembre, un peu plus haut, reste à confirmer (`A_TRAITER`).
       ['2026-08-05', '2026-08-05'],
-      ['2026-09-04', '2026-09-05'],
     ],
   },
   {
@@ -139,42 +147,51 @@ const FLUX_DU_RELEVE: Array<{ flux: Id; cle: string; libelle: string; occurrence
   },
 ];
 
-/** Les dépenses du relevé classées à la main, par catégorie ; la tirelire est celle de la catégorie (D32). */
-const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire: Id; cle: string; ponctuelles?: true; depenses: Depense[] }> = [
+/**
+ * Les dépenses du relevé, par catégorie ; la tirelire est celle de la catégorie (D32). Celles qu'un
+ * automatisme de l'exemple retient sont classées par lui, donc rejouables ; les autres, à la main.
+ */
+const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire?: Id; cle: string; ponctuelles?: true; depenses: Depense[] }> = [
   {
-    categorie: 'cat-alim',
+    categorie: 'cat-courses',
     tirelire: 'env-alim',
     cle: 'courses',
     depenses: [
       ['2026-01-31', 'CARTE SUPERMARCHE COURSES', 262.18],
-      ['2026-02-07', 'CARTE MARCHE FRUITS ET LEGUMES', 118.4],
       ['2026-02-14', 'CARTE DRIVE COURSES', 254.36],
       ['2026-02-21', 'CARTE SUPERMARCHE COURSES', 247.92],
       ['2026-03-02', 'CARTE SUPERMARCHE COURSES', 271.05],
-      ['2026-03-09', 'CARTE MARCHE FRUITS ET LEGUMES', 124.6],
       ['2026-03-16', 'CARTE DRIVE COURSES', 249.73],
       ['2026-03-23', 'CARTE SUPERMARCHE COURSES', 258.41],
       ['2026-03-31', 'CARTE SUPERMARCHE COURSES', 256.8],
-      ['2026-04-04', 'CARTE BOUCHERIE REPAS DE PAQUES', 131.25],
       ['2026-04-14', 'CARTE DRIVE COURSES', 243.17],
       ['2026-04-22', 'CARTE SUPERMARCHE COURSES', 252.64],
       ['2026-05-02', 'CARTE SUPERMARCHE COURSES', 268.32],
-      ['2026-05-09', 'CARTE MARCHE FRUITS ET LEGUMES', 127.9],
       ['2026-05-16', 'CARTE DRIVE COURSES', 251.44],
       ['2026-05-23', 'CARTE SUPERMARCHE COURSES', 245.19],
       ['2026-05-30', 'CARTE SUPERMARCHE COURSES', 259.76],
-      ['2026-06-06', 'CARTE MARCHE FRUITS ET LEGUMES', 133.5],
       ['2026-06-13', 'CARTE DRIVE COURSES', 248.08],
-      ['2026-06-20', 'CARTE SUPERMARCHE COURSES', 254.27],
       ['2026-06-29', 'CARTE SUPERMARCHE COURSES', 264.91],
       ['2026-07-06', 'CARTE SUPERETTE DU LIEU DE VACANCES', 139.85],
       ['2026-07-18', 'CARTE DRIVE COURSES', 253.6],
       ['2026-07-25', 'CARTE SUPERMARCHE COURSES', 250.33],
       ['2026-08-01', 'CARTE SUPERMARCHE COURSES', 257.42],
-      ['2026-08-08', 'CARTE MARCHE FRUITS ET LEGUMES', 122.7],
       ['2026-08-14', 'CARTE DRIVE COURSES', 246.95],
       ['2026-08-22', 'CARTE SUPERMARCHE COURSES', 251.88],
       ['2026-08-31', 'CARTE SUPERMARCHE COURSES', 243.6],
+    ],
+  },
+  {
+    categorie: 'cat-marche',
+    tirelire: 'env-alim',
+    cle: 'marche',
+    depenses: [
+      ['2026-02-07', 'CARTE MARCHE FRUITS ET LEGUMES', 118.4],
+      ['2026-03-09', 'CARTE MARCHE FRUITS ET LEGUMES', 124.6],
+      ['2026-04-04', 'CARTE BOUCHERIE REPAS DE PAQUES', 131.25],
+      ['2026-05-09', 'CARTE MARCHE FRUITS ET LEGUMES', 127.9],
+      ['2026-06-06', 'CARTE MARCHE FRUITS ET LEGUMES', 133.5],
+      ['2026-08-08', 'CARTE MARCHE FRUITS ET LEGUMES', 122.7],
     ],
   },
   {
@@ -256,25 +273,44 @@ const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire: Id; cle: string; ponc
     ponctuelles: true,
     depenses: [['2026-03-05', 'PRELEVEMENT ASSURANCE AUTO ANNUELLE', 600]],
   },
+  {
+    // La série que le budget ne connaît pas : aucun flux ne la porte, et le Bilan la propose (D95).
+    categorie: 'cat-abos',
+    cle: 'salle-de-sport',
+    depenses: [
+      ['2026-02-09', 'PRELEVEMENT SALLE DE SPORT', 29],
+      ['2026-03-09', 'PRELEVEMENT SALLE DE SPORT', 29],
+      ['2026-04-09', 'PRELEVEMENT SALLE DE SPORT', 29],
+      ['2026-05-09', 'PRELEVEMENT SALLE DE SPORT', 29],
+      ['2026-06-09', 'PRELEVEMENT SALLE DE SPORT', 29],
+      ['2026-07-09', 'PRELEVEMENT SALLE DE SPORT', 29],
+      ['2026-08-09', 'PRELEVEMENT SALLE DE SPORT', 29],
+    ],
+  },
 ];
 
-/** Les dépenses que personne n'a encore classées : leur libellé le permet. */
-const A_TRAITER: Depense[] = [
-  ['2026-09-03', 'CARTE DRIVE COURSES', 187.35],
-  ['2026-09-04', 'CARTE RESTAURANT EN FAMILLE', 84.5],
-  ['2026-09-05', 'CARTE PHARMACIE', 23.8],
+/**
+ * Ce que personne n'a encore traité : des dépenses que leur libellé permet de classer, avec la catégorie
+ * que la banque leur donne (#487), et le loyer du mois, arrivé un peu plus haut que son flux : il est à
+ * confirmer, et le flux garde son montant tant qu'on ne le corrige pas (D96).
+ */
+const A_TRAITER: Array<[date: ISODate, libelle: string, montant: number, banque?: Pick<Operation, 'suggestedCategory' | 'suggestedSubcategory'>]> = [
+  ['2026-09-03', 'CARTE EPICERIE DU QUARTIER', -187.35, { suggestedCategory: 'Alimentation', suggestedSubcategory: 'Courses' }],
+  ['2026-09-04', 'CARTE RESTAURANT EN FAMILLE', -84.5, { suggestedCategory: 'Loisirs', suggestedSubcategory: 'Sorties' }],
+  ['2026-09-04', 'VIR LOYER DU LOCATAIRE', 712],
+  ['2026-09-05', 'CARTE PHARMACIE', -23.8, { suggestedCategory: 'Santé' }],
 ];
 
 /** Les virements du livret et vers lui que l'ordre permanent ne fait pas, chacun ventilé sur ses tirelires. */
-const VIREMENTS_DU_LIVRET: Array<{ date: ISODate; libelle: string; cle: string; parts: Array<[tirelire: Id, montant: number]> }> = [
-  { date: '2026-03-04', libelle: 'VIR DU LIVRET A POUR ASSURANCE AUTO', cle: 'retour-assurance-auto', parts: [['env-auto', 600]] },
-  { date: '2026-06-30', libelle: 'VIR DU LIVRET A POUR VACANCES', cle: 'retour-vacances', parts: [['env-vac', 1900]] },
+const VIREMENTS_DU_LIVRET: Array<{ date: ISODate; libelle: string; auLivret: string; cle: string; parts: Array<[tirelire: Id, montant: number]> }> = [
+  { date: '2026-03-04', libelle: 'VIR DU LIVRET A POUR ASSURANCE AUTO', auLivret: 'VIR VERS COMPTE COURANT POUR ASSURANCE AUTO', cle: 'retour-assurance-auto', parts: [['env-auto', 600]] },
+  { date: '2026-06-30', libelle: 'VIR DU LIVRET A POUR VACANCES', auLivret: 'VIR VERS COMPTE COURANT POUR VACANCES', cle: 'retour-vacances', parts: [['env-vac', 1900]] },
   // L'ordre vire 55 € de moins que ce que le budget demande au livret : ce complément rattrape l'écart.
-  { date: '2026-08-25', libelle: 'VIR VERS LIVRET A COMPLEMENT', cle: 'complement-livret', parts: [['env-vac', -50], ['env-auto', -35]] },
+  { date: '2026-08-25', libelle: 'VIR VERS LIVRET A COMPLEMENT', auLivret: 'VIR DU COMPTE COURANT COMPLEMENT', cle: 'complement-livret', parts: [['env-vac', -50], ['env-auto', -35]] },
 ];
 
-/** Le relevé du compte principal, du 28 janvier au 5 septembre 2026. Tout y est inventé (D84, D89). */
-function importerLeReleve(l: Ledger): void {
+/** Les relevés du compte principal et du livret, du 28 janvier au 5 septembre 2026. Tout y est inventé (D84, D89). */
+function importerLesReleves(l: Ledger): void {
   const importee = (id: Id, date: ISODate, label: string, amount: Cents, reste: Partial<Operation>): Operation => {
     const o: Operation = { id, accountId: 'acc-principal', origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount, state: 'locked', ...reste };
     l.operations.push(o);
@@ -297,16 +333,44 @@ function importerLeReleve(l: Ledger): void {
     parts.forEach(({ amount: part, ...cible }, i) => l.subOperations.push({ id: partKey(id, i), operationId: id, ...cible, share: { kind: 'fixed', amount: part } }));
   };
 
+  const automatismes = automationsByRank(l);
+  const categories = new Map(l.categories.map((c) => [c.id, c]));
+  /** Une dépense qu'un automatisme retient porte ce qu'il lui donne, sans être verrouillée (D23) ; toute autre est classée à la main. */
+  const depense = (id: Id, date: ISODate, label: string, amount: Cents, cible: { categoryId: Id; tirelireId?: Id }, ponctuelle?: true): void => {
+    classee(id, date, label, amount, [{ ...cible, amount }], ponctuelle ? { oneOff: true } : {});
+    const o = l.operations.at(-1)!;
+    if (!automatismes.some((a) => automationApplies(a, o))) return;
+    const { state, allocation } = outcomeFor(o, automatismes, categories);
+    o.state = state;
+    l.subOperations.splice(-1, 1, ...allocation.map((part, i) => ({ id: partKey(id, i), operationId: id, ...part })));
+  };
+  /**
+   * L'autre côté d'un virement, sur le relevé du livret : les deux lignes sont appariées, et celle du
+   * compte principal porte seule la répartition entre les tirelires (D19).
+   */
+  const auLivret = (id: Id, label: string): void => {
+    const o = l.operations.find((x) => x.id === id)!;
+    const autre = `${id}-livret`;
+    o.transferOperationId = autre;
+    importee(autre, o.date, label, -o.amount, { accountId: 'acc-livret', state: 'reconciled', transferAccountId: 'acc-principal', transferOperationId: id });
+  };
+
   for (const [date, mois] of FINS_DE_MOIS) {
     rapprochee('flow-salaire', `op-salaire-${date.slice(5, 7)}`, date, date, `VIR SALAIRE ${mois}`);
     rapprochee('flow-vir-livret', `op-ordre-livret-${date.slice(5, 7)}`, date, date, 'VIR PERM TIRELIRE LIVRET A');
+    auLivret(`op-ordre-livret-${date.slice(5, 7)}`, 'VIR PERM DU COMPTE COURANT');
   }
   for (const { flux, cle, libelle, occurrences } of FLUX_DU_RELEVE)
     for (const [date, prevue, montant] of occurrences) rapprochee(flux, `op-${cle}-${prevue.slice(5, 7)}`, date, prevue, libelle, montant === undefined ? undefined : euros(montant));
   for (const { categorie, tirelire, cle, ponctuelles, depenses } of DEPENSES_DU_RELEVE)
     for (const [date, libelle, montant] of depenses)
-      classee(`op-${cle}-${date.slice(5)}`, date, libelle, euros(-montant), [{ categoryId: categorie, tirelireId: tirelire, amount: euros(-montant) }], ponctuelles ? { oneOff: true } : {});
-  for (const { date, libelle, cle, parts } of VIREMENTS_DU_LIVRET)
+      depense(`op-${cle}-${date.slice(5)}`, date, libelle, euros(-montant), { categoryId: categorie, ...(tirelire ? { tirelireId: tirelire } : {}) }, ponctuelles);
+  // La dépense ventilée : un même passage en caisse, réparti entre deux catégories et leurs deux tirelires (D27).
+  classee('op-courses-et-cadeau', '2026-06-20', 'CARTE HYPERMARCHE COURSES ET CADEAU', euros(-254.27), [
+    { categoryId: 'cat-courses', tirelireId: 'env-alim', amount: euros(-214.27) },
+    { categoryId: 'cat-sorties', tirelireId: 'env-divers', amount: euros(-40) },
+  ]);
+  for (const { date, libelle, auLivret: libelleAuLivret, cle, parts } of VIREMENTS_DU_LIVRET) {
     classee(
       `op-${cle}`,
       date,
@@ -315,6 +379,8 @@ function importerLeReleve(l: Ledger): void {
       parts.map(([tirelireId, montant]) => ({ categoryId: 'cat-transfert', tirelireId, amount: euros(montant) })),
       { transferAccountId: 'acc-livret' },
     );
+    auLivret(`op-${cle}`, libelleAuLivret);
+  }
   // La dépense exceptionnelle du passé : ce que le budget laissait de marge l'a payée. Ponctuelle, elle n'entre dans aucune moyenne (D22).
   classee('op-chaudiere', '2026-06-12', 'VIR CHAUFFAGISTE REMPLACEMENT CHAUDIERE', euros(-5400), [{ categoryId: 'cat-logement', amount: euros(-5400) }], { oneOff: true });
 
@@ -325,7 +391,7 @@ function importerLeReleve(l: Ledger): void {
     resumedOperationId: 'op-vir-enfants',
   });
 
-  for (const [date, libelle, montant] of A_TRAITER) importee(`op-a-traiter-${date.slice(5)}`, date, libelle, euros(-montant), { state: 'untreated' });
+  for (const [date, libelle, montant, banque] of A_TRAITER) importee(`op-a-traiter-${montant > 0 ? 'loyer-' : ''}${date.slice(5)}`, date, libelle, euros(montant), { state: 'untreated', ...banque });
 }
 
 export function exampleLedger(): Ledger {
@@ -334,8 +400,8 @@ export function exampleLedger(): Ledger {
   // Les comptes et les tirelires s'ouvrent au début du passé ; la carte des enfants, sa tirelire et le
   // compte de Marie, à la rentrée. Les soldes de l'analyse sont ceux du 27 août, au bout de ce passé.
   l.accounts.push(
-    { id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(1869.36), openingDate: OUVERTURE },
-    { id: 'acc-livret', name: 'Livret A', kind: 'epargne', openingBalance: euros(3030), openingDate: OUVERTURE },
+    { id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(2572.36), openingDate: OUVERTURE },
+    { id: 'acc-livret', name: 'Livret A', kind: 'epargne', openingBalance: euros(2530), openingDate: OUVERTURE },
     {
       id: 'acc-enfants',
       name: 'Carte enfants',
@@ -372,7 +438,16 @@ export function exampleLedger(): Ledger {
     { id: 'env-tf', name: 'Taxe foncière', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(200) }], openingDate: DEBUT_DU_PASSE },
     { id: 'env-auto', name: 'Assurance auto', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(515) }], openingDate: DEBUT_DU_PASSE },
     { id: 'env-vac', name: 'Vacances', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(1200) }], openingDate: DEBUT_DU_PASSE },
-    { id: 'env-precaution', name: 'Épargne de précaution', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(1100) }], openingDate: DEBUT_DU_PASSE },
+    // Placée sur deux comptes (D38) : 500 € restent sous la main, le reste dort au livret. Ils y sont depuis l'ouverture, si bien
+    // que toute la dotation va au livret, et que l'ordre demandé est celui de l'analyse. Le livret vient en premier : c'est là
+    // que l'application la range.
+    {
+      id: 'env-precaution',
+      name: 'Épargne de précaution',
+      placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }, { accountId: 'acc-principal', share: { kind: 'fixed', amount: euros(500) } }],
+      openingBalances: [{ accountId: 'acc-livret', amount: euros(600) }, { accountId: 'acc-principal', amount: euros(500) }],
+      openingDate: DEBUT_DU_PASSE,
+    },
     { id: 'env-alim', name: 'Alimentation', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT_DU_PASSE, rollover: [{ mode: 'none' }] },
     { id: 'env-essence', name: 'Essence', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT_DU_PASSE, rollover: [{ mode: 'none' }] },
     { id: 'env-divers', name: 'Divers et sorties', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT_DU_PASSE, rollover: [{ mode: 'none' }] },
@@ -440,6 +515,9 @@ export function exampleLedger(): Ledger {
     { id: 'cat-loyer', name: 'Loyer perçu', nature: 'income' },
     { id: 'cat-alloc', name: 'Allocations', nature: 'income' },
     { id: 'cat-alim', name: 'Alimentation', nature: 'expense', tirelireId: 'env-alim' },
+    // Deux sous-catégories (#899) : elles payent dans la tirelire de leur parente, et le Bilan les distingue.
+    { id: 'cat-courses', name: 'Courses', nature: 'expense', parentId: 'cat-alim', tirelireId: 'env-alim' },
+    { id: 'cat-marche', name: 'Marché', nature: 'expense', parentId: 'cat-alim', tirelireId: 'env-alim' },
     { id: 'cat-sante', name: 'Santé', nature: 'expense', tirelireId: 'env-sante' },
     { id: 'cat-enfants', name: 'Enfants', nature: 'expense', tirelireId: 'env-enfants' },
     // Celles que demande le classement du passé (#898), chacune liée à sa tirelire.
@@ -603,7 +681,16 @@ export function exampleLedger(): Ledger {
     },
   );
 
-  importerLeReleve(l);
+  // Les automatismes (D23, #899) : ils classent les dépenses qui reviennent. Le rang est une clé triable (D31) ; aucun
+  // ne retient l'opération d'un autre. L'assistant ne les propose pas : ils ne sont pas du budget (D93).
+  const automatisme = (id: Id, rank: string, name: string, labelPattern: string, categoryId: Id) =>
+    l.automations.push({ id, name, rank, selection: { labelPattern, accountId: 'acc-principal', amountMax: -1 }, action: { categoryId, state: 'reconcile' } });
+  automatisme('auto-courses', '4', 'Courses', 'SUPERMARCHE|DRIVE COURSES', 'cat-courses');
+  automatisme('auto-marche', '8', 'Marché', 'MARCHE FRUITS ET LEGUMES', 'cat-marche');
+  automatisme('auto-carburant', 'g', 'Carburant', 'STATION SERVICE', 'cat-carburant');
+  automatisme('auto-salle-de-sport', 'm', 'Salle de sport', 'SALLE DE SPORT', 'cat-abos');
+
+  importerLesReleves(l);
 
   // Les opérations saisies : celles des comptes tiers (§10), et le virement vers la carte des enfants,
   // saisi avant que le relevé l'apporte (`op-vir-enfants-releve` le rapproche).

@@ -111,9 +111,14 @@ export interface TirelireSuggestion {
   rollover?: DatedRollover[];
   /**
    * Ce qui y est déjà mis de côté : le solde de la tirelire de l'exemple au début de sa période en
-   * cours, avant sa dotation (`exampleBalancesAtPeriodStart`). La tirelire créée le porte sur le compte par défaut de son placement (#483, point 5).
+   * cours, avant sa dotation (`exampleBalancesAtPeriodStart`).
    */
   openingBalance: Cents;
+  /**
+   * Ce même montant, compte par compte (D19, #899) : le compte par son nom, absent pour le compte
+   * principal ; vide si rien n'est de côté. La tirelire créée le porte tel quel, si tous ces comptes sont là.
+   */
+  openingBalances: Array<{ accountName?: string; amount: Cents }>;
   /** Où elle dort (D38) : une part par compte, le compte par son nom, absent pour le compte principal. */
   placement: Array<{ accountName?: string; share: Share }>;
   needs: NeedSuggestion[];
@@ -179,6 +184,8 @@ export interface CategorySuggestion {
   nature: CategoryNature;
   /** Sa tirelire par défaut (D32), par son nom, quand l'exemple lui en donne une. Un simple raccourci de saisie, pas un lien comptable. */
   tirelireName?: string;
+  /** Sa parente, par son nom, quand c'est une sous-catégorie (#899) ; de même nature qu'elle. */
+  parentName?: string;
   /** Les flux de l'exemple qui la portent, par leur nom et leur genre, une fois chacun — deux versions d'un même flux n'en font qu'un —, dans l'ordre de l'exemple. */
   flows: Array<{ name: string; kind: PlannedFlowKind }>;
 }
@@ -267,10 +274,12 @@ function tirelireSuggestions(l: Ledger, soldes: ReturnType<typeof exampleBalance
     return a && a.kind !== 'principal' ? { accountName: a.name } : {};
   };
   const couvertes = (t: Tirelire) => [...new Set(alive(l.plannedFlows).filter((f) => f.bufferTirelireId === t.id).map((f) => f.name))];
+  const parCompte = (t: Tirelire) => (soldes.tirelires.get(t.id) ?? []).filter((c) => c.amount !== 0);
   return alive(l.tirelires).map((t) => ({
     name: t.name,
     ...(t.rollover ? { rollover: t.rollover.map((r) => ({ ...r })) } : {}),
-    openingBalance: (soldes.tirelires.get(t.id) ?? []).reduce((s, c) => s + c.amount, 0),
+    openingBalance: parCompte(t).reduce((s, c) => s + c.amount, 0),
+    openingBalances: parCompte(t).map((c) => ({ ...nomDuCompte(c.accountId), amount: c.amount })),
     placement: t.placement.map((p) => ({ ...nomDuCompte(p.accountId), share: { ...p.share } })),
     needs: alive(l.needs).filter((n) => n.tirelireId === t.id).map(needSuggestion),
     payments: alive(l.plannedFlows)
@@ -300,19 +309,21 @@ function orderSuggestions(l: Ledger): OrderSuggestion[] {
 
 /**
  * Les catégories de l'exemple, dans son ordre, chacune avec ses liens : sa tirelire par défaut, par
- * son nom, et les flux qui la portent, par leur nom et leur genre. Rien ne se calcule : c'est ce que
+ * son nom, sa parente, par le sien, et les flux qui la portent, par leur nom et leur genre. Rien ne se calcule : c'est ce que
  * l'exemple dit de chacune.
  */
 function categorySuggestions(l: Ledger): CategorySuggestion[] {
   const tirelires = alive(l.tirelires);
   const flux = alive(l.plannedFlows);
-  return alive(l.categories).map((c) => {
+  const categories = alive(l.categories);
+  return categories.map((c) => {
+    const parente = c.parentId === undefined ? undefined : categories.find((x) => x.id === c.parentId);
     const tirelire = c.tirelireId === undefined ? undefined : tirelires.find((t) => t.id === c.tirelireId);
     const portes: CategorySuggestion['flows'] = [];
     for (const f of flux) {
       if (f.action?.categoryId === c.id && !portes.some((p) => p.name === f.name && p.kind === f.kind)) portes.push({ name: f.name, kind: f.kind });
     }
-    return { name: c.name, nature: c.nature, ...(tirelire ? { tirelireName: tirelire.name } : {}), flows: portes };
+    return { name: c.name, nature: c.nature, ...(tirelire ? { tirelireName: tirelire.name } : {}), ...(parente ? { parentName: parente.name } : {}), flows: portes };
   });
 }
 
@@ -369,7 +380,9 @@ export function suggestedNeed(p: NeedSuggestion, ids: { id: Id; tirelireId: Id }
  * se retrouvent par `compte` : le compte principal pour un nom absent, sinon celui du même nom chez
  * qui l'écrit ; une part sur un compte qu'il n'a pas est laissée de côté — une tirelire sans
  * placement ne produit aucun écart (D38) —, de même qu'un prélèvement sur un compte qu'il n'a pas
- * se met sur le compte principal (D40). La date d'ouverture est celle de qui l'écrit (D40).
+ * se met sur le compte principal (D40). Ce qui est déjà de côté va compte par compte, comme dans
+ * l'exemple ; s'il manque l'un de ces comptes chez qui l'écrit, le tout va, sans rien perdre, sur le compte
+ * par défaut du placement gardé (#483, #899). La date d'ouverture est celle de qui l'écrit (D40).
  */
 export function suggestedTirelire(
   p: TirelireSuggestion,
@@ -380,12 +393,17 @@ export function suggestedTirelire(
     const accountId = compte(part.accountName);
     return accountId === undefined ? [] : [{ accountId, share: { ...part.share } }];
   });
+  const deCote = p.openingBalances.flatMap((part) => {
+    const accountId = compte(part.accountName);
+    return accountId === undefined ? [] : [{ accountId, amount: part.amount }];
+  });
+  const total = p.openingBalance === 0 ? [] : [{ accountId: defaultOpeningAccount(placement, ids.principalId), amount: p.openingBalance }];
   return {
     tirelire: {
       id: ids.id,
       name: p.name,
       placement,
-      openingBalances: p.openingBalance === 0 ? [] : [{ accountId: defaultOpeningAccount(placement, ids.principalId), amount: p.openingBalance }],
+      openingBalances: deCote.length === p.openingBalances.length ? deCote : total,
       openingDate: ids.openingDate,
       ...(p.rollover ? { rollover: p.rollover.map((r) => ({ ...r })) } : {}),
     },
@@ -439,14 +457,16 @@ export function orderPartsShown(f: PlannedFlow, ledger: Ledger): Array<{ tirelir
 /**
  * La catégorie que crée une proposition : son nom et sa nature, et la tirelire par défaut que
  * l'exemple lui donne si celui qui l'écrit a une tirelire de ce nom (`tirelireId` : D32, un simple
- * raccourci de saisie). Sans elle, la catégorie se garde sans tirelire par défaut. Les flux qui la
+ * raccourci de saisie). Sans elle, la catégorie se garde sans tirelire par défaut. De même sa parente
+ * (`parentId`) : celle du nom que dit l'exemple chez qui l'écrit, à défaut aucune (#899). Les flux qui la
  * portent se lient à part, par ceux qui les écrivent.
  */
-export function suggestedCategory(p: CategorySuggestion, ids: { id: Id; tirelireId?: Id }): Category {
+export function suggestedCategory(p: CategorySuggestion, ids: { id: Id; tirelireId?: Id; parentId?: Id }): Category {
   return {
     id: ids.id,
     name: p.name,
     nature: p.nature,
+    ...(ids.parentId !== undefined ? { parentId: ids.parentId } : {}),
     ...(ids.tirelireId !== undefined && p.nature === 'expense' ? { tirelireId: ids.tirelireId } : {}),
   };
 }
@@ -492,7 +512,8 @@ export function entrySuggestions(): EntrySuggestion[] {
 
 /**
  * Propositions à offrir dans l'assistant, lues dans le jeu d'exemple : tout ce qui le constitue,
- * opérations exceptées (porteur, 24 septembre 2026).
+ * opérations exceptées (porteur, 24 septembre 2026) — et automatismes, que l'exemple porte sans que
+ * l'assistant les propose : ils ne sont pas du budget (D93, #899).
  *
  * L'exemple porte plusieurs versions d'un même flux ou d'un même besoin (D50, D51) : « Salaire » y
  * figure à 3 400 puis à 3 550 €, « Alimentation » à 900 puis à 950 €. Flux et besoins se proposent

@@ -28,7 +28,7 @@ describe('[niveau 4] #211 · 1 — tous les comptes de l’exemple sont proposé
       const dans = autres.find((a) => a.name === p.name)!;
       expect({ nom: p.name, kind: p.kind, balance: p.balance }).toEqual({ nom: dans.name, kind: dans.kind, balance: soldes.get(dans.id) });
     }
-    expect(s.accounts.find((a) => a.name === 'Livret A')).toMatchObject({ kind: 'epargne', balance: euros(4815) });
+    expect(s.accounts.find((a) => a.name === 'Livret A')).toMatchObject({ kind: 'epargne', balance: euros(4315) });
     expect(s.accounts.find((a) => a.name === 'Livret jeune')).toMatchObject({ kind: 'epargne', balance: 0 });
   });
 
@@ -43,9 +43,9 @@ describe('[niveau 4] #211 · 1 — tous les comptes de l’exemple sont proposé
   });
 });
 
-describe('[niveau 4] #211 · 2 — le compte principal arrive avec ce que l’exemple en dit : le nom « Compte courant » et le solde 2 340,00 €', () => {
+describe('[niveau 4] #211 · 2 — le compte principal arrive avec ce que l’exemple en dit : le nom « Compte courant » et le solde 2 840,00 €', () => {
   it('le nom et le solde du compte principal sont ceux de l’exemple', () => {
-    expect(s.mainAccount).toMatchObject({ name: 'Compte courant', balance: euros(2340) });
+    expect(s.mainAccount).toMatchObject({ name: 'Compte courant', balance: euros(2840) });
     expect(s.mainAccount).toMatchObject({ name: principal.name, balance: soldes.get(principal.id) });
   });
 });

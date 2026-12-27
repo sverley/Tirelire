@@ -1,0 +1,155 @@
+/**
+ * #899 — ce que l'exemple gagne ne le surcharge pas (points 11 à 13), ne change pas ses chiffres (14 à
+ * 16), et ce que l'assistant en fait (17 à 19). Les capacités elles-mêmes et les genres d'alerte (points
+ * 1 à 10, 20 et 21) se vérifient dans `exemple-complet.test.ts` ; le budget des treize périodes (15) et les
+ * soldes du 27 et du 28 août (14), dans `exemple-passe-898-harnais.test.ts`.
+ */
+import { describe, expect, it } from 'vitest';
+import {
+  accountBalance,
+  addDays,
+  alive,
+  automationProposals,
+  budgetPeriodContaining,
+  budgetSuggestions,
+  cibleDuBrouillon,
+  computePlan,
+  defaultMainAccount,
+  emptyLedger,
+  euros,
+  exampleBalancesAtPeriodStart,
+  exampleLedger,
+  indexLedger,
+  JOUR_DE_L_EXEMPLE,
+  montrerLeBrouillon,
+  nouveauBrouillon,
+  poserRaccourcis,
+  readAlerts,
+  readTirelireProposals,
+  sectionsDuBrouillon,
+  tirelireRealPosition,
+  unallocated,
+  type Ledger,
+} from '../src/index.js';
+
+const JOUR = JOUR_DE_L_EXEMPLE;
+const EN_COURS = budgetPeriodContaining(JOUR, 28);
+const VEILLE = addDays(EN_COURS.start, -1);
+const l = exampleLedger();
+const compte = (g: Ledger, nom: string) => alive(g.accounts).find((a) => a.name === nom)!;
+
+describe('[niveau 4] #899 · 11 à 13 — lisible, sans surcharge', () => {
+  it('11. au plus 175 opérations, sans référence ni code dans leurs libellés', () => {
+    expect(alive(l.operations).length).toBeLessThanOrEqual(175);
+    for (const o of alive(l.operations)) expect(o.label).not.toMatch(/\d/);
+  });
+
+  it('12. au plus un automatisme et une tirelire proposés ; trois à cinq opérations à traiter, loyer compris ; aucune paire, aucun doublon, aucune répartition', () => {
+    expect(automationProposals(l).length).toBeLessThanOrEqual(1);
+    expect(readTirelireProposals(l, JOUR).proposals.length).toBeLessThanOrEqual(1);
+    const aTraiter = alive(l.operations).filter((o) => o.state === 'untreated');
+    expect(aTraiter.length).toBeGreaterThanOrEqual(3);
+    expect(aTraiter.length).toBeLessThanOrEqual(5);
+    expect(aTraiter.filter((o) => o.amount > 0).map((o) => o.label)).toEqual(['VIR LOYER DU LOCATAIRE']);
+    expect(readAlerts(l, { today: JOUR, count: 4 }, ['transferPairProposal', 'transferAccountProposal', 'samePairProposal', 'transferSplit', 'transferRepartitionDoubt', 'transferToOrder'])).toEqual([]);
+  });
+
+  it('13. sur la période en cours et les trois suivantes, les genres d’avant, plus la reprise à confirmer et la correction du flux', () => {
+    const lues = readAlerts(l, { today: JOUR, count: 4 });
+    expect([...new Set(lues.map((a) => a.code))].sort()).toEqual(['bankOrderDrift', 'bankOrderPartDrift', 'dueDateShortfall', 'flowAdjustment', 'forecastShortfall', 'lifestyle', 'matchProposal', 'untreatedOperations']);
+    expect(lues.filter((a) => a.code === 'forecastShortfall')[0]).toMatchObject({ accountName: 'Carte enfants', amount: -euros(36), period: { start: '2026-09-28' } });
+  });
+});
+
+describe('[niveau 4] #899 · 14 à 16 — les chiffres', () => {
+  it('14. au 28 août, le compte courant et le livret gardent le non affecté qu’ils avaient avant la tâche : 3 385 € et 15 €', () => {
+    const idx = indexLedger(l);
+    expect(unallocated(compte(l, 'Compte courant'), l, idx, EN_COURS.start)).toBe(euros(3385));
+    expect(unallocated(compte(l, 'Livret A'), l, idx, EN_COURS.start)).toBe(euros(15));
+  });
+
+  it('15. rien n’est à ramener du livret, et 90 € restent à y virer, pour ce que ses tirelires demandent', () => {
+    const livret = computePlan(l, JOUR, JOUR).transfers.find((t) => t.accountName === 'Livret A')!;
+    // Les 15 € du non affecté du livret (`surplus`) y dormaient avant la tâche : ils se déduisent de ce qui reste à virer.
+    expect([livret.net, livret.surplus, livret.exceptional]).toEqual([euros(90), euros(15), 0]);
+    expect(livret.orders.every((o) => o.amount > 0)).toBe(true);
+  });
+
+  it('16. le compte courant et le livret ne sont négatifs à la fin d’aucun jour, du 28 janvier au 6 septembre', () => {
+    for (const nom of ['Compte courant', 'Livret A'])
+      for (let jour = '2026-01-28'; jour <= JOUR; jour = addDays(jour, 1)) expect(accountBalance(compte(l, nom), l, jour), `${nom} · ${jour}`).toBeGreaterThanOrEqual(0);
+  });
+});
+
+describe('[niveau 4] #899 · 17 à 19 — l’assistant', () => {
+  /** L'assistant ouvert sur un projet vierge au 6 septembre, ses raccourcis posés ; `demandes` : ceux-là seulement. */
+  function assistant(demandes: Parameters<typeof poserRaccourcis>[2] = 'tous') {
+    const projet = emptyLedger();
+    projet.accounts.push(defaultMainAccount());
+    const b = nouveauBrouillon(projet);
+    let n = 0;
+    const cible = cibleDuBrouillon(projet, b, JOUR, () => `id-${n++}`);
+    poserRaccourcis(b, cible, demandes);
+    return montrerLeBrouillon(projet, b);
+  }
+  const parente = (g: Ledger, nom: string) => {
+    const c = alive(g.categories).find((x) => x.name === nom)!;
+    return c.parentId === undefined ? undefined : alive(g.categories).find((x) => x.id === c.parentId)?.name;
+  };
+
+  it('17. une sous-catégorie se propose avec sa parente et la garde ; sans la parente, elle s’ajoute seule', () => {
+    const proposees = budgetSuggestions().categories;
+    const filles = proposees.filter((c) => c.parentName);
+    expect(filles.map((c) => c.parentName)).toEqual(alive(l.categories).filter((c) => c.parentId).map((c) => l.categories.find((x) => x.id === c.parentId)!.name));
+    for (const f of filles) expect(proposees.findIndex((c) => c.name === f.parentName)).toBeLessThan(proposees.indexOf(f));
+    const [fille] = filles;
+    expect(parente(assistant({ categories: [fille!.name, fille!.parentName!] }), fille!.name)).toBe(fille!.parentName);
+    const seule = assistant({ categories: [fille!.name] });
+    expect(alive(seule.categories).map((c) => [c.name, c.parentId])).toEqual([[fille!.name, undefined]]);
+  });
+
+  it('18. « Épargne de précaution » se propose avec 2 700 € sur le livret et 500 € sur le compte courant ; sans le livret, les 3 200 € vont sur le compte principal', () => {
+    const p = budgetSuggestions().tirelires.find((t) => t.name === 'Épargne de précaution')!;
+    expect(p.openingBalance).toBe(euros(3200));
+    expect([...p.openingBalances].sort((a, b) => a.amount - b.amount)).toEqual([{ amount: euros(500) }, { accountName: 'Livret A', amount: euros(2700) }]);
+    const deCote = (g: Ledger) => Object.fromEntries(alive(g.tirelires).find((t) => t.name === p.name)!.openingBalances.map((o) => [g.accounts.find((a) => a.id === o.accountId)!.name, o.amount]));
+    expect(deCote(assistant({ comptes: ['Livret A'], tirelires: [p.name] }))).toEqual({ 'Compte courant': euros(500), 'Livret A': euros(2700) });
+    expect(deCote(assistant({ tirelires: [p.name] }))).toEqual({ 'Compte courant': euros(3200) });
+  });
+
+  it('18. retirer le livret dans l’assistant, une fois la tirelire posée, ne perd rien non plus : les 3 200 € vont sur le compte principal', () => {
+    const projet = emptyLedger();
+    projet.accounts.push(defaultMainAccount());
+    const b = nouveauBrouillon(projet);
+    let n = 0;
+    const cible = cibleDuBrouillon(projet, b, JOUR, () => `id-${n++}`);
+    poserRaccourcis(b, cible, 'tous');
+    const { comptes } = sectionsDuBrouillon(cible);
+    comptes.retirer(compte(cible.ledger, 'Livret A'));
+    const t = alive(cible.ledger.tirelires).find((x) => x.name === 'Épargne de précaution')!;
+    expect(t.placement.map((p) => p.accountId)).toEqual([cible.mainAccountId()]);
+    expect(t.openingBalances).toEqual([{ accountId: cible.mainAccountId(), amount: euros(3200) }]);
+  });
+
+  it('19. accepté tel quel, il donne les comptes, les tirelires avec leur placement et leur solde par compte, et les catégories avec leur parente ; aucun automatisme', () => {
+    const g = assistant();
+    const depart = exampleBalancesAtPeriodStart(l);
+    const nom = (x: Ledger, id: string) => x.accounts.find((a) => a.id === id)!.name;
+    const comptes = (x: Ledger, solde: (id: string) => number) => Object.fromEntries(alive(x.accounts).map((a) => [a.name, [a.kind, solde(a.id)]]));
+    expect(comptes(g, (id) => g.accounts.find((a) => a.id === id)!.openingBalance!)).toEqual(comptes(l, (id) => depart.accounts.get(id)!));
+    const tirelires = (x: Ledger, soldes: (id: string) => Array<{ accountId: string; amount: number }>) =>
+      Object.fromEntries(alive(x.tirelires).map((t) => [t.name, { placement: t.placement.map((p) => [nom(x, p.accountId), p.share]), soldes: Object.fromEntries(soldes(t.id).filter((s) => s.amount !== 0).map((s) => [nom(x, s.accountId), s.amount])) }]));
+    expect(tirelires(g, (id) => g.tirelires.find((t) => t.id === id)!.openingBalances)).toEqual(tirelires(l, (id) => depart.tirelires.get(id)!));
+    // Une fois la période ouverte, l'argent de l'épargne de précaution est sur ses deux comptes, comme dans l'exemple.
+    const precaution = alive(g.tirelires).find((t) => t.name === 'Épargne de précaution')!;
+    expect(tirelireRealPosition(precaution, indexLedger(g), JOUR).map((p) => nom(g, p.accountId)).sort()).toEqual(['Compte courant', 'Livret A']);
+    const categories = (x: Ledger) => Object.fromEntries(alive(x.categories).map((c) => [`${c.nature} ${c.name}`, parente(x, c.name) ?? null]));
+    expect(categories(g)).toEqual(categories(l));
+    expect(alive(g.automations)).toEqual([]);
+
+    const plan = computePlan(g, JOUR, JOUR);
+    expect([plan.totals.incomes, plan.totals.fixedCharges, plan.totals.requested, plan.totals.margin, plan.totals.principalUnallocated]).toEqual([euros(4200), euros(1220), euros(2305), euros(675), euros(35)]);
+    expect(Object.fromEntries(plan.transfers.map((t) => [t.accountName, t.net]))).toMatchObject({ 'Livret A': euros(640), 'Carte enfants': euros(200) });
+    expect([...new Set(readAlerts(g, { today: JOUR, count: 4 }).map((a) => a.code))].sort()).toEqual(['bankOrderDrift', 'bankOrderPartDrift', 'dueDateShortfall', 'forecastShortfall']);
+  });
+});

@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, MAIN_ACCOUNT_ID, alive, euros, type Category } from '@tirelire/core';
 import { app, champ, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
-const TOUTES = ['Abonnements', 'Alimentation', 'Allocations', 'Assurances', 'Carburant', 'Enfants', 'Logement', 'Loyer perçu', 'Salaire', 'Santé', 'Sorties', 'Vacances', 'Virement interne'];
+const TOUTES = ['Abonnements', 'Alimentation', 'Allocations', 'Assurances', 'Carburant', 'Courses', 'Enfants', 'Logement', 'Loyer perçu', 'Marché', 'Salaire', 'Santé', 'Sorties', 'Vacances', 'Virement interne'];
 
 async function ouvrir(): Promise<void> {
   expect(await ecran('Catégories'), 'l’écran Catégories est introuvable').toBe(true);

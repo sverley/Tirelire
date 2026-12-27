@@ -34,6 +34,7 @@ import {
   countedLines,
   designateTransfer,
   doublesRapprochements,
+  linesAsRead,
   liveSubOperations,
   olderTransfersToSameAccount,
   resumptionOf,
@@ -246,7 +247,8 @@ describe('[niveau 1] #527 · 1 à 3. Lire ce que l’écran Opérations montre',
         for (const o of alive(l.operations)) {
           const doc = await lire(k.octets, ['operation', '--operation', o.id]);
           expect(doc['levels'][0]).toMatchObject(enJson({ levelId: null, amount: divisionLevel(l, o.id)!.amount, inherited: {} }));
-          expect(doc['levels'][0].parts.map((p: { subOperationId: string }) => p.subOperationId)).toEqual(divisionLevel(l, o.id)!.division.map((s) => s.id));
+          // La ligne d'un virement dont l'autre porte la répartition montre les parts de l'autre, sans identifiant à elle (#857).
+          expect(doc['levels'][0].parts.map((p: { subOperationId: string }) => p.subOperationId)).toEqual(divisionLevel(l, o.id)!.parts.map((s) => s.id ?? null));
           expect(doc['suggestedPattern']).toBe(suggestPattern(o));
           expect(doc['offeredFlows'].map((f: { flowId: string }) => f.flowId)).toEqual(offeredFlows(l, o.id).map((f) => f.flow.id));
           expect(doc['entryCandidates'].map((e: { operationId: string }) => e.operationId)).toEqual(entryCandidates(l, o.id).map((e) => e.id));
@@ -256,7 +258,7 @@ describe('[niveau 1] #527 · 1 à 3. Lire ce que l’écran Opérations montre',
           expect(doc['matchProposals']).toEqual(enJson(readAlerts(l, { today: DATE }, PROCESS_ALERT_CODES).filter((a) => a.code === 'matchProposal' && a.operationId === o.id)).map((a) => expect.objectContaining(a)));
           // Ajouté par l'auditeur : le reste de ce que l'écran montre de l'opération, de la fonction du cœur.
           const alertes = readAlerts(l, { today: DATE }, PROCESS_ALERT_CODES);
-          expect(doc['countedLines']).toMatchObject(enJson(countedLines(o, liveSubOperations(l.subOperations).filter((s) => s.operationId === o.id))));
+          expect(doc['countedLines']).toMatchObject(enJson(linesAsRead(l).get(o.id) ?? countedLines(o, liveSubOperations(l.subOperations).filter((s) => s.operationId === o.id))));
           const reprise = resumptionOf(l, o);
           expect(doc['resumption']?.gap ?? null).toBe(reprise ? reprise.gap : null);
           expect(doc['resumedBy'].map((x: { operationId: string }) => x.operationId)).toEqual(alive(l.operations).filter((x) => x.resumedOperationId === o.id).map((x) => x.id));

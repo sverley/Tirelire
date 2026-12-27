@@ -144,7 +144,7 @@ describe('#417 · #214 — dans l’assistant, sur un projet vierge, sans naviga
     await ouvrirLApplication();
     await arriverAuxComptes();
     expect(champ('Nom du compte'), 'comptes : le nom').toMatchObject({ aide: 'Livret A' });
-    expect(champ('Solde initial'), 'comptes : le solde').toMatchObject({ aide: '4 815,00' });
+    expect(champ('Solde initial'), 'comptes : le solde').toMatchObject({ aide: '4 315,00' });
     expect(champ('Type').valeur, 'comptes : le type suit la ligne d’aide, un compte d’épargne').toBe('epargne');
 
     const etapes: Array<[RegExp, string, Record<string, string>]> = [

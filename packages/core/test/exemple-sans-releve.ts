@@ -21,3 +21,19 @@ export function exempleSansReleve(): Ledger {
   l.subOperations = l.subOperations.filter((s) => gardees.has(s.operationId));
   return l;
 }
+
+/**
+ * L'exemple, le « Livret A » au solde inconnu : ni solde initial saisi, ni relevé importé. Le relevé du livret est
+ * dans l'exemple depuis #899 ; les virements du compte courant y restent, sans la ligne qui leur répond.
+ */
+export function exempleLivretAuSoldeInconnu(): Ledger {
+  const l = exampleLedger();
+  const livret = l.accounts.find((a) => a.id === 'acc-livret')!;
+  delete livret.openingBalance;
+  delete livret.openingDate;
+  const duLivret = new Set(l.operations.filter((o) => o.accountId === livret.id).map((o) => o.id));
+  l.operations = l.operations.filter((o) => !duLivret.has(o.id));
+  for (const o of l.operations) if (o.transferOperationId && duLivret.has(o.transferOperationId)) delete o.transferOperationId;
+  l.subOperations = l.subOperations.filter((s) => !duLivret.has(s.operationId));
+  return l;
+}

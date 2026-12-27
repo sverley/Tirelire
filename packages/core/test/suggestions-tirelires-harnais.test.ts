@@ -163,13 +163,13 @@ describe('[niveau 2] #336 · 4 — le prélèvement attendu, et lui seul', () =>
 });
 
 describe('[niveau 2] #336 · 5 — chaque tirelire arrive placée comme dans l’exemple, et sans placement sur un compte retiré', () => {
-  it('les réserves sur Livret A, Enfants et loisirs sur Carte enfants, les autres budgets sur le compte principal', () => {
+  it('les réserves sur Livret A — l’épargne de précaution, sur le compte principal aussi —, Enfants et loisirs sur Carte enfants, les autres budgets sur le compte principal', () => {
     const l = valideTelQuel();
     expect(Object.fromEntries(l.tirelires.map((t) => [t.name, t.placement.map((p) => nomDuCompte(l, p.accountId))]))).toEqual({
       'Taxe foncière': ['Livret A'],
       'Assurance auto': ['Livret A'],
       Vacances: ['Livret A'],
-      'Épargne de précaution': ['Livret A'],
+      'Épargne de précaution': ['Livret A', 'principal'],
       Alimentation: ['principal'],
       Essence: ['principal'],
       'Divers et sorties': ['principal'],
@@ -178,14 +178,14 @@ describe('[niveau 2] #336 · 5 — chaque tirelire arrive placée comme dans l�
     });
   });
 
-  it('Livret A retiré : les réserves arrivent sans placement', () => {
+  it('Livret A retiré : les réserves arrivent sans placement, l’épargne de précaution sur le seul compte principal', () => {
     const l = valideTelQuel(['Livret A']);
     expect(l.tirelires.filter((t) => t.placement.length === 0).map((t) => t.name)).toEqual([
       'Taxe foncière',
       'Assurance auto',
       'Vacances',
-      'Épargne de précaution',
     ]);
+    expect(l.tirelires.find((t) => t.name === 'Épargne de précaution')!.placement.map((p) => nomDuCompte(l, p.accountId))).toEqual(['principal']);
   });
 });
 

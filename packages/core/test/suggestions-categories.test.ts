@@ -24,6 +24,8 @@ describe('[niveau 4] #212 · 1 — les catégories de l’exemple sont proposée
       ['income', 'Loyer perçu'],
       ['income', 'Allocations'],
       ['expense', 'Alimentation'],
+      ['expense', 'Courses'],
+      ['expense', 'Marché'],
       ['expense', 'Santé'],
       ['expense', 'Enfants'],
       ['expense', 'Carburant'],
@@ -57,7 +59,7 @@ describe('[niveau 4] #212 · 2 — chaque catégorie arrive avec ses liens de l�
   });
 
   it('aucune autre n’a de tirelire par défaut : l’exemple ne leur en donne pas', () => {
-    expect(s.categories.filter((c) => c.tirelireName !== undefined).map((c) => c.name)).toEqual(['Alimentation', 'Santé', 'Enfants', 'Carburant', 'Sorties', 'Vacances']);
+    expect(s.categories.filter((c) => c.tirelireName !== undefined).map((c) => c.name)).toEqual(['Alimentation', 'Courses', 'Marché', 'Santé', 'Enfants', 'Carburant', 'Sorties', 'Vacances']);
   });
 
   it('chaque flux de l’exemple qui porte une catégorie est proposé avec elle : « Logement » porte « Crédit immobilier » et « Électricité »', () => {
@@ -118,12 +120,14 @@ describe('[niveau 4] #212 · 5 — ces propositions viennent de l’exemple et d
     for (const p of s.categories) expect(p.flows.map((f) => `${f.kind}|${f.name}`).sort(), p.name).toEqual(liens(p.name));
   });
 
-  it('l’exemple ne donne de catégorie parente à aucune : l’étape n’en propose pas, et ce test le dit si l’exemple en gagne une', () => {
-    expect(categories.filter((c) => c.parentId !== undefined)).toEqual([]);
+  it('la parente proposée est celle que l’exemple donne, par son nom : « Courses » et « Marché » sous « Alimentation », et aucune autre', () => {
+    const parentes = categories.map((c) => [c.name, categories.find((x) => x.id === c.parentId)?.name]);
+    expect(s.categories.map((c) => [c.name, c.parentName])).toEqual(parentes);
+    expect(parentes.filter(([, parente]) => parente)).toEqual([['Courses', 'Alimentation'], ['Marché', 'Alimentation']]);
   });
 
-  it('une proposition ne porte que ce que l’exemple dit : son nom, sa nature, sa tirelire par défaut, ses flux', () => {
-    const permis = new Set(['name', 'nature', 'tirelireName', 'flows']);
+  it('une proposition ne porte que ce que l’exemple dit : son nom, sa nature, sa tirelire par défaut, sa parente, ses flux', () => {
+    const permis = new Set(['name', 'nature', 'tirelireName', 'parentName', 'flows']);
     for (const p of s.categories) for (const cle of Object.keys(p)) expect(permis, `${p.name} : ${cle}`).toContain(cle);
   });
 });

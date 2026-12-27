@@ -134,7 +134,7 @@ describe('[niveau 4] #473 · point 3 — À ajuster', () => {
   it('iii. les propositions du réel, telles que `readAlerts` les rend', () => {
     const l = exampleLedger();
     const a = readToAdjust(l, LECTURE);
-    expect(a.proposals).toEqual(readAlerts(l, { today: LECTURE, count: 4 }, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut']));
+    expect(a.proposals).toEqual(readAlerts(l, { today: LECTURE, count: 4 }, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'flowAdjustment', 'cushionCut']));
   });
 
   it('iv. les virements tirés du réel de la période en cours, le total net et les écarts entre deux comptes', () => {

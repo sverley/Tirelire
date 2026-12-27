@@ -16,7 +16,9 @@ import {
   MAIN_ACCOUNT_ID,
   alive,
   hasOpeningBalance,
+  defaultOpeningAccount,
   openingFollowingPlacement,
+  openingTotal,
   standingOrderTarget,
   validityState,
   type Account,
@@ -208,7 +210,13 @@ export class AccountsSection {
         const placement = t.placement.filter((p) => p.accountId !== a.id);
         // Le solde initial d'une tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi
         // (D38) ; celui d'une tirelire que l'assistant crée suit le placement qui reste (#483, point 5).
-        const openingBalances = (this.#d.tirelireEnregistree?.(t.id) ?? true) ? t.openingBalances : openingFollowingPlacement(t, placement, this.#d.mainAccountId());
+        // Quand il porte sur plusieurs comptes, dont celui qu'on retire, son total va, sans rien perdre, sur
+        // le compte par défaut du placement qui reste, comme si on l'ajoutait sans ce compte (#899).
+        const principal = this.#d.mainAccountId();
+        const creee = !(this.#d.tirelireEnregistree?.(t.id) ?? true);
+        const surPlusieurs = t.openingBalances.length > 1 && t.openingBalances.some((o) => o.accountId === a.id);
+        const suivi = () => (surPlusieurs ? [{ accountId: defaultOpeningAccount(placement, principal), amount: openingTotal(t) }] : openingFollowingPlacement(t, placement, principal));
+        const openingBalances = creee ? suivi() : t.openingBalances;
         this.#d.upsert('tirelires', { ...t, placement, openingBalances });
       }
     }

@@ -183,7 +183,7 @@ describe('#417 · #212 — tel quel, sans navigateur', () => {
   it('[niveau 2] #212 point 1 (table #417, catégories 2) — sur un projet vierge, l’étape arrive avec les catégories de l’exemple, et elles seules, chacune rangée sous sa nature, sans raccourci restant', () => {
     const lignes = lesCategories();
     expect(noms(lignes, 'Revenus')).toEqual(['Salaire', 'Loyer perçu', 'Allocations']);
-    expect(noms(lignes, 'Dépenses')).toEqual(['Alimentation', 'Santé', 'Enfants', 'Carburant', 'Sorties', 'Vacances', 'Logement', 'Assurances', 'Abonnements', 'Virement interne']);
+    expect(noms(lignes, 'Dépenses')).toEqual(['Alimentation', 'Courses', 'Marché', 'Santé', 'Enfants', 'Carburant', 'Sorties', 'Vacances', 'Logement', 'Assurances', 'Abonnements', 'Virement interne']);
     expect(lignes).toHaveLength(DE_L_EXEMPLE);
     expect(raccourcis()).toEqual([]);
   });
@@ -208,13 +208,13 @@ describe('#417 · #212 — tel quel, sans navigateur', () => {
     expect(await cliquer('Valider mon budget')).toBe(true);
     const p = categoriesDuProjet();
     expect(p.noms('income')).toEqual(['Allocations', 'Loyer perçu', 'Salaire']);
-    expect(p.noms('expense')).toEqual(['Abonnements', 'Alimentation', 'Assurances', 'Carburant', 'Enfants', 'Logement', 'Santé', 'Sorties', 'Vacances', 'Virement interne']);
+    expect(p.noms('expense')).toEqual(['Abonnements', 'Alimentation', 'Assurances', 'Carburant', 'Courses', 'Enfants', 'Logement', 'Marché', 'Santé', 'Sorties', 'Vacances', 'Virement interne']);
     expect(p.cats).toHaveLength(DE_L_EXEMPLE);
     expect([p.tirelireDe('Alimentation'), p.tirelireDe('Santé'), p.tirelireDe('Enfants'), p.tirelireDe('Logement')]).toEqual(['Alimentation', 'Santé', 'Enfants et loisirs', '']);
 
     const cats = await categoriesDeLEcran();
     expect(cats.filter((c) => c.nature === 'Revenus').map((c) => c.nom).sort()).toEqual(['Allocations', 'Loyer perçu', 'Salaire']);
-    expect(cats.filter((c) => c.nature === 'Dépenses').map((c) => c.nom).sort()).toEqual(['Abonnements', 'Alimentation', 'Assurances', 'Carburant', 'Enfants', 'Logement', 'Santé', 'Sorties', 'Vacances', 'Virement interne']);
+    expect(cats.filter((c) => c.nature === 'Dépenses').map((c) => c.nom).sort()).toEqual(['Abonnements', 'Alimentation', 'Assurances', 'Carburant', 'Courses', 'Enfants', 'Logement', 'Marché', 'Santé', 'Sorties', 'Vacances', 'Virement interne']);
     const budget = (nom: string) => cats.find((c) => c.nom === nom)!.budget;
     expect([budget('Alimentation'), budget('Santé'), budget('Enfants'), budget('Logement')]).toEqual(['Alimentation', 'Santé', 'Enfants et loisirs', '']);
     expect(cats).toHaveLength(DE_L_EXEMPLE);
@@ -337,7 +337,7 @@ describe('#417 · #212 — corrigé, puis rouvert, sans navigateur', () => {
     await retirer('main .ligne-categorie input.nom', 'Assurances');
     await retirer('main .ligne-categorie input.nom', 'Loyer perçu');
     const lignes = lesCategories();
-    expect(noms(lignes, 'Dépenses')).toEqual(['Alimentation', 'Soins', 'Enfants', 'Carburant', 'Sorties', 'Vacances', 'Abonnements', 'Virement interne']);
+    expect(noms(lignes, 'Dépenses')).toEqual(['Alimentation', 'Courses', 'Marché', 'Soins', 'Enfants', 'Carburant', 'Sorties', 'Vacances', 'Abonnements', 'Virement interne']);
     expect(noms(lignes, 'Revenus')).toEqual(['Salaire', 'Allocations']);
     for (const l of lignes) expect(l.detail, l.nom).not.toMatch(/Crédit immobilier|Électricité|Assurance habitation|Loyer locatif/);
   });
@@ -358,13 +358,13 @@ describe('#417 · #212 — corrigé, puis rouvert, sans navigateur', () => {
     expect(await cliquer('Valider mon budget')).toBe(true);
     const p = categoriesDuProjet();
     expect(p.noms('income')).toEqual(['Allocations', 'Salaire']);
-    expect(p.noms('expense')).toEqual(['Abonnements', 'Alimentation', 'Carburant', 'Enfants', 'Soins', 'Sorties', 'Vacances', 'Virement interne']);
+    expect(p.noms('expense')).toEqual(['Abonnements', 'Alimentation', 'Carburant', 'Courses', 'Enfants', 'Marché', 'Soins', 'Sorties', 'Vacances', 'Virement interne']);
     expect([p.tirelireDe('Alimentation'), p.tirelireDe('Soins'), p.tirelireDe('Enfants')]).toEqual(['', 'Santé', '']);
     for (const flux of ['Crédit immobilier', 'Électricité', 'Assurance habitation', 'Loyer locatif']) expect(p.categorieDuFlux(flux), flux).toEqual(['—']);
     expect(p.categorieDuFlux('Internet et mobiles')).toEqual(['Abonnements']);
 
     const cats = await categoriesDeLEcran();
-    expect(cats.map((c) => c.nom).sort()).toEqual(['Abonnements', 'Alimentation', 'Allocations', 'Carburant', 'Enfants', 'Salaire', 'Soins', 'Sorties', 'Vacances', 'Virement interne']);
+    expect(cats.map((c) => c.nom).sort()).toEqual(['Abonnements', 'Alimentation', 'Allocations', 'Carburant', 'Courses', 'Enfants', 'Marché', 'Salaire', 'Soins', 'Sorties', 'Vacances', 'Virement interne']);
     expect(await categoriesDuFlux('Crédit immobilier')).toEqual(['—']);
   });
 
@@ -373,7 +373,7 @@ describe('#417 · #212 — corrigé, puis rouvert, sans navigateur', () => {
     expect(await cliquer('Lancer')).toBe(true);
     await etape('Catégories');
     expect(titre()).toContain('classer');
-    expect(noms(lesCategories(), 'Dépenses').sort()).toEqual(['Abonnements', 'Alimentation', 'Carburant', 'Enfants', 'Soins', 'Sorties', 'Vacances', 'Virement interne']);
+    expect(noms(lesCategories(), 'Dépenses').sort()).toEqual(['Abonnements', 'Alimentation', 'Carburant', 'Courses', 'Enfants', 'Marché', 'Soins', 'Sorties', 'Vacances', 'Virement interne']);
     expect(raccourcis()).toEqual(['Loyer perçu · revenu', 'Santé · dépense', 'Logement · dépense', 'Assurances · dépense']);
 
     expect(await cliquer('+ Logement')).toBe(true);
@@ -404,7 +404,7 @@ describe('#417 · #212 — corrigé, puis rouvert, sans navigateur', () => {
     expect(p.tirelireDe('Santé')).toBe('Santé');
     // Rouvert puis validé, le projet porte ce que l'assistant montrait, et rien de plus ni de moins (D43).
     expect(p.noms('income')).toEqual(['Allocations', 'Loyer perçu', 'Salaire']);
-    expect(p.noms('expense')).toEqual(['Abonnements', 'Alimentation', 'Carburant', 'Enfants', 'Logement', 'Loyer perçu', 'Santé', 'Soins', 'Sorties', 'Vacances', 'Virement interne', 'assurances'].sort());
+    expect(p.noms('expense')).toEqual(['Abonnements', 'Alimentation', 'Carburant', 'Courses', 'Enfants', 'Logement', 'Loyer perçu', 'Marché', 'Santé', 'Soins', 'Sorties', 'Vacances', 'Virement interne', 'assurances'].sort());
     expect(p.cats).toHaveLength(DE_L_EXEMPLE + 2);
     expect(await categoriesDuFlux('Loyer locatif')).toEqual(['Loyer perçu']);
   });

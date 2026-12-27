@@ -1109,6 +1109,11 @@ celui de chaque compte, et ce qui est « Déjà de côté » dans chaque tirelir
 l'exemple et ne sont écrits nulle part ; ses soldes initiaux sont plus anciens, son passé importé les
 a fait bouger (ajouté le 27 décembre 2026, #898).
 
+Amendé le 27 décembre 2026 (#899) : une **sous-catégorie** se propose avec sa parente, et la garde une fois
+acceptée ; quand la parente n'est pas parmi les catégories de celui qui l'ajoute, elle s'ajoute sans parente. Ce
+qu'une tirelire a **déjà de côté** se propose compte par compte (D19) ; s'il manque l'un de ces comptes chez celui
+qui l'ajoute, le tout va, sans rien perdre, sur le compte par défaut de son placement.
+
 **Rouvrir l'assistant ne doit rien casser.** Les propositions ne s'offrent que sur un projet vierge —
 aucune tirelire, aucun besoin, aucun flux, aucun compte en plus du principal. Les opérations ne
 comptent pas : un relevé peut avoir été importé avant que le budget existe. L'état est figé à
@@ -1758,6 +1763,17 @@ compte principal y couvre sept périodes closes, du 28 janvier au 27 août 2026,
 rapprochée, chaque opération classée ou verrouillée ; puis le début de la période en cours, dont deux à quatre
 dépenses courantes restent à traiter. Les opérations saisies des comptes tiers y restent. Les comptes ont, au
 27 août, les soldes de l'analyse.
+
+Amendé le 27 décembre 2026 (#899) : la liste gardée s'étend aux **opérations** et aux **genres d'alerte**.
+`test/exemple-complet.test.ts` nomme chaque capacité que l'exemple montre — des automatismes, des
+sous-catégories, une dépense ventilée, la catégorie donnée par la banque, une tirelire sur deux comptes, des
+virements dont les deux côtés sont enregistrés, une opération prévue à confirmer et la correction de flux qui en
+naît, des opérations prévues en attente, une série que le budget ne connaît pas, de quoi lire un Bilan — : la
+retirer de l'exemple y fait rougir un test dont le titre la nomme. Le même fichier déclare chaque genre d'alerte
+(`ALERT_CODES`), montré par l'exemple ou absent avec sa raison ; un genre nouveau oblige donc à choisir. De
+trois à cinq opérations restent à traiter, dont le loyer du mois. Les 500 € d'« Épargne de précaution » que
+garde le compte principal font qu'au 27 août il a 500 € de plus que dans l'analyse, et le « Livret A » 500 € de
+moins ; le budget est le même.
 
 Au passage, trois restes du renommage de D42 (« l'tirelire ») dans deux libellés d'interface et un
 titre de test.
