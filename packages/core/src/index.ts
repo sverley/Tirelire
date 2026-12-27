@@ -58,6 +58,7 @@ export { instanceIdentity, type PublicIdentity } from './identite.js';
 export { addMember, enterGroup, memberList, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
 export * from './invitation.js';
 export * from './cle-profil.js';
+export * from './fichier-chiffre.js';
 export { announceKeyChange, delaiDuDepot, eraseRelayDeposits, RELAY_FULL_TEXT, RelayRoomClosed, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';

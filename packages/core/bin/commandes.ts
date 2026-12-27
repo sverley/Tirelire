@@ -712,6 +712,12 @@ import {
   readArbitration,
   withProposalsKept,
   readPeriodBudget,
+  datasetFileKeys,
+  isRescueCode,
+  openSealedFile,
+  readFileKind,
+  SealedFileRefused,
+  type FileKind,
   budgetLineReading,
   type TirelireProposal,
   type CategoryReview,
@@ -841,7 +847,7 @@ function lireArguments(args: readonly string[], avecValeur: readonly string[], f
       lu.options.set(a, v);
     } else if (a.startsWith('--')) throw new MalAppelee(`Option inconnue : ${a}.`);
     else if (lu.fichier === undefined) lu.fichier = a;
-    else throw new MalAppelee(`Un seul fichier se lit à la fois : ${a} est de trop.`);
+    else throw new MalAppelee('Un seul fichier se lit à la fois : un autre argument est de trop.');
   }
   if (io?.page) return lu;
   if (sansFichier) {
@@ -876,6 +882,8 @@ async function lireOctets(chemin: string, io: Io): Promise<Uint8Array | undefine
 
 /** Le verdict de `verifier-fichier` : ce qu'elle écrit, et son code de sortie. */
 async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: string[]; code: 0 | 1; previous?: boolean }> {
+  const autre = pasUnJeu(chemin, readFileKind(octets).kind);
+  if (autre) return { code: 1, lignes: [autre] };
   const verdict = await verifierFichier(octets, { sqlJs: await SQL() });
   if (verdict.ouvre) {
     const c = verdict.completion;
@@ -895,6 +903,56 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
     lignes: [`${chemin} : refusé. ${verdict.problemes.length ? `${verdict.problemes.length} problème(s) :` : verdict.message}`, ...verdict.problemes.map((p) => `  - ${decrireProbleme(p)}`)],
   };
 }
+
+// ── Les fichiers chiffrés (D107, #940) ──
+//
+// La ligne de commande les ouvre par la clé du jeu que tient l'instance du fichier de travail, et par rien d'autre ; elle
+// n'y écrit jamais, et rien de ce qu'ils portent ne paraît dans un refus.
+
+const TRAVAIL = '<fichier de travail>';
+/** Où se reprend un fichier chiffré : sa sorte ne se sait qu'une fois ouvert. */
+const REPRENDRE = (chemin: string) => `« remplacer-donnees ${TRAVAIL} --par-fichier ${chemin} » si c’est un jeu de données, « appliquer-budget ${TRAVAIL} --budget ${chemin} » si c’est un budget`;
+const RELIER = `Le fichier de travail doit être relié à ce jeu de données : « rejoindre ${TRAVAIL} --invitation <chemin> », avec une invitation que l’utilisateur fait dans l’application`;
+
+/** Là où un jeu de données est attendu, ce que ce contenu est d'autre et ce qu'il faut en faire ; rien pour le reste, que le verdict de l'ouverture dit. */
+function pasUnJeu(chemin: string, kind: FileKind['kind']): string | undefined {
+  if (kind === 'sealed')
+    return `${chemin} est un fichier chiffré de Tirelire (.tirelire) : ni lecture, ni écriture ne se font dedans. Reprenez-le dans un autre fichier : ${REPRENDRE(chemin)}. ${RELIER}. Il s’ouvre aussi dans l’application. Rien n’a été écrit.`;
+  if (kind === 'budget') return `${chemin} est un budget JSON, pas un jeu de données. Il s’applique à un fichier de travail : « appliquer-budget ${TRAVAIL} --budget ${chemin} ». Rien n’a été écrit.`;
+  return undefined;
+}
+
+/** Là où un budget est attendu, un jeu de données : ce qu'il faut en faire. */
+const pasUnBudget = (chemin: string): string =>
+  `${chemin} est un jeu de données, pas un budget JSON. Il se reprend en entier par « remplacer-donnees ${TRAVAIL} --par-fichier ${chemin} ». Rien n’a été écrit.`;
+
+/** Ce que l'aide dit d'un fichier chiffré donné à une commande qui reprend un jeu ou un budget. */
+const AIDE_CHIFFRE = 'ou le fichier chiffré que l’application en enregistre (.tirelire), quand le fichier de travail est relié au même jeu de données (rejoindre) : lui aussi reste tel quel, ni code, ni passkey ne l’ouvre ici, et ce que la commande écrit est en clair';
+
+/**
+ * Ce que porte un fichier donné en source : tel quel, ou, chiffré, ouvert avec la clé que tient l'instance du fichier de
+ * travail. Refuse, code 1, ce qu'elle n'ouvre pas, en disant les autres voies ; `store` absent : il n'y a pas de fichier de travail.
+ */
+async function ouvrirLaSource(chemin: string, octets: Uint8Array, travail: string, store: LedgerStore | undefined, absent = !store): Promise<{ kind: FileKind['kind']; bytes: Uint8Array; sealed: boolean }> {
+  const lu = readFileKind(octets);
+  if (lu.kind !== 'sealed') return { kind: lu.kind, bytes: octets, sealed: false };
+  try {
+    return { ...(await openSealedFile(octets, store ? datasetFileKeys(store) : [])), sealed: true };
+  } catch (err) {
+    if (!(err instanceof SealedFileRefused)) throw err;
+    if (err.reason !== 'aucune-cle') throw new Arret(1, `${chemin} : ${err.message}`);
+    if (!lu.openers.includes('jeu')) throw new Arret(1, `${chemin} est un fichier chiffré de Tirelire qui ne porte la clé d’aucun jeu de données : il ne s’ouvre que dans l’application. Rien n’a été écrit.`);
+    const pourquoi = absent ? `${travail} n’existe pas encore, et n’est relié à aucun jeu` : store && hasDatasetKey(store) ? `${travail} est relié avec une autre clé` : `${travail} n’est relié à aucun jeu`;
+    throw new Arret(
+      1,
+      `${chemin} est un fichier chiffré de Tirelire, et ne s’ouvre ici que dans un fichier de travail relié au même jeu de données : ${pourquoi}. Ouvrez-le dans l’application ; ou reliez d’abord un fichier de travail à ce jeu, « rejoindre ${TRAVAIL} --invitation <chemin> », avec une invitation que l’utilisateur fait dans l’application, puis reprenez-y ce fichier. Rien n’a été écrit.`,
+    );
+  }
+}
+
+/** Le refus de ce qu'un fichier chiffré portait : ce qui ne va pas, sans rien en redire. */
+const refusSansContenu = (quoi: string, problemes: number, format: string): string =>
+  `${quoi} s’est ouvert, mais ce qu’il porte est refusé : il ne respecte pas le format ${format}${problemes ? ` (${problemes} problème${problemes > 1 ? 's' : ''})` : ''}. Il était chiffré, et rien n’en est redit ici : pour savoir quoi, ouvrez-le dans l’application. Rien n’a été écrit.`;
 
 /** Une lecture d'un fichier au format 11 (#818) : d'où il vient, et ce que sa reprise dit distinct. */
 const direLaReprise = (chemin: string, pairs: number): string =>
@@ -3389,7 +3447,7 @@ const OPTIONS_PROPOSITIONS = ['--section', '--comptes', '--flux', '--tirelires',
  * l'assistant les pose (`tirelirePlaceeSur`) : seulement pour une tirelire dont il demande où elle
  * dort, et un compte qu'il offre ; sinon refusé en le disant, rien n'étant écrit.
  */
-function poserLesPlacements(projet: Ledger, b: Brouillon, today: ISODate, valeur: string | undefined): void {
+function poserLesPlacements(projet: Ledger, b: Brouillon, today: ISODate, valeur: string | undefined, sealed = false): void {
   if (valeur === undefined) return;
   const paires = valeur
     .split(',')
@@ -3408,7 +3466,7 @@ function poserLesPlacements(projet: Ledger, b: Brouillon, today: ISODate, valeur
     const demandee = placementsDemandes(montre, today, b.section).find((t) => t.id === tirelireId);
     if (!demandee) throw new Arret(1, `--placements : le résumé ne demande pas où dort la tirelire ${tirelireId}. Rien n’a été écrit.`);
     if (compteId && !comptesOuDort(montre, demandee, today).some((a) => a.id === compteId))
-      throw new Arret(1, `--placements : le résumé n’offre pas le compte ${compteId} pour la tirelire « ${demandee.name} ». Rien n’a été écrit.`);
+      throw new Arret(1, `--placements : le résumé n’offre pas le compte ${compteId} pour la tirelire ${sealed ? tirelireId : `« ${demandee.name} »`}. Rien n’a été écrit.`);
     ecrireDansLeBrouillon(b, 'tirelires', tirelirePlaceeSur(demandee, compteId, tirelireEnregistree(projet, demandee.id) ? undefined : { principalId: comptePrincipalMontre(montre) }));
   }
 }
@@ -3568,29 +3626,48 @@ function resumeRendu(r: ResumeDeLAssistant) {
 }
 
 /** Lit un budget JSON donné par son chemin (#546) : hors du clone (D84), sur le disque ; le document d'une lecture se prend par son budget. Pour le copilote, `chemin` est le document lui-même (#615). */
-async function budgetDuChemin(chemin: string, io: Io): Promise<string | unknown> {
-  const texte = io.page ? chemin : await texteDuBudget(chemin, io);
+async function budgetDuChemin(chemin: string, io: Io, travail: string, store: LedgerStore): Promise<{ source: string | unknown; sealed: boolean }> {
+  const { texte, sealed } = io.page ? { texte: chemin, sealed: false } : await texteDuBudget(chemin, io, travail, store);
   try {
     const o = JSON.parse(texte) as unknown;
     // Le document que rend la lecture du budget, ou des propositions : son budget JSON.
-    if (o && typeof o === 'object' && !Array.isArray(o) && !('format' in o) && 'budget' in o) return (o as { budget: unknown }).budget;
+    if (o && typeof o === 'object' && !Array.isArray(o) && !('format' in o) && 'budget' in o) return { source: (o as { budget: unknown }).budget, sealed };
   } catch {
     /* illisible : le cœur le dit, comme « Importer un budget » */
   }
-  return texte;
+  return { source: texte, sealed };
 }
 
-async function texteDuBudget(chemin: string, io: Io): Promise<string> {
+/** Le texte d'un budget donné par son chemin ; chiffré, ouvert avec la clé du fichier de travail, s'il y en a un (`store`). */
+async function texteDuBudget(chemin: string, io: Io, travail: string, store?: LedgerStore): Promise<{ texte: string; sealed: boolean }> {
   const absolu = resolve(io.cwd, chemin);
   await horsDuDepot(
     absolu,
     `${chemin} est ${LIEU.dans} : ${LIEU.raison('un budget JSON porte les données en clair')}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`,
   );
+  let octets: Uint8Array;
   try {
-    return await readFile(absolu, 'utf8');
+    octets = new Uint8Array(await readFile(absolu));
   } catch (err) {
     throw new Arret(2, `Lecture impossible de ${chemin} : ${err instanceof Error ? err.message : String(err)}`);
   }
+  const { kind, bytes, sealed } = await ouvrirLaSource(chemin, octets, travail, store);
+  if (kind === 'dataset') throw new Arret(1, pasUnBudget(chemin));
+  return { texte: new TextDecoder('utf-8', { ignoreBOM: true }).decode(bytes), sealed };
+}
+
+/** Refuse, code 1, un budget chiffré à appliquer à un fichier de travail qui n'existe pas : c'est la clé qui manque, et non un chemin mal écrit. */
+async function budgetChiffreSansTravail(chemins: ReadonlyArray<string | undefined>, travail: string, io: Io): Promise<void> {
+  if (await existe(resolve(io.cwd, travail))) return;
+  for (const chemin of chemins) if (chemin !== undefined && (await existe(resolve(io.cwd, chemin)))) await texteDuBudget(chemin, io, travail);
+}
+
+/** Le refus d'un budget qui était chiffré : sa version, si c'est elle, sinon qu'il ne respecte pas le format, sans rien en redire. */
+function refusDuBudgetChiffre(chemin: string, lu: ReturnType<typeof lireBudgetJson>): string {
+  const problemes = lu.ok ? [] : lu.problemes;
+  if (problemes[0]?.table === 'budget' && problemes[0].colonne === 'version')
+    return `${chemin} s’est ouvert, mais le budget qu’il porte n’est pas de la version ${coeur.BUDGET_JSON_VERSION} du budget JSON, la seule que cette version de Tirelire lit (D30).${LIEU.budgetDUneAutreVersion} Rien n’a été écrit.`;
+  return refusSansContenu(chemin, problemes.length, 'du budget JSON, ou ne s’applique pas à ce fichier');
 }
 
 /** Pour le test de la table (#526) : un budget JSON qui change le jour de début de période du fichier du dossier. */
@@ -3740,6 +3817,20 @@ const propositionRendue = ({ key, kind, tirelire: { existingId, name }, ...p }: 
 /** Les options de la commande regler, et le réglage de chacune. */
 const OPTIONS_REGLAGES = [['--jour', 'periodStartDay'], ['--coussin', 'principalCushion'], ['--arrondi', 'orderRounding']] as const;
 
+/** Le jeu de données d'un fichier donné en source, vérifié comme à l'ouverture ; chiffré, ouvert d'abord. Refuse, code 1, avec le verdict. */
+async function jeuDeLaSource(source: string, octets: Uint8Array, travail: string, session: Session): Promise<{ bytes: Uint8Array; sealed: boolean }> {
+  const { kind, bytes, sealed } = await ouvrirLaSource(source, octets, travail, session.store, session.absent);
+  if (sealed && kind !== 'budget') {
+    const verdict = await verifierFichier(bytes, { sqlJs: await SQL() });
+    // Le format d'un autre âge se dit dans les mots de l'application, qui n'ont rien du fichier ; le reste nommerait ses lignes.
+    if (!verdict.ouvre) throw new Arret(1, verdict.problemes.length ? refusSansContenu(source, verdict.problemes.length, 'du fichier') : `${source} s’est ouvert, mais ce qu’il porte est refusé. ${verdict.message} Rien n’a été écrit.`);
+    return { bytes, sealed };
+  }
+  const verdict = kind === 'budget' ? { code: 1, lignes: [pasUnJeu(source, kind)!] } : await verdictDe(source, bytes);
+  if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
+  return { bytes, sealed };
+}
+
 const existe = (chemin: string) => stat(chemin).then(() => true, () => false);
 
 /** Le sujet d'aide sous lequel l'application rend au copilote le format du budget JSON, `docs/format-budget-json.md` (#616). */
@@ -3757,10 +3848,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'verifier-fichier',
     portee: { hors: 'elle demande un autre fichier de l’utilisateur ; l’application n’offre pas de vérifier un fichier sans l’ouvrir, et l’ouvrir remplacerait toutes les données' },
     rend:
-      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il est au format 11, celui de Tirelire v0.4 ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
+      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il est au format 11, celui de Tirelire v0.4 ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne. Un fichier chiffré (.tirelire) et un budget JSON se disent, avec la commande qui les reprend.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à vérifier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
     sorties: { 0: 'le fichier s’ouvre', 1: 'il est refusé', 2: 'la commande est mal appelée, ou le fichier ne se lit pas sur le disque' },
-    fait: [verifierFichier, decrireProbleme],
+    fait: [verifierFichier, decrireProbleme, readFileKind],
     async lancer(args, io) {
       const lu = lireArguments(args, [], 'Donnez le chemin du fichier à vérifier.');
       const octets = await lireOctets(lu.fichier!, io);
@@ -5362,16 +5453,16 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'remplacer-donnees',
     portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages' },
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier au format 11, celui de Tirelire v0.4, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « sealedSource », seulement pour un fichier chiffré : « message » dit qu’il était chiffré et ne change pas, et que le fichier de travail est en clair ; « converted », seulement pour un fichier au format 11, celui de Tirelire v0.4, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
-      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier ${FORMAT_11_ORIGIN}, se convertit ainsi, dans un autre fichier que lui` },
+      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier ${FORMAT_11_ORIGIN}, se convertit ainsi, dans un autre fichier que lui ; ${AIDE_CHIFFRE}` },
       { forme: '--par-exemple', dit: 'par l’exemple de l’application, inventé' },
       { forme: '--par-rien', dit: 'par une base vide' },
       VALIDER,
     ],
-    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier, sauf chiffré, dont rien ne se redit ; ou il est chiffré, et le fichier de travail n’est pas relié au même jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
+    fait: [verifierFichier, decrireProbleme, LedgerStore, readFileKind, datasetFileKeys, openSealedFile, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -5380,11 +5471,11 @@ export const COMMANDES: readonly Commande[] = [
         const source = lu.options.get('--par-fichier');
         const exemple = lu.options.has('--par-exemple');
         let bytes: Uint8Array | undefined;
+        let sealed = false;
         if (source !== undefined) {
-          bytes = await lireOctets(source, io);
-          if (!bytes) throw new Arret(2, 'Rien n’a été écrit.');
-          const verdict = await verdictDe(source, bytes);
-          if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
+          const octets = await lireOctets(source, io);
+          if (!octets) throw new Arret(2, 'Rien n’a été écrit.');
+          ({ bytes, sealed } = await jeuDeLaSource(source, octets, lu.fichier!, session));
         }
         // La même identité neuve à la proposition et à sa validation.
         const siteId = empreinte(`${session.at}.${store.siteId}`).slice(0, 12);
@@ -5394,6 +5485,7 @@ export const COMMANDES: readonly Commande[] = [
         const compte = (s: LedgerStore, table: string) => Number(s.query(`SELECT COUNT(*) AS n FROM ${table}`)[0]!['n']);
         return {
           replacedBy: source !== undefined ? { file: source } : exemple ? { example: true } : { empty: true },
+          ...(sealed ? { sealedSource: { message: `${source!} était chiffré : il a été ouvert avec la clé de son jeu de données, et ne change pas. ${lu.fichier!}, lui, est en clair : qui a ce fichier lit tout ce qu’il porte.` } } : {}),
           ...(neuf.takeover
             ? {
                 converted: {
@@ -7003,12 +7095,12 @@ export const COMMANDES: readonly Commande[] = [
       DATE_ECRITURE,
       {
         forme: '--budget <budget.json>',
-        dit: `le budget JSON à appliquer, ${LIEU.horsDit} ; le document que rend la lecture du budget ou des propositions se prend par son budget`,
+        dit: `le budget JSON à appliquer, ${LIEU.horsDit} ; le document que rend la lecture du budget ou des propositions se prend par son budget ; ${AIDE_CHIFFRE}`,
         copilote: { forme: '--budget <json>', dit: 'le contenu du budget JSON à appliquer : le document lui-même, pas un chemin ; celui que rend la lecture du budget ou des propositions se prend par son budget' },
       },
       {
         forme: '--lecture <lecture.json>',
-        dit: `la lecture du budget d’où il vient, gardée telle que la commande budget l’a rendue, ${LIEU.horsCourt} ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs`,
+        dit: `la lecture du budget d’où il vient, gardée telle que la commande budget l’a rendue, ${LIEU.horsCourt} ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs ; chiffrée, elle s’ouvre comme le budget`,
         copilote: { forme: '--lecture <json>', dit: 'le contenu de la lecture du budget d’où il vient, tel que la commande budget l’a rendu : le document lui-même, pas un chemin ; sans elle, l’état lu est le projet du moment, comme pour un budget tenu ailleurs' },
       },
       {
@@ -7018,10 +7110,13 @@ export const COMMANDES: readonly Commande[] = [
       },
       VALIDER,
     ],
-    sorties: SORTIES_ECRITURE,
+    sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou le budget est chiffré, et le fichier n’est pas relié au même jeu de données` },
     fait: [
       verifierFichier,
       LedgerStore,
+      readFileKind,
+      datasetFileKeys,
+      openSealedFile,
       lireBudgetJson,
       importerBudgetJson,
       brouillonDUnBudget,
@@ -7078,18 +7173,21 @@ export const COMMANDES: readonly Commande[] = [
       const today = lireDate(lu, '--date', jourDeLecture(io));
       const chemin = lu.options.get('--budget');
       if (chemin === undefined) throw new MalAppelee(`Donnez le budget JSON à appliquer : ${io.page ? '--budget, puis le document lui-même' : '--budget <budget.json>'}.`);
-      const source = await budgetDuChemin(chemin, io);
+      const { source, sealed } = await budgetDuChemin(chemin, io, lu.fichier!, store);
       const cheminLecture = lu.options.get('--lecture');
-      const lecture = cheminLecture === undefined ? undefined : await budgetDuChemin(cheminLecture, io);
+      const { source: lecture, sealed: lectureSealed } = cheminLecture === undefined ? { sealed: false } : await budgetDuChemin(cheminLecture, io, lu.fichier!, store);
       const projet = store.load();
       const lue = brouillonDUnBudget(projet, source, lecture);
       if (!lue.ok) {
         // Le budget se lit d'abord : la lecture n'est en cause que s'il se lit et qu'elle ne se lit pas.
-        const enCause = lecture !== undefined && lireBudgetJson(source).ok && !lireBudgetJson(lecture).ok ? '--lecture' : '--budget';
+        const luSeul = lireBudgetJson(source);
+        const laLecture = lecture !== undefined && luSeul.ok ? lireBudgetJson(lecture) : undefined;
+        const enCause = laLecture && !laLecture.ok ? '--lecture' : '--budget';
+        if (sealed || lectureSealed) throw new Arret(1, `${enCause} : ${refusDuBudgetChiffre(enCause === '--lecture' ? cheminLecture! : chemin, laLecture && !laLecture.ok ? laLecture : luSeul)}`);
         throw new Arret(1, `${enCause} : ${lue.message} Rien n’a été écrit.`);
       }
       const b = lue.brouillon;
-      poserLesPlacements(projet, b, today, lu.options.get('--placements'));
+      poserLesPlacements(projet, b, today, lu.options.get('--placements'), sealed || lectureSealed);
       const resume = resumeDeLAssistant(projet, b, today);
       // « Valider mon budget » : un budget importé garde ses clôtures ; les parts des ordres que le projet ne porte pas s'élaguent.
       avantDeValider(projet, b, today);
@@ -7099,6 +7197,10 @@ export const COMMANDES: readonly Commande[] = [
         ...(io.page ? {} : { budget: { file: chemin, ...(cheminLecture !== undefined ? { reading: cheminLecture } : {}) } }),
         summary: nommer(resumeRendu(resume), resume.montre),
       };
+    }, [], {
+      async avant(lu, io) {
+        if (!io.page) await budgetChiffreSansTravail([lu.options.get('--budget'), lu.options.get('--lecture')], lu.fichier!, io);
+      },
     }),
   },
   // ── Le Bilan (#530, #473) ───────────────────────────────────────────────────────────────────
@@ -7308,7 +7410,7 @@ export const COMMANDES: readonly Commande[] = [
     sorties: { 0: 'le catalogue est rendu', 2: 'la commande est mal appelée' },
     fait: [reportCatalogue],
     lancer: async (args, io) => {
-      if (args.length) throw new MalAppelee(`Cette commande ne prend pas d’argument : ${args[0]} est de trop.`);
+      if (args.length) throw new MalAppelee('Cette commande ne prend pas d’argument.');
       io.sortie(JSON.stringify(reportCatalogue(), null, 2));
       return 0;
     },
@@ -7724,8 +7826,13 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused, coeur.SealedFileRefused,
     ],
+  },
+  {
+    raison: 'autre',
+    dit: 'reconnaître un code de secours (#940) : toute commande refuse qu’on lui en donne un, code 2, sans le redire',
+    fonctions: [coeur.isRescueCode],
   },
   {
     raison: 'autre',
@@ -7739,6 +7846,11 @@ export const INTERNES: readonly Interne[] = [
       coeur.ProfileRefused, coeur.newRescueCode, coeur.newProfileKey, coeur.closeProfileKey, coeur.openProfileKey, coeur.profileOpeners,
       coeur.sealProfileData, coeur.openProfileData, coeur.sealProfileDataSync, coeur.openProfileDataSync, coeur.fileKeyFromSecret,
     ],
+  },
+  {
+    raison: 'exception',
+    dit: 'enregistrer un fichier chiffré (D107), l’exception d’I12 : la ligne de commande enregistre en clair, et n’ouvre un fichier chiffré que par la clé de son jeu',
+    fonctions: [coeur.sealFile],
   },
   {
     raison: 'autre',
@@ -7849,6 +7961,7 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
     '',
     `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
     `Un fichier ${FORMAT_11_ORIGIN}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier au format ${FORMAT_11.format}>.`,
+    `Un fichier .tirelire est un fichier chiffré, un jeu de données ou un budget JSON que l’application a enregistré. Il ne s’ouvre ici que repris dans un fichier de travail relié au même jeu de données (rejoindre), par remplacer-donnees --par-fichier ou appliquer-budget --budget : jamais par un code de secours ni par une passkey, qui restent dans l’application ; un code donné en argument est refusé, code 2. Il reste tel quel ; ce que les commandes écrivent, le fichier de travail et ses copies comprises, est en clair.`,
     '',
     'Les commandes :',
   ];
@@ -7869,6 +7982,23 @@ export function refusDit(err: unknown): { message: string; code: 1 | 2 | 3 } | u
 }
 
 /**
+ * Un code de secours est-il donné ? Par une option `--code`, quoi qu'elle porte ; ou parmi les arguments, écrit de toutes
+ * les façons que l'application admet, y compris en plusieurs arguments, faute de guillemets autour de ses espaces.
+ */
+function porteUnCode(args: readonly string[]): boolean {
+  return args.some((a, i) => {
+    if (/^-{1,2}code(?![a-z])/i.test(a) || isRescueCode(a) || isRescueCode(a.slice(a.search(/[=:]/) + 1))) return true;
+    let suite = a;
+    for (const b of args.slice(i + 1)) {
+      if (/^--\w/.test(b) || suite.length > 200) return false;
+      suite += ` ${b}`;
+      if (isRescueCode(suite)) return true;
+    }
+    return false;
+  });
+}
+
+/**
  * Lance la commande que nomment les arguments, et rend son code de sortie. Sans commande, ou pour
  * l'aide (`aide`, `--help`, `-h`) : l'aide, code 0 ; une commande inconnue : l'aide, code 2.
  */
@@ -7877,6 +8007,11 @@ export async function executer(args: readonly string[], io: Io, commandes: reado
   if (args.some((a) => a.includes('rejoindre='))) {
     // Ne pas le redire : une invitation porte la clé des données (D84).
     io.erreur('Une invitation ne se donne pas en argument : elle porte la clé des données. Posez-la dans un fichier et donnez son chemin. Rien n’a été écrit.');
+    return 2;
+  }
+  if (porteUnCode(args)) {
+    // Ne pas le redire : il ouvre le profil de l'utilisateur et ses fichiers (D107).
+    io.erreur('Un code de secours ne sert pas ici : il reste dans l’application, et ne se donne à personne, ni à un LLM. La ligne de commande n’ouvre un fichier chiffré que dans un fichier de travail relié au même jeu de données (rejoindre). Rien n’a été lu ni écrit.');
     return 2;
   }
   if (nom === undefined || nom === 'aide' || nom === '--help' || nom === '-h') {
