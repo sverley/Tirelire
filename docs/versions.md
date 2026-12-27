@@ -116,20 +116,33 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 ## v0.6 · Ses comptes sur tous ses appareils
 
 - **Objectif** · le même utilisateur retrouve les mêmes comptes sur son téléphone et son ordinateur,
-  modifie sur l'un ou l'autre, même hors ligne, et ne perd rien.
+  modifie sur l'un ou l'autre, même hors ligne, et ne perd rien. Un appareil entre dans le groupe par
+  approbation ou par la passkey, un LLM par approbation, et chacun se radie sans toucher aux autres
+  (porteur : « Tout en v0.6 »). Ce que chaque appareil garde, comme ce que l'on en enregistre, ne se lit
+  pas sans sa passkey ou son code (porteur : « Dès la v0.6 »).
 - **Usage** · ceux de la `v0.5`, sur plusieurs instances d'un même utilisateur (I8).
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur ; Relais PHP seul.
 - **Fin** · quatre conditions :
   1. **les tests de validation** sont verts : les harnais d'I8 au registre, dont le parcours de la
      version (`packages/core/test/parcours-v06.test.ts`) : deux instances reliées tiennent ensemble
      l'année de la `v0.5`, lue au 31 août, chacune modifie sans voir l'autre, puis les deux rendent
-     les mêmes soldes, le même plan et le même rapport ;
+     les mêmes soldes, le même plan et le même rapport ; ceux de la protection de l'appareil et des
+     fichiers (D107), au registre sous I7, C4 et C5 ; ceux des appareils et des LLM de confiance :
+     entrer, radier, revenir en arrière (#921) ;
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
      y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des
-     modifications faites des deux côtés ;
-  3. **le porteur** a fait `VM-I8-deux-instances` entre un téléphone et un ordinateur ;
-  4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré par la `v0.5` s'ouvre, et rend les
-     mêmes chiffres
+     modifications faites des deux côtés ; les chiffres sont les mêmes avant et après avoir protégé
+     chaque appareil, dans une copie chiffrée rouverte sur l'autre, et par la ligne de commande ;
+  3. **le porteur**, entre un téléphone et un ordinateur protégés, a fait `VM-I8-deux-instances`, l'un
+     entrant par approbation. Il a aussi :
+     - radié un appareil, un troisième continuant sans geste ;
+     - approuvé un LLM, qui modifie ; fait un retour en arrière sur l'autre appareil que celui qui l'a
+       approuvé ; puis radié ce LLM ;
+     - fait entrer un appareil neuf par la passkey ;
+     - ouvert hors ligne avec la passkey, sur chacune des deux webapps ; ouvert sur l'ordinateur avec la
+       passkey créée sur le téléphone ; ouvert l'APK par le code, rempli par le gestionnaire ;
+  4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré en clair par la `v0.5` s'ouvre sur
+     un appareil protégé, et rend les mêmes chiffres ; un budget JSON en clair s'y reprend aussi
      (`packages/core/test/formats-publies-821-harnais.test.ts` et
      `apps/web/test/formats-publies-821-harnais.test.ts`, au registre sous C8).
 - **Tag** · `v0.6`.
@@ -150,8 +163,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      inventées ;
   3. **le porteur** a fait `VM-I3-u4-reconstruction` et `VM-I3-u10-copilote` sur chacune des deux
      cibles ;
-  4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré par la `v0.6` s'ouvre, et rend les
-     mêmes chiffres
+  4. **les fichiers de la version précédente** (D30, #821) : un fichier chiffré enregistré par la `v0.6` s'ouvre, et
+     rend les mêmes chiffres
      (`packages/core/test/formats-publies-821-harnais.test.ts` et
      `apps/web/test/formats-publies-821-harnais.test.ts`, au registre sous C8).
 - **Tag** · `v0.7`.

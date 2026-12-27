@@ -18,12 +18,21 @@ et se code dans la première version qui l'exerce (D87). Ce que le fichier doit 
 porte de vraies données, pour qu'elle vienne sans migration cassante, est dans D58 ; ce que plusieurs appareils, plusieurs personnes et un pot commun lui demanderont,
 dans D100.
 
+**La protection de l'appareil** est dans D107. Aucun écran ne la fait encore : ce que l'appareil garde reste en
+clair (dette : #909), comme les fichiers que l'on enregistre (dette : #905). Une fois faite, elle vise un appareil volé, éteint ou verrouillé, et un profil de
+navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
+fichiers enregistrés en clair ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
+disque. Entre deux profils d'un même appareil, elle vaut ce que vaut l'endroit où chacun garde sa passkey et son code :
+qui déverrouille le téléphone peut se servir des passkeys qu'il garde.
+
 **Contraintes.** I7 : rien ne sort sans relais ni copilote, et seulement chiffré
 avec un relais ; ce que le copilote fait partir est dans D103. I8 : les instances qui
 partagent les clés convergent sans perte, en direct comme par un relais. C2 : aucune voie ne dépend
 d'une capacité propre à une plateforme — lire un QR code se fait surtout sur Chrome Android, le
 copier-coller vaut partout. C3 : le relais se sert en HTTPS. C5 : un fichier exporté est aussi une
-sauvegarde, et se rouvre sur un autre appareil. C6 : rien ne compte sur l'arrière-plan ; deux
+sauvegarde, et se rouvre sur un autre appareil ; chiffré, il y faut la passkey, le code de l'appareil qui l'a
+enregistré, ou la clé de son jeu (D107). C2, pour la passkey : des ordinateurs courants, et l'APK d'aujourd'hui,
+n'en ont pas qui convienne ; le code de secours y ouvre seul. C6 : rien ne compte sur l'arrière-plan ; deux
 instances ne s'échangent en direct qu'ouvertes ensemble. C8 : des instances de versions différentes
 se rencontrent.
 
@@ -43,5 +52,7 @@ Le relais Node et les autres cibles viendront sans changer le fichier.
 **Usages.** Aucun n'exige la synchronisation ; tous la portent, par les mêmes lignes et les mêmes
 règles. U5 importe le même relevé sur deux appareils ; U1 et U2 construisent le budget sur l'un et le
 lisent sur l'autre ; U3 et U4 lient des opérations et des flux venus d'un autre appareil ; tous
-restaurent une sauvegarde, parfois sur un appareil neuf. U6 à U8 partagent chacun un jeu de
-données entre les personnes qui en ont les clés.
+restaurent une sauvegarde, parfois sur un appareil neuf. Protéger ajoutera à chacun un geste à l'ouverture, et deux
+écrans au premier lancement (D107). U6 à U8 partagent chacun un jeu de
+données entre les personnes qui en ont les clés ; sur un même appareil, celles qui se cachent des comptes auront chacune
+leur profil (D107).
