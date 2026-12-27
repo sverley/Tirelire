@@ -44,9 +44,9 @@ const COLONNES: Record<string, string> = {
   kind: 'Genre',
   bank: 'Banque',
   account_number: 'Numéro de compte',
-  opening_balance: 'Solde d’ouverture',
-  opening_balances: 'Solde initial',
-  opening_date: 'Date d’ouverture',
+  opening_balance: 'Solde initial',
+  opening_balances: 'Déjà de côté',
+  opening_date: 'Date du solde initial',
   tracks_settlement: 'Solde à régler suivi',
   settlement_threshold: 'Seuil du règlement',
   settlement_direction: 'Sens du règlement',
@@ -64,9 +64,9 @@ const COLONNES: Record<string, string> = {
   active_from: 'Valable du',
   active_to: 'Valable jusqu’au',
   nature: 'Nature',
-  date_window_days: 'Marge autour de la date',
+  date_window_days: 'Fenêtre de dates (± jours)',
   amount_tolerance: 'Tolérance de montant',
-  label_pattern: 'Libellé reconnu',
+  label_pattern: 'Motif de libellé',
   variable: 'Montant variable',
   action: 'Classement',
   kept: 'Gardé tel quel',
@@ -79,7 +79,7 @@ const COLONNES: Record<string, string> = {
   suggested_category: 'Catégorie de la banque',
   suggested_subcategory: 'Sous-catégorie de la banque',
   planned_flow_id: 'Flux rapproché',
-  planned_date: 'Échéance rapprochée',
+  planned_date: 'Date prévue rapprochée',
   resumed_operation_id: 'Opération rapprochée',
   transfer_account_id: 'Autre compte du virement',
   transfer_operation_id: 'Autre côté du virement',
@@ -120,7 +120,7 @@ const COLONNES: Record<string, string> = {
 
 /** Les réglages, par clé. */
 export const NOMS_DES_REGLAGES: Record<string, string> = {
-  periodStartDay: 'Jour de début de période',
+  periodStartDay: 'Début de la période budgétaire',
   principalCushion: 'Marge minimum',
   transferThreshold: 'Seuil des virements',
   orderRounding: 'Arrondi des ordres',
@@ -151,7 +151,7 @@ const VALEURS: Record<string, Record<string, string>> = {
   'categories.nature': { expense: 'Dépense', income: 'Revenu' },
   'planned_flows.kind': FLOW_KINDS,
   'operations.origin': { imported: 'importée', manual: 'saisie' },
-  'operations.state': { untreated: 'non traitée', reconciled: 'rapprochée', locked: 'verrouillée' },
+  'operations.state': { untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' },
   'sub_operations.replenishment': { internal: 'de l’argent déjà à vous', external: 'de l’argent venu d’ailleurs' },
   'adjustment_answers.kind': PROPOSITIONS_DU_BILAN,
   'adjustment_answers.response': { accepted: 'acceptée', refused: 'refusée' },
@@ -161,7 +161,7 @@ const VALEURS: Record<string, Record<string, string>> = {
   'import_profiles.date_format': { DMY: 'jour, mois, année', YMD: 'année, mois, jour', MDY: 'mois, jour, année' },
 };
 
-const EFFETS_SUR_L_ETAT: Record<string, string> = { lock: 'verrouiller', reconcile: 'rapprocher', none: 'ne pas changer l’état', unlock: 'déverrouiller' };
+const EFFETS_SUR_L_ETAT: Record<string, string> = { lock: 'verrouiller', reconcile: 'classer automatiquement', none: 'ne pas changer l’état', unlock: 'déverrouiller' };
 
 const COLONNES_DU_RELEVE: Record<string, string> = {
   date: 'date',

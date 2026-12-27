@@ -142,14 +142,14 @@ describe('[niveau 2] #364 · 4 — le panneau des champs avancés', () => {
     expect(champs().map((c) => c.libelle)).toEqual([
       'Type',
       'Catégorie',
-      'Fenêtre des échéances (± jours)',
+      'Fenêtre de dates (± jours)',
       'Tolérance de montant (€)',
       'Tolérance de montant (%)',
-      'Motif de libellé (regex)',
+      'Motif de libellé (expression régulière)',
       'Actif à partir du',
       "Actif jusqu'au",
-      'Montant variable (reprise à confirmer)',
-      'Verrouiller les opérations que ce flux reprend',
+      'Montant variable (rapprochement à confirmer)',
+      'Verrouiller les opérations que ce flux rapproche',
     ]);
     expect([...(champ('Type').el as HTMLSelectElement).options].map((o) => o.value)).toEqual(['income', 'fixedCharge']);
   });
@@ -166,7 +166,7 @@ describe('[niveau 2] #364 · 4 — le panneau des champs avancés', () => {
     await geste('Salaire', 'Modifier', i);
     await saisir(ligneDe('Salaire', i)!.querySelector('input.mt') as HTMLInputElement, '3 333,00');
     await saisir(champ('Type').el, 'fixedCharge');
-    await saisir(champ('Motif de libellé (regex)').el, 'PAIE');
+    await saisir(champ('Motif de libellé (expression régulière)').el, 'PAIE');
     expect(await cliquerExactement('Enregistrer')).toBe(true);
     const apres = flux().find((f) => f.id === 'flow-salaire')!;
     expect(apres.kind).toBe('fixedCharge');
@@ -186,17 +186,17 @@ describe('[niveau 2] #364 · 4 — le panneau des champs avancés', () => {
     await ouvrirLExemple();
     expect(ligneDe('Loyer locatif')!.textContent).not.toMatch(/montant variable|verrouille/);
     await geste('Loyer locatif', 'Modifier');
-    await presser(champ('Montant variable (reprise à confirmer)').el);
-    await presser(champ('Verrouiller les opérations que ce flux reprend').el);
+    await presser(champ('Montant variable (rapprochement à confirmer)').el);
+    await presser(champ('Verrouiller les opérations que ce flux rapproche').el);
     expect(await cliquerExactement('Enregistrer')).toBe(true);
     expect(flux().find((f) => f.name === 'Loyer locatif')).toMatchObject({ variable: true, action: { state: 'lock' } });
-    expect(tous('.suite', ligneDe('Loyer locatif')).map(t)).toContain('montant variable · verrouille les opérations reprises');
+    expect(tous('.suite', ligneDe('Loyer locatif')).map(t)).toContain('montant variable · verrouille les opérations rapprochées');
   });
 
   it('un motif de libellé invalide est refusé, et le dit', async () => {
     await ouvrirLExemple();
     await geste('Loyer locatif', 'Modifier');
-    await saisir(champ('Motif de libellé (regex)').el, 'LOYER(');
+    await saisir(champ('Motif de libellé (expression régulière)').el, 'LOYER(');
     expect(await cliquerExactement('Enregistrer')).toBe(true);
     expect(tous('main .err').map(t)).toContain('Motif de libellé invalide (expression régulière).');
     expect(flux().find((f) => f.name === 'Loyer locatif')?.labelPattern).toBe('LOYER');
@@ -213,8 +213,8 @@ describe('[niveau 2] #364 · 5 — l’ajout dans l’écran', () => {
     const v = exemple.incomes.find((f) => f.name === 'Salaire' && !f.activeFrom)!;
     expect(champ('Quoi ?').aide).toBe('Salaire');
     expect(champ('Combien ?').aide).toBe('3 400,00');
-    expect(champ('Motif de libellé (regex)')).toMatchObject({ aide: v.labelPattern, valeur: '' });
-    expect(champ('Fenêtre des échéances (± jours)').valeur).toBe(String(v.dateWindowDays));
+    expect(champ('Motif de libellé (expression régulière)')).toMatchObject({ aide: v.labelPattern, valeur: '' });
+    expect(champ('Fenêtre de dates (± jours)').valeur).toBe(String(v.dateWindowDays));
     expect(champ('Tolérance de montant (%)').valeur).toBe(String(v.amountTolerance?.pct));
     expect(champ('Tolérance de montant (€)').aide, 'l’exemple ne donne pas de tolérance en euros : pas d’aide').toBe('');
     expect(champ("Actif jusqu'au").valeur, 'les dates de validité de l’exemple ne sont pas des valeurs de départ (#655)').toBe('');
@@ -235,7 +235,7 @@ describe('[niveau 2] #364 · 5 — l’ajout dans l’écran', () => {
     expect(await cliquerExactement('Ajouter une charge fixe')).toBe(true);
     await saisir(champ('Quoi ?').el, 'Cantine');
     await saisir(champ('Combien ?').el, '80,00');
-    await saisir(champ('Motif de libellé (regex)').el, 'CANTINE');
+    await saisir(champ('Motif de libellé (expression régulière)').el, 'CANTINE');
     await saisir(champ("Actif jusqu'au").el, '');
     const v = exemple.charges[0]!;
     expect(await cliquerExactement('Ajouter')).toBe(true);
@@ -286,7 +286,7 @@ describe('[niveau 0] #364 · 9 — l’assistant ouvert sur la section', () => {
     await completerAvecLAssistant();
     expect(t(document.querySelector('main h1'))).toBe('Compléter mes revenus et charges fixes');
     expect(tous('main .wizard-steps .wstep').map(t)).toEqual(['Revenus', 'Charges fixes', 'Résumé']);
-    expect(t(document.querySelector('main')).includes('Découpage du budget')).toBe(true);
+    expect(t(document.querySelector('main')).includes('Début de la période budgétaire')).toBe(true);
     expect(flux(), 'rien ne s’écrit avant la validation').toEqual([]);
     expect(await cliquer('Suivant')).toBe(true);
     expect(await cliquer('Suivant')).toBe(true);

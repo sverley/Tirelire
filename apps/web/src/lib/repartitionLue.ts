@@ -29,7 +29,7 @@ export function texteRepartition(x: TransferSplit): string {
 export function occurrencesDites(x: TransferSplit, deja: boolean): string[] {
   return x.occurrences
     .filter((o) => deja || !o.already)
-    .map((o) => (o.gesture === 'resumed' ? `${o.already ? 'reprend déjà' : 'reprend'} « ${o.flowName} » du ${shortDate(o.date)}` : `« ${o.flowName} » du ${shortDate(o.date)} n’aura pas lieu`));
+    .map((o) => (o.gesture === 'resumed' ? `${o.already ? 'déjà rapprochée' : 'rapprochée'} de « ${o.flowName} » prévu le ${shortDate(o.date)}` : `« ${o.flowName} » du ${shortDate(o.date)} n’aura pas lieu`));
 }
 
 /** Les lignes d'une répartition dans la validation d'ensemble (#823, point 2) : tout ce que valider écrira. */

@@ -410,7 +410,7 @@
     <p class="titre-panneau">{titre}</p>
     <div class="grid">
       <div class="f" style="grid-column:1/-1">
-        <span class="sub">Placement voulu — où cet argent devrait dormir. Plusieurs comptes possibles : un montant, un pourcentage, et « le reste ».</span>
+        <span class="sub">Placement voulu — où cet argent devrait dormir. Plusieurs comptes possibles : un montant fixe, un pourcentage, et « le reste ».</span>
         {#each form.placement as p, i (i)}
           <div class="grid" style="align-items:end">
             <label class="f">Compte
@@ -422,7 +422,7 @@
             <label class="f">Part
               <select value={p.kind} onchange={(ev) => (form.placement[i]!.kind = (ev.currentTarget as HTMLSelectElement).value as 'fixed' | 'percent' | 'variable')}>
                 <option value="variable">Le reste</option>
-                <option value="fixed">Montant</option>
+                <option value="fixed">Montant fixe</option>
                 <option value="percent">Pourcentage</option>
               </select>
             </label>
@@ -439,7 +439,7 @@
         </button>
       </div>
       <div class="f solde-initial" style="grid-column:1/-1">
-        <span class="sub">Solde initial — ce qui est déjà de côté, compte par compte, là où l'argent est.</span>
+        <span class="sub">Déjà de côté — le solde initial de la tirelire, compte par compte, là où l'argent est.</span>
         {#each form.openingBalance as l, i (i)}
           <div class="grid" style="align-items:end">
             <label class="f">Compte
@@ -457,7 +457,7 @@
         <button class="btn small" type="button" onclick={() => form.openingBalance.push({ accountId: '', value: '' })}>Ajouter un compte au solde initial</button>
       </div>
       <label class="f">Date du solde initial <input type="date" bind:value={form.openingDate} /></label>
-      <label class="f">Excédent en fin de période
+      <label class="f">Report : ce qui n’a pas été dépensé en fin de période
         <select bind:value={form.rollover}>
           {#each Object.entries(ROLLOVER_LABELS) as [k, label]}<option value={k}>{label}</option>{/each}
         </select>
@@ -539,7 +539,7 @@
         <label class="f">Depuis le <input type="date" bind:value={needForm.anchorDate} /></label>
         {#if !editingNeed?.isNew}<label class="f check"><input type="checkbox" checked={partArretee} onchange={(e) => (needForm.monthlyAmount = e.currentTarget.checked ? centsToInput(0) : '')} /> Arrêter sa part : garder ce qu'il retient, sans plus rien y mettre</label>{/if}
       {:else}
-        <label class="f">Mensualité <input bind:value={needForm.monthlyAmount} inputmode="decimal" placeholder={aidesBesoin.monthlyAmount} /></label>
+        <label class="f">Montant par période <input bind:value={needForm.monthlyAmount} inputmode="decimal" placeholder={aidesBesoin.monthlyAmount} /></label>
         <label class="f">Cible (facultatif) <input bind:value={needForm.amount} inputmode="decimal" placeholder={aidesBesoin.amount} /></label>
       {/if}
       <label class="f">Priorité (petit = servi d'abord) <input type="number" min="0" bind:value={needForm.priority} /></label>

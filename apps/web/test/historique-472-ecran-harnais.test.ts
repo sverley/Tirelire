@@ -73,7 +73,7 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
     await allerA('Opérations');
     expect(points().map((p) => p.nom)).toEqual(['Saisie manuelle', 'Automatismes']);
     expect(await cliquer('Saisie manuelle')).toBe(true);
-    expect(h1()).toBe('Saisie');
+    expect(h1()).toBe('Saisie manuelle');
     expect(ongletActif()).toBe('☰Opérations');
     expect(t(lienRetour())).toBe('‹ Opérations');
     await presser(lienRetour()!);
@@ -152,17 +152,17 @@ describe('#472 · une correction et un lissage se lisent pour ce qu’ils sont',
     expect(t(dentiste)).not.toMatch(/correction|lissage|se décide au Plan/);
   });
 
-  it('[niveau 2] points 4 et 5 — dans la liste de l’écran Opérations, le même texte ; la correction ne dit pas « reprend », le salaire de l’exemple le dit toujours', async () => {
+  it('[niveau 2] points 4 et 5 — dans la liste de l’écran Opérations, le même texte ; la correction ne dit pas « rapprochée de », le salaire de l’exemple le dit toujours', async () => {
     await ouvrirSur(exempleAvecCorrectionsEtLissage());
     await toutesLesOperations();
     const loyer = t(ligne('Loyer locatif'));
     expect(loyer).toContain(`correction de l’opération prévue « Loyer locatif » du 5 oct. 2026 : ${fmt(euros(650))} le 7 oct. 2026`);
-    expect(loyer).not.toContain('reprend');
+    expect(loyer).not.toContain('rapprochée de');
     expect(t(ligne('Internet et mobiles'))).toContain('masquée, elle n’aura pas lieu');
     const lissage = t(ligne('Lissage — Taxe foncière'));
     expect(lissage).toContain('lissage décidé · 3 parts');
     expect(lissage).not.toMatch(/(^|[^\d])0,00 €/);
-    expect(t(ligne('VIR SALAIRE AOUT'))).toMatch(/reprend l’opération prévue « Salaire » du/);
+    expect(t(ligne('VIR SALAIRE AOUT'))).toMatch(/rapprochée de « Salaire » prévu le/);
   });
 
   it('[niveau 2] point 6 — « × » d’une correction et d’un lissage dans la Saisie : la même question qu’à main, la saisie retirée', async () => {

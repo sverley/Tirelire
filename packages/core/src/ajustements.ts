@@ -128,7 +128,7 @@ export interface CorrectionState {
 /** Le sujet et l'option d'un flux contredit. */
 export const correctionState = (subject: CorrectionState['subject'], label = LIBELLES_CORRIGER[subject.kind], once?: boolean): CorrectionState => ({
   subject,
-  options: [{ gesture: 'accept', label }, ...(once ? [{ gesture: 'once' as const, label: 'Reprendre cette fois seulement' }] : [])],
+  options: [{ gesture: 'accept', label }, ...(once ? [{ gesture: 'once' as const, label: 'Rapprocher cette fois seulement' }] : [])],
 });
 
 // Les noms des gestes de la réponse au manque d'une échéance (principe 13, `Manque.svelte`).

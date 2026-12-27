@@ -60,9 +60,9 @@ export const NEED_KINDS_SHORT: Record<NeedKind, string> = {
 };
 
 export const ROLLOVER_LABELS: Record<'none' | 'unlimited' | 'capped', string> = {
-  none: 'Libéré en fin de période',
-  unlimited: 'Reporté',
-  capped: 'Reporté, plafonné',
+  none: 'Libéré',
+  unlimited: 'Gardé',
+  capped: 'Gardé jusqu’à un plafond',
 };
 
 export const FLOW_KINDS: Record<PlannedFlowKind, string> = {

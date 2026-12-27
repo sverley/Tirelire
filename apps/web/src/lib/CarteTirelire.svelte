@@ -122,7 +122,7 @@
       {/if}
     </label>
     {#if reliquat}
-      <label class="garde small" title="Garder ce qui n'a pas été dépensé">
+      <label class="garde small" title="Garder ce qui n’a pas été dépensé en fin de période">
         <input type="checkbox" checked={s.gardeAffichee(t)} onchange={(e) => s.editRollover(t, e.currentTarget.checked)} /> garder
       </label>
     {/if}

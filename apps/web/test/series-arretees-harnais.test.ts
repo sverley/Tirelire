@@ -99,7 +99,7 @@ describe('#532 · 3 — garder une série arrêtée donne un flux clos', () => {
     expect(t(panneau())).toContain('jusqu’au 5 juin 2022');
     expect(ecrit()).toBe(avant);
     await presser(bouton(panneau()!, 'Enregistrer ce flux prévu')!);
-    expect(t(bloc().querySelector('.enregistre'))).toContain('il reprend 18 opérations');
+    expect(t(bloc().querySelector('.enregistre'))).toContain('il rapproche 18 opérations');
     const flux = projet().plannedFlows.filter((f) => !f.deletedAt);
     expect(flux).toHaveLength(1);
     expect(flux[0]!.activeTo).toBe('2022-06-05');
@@ -132,7 +132,7 @@ describe('#532 · 3 — garder une série arrêtée donne un flux clos', () => {
       expect(ecrit()).toBe(avant);
       await presser(bouton(panneau()!, 'La série continue')!);
       await presser(bouton(panneau()!, 'Enregistrer ce flux prévu')!);
-      expect(t(bloc().querySelector('.enregistre'))).toContain('il reprend 18 opérations');
+      expect(t(bloc().querySelector('.enregistre'))).toContain('il rapproche 18 opérations');
       const flux = projet().plannedFlows.filter((f) => !f.deletedAt);
       expect(flux).toHaveLength(1);
       expect(flux[0]!.activeTo).toBeUndefined();

@@ -140,7 +140,7 @@ describe('#463 · 15. ce que les écrans montrent, pris de la fonction', () => {
     const ligne = (libelle: string) => tous('main .card > .row').find((r) => t(r.querySelector('strong')) === libelle);
     const reprise = lues.find((a) => a.code === 'matchProposal')!;
     expect(t(ligne(reprise.operationLabel))).toContain(
-      `Proposition : reprendre l’opération prévue « ${reprise.flowName} » du ${shortDate(reprise.expectedDate)} (${Math.round(reprise.score * 100)} %, ${reprise.reasons.join(', ')})`,
+      `Proposition : rapprocher de « ${reprise.flowName} » prévu le ${shortDate(reprise.expectedDate)} (${Math.round(reprise.score * 100)} %, ${reprise.reasons.join(', ')})`,
     );
     const ordre = lues.find((a) => a.code === 'transferToOrder')!;
     expect(t(ligne(ordre.operationLabel))).toContain(`Proposition : en faire votre ordre permanent vers « ${ordre.accountName} »`);

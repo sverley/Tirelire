@@ -200,9 +200,9 @@ describe('[niveau 2] #365 · 3 à 6 — l’écran Catégories emploie la sectio
     await presser(d.querySelector('summary') as HTMLElement);
     expect(d.open).toBe(true);
     const texte = t(d);
-    expect(texte).toContain('sans demander de tirelire');
+    expect(texte).toContain('Elle s’utilise seule, sans tirelire');
     expect(texte).toContain('tirelire par défaut');
-    expect(texte).toContain('pas un lien comptable');
+    expect(texte).toContain('Le Bilan compare ce que vous dépensez au montant par période de la tirelire');
     expect(t(document.querySelector('main'))).not.toMatch(/alimente/);
   });
 });
@@ -236,7 +236,7 @@ describe('[niveau 0] #365 · 7 — l’assistant ouvert sur la section Catégori
     await completerAvecLAssistant();
     expect(t(document.querySelector('main h1'))).toBe('Compléter mes catégories');
     expect(tous('main .wizard-steps .wstep').map(t)).toEqual(['Catégories', 'Résumé']);
-    expect(t(document.querySelector('main h2'))).toBe('Comment classer vos dépenses et vos rentrées ?');
+    expect(t(document.querySelector('main h2'))).toBe('Comment classer vos dépenses et vos revenus ?');
     // L'explication est affichée, comme dans l'assistant complet.
     expect(document.querySelector('main details.explication')).toBeNull();
     expect(enregistrees(), 'rien ne s’écrit avant la validation').toEqual([]);

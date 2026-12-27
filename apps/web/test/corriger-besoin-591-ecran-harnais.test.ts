@@ -50,7 +50,7 @@ describe('[niveau 1] #591 — la question à l’écran', () => {
     const ligne = tous('.ligne-epargne', carte())[0]!;
     await presser(bouton('Modifier', ligne)!);
     const form = () => document.querySelector<HTMLFormElement>('main form.edit')!;
-    const mensualite = () => tous('label', form()).find((l) => t(l).startsWith('Mensualité'))!.querySelector('input')!;
+    const mensualite = () => tous('label', form()).find((l) => t(l).startsWith('Montant par période'))!.querySelector('input')!;
     await poser(mensualite(), '80');
     const envoyer = async () => {
       form().dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));

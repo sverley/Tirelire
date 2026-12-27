@@ -71,9 +71,9 @@ describe.skipIf(!navigateur)('#395 — l’assistant propose l’ordre de l’ex
 
     it('[niveau 1] point 3 : la carte de l’ordre dit chaque part, la variable comme le reste, lisible à 375 px', async () => {
       expect(await parts(page)).toEqual([
-        ['Taxe foncière', 'part fixe', '100,00 €'],
-        ['Assurance auto', 'part fixe', '50,00 €'],
-        ['Vacances', 'part fixe', '150,00 €'],
+        ['Taxe foncière', 'montant fixe', '100,00 €'],
+        ['Assurance auto', 'montant fixe', '50,00 €'],
+        ['Vacances', 'montant fixe', '150,00 €'],
         ['Épargne de précaution', 'le reste', '300,00 €'],
       ]);
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);

@@ -28,7 +28,7 @@ describe('[niveau 1] #361 · 1 — une section Tirelires, que les trois étapes 
     expect([...wizard.matchAll(/assistantUpsert\('tirelires'/g)].length).toBe(1);
     expect(wizard).not.toMatch(/assistantUpsert\('needs'/);
     expect(wizard).not.toMatch(/class="card tirelire"/);
-    expect(wizard).not.toMatch(/Ajouter un besoin|Garder ce qui n'a pas été dépensé|Montant de la facture|Cible \(facultatif\)/);
+    expect(wizard).not.toMatch(/Ajouter un besoin|Garder ce qui n’a pas été dépensé|Montant de la facture|Cible \(facultatif\)/);
   });
 });
 

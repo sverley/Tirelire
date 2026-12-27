@@ -32,11 +32,11 @@
         Occurrence du {shortDate(occ.date)}
         <span class="sub">
           {money(occ.amount)} · écart {occ.gap === 0 ? 'nul' : money(occ.gap)} · à {occ.days} j de l’opération
-          {#if occ.entry} · {occ.entry.amount === 0 ? 'masquée' : 'corrigée'} par la saisie « {occ.entry.label} » du {shortDate(occ.entry.date)} : c’est elle qui sera reprise{/if}
+          {#if occ.entry} · {occ.entry.amount === 0 ? 'masquée' : 'corrigée'} par la saisie « {occ.entry.label} » du {shortDate(occ.entry.date)} : c’est de cette saisie que l’opération sera rapprochée{/if}
         </span>
       </div>
       {/if}
-      <button class="btn small" type="button" onclick={() => onreprendre(offre.flow.id, occ.date)}>Reprendre</button>
+      <button class="btn small" type="button" onclick={() => onreprendre(offre.flow.id, occ.date)}>Rapprocher</button>
     </div>
   {/each}
 {/if}
