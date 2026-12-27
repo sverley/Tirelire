@@ -1276,9 +1276,9 @@ class AppState {
   }
 
   /** Répond à une proposition d'ajustement par l'un des gestes qu'elle offre (#570) : ce qu'il en est dit, ou le message du refus. */
-  repondreProposition(key: string, gesture: AdjustmentGesture, target?: number): { message?: string; erreur?: string } {
+  repondreProposition(key: string, gesture: AdjustmentGesture, target?: number, destination?: string | null): { message?: string; erreur?: string } {
     return this.ajuster(() => {
-      const r = answerAdjustment(this.ledger, this.asOf, key, gesture, target);
+      const r = answerAdjustment(this.ledger, this.asOf, key, gesture, target, destination);
       writeAdjustmentReply(this.store, r);
       return r.message;
     });
