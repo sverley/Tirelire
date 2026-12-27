@@ -132,7 +132,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      `packages/core/test/entree-933-document-harnais.test.ts`, au registre sous I7, I8 et C8), radier
      (`packages/core/test/radier-923-harnais.test.ts` et
      `packages/core/test/radier-923-document-harnais.test.ts`, au registre sous I7 et I8),
-     revenir en arrière (#921) ;
+     revenir en arrière sur ce qu'un LLM a changé (`packages/core/test/assistant-924-harnais.test.ts` et
+     `packages/core/test/assistant-924-document-harnais.test.ts`, au registre sous I8, I10 et C8 ; #921) ;
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
      y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des
      modifications faites des deux côtés ; les chiffres sont les mêmes avant et après avoir protégé

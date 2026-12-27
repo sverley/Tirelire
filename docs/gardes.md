@@ -534,6 +534,15 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
 - **Harnais** · `packages/core/test/radier-923-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, lit une annonce et en vérifie l'auteur, qu'il ne connaissait pas (#923).
   Témoin rouge : « témoin rouge · un programme qui écrit autrement ce que signe une admission »
+- **Harnais** · `packages/core/test/assistant-924-harnais.test.ts` — « [niveau 0] #924 · I8 · ce qui se lit d’un assistant » et
+  « [niveau 0] #924 · I8 · la même copie et le même retour partout » : d'un assistant, seules ses lignes entrent, rien ne s'apprend des autres,
+  et ce qu'il suppose et qui manque s'attend sans rien faire perdre ; il entre vierge ; ce qu'il remplace se garde du même trait que la réception, voyage par
+  les trois voies, survit à la restauration et à sa radiation ; les appareils tiennent la même copie, proposent le même retour, et deux retours se
+  composent dans n'importe quel ordre, l'absent de plusieurs mois compris (#924).
+  Témoin rouge : « témoin rouge · une copie gardée après les lignes, et non du même trait »
+- **Harnais** · `packages/core/test/assistant-924-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
+  seul, sans rien du cœur, range une copie d'avant et propose le même retour en arrière (#924).
+  Témoin rouge : « témoin rouge · un programme qui garderait trente jours ce qu’un assistant a remplacé »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
@@ -611,6 +620,10 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/we
   d'arrondi, dans un sens comme dans l'autre, et un ordre plus demandé à tout montant ; un ordre qui
   diverge est signalé, jamais réécrit (#204, #393).
   Témoin rouge : « témoin rouge · un plan qui réécrit l’ordre chez la banque au lieu de le signaler »
+- **Harnais** · `packages/core/test/assistant-924-harnais.test.ts` — « [niveau 0] #924 · I10 · dire, montrer, et n’écrire que ce qui a été montré » :
+  ce qu'un assistant a changé se dit ; un retour en arrière se montre sans rien écrire, avec ce qu'il remet, retire et laisse, et pourquoi ; il écrit
+  exactement cela, d'un trait, ou rien si les données ont changé ; ce que l'utilisateur a refait ou emploie reste (#924).
+  Témoin rouge : « témoin rouge · un retour montré, puis écrit sans le recalculer »
 - **Vérification manuelle** · `VM-I10-propositions` — Faire évoluer le budget (monter, baisser,
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
@@ -872,6 +885,10 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   chacun des deux parcours demande la bonne mise à jour devant l'invitation de l'autre ; dans un groupe, plus d'invitation qui
   porte la clé ; l'annonce qui ferme l'ancien salon reste en `v: 1` (#933).
   Témoin rouge : « [niveau 0] témoin rouge · une annonce signée, qu’un appareil d’avant ne lit pas »
+- **Harnais** · `packages/core/test/assistant-924-harnais.test.ts` — « [niveau 0] #924 · C8 · ce qui vient d’une version plus récente » :
+  ce que cette version ne comprend pas d'une ligne qu'un assistant a changée se garde, voyage et se remet tel quel ; ce qu'elle ne sait pas défaire
+  reste, et se dit (#924).
+  Témoin rouge : « témoin rouge · une copie qui ne porte que ce que cette version comprend »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé

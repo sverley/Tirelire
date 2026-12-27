@@ -1042,7 +1042,7 @@ Une ventilation reprend ces parts et aucune autre. Si rien ne change, la ligne n
 
 **Ce qui reste**, dans cet ordre, repris tant que quelque chose change :
 
-1. récrite depuis : la version du fichier est de confiance ou d'un autre assistant, et une version de celui-ci, non défaite, est gardée avant elle ;
+1. récrite depuis : la version du fichier est de confiance ou d'un autre assistant, et une version de celui-ci, non défaite, et de ce jour ou d'après, est gardée avant elle ;
 2. sans version d'avant : aucune ne convient, ou celle qui convient n'a plus sa valeur ;
 3. d'une version plus récente : une ligne à supprimer d'une table que cette version ne connaît pas, ou un réglage inconnu ;
 4. remise, elle désignerait une ligne supprimée après la version reprise, et que le retour ne remet pas ;
