@@ -11,22 +11,23 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { ElementHandle, Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createInvitation, exampleLedger, LEDGER_KEYS, LedgerStore, makeBundleFile } from '@tirelire/core';
+import { exampleLedger, LEDGER_KEYS, LedgerStore, makeBundleFile } from '@tirelire/core';
 import { allerÀ, cliquer, JOUR_DES_TESTS, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { entrerParTexte } from './groupe.js';
 
 const NOM = 'Téléphone de la salle à manger, celui des courses';
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
 /**
- * Une seconde instance du même jeu, avec l'exemple : son invitation et deux paquets. Le premier donne ses données à
+ * Une seconde instance du même jeu, avec l'exemple : la page y entre par `entrer`, puis deux paquets. Le premier donne ses données à
  * l'application ; le second, en avance de trois jours, change le début de période, que l'application change aussi de son côté.
  */
-async function lAutre(dossier: string): Promise<{ invitation: string; donnees: string; enAvance: string }> {
+async function lAutre(dossier: string, entrer: (store: LedgerStore) => Promise<void>): Promise<{ donnees: string; enAvance: string }> {
   let avance = 0;
   const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa', now: () => Date.parse(JOUR_DES_TESTS) + avance });
   const l = exampleLedger();
   for (const cle of LEDGER_KEYS) for (const r of l[cle] as { id: string }[]) store.upsert(cle, r as never);
-  const invitation = createInvitation(store);
+  await entrer(store);
   const ecrire = async (nom: string) => {
     const chemin = join(dossier, `paquet-${nom}-${Math.random().toString(36).slice(2)}.json`);
     writeFileSync(chemin, (await makeBundleFile(store, undefined, NOM)).text);
@@ -35,22 +36,15 @@ async function lAutre(dossier: string): Promise<{ invitation: string; donnees: s
   const donnees = await ecrire('donnees');
   avance = 3 * 86_400_000 + 3_600_000;
   store.setSetting('periodStartDay', 7);
-  return { invitation, donnees, enAvance: await ecrire('en-avance') };
+  return { donnees, enAvance: await ecrire('en-avance') };
 }
 
-/** Rejoint, par l'écran Synchronisation, le jeu dont `invitation` porte la clé (#740). */
-async function rejoindre(page: Page, invitation: string): Promise<void> {
+/** Entre, par l'écran Synchronisation et par texte, dans le groupe de cette instance (#925). */
+async function entrer(page: Page, store: LedgerStore): Promise<void> {
   await allerÀ(page, 'Plus');
   expect(await cliquer(page, 'Synchronisation')).toBe(true);
   await pause();
-  await page.evaluate((texte: string) => {
-    const champ = [...document.querySelectorAll('label')].find((l) => l.textContent?.includes('Invitation reçue'))!.querySelector('textarea')!;
-    champ.value = texte;
-    champ.dispatchEvent(new Event('input', { bubbles: true }));
-  }, invitation);
-  await pause();
-  expect(await cliquer(page, 'Rejoindre')).toBe(true);
-  await pause();
+  await entrerParTexte(page, store);
 }
 
 /** Importe un paquet par l'écran Réglages, ouvert de nouveau. */
@@ -79,8 +73,7 @@ async function cinqSignaux(site: Site, largeur: number, dossier: string): Promis
   });
   await page.goto(site.url, { waitUntil: 'networkidle0' });
   await page.waitForFunction(() => [...document.querySelectorAll('button')].some((x) => x.textContent?.includes("Charger l'exemple")));
-  const { invitation, donnees, enAvance } = await lAutre(dossier);
-  await rejoindre(page, invitation);
+  const { donnees, enAvance } = await lAutre(dossier, (store) => entrer(page, store));
   await importer(page, donnees);
   await page.evaluate(() => {
     const h = [...document.querySelectorAll('main h2')].find((x) => x.textContent === 'Début de la période budgétaire')!;
