@@ -271,7 +271,7 @@ describe('[niveau 4] #906 · se verrouiller, et refaire la protection', () => {
       expect(estVerrouillee()).toEqual(FERMEE);
       expect(visible()).toContain('vous retrouverez ce qui était en cours');
       expect(visible()).not.toMatch(/Jeu \d|Réglages|Marge/);
-      expect(tous('.ouvert')[0]!).toMatchObject({ hidden: true, inert: true });
+      expect(tous('.ouvert').every((e) => e.hidden && e.inert)).toBe(true);
       expect([demandes.length, document.activeElement]).toEqual([n, document.body]);
       await taper(code);
       expect([app.verrouillee, app.view, champ('Marge minimum') === marge, marge.value, document.activeElement === marge]).toEqual([false, 'settings', true, '123', true]);

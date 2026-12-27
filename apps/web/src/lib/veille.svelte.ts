@@ -39,7 +39,8 @@ export class Veille {
   private fenetres = 0;
   /** L'appui en cours est celui qui a réveillé la page. */
   private avale = false;
-  private fermeeA = -Infinity;
+  /** Quand un retour à la page l'a verrouillée. */
+  private revenueA = -Infinity;
   private attendent: Array<() => void> = [];
   private fichiers: HTMLInputElement[] = [];
 
@@ -54,7 +55,7 @@ export class Veille {
     capte(GESTES, false, (e) => (this.estAvale(e) || this.verifier() ? this.avaler(e) : this.geste()));
     capte(VUS, true, () => void (this.verifier() || this.geste()));
     capte(SUITES, false, (e) => this.avale && this.avaler(e));
-    capte(RETOURS, true, () => void (document.visibilityState !== 'hidden' && this.verifier()));
+    capte(RETOURS, true, () => this.verifier() && void (this.revenueA = performance.now()));
     // La fenêtre du système rend un fichier : verrouillée entre-temps, la page le garde pour après.
     capte(['change'], true, (e) => {
       if (!estUnFichier(e)) return;
@@ -68,7 +69,7 @@ export class Veille {
   /** Ce geste est-il encore celui qui a réveillé la page ? Un clic sans appui (le clavier, un lecteur d'écran) n'en est jamais la suite. */
   private estAvale(e: Event): boolean {
     if (!this.ferme) return (this.avale = false);
-    if (e.type === 'pointerdown') this.avale = performance.now() - this.fermeeA < MEME_GESTE;
+    if (e.type === 'pointerdown') this.avale = performance.now() - this.revenueA < MEME_GESTE;
     return this.avale && (e.type === 'pointerdown' || e.type === 'mousedown' || (e.type === 'click' && (e as MouseEvent).detail > 0));
   }
 
@@ -128,7 +129,6 @@ export class Veille {
 
   fermer(): void {
     this.ferme = true;
-    this.fermeeA = performance.now();
     clearTimeout(this.minuterie);
   }
 

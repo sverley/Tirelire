@@ -94,29 +94,30 @@
   {/if}
 {/snippet}
 
-{#if app.verrouillee}
-  <!-- La page s'est verrouillée (#906) : seul cet écran existe pour qui regarde, écoute, cherche ou imprime. Ce qui était en
-       cours reste monté plus bas, caché en entier, et revient tel quel. -->
-  <header class="topbar"><div class="brand"><img src="{import.meta.env.BASE_URL}icon.svg" alt="" /> Tirelire</div></header>
-  <main><Protection /></main>
-{/if}
-
-<div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
+<!-- Verrouillée (#906), la page n'a que l'en-tête et l'écran du verrou pour qui regarde, écoute, cherche ou imprime. Ce qui était
+     en cours reste monté dans les « ouvert », caché en entier, et revient tel quel. -->
 <header class="topbar">
-  {#if app.page === 'active' && app.history.length > 0}
-    <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
-  {/if}
+  <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
+    {#if app.page === 'active' && app.history.length > 0}
+      <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
+    {/if}
+  </div>
   <div class="brand"><img src="{import.meta.env.BASE_URL}icon.svg" alt="" /> Tirelire</div>
-  {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
-  <div class="spacer"></div>
-  {#if app.page === 'active'}
-    <label class="small muted">
-      au
-      <input type="date" bind:value={app.asOf} />
-    </label>
-  {/if}
+  <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
+    {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
+    <div class="spacer"></div>
+    {#if app.page === 'active'}
+      <label class="small muted">
+        au
+        <input type="date" bind:value={app.asOf} />
+      </label>
+    {/if}
+  </div>
 </header>
 
+{#if app.verrouillee}<main><Protection /></main>{/if}
+
+<div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
 {#if app.page === 'attente'}
   <main>{@render copieImpossible()}<OuvertAilleurs /></main>
 {:else if app.page === 'protection'}
