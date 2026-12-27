@@ -31,6 +31,7 @@ import { addDays } from './dates.js';
 import { flowOccurrencesThatCount, flowVentilation, hasKnownBalance, knownUntil, occurrenceProposals, tracksOperations } from './matching.js';
 import { flowAllocation } from './automations.js';
 import { markAsRead, operationsAsRead } from './retours-virement.js';
+import { gardeParEtat, gardePendantLaLecture } from './lecture-gardee.js';
 
 /** D'où vient un mouvement du solde prévu. */
 export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'saisie' | 'releve' | 'ouverture';
@@ -113,6 +114,12 @@ const versementsRetenus = new WeakSet<Operation>();
  * « Attendus, non reçus » (`missingFlows`, même calcul). Le grand livre reçu n'est pas modifié.
  */
 export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISODate): { ledger: Ledger } {
+  return grandLivrePrevu(ledger, today, until);
+}
+
+const grandLivrePrevu = gardePendantLaLecture(prevoir);
+
+function prevoir(ledger: Ledger, today: ISODate, until: ISODate): { ledger: Ledger } {
   const accounts = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
   const categories = new Map(alive(ledger.categories).map((c) => [c.id, c]));
   const tracked = new Map<Id, boolean>();
@@ -182,16 +189,21 @@ export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISO
 
 /**
  * Le solde prévu de chaque compte réel et de chaque tirelire à la fin de `period`, lu à la date
- * `today` : ce qui le fait, mouvement par mouvement, et le manque au point le plus bas. `prevu` est
- * le grand livre prévu jusqu'à la fin de la période, quand l'appelant l'a déjà calculé.
+ * `today` : ce qui le fait, mouvement par mouvement, et le manque au point le plus bas.
  */
 export function computeForecast(
   ledger: Ledger,
   period: Period,
   today: ISODate,
-  { ledger: prevu }: { ledger: Ledger } = withPlannedOperations(ledger, today, period.end),
 ): Forecast {
-  const end = period.end;
+  return { period, ...soldesPrevus(ledger, period.start, period.end, today) };
+}
+
+const soldesPrevus = gardeParEtat(calculerSoldesPrevus);
+
+function calculerSoldesPrevus(ledger: Ledger, start: ISODate, end: ISODate, today: ISODate): Omit<Forecast, 'period'> {
+  const period = { start, end };
+  const { ledger: prevu } = withPlannedOperations(ledger, today, end);
   const idx = indexLedger(prevu);
   /** Un mouvement compte s'il est daté après la date de lecture, ou s'il est une opération prévue. */
   const compte = (op: Operation) => op.date <= end && (op.date > today || isPlannedOperation(op));
@@ -249,7 +261,7 @@ export function computeForecast(
       ...(connu ? {} : { unknownBalance: true as const }),
     });
   }
-  return { period, today, accounts, tirelires };
+  return { today, accounts, tirelires };
 }
 
 function movementOf(op: Operation, amount: Cents = op.amount): ForecastMovement {
@@ -339,7 +351,7 @@ export function balancePoints(start: Cents, movements: ReadonlyArray<BalancePoin
 export const lowestPoint = (points: readonly BalancePoint[]): BalancePoint => points.reduce((low, p) => (p.amount < low.amount ? p : low));
 
 /** Trie les mouvements, en déduit le solde de départ et le manque au point le plus bas de la période. */
-function balance(id: Id, name: string, end: Cents, movements: ForecastMovement[], period: Period): ForecastBalance {
+function balance(id: Id, name: string, end: Cents, movements: ForecastMovement[], period: Pick<Period, 'start'>): ForecastBalance {
   movements.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   const start = end - movements.reduce((s, m) => s + m.amount, 0);
   const low = lowestPoint(balancePoints(start, movements, period.start));

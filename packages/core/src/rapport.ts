@@ -22,6 +22,7 @@ import { budgetPeriodContaining, nextOccurrence, nextPeriod, type Period } from 
 import { computePlan, monthlyEquivalent, unknownBalanceProposals, type AccountCharges, type Plan, type PlanTransfer, type SurplusReading } from './plan.js';
 import { completePeriods, dropLoneOwnRows, historyStart, isTirelireLine, MIN_CALIBRATION_PERIODS, readBudgetComparison, reviewAverage, reviewCategories, reviewedLines, type AttachmentGap, type BudgetVerdict, type PeriodSpend, type ToClassify } from './review.js';
 import { accountTransfers, savingReader, type AccountTransfer, type TransferPart } from './virements-comptes.js';
+import { enLecture } from './lecture-gardee.js';
 
 // ── Le patron ─────────────────────────────────────────────────────────────────────────────────
 
@@ -565,6 +566,10 @@ function goalProgress(c: Context, _periods: Period[], options: ReportBlockOption
  * `goalProgress` avec ses options par défaut, que le Bilan montre aussi (#475). Absent sans objectif en vigueur.
  */
 export function readGoalProgress(ledger: Ledger, today: ISODate): Exclude<Reading<GoalProgress>, { status: 'notApplicable' }> | undefined {
+  return enLecture(ledger, () => lireLesObjectifs(ledger, today));
+}
+
+function lireLesObjectifs(ledger: Ledger, today: ISODate): Exclude<Reading<GoalProgress>, { status: 'notApplicable' }> | undefined {
   const c = contextOf(ledger, today, undefined);
   return goalProgress(c, [c.period], { countSpent: false }) as ReturnType<typeof readGoalProgress>;
 }
@@ -1201,6 +1206,10 @@ export function silentBlocks(ledger: Ledger, pattern: ReportPattern, today: ISOD
  * (#630) ; `offer` : ce que fournit la version qui lit.
  */
 export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODate, offer: ReportOffer = REPORT_OFFER): Report {
+  return enLecture(ledger, () => lireLeRapport(ledger, pattern, today, offer));
+}
+
+function lireLeRapport(ledger: Ledger, pattern: ReportPattern, today: ISODate, offer: ReportOffer): Report {
   const checked = checkPattern(pattern, offer.blocks);
   const { origin: given, ...shown } = checked.pattern;
   const provided = offer.patterns.find((p) => p.id === shown.id);

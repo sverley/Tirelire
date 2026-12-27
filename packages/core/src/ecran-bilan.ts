@@ -28,6 +28,7 @@ import { hasBudget } from './lecture-budget.js';
 import { reviewProvisions, type BudgetLine, type CategoryReview, type ProvisionReview } from './review.js';
 import { withProposedSplits, type TransferSplit } from './virement-cumule.js';
 import { heaviestFirst, recurringAmount } from './version-besoin.js';
+import { enLecture } from './lecture-gardee.js';
 
 // ── Où j'en suis ──────────────────────────────────────────────────────────────────────────────
 
@@ -179,6 +180,10 @@ function readToConfirm(ledger: Ledger, plan: Plan, period: Period, today: ISODat
 
 /** « Où j'en suis » pour la période choisie (#473, point 2). */
 export function readSituation(ledger: Ledger, period: Period, today: ISODate): Situation {
+  return enLecture(ledger, () => lireLaSituation(ledger, period, today));
+}
+
+function lireLaSituation(ledger: Ledger, period: Period, today: ISODate): Situation {
   const plan = computePlan(ledger, periodReadingDate(period, today), today);
   const principal = alive(ledger.accounts).find((a) => a.kind === 'principal')?.id;
   const enCours = plan.simulated ? computePlan(ledger, today, today) : plan;
@@ -270,6 +275,10 @@ export function readRealProposals<C extends RealProposal['code'] = RealProposal[
 
 /** « À ajuster » (#473, point 3), sur la période en cours et les trois suivantes. */
 export function readToAdjust(ledger: Ledger, today: ISODate): ToAdjust {
+  return enLecture(ledger, () => lireAAjuster(ledger, today));
+}
+
+function lireAAjuster(ledger: Ledger, today: ISODate): ToAdjust {
   const periods = bilanPeriods(ledger, today);
   const reading = { today, count: periods.length };
   const dueDates = readAlerts(ledger, reading, ['dueDateShortfall']).filter((a) => a.signaledIn.length > 0);
@@ -336,6 +345,10 @@ export interface BilanOpening {
  * tirelires proposées, que ce compte ajoute à l'écran, supposent déjà une opération.
  */
 export function readBilanOpening(ledger: Ledger, today: ISODate): BilanOpening {
+  return enLecture(ledger, () => lireLOuverture(ledger, today));
+}
+
+function lireLOuverture(ledger: Ledger, today: ISODate): BilanOpening {
   const budgetStarted = hasBudget(ledger) || alive(ledger.plannedFlows).length > 0;
   return {
     showsGroups: budgetStarted || alive(ledger.operations).length > 0 || readToAdjust(ledger, today).count > 0,
