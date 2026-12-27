@@ -3,7 +3,7 @@
  * (D107, #905). C'est la seule voie : `saveFile` (`platform.ts`) ne reçoit d'elle que l'enveloppe, et sans clé rien ne sort.
  * Un paquet entre appareils, déjà chiffré, n'y passe pas. Ouvrir ce que l'utilisateur donne est dans `fichierDonne.svelte.ts`.
  */
-import { fileKeyFromSecret, profileOpeners, sealFile, type FileKey, type ProfileSecrets } from '@tirelire/core';
+import { fileKeyFromSecret, profileOpeners, sealFile, type FileKey, type ProfileOpener, type ProfileSecrets } from '@tirelire/core';
 import { saveFile } from './platform';
 import { clesDeFichier, profilOuvert, type CleDeFichier } from './profil';
 
@@ -26,7 +26,16 @@ export const clesDuProfilPourOuvrir = (): FileKey[] => duProfil().map(enCle);
 export function clesDuProfilPourFermer(): FileKey[] {
   const gardees = duProfil();
   if (!gardees.length) return [];
-  return profileOpeners(profilOuvert()!.fermee).flatMap((par) => gardees.find((c) => c.par === par) ?? []).map(enCle);
+  return moyensDuProfil().flatMap((par) => gardees.find((c) => c.par === par) ?? []).map(enCle);
+}
+
+/** Par quoi le profil s'ouvre aujourd'hui. Sa protection abîmée ne le dit plus (#906) : tout moyen dont il garde une clé. */
+function moyensDuProfil(): ProfileOpener[] {
+  try {
+    return profileOpeners(profilOuvert()!.fermee);
+  } catch {
+    return ['code', 'passkey'];
+  }
 }
 
 /** Celles que donnent un code et une passkey qui n'ont encore rien protégé. */

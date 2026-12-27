@@ -9,6 +9,7 @@
  */
 import { isNative } from './platform';
 import { nomDeLAppareil } from './nomDeLAppareil';
+import { veille } from './veille.svelte';
 
 /** Ce que chaque passkey de Tirelire reçoit pour en tirer son secret. La changer fermerait tout ce qui existe. */
 export const VALEUR_PRF = 'tirelire/passkey/prf/v1';
@@ -34,7 +35,11 @@ function secretDe(rendue: PublicKeyCredential): { active: boolean; secret?: Uint
 }
 
 /** Demande une passkey de Tirelire, n'importe laquelle, ou `laquelle` si elle vient de naître ici. */
-export async function demanderLaPasskey(laquelle?: Uint8Array): Promise<Reponse> {
+export function demanderLaPasskey(laquelle?: Uint8Array): Promise<Reponse> {
+  return veille.pendantLaFenetre(() => demander(laquelle));
+}
+
+async function demander(laquelle?: Uint8Array): Promise<Reponse> {
   let rendue: PublicKeyCredential | null;
   try {
     rendue = (await navigator.credentials.get({
@@ -55,7 +60,11 @@ export async function demanderLaPasskey(laquelle?: Uint8Array): Promise<Reponse>
 }
 
 /** Crée une passkey sous ce nom. Si le système ne rend pas son secret en la créant, il la redemande aussitôt. */
-export async function creerLaPasskey(nom: string): Promise<Reponse> {
+export function creerLaPasskey(nom: string): Promise<Reponse> {
+  return veille.pendantLaFenetre(() => creer(nom));
+}
+
+async function creer(nom: string): Promise<Reponse> {
   let rendue: PublicKeyCredential | null;
   try {
     rendue = (await navigator.credentials.create({
@@ -76,7 +85,7 @@ export async function creerLaPasskey(nom: string): Promise<Reponse> {
   if (!rendue) return { refus: 'annulee' };
   const { active, secret } = secretDe(rendue);
   if (secret) return { secret };
-  return active ? demanderLaPasskey(new Uint8Array(rendue.rawId)) : { refus: 'sans-secret' };
+  return active ? demander(new Uint8Array(rendue.rawId)) : { refus: 'sans-secret' };
 }
 
 /**

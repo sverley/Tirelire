@@ -7,11 +7,15 @@
  * s'ajoutent quand l'écran avance, à la suite d'un clic — Chrome saute au retour celles qu'une page ajoute sans
  * geste —, jamais en réponse à un retour ; un retour fait dans l'application les reprend.
  *
+ * Verrouillée, la page ne suit aucun écran (#906) : un retour est rendu, par l'entrée suivante, qui est toujours là, et
+ * l'écran que l'on retrouvera n'a pas bougé.
+ *
  * Une adresse qui porte un budget ou une invitation reste en place tant qu'aucun jeu de données ne sert à la
  * lire (#785) : l'historique n'est alors pas déplacé. Seule la dernière donnée se lit, une fois.
  */
 import { adressePorteUnBudget } from './importBudget';
 import { adressePorteUneInvitation } from './invitation';
+import { veille } from './veille.svelte';
 
 const CLE = 'tirelire';
 /** Le numéro, pour cet onglet, qui périme les adresses des entrées plus anciennes ; il survit au rechargement. */
@@ -65,7 +69,7 @@ export function relierAuNavigateur(profondeur: () => number, retour: () => void)
 
   const suivre = (): void => {
     // Une adresse attend d'être lue : revenir en arrière l'effacerait.
-    if (enRoute || porteUneAdresse()) return;
+    if (enRoute || veille.ferme || porteUneAdresse()) return;
     const voulue = profondeur();
     while (position < voulue) history.pushState({ [CLE]: ++position }, '');
     if (position > voulue) {
@@ -87,6 +91,13 @@ export function relierAuNavigateur(profondeur: () => number, retour: () => void)
     oublierLAdressePerimee(e.state);
     const demande = enRoute;
     enRoute = false;
+    if (veille.ferme) {
+      if (rang !== position) {
+        enRoute = true;
+        history.go(position - rang);
+      }
+      return;
+    }
     // Un retour de l'utilisateur, un écran par entrée remontée. « Page suivante » ne change pas l'écran : `suivre` en revient.
     if (!demande) for (let n = position - rang; n > 0 && profondeur() > 0; n--) retour();
     position = rang;

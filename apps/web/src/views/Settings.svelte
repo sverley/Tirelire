@@ -2,6 +2,8 @@
   import { app, LectureInterrompue } from '../lib/state.svelte';
   import { DejaTenu, nomsProposes, type Jeu } from '../lib/jeux';
   import { filtre, FichierDonne } from '../lib/fichierDonne.svelte';
+  import { veille } from '../lib/veille.svelte';
+  import SectionProtection from '../lib/SectionProtection.svelte';
   import FichierAOuvrir from '../lib/FichierAOuvrir.svelte';
   import FichierLisible from '../lib/FichierLisible.svelte';
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
@@ -86,7 +88,7 @@
   // « Changer la marge minimum », depuis un avertissement du Plan (#548).
   const demande = app.aCorriger;
   app.aCorriger = undefined;
-  onMount(() => montrerLaCible('data-reglage', demande?.quoi === 'marge' ? 'marge' : undefined, 'input'));
+  onMount(() => montrerLaCible('data-reglage', demande?.quoi === 'marge' || demande?.quoi === 'protection' ? demande.quoi : undefined, 'input'));
 
   // Un jour laissé vide se lit 1.
   const saveStartDay = () => enregistrer({ periodStartDay: Number(startDay) || 1 }, montrerLeJour);
@@ -120,7 +122,10 @@
         noms = nomsProposes(app.jeux);
         autresDonnees = { bytes, enClair };
         auFormat11 = lu.previous;
-      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${EST_AU_FORMAT_11}` : ''}`)) await remplacer(bytes, enClair);
+        return;
+      }
+      await veille.quandOuvert(); // une confirmation ne paraît pas sur une page verrouillée (#906)
+      if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${EST_AU_FORMAT_11}` : ''}`)) await remplacer(bytes, enClair);
     } catch (err) {
       refuser(err);
     }
@@ -267,6 +272,8 @@
   {/if}
   <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. La copie enregistrée porte les données, pas l'appareil : ouverte ailleurs, ou réimportée ici, elle donne une nouvelle instance.</p>
 </div>
+
+<SectionProtection />
 
 <h2>Synchronisation entre appareils</h2>
 <div class="card">
