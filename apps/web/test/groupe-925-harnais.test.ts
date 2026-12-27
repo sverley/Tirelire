@@ -253,6 +253,8 @@ describe('[niveau 0] I8 · #925 · par l’écran : entrer, échanger, radier, s
     await rendu();
     if (bouton('Synchroniser maintenant')) await presser('Synchroniser maintenant');
     await attendre(() => app.groupe.replies.length === 0, 'la réponse partie');
+    await rendu();
+    expect(page()).not.toContain('n’a pas pu partir');
     await syncGroup(b, RELAIS.url, { name: 'Portable' });
     expect(lignes(b)).toEqual(lignes(app.store));
   });

@@ -401,6 +401,13 @@
     app.lireDates();
     await remettre(vu, false);
   }
+  /** La réponse qui n'a pas pu partir, et ce que l'écran en dit : une fois partie, cela ne se dit plus. */
+  let nonPartie = $state<{ id: string; dit: string } | undefined>(undefined);
+  $effect(() => {
+    if (!nonPartie || app.groupe.replies.some((r) => r.id === nonPartie!.id)) return;
+    if (msg === nonPartie.dit) msg = '';
+    nonPartie = undefined;
+  });
   /** Donne la réponse : par la connexion directe qui l'attend, par le relais, ou par un texte que l'écran propose. */
   async function remettre({ id, name }: EntryAsking, accorde: boolean) {
     const nom = memberName(name);
@@ -411,7 +418,7 @@
     if (!due?.relay) return;
     const e = await passerSeul(app.relais);
     if (quitte || !app.tient(app.store)) return;
-    if (app.groupe.replies.some((r) => r.id === id)) msg = `La réponse à « ${nom} » n’a pas pu partir : elle partira à la prochaine synchronisation. ${e.dit}`;
+    if (app.groupe.replies.some((r) => r.id === id)) nonPartie = { id, dit: (msg = `La réponse à « ${nom} » n’a pas pu partir : elle partira à la prochaine synchronisation. ${e.dit}`) };
     else if (e.issue !== 'fait') msg = e.dit;
   }
 
