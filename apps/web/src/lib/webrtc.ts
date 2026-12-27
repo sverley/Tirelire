@@ -1,10 +1,13 @@
 /**
  * Transport WebRTC pair-à-pair avec signalisation manuelle : l'offre voyage dans
  * l'invitation, et la réponse revient par QR code ou copier-coller (#31), sans serveur.
- * Sur le même réseau local, les candidats « host » suffisent ; un STUN public
- * est ajouté pour tenter la traversée d'Internet.
+ * Sur le même réseau local, les candidats « host » suffisent, et aucun serveur n'est joint. Pour deux
+ * appareils qui n'y sont pas, l'utilisateur peut choisir d'interroger un STUN public (D106).
  */
 import type { Envelope, Transport } from '@tirelire/core';
+
+/** Le serveur public de Google, qui dit à l'appareil son adresse internet ; interrogé seulement si l'utilisateur le choisit (D106). */
+const STUN = 'stun:stun.l.google.com:19302';
 
 /** Une fois la réponse reçue, au-delà, la connexion ne s'établira plus ; en millisecondes. */
 const CONNEXION = 30_000;
@@ -73,9 +76,10 @@ export class WebRtcPeer {
   private resolveConnected!: () => void;
   private rejectConnected!: (e: Error) => void;
 
-  constructor(private readonly role: 'offer' | 'answer') {
+  /** `parInternet` : l'utilisateur a choisi d'interroger le serveur public. */
+  constructor(private readonly role: 'offer' | 'answer', parInternet = false) {
     if (typeof RTCPeerConnection === 'undefined') throw new Error('La connexion directe n’est pas possible sur cet appareil.');
-    this.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    this.pc = new RTCPeerConnection({ iceServers: parInternet ? [{ urls: STUN }] : [] });
     this.connected = new Promise((res, rej) => {
       this.resolveConnected = res;
       this.rejectConnected = rej;

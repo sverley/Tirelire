@@ -12,6 +12,23 @@ RewriteRule ^r/([A-Za-z0-9_-]+)/?$ relais.php?salon=$1 [QSA,L]
 # Types MIME dont la PWA a besoin.
 AddType application/wasm .wasm
 AddType application/manifest+json .webmanifest
+AddType text/javascript .js
+AddType image/svg+xml .svg
+
+# Ce que le serveur dit au navigateur (D106). Ce que la page exécute et joint est dans la page elle-même
+# (apps/web/index.html). « always » : les erreurs, les redirections et le relais le disent aussi.
+<IfModule mod_headers.c>
+  # Aucune autre page n'affiche celle-ci dans la sienne.
+  Header always set Content-Security-Policy "frame-ancestors 'none'"
+  Header always set X-Frame-Options "DENY"
+  Header always set X-Content-Type-Options "nosniff"
+  Header always set Referrer-Policy "no-referrer"
+  # HTTPS toujours, pour ce seul nom d'hôte, sans préchargement. Le navigateur l'ignore en HTTP.
+  Header always set Strict-Transport-Security "max-age=31536000"
+  # Les capacités dont l'application ne se sert pas. La caméra lit les QR codes. N'y sont que des noms que
+  # Chromium connaît : un autre s'écrirait en erreur dans la console. WebAuthn reste permis.
+  Header always set Permissions-Policy "camera=(self), accelerometer=(), clipboard-read=(), display-capture=(), encrypted-media=(), fullscreen=(), gamepad=(), geolocation=(), gyroscope=(), hid=(), identity-credentials-get=(), idle-detection=(), local-fonts=(), magnetometer=(), microphone=(), midi=(), otp-credentials=(), payment=(), picture-in-picture=(), screen-wake-lock=(), serial=(), storage-access=(), usb=(), window-management=(), xr-spatial-tracking=()"
+</IfModule>
 
 # Cache : les fichiers hachés de assets/ pour longtemps, le reste jamais (mises à jour immédiates).
 <IfModule mod_headers.c>
