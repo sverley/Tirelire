@@ -719,8 +719,8 @@ l'enveloppe est ici celle de l'invitation, avec `type` `reponse`, `offer`, l'emp
   l'autre.
 
 **Par texte ou par fichier**, sans aucune requête : l'invitation ; la demande, `#entree=<base64url>` ; la réponse,
-`#accueil=<base64url>`, un accueil ou un refus ; puis un paquet de toutes les données dans chaque sens (« Par fichier »). Les deux
-premiers codent en JSON (UTF-8) l'enveloppe du message, et se lisent comme une invitation. La demande par texte vaut aussi pour
+`#accueil=<base64url>`, un accueil ou un refus ; puis un paquet de toutes les données dans chaque sens (« Par fichier »). La
+demande et la réponse codent en JSON (UTF-8) l'enveloppe du message, et se lisent comme une invitation. La demande par texte vaut aussi pour
 une invitation qui porte un relais ; le nouveau ne prend alors pas ce relais, et la réponse se remet par texte. Un texte tronqué,
 étranger, pris pour un autre, ou fait pour une autre invitation ou un autre appareil se refuse, en disant lequel coller.
 
