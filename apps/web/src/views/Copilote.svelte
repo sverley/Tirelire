@@ -76,7 +76,7 @@
   }
 
   async function retirer() {
-    if (!confirm('Retirer le copilote ? Son adresse, son modèle, sa clé et votre accord seront effacés de cet appareil.')) return;
+    if (!confirm('Retirer le copilote ? Son adresse, son modèle de langage, sa clé et votre accord seront effacés de cet appareil.')) return;
     oublierLEssai();
     removeCopilot(app.store);
     const garde = garder(
@@ -150,7 +150,7 @@
       <p class="small muted" id="copilote-adresse">Celle que la documentation du service appelle «&nbsp;compatible OpenAI&nbsp;».</p>
     </div>
     <div>
-      <label class="f">Modèle (facultatif) <input bind:value={modele} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="copilote-modele" /></label>
+      <label class="f">Modèle de langage (facultatif) <input bind:value={modele} autocomplete="off" autocapitalize="none" spellcheck="false" aria-describedby="copilote-modele" /></label>
       <p class="small muted" id="copilote-modele">Son nom exact, dans la liste des modèles du service. La plupart des services en demandent un.</p>
     </div>
     <div>
@@ -216,7 +216,7 @@
 
   <h2>Retirer</h2>
   <div class="card">
-    <p class="small muted" style="margin-top:0">Le retrait efface de cet appareil l'adresse, le modèle, la clé et votre accord.</p>
+    <p class="small muted" style="margin-top:0">Le retrait efface de cet appareil l'adresse, le modèle de langage, la clé et votre accord.</p>
     <div class="actions" style="margin-bottom:0"><button class="btn danger" onclick={retirer}>Retirer le copilote</button></div>
   </div>
 {/if}

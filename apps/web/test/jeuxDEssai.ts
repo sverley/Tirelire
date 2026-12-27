@@ -2,6 +2,7 @@
 import { expect } from 'vitest';
 import { createInvitation, readInvitation, setRelayAddress, type LedgerStore } from '@tirelire/core';
 import { app, attendre, ecran, pause, rendu, t, tous } from './ecran';
+import { jeuDeLaPage, toutGarde } from './garde';
 import { ecrire, neuf, RELAIS, sync } from './salonDEssai';
 
 export const page = () => t(document.body);
@@ -19,34 +20,8 @@ export async function donner(libelle: string, octets: Uint8Array) {
   i.dispatchEvent(new Event('change', { bubbles: true }));
   await rendu();
 }
-/** Le magasin où l'application garde ses données. */
-export async function magasin(mode: IDBTransactionMode = 'readonly'): Promise<IDBObjectStore> {
-  const db = await new Promise<IDBDatabase>((fin) => {
-    const r = indexedDB.open('tirelire', 1);
-    r.onsuccess = () => fin(r.result);
-  });
-  return db.transaction('files', mode).objectStore('files');
-}
 /** Tout ce que le navigateur garde, entrée par entrée. */
-export async function garde(): Promise<Record<string, unknown>> {
-  const { lieuDe } = await import('../src/lib/jeux');
-  const m = await magasin();
-  const cles = ['jeux.json', ...['premier', ...app.jeux.map((j) => j.id)].flatMap((id) => [lieuDe(id).fichier, lieuDe(id).instance, lieuDe(id).marque])];
-  const lu: Record<string, unknown> = {};
-  await Promise.all(
-    [...new Set(cles)].map(
-      (c) =>
-        new Promise<void>((fin) => {
-          const r = m.get(c);
-          r.onsuccess = () => {
-            if (r.result !== undefined) lu[c] = r.result instanceof Uint8Array ? Buffer.from(r.result).toString('base64') : r.result;
-            fin();
-          };
-        }),
-    ),
-  );
-  return lu;
-}
+export const garde = async (): Promise<Record<string, unknown>> => toutGarde();
 /** Ce que le navigateur garde du premier jeu : le même fichier, le même état à côté. */
 export const duPremier = async () => Object.fromEntries(Object.entries(await garde()).filter(([c]) => !c.startsWith('jeu')));
 export const categorie = (id: string) => app.upsert('categories', { id, name: `Catégorie ${id}`, nature: 'expense' });
@@ -61,7 +36,7 @@ export async function retenu(): Promise<void> {
   const { lireLesJeux } = await import('../src/lib/jeux');
   for (let i = 0; i < 200; i++) {
     const { jeux, dernier } = await lireLesJeux();
-    if (sessionStorage.getItem('tirelire.jeu') === app.jeu && (jeux.length < 2 || dernier === app.jeu)) return;
+    if (jeuDeLaPage() === app.jeu && (jeux.length < 2 || dernier === app.jeu)) return;
     await pause(10);
   }
   throw new Error('le jeu ouvert n’a pas été retenu');

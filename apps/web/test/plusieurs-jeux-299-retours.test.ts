@@ -6,6 +6,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { saveCopilot } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, rendu } from './ecran';
+import { repere } from './garde';
 import { aLaCategorie, bouton, categorie, deuxJeux, donner, ouvrir, page, presser } from './jeuxDEssai';
 
 beforeEach(async () => {
@@ -91,7 +92,7 @@ describe('[niveau 4] #299 · le rapport, d’un jeu à l’autre', () => {
       noterLesBlocs('x', [{ block: id }]);
     };
     noter('a');
-    expect(Object.keys(localStorage)).toEqual(expect.arrayContaining(['tirelire.dernierPatron', 'tirelire.patronDOuverture', 'tirelire.blocsVus.x']));
+    expect(['dernierPatron', 'patronDOuverture', 'blocsVus.x'].map((r) => repere(r))).not.toContain(null);
     const second = await deuxJeux();
     expect(lus()).toEqual([undefined, undefined, undefined]);
     noter('b');

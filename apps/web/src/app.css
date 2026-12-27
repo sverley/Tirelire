@@ -36,8 +36,11 @@
   }
 }
 * { box-sizing: border-box; }
-html { scroll-padding-top: 60px; scroll-padding-bottom: calc(76px + var(--refus-hauteur, 0px) + var(--copilote-hauteur, 0px) + env(safe-area-inset-bottom)); }
-html:has(.topbar .jeu) { scroll-padding-top: 82px; }
+/* La hauteur que le système occupe en haut de la page (#892) : dans l'APK, bord à bord, Capacitor la donne aussi
+   par une variable, juste là où `env()` ne l'est pas sur d'anciennes WebView. Ailleurs elle est nulle. */
+html { --marge-haut: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
+html { scroll-padding-top: calc(66px + var(--marge-haut)); scroll-padding-bottom: calc(76px + var(--refus-hauteur, 0px) + var(--copilote-hauteur, 0px) + env(safe-area-inset-bottom)); }
+html:has(.topbar .jeu) { scroll-padding-top: calc(87px + var(--marge-haut)); }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.45; }
 body { padding-bottom: calc(76px + var(--refus-hauteur, 0px) + var(--copilote-hauteur, 0px) + env(safe-area-inset-bottom)); }
 h1, h2, h3 { line-height: 1.2; margin: 0; text-wrap: balance; }
@@ -62,7 +65,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .small { font-size: 13px; }
 .eyebrow { font-family: var(--mono); font-size: 12px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
 
-.topbar { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); padding: 10px 16px; display: flex; align-items: center; gap: 12px; }
+.topbar { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); padding: calc(10px + var(--marge-haut)) 16px 10px; display: flex; align-items: center; gap: 12px; }
 .topbar .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .topbar .brand img { width: 26px; height: 26px; }
 .topbar .spacer { flex: 1; }

@@ -73,15 +73,15 @@ function optionRefusal(option: string, value: unknown): string | undefined {
 /** Refuse un patron mal formé ou une valeur d'option impossible (`RangeError`), en disant laquelle ; rend ce que cette version n'en connaît pas. */
 export function checkPattern(pattern: unknown, catalogue: ReportOffer['blocks'] = REPORT_BLOCKS): { pattern: ReportPattern; leftAside: LeftAside[] } {
   const refuse = (why: string): never => {
-    throw new RangeError(`Ce patron ne se lit pas : ${why}`);
+    throw new RangeError(`Ce modèle ne se lit pas : ${why}`);
   };
-  if (!isRecord(pattern)) return refuse('un patron est un objet qui porte « id », « name », « description » et « blocks ».');
+  if (!isRecord(pattern)) return refuse('un modèle est un objet qui porte « id », « name », « description » et « blocks ».');
   const leftAside: LeftAside[] = [];
   // Un patron du fichier peut n'avoir pas de phrase ; un patron composé dit la sienne.
   const texts = pattern['origin'] ? (['id', 'name'] as const) : (['id', 'name', 'description'] as const);
   for (const k of texts) if (typeof pattern[k] !== 'string' || !pattern[k].trim()) refuse(`« ${k} » est un texte non vide.`);
   for (const k of Object.keys(pattern))
-    if (!['id', 'name', 'description', 'blocks', 'scope', 'origin'].includes(k)) leftAside.push({ kind: 'field', field: k, message: `Le champ « ${k} » du patron est inconnu de cette version : il est laissé de côté.` });
+    if (!['id', 'name', 'description', 'blocks', 'scope', 'origin'].includes(k)) leftAside.push({ kind: 'field', field: k, message: `Le champ « ${k} » du modèle est inconnu de cette version : il est laissé de côté.` });
   if (!Array.isArray(pattern['blocks'])) return refuse('« blocks » est une liste de blocs.');
   for (const [i, b] of (pattern['blocks'] as unknown[]).entries()) {
     const where = `le bloc ${i + 1}`;
@@ -1205,10 +1205,10 @@ export function readReport(ledger: Ledger, pattern: ReportPattern, today: ISODat
   const { origin: given, ...shown } = checked.pattern;
   const provided = offer.patterns.find((p) => p.id === shown.id);
   const origin: PatternOrigin | undefined = given ?? (provided && JSON.stringify(provided.blocks) === JSON.stringify(shown.blocks) ? { kind: 'provided' } : undefined);
-  if (origin?.missing) checked.leftAside.push({ kind: 'pattern', pattern: origin.follows!, message: `« ${shown.name} » suit le patron « ${origin.follows} », que cette version de l’application ne fournit pas : il n’a pas de bloc à montrer. Une mise à jour peut le ramener : ce patron n’est pas perdu.` });
+  if (origin?.missing) checked.leftAside.push({ kind: 'pattern', pattern: origin.follows!, message: `« ${shown.name} » suit le modèle « ${origin.follows} », que cette version de l’application ne fournit pas : il n’a pas de bloc à montrer. Une mise à jour peut le ramener : ce modèle n’est pas perdu.` });
   const { scope, leftAside } = readScope(ledger, checked.pattern.scope);
   if (!scope && patternRequiresScope(checked.pattern, offer))
-    throw new RangeError(`Le patron « ${checked.pattern.name} » demande un périmètre : au moins une catégorie, une tirelire, un compte ou un flux (« categories », « tirelires », « accounts », « flows »).`);
+    throw new RangeError(`Le modèle « ${checked.pattern.name} » demande un périmètre : au moins une catégorie, une tirelire, un compte ou un flux (« categories », « tirelires », « accounts », « flows »).`);
   const c = contextOf(ledger, today, scope);
   const blocks = checked.pattern.blocks.flatMap(({ block, options: given }): ReportBlock[] => {
     const d = offer.blocks.find((x) => x.id === block);
