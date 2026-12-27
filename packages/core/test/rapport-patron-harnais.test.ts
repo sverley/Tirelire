@@ -112,7 +112,7 @@ describe('[niveau 2] #628 · le patron et le catalogue (points 1 à 6)', () => {
   it('un patron mal formé, une option impossible : refusés, en disant laquelle (point 5)', () => {
     for (const periods of [0, -1, 1.5, '6', null, 1e9]) expect(() => readReport(l, patron([{ block: 'durationTotals', options: { periods } }]), JOUR), String(periods)).toThrow(/« periods » du bloc « Entré, dépensé, mis de côté »/);
     const mal: Array<[unknown, RegExp]> = [
-      [null, /un patron est un objet/],
+      [null, /un modèle est un objet/],
       [{ ...patron([]), name: '' }, /« name »/],
       [{ ...patron([]), blocks: {} }, /« blocks »/],
       [patron([{ block: 'incomeSplit' }, 'x' as never]), /le bloc 2/],

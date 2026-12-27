@@ -83,7 +83,7 @@ describe('[niveau 2] #630 · la ligne de commande (points 15 et 16)', () => {
   });
   it('les refus : un patron fourni, une composition impossible, rien à changer', async () => {
     const r = await jouer('modifier-patron-rapport', 'foyer.sqlite', '--patron', 'works', '--nom', 'X');
-    expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(/Créez un patron à partir de lui.*Rien n’a été écrit/)]);
+    expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(/Créez un modèle à partir de lui.*Rien n’a été écrit/)]);
     composition({ blocks: [{ block: 'durationTotals', options: { periods: 0 } }] });
     expect(await jouer('creer-patron-rapport', 'foyer.sqlite', '--composition', 'c.json', '--nom', 'X')).toMatchObject({ code: 1, erreur: expect.stringContaining('periods') });
     expect((await jouer('modifier-patron-rapport', 'foyer.sqlite', '--patron', 'x')).code).toBe(2);
