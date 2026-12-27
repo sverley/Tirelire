@@ -1,9 +1,11 @@
 /**
- * Tests du codeur de #898 — « L'exemple a un passé » : ce que le relevé de l'exemple porte (points 1 à 8),
+ * Harnais d'audit de #898 — « L'exemple a un passé » : ce que le relevé de l'exemple porte (points 1 à 8),
  * ce qu'il ne change pas (9 à 13), et ce que l'assistant et la Saisie y lisent (14 à 16). Les montants
  * attendus sont ceux que l'exemple donnait avant son passé, écrits ici.
  *
- * Chaque test dit, dans son titre, le point du « Fait quand » qu'il vérifie.
+ * Chaque test dit, dans son titre, le point du « Fait quand » qu'il tranche. Hors registre : ce sont les
+ * décisions sur l'exemple (D43, D51, D53, D60), de niveau 2 ; la lisibilité et les aides, de niveau 3.
+ * Les points 17 à 19 se vérifient à la relecture.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -61,7 +63,7 @@ const retours = passees.filter((o) => o.transferAccountId === compte('Livret A')
 const plan = (g: Ledger, asOf = JOUR) => computePlan(g, asOf, JOUR);
 const vers = (p: Plan, nom: string) => p.transfers.find((t) => t.accountName === nom)!;
 
-describe('[niveau 4] #898 · 1 à 4 — sept périodes closes, importées et tenues', () => {
+describe('[niveau 2] #898 · 1 à 4 — sept périodes closes, importées et tenues', () => {
   const periodes = lastPeriods(l, VEILLE, 7);
 
   it('1. chaque période, du 28 janvier au 27 août, porte les revenus, les charges fixes, l’ordre vers le livret, les courses, le carburant, les sorties et la santé', () => {
@@ -113,7 +115,7 @@ describe('[niveau 4] #898 · 1 à 4 — sept périodes closes, importées et ten
   });
 });
 
-describe('[niveau 4] #898 · 5 à 8 — le mois en cours, et des lignes lisibles', () => {
+describe('[niveau 2] #898 · 5 à 8 — le mois en cours, et des lignes lisibles', () => {
   it('5. le mois en cours porte le salaire, l’ordre exécuté à 600 €, le virement vers la carte, le loyer, le crédit et des dépenses ; les allocations restent chez Marie', () => {
     const de = (nom: string) => duMois.filter((o) => flux(nom).some((f) => f.id === o.plannedFlowId));
     expect(de('Salaire').map((o) => o.amount)).toEqual([euros(3400)]);
@@ -124,8 +126,10 @@ describe('[niveau 4] #898 · 5 à 8 — le mois en cours, et des lignes lisibles
     expect(duMois.filter((o) => o.transferAccountId === compte('Carte enfants').id).map((o) => o.amount)).toEqual([-euros(200)]);
     expect(deCategorie(duMois, 'Alimentation').length).toBeGreaterThan(0);
     // Les saisies de la carte et du compte de Marie, celles d'avant.
-    const soldes = Object.fromEntries(['Carte enfants', 'Compte de Marie'].map((n) => [n, accountBalance(compte(n), l, JOUR)]));
-    expect(soldes).toEqual({ 'Carte enfants': -euros(36), 'Compte de Marie': euros(20) });
+    const saisies = (nom: string) => ops.filter((o) => o.accountId === compte(nom).id).map((o) => [o.origin, o.label, o.amount]).sort();
+    expect(saisies('Carte enfants')).toEqual([['manual', 'Fournitures scolaires', -euros(146)], ['manual', 'Inscription judo', -euros(90)]]);
+    expect(saisies('Compte de Marie')).toEqual([['manual', 'Allocations reçues sur le compte de Marie', euros(100)], ['manual', 'Dentiste (payé par Marie)', -euros(80)]]);
+    expect([accountBalance(compte('Carte enfants'), l, JOUR), accountBalance(compte('Compte de Marie'), l, JOUR)]).toEqual([-euros(36), euros(20)]);
   });
 
   it('6. de deux à quatre dépenses du mois en cours sont à traiter, et elles seules', () => {
@@ -135,7 +139,7 @@ describe('[niveau 4] #898 · 5 à 8 — le mois en cours, et des lignes lisibles
     for (const o of aTraiter) expect([duMois.includes(o), o.amount < 0, parts(o).length], o.label).toEqual([true, true, 0]);
   });
 
-  it('7. de 130 à 150 opérations, sans référence ni code dans leurs libellés', () => {
+  it('[niveau 3] 7. de 130 à 150 opérations, sans référence ni code dans leurs libellés', () => {
     expect(ops.length).toBeGreaterThanOrEqual(130);
     expect(ops.length).toBeLessThanOrEqual(150);
     for (const o of ops) expect(o.label).not.toMatch(/\d/);
@@ -150,7 +154,7 @@ describe('[niveau 4] #898 · 5 à 8 — le mois en cours, et des lignes lisibles
   });
 });
 
-describe('[niveau 4] #898 · 9 à 13 — ce qui ne bouge pas', () => {
+describe('[niveau 2] #898 · 9 à 13 — ce qui ne bouge pas', () => {
   it('9. les soldes des comptes au 27 août', () => {
     expect(Object.fromEntries(alive(l.accounts).map((a) => [a.name, accountBalance(a, l, VEILLE)]))).toEqual({
       'Compte courant': euros(2340), 'Livret A': euros(4815), 'Carte enfants': 0, 'Compte de Marie': 0, 'Livret jeune': 0,
@@ -205,10 +209,21 @@ describe('[niveau 4] #898 · 9 à 13 — ce qui ne bouge pas', () => {
       return l;
     });
     expect(ecrits).toEqual([]);
+    // Le même passage écrit dès qu'une ligne du passé n'est plus rapprochée : le vide ci-dessus n'est pas celui d'un passage sans effet.
+    const defait = exampleLedger();
+    const credit = defait.operations.find((o) => flux('Crédit immobilier').some((f) => f.id === o.plannedFlowId))!;
+    Object.assign(credit, { state: 'untreated', plannedFlowId: undefined, plannedDate: undefined });
+    defait.subOperations = defait.subOperations.filter((s) => s.operationId !== credit.id);
+    const repris: string[] = [];
+    runPipeline(defait, DEBUT, addDays(JOUR, 1), (patch) => {
+      repris.push(...patch.operations.map((o) => o.id));
+      return defait;
+    });
+    expect(repris).toContain(credit.id);
   });
 });
 
-describe('[niveau 4] #898 · 14 à 16 — l’assistant et la Saisie', () => {
+describe('[niveau 2] #898 · 14 à 16 — l’assistant et la Saisie', () => {
   const s = budgetSuggestions(JOUR);
 
   /** Le projet que donne l'assistant validé tel quel, au premier jour de la période en cours. */
@@ -253,11 +268,16 @@ describe('[niveau 4] #898 · 14 à 16 — l’assistant et la Saisie', () => {
     expect(s.orders.map((o) => [o.name, o.amount, o.toAccountName])).toEqual([['Virement Livret A', euros(600), 'Livret A']]);
   });
 
-  it('14. ils se calculent sur l’exemple : une dépense de plus dans son passé les change d’autant', () => {
-    const autre = exampleLedger();
-    autre.accounts.find((a) => a.kind === 'principal')!.openingBalance! += euros(12);
-    const depart = exampleBalancesAtPeriodStart(autre);
-    expect([depart.date, depart.accounts.get(compte('Compte courant').id)]).toEqual([VEILLE, euros(2352)]);
+  it('14. ils se calculent sur l’exemple : une dépense de plus dans son passé les change d’autant, une dépense du mois en cours n’y change rien', () => {
+    const avecUneDepense = (date: string) => {
+      const autre = exampleLedger();
+      autre.operations.push({ id: 'op-de-plus', accountId: compte('Compte courant').id, origin: 'imported', date, label: 'CARTE LIBRAIRIE', normalizedLabel: 'CARTE LIBRAIRIE', amount: -euros(12), state: 'locked' });
+      autre.subOperations.push({ id: 'al-de-plus', operationId: 'op-de-plus', tirelireId: l.tirelires.find((t) => t.name === 'Vacances')!.id, share: { kind: 'fixed', amount: -euros(12) } });
+      const depart = exampleBalancesAtPeriodStart(autre);
+      return [depart.date, depart.accounts.get(compte('Compte courant').id), depart.tirelires.get(l.tirelires.find((t) => t.name === 'Vacances')!.id)!.reduce((x, c) => x + c.amount, 0)];
+    };
+    expect(avecUneDepense('2026-08-10')).toEqual([VEILLE, euros(2328), euros(388)]);
+    expect(avecUneDepense(EN_COURS.start)).toEqual([VEILLE, euros(2340), euros(400)]);
   });
 
   it('15. accepté tel quel, il donne les soldes, le Plan et les alertes d’avant ; trois catégories s’ajoutent, liées à leur tirelire', () => {
@@ -272,7 +292,7 @@ describe('[niveau 4] #898 · 14 à 16 — l’assistant et la Saisie', () => {
     expect([lien('Carburant'), lien('Sorties'), lien('Vacances')]).toEqual(['Essence', 'Divers et sorties', 'Vacances']);
   });
 
-  it('16. la Saisie a une aide complète pour chaque nature, prise d’une même opération saisie', () => {
+  it('[niveau 3] 16. la Saisie a une aide complète pour chaque nature, prise d’une même opération saisie', () => {
     for (const nature of ['expense', 'income', 'transfer'] as const) {
       const aide = entrySuggestions().find((x) => x.nature === nature)!;
       const o = ops.find((x) => x.origin === 'manual' && x.label === aide.label)!;

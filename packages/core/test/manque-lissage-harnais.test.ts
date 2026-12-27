@@ -572,7 +572,7 @@ describe('[niveau 2] #184 · 8. le plan de l’exemple reste celui d’aujourd�
   // échéances sans rattrapage changent (point 1). Depuis #477 (point 6), la dotation ne dépend plus
   // du solde : le 20 octobre, Enfants et loisirs ne rattrape plus ses 36 € ; le 10 janvier, la taxe
   // foncière, pleine, demande encore sa croisière.
-  // Le plan d'avant tout relevé : ce que le relevé change est dans `exemple-passe-898.test.ts`.
+  // Le plan d'avant tout relevé : ce que le relevé change est dans `exemple-passe-898-harnais.test.ts`.
   it('le 6 septembre', () => {
     const p = computePlan(exempleSansReleve(), '2026-09-06');
     const tf = line(p, 'need-tf');
