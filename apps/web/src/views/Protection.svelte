@@ -55,7 +55,7 @@
     <div class="actions"><button class="btn primary" onclick={() => v.montrerLeCode()}>Continuer avec un code</button></div>
   {:else}
     <p>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre. Une passkey le fait du même geste que votre téléphone ou votre ordinateur : l’empreinte, le visage ou le code de l’appareil.</p>
-    <p class="small muted">Votre appareil peut vous la demander deux fois de suite : pour la créer, puis pour la donner à Tirelire. Elle reste chez vous, et rien n’en est envoyé.</p>
+    <p class="small muted">Votre appareil peut vous la demander deux fois de suite&nbsp;: pour la créer, puis pour la donner à Tirelire. Elle reste chez vous, et rien n’en est envoyé.</p>
     <div class="actions">
       <button class="btn primary" onclick={() => v.creer()} disabled={occupe}>{v.codeSeul ? 'Recommencer' : 'Créer ma passkey'}</button>
       <button class="btn" onclick={() => v.choisir()} disabled={occupe}>Choisir une passkey déjà faite pour Tirelire</button>
@@ -140,5 +140,5 @@
   .cache { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
   form { position: relative; }
   .lisible { display: flex; align-items: center; gap: 8px; min-height: 44px; }
-  summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  summary { padding: 10px 0; cursor: pointer; }
 </style>
