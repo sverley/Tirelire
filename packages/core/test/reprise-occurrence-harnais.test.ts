@@ -325,7 +325,7 @@ describe('[niveau 2] #445 · 7. ce que fait la reprise', () => {
 });
 
 describe('[niveau 0] #445 · 8. la défaire : l’opération reste verrouillée et garde ce qu’elle porte (D22)', () => {
-  it('« Défaire la reprise » ne la déverrouille pas, et ne lui retire pas la ventilation qu’elle a prise ni la sienne', () => {
+  it('« Défaire le rapprochement » ne la déverrouille pas, et ne lui retire pas la ventilation qu’elle a prise ni la sienne', () => {
     const l = budget();
     const repris = applyPatchToLedger(l, resumeOccurrence(l, 'salaire-dec', 'f-paie', '2026-12-25'));
     const p = undoResumption(repris, 'salaire-dec');

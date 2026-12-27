@@ -112,7 +112,7 @@ async function formulaireDuFlux(nom: string) {
   const b = tous<HTMLButtonElement>('button', ligne ?? document.createElement('div')).find((x) => t(x) === 'Modifier');
   expect(b, `pas de bouton « Modifier » sur le flux « ${nom} »`).toBeTruthy();
   await presser(b!);
-  const lu = { motif: champ('Motif de libellé (regex)').valeur, fenetre: champ('Fenêtre des échéances (± jours)').valeur, montant };
+  const lu = { motif: champ('Motif de libellé (expression régulière)').valeur, fenetre: champ('Fenêtre de dates (± jours)').valeur, montant };
   await cliquer('Annuler');
   return lu;
 }
@@ -144,7 +144,7 @@ describe('#417 · #214 — dans l’assistant, sur un projet vierge, sans naviga
     await ouvrirLApplication();
     await arriverAuxComptes();
     expect(champ('Nom du compte'), 'comptes : le nom').toMatchObject({ aide: 'Livret A' });
-    expect(champ('Solde actuel'), 'comptes : le solde').toMatchObject({ aide: '4 815,00' });
+    expect(champ('Solde initial'), 'comptes : le solde').toMatchObject({ aide: '4 815,00' });
     expect(champ('Type').valeur, 'comptes : le type suit la ligne d’aide, un compte d’épargne').toBe('epargne');
 
     const etapes: Array<[RegExp, string, Record<string, string>]> = [
@@ -222,7 +222,7 @@ describe('#417 · #214 — dans l’assistant, sur un projet vierge, sans naviga
   it('[niveau 2] #214 point 2 (table #417, aides 6) — à chaque étape, l’élément retiré puis rajouté en recopiant ses aides est celui que son raccourci apportait : versions datées, prélèvement, suivi du solde, liens des catégories', async () => {
     await ouvrirLApplication();
     await arriverAuxComptes();
-    await retirerPuisRecopier({ element: '.ligne-compte', identifiant: 'input', nom: 'Carte enfants', libelles: ['Nom du compte', 'Solde actuel'], ajouter: 'Ajouter un compte', contient: 'Solde à régler' });
+    await retirerPuisRecopier({ element: '.ligne-compte', identifiant: 'input', nom: 'Carte enfants', libelles: ['Nom du compte', 'Solde initial'], ajouter: 'Ajouter un compte', contient: 'Solde à régler' });
 
     await avancer();
     await avancer();
@@ -283,7 +283,7 @@ describe('#417 · #214 — hors de l’assistant, sur l’exemple chargé, sans 
     const attendu: Array<[string, Record<string, string>]> = [
       ['dueDate', { "Montant de l'échéance": euros(120000) }],
       ['recurring', { Nom: 'Cours de piano', Montant: euros(4500) }],
-      ['goal', { Mensualité: euros(30000), Cible: euros(600000) }],
+      ['goal', { 'Montant par période': euros(30000), Cible: euros(600000) }],
     ];
     for (const [genre, a] of attendu) {
       await saisirChamp('Type', genre);
@@ -302,7 +302,7 @@ describe('#417 · #214 — hors de l’assistant, sur l’exemple chargé, sans 
       const f = flux.find((x) => x.kind === genre)!;
       expect(champ('Quoi ?'), genre).toMatchObject({ aide: f.name });
       expect(champ('Combien ?'), genre).toMatchObject({ aide: euros(f.amount) });
-      expect(champ('Motif de libellé (regex)'), genre).toMatchObject({ aide: f.labelPattern ?? '' });
+      expect(champ('Motif de libellé (expression régulière)'), genre).toMatchObject({ aide: f.labelPattern ?? '' });
       await cliquer('Annuler');
     }
     // Une échéance ou un virement, par le panneau, son type limité à ces deux genres (#364, point 7).
@@ -312,7 +312,7 @@ describe('#417 · #214 — hors de l’assistant, sur l’exemple chargé, sans 
       const f = flux.find((x) => x.kind === genre)!;
       expect(champ('Nom'), genre).toMatchObject({ aide: f.name });
       expect(champ('Montant'), genre).toMatchObject({ aide: euros(f.amount) });
-      expect(champ('Motif de libellé (regex)'), genre).toMatchObject({ aide: f.labelPattern ?? '' });
+      expect(champ('Motif de libellé (expression régulière)'), genre).toMatchObject({ aide: f.labelPattern ?? '' });
     }
   });
 
@@ -330,7 +330,7 @@ describe('#417 · #214 — hors de l’assistant, sur l’exemple chargé, sans 
 
   it('[niveau 2] #214 point 3 (table #417, aides 12) — Saisie : le libellé, le montant et la catégorie d’aide sont ceux d’une même opération saisie de l’exemple de la nature choisie', async () => {
     await ouvrirLExemple();
-    expect(await ecran('Saisie')).toBe(true);
+    expect(await ecran('Saisie manuelle')).toBe(true);
     expect(await cliquer('Saisir une opération')).toBe(true);
     const attendu: Array<[string, string, number, string]> = [
       ['expense', 'Dentiste (payé par Marie)', 8000, 'Santé'],

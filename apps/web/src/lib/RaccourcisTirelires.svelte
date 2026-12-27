@@ -3,6 +3,7 @@
   avec ce que l'exemple en dit et disparaît dès qu'une tirelire du même nom existe.
 -->
 <script lang="ts">
+  import OrigineDesRaccourcis from './OrigineDesRaccourcis.svelte';
   import { money } from './format';
   import { montantDeLaTirelire } from './aides';
   import type { GenreDeLaSection, SectionTirelires } from './sectionTirelires.svelte';
@@ -20,4 +21,5 @@
       </button>
     {/each}
   </div>
+  <OrigineDesRaccourcis />
 {/if}

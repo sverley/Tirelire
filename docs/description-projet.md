@@ -1168,3 +1168,10 @@ Puis, sur ce que promet la `v0.5` :
 parmi deux : « Non, après la v1 ».
 
 Ce qui en est tiré : D30, D87 et D91 amendées ; le catalogue des versions, de `v0.5` à `v1`.
+
+## 27 décembre 2026 · un virement importé des deux relevés reste deux lignes
+
+À la question « Garder les deux lignes d'un virement importé des deux relevés, simplement reliées ? »,
+réponse choisie parmi deux : « Oui, deux lignes reliées ». L'autre voie en faisait une seule opération.
+
+Ce qui en est tiré : D88 amendée ; le glossaire (étiquette).

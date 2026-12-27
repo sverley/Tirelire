@@ -66,7 +66,7 @@ describe('#512 · point 7. l’occurrence à confirmer, sur les écrans Plan et 
     await presser(bouton!);
     await attendre(() => alive(projet().operations).some((o) => o.id === 'op-vir-a' && o.plannedFlowId === 'flux-vir-a'), 'le rapprochement');
     await rendu();
-    expect(t(lignesDuPlan().lignes[0])).toMatch(/pointé sur le relevé/);
+    expect(t(lignesDuPlan().lignes[0])).toMatch(/rapproché d’une opération du relevé/);
   });
 
   it('[niveau 3] Flux : le résumé des dernières occurrences de l’ordre dit « à confirmer »', async () => {

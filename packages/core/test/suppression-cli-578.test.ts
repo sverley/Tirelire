@@ -19,7 +19,7 @@ it('[niveau 4] #578 · 9. une opération importée rapprochée ne se dit pas « 
   op('banque', 'CB PRESSING', { resumedOperationId: 'saisie' });
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-578-'));
   writeFileSync(join(dossier, 'b.sqlite'), store.export());
-  for (const [id, dit] of [['un', 'Cette opération importée est reprise par « CB EPICERIE EXEMPLE »'], ['saisie', 'Cette saisie est reprise par « CB PRESSING »']] as const) {
+  for (const [id, dit] of [['un', 'Cette opération importée est rapprochée de « CB EPICERIE EXEMPLE »'], ['saisie', 'Cette saisie est rapprochée de « CB PRESSING »']] as const) {
     let erreur = '';
     expect(await executer(['supprimer', 'b.sqlite', '--operations', id], { cwd: dossier, sortie: () => {}, erreur: (t) => (erreur += t) })).toBe(1);
     expect(erreur).toContain(dit);

@@ -79,7 +79,7 @@ export function validateShares(amount: Cents, drafts: SubOperationDraft[]): void
     return s;
   }, 0);
   if (drafts.some((d) => d.share.kind === 'fixed' && sign * d.share.amount < 0))
-    throw new EditError("Une part fixe va dans le sens de l'opération.");
+    throw new EditError("Un montant fixe va dans le sens de l'opération.");
   if (sign * used > sign * amount) throw new EditError('Les parts dépassent le montant qu’elles divisent.');
 }
 
