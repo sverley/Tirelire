@@ -30,6 +30,7 @@ import { isOnce } from './depense-unique.js';
 import { divideCents } from './money.js';
 import { payoutsAt, readSeason, seasonMonthsLabel, seasonalIncome, type SeasonRef } from './saison.js';
 import type { Plan } from './plan.js';
+import { gardeParEtat } from './lecture-gardee.js';
 
 /** Ce qu'une proposition concerne : un besoin, et sa tirelire. */
 export interface ProposalNeed {
@@ -190,6 +191,12 @@ export interface DateProposals {
  * prévu au début de la période qui la contient et de la précédente.
  */
 export function dateProposals(ledger: Ledger, today: ISODate): DateProposals {
+  return propositionsAu(ledger, today);
+}
+
+const propositionsAu = gardeParEtat(lireLesPropositionsAu);
+
+function lireLesPropositionsAu(ledger: Ledger, today: ISODate): DateProposals {
   const out: DateProposals = { provisionAtTarget: [], goalReached: [], payoutAdjustment: [], deficitCatchUp: [], bufferFull: [], bufferSpent: [] };
   const tirelires = alive(ledger.tirelires);
   if (tirelires.length === 0) return out;

@@ -88,7 +88,7 @@ describe.skipIf(!navigateur)('#844 · quatre ordres à 375 px', () => {
     expect(m.deborde).toBeLessThanOrEqual(0.5);
     expect(m.recouvrements).toEqual([]);
     expect(m.boutons.map((b) => b.length)).toEqual([3, 2, 1, 1]);
-    expect(m.boutons[1]![0]).toContain('Reprendre la proposition : « Virement Provision pour l’entretien et l’équipement de la voiture »');
+    expect(m.boutons[1]![0]).toContain('Revenir à la proposition : « Virement Provision pour l’entretien et l’équipement de la voiture »');
     expect(m.petites).toBe(0);
   });
 });

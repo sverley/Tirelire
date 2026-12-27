@@ -20,8 +20,11 @@ export function etatEnMots(etat: BankOrderStatus | undefined, demande: Cents, oc
       return 'au montant du budget';
     case 'withinRounding':
       return 'dans le pas d’arrondi du budget : rien à changer';
-    case 'toChange':
-      return `à passer à ${money(etat.amount)}${occurrence ? ' par virement' : ''} chez la banque, puis à confirmer ici`;
+    case 'toChange': {
+      // Le montant proposé est au pas au-dessus de ce que le budget demande (D60) : la phrase le dit quand les deux diffèrent (#838, point 3).
+      const arrondi = etat.amount > (occurrence?.requested ?? demande) ? ', montant arrondi au-dessus' : '';
+      return `à passer à ${money(etat.amount)}${occurrence ? ' par virement' : ''} chez la banque${arrondi}, puis à confirmer ici`;
+    }
     default:
       return '';
   }

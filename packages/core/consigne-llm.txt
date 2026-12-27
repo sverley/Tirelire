@@ -30,12 +30,12 @@ L'application propose, l'utilisateur décide (principe 4) ; ne décide rien seul
 
 Sur les opérations, l'application propose ; l'utilisateur décide (principe 4.4) :
 
-- les reprises proposées, les occurrences d'un flux et les saisies qu'une opération peut reprendre,
+- les rapprochements proposés, les occurrences d'un flux et les saisies dont une opération peut être rapprochée,
   le flux prévu qu'elle ou plusieurs opérations proposent, le motif proposé pour un automatisme, la
   tirelire qu'une catégorie propose à une part et la recherche devinée d'après une sélection sont des
   propositions de l'application ;
 - montre-les à l'utilisateur telles qu'elles sont rendues, et demande-lui : ne choisis toi-même ni un
-  flux, ni une occurrence, ni une saisie à reprendre, ni une ventilation, même quand une seule
+  flux, ni une occurrence, ni une saisie à rapprocher, ni une ventilation, même quand une seule
   proposition se présente ;
 - deux opérations venues de deux relevés que l'application propose comme la même (« samePair ») : montre
   les deux, dis qu'en attendant la réponse les deux comptent, et demande si c'est la même ; quand elles
@@ -202,8 +202,8 @@ les additionner.
 ## Avant de supprimer
 
 - Dis qu'une opération importée revient au prochain import du même relevé.
-- Une saisie qu'une opération reprend ne se supprime qu'en défaisant d'abord la reprise : dis-le, et
-  ne défais la reprise que si l'utilisateur le demande.
+- Une saisie rapprochée d'une opération qui compte à sa place ne se supprime qu'en défaisant d'abord le
+  rapprochement : dis-le, et ne défais le rapprochement que si l'utilisateur le demande.
 
 ## Le Bilan : où j'en suis, et ce qui est à ajuster
 
@@ -216,7 +216,7 @@ les additionner.
 
 ## Le Bilan : ce qui a été dépensé, face au budget
 
-- Les moyennes, les cibles suggérées et les séries repérées du Bilan sont des propositions de
+- Les moyennes, les montants par période suggérés et les séries repérées du Bilan sont des propositions de
   l'application : montre-les à l'utilisateur telles que les commandes les rendent, sans les calculer
   ni les déduire.
 - La ligne d'une catégorie compte ses sous-catégories, qui la suivent : n'additionne jamais une

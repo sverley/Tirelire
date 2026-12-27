@@ -49,3 +49,7 @@ possible, sans immobiliser plus que nécessaire hors de l'épargne (description,
    charges dans une même tirelire (D28, D98). Ce n'est ni le coussin du compte principal, ni la marge du
    budget, ni de l'épargne (D98). L'application en propose un pour les charges qui n'en ont pas, sans en
    faire un avertissement (D98, #757).
+4. Le solde de départ d'une tirelire se saisit ; il ne se déduit pas de l'historique, même quand seul le
+   compte principal est importé. Les virements disent ce qui est passé, pas ce qu'il y avait avant : l'application
+   part de ce qui est saisi, zéro sinon, et dit quand il manque peut-être un départ (D38, #514 ; question posée
+   au porteur).

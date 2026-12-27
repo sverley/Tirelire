@@ -90,14 +90,14 @@ describe('#418 · #395 — une tirelire retirée après la proposition, le monta
     await presser(b!);
     expect(await etape('Résumé')).toBe(true);
     expect(parts()).toEqual([
-      ['Taxe foncière', 'part fixe', '100,00 €'],
-      ['Assurance auto', 'part fixe', '50,00 €'],
+      ['Taxe foncière', 'montant fixe', '100,00 €'],
+      ['Assurance auto', 'montant fixe', '50,00 €'],
       ['Épargne de précaution', 'le reste', '450,00 €'],
     ]);
     await saisir(document.querySelector('main .card.ordre input.mt') as HTMLInputElement, '120,00');
     expect(parts()).toEqual([
-      ['Taxe foncière', 'part fixe', '100,00 €'],
-      ['Assurance auto', 'part fixe', '50,00 €'],
+      ['Taxe foncière', 'montant fixe', '100,00 €'],
+      ['Assurance auto', 'montant fixe', '50,00 €'],
       ['Épargne de précaution', 'le reste', '0,00 €'],
     ]);
     expect(await cliquer('Valider mon budget')).toBe(true);

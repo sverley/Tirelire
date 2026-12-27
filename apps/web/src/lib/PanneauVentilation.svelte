@@ -143,7 +143,7 @@
           </label>
           <label class="f">Forme
             <select bind:value={p.forme} onchange={toucher}>
-              <option value="fixed">Part fixe (€)</option>
+              <option value="fixed">Montant fixe</option>
               <option value="percent">Pourcentage</option>
               <option value="variable">Le reste</option>
             </select>

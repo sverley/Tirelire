@@ -287,7 +287,7 @@ describe('#417 · #213 — l’assistant validé tel quel, sans navigateur', () 
       const v = (l: string) => entree(l)?.value ?? '';
       lus.push({
         ...surLigne,
-        fenetre: v('Fenêtre des échéances'),
+        fenetre: v('Fenêtre de dates'),
         toleranceEuros: v('Tolérance de montant (€)') === '' ? null : centimes(v('Tolérance de montant (€)')),
         tolerancePct: v('Tolérance de montant (%)') === '' ? null : Number(v('Tolérance de montant (%)')),
         motif: v('Motif de libellé'),

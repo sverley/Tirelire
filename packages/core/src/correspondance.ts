@@ -10,6 +10,7 @@ import { isOnce } from './depense-unique.js';
 import { alive, type Id, type ISODate, type Ledger, type Operation, type Periodicity, type PlannedFlow } from './model.js';
 import { isSeasonal } from './saison.js';
 import { validOccurrences } from './version-flux.js';
+import { gardePendantLaLecture } from './lecture-gardee.js';
 
 /** Le pas du rythme, en mois ou en jours : une date du rythme est à un nombre entier de pas de l'ancrage, avant comme après. */
 const parMois = ({ unit }: Periodicity): boolean => unit === 'month' || unit === 'year';
@@ -143,6 +144,12 @@ export function occurrenceDateOf(ledger: Ledger, op: Operation): ISODate | undef
 
 /** Ces dates, pour toutes les opérations vivantes qui en désignent une, par leur identifiant : une seule lecture du grand livre. */
 export function occurrenceDatesById(ledger: Ledger): Map<Id, ISODate> {
+  return datesDesOccurrences(ledger);
+}
+
+const datesDesOccurrences = gardePendantLaLecture(lireDatesDesOccurrences);
+
+function lireDatesDesOccurrences(ledger: Ledger): Map<Id, ISODate> {
   const parFlux = new Map<Id, Operation[]>();
   for (const o of alive(lectureUnie(ledger).operations)) if (o.plannedFlowId && o.plannedDate) ajouter(parFlux, o.plannedFlowId, o);
   const flux = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
