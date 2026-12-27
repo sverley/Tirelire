@@ -800,7 +800,7 @@ export const APPEL = LIEU.appel;
 class MalAppelee extends Error {}
 
 const SOURCE: readonly Argument[] = [
-  { forme: '<fichier.sqlite>', dit: 'le fichier que l’application exporte (Réglages, « Exporter le fichier SQLite ») ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+  { forme: '<fichier.sqlite>', dit: 'le fichier de travail, en clair : une copie que la ligne de commande ou une version d’avant de l’application a enregistrée, ou celui que `rejoindre` a créé ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
   { forme: '--exemple', dit: 'au lieu d’un fichier : l’exemple de l’application, inventé, lu en mémoire' },
 ];
 /** Ce que le copilote ne donne pas : les données et la date de lecture sont celles de l'écran, et l'utilisateur valide (#615). */
@@ -6236,7 +6236,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'sauvegarder',
     portee: { hors: 'elle dépose une copie des données ; la sauvegarde se fait à l’écran Réglages' },
     rend:
-      `une copie du fichier, identique à l’octet près, comme « Exporter le fichier SQLite » de l’écran Réglages : c’est la sauvegarde, en clair, qui porte les données. Elle s’écrit dans le dossier du fichier, sous le nom que l’application donne à sa copie, au jour de la machine — suivi d’un numéro si un autre fichier le porte déjà —, ou au chemin donné ; jamais ${LIEU.dans}. Rien ne s’écrit dans le fichier ; la sauvegarde se date à côté, dans ce qui décrit l’instance, et le rappel disparaît (reglages). « copy » : le chemin de la copie ; « backupDate » : le jour de la sauvegarde ; « instance » : l’identité de l’instance.`,
+      `une copie du fichier, identique à l’octet près : c’est la sauvegarde, en clair, là où « Enregistrer une copie » de l’écran Réglages la chiffre ; elle porte les données. Elle s’écrit dans le dossier du fichier, sous le nom que l’application donne à sa copie, au jour de la machine — suivi d’un numéro si un autre fichier le porte déjà —, ou au chemin donné ; jamais ${LIEU.dans}. Rien ne s’écrit dans le fichier ; la sauvegarde se date à côté, dans ce qui décrit l’instance, et le rappel disparaît (reglages). « copy » : le chemin de la copie ; « backupDate » : le jour de la sauvegarde ; « instance » : l’identité de l’instance.`,
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier à copier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--sortie <chemin>', dit: `où écrire la copie, ${LIEU.hors}, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; un fichier qui s’y trouve est remplacé ; sans lui, dans le dossier du fichier` },
@@ -8623,7 +8623,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'afficher',
     dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend)',
     fonctions: [
-      coeur.emptyLedger, coeur.FormatRefused,
+      coeur.emptyLedger, coeur.FormatRefused, coeur.SealedFileRefused,
     ],
   },
   {
@@ -8660,7 +8660,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused, coeur.SealedFileRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
     ],
   },
   {
@@ -8832,7 +8832,10 @@ export function refusDit(err: unknown): { message: string; code: 1 | 2 | 3 } | u
 function porteUnCode(args: readonly string[]): boolean {
   return args.some((a, i) => {
     if (/^-{1,2}code(?![a-z])/i.test(a) || isRescueCode(a) || isRescueCode(a.slice(a.search(/[=:]/) + 1))) return true;
-    let suite = a;
+    // Le nom d'une option ne commence pas un code : avec l'identifiant qui le suit, il en prenait la forme.
+    const option = /^--\w[\w-]*=?/.exec(a)?.[0];
+    let suite = option ? a.slice(option.length) : a;
+    if (option && !suite) return false;
     for (const b of args.slice(i + 1)) {
       if (/^--\w/.test(b) || suite.length > 200) return false;
       suite += ` ${b}`;

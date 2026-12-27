@@ -17,7 +17,7 @@ describe('[niveau 3] #876 · point 2 — ce que l’écran dit d’un format', (
     for (const texte of [
       'Vos données sont au format 11, celui de Tirelire v0.4',
       `Elles vont être reprises au format ${FORMAT_VERSION}, celui de cette version, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.`,
-      'Vous pouvez d\'abord en enregistrer une copie, à ouvrir avec Tirelire v0.4.',
+      'Vous pouvez d\'abord en enregistrer une copie. Elle est chiffrée, et s\'ouvre avec cette version de Tirelire, pas avec l\'ancienne',
     ])
       expect(dit()).toContain(texte);
   });

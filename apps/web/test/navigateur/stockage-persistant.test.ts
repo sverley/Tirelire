@@ -75,7 +75,8 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore, exampleLedger } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { ouvrirLeFichierRemis } from '../fichierDEssai.js';
+import { allerÀ, cliquer, codeDe, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 import { gardeDe } from './garde';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
@@ -476,7 +477,7 @@ async function suivreLesTéléchargements(site: Site, page: Page) {
       const fin = Date.now() + 20_000;
       while (Date.now() < fin && ![...finis.values()].some(Boolean)) await pause(100);
       const fichiers = readdirSync(dossier).filter((f) => !f.endsWith('.crdownload'));
-      return fichiers.length ? new Uint8Array(readFileSync(join(dossier, fichiers[0]!))) : null;
+      return fichiers.length ? ouvrirLeFichierRemis(readFileSync(join(dossier, fichiers[0]!)), codeDe(page)) : null;
     },
     async fermer(): Promise<void> {
       await cdp.detach().catch(() => {});
@@ -631,7 +632,7 @@ describe('[niveau 1] C4 · #42 · 2. elle sait ce qu’elle a obtenu', () => {
   });
 
   it.fails('témoin rouge · des Réglages qui disent la même chose, accordée ou refusée', () => {
-    const texte = 'Tout est stocké dans ce navigateur, dans un fichier SQLite. Exporter le fichier SQLite';
+    const texte = 'Tout est stocké dans ce navigateur. Enregistrez-en une copie. Enregistrer une copie';
     vérifierTroisRéponsesDistinguées([
       { réponse: 'accordée', texte },
       { réponse: 'refusée', texte },
@@ -697,7 +698,7 @@ describe('[niveau 0] C4 · #42 · 3. tant que les données restent effaçables, 
     vérifierRienNeBloque({ où: 'persistance refusée', étapes: [], modales: [], dialogues: ['Vos données peuvent être effacées par le navigateur'], planAffiché: true });
   });
   it.fails('témoin rouge · des Réglages qui taisent le risque d’effacement', () => {
-    vérifierRéglagesRedisentLeSignal({ réponse: 'refusée', texte: 'Tout est stocké dans ce navigateur, dans un fichier SQLite. Exporter le fichier SQLite' });
+    vérifierRéglagesRedisentLeSignal({ réponse: 'refusée', texte: 'Tout est stocké dans ce navigateur. Enregistrez-en une copie. Enregistrer une copie' });
   });
 });
 
@@ -755,7 +756,7 @@ describe('[niveau 1] C4 · #42 · 5. accordée, plus de signal', () => {
     vérifierSansSignal({ où: 'persistance accordée', signal: 'Vos données peuvent être effacées par le navigateur.' });
   });
   it.fails('témoin rouge · des Réglages qui ne disent pas que les données sont gardées', () => {
-    vérifierRéglagesGardées({ réponse: 'accordée', texte: 'Tout est stocké dans ce navigateur, dans un fichier SQLite. Exporter le fichier SQLite' });
+    vérifierRéglagesGardées({ réponse: 'accordée', texte: 'Tout est stocké dans ce navigateur. Enregistrez-en une copie. Enregistrer une copie' });
   });
 });
 

@@ -12,7 +12,7 @@
  * Sous un profil ouvert (`profil.ts`, #908), les mêmes gestes valent, par le même chemin : ses jeux ont leurs propres
  * clés, sa liste aussi, et leur contenu est chiffré. Rien n'y voit ni n'y compte ce qui est à un autre profil.
  */
-import { lireSauvegarde, lireSynchronisation, ProfileRefused, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type InstanceState } from '@tirelire/core';
+import { datasetFileKeys, datasetOpeningKeys, lireSauvegarde, lireSynchronisation, ProfileRefused, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type FileKey, type InstanceState } from '@tirelire/core';
 import { DB_NAME } from './base';
 import { profilOuvert, rangement, ranger, rangerSync, relire, relireLeTexte, remettreLaCle, transiger, type Profil } from './profil';
 
@@ -83,6 +83,10 @@ export interface Jeu {
   dataset?: string | undefined;
   sauvegarde?: DerniereSauvegarde | undefined;
   synchronisation?: DerniereSynchronisation | undefined;
+  /** Sa clé d'aujourd'hui, qui ferme ses fichiers enregistrés (#905). Absente s'il n'en a pas, ou si son état ne se lit pas. */
+  cles?: FileKey[] | undefined;
+  /** Celles qui les ouvrent : la même, et celles d'avant, qui ne ferment plus rien (#923). */
+  clesDOuverture?: FileKey[] | undefined;
   /** Son fichier ou son état ne se déchiffre pas (#908) : ce qu'il faut en dire. Rien n'en est effacé. */
   abime?: string | undefined;
 }
@@ -108,6 +112,16 @@ export function lireLInstance(json: unknown): InstanceState | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Ce qui ferme un fichier du jeu de cette instance, tel que la liste le porte. */
+export function clesDeLInstance(instance: InstanceState | undefined): FileKey[] {
+  return datasetFileKeys({ getLocal: (c) => instance?.local?.[c] });
+}
+
+/** Ce qui ouvre un fichier du jeu de cette instance : les clés d'avant aussi. */
+export function clesDOuvertureDeLInstance(instance: InstanceState | undefined): FileKey[] {
+  return datasetOpeningKeys({ getLocal: (c) => instance?.local?.[c] });
 }
 
 // ── Les noms ──────────────────────────────────────────────────────────────────────────────────
@@ -189,7 +203,8 @@ function lireDans(magasin: IDBObjectStore, profil: Profil | undefined, suite: (t
             abime = direLAbime(err);
           }
           const local = { getLocal: (c: string) => instance?.local?.[c] };
-          return { id: j.id, nom: j.nom, dataset: instance?.dataset, sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local), ...(abime ? { abime } : {}) };
+          const [cles, clesDOuverture] = [clesDeLInstance(instance), clesDOuvertureDeLInstance(instance)];
+          return { id: j.id, nom: j.nom, dataset: instance?.dataset, sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local), ...(cles.length ? { cles } : {}), ...(clesDOuverture.length ? { clesDOuverture } : {}), ...(abime ? { abime } : {}) };
         }),
         dernier: registre?.dernier,
       });
