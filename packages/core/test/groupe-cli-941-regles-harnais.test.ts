@@ -192,6 +192,25 @@ describe('[niveau 2] #941 · inviter, demander, approuver, refuser', () => {
     expect((await h.bien('groupe'))['repliesLeft']).toMatchObject([{ name: 'Bureau' }]);
     expect(JSON.stringify(toSend)).not.toContain('La réponse, chiffrée');
   });
+
+  it('3. la proposition d’inviter dit chaque relais où quelque chose part, avec son avertissement : une coupure peut rester à l’ancien', async () => {
+    const h = await hote('Salon', relais.adresse);
+    const c = await nommer('Cuisine');
+    await entrerParRelais(h, c);
+    await h.fait('radier', '--membres', h.id('Cuisine'));
+    const neuf = await new RelaisDEssai().demarrer();
+    try {
+      await h.parLeCoeur((s) => setRelayAddress(s, neuf.adresse));
+      const p = await h.bien('inviter');
+      const avant = relais.requetes.length;
+      await h.fait('inviter');
+      expect(relais.requetes.length).toBeGreaterThan(avant);
+      expect(p['toSend'].map((e: { relay: string }) => e.relay).sort()).toEqual([relais.adresse, neuf.adresse].sort());
+      for (const ou of [neuf.adresse, relais.adresse]) expect(p['warning'].join(' '), ou).toContain(ou);
+    } finally {
+      await neuf.arreter();
+    }
+  });
 });
 
 describe('[niveau 2] #941 · radier, et ce qui reste à couper', () => {
