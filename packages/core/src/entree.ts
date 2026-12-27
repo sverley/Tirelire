@@ -138,9 +138,8 @@ function finir(store: LedgerStore, end: Fin): void {
 }
 
 /** L'invitation en cours, une fois oubliée celle qui est périmée. Une heure qui recule la périme aussi : on ne saurait plus la mesurer. */
-function enCours(store: LedgerStore): EnCours | undefined {
+function enCours(store: LedgerStore, now = store.now()): EnCours | undefined {
   const { current } = invitations(store);
-  const now = store.now();
   if (current && (now >= current.until || now < current.at)) finir(store, 'expired');
   const reponses = aRemettre(store);
   const restent = reponses.filter((r) => r.accepted || (now < r.until && now >= r.until - INVITATION_LIFE_MS));
@@ -209,6 +208,9 @@ export function nouvelleInvitation(store: LedgerStore, { kind, name, appAddress,
   const nom = name?.trim() || deviceName(store);
   return enTexte(INVITATION_HASH, { v: VERSION, dataset: store.datasetId, ...(nom ? { name: nom } : {}), by: instanceIdentity(store).id, secret, ...(relay ? { relay } : offer ? { offer } : {}) }, appAddress);
 }
+
+/** Oublie, à cette heure, le secret d'une invitation périmée, et un refus que personne n'a lu à temps (#941). */
+export const forgetExpiredInvitation = (store: LedgerStore, now: number): void => void enCours(store, now);
 
 /** Renonce à l'invitation en cours. Un accueil déjà donné part quand même. */
 export function cancelInvitation(store: LedgerStore): void {

@@ -10,7 +10,7 @@ import { datasetKey, needsNewInvitation, openSigned, relayRoomAt, sealWithKey, t
 import { instanceIdentity } from './identite.js';
 import { relayAddress, relayAddressProblem } from './invitation.js';
 import { holdsMemberList } from './membres.js';
-import { deposer, fermerAvec, lire, reglage, relaySync, RelayRoomClosed, tirerDuSalon, type RelayConfig } from './relais.js';
+import { deposer, fermerAvec, lire, reglage, relaySync, RelayRoomClosed, tirerDuSalon, type Reglage, type RelayConfig } from './relais.js';
 import { enterRoom } from './salons.js';
 import { CLE_RELAIS_DEPOSE, newSiteId } from './sauvegarde.js';
 import { FormatRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
@@ -18,6 +18,7 @@ import { FormatRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
 /** Ce que partagent ces échanges. */
 export interface EntryRelayOptions {
   redirect?: RelayConfig['redirect'];
+  beforeSending?: RelayConfig['beforeSending'];
   name?: string | undefined;
   signal?: AbortSignal | undefined;
   /** Montre les conflits avant que rien ne s'écrive (#224). */
@@ -38,7 +39,7 @@ function adresseValable(url: string): void {
  * clé et en `v: 1`, que lisent les appareils d'avant, et ne prend la clé neuve et la liste qu'ensuite. Si l'une des étapes manque, rien ne commence ; ce qui a
  * été lu reste acquis, et l'on peut réessayer. Sans clé ou sans relais, il commence sans rien envoyer.
  */
-export async function beginGroupThroughRelay(store: LedgerStore, { redirect, name, signal, show, received }: EntryRelayOptions = {}): Promise<void> {
+export async function beginGroupThroughRelay(store: LedgerStore, { redirect, beforeSending, name, signal, show, received }: EntryRelayOptions = {}): Promise<void> {
   if (holdsMemberList(store)) return;
   if (needsNewInvitation(store)) throw cleRemplacee();
   const key = datasetKey(store);
@@ -46,7 +47,7 @@ export async function beginGroupThroughRelay(store: LedgerStore, { redirect, nam
   if (!key || !relay) return beginGroup(store, { name });
   adresseValable(relay);
   const salon = relayRoomAt(store, relay);
-  const init = reglage(signal, redirect);
+  const init = reglage(signal, redirect, beforeSending);
   const continuer = () => {
     signal?.throwIfAborted();
     if (datasetKey(store) !== key || holdsMemberList(store)) throw new Error(`La clé a changé pendant l’échange. ${RIEN_COMMENCE}`);
@@ -70,7 +71,7 @@ export async function beginGroupThroughRelay(store: LedgerStore, { redirect, nam
 }
 
 /** Ce salon fermé porte-t-il l'annonce de cette instance : une fois précédente, dont la réponse n'est pas arrivée ? Le relais ne rend pas ses propres dépôts : elle se lit sous un autre nom. */
-async function annonceEstDIci(store: LedgerStore, { url }: RelayRoom, init: RequestInit): Promise<boolean> {
+async function annonceEstDIci(store: LedgerStore, { url }: RelayRoom, init: Reglage): Promise<boolean> {
   const { records } = await lire({ url, site: newSiteId() }, 0, init);
   return (await openDeposits(store, records)).some(({ message: m }) => (m as { type?: unknown; site?: unknown } | undefined)?.type === 'cle_remplacee' && (m as { site?: unknown }).site === store.siteId);
 }
@@ -87,7 +88,7 @@ export async function inviteThroughRelay(store: LedgerStore, url: string, option
   peutInviter(store);
   const salon = relayRoomAt(store, url);
   // Ce que l'instance y a déposé a pu expirer, en tout ou en partie : elle y redépose alors tout.
-  const { latest, oldest } = await lire(salon, Number.MAX_SAFE_INTEGER, reglage(options.signal, options.redirect));
+  const { latest, oldest } = await lire(salon, Number.MAX_SAFE_INTEGER, reglage(options.signal, options.redirect, options.beforeSending));
   if (latest > 0 && oldest !== 1)
     store.toutOuRien(() => {
       enterRoom(store, salon.url);
@@ -97,8 +98,8 @@ export async function inviteThroughRelay(store: LedgerStore, url: string, option
   return nouvelleInvitation(store, { kind: options.kind, name: options.name, ...(options.appAddress ? { appAddress: options.appAddress } : {}), relay: url });
 }
 
-async function synchroniserLeJeu(store: LedgerStore, url: string, { redirect, name, signal, show, received }: EntryRelayOptions): Promise<void> {
-  const r = await relaySync(store, { url, redirect }, name, signal, received, true, undefined, show);
+async function synchroniserLeJeu(store: LedgerStore, url: string, { redirect, beforeSending, name, signal, show, received }: EntryRelayOptions): Promise<void> {
+  const r = await relaySync(store, { url, redirect, beforeSending }, name, signal, received, true, undefined, show);
   if (r.standing) throw new FormatRefused(r.standing.status === 'removed' ? 'radie' : 'cle-remplacee', r.standing.text);
   if (r.keyReplaced) throw cleRemplacee();
 }
@@ -114,7 +115,7 @@ export interface EntryRelayView {
  * demande. À refaire tant que l'invitation est montrée ; interrompu, tout se reprend au suivant.
  */
 export async function serveEntryThroughRelay(store: LedgerStore, options: EntryRelayOptions = {}): Promise<EntryRelayView> {
-  const init = reglage(options.signal, options.redirect);
+  const init = reglage(options.signal, options.redirect, options.beforeSending);
   const { id } = instanceIdentity(store);
   const closed: string[] = [];
   let echec: { err: unknown } | undefined;
@@ -151,7 +152,7 @@ export async function serveEntryThroughRelay(store: LedgerStore, options: EntryR
 }
 
 /** Ce salon fermé porte-t-il la réponse de l'hôte : une fois précédente, dont le relais n'a pas pu dire qu'il l'avait ? */
-async function reponseEstDIci(secret: string, { url }: RelayRoom, id: string, init: RequestInit): Promise<boolean> {
+async function reponseEstDIci(secret: string, { url }: RelayRoom, id: string, init: Reglage): Promise<boolean> {
   const { records } = await lire({ url, site: newSiteId() }, 0, init);
   const auteurs = await Promise.all(records.map(({ envelope }) => openSigned(secret, envelope).then((s) => s.by, () => undefined)));
   return auteurs.includes(id);
@@ -168,10 +169,10 @@ export interface EntryProgress {
  * Un passage du nouveau au relais : lit la réponse, et sinon dépose sa demande, si elle n'y est pas. À refaire jusqu'à la réponse. Accueilli, il
  * lui reste à synchroniser (`relaySync`) : toutes les données sont au salon du jeu, et l'hôte l'y verra arriver.
  */
-export async function pursueEntryThroughRelay(store: LedgerStore, { redirect, signal }: Pick<EntryRelayOptions, 'redirect' | 'signal'> = {}): Promise<EntryProgress> {
+export async function pursueEntryThroughRelay(store: LedgerStore, { redirect, beforeSending, signal }: Pick<EntryRelayOptions, 'redirect' | 'beforeSending' | 'signal'> = {}): Promise<EntryProgress> {
   const d = demandeEnCours(store);
   if (!d?.relay) throw new FormatRefused('etranger', 'Aucune demande d’entrer par un relais n’est en cours sur cet appareil. Rien n’a changé.');
-  const init = reglage(signal, redirect);
+  const init = reglage(signal, redirect, beforeSending);
   const salon = salonDeRencontre(d.relay, d.secret, identiteDe(store, d).id);
   const continuer = () => {
     signal?.throwIfAborted();

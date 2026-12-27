@@ -162,6 +162,8 @@ export const CLE_SECRET_IDENTITE = 'identity_secret';
 export const CLE_MEMBRES = 'members';
 /** Clé, dans l'état de l'instance, des auteurs inconnus dont un dépôt au relais a été passé (#932). */
 export const CLE_AUTEURS_INCONNUS = 'unknown_authors';
+/** Clé, dans l'état de l'instance, du dernier passage connu de chaque membre (#941). */
+export const CLE_PASSAGES = 'last_seen';
 
 /** Clé, dans l'état de l'instance, des versions qu'un assistant a remplacées (#924, `retour.ts`) : un appareil les garde 90 jours. */
 export const CLE_COPIE = 'replaced_versions';

@@ -41,7 +41,7 @@ import { LIEU } from '#lieu';
 import { askForWaiting, assistantAuthor, coveredTogether, knowledgeOf, noteWaiting, rowsToSend, teaches, waitingField } from './assistants.js';
 import { bearsCopy, copyDue, copyToSend, noteRoomCopy, Reception } from './copie.js';
 import { datasetKey, keyFingerprint, needsNewInvitation, noteKeyReplaced, openEnvelope, openSigned } from './enveloppe.js';
-import { clockOwners, enteredThrough, entre, estRadie, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, onlyDevice, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
+import { clockOwners, enteredThrough, entre, estRadie, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, noteSeen, onlyDevice, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
 import { followAnnouncement, groupStanding, judgeAnnouncement, noteStanding, quittedRooms, relayOfRoom, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
 import { enterRoom, forgetRoom, noteReading, roomCopies, roomDeposited, roomMembers, roomRequest, type RoomReading } from './salons.js';
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_COPIES, CLE_RELAIS_DEPOSE, CLE_RELAIS_MEMBRES, CLE_RELAIS_RETIRE } from './sauvegarde.js';
@@ -121,7 +121,7 @@ export const TOO_RECENT_DEPOSIT_TEXT =
 
 /** Ce qu'une lecture retient des dépôts, avant d'en rien écrire. */
 interface Sorted {
-  read: Array<{ id: number; message: DataMessage | KeyReplacedMessage }>;
+  read: Array<{ id: number; message: DataMessage | KeyReplacedMessage; by?: string }>;
   /** Les numéros des dépôts illisibles, passés. */
   skipped: Set<number>;
   /** Les auteurs inconnus des dépôts passés, et combien il y en a. */
@@ -216,7 +216,7 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
             if (!quitted?.removed.has(d.signed!.by)) members = mergeMemberLists(members, list);
             sorted.lists.push(list);
           }
-          sorted.read.push({ id: d.id, message: lu });
+          sorted.read.push({ id: d.id, message: lu, ...(d.signed ? { by: d.signed.by } : {}) });
         } catch (err) {
           if (!(err instanceof FormatRefused)) throw err;
           if (err.reason === 'recent' && !quitted) {
@@ -390,7 +390,8 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     Object.assign(result, reception.assistants());
     const known = store.getKnowledge();
     const understood = read.filter((d) => !skipped.has(d.id));
-    for (const { message: m } of understood) {
+    for (const { message: m, by } of understood) {
+      noteSeen(store, by, m);
       if (m.type === 'demande') {
         store.notePeer(m.site, m.knowledge, m.name);
         const name = m.name || store.listPeers().find((p) => p.site === m.site)?.name;
@@ -491,6 +492,7 @@ export function receiveQuittedDeposits(store: LedgerStore, room: QuittedRoom, de
   return store.toutOuRien(() => {
     const bundles = lus.flatMap(({ id, message }) => (message.type === 'lignes' && message.site !== store.siteId ? [{ id, message }] : []));
     const reception = new Reception(store);
+    const refuses = new Set<number>();
     const waiting = applyInOrder(
       store,
       bundles,
@@ -500,12 +502,16 @@ export function receiveQuittedDeposits(store: LedgerStore, room: QuittedRoom, de
         result.conflicts.push(...r.conflicts);
         if (r.setAside) result.setAside = (result.setAside ?? 0) + r.setAside;
       },
-      () => result.skipped++,
+      ({ id }) => {
+        refuses.add(id);
+        result.skipped++;
+      },
     );
     waitForAssistants(store, waiting);
     Object.assign(result, reception.assistants());
     result.bundles = bundles.length;
     for (const m of read) result.heard.push({ site: m.site, ...clockOf(store, m) });
+    if (!room.past) for (const { id, by, message } of lus) if (!refuses.has(id)) noteSeen(store, by, message);
     const request = readRequest(store);
     let { missing } = request;
     const known = store.getKnowledge();

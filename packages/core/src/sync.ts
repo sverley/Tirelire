@@ -31,7 +31,7 @@ import { hasDatasetKey, noKey, openEnvelope, readOpened, sealMessage, type Envel
 import { parseTimestamp } from './hlc.js';
 import { instanceIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
-import { clockOwners, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersField, onlyDevice, removedAmong, type MemberList } from './membres.js';
+import { clockOwners, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersField, noteSeen, onlyDevice, removedAmong, type MemberList } from './membres.js';
 import { refuseRemoved, renewKey } from './radier.js';
 import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION, OLDEST_READ } from './schema.js';
@@ -436,18 +436,21 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
     const receive = async (opened: Opened) => {
       const { message, members } = readOpened(store, opened);
       const msg = message as SyncMessage;
+      const by = opened.signed?.by;
       if (isUnknownMessage(msg)) return;
       // L'autre ne sait pas lire ce que porte ce fichier (D100) : c'est lui qu'il faut mettre à jour.
       if (msg.version < store.formatMin)
         throw new FormatRefused('ancien', `L’autre appareil a une version de Tirelire trop ancienne pour ces données (format ${msg.version}, il faut ${store.formatMin}) : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.`);
       ahead = daysAhead(store, msg);
       if (msg.type === 'bye') {
+        noteSeen(store, by, msg);
         if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
         peerServed = true;
         return finish();
       }
       checkDataMessage(msg);
       checkSameDataset(store, msg);
+      if (msg.type === 'demande') noteSeen(store, by, msg);
       if (members) stopIfRemoved(store, members);
       peer = msg.site;
       peerName = msg.name ?? peerName;
@@ -463,6 +466,7 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
       } else {
         const res = await receiveShowing(() => {
           if (members) learnMembers(store, members);
+          noteSeen(store, by, msg);
           return receiveOrWait(store, msg, asked);
         });
         theirs = knowledgeUnion(theirs, msg.knowledge);
@@ -782,6 +786,7 @@ export async function receiveBundleFile(store: LedgerStore, text: string, signal
     store.toutOuRien(() => {
       const compromised = learn();
       const r = importBundle(store, bundle);
+      noteSeen(store, opened.signed?.by, bundle);
       if (compromised) renewKey(store);
       return r;
     }),
