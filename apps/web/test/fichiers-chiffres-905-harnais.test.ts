@@ -91,7 +91,7 @@ describe('[niveau 0] I7 · #905 · tout ce que l’application enregistre est ch
   it('1, 4 · un format refusé, et le format 11 : tels quels, avec la clé du jeu, et ce qui les rouvrira', async () => {
     for (const [clair, geste, dit, nom] of [
       [octets('ceci n’est pas une base'), 'Enregistrer ces données telles quelles', 'seule une version de Tirelire qui lit leur format, et les fichiers chiffrés, la rouvrira', /^tirelire-ancien-format\.tirelire$/],
-      [fichierV04(), 'Enregistrer une copie', 's\'ouvre avec cette version de Tirelire, pas avec l\'ancienne', /^tirelire-v0\.4-.*\.tirelire$/],
+      [fichierV04(), 'Enregistrer une copie', 's’ouvre avec cette version de Tirelire, pas avec l\'ancienne', /^tirelire-v0\.4-.*\.tirelire$/],
     ] as Array<[Uint8Array, string, string, RegExp]>) {
       const code = await avecPasskey();
       createInvitation(app.store);
