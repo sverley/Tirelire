@@ -14,7 +14,7 @@ import * as formes from '../src/formes.js';
 import * as coeur from '../src/index.js';
 import * as schema from '../src/schema.js';
 import { nonPortes, tables } from './formats-publies/decrire.js';
-import type { Ecart } from './formats-publies/ecarts.js';
+import { ECARTS, type Ecart } from './formats-publies/ecarts.js';
 import { differences, type Lectures } from './formats-publies/lectures.js';
 import { PUBLIES, type Publies } from './formats-publies/publies.js';
 import { simuler } from './formats-publies/simuler.js';
@@ -78,7 +78,7 @@ describe('[niveau 0] #821 · 2 à 5. Chaque référence due se relit', () => {
     expect(dit[0]).toContain(`v0.5 (fichier-17), le fichier · soldes · accounts[0].balance : ${avant} alors, ${apres} ici.`);
     const voulu: Ecart = { reference: 'fichier-17', lecture: 'soldes', ou: 'accounts[0].balance', avant, apres, issue: '#0' };
     // Inscrit, il passe ; un autre qui ne se constate pas se retire.
-    expect(await relire(ICI, sqlJs, { lecteur, ecarts: [voulu, { ...voulu, avant: avant + 1 }] })).toEqual([expect.stringContaining('ne se constate plus')]);
+    expect(await relire(ICI, sqlJs, { lecteur, ecarts: [...ECARTS, voulu, { ...voulu, avant: avant + 1 }] })).toEqual([expect.stringContaining('ne se constate plus')]);
   }, 60_000);
 
   it('une ligne perdue, une valeur ou une horloge changée se nomment', async () => {
