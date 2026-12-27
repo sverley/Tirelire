@@ -55,7 +55,7 @@ export function newDatasetKey(): string {
 }
 
 /** La clé que l'instance tient pour le jeu de données de son fichier, s'il en a une. */
-export function datasetKey(store: LedgerStore): string | undefined {
+export function datasetKey(store: Pick<LedgerStore, 'getLocal'>): string | undefined {
   const cle = store.getLocal(CLE_DU_JEU);
   return isDatasetKey(cle) ? cle : undefined;
 }

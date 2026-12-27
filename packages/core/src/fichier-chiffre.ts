@@ -14,7 +14,7 @@
 import { LIEU } from '#lieu';
 import { BUDGET_JSON_FORMAT } from './budget-json.js';
 import { auHasard, chiffrer, compresser, dechiffrer, decompresser, deriver, enc, fromBase64Url, TAILLE_CLE, TAILLE_IV, toBase64Url, type Chiffre } from './chiffrement.js';
-import { isDatasetKey, keyFingerprint } from './enveloppe.js';
+import { datasetKey, isDatasetKey, keyFingerprint } from './enveloppe.js';
 import { datasetKeys } from './radier.js';
 import type { LedgerStore } from './store.js';
 
@@ -197,11 +197,14 @@ export function readFileKind(contenu: Uint8Array | string): FileKind {
 
 // ── Ouvrir ────────────────────────────────────────────────────────────────────────────────────
 
-/**
- * Les clés que cette instance tient de son jeu, pour fermer et ouvrir ses fichiers ; aucune si elle n'est pas reliée. Celle
- * d'aujourd'hui vient d'abord, et c'est elle qui ferme ; celles d'avant ouvrent ce qui a été fermé avec elles (#923).
- */
-export function datasetFileKeys(store: LedgerStore): FileKey[] {
+/** Ce qui ferme un fichier de ce jeu : sa clé d'aujourd'hui, et elle seule, car un appareil radié tient celles d'avant ; rien si l'instance n'est pas reliée. */
+export function datasetFileKeys(store: Pick<LedgerStore, 'getLocal'>): FileKey[] {
+  const cle = datasetKey(store);
+  return cle === undefined ? [] : [{ jeu: cle }];
+}
+
+/** Ce qui ouvre un fichier de ce jeu : sa clé d'aujourd'hui, puis celles d'avant, qui ont pu le fermer (#923). */
+export function datasetOpeningKeys(store: Pick<LedgerStore, 'getLocal'>): FileKey[] {
   return datasetKeys(store).map(({ key }) => ({ jeu: key }));
 }
 

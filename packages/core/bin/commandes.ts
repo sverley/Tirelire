@@ -712,7 +712,7 @@ import {
   readArbitration,
   withProposalsKept,
   readPeriodBudget,
-  datasetFileKeys,
+  datasetOpeningKeys,
   isRescueCode,
   openSealedFile,
   readFileKind,
@@ -939,7 +939,7 @@ async function ouvrirLaSource(chemin: string, octets: Uint8Array, travail: strin
   const lu = readFileKind(octets);
   if (lu.kind !== 'sealed') return { kind: lu.kind, bytes: octets, sealed: false };
   try {
-    return { ...(await openSealedFile(octets, store ? datasetFileKeys(store) : [])), sealed: true };
+    return { ...(await openSealedFile(octets, store ? datasetOpeningKeys(store) : [])), sealed: true };
   } catch (err) {
     if (!(err instanceof SealedFileRefused)) throw err;
     if (err.reason !== 'aucune-cle') throw new Arret(1, `${chemin} : ${err.message}`);
@@ -1993,12 +1993,13 @@ const inviterDansLeGroupe = gesteDuGroupe('inviter', 'Donnez le chemin du fichie
   }
   const refus = relayAddressProblem(relais);
   if (refus) throw new Arret(1, `Le relais retenu ne peut pas servir. ${refus} Invitez sans relais (--sans-relais), ou changez d’adresse (synchroniser --relais <adresse>). Aucune invitation n’est faite, et rien n’est envoyé.`);
+  const envois = coeur.dataSendings(store, relais, nom);
   return {
     montre: {
       invitation: chemin,
       relay: relais,
-      warning: relayWarning(relais),
-      toSend: coeur.dataSendings(store, relais, nom),
+      warning: [...new Set([relais, ...envois.map((e) => e.relay)].flatMap(relayWarning))],
+      toSend: envois,
       text: `L’invitation porte l’adresse du relais, et ne se fait qu’une fois toutes ces données déposées là, chiffrées : celui qui entrera les y trouvera. Si le relais ne répond pas, il n’y a pas d’invitation ; --sans-relais en fait une sans rien envoyer. ${coeur.INVITATION_HARMLESS_TEXT}`,
       toReceive: 'Ce que les autres appareils ont déposé s’écrira dans le fichier.',
     },
@@ -6295,7 +6296,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier, sauf chiffré, dont rien ne se redit ; ou il est chiffré, et le fichier de travail n’est pas relié au même jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, readFileKind, datasetFileKeys, openSealedFile, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    fait: [verifierFichier, decrireProbleme, LedgerStore, readFileKind, datasetOpeningKeys, openSealedFile, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -7948,7 +7949,7 @@ export const COMMANDES: readonly Commande[] = [
       verifierFichier,
       LedgerStore,
       readFileKind,
-      datasetFileKeys,
+      datasetOpeningKeys,
       openSealedFile,
       lireBudgetJson,
       importerBudgetJson,
@@ -8683,7 +8684,7 @@ export const INTERNES: readonly Interne[] = [
   {
     raison: 'exception',
     dit: 'enregistrer un fichier chiffré (D107), l’exception d’I12 : la ligne de commande enregistre en clair, et n’ouvre un fichier chiffré que par la clé de son jeu',
-    fonctions: [coeur.sealFile],
+    fonctions: [coeur.sealFile, coeur.datasetFileKeys],
   },
   {
     raison: 'autre',

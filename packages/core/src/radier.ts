@@ -29,7 +29,7 @@ const texteDe = (octets: Uint8Array) => new TextDecoder('utf-8', { fatal: true }
 const RIEN = 'Rien n’a changé.';
 const refus = (raison: ConstructorParameters<typeof FormatRefused>[0], dit: string) => new FormatRefused(raison, `${dit} ${RIEN}`);
 
-function lire<T>(store: LedgerStore, cle: string): T | undefined {
+function lire<T>(store: Pick<LedgerStore, 'getLocal'>, cle: string): T | undefined {
   try {
     return (JSON.parse(store.getLocal(cle) ?? '') as T | null) ?? undefined;
   } catch {
@@ -40,7 +40,7 @@ const garderListe = (store: LedgerStore, cle: string, liste: readonly unknown[])
 
 // ── Les clés gardées ──────────────────────────────────────────────────────────────────────────
 
-function formerKeys(store: LedgerStore): string[] {
+function formerKeys(store: Pick<LedgerStore, 'getLocal'>): string[] {
   const v = lire<unknown>(store, CLE_CLES_GARDEES);
   return Array.isArray(v) ? v.filter(isDatasetKey) : [];
 }
@@ -56,7 +56,7 @@ export function keepFormerKeys(store: LedgerStore, keys: readonly string[]): voi
  * Les clés que l'instance tient pour son jeu, celle d'aujourd'hui d'abord, puis celles d'avant, chacune avec son `kid` : de quoi ouvrir un fichier `.tirelire`
  * fermé avec l'une d'elles. Celles d'avant ne ferment ni n'ouvrent aucun échange de données.
  */
-export function datasetKeys(store: LedgerStore): Array<{ kid: string; key: string }> {
+export function datasetKeys(store: Pick<LedgerStore, 'getLocal'>): Array<{ kid: string; key: string }> {
   const ici = datasetKey(store);
   return [...(ici ? [ici] : []), ...formerKeys(store)].map((key) => ({ kid: keyFingerprint(key), key }));
 }

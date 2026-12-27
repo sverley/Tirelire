@@ -25,7 +25,7 @@ const SYNCHRONISATION_DIRECTE = ['createAnswer', 'createEntryAnswer', 'enterDire
 const PROTECTION_DE_L_APPAREIL = [
   'ProfileRefused', 'closeProfileKey', 'fileKeyFromSecret', 'newProfileKey', 'newRescueCode', 'openProfileData', 'openProfileDataSync', 'openProfileKey', 'profileOpeners', 'sealProfileData', 'sealProfileDataSync',
 ];
-const FICHIER_CHIFFRE = ['sealFile'];
+const FICHIER_CHIFFRE = ['datasetFileKeys', 'sealFile'];
 const FONCTIONS_DE_L_EXCEPTION = [...SYNCHRONISATION_DIRECTE, ...PROTECTION_DE_L_APPAREIL, ...FICHIER_CHIFFRE];
 
 /**
