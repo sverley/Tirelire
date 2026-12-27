@@ -1,9 +1,10 @@
 /**
- * Tests du codeur de #932 que son harnais ne retient pas : la clé changée dans un groupe, et un tirage au hasard.
+ * Tests du codeur de #932 que son harnais ne retient pas : la clé changée dans un groupe, l'auteur devenu connu, un nom donné à
+ * l'appel, et un tirage au hasard.
  * Données et clés inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { changeDatasetKey, instanceIdentity, makeBundleFile, memberList, receiveBundleFile, relaySync, type LedgerStore } from '../src/index.js';
+import { changeDatasetKey, depositsDue, instanceIdentity, makeBundleFile, memberList, nextDeposit, receiveBundleFile, relaySync, type LedgerStore } from '../src/index.js';
 import { direct, ecrire, entrer, groupe, instance, lignes, noms, restaurer, SalonFerme } from './membres-932-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 
@@ -22,6 +23,56 @@ describe('[niveau 4] #932 · l’échange entier', () => {
     } finally {
       await relais.arreter();
     }
+  });
+
+  for (const voie of ['direct', 'fichier'])
+    it(`17. l’auteur devenu connu d’abord ici ou au relais : un échange ${voie} avec qui n’a pas ses lignes n’éteint pas la demande`, async () => {
+      for (const appris of ['ici', 'au relais']) {
+        const [b, d, e] = (await groupe('b', 'd', 'e')) as [LedgerStore, LedgerStore, LedgerStore];
+        const salon = new SalonFerme();
+        await salon.calmer(b, d, e);
+        const c = await instance('c');
+        entrer(e, c);
+        ecrire(c, 'de c');
+        await salon.synchroniser(c);
+        await salon.synchroniser(b);
+        if (appris === 'ici') entrer(b, c);
+        else {
+          salon.expirer();
+          await salon.deposer(e);
+          await salon.lire(b); // rien n'est encore déposé
+        }
+        expect(noms(b)).toEqual([]);
+        if (voie === 'direct') for (const r of await direct(d, b)) expect(r.status).toBe('fulfilled');
+        else await receiveBundleFile(b, await fichier(d));
+        expect(depositsDue(b, salon.room).request).toBe(true);
+        await salon.calmer(b, c);
+        expect([appris, noms(b)]).toEqual([appris, ['de c']]);
+      }
+    });
+
+  it('17. la réponse d’un autre salon n’éteint pas la demande à faire dans celui où l’auteur a déposé', async () => {
+    const [b, d] = (await groupe('b', 'd')) as [LedgerStore, LedgerStore];
+    const [ici, ailleurs] = [new SalonFerme(), new SalonFerme('https://ailleurs.exemple.fr/r/essai')];
+    await ici.calmer(b, d);
+    const c = await instance('c');
+    entrer(d, c);
+    ecrire(c, 'de c');
+    await ici.calmer(b, c);
+    await ailleurs.calmer(b, d);
+    expect([noms(b), memberList(b)]).toEqual([[], memberList(d)]);
+    await ici.calmer(b, c);
+    expect(noms(b)).toEqual(['de c']);
+    await ailleurs.calmer(b, d); // b y porte ce qu'il vient d'apprendre
+    for (const s of [ici, ailleurs]) expect(await s.calmer(b, c, d).then(() => s.calmer(b, c, d))).toBe(1);
+  });
+
+  it('15. un nom neuf donné à l’appel s’annonce comme il se dépose', async () => {
+    const [a, b] = (await groupe('a', 'b')) as [LedgerStore, LedgerStore];
+    const salon = new SalonFerme();
+    await salon.calmer(a, b);
+    expect(depositsDue(a, salon.room, 'neuf')).toEqual({ rows: 0, request: false, members: true });
+    expect(nextDeposit(a, 'neuf')?.message.type).toBe('lignes');
   });
 
   it('au hasard : entrées, écritures, restaurations, expirations, salon vidé, deux relais, directs et fichiers ; tout converge et se calme', async () => {

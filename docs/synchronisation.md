@@ -542,8 +542,10 @@ lui, et les deux le disent.
   ou après lui. La liste d'un auteur que l'un d'eux dit radié n'apprend rien.
 - **Un dépôt d'un auteur inconnu se passe** : rien n'en est écrit ni appris, les suivants se lisent, et le résultat le compte à
   part des illisibles. L'instance retient cet auteur, à côté du fichier. Elle demande ce qu'il portait la première fois
-  qu'elle le passe, puis de nouveau quand elle le connaît, même si une demande a déjà eu sa réponse : qui a répondu pouvait ne
-  pas le connaître non plus. Entre les deux, ses autres dépôts ne font rien demander : il répondrait à chaque demande, et
+  qu'elle le passe, puis de nouveau quand elle le connaît, dans chaque salon où elle est allée, même si une demande a déjà eu sa
+  réponse : qui a répondu pouvait ne pas le connaître non plus. Seul un `lignes` du salon qui répond à cette dernière demande
+  l'éteint : un échange direct ou un paquet par fichier, dont celui qui a fait connaître l'auteur, peut ne pas apporter ces
+  lignes, et rien ne le dirait. Entre les deux, ses autres dépôts ne font rien demander : il répondrait à chaque demande, et
   personne ne le lirait.
 - **Une `demande` d'un membre qui sait plus** que l'instance, une fois tout lu, fait demander ce qu'il a de plus : il a pu
   passer la demande de l'instance, tant qu'il ne la connaissait pas.

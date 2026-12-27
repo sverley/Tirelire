@@ -266,7 +266,7 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     if (reading?.restart) forgetRoom(store);
     const cursor = lastDepositRead(store);
     // La liste se lit avant les lignes, et même si elles attendent (#932).
-    const met = lists.length > 0 && learnMembers(store, lists.reduce(mergeMemberLists));
+    if (lists.length) learnMembers(store, lists.reduce(mergeMemberLists));
     noteRoomMembers(store, lists);
     const asked = readRequest(store).knowledge;
     // Un paquet que les autres rendent applicable s'applique, quel que soit leur ordre.
@@ -284,7 +284,7 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
           return false;
         }
         if (asked && knowledgeCovers(asked, b.base)) {
-          const { missing: _repondu, ...rest } = readRequest(store);
+          const { missing: _repondu, passed: _passe, ...rest } = readRequest(store);
           writeRequest(store, rest);
         }
         result.applied += r.applied;
@@ -311,8 +311,8 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     const { id, knowledge: _asked, at, ...need } = request;
     const followed = id !== undefined && [...read.map((d) => d.id), ...skipped].some((d) => d > id);
     // Ce qui a disparu sans être lu, ou ne se lit pas, pouvait porter n'importe quoi.
-    // Ce qu'un auteur inconnu portait se demande la première fois qu'on le passe, puis quand il est connu.
-    if (notePassedAuthors(store, unknown) || met || erased > cursor || skipped.size) need.wanted = true;
+    // Ce qu'un auteur inconnu portait se demande la première fois qu'on le passe ; quand il est connu, `learnMembers` l'a fait demander.
+    if (notePassedAuthors(store, unknown) || erased > cursor || skipped.size) need.wanted = true;
     // Qui arrive et a lu tout ce qui a jamais été déposé ici, dont un état entier, n'attend plus rien (#31).
     else if (need.arrival && !erased && !waiting.length && !unknown.length && tooRecent === undefined && bundles.some((d) => !Object.keys(d.message.base).length)) need.wanted = false;
     // Ce qui attend et porte du nouveau manque ; ce qui n'en porte pas n'est pas un manque.
@@ -352,11 +352,11 @@ const requestDue = (request: PendingRequest) => !!request.arrival || (restNeeded
  * Ce que l'instance a à déposer dans ce salon d'après ce qu'elle en retient, sans rien y lire ni rien changer :
  * les lignes de ses changements, si une demande part et, dans un groupe, si un changement de la liste des membres part
  * (#932). La lecture qui précède tout dépôt peut encore y changer
- * quelque chose. Rien dans le salon d'une clé remplacée.
+ * quelque chose. Rien dans le salon d'une clé remplacée. `name` : le nom que `nextDeposit` recevrait.
  */
-export function depositsDue(store: LedgerStore, room: string): { rows: number; request: boolean; members?: true } {
+export function depositsDue(store: LedgerStore, room: string, name?: string): { rows: number; request: boolean; members?: true } {
   if (needsNewInvitation(store)) return { rows: 0, request: false };
-  return { rows: store.rowsNewerThan(JSON.parse(roomDeposited(store, room) ?? '{}') as Knowledge).length, request: requestDue(roomRequest(store, room)), ...(membersDue(store, roomMembers(store, room)) ? { members: true } : {}) };
+  return { rows: store.rowsNewerThan(JSON.parse(roomDeposited(store, room) ?? '{}') as Knowledge).length, request: requestDue(roomRequest(store, room)), ...(membersDue(store, roomMembers(store, room), name) ? { members: true } : {}) };
 }
 
 /**

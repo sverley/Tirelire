@@ -25,8 +25,8 @@ export interface RoomReading {
 const DU_SALON = [CLE_RELAIS_RETIRE, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_DEPOSE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_MEMBRES];
 interface SalonRange {
   local: Record<string, string>;
-  /** La demande déposée dans ce salon. Ce qui manque, lui, manque partout. */
-  asked: Pick<PendingRequest, 'id' | 'knowledge' | 'at'>;
+  /** La demande déposée dans ce salon, et si ce qu'un auteur alors inconnu y a déposé est à demander. Ce qui manque, lui, manque partout. */
+  asked: Pick<PendingRequest, 'id' | 'knowledge' | 'at' | 'passed'>;
 }
 
 function lesAutres(store: LedgerStore): Record<string, SalonRange> {
@@ -63,7 +63,7 @@ export function roomRequest(store: LedgerStore, room: string): PendingRequest {
   const ici = store.getLocal(CLE_RELAIS_SALON);
   const request = readRequest(store);
   if (ici === undefined || ici === room) return request;
-  const { id: _id, knowledge: _knowledge, at: _at, ...need } = request;
+  const { id: _id, knowledge: _knowledge, at: _at, passed: _passed, ...need } = request;
   return { ...need, ...lesAutres(store)[room]?.asked };
 }
 

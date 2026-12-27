@@ -536,6 +536,11 @@ export interface PendingRequest {
   arrival?: boolean;
   /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
   missing?: Knowledge;
+  /**
+   * Un auteur dont un dépôt avait été passé est maintenant connu (#932) : ce qu'il portait est à demander dans ce salon. Seul un dépôt
+   * qui répond à la demande l'éteint : en direct ou par fichier, qui répond peut ne pas l'avoir, et rien ne le dirait.
+   */
+  passed?: boolean;
   /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit, ou que le relais l'a effacée. */
   id?: number;
   knowledge?: Knowledge;
@@ -546,7 +551,7 @@ export interface PendingRequest {
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(d.arrival === true ? { arrival: true } : {}), ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
+    return { wanted: d.wanted === true, ...(d.arrival === true ? { arrival: true } : {}), ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(d.passed === true ? { passed: true } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
   } catch {
     return { wanted: false };
   }
@@ -554,18 +559,21 @@ export function readRequest(store: LedgerStore): PendingRequest {
 
 /** La même demande, à déposer de nouveau. */
 export function renewRequest(store: LedgerStore): void {
-  const { wanted, missing } = readRequest(store);
-  writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
+  const { wanted, missing, passed } = readRequest(store);
+  writeRequest(store, { wanted, ...(missing ? { missing } : {}), ...(passed ? { passed } : {}) });
 }
 
 /**
- * Demande de nouveau le reste, même si une demande attend déjà ou a reçu une réponse, dans tous les salons (#932) : qui
- * a répondu a pu passer, comme l'instance, ce qu'un auteur alors inconnu avait déposé.
+ * Fait demander ce qu'un auteur jusque-là inconnu avait déposé, même si une demande attend déjà ou a reçu une réponse, dans
+ * chaque salon (#932) : qui a répondu a pu le passer, comme l'instance, ou ne pas être dans le même salon que lui.
  */
 export function askAgain(store: LedgerStore): void {
   const { id: _id, knowledge: _knowledge, ...need } = readRequest(store);
-  writeRequest(store, { ...need, wanted: true });
-  forgetInOtherRooms(store, ['id', 'knowledge', 'at']);
+  writeRequest(store, { ...need, passed: true });
+  changeOtherRooms(store, (asked) => {
+    for (const k of ['id', 'knowledge', 'at'] as const) delete asked[k];
+    asked.passed = true;
+  });
 }
 
 /** L'instance rejoint le jeu par le relais : une demande est à déposer, même si l'une attend déjà (#31). */
@@ -575,16 +583,16 @@ export function noteArrival(store: LedgerStore): void {
 
 /** Manque-t-il encore quelque chose ? */
 export function restNeeded(d: PendingRequest): boolean {
-  return d.wanted || d.missing !== undefined;
+  return d.wanted || d.missing !== undefined || d.passed === true;
 }
 
-/** Oublie, dans les autres salons (`salons.ts`), cela de la demande qui y est déposée. */
-function forgetInOtherRooms(store: LedgerStore, what: Array<'id' | 'knowledge' | 'at'>): void {
+/** Change ce que l'instance retient de sa demande dans chacun des autres salons (`salons.ts`). */
+function changeOtherRooms(store: LedgerStore, change: (asked: Partial<PendingRequest>) => void): void {
   const ranges = store.getLocal(CLE_RELAIS_AUTRES);
   if (ranges === undefined) return;
   try {
-    const autres = JSON.parse(ranges) as Record<string, { asked: PendingRequest }>;
-    for (const { asked } of Object.values(autres)) for (const k of what) delete asked[k];
+    const autres = JSON.parse(ranges) as Record<string, { asked: Partial<PendingRequest> }>;
+    for (const { asked } of Object.values(autres)) change(asked);
     const json = JSON.stringify(autres);
     if (json !== ranges) store.setLocal(CLE_RELAIS_AUTRES, json);
   } catch {
@@ -596,7 +604,7 @@ function forgetInOtherRooms(store: LedgerStore, what: Array<'id' | 'knowledge' |
 export function writeRequest(store: LedgerStore, { at, ...request }: PendingRequest): void {
   const d: PendingRequest = restNeeded(request) && at !== undefined ? { ...request, at } : request;
   // Depuis quand elle est sans réponse.
-  if (!restNeeded(d)) forgetInOtherRooms(store, ['at']);
+  if (!restNeeded(d)) changeOtherRooms(store, (asked) => delete asked.at);
   const json = restNeeded(d) || d.arrival || d.id !== undefined ? JSON.stringify(d) : undefined;
   if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
 }

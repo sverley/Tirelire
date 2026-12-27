@@ -187,20 +187,19 @@ function lireTexte(texte: string | undefined): MemberList {
 /** L'instance tient-elle une liste ? Elle échange alors en `v: 2`, et seulement ainsi. */
 export const holdsMemberList = (store: LedgerStore): boolean => store.getLocal(CLE_MEMBRES) !== undefined;
 
-/** Retient cette liste. Rend vrai si un auteur dont un dépôt avait été passé est maintenant connu : ce qu'il portait se demande alors de nouveau. */
-function garder(store: LedgerStore, list: MemberList): boolean {
+/** Retient cette liste. Si un auteur dont un dépôt avait été passé est maintenant connu, ce qu'il portait se demande de nouveau. */
+function garder(store: LedgerStore, list: MemberList): void {
   store.setLocal(CLE_MEMBRES, JSON.stringify(list));
   const passes = passedAuthors(store);
   const connus = passes.filter((p) => estConnu(list, p));
   const restent = passes.filter((p) => !connus.includes(p) && !estRadie(list, p.by));
   if (restent.length < passes.length) store.setLocal(CLE_AUTEURS_INCONNUS, restent.length ? JSON.stringify(restent) : undefined);
   if (connus.length) askAgain(store);
-  return connus.length > 0;
 }
 
-/** Fond dans la liste de l'instance celle qu'un `appareil` lui a envoyée. Rend ce que rend `garder`. */
-export function learnMembers(store: LedgerStore, list: MemberList): boolean {
-  return garder(store, mergeMemberLists(memberList(store) ?? readMemberList(undefined), list));
+/** Fond dans la liste de l'instance celle qu'un `appareil` lui a envoyée. */
+export function learnMembers(store: LedgerStore, list: MemberList): void {
+  garder(store, mergeMemberLists(memberList(store) ?? readMemberList(undefined), list));
 }
 
 /**
