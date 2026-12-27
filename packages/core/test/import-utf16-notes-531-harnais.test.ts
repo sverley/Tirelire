@@ -7,7 +7,7 @@
  * n'est de niveau 0, et le fichier n'est pas cité par `docs/gardes.md`.
  */
 import { describe, expect, it } from 'vitest';
-import * as XLSX from 'xlsx';
+import * as XLSX from '@e965/xlsx';
 import {
   RELEVE_ENCODAGE_INCONNU,
   alive,

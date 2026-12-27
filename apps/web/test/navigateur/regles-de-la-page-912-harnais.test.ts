@@ -151,7 +151,7 @@ describe.skipIf(!navigateur)('[niveau 2] #912 · les règles de la page', () => 
     const page = await ouvrirLExemple(site(complet));
     const dits = ecouter(page);
     await page.reload({ waitUntil: 'networkidle0' }); // tout ce que l'ouverture dit, l'écoute posée
-    const XLSX = createRequire(resolve(RACINE, '../../packages/core/package.json'))('xlsx');
+    const XLSX = createRequire(resolve(RACINE, '../../packages/core/package.json'))('@e965/xlsx');
     const lignes = [['Date', 'Libellé', 'Montant'], ['03/03/2026', 'BOULANGERIE INVENTEE', '-12,00'], ['04/03/2026', 'LIBRAIRIE INVENTEE', '-20,00']];
     const csv = join(essai, 'releve.csv');
     writeFileSync(csv, lignes.map((l) => l.join(';')).join('\n'));

@@ -64,8 +64,8 @@ Décline les principes 5.1 et 5.2.
 
 **Valeur** : deux ou trois instances qui partagent les clés de chiffrement convergent vers le même
 état, sans perte, en direct comme par un relais ; le relais ne rend à un appareil que ce que les
-autres ont déposé. Le relais garde un dépôt 90 jours, puis l'efface ; ce qu'il efface avant
-lecture se retrouve sans geste technique.
+autres ont déposé. Le relais garde un dépôt 90 jours, puis l'efface, ou plus tôt si un appareil du
+jeu le lui demande ; ce qu'il efface avant lecture se retrouve sans geste technique.
 
 ## I9 · Plusieurs distributions
 

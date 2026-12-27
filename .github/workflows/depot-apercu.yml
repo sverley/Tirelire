@@ -67,7 +67,7 @@ jobs:
       AVANT: ${{ github.event.changes.body.from }}
       APRES: ${{ github.event.pull_request.body }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           sparse-checkout: apps/hebergement
@@ -136,7 +136,7 @@ jobs:
       SHA: ${{ needs.demande.outputs.sha }}
       RAISON: ${{ needs.demande.outputs.raison }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           sparse-checkout: apps/hebergement
@@ -171,7 +171,7 @@ jobs:
       VERIFIER_CERTIFICAT: ${{ vars.TIRELIRE_FTP_VERIFIER_CERTIFICAT || 'oui' }}
     steps:
       # Les scripts de dépôt de `main`, jamais ceux de la branche (#155).
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           sparse-checkout: apps/hebergement
@@ -182,7 +182,7 @@ jobs:
         run: bash apps/hebergement/apercu.sh reglages > /dev/null
       # L'artefact `apercu-pr-<numéro>` de l'exécution de `ci.yml` que le job `demande` a vue verte.
       - name: Récupérer le site assemblé
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           name: apercu-pr-${{ github.event.pull_request.number }}
           run-id: ${{ needs.demande.outputs.run }}
@@ -269,7 +269,7 @@ jobs:
       RESULTAT: ${{ needs.depot.result }}
       LIEN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: main
           sparse-checkout: apps/hebergement
