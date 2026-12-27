@@ -514,5 +514,5 @@ async function lireLaRemise(store: LedgerStore, relais: string, init: RequestIni
       if (!(err instanceof FormatRefused)) throw err;
     }
   continuer();
-  return derniere !== undefined && followAnnouncement(store, derniere) === 'followed';
+  return derniere !== undefined && followAnnouncement(store, derniere, undefined, relais) === 'followed';
 }

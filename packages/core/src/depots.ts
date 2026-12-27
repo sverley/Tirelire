@@ -36,7 +36,7 @@
 import { LIEU } from '#lieu';
 import { datasetKey, keyFingerprint, needsNewInvitation, noteKeyReplaced, openEnvelope, openSigned } from './enveloppe.js';
 import { enteredThrough, entre, estRadie, isTrustedDevice, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
-import { followAnnouncement, groupStanding, judgeAnnouncement, noteStanding, quittedRooms, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
+import { followAnnouncement, groupStanding, judgeAnnouncement, noteStanding, quittedRooms, relayOfRoom, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
 import { enterRoom, forgetRoom, noteReading, roomDeposited, roomMembers, roomRequest, type RoomReading } from './salons.js';
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_MEMBRES, CLE_RELAIS_RETIRE } from './sauvegarde.js';
 import { FormatRefused, knowledgeCovers, knowledgeUnion, REFUSAL_MESSAGES, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult } from './store.js';
@@ -378,10 +378,10 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     noteReading(store, tooRecent !== undefined ? tooRecent - 1 : reading && !keyReplaced ? reading.latest : lastRead, reading);
     const key = datasetKey(store);
     if (sorted.announcement) {
-      followAnnouncement(store, sorted.announcement, 'current');
+      followAnnouncement(store, sorted.announcement, { room: reading?.room ?? '' });
       result.keyReplaced = needsNewInvitation(store);
     } else if (keyReplaced && key) noteKeyReplaced(store, key);
-    else if (compromised && isTrustedDevice(store)) renewKey(store);
+    else if (compromised && isTrustedDevice(store)) renewKey(store, undefined, reading && relayOfRoom(store, reading.room));
     const standing = groupStanding(store) ?? avant;
     // Une liste vient de lui apprendre qu'elle est radiée.
     if (standing?.status === 'removed' && !result.keyReplaced) {

@@ -208,6 +208,9 @@ function membreQuiRadie(store: LedgerStore): MemberList {
   refuseRemoved(store);
   const list = memberList(store);
   if (!list || !isTrustedDevice(store)) throw refus('inconnu', 'Seul un appareil de confiance de ce groupe peut radier un membre ou changer la clé.');
+  // Une annonce l'ignorait : elle n'est plus du groupe, et une clé d'elle seule l'en séparerait sans le dire.
+  const sort = groupStanding(store);
+  if (sort && sort.status !== 'closed') throw refus('cle-remplacee', sort.text);
   return list;
 }
 
@@ -250,19 +253,27 @@ export function changeGroupKey(store: LedgerStore): KeyChange {
   return bilan(store, []);
 }
 
-/** Tire une clé neuve, et prend cette liste avec elle ; `toutOuRien` autour. */
-export function renewKey(store: LedgerStore, list = memberList(store)!): void {
-  prendre(store, newDatasetKey(), list);
+/**
+ * Tire une clé neuve, et prend cette liste avec elle ; `toutOuRien` autour. `relay` : celui du salon quitté, si l'instance ne l'a pas encore retenu ; `avant` : la liste de ceux
+ * qui en tiennent la clé, si ce n'est pas celle d'ici.
+ */
+export function renewKey(store: LedgerStore, list = memberList(store)!, relay = relayAddress(store), avant = memberList(store)!): void {
+  prendre(store, newDatasetKey(), list, relay, false, avant);
+}
+
+/** Le relais où est ce salon : l'adresse que l'instance a retenue, si c'est la sienne. */
+export function relayOfRoom(store: LedgerStore, room: string): string {
+  const relay = room.replace(/\/r\/[^/]*$/, '');
+  const retenu = relayAddress(store);
+  return retenu !== undefined && retenu.replace(/\/+$/, '') === relay ? retenu : relay;
 }
 
 /**
  * Prend cette clé et cette liste à la place des siennes ; `toutOuRien` autour. Le salon quitté reste à couper, sauf s'il l'est déjà (`cut`, ou ce que l'instance en sait) ; la
  * clé quittée se garde ; ce qui manquait se demande au salon neuf, où tout l'état se dépose. Un assistant ne coupe rien et ne garde rien.
  */
-function prendre(store: LedgerStore, key: string, list: MemberList, cut = false): void {
+function prendre(store: LedgerStore, key: string, list: MemberList, relay: string | undefined, cut = false, avant = memberList(store)!): void {
   const old = datasetKey(store)!;
-  const relay = relayAddress(store);
-  const avant = memberList(store)!;
   const { wanted, missing, passed } = readRequest(store);
   if (relay && !cut && !needsNewInvitation(store) && isTrustedDevice(store) && !quittedRooms(store).some((r) => r.key === old)) {
     const { url } = roomAt(relay, old, store.siteId);
@@ -398,16 +409,17 @@ function lireAnnonce(store: LedgerStore, { by, kid, message }: Announcement): { 
 export type AnnouncementOutcome = 'followed' | 'known' | 'out';
 
 /**
- * Suit une annonce, d'un trait. `where` : le salon qu'elle ferme, celui de la clé d'ici (`current`) ou un salon déjà quitté, avec la liste d'alors ; rien, si elle
- * vient d'ailleurs. Une clé que l'instance sait remplacée ne revient jamais, ni l'ancienne liste.
+ * Suit une annonce, d'un trait. `where` : le salon qu'elle ferme, celui de la clé d'ici (son adresse) ou un salon déjà quitté, avec la liste d'alors ; rien, si elle
+ * vient d'ailleurs, et `relais` est alors celui dont l'instance se sert. Une clé que l'instance sait remplacée ne revient jamais, ni l'ancienne liste.
  *
  * Sous la clé neuve, la liste est celle de l'annonce. Y restent aussi les radiés connus d'ici, et ceux que l'instance avait elle-même fait entrer et que l'annonce ignorait :
  * elle leur remettra la clé. Si l'un des radiés d'ici a reçu cette clé, ou si l'instance en a radié depuis qu'elle a quitté ce salon et que l'annonce ne les dit pas,
  * la clé change à son tour, dans le même trait.
  */
-export function followAnnouncement(store: LedgerStore, a: Announcement, where?: 'current' | QuittedRoom): AnnouncementOutcome {
+export function followAnnouncement(store: LedgerStore, a: Announcement, where?: { room: string } | QuittedRoom, relais = relayAddress(store)): AnnouncementOutcome {
   return store.toutOuRien(() => {
-    const quitte = typeof where === 'object' ? where : undefined;
+    const quitte = where && 'key' in where ? where : undefined;
+    const ferme = where && !quitte;
     if (quitte) roomCut(store, quitte.key);
     if (quitte?.past || (quitte && a.by === instanceIdentity(store).id)) return 'known';
     const hors = (sort: SortGarde) => (noteStanding(store, sort), 'out' as const);
@@ -418,20 +430,21 @@ export function followAnnouncement(store: LedgerStore, a: Announcement, where?: 
     if ('damaged' in lu) return quitte ? 'known' : hors({ status: 'closed' });
     const { key, list, keys, replaced } = lu.carried;
     const ici = datasetKey(store)!;
-    if (key === ici || outdatedKeys(store).includes(keyFingerprint(key))) return where === 'current' ? hors({ status: 'closed' }) : 'known';
+    if (key === ici || outdatedKeys(store).includes(keyFingerprint(key))) return ferme ? hors({ status: 'closed' }) : 'known';
     const mienne = memberList(store)!;
     const moi = instanceIdentity(store).id;
     const connus = { members: mienne.members.filter((m) => entre(list, m.id)), removed: mienne.removed };
     const ignores = mienne.members.filter((m) => m.by === moi && m.id !== moi && !entre(list, m.id) && !estRadie(list, m.id));
     const neuve = mergeMemberLists(list, { ...connus, members: [...connus.members, ...ignores] });
     const depuis = quitte ? mienne.removed.filter((r) => !estRadie(quitte.list, r.id) && !estRadie(list, r.id)) : [];
-    const relay = quitte?.relay ?? relayAddress(store);
-    prendre(store, key, neuve, where === 'current');
+    const relay = where ? ('room' in where ? relayOfRoom(store, where.room) : where.relay) : relais;
+    prendre(store, key, neuve, relay, ferme);
     noteReplacedFingerprints(store, replaced);
     keepFormerKeys(store, keys);
     if (!isTrustedDevice(store)) return 'followed';
     if (relay && ignores.length) garderListe(store, CLE_REMISES, [...handovers(store).filter((r) => !ignores.some((m) => m.id === r.to)), ...ignores.map((m) => ({ to: m.id, relay }))]);
-    if (depuis.length || removedAmong(list, mienne)) renewKey(store);
+    // Un radié d'ici qui tient la clé reçue a pu en changer encore : ce qu'il annonce au salon de celle-ci se lit d'après la liste qui la portait.
+    if (depuis.length || removedAmong(list, mienne)) renewKey(store, undefined, relay, list);
     return 'followed';
   });
 }
@@ -536,12 +549,19 @@ export async function readKeyAnnouncement(store: LedgerStore, texte: string): Pr
     const e: unknown = keys.find((k) => estUnObjet(k) && k['kid'] === kid);
     return estUnObjet(e) ? [{ kid, key, e }] : [];
   })[0];
-  if (!tenue) throw refus('autre-cle', PAS_POUR_ICI);
+  if (!tenue) {
+    // Un assistant ne garde pas les clés d'avant, mais les sait remplacées : une annonce qui ne porte qu'elles arrive en retard.
+    const depassees = outdatedKeys(store);
+    if (keys.length && keys.every((k) => estUnObjet(k) && depassees.includes(k['kid'] as string))) return { outcome: 'known' };
+    throw refus('autre-cle', PAS_POUR_ICI);
+  }
   const [iv, blob] = [fromBase64Url(tenue.e['iv']), fromBase64Url(tenue.e['blob'])];
   const cle = iv && blob && dechiffrerSync(cleDuTexte(tenue.key), autourDuTexte(tenue.kid), { iv, blob });
   if (cle?.length !== TAILLE_CLE) throw abimee;
   const sous = toBase64Url(cle);
-  const signe = await openSigned(sous, envelope);
+  const signe = await openSigned(sous, envelope).catch((err: unknown) => {
+    throw err instanceof FormatRefused && err.reason === 'abime' ? abimee : err;
+  });
   const list = memberList(store);
   const a = list && judgeAnnouncement(list, store.datasetId, keyFingerprint(sous), signe);
   if (a === 'invalid' || a === undefined) throw abimee;
