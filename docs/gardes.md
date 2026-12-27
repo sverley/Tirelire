@@ -630,7 +630,8 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
+- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790) ;
+  ouvrir par la ligne de commande ce que l’application chiffre (#905).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 

@@ -7657,7 +7657,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused, coeur.ProfileRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
     ],
   },
   {
@@ -7666,12 +7666,17 @@ export const INTERNES: readonly Interne[] = [
     fonctions: [coeur.RelayRoomClosed],
   },
   {
-    raison: 'autre',
-    dit: 'la clé d’un profil, son code de secours et ce qu’elle chiffre (#903) : rien n’est encore protégé, aucun écran ni aucune commande ne s’en sert avant la tâche suivante (#904)',
+    raison: 'dette',
+    dit: 'la clé d’un profil et ce qu’elle chiffre (#903) : l’application chiffre ce que le navigateur garde (#908), la ligne de commande n’ouvre pas encore ce qui est chiffré (#905)',
     fonctions: [
-      coeur.newRescueCode, coeur.newProfileKey, coeur.closeProfileKey, coeur.profileOpeners, coeur.openProfileKey,
+      coeur.ProfileRefused, coeur.newProfileKey, coeur.closeProfileKey, coeur.openProfileKey,
       coeur.sealProfileData, coeur.openProfileData, coeur.sealProfileDataSync, coeur.openProfileDataSync,
     ],
+  },
+  {
+    raison: 'autre',
+    dit: 'le code de secours d’un profil et les façons d’ouvrir sa clé (#903) : aucun écran ne les appelle, et aucune commande n’ouvre encore ce qui est chiffré (#905)',
+    fonctions: [coeur.newRescueCode, coeur.profileOpeners],
   },
   {
     raison: 'autre',
