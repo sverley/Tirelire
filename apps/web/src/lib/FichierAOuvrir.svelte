@@ -30,7 +30,7 @@
         <SaisieDuCode bouton="Ouvrir avec le code" primaire={!donne.demande.passkey} occupe={donne.occupe} envoyer={(code) => donne.parCode(code)} />
       {/if}
       {#if donne.avis}<p class="err" role="alert">{donne.avis}</p>{/if}
-      <p class="small muted">Pour donner ces données à une autre personne, invitez-la depuis Synchronisation : ne lui donnez ni ce fichier, ni son code.</p>
+      <p class="small muted" style="margin-top:12px">Pour donner ces données à une autre personne, invitez-la depuis Synchronisation : ne lui donnez ni ce fichier, ni son code.</p>
       <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => donne.oublier()}>Renoncer</button></div>
     </section>
   {/key}
