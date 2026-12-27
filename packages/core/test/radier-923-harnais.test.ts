@@ -265,6 +265,22 @@ describe('[niveau 0] #923 · I7 · ce que lisent le radié, l’assistant et le 
       expect(cle(x)).not.toBe(cle(a));
     });
 
+  it('20. un radié que la première annonce ignorait l’apprend de qui l’avait fait entrer', async () => {
+    const [a, b] = (await c.groupe('a', 'b')) as [LedgerStore, LedgerStore];
+    const n = await instance('n');
+    entrer(b, n);
+    setRelayAddress(n, relais.adresse);
+    radier(b, n);
+    // A, qui ne sait rien de N, coupe le premier.
+    changeDatasetKey(a);
+    await c.sync(a);
+    expect((await c.sync(n)).standing).toMatchObject({ status: 'waiting', name: 'b' });
+    await c.sync(b);
+    expect((await c.sync(n)).standing).toMatchObject({ status: 'removed', by: id(b), name: 'b' });
+    expect(datasetKeys(n).map((k) => k.key)).not.toContain(cle(b));
+    expect(entres(b)).toEqual(['a', 'b']);
+  });
+
   it('25. ils se sont radiés l’un l’autre : rien ne part, et les deux le disent', async () => {
     const [a, b] = await cercle('a', 'b', 'x');
     radier(a, b);

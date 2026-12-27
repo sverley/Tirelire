@@ -69,21 +69,6 @@ describe('[niveau 4] #923 · radier et couper, au relais', () => {
     accordes(a, n);
   });
 
-  it('20. un radié que la première annonce ignorait l’apprend de qui l’avait fait entrer', async () => {
-    const [a, b] = (await c.groupe('a', 'b')) as [LedgerStore, LedgerStore];
-    const n = await instance('n');
-    entrer(b, n);
-    setRelayAddress(n, relais.adresse);
-    radier(b, n);
-    // A, qui ne sait rien de N, coupe le premier.
-    changeDatasetKey(a);
-    await c.sync(a);
-    expect((await c.sync(n)).standing).toMatchObject({ status: 'waiting', name: 'b' });
-    await c.sync(b);
-    expect((await c.sync(n)).standing).toMatchObject({ status: 'removed', by: id(b), name: 'b' });
-    expect(cle(n)).not.toBe(cle(b));
-  });
-
   it('16, 22. la clé abandonnée se coupe au relais d’ici, même si l’autre salon était à un autre', async () => {
     const [a, b] = (await c.groupe('a', 'b')) as [LedgerStore, LedgerStore];
     const ailleurs = await new RelaisDEssai().demarrer();
