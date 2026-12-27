@@ -1,9 +1,19 @@
 /**
- * #899 — ce que l'exemple gagne ne le surcharge pas (points 11 à 13), ne change pas ses chiffres (14 à
- * 16), et ce que l'assistant en fait (17 à 19). Les capacités elles-mêmes et les genres d'alerte (points
- * 1 à 10, 20 et 21) se vérifient dans `exemple-complet.test.ts` ; le budget des treize périodes (15) et les
- * soldes du 27 et du 28 août (14), dans `exemple-passe-898-harnais.test.ts`.
+ * Harnais d'audit de #899 — « L'exemple montre les capacités courantes » : ce que l'exemple gagne ne le
+ * surcharge pas (points 11 à 13), ne change pas ses chiffres (14 à 16), et ce que l'assistant et la ligne de
+ * commande en font (17 à 19). Les capacités et les genres d'alerte (points 1 à 10, 20 et 21) se vérifient dans
+ * `exemple-complet.test.ts` ; le budget des treize périodes (15) et les soldes du 27 et du 28 août (14), dans
+ * `exemple-passe-898-harnais.test.ts` ; ce que le raccourci dit à l'écran (17), dans
+ * `apps/web/test/raccourci-sous-categorie-899-ecran-harnais.test.ts`.
+ *
+ * Tests du codeur, retenus par l'auditeur, qui a ajouté ceux de la ligne de commande. Hors registre : ils gardent
+ * des décisions sur l'exemple et l'assistant (D43, D51, D53), de niveau 2 ; le nombre d'opérations et leurs
+ * libellés, de niveau 3.
  */
+import { mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
   accountBalance,
@@ -21,6 +31,7 @@ import {
   exampleLedger,
   indexLedger,
   JOUR_DE_L_EXEMPLE,
+  LedgerStore,
   montrerLeBrouillon,
   nouveauBrouillon,
   poserRaccourcis,
@@ -32,6 +43,7 @@ import {
   unallocated,
   type Ledger,
 } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
 
 const JOUR = JOUR_DE_L_EXEMPLE;
 const EN_COURS = budgetPeriodContaining(JOUR, 28);
@@ -39,8 +51,8 @@ const VEILLE = addDays(EN_COURS.start, -1);
 const l = exampleLedger();
 const compte = (g: Ledger, nom: string) => alive(g.accounts).find((a) => a.name === nom)!;
 
-describe('[niveau 4] #899 · 11 à 13 — lisible, sans surcharge', () => {
-  it('11. au plus 175 opérations, sans référence ni code dans leurs libellés', () => {
+describe('[niveau 2] #899 · 11 à 13 — lisible, sans surcharge', () => {
+  it('[niveau 3] 11. au plus 175 opérations, sans référence ni code dans leurs libellés', () => {
     expect(alive(l.operations).length).toBeLessThanOrEqual(175);
     for (const o of alive(l.operations)) expect(o.label).not.toMatch(/\d/);
   });
@@ -62,7 +74,7 @@ describe('[niveau 4] #899 · 11 à 13 — lisible, sans surcharge', () => {
   });
 });
 
-describe('[niveau 4] #899 · 14 à 16 — les chiffres', () => {
+describe('[niveau 2] #899 · 14 à 16 — les chiffres', () => {
   it('14. au 28 août, le compte courant et le livret gardent le non affecté qu’ils avaient avant la tâche : 3 385 € et 15 €', () => {
     const idx = indexLedger(l);
     expect(unallocated(compte(l, 'Compte courant'), l, idx, EN_COURS.start)).toBe(euros(3385));
@@ -82,7 +94,7 @@ describe('[niveau 4] #899 · 14 à 16 — les chiffres', () => {
   });
 });
 
-describe('[niveau 4] #899 · 17 à 19 — l’assistant', () => {
+describe('[niveau 2] #899 · 17 à 19 — l’assistant', () => {
   /** L'assistant ouvert sur un projet vierge au 6 septembre, ses raccourcis posés ; `demandes` : ceux-là seulement. */
   function assistant(demandes: Parameters<typeof poserRaccourcis>[2] = 'tous') {
     const projet = emptyLedger();
@@ -208,4 +220,35 @@ describe('[niveau 4] #899 · 17 à 19 — l’assistant', () => {
     expect(Object.fromEntries(plan.transfers.map((t) => [t.accountName, t.net]))).toMatchObject({ 'Livret A': euros(640), 'Carte enfants': euros(200) });
     expect([...new Set(readAlerts(g, { today: JOUR, count: 4 }).map((a) => a.code))].sort()).toEqual(['bankOrderDrift', 'bankOrderPartDrift', 'dueDateShortfall', 'forecastShortfall']);
   });
+});
+
+describe('[niveau 2] #899 · 17 et 18 — la ligne de commande rend ce que l’assistant et l’écran montrent', () => {
+  /** Un projet vierge, `prises` ajoutées comme par l'écran Catégories, puis ce que rend la commande. */
+  async function rendu(args: string[], prises: string[] = []) {
+    const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'vierge' });
+    for (const name of prises) store.upsert('categories', { id: `cat-${name}`, name, nature: 'expense' });
+    const cwd = mkdtempSync(join(tmpdir(), 'tirelire-899-'));
+    writeFileSync(join(cwd, 'budget.sqlite'), store.export());
+    store.close();
+    let sortie = '';
+    let erreur = '';
+    const code = await executer([args[0]!, 'budget.sqlite', '--date', JOUR, ...args.slice(1)], { cwd, sortie: (x) => (sortie += x), erreur: (x) => (erreur += x) });
+    expect(code, erreur).toBe(0);
+    return JSON.parse(sortie) as Record<string, any>;
+  }
+
+  it('17. le raccourci d’une sous-catégorie nomme sa parente, et celle d’ici sous laquelle elle se rangerait, si elle y est', async () => {
+    const ici = async (prises: string[]) => {
+      const raccourcis = (await rendu(['categories'], prises))['proposals'].shortcuts as any[];
+      return raccourcis.filter((r) => r.parentName).map((r) => [r.name, r.parentName, r.parentHere]);
+    };
+    expect(await ici([])).toEqual([['Courses', 'Alimentation', null], ['Marché', 'Alimentation', null]]);
+    expect(await ici(['Alimentation'])).toEqual([['Courses', 'Alimentation', 'cat-Alimentation'], ['Marché', 'Alimentation', 'cat-Alimentation']]);
+  }, 60_000);
+
+  it('18. « Épargne de précaution » se propose avec son montant sur chacun de ses deux comptes', async () => {
+    const tirelires = (await rendu(['propositions-budget', '--section', 'tirelires']))['shortcuts'].tirelires as any[];
+    const p = tirelires.find((x) => x.name === 'Épargne de précaution');
+    expect([p.openingBalance, p.openingBalances]).toEqual([euros(3200), [{ accountName: 'Livret A', amount: euros(2700) }, { amount: euros(500) }]]);
+  }, 60_000);
 });

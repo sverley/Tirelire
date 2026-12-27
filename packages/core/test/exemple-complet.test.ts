@@ -1,3 +1,5 @@
+// Harnais d'audit de #899, pour ses points 1 à 10, 20 et 21 : les deux dernières suites, tests du codeur retenus par
+// l'auditeur. Hors registre, au niveau 2 comme le reste du fichier, qui garde la même décision (D53).
 import { describe, expect, it } from 'vitest';
 import {
   ALERT_CODES,
@@ -170,7 +172,7 @@ const PASSE = lastPeriods(l, addDays(EN_COURS.start, -1), 7);
 const duPasse = ops.filter((o) => o.date >= PASSE[0]!.start && o.date < EN_COURS.start);
 const dans = (liste: Operation[], p: { start: string; end: string }) => liste.filter((o) => o.date >= p.start && o.date <= p.end);
 
-describe('[niveau 4] chaque capacité que l’exemple montre par ses opérations (D53, #899)', () => {
+describe('[niveau 2] chaque capacité que l’exemple montre par ses opérations (D53, #899)', () => {
   it('des automatismes, d’au moins trois catégories différentes : rejoués, ils ne changent rien ; retirés, chacun laisse des opérations non traitées', () => {
     const automatismes = alive(l.automations);
     expect(new Set(automatismes.map((a) => a.action.categoryId)).size).toBeGreaterThanOrEqual(3);
@@ -324,7 +326,7 @@ const GENRES: Record<AlertCode, 'montré' | { absent: string }> = {
   missingFlow: { absent: 'aucune occurrence attendue n’a manqué' },
 };
 
-describe('[niveau 4] chaque genre d’alerte est montré par l’exemple, ou absent avec sa raison (D53, #899)', () => {
+describe('[niveau 2] chaque genre d’alerte est montré par l’exemple, ou absent avec sa raison (D53, #899)', () => {
   const parus = new Set<AlertCode>(readAlerts(l, { today: asOf, count: 4 }).map((a) => a.code));
 
   it('chaque genre est déclaré, et une seule fois', () => {
