@@ -1,7 +1,6 @@
-/**
- * Test du codeur de #933, point 35 : un programme écrit d'après `docs/synchronisation.md` seul, sans rien du cœur, demande à
- * entrer, lit l'accueil et ouvre les données. Il n'emploie que `node:crypto` et `node:zlib`. Données et clés inventées (D84).
- */
+// Harnais d'audit de #933 : niveau 1, cité en entier par le registre (I8, docs/gardes.md). Test du codeur retenu par l'auditeur.
+// Point 35 du « Fait quand » : un programme écrit d'après `docs/synchronisation.md` seul demande à entrer, lit l'accueil et ouvre les données.
+// À part du reste, parce qu'il n'emploie que `node:crypto` et `node:zlib`, et rien du cœur, sinon pour l'hôte. Données et clés inventées (D84).
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, randomBytes, scryptSync, sign as signer, verify, type KeyObject } from 'node:crypto';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { expect, it } from 'vitest';
@@ -40,7 +39,7 @@ function ouvrir(secret: string, e: Objet) {
   return { by, message, tient: (sign: string) => verify(null, Buffer.from(`tirelire-enveloppe\n2\n${kid}\n${by}\n${message}`), publique('ed25519', sign), oct(sig)) };
 }
 
-it('[niveau 4] #933 · 35. un programme écrit d’après le document entre dans le groupe', async () => {
+async function entrer(accueil = 'tirelire/accueil/v1') {
   const h = await instance('h');
   ecrire(h, 'Courses');
   const texte = inviteToGroup(h, { kind: 'appareil', name: 'Hôte' });
@@ -64,8 +63,11 @@ it('[niveau 4] #933 · 35. un programme écrit d’après le document entre dans
   expect([m['type'], m['to'], m['request']]).toEqual(['accueil', moi, b64(createHash('sha256').update(demande).digest().subarray(0, 16))]);
   const kid = kidDe(secret);
   const commun = diffieHellman({ privateKey: cleSeal, publicKey: publique('x25519', m['epk']!) });
-  const accueil = JSON.parse(dechiffrer(hkdf(commun, `tirelire/accueil/v1\n${kid}\n${m['epk']}\n${seal}`, 32), m['iv']!, m['blob']!, `tirelire-accueil\n1\n${kid}\n${by}\n${moi}`).toString()) as { dataset: string; key: string; appareils: { members: Objet[] } };
-  expect([accueil.dataset, accueil.appareils.members.map((x) => x['id']).sort()]).toEqual([invitation['dataset'], [by, moi].sort()]);
-  const paquet = ouvrir(accueil.key, JSON.parse((await makeBundleFile(h)).text) as Objet);
+  const recu = JSON.parse(dechiffrer(hkdf(commun, `${accueil}\n${kid}\n${m['epk']}\n${seal}`, 32), m['iv']!, m['blob']!, `tirelire-accueil\n1\n${kid}\n${by}\n${moi}`).toString()) as { dataset: string; key: string; appareils: { members: Objet[] } };
+  expect([recu.dataset, recu.appareils.members.map((x) => x['id']).sort()]).toEqual([invitation['dataset'], [by, moi].sort()]);
+  const paquet = ouvrir(recu.key, JSON.parse((await makeBundleFile(h)).text) as Objet);
   expect([paquet.tient(m['sign']!), paquet.message]).toEqual([true, expect.stringContaining('Courses')]);
-});
+}
+
+it('[niveau 1] #933 · 35. un programme écrit d’après le document entre dans le groupe', () => entrer());
+it.fails('[niveau 1] témoin rouge · un programme qui dérive autrement la clé de l’accueil', () => entrer('tirelire/accueil/v0'));

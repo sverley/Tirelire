@@ -12,6 +12,15 @@ export const vierge = (siteId: string, now?: () => number) => LedgerStore.create
 export const rouvrir = (s: LedgerStore, now?: () => number) => LedgerStore.create({ sqlJs: SQL, bytes: s.export(), instance: JSON.parse(JSON.stringify(s.instanceState())), ...(now ? { now } : {}) });
 export const restaurer = (s: LedgerStore, octets: Uint8Array) => LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true, instance: instanceApresRemplacement(s.instanceState()) });
 
+export const lireCode = (texte: string) => JSON.parse(Buffer.from(texte.slice(texte.indexOf('=') + 1), 'base64url').toString()) as Record<string, unknown>;
+export const enCode = (etiquette: string, v: unknown) => etiquette + Buffer.from(JSON.stringify(v)).toString('base64url');
+export const inviter = (h: LedgerStore, kind: 'appareil' | 'assistant' = 'appareil') => inviteToGroup(h, { kind });
+/** `n` demande par texte ; rend ce que voit l'hôte. */
+export async function demander(h: LedgerStore, n: LedgerStore, invitation = inviter(h)) {
+  requestEntry(n, readEntryInvitation(invitation));
+  return readEntryRequest(h, await entryRequestText(n));
+}
+export const reponse = async (h: LedgerStore) => (await entryReplyText(h))!.text;
 export const approuver = (h: LedgerStore) => approveEntry(h, currentInvitation(h)!.asking!);
 
 /** Entre par texte ; rend la réponse lue. */
