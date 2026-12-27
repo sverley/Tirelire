@@ -29,12 +29,16 @@ export function clesDuProfilPourFermer(): FileKey[] {
   return moyensDuProfil().flatMap((par) => gardees.find((c) => c.par === par) ?? []).map(enCle);
 }
 
-/** Par quoi le profil s'ouvre aujourd'hui. Sa protection abîmée ne le dit plus (#906) : tout moyen dont il garde une clé. */
+/**
+ * Par quoi le profil s'ouvre aujourd'hui. Sa protection abîmée ne le dit plus (#906) : l'ordre de ses clés de
+ * fichier le dit, celle du code d'aujourd'hui en tête, et juste après celle de sa passkey, s'il en a une.
+ */
 function moyensDuProfil(): ProfileOpener[] {
   try {
     return profileOpeners(profilOuvert()!.fermee);
   } catch {
-    return ['code', 'passkey'];
+    const [premiere, seconde] = duProfil();
+    return seconde?.par === 'passkey' ? ['code', 'passkey'] : premiere ? [premiere.par] : [];
   }
 }
 

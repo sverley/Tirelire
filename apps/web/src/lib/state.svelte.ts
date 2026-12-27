@@ -876,6 +876,7 @@ class AppState {
     if (champ instanceof HTMLElement) champ.blur();
     window.getSelection()?.removeAllRanges();
     flushSync(); // dès maintenant : le geste qui suit ne trouve plus que l'écran verrouillé
+    if (window.scrollX || window.scrollY) window.scrollTo({ left: 0, top: 0, behavior: 'instant' }); // qui se montre par son début
   }
 
   /** « Verrouiller maintenant » : cette page, et toutes celles qui tiennent ce profil dans ce navigateur. */
@@ -925,7 +926,7 @@ class AppState {
     if (this.ready) this.ouvrirParAdresse();
     flushSync();
     if (quittee && quittee.vue === this.view && quittee.ouverture === this.ouverture) {
-      if (quittee.x || quittee.y) window.scrollTo({ left: quittee.x, top: quittee.y, behavior: 'instant' });
+      if (window.scrollX !== quittee.x || window.scrollY !== quittee.y) window.scrollTo({ left: quittee.x, top: quittee.y, behavior: 'instant' });
       if (quittee.champ instanceof HTMLElement && quittee.champ !== document.body) quittee.champ.focus({ preventScroll: true });
     }
   }
