@@ -434,7 +434,10 @@ payée à un autre montant (`dueDateAdjustment`), le matelas plein (`bufferFull`
 récurrent que les dépenses contredisent (`recurringAdjustment`) et le placement que l'argent ne suit pas
 (`placementAdjustment`) ; la période lue pour la marge sous le coussin (`cushionCut`). Pour
 `recurringAdjustment`, `dueDateAdjustment` et `placementAdjustment`, seul un refus s'enregistre : les accepter
-corrige le budget, sans réponse, et une réponse `accepted` y serait sans effet. Une contrainte de la table,
+corrige le budget, sans réponse, et une réponse `accepted` y serait sans effet. Pour `placementAdjustment`,
+`refused` ne dit pas un refus (#930) : l'utilisateur a répondu à la question « à quoi sert cet argent ? » —
+« je vais les virer », ou « à autre chose », qui écrit en plus une saisie sans la désigner ici —, et la question
+ne se repose pas tant que la réponse date du premier jour de la période précédente ou d'après. Une contrainte de la table,
 `adjustment_answers.id` : l'identifiant d'une réponse est `ajustement:<proposition>:<sujet>`, où le sujet est
 `tirelire_id` pour `deficitCatchUp`, `recurringAdjustment` et `placementAdjustment`, `period_start` pour
 `cushionCut`, et `need_id` pour les autres, si bien que deux instances qui répondent à la même
@@ -448,7 +451,7 @@ proposition d'ajustement.
 | `need_id` | TEXT | non | oui | établie | texte | `needs` | Le besoin concerné ; pour un déficit, le besoin qui le porte, s'il y en a un. |
 | `tirelire_id` | TEXT | non | oui | établie | texte | `tirelires` | La tirelire en déficit, ou celle dont le réel contredit la dotation ou le placement. |
 | `period_start` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | Le premier jour de la période lue, pour la marge sous le coussin. |
-| `response` | TEXT | oui | non | saisie | `accepted`, `refused` | — | Acceptée ou refusée. |
+| `response` | TEXT | oui | non | saisie | `accepted`, `refused` | — | Acceptée ou refusée ; pour `placementAdjustment`, `refused` dit que la question a sa réponse, sans changement de placement. |
 | `magnitude` | INTEGER | oui | non | établie | entier | — | L'ampleur de la proposition au geste, en centimes : la proposition revient quand la sienne la dépasse, sans le signe, de plus que le pas d'arrondi des ordres, ou change de signe. Signée pour `recurringAdjustment`, la dotation proposée moins celle du budget, et pour `dueDateAdjustment`, le montant payé moins le montant déclaré : négative pour une baisse. Pour `placementAdjustment`, l'écart de placement, positif. |
 | `date` | TEXT | oui | non | établie | date `AAAA-MM-JJ` | — | La date de lecture au geste. |
 | `operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie d'une acceptation écrite comme un lissage ; vide pour un refus ou une acceptation écrite comme une nouvelle version d'un besoin. |

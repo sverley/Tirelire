@@ -165,6 +165,8 @@ export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES
   const { coeur, executer } = code;
   const problemes: string[] = [];
   const constates = new Set<Ecart>();
+  /** Les références dont les chiffres ont été lus : un écart ne se constate, ou non, que sur elles. */
+  const relues = new Set<string>();
   const creer = (opts = {}) => coeur.LedgerStore.create({ sqlJs, siteId: 'cccccccccccc', ...opts });
   const nomDe = (genre: Genre, n: number) => `${quiAPublie(publies, genre, n).join(', ') || 'le code du moment'} (${genre}-${n})`;
 
@@ -178,6 +180,7 @@ export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES
   const chiffres = async (genre: Genre, n: number, par: string, octets: Uint8Array) => {
     const { luLe, lectures } = jsonDe<Lectures>(lecteur, `${genre}-${n}/lectures.json`);
     const lu = await lire(octets, executer, luLe, Object.fromEntries(Object.entries(lectures).map(([nom, l]) => [nom, l.commande])));
+    relues.add(`${genre}-${n}`);
     for (const [nom, { rendu }] of Object.entries(lectures)) comparer(genre, n, par, nom, rendu, lu.lectures[nom]!.rendu);
     if (lu.ecrits.length) problemes.push(`${nomDe(genre, n)}, ${par} : lire a écrit ${lu.ecrits.join(', ')}.`);
   };
@@ -225,7 +228,6 @@ export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES
     } else if (doitSeLire('budget', n) || ![n, coeur.BUDGET_JSON_VERSION].every((v) => new RegExp(`\\b${v}\\b`).test(importe.message))) problemes.push(`${nomDe('budget', n)}, le budget JSON ne se lit pas : ${importe.message}`);
     store.close();
   }
-  const relues = new Set((['fichier', 'budget'] as const).flatMap((g) => dues(publies, code, g).map((n) => `${g}-${n}`)));
   for (const e of ecarts) if (relues.has(e.reference) && !constates.has(e)) problemes.push(`ecarts.ts dit un écart qui ne se constate plus : ${e.reference} · ${e.lecture} · ${e.ou} (${e.issue}). Retirez-le.`);
   return problemes;
 }
