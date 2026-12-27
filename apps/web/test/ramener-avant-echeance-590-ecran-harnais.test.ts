@@ -30,7 +30,7 @@ describe('[niveau 2] #590 · points 8 et 9 — le retour à l’écran', () => {
     await ouvrirLApplication();
     await app.replaceWith(cas(1000, 'acc-principal'));
     await rendu();
-    await allerA('Bilan');
+    await allerAuBilan('Où j’en suis');
     expect(t(tous('main [data-remede]')[0])).toMatch(/^Couvert par 1.100,00.€ à ramener de « Livret » pour « Taxe » avant le .+\.$/);
     await allerAuBilan('À ajuster');
     const [retour, ...autres] = tous('main [data-retour]');

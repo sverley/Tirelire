@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { build, preview, type Plugin, type PreviewServer } from 'vite';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { exampleLedger, type Ledger } from '@tirelire/core';
-import { RACINE, allerÀ, cliquer, navigateur } from '../harnais.js';
+import { RACINE, allerÀ, cliquer, navigateur, choisirLecture } from '../harnais.js';
 import { JOUR, completEtLong } from '../graphiques-475-donnees.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
@@ -116,8 +116,9 @@ describe.skipIf(!navigateur)('[niveau 1] #475 · les graphiques sur un télépho
     await cliquer(page, '12 périodes');
     await mesures('Plan', 2);
     await allerÀ(page, 'Bilan');
+    await choisirLecture(page, 'Où j’en suis');
     await mesures('Où j’en suis', 3);
-    await cliquer(page, 'Ce qui a été dépensé');
+    await choisirLecture(page, 'Ce qui a été dépensé');
     await cliquer(page, 'Tout l’historique');
     // La ligne la plus profonde, ouverte : une même moyenne a la même longueur à tout niveau.
     await page.evaluate(() => {
