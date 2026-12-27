@@ -320,7 +320,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -655,8 +655,7 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790) ;
-  ouvrir par la ligne de commande ce que l’application chiffre (#905).
+- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 
@@ -792,7 +791,7 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
 
 ## C5 · Sans serveur, aucune sauvegarde n'est implicite
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packages/core/src/fichier-chiffre.ts`
 
 - **Harnais** · `packages/core/test/store.test.ts` — « survit à un export / réouverture » : le
   fichier exporté se rouvre à l'identique.
@@ -835,7 +834,7 @@ Chemins : `apps/web/android/**`, `apps/web/capacitor.config.ts`
 
 ## C8 · Les instances ne sont pas toutes à la même version
 
-Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages/core/src/store.ts`, `packages/core/src/sync.ts`
+Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages/core/src/store.ts`, `packages/core/src/sync.ts`, `packages/core/src/fichier-chiffre.ts`
 
 - **Harnais** · `apps/web/test/fichier-etat.test.ts` — « #196 · 6. un fichier étranger au format
   est refusé » : un fichier d'un format antérieur, une base sans le marqueur de Tirelire ou ce qui

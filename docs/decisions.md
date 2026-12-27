@@ -820,6 +820,10 @@ alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retir�
 n'est plus lue qu'à cette occasion. L'écart entre deux instances de versions différentes se tolère
 selon D100 (`format_min`).
 
+Le fichier chiffré (D107) porte sa propre version, celle de son enveloppe (`docs/format-fichier-chiffre.md`), à part de celle de ce
+qu'il porte : une version plus grande se refuse en demandant la mise à jour, et ce qu'une version publiée a enregistré reste ouvert,
+sous la même règle que le fichier (#940).
+
 Trois nombres le disent (#43), tous des versions du format : celle qui s'écrit, la plus ancienne qui suffit
 pour lire et modifier ce qui est écrit, et la plus ancienne qui se lit sans conversion. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
 `v1`, la dernière ne bouge plus. Une version plus grande que celle de l'application ne refuse donc rien à elle
@@ -2640,6 +2644,9 @@ le premier l'emporte (D23, D31), sans clé dans le fichier. Ils se lisent à la 
 sans étape de l'assistant ; un budget JSON qui ne les définit pas n'y change rien. La validation qui les
 change les rejoue tous sur les opérations, après l'aperçu de celles qui changeront (D22, D23, D33, I10).
 
+**Amendement du 27 décembre 2026 (#940) : un budget JSON peut être enveloppé.** Le fichier chiffré `.tirelire` (D107) le porte tel
+quel, sans que son format ni sa version changent ; en clair, il entre toujours.
+
 ### D94 · Une section par partie du budget, écrite une fois
 
 Chaque partie du budget — comptes, revenus et charges fixes, tirelires, catégories, et plus tard les
@@ -3587,9 +3594,10 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
 **Fait** : au cœur, la clé du profil, le code de secours et ce qui s'en chiffre (#903) ; dans la webapp, garder par profil et
 protéger ce qui est déjà là (#908) ; les écrans qui font protéger au premier lancement, et ouvrir ensuite à chaque chargement
 de la page, par la passkey ou par le code (#909). Protéger garde aussi, sous le profil, les clés tirées de ses secrets pour
-fermer les fichiers ; rien ne s'en sert encore.
+fermer les fichiers. Au cœur aussi, fermer et ouvrir un fichier enregistré, jeu ou budget, et la ligne de commande qui l'ouvre par
+la clé de son jeu (#940).
 
-**Reste dû** : les fichiers enregistrés (#905), en clair jusque-là ;
+**Reste dû** : dans l'application, enregistrer et ouvrir ces fichiers (#905), en clair jusque-là ;
 reverrouiller après un délai que l'on règle, et refaire la protection (#906) ; autoriser et radier un LLM ou un appareil,
 et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair ou rejoint par
 une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
@@ -3805,6 +3813,9 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
   LLM (D103), puis ce qui vaut pour qui travaille par la ligne de commande sur une machine. L'archive porte les
   deux ; la skill `lire-ecrire-fichier` y renvoie, et ne garde que ce qui est propre à une session du dépôt ; le
   copilote ne reçoit que la première.
+- **Un fichier chiffré** (D107, #940) ne s'ouvre que par la clé du jeu, à côté d'un fichier de travail relié comme un appareil :
+  jamais par un code ni par une passkey, qui se refusent. Chaque fichier reste tel qu'il est : le fichier chiffré n'est que lu, et
+  ce que la commande écrit reste en clair, ce qu'elle dit (« Garder chaque fichier tel quel », porteur, 26 décembre 2026, #902).
 - **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie
   à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel.
 

@@ -344,8 +344,8 @@ pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domain
 
 Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, et les fichiers chiffrés qu'on y enregistre,
 sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
-LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5). Aucun fichier ne s'ouvre encore avec lui
-(dette : #905).
+LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5). L'application n'enregistre encore aucun fichier qu'il
+ouvre (dette : #905).
 
 ## Jeu de données
 
@@ -357,7 +357,15 @@ seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux 
 
 Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a lit et modifie tout le jeu ; qui ne l'a
 pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, et se transmet par une
-invitation (D100, `docs/synchronisation.md`). À ne pas confondre avec la **clé du profil**, qui ne se partage pas.
+invitation (D100, `docs/synchronisation.md`). Elle ouvre aussi les **fichiers chiffrés** enregistrés de ce jeu. À ne pas
+confondre avec la **clé du profil**, qui ne se partage pas.
+
+## Fichier chiffré
+
+Un fichier `.tirelire` : un jeu de données ou un budget JSON que l'on a enregistré, chiffré avec une clé tirée au sort pour lui
+seul (D107, `docs/format-fichier-chiffre.md`). L'ouvrent le **code de secours** ou la **passkey** du profil qui l'a enregistré, ou
+la **clé** du jeu ; la ligne de commande ne l'ouvre que par celle-ci. À ne pas confondre avec un paquet, qui s'échange et
+que seule la clé du jeu ouvre. L'application n'en enregistre pas encore (dette : #905).
 
 ## Invitation
 
