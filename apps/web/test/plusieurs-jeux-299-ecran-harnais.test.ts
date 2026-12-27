@@ -6,7 +6,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, cliquerExactement, ecran, ouvrirLApplication, pause, rendu, rouvrirLApplication, saisir, t } from './ecran';
-import { aLaCategorie, bouton, categorie, champ, deuxJeux, donner, duPremier, garde, invite, magasin, ouvrir, page, presser, retenu, sansStockage } from './jeuxDEssai';
+import { abrisGardes, poserLeJeu, poserLeJeuDeLaPage, poserUnAbri } from './garde';
+import { aLaCategorie, bouton, categorie, champ, deuxJeux, donner, duPremier, garde, invite, ouvrir, page, presser, retenu, sansStockage } from './jeuxDEssai';
 import { ecrire, neuf } from './salonDEssai';
 
 beforeEach(async () => {
@@ -80,7 +81,7 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     expect(aLaCategorie('vacances')).toBe(true);
     await retenu();
     // Une autre page a ouvert le premier depuis : celle-ci, rechargée, garde le sien.
-    sessionStorage.setItem('tirelire.jeu', 'premier');
+    poserLeJeuDeLaPage('premier');
     await rouvrirLApplication();
     expect(app.jeu).toBe('premier');
     await retenu();
@@ -126,8 +127,7 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     categorie('vacances');
     await app.ecrireMaintenant();
     const second = app.jeu;
-    (await magasin('readwrite')).put(new Uint8Array(200), 'ledger.sqlite');
-    await pause();
+    poserLeJeu({ fichier: new Uint8Array(200) });
     await ouvrir('premier');
     expect(page()).toContain("Ces données ne s'ouvrent pas ici");
     await presser('Jeux de données');
@@ -146,8 +146,9 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     categorie('vacances');
     const second = app.jeu;
     await ouvrir('premier');
-    localStorage.setItem(`tirelire/jeu/${second}/abri/x`, '{}');
-    localStorage.setItem('tirelire/abri/y', '{}');
+    const inutile = { forme: 1, le: 1, marques: [], taille: 0, somme: 0, blocs: [], contenu: new Uint8Array(), instance: '{}' } as const;
+    poserUnAbri('x', { ...inutile, marques: [], blocs: [] }, second);
+    poserUnAbri('y', { ...inutile, marques: [], blocs: [] });
     await ecran('Jeux de données');
     let demande = '';
     window.confirm = (m) => ((demande = m!), false);
@@ -160,12 +161,12 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     window.confirm = () => true;
     await sansStockage(() => expect(app.retirerJeu(second)).rejects.toThrow(/refuse d’enregistrer.*rien n’a été effacé/));
     expect(await garde()).toEqual(avant);
-    expect(localStorage.getItem(`tirelire/jeu/${second}/abri/x`)).toBe('{}');
+    expect(abrisGardes(second)).toHaveLength(1);
     await app.relireLesJeux();
     await presser('Retirer « Jeu 2 » de cet appareil');
     await attendre(() => app.jeux.length === 1, 'le retrait');
     expect([app.nomDuJeu, aLaCategorie('foyer'), Object.keys(await garde()).length]).toEqual(['', true, 4]);
-    expect([localStorage.getItem(`tirelire/jeu/${second}/abri/x`), localStorage.getItem('tirelire/abri/y')]).toEqual([null, '{}']);
+    expect([abrisGardes(second).length, abrisGardes().length]).toEqual([0, 1]);
     await expect(app.retirerJeu('premier')).rejects.toThrow(/est ouvert/);
   });
 
