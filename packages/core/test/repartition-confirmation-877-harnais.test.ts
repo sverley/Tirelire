@@ -45,7 +45,12 @@ import { CHARGES, JOUR, PRINCIPAL, complement, divers, livre, op, recu, retour }
  * L'opération dont le cœur refuse d'écrire les parts, une fois proposées : aucune donnée connue ne produit ce refus dans un groupe,
  * le point 10 le force. La proposition, qui essaie d'écrire elle aussi (`proposees`), reste permise.
  */
-const force = vi.hoisted(() => ({ refusee: '' }));
+// Sans isolation (la nuit et les crochets), un autre fichier a pu charger ces modules avant : ils se rechargent, sans quoi
+// le remplacement ci-dessous ne prend pas (#864).
+const force = vi.hoisted(() => {
+  vi.resetModules();
+  return { refusee: '' };
+});
 vi.mock('../src/edit.js', async (original) => {
   const vrai = await original<typeof import('../src/edit.js')>();
   const editDivision: typeof vrai.editDivision = (l, id, ...reste) => {
