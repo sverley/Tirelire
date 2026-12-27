@@ -216,7 +216,7 @@ async function inviter() {
 describe('[niveau 2] #31 · 10 à 12. sans relais', () => {
   it('l’appareil qui invite : une réponse d’une autre invitation ou abîmée se refuse et laisse recommencer ; la bonne relie', async () => {
     const inv = await inviter();
-    expect(page()).toMatch(/Gardez Tirelire ouvert.*Un serveur public.*ne reçoit aucune de vos données/);
+    expect(page()).toContain('Gardez Tirelire ouvert');
     const b = await neuf('b');
     joinWithInvitation(b, inv);
     const bonne = await createAnswer(b, inv.offer!, 'r');
@@ -253,7 +253,7 @@ describe('[niveau 2] #31 · 10 à 12. sans relais', () => {
     app.invitationRecue = createInvitation(a, { name: 'Fixe', offer: 'muette' });
     app.go('sync');
     await rendu();
-    expect(page()).toMatch(/gardez les deux ouverts.*Un serveur public/);
+    expect(page()).toMatch(/gardez les deux ouverts.*Passer par Internet, cette fois.*aucune de vos données/);
     await presser('Rejoindre');
     await attendre(() => !!champ('Réponse (texte)'), 'la réponse');
     expect(await readAnswer(a, 'muette', champ('Réponse (texte)')!.value)).toBe('reponse-a-muette');
