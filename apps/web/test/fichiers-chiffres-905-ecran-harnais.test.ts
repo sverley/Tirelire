@@ -148,7 +148,7 @@ describe('[niveau 3] #905 · ce que les écrans disent et laissent choisir', () 
 
   it('15 · Réglages, Jeux de données et l’import d’un budget disent ce qui ouvre une copie, sans parler de SQLite ni d’exporter un fichier', async () => {
     await ecran('Réglages');
-    for (const dit of ['Elle est chiffrée', 'votre passkey ou le code de secours de cet appareil l\'ouvre', 'La sauvegarde la plus sûre est un second appareil relié']) expect(page()).toContain(dit);
+    for (const dit of ['Elle est chiffrée', 'votre passkey ou le code de secours de cet appareil l’ouvre', 'La sauvegarde la plus sûre est un second appareil relié']) expect(page()).toContain(dit);
     const lus = [page()];
     await ecran('Jeux de données');
     lus.push(page());

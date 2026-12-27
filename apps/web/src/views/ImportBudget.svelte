@@ -2,7 +2,7 @@
   Importer un budget (JSON) (#367) : un fichier choisi sur l'appareil, ou le texte collé. Le budget
   accepté ouvre l'assistant sur son résumé, où rien n'est enregistré avant la validation ; refusé, il
   ne change rien et l'écran dit le premier problème. Le fichier est lu sur cet appareil et n'est
-  envoyé nulle part (I7). Chiffré, il s'ouvre d'abord (#905). Coller le texte est la voie sans capacité propre à une plateforme (C2).
+  envoyé nulle part (I7). Chiffré, il s’ouvre d'abord (#905). Coller le texte est la voie sans capacité propre à une plateforme (C2).
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
@@ -41,7 +41,7 @@
   Un budget tenu ailleurs — comptes, tirelires et leurs besoins, flux prévus, catégories,
   automatismes — se retrouve ici sans refaire l'assistant. Il arrive dans l'assistant, sur son résumé : vous le relisez, le
   corrigez si besoin, puis vous le validez. Il est lu sur cet appareil et n'est envoyé nulle part.
-  Un budget que Tirelire a enregistré (<span class="num">.tirelire</span>) s'ouvre ici aussi.
+  Un budget que Tirelire a enregistré (<span class="num">.tirelire</span>) s’ouvre ici aussi.
 </p>
 
 {#if app.assistantPrepare}

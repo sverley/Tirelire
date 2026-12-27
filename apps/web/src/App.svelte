@@ -125,7 +125,7 @@
     <div class="card accent" role="status">
       <h2 style="margin-top:0">Vos données sont {FORMAT_11_ORIGIN}</h2>
       <p>Elles vont être reprises au format {FORMAT_VERSION}, celui de cette version, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie. Elle est chiffrée, et s'ouvre avec cette version de Tirelire, pas avec l'ancienne : il y faut la passkey ou le code de secours de cet appareil.</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie. Elle est chiffrée, et s’ouvre avec cette version de Tirelire, pas avec l'ancienne : il y faut la passkey ou le code de secours de cet appareil.</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
