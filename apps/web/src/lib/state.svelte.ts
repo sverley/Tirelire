@@ -1447,7 +1447,8 @@ class AppState {
   private tenuIci(): Partial<Jeu> {
     const store = this.opened?.store;
     try {
-      return store ? { dataset: store.datasetId, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store) } : {};
+      // Ouvert, il n'est pas abîmé : ce qui le disait est remplacé, ou le sera dès que le navigateur l'enregistre.
+      return store ? { abime: undefined, dataset: store.datasetId, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store) } : {};
     } catch {
       return {};
     }
@@ -1691,7 +1692,11 @@ class AppState {
   private async retirer(id: string): Promise<void> {
     if (id === this.jeu) {
       if (this.opened || !this.jeux.find((j) => j.id === id)?.abime) throw new JeuRefuse('Ce jeu de données est ouvert : ouvrez-en un autre d’abord. Rien n’a été effacé.');
-      if (this.jeux.length === 1) return this.repartir(false);
+      if (this.jeux.length === 1) {
+        await this.repartir(false);
+        await this.relireLesJeux(); // l'écran où ce geste se fait le disait abîmé
+        return;
+      }
       const autre = this.jeux.find((j) => j.id !== id && !j.abime);
       if (!autre) throw new JeuRefuse('Vos autres jeux de données sont abîmés aussi : retirez-les d’abord. Rien n’a été effacé.');
       await this.passerA(autre.id);

@@ -57,9 +57,14 @@
     <p>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre. Une passkey le fait du même geste que votre téléphone ou votre ordinateur : l’empreinte, le visage ou le code de l’appareil.</p>
     <p class="small muted">Votre appareil peut vous la demander deux fois de suite&nbsp;: pour la créer, puis pour la donner à Tirelire. Elle reste chez vous, et rien n’en est envoyé.</p>
     <div class="actions">
-      <button class="btn primary" onclick={() => v.creer()} disabled={occupe}>{v.codeSeul ? 'Recommencer' : 'Créer ma passkey'}</button>
-      <button class="btn" onclick={() => v.choisir()} disabled={occupe}>Choisir une passkey déjà faite pour Tirelire</button>
-      {#if v.codeSeul}<button class="btn" onclick={() => v.montrerLeCode()} disabled={occupe}>Protéger par un code seul</button>{/if}
+      {#if v.echoue === 'choisir'}
+        <button class="btn primary" onclick={() => v.choisir()} disabled={occupe}>Recommencer</button>
+        <button class="btn" onclick={() => v.creer()} disabled={occupe}>Créer ma passkey</button>
+      {:else}
+        <button class="btn primary" onclick={() => v.creer()} disabled={occupe}>{v.echoue ? 'Recommencer' : 'Créer ma passkey'}</button>
+        <button class="btn" onclick={() => v.choisir()} disabled={occupe}>Choisir une passkey déjà faite pour Tirelire</button>
+      {/if}
+      {#if v.echoue}<button class="btn" onclick={() => v.montrerLeCode()} disabled={occupe}>Protéger par un code seul</button>{/if}
     </div>
   {/if}
 {:else if v.ecran === 'code'}

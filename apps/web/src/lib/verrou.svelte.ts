@@ -38,8 +38,8 @@ export class Verrou {
   copies = $state.raw<Array<{ id: string; nom: string }>>([]);
   /** Pourquoi le code protégera seul : la page ne peut pas demander de passkey, ou celle-ci n'a pas de secret. `aRetirer` : le nom de celle qui vient de naître pour rien. */
   sansPasskey = $state.raw<{ raison: 'page' | 'sans-secret'; aRetirer?: string } | undefined>(undefined);
-  /** La passkey a échoué : le code seul se propose, à côté de recommencer. */
-  codeSeul = $state(false);
+  /** Le geste de la passkey qui a échoué : recommencer le refait, lui et pas un autre, et le code seul se propose à côté. */
+  echoue = $state<'' | 'creer' | 'choisir'>('');
   /** Le code neuf, montré une fois. */
   code = $state('');
   /** La protection sera-t-elle ouverte aussi par une passkey ? */
@@ -87,7 +87,8 @@ export class Verrou {
   private oublier(): void {
     this.passkey = this.aRedemander = this.sansPasskey = undefined;
     this.code = this.nom = this.avis = '';
-    this.codeSeul = this.avecPasskey = this.perdu = false;
+    this.echoue = '';
+    this.avecPasskey = this.perdu = false;
   }
 
   /** Un geste à la fois. */
@@ -130,7 +131,7 @@ export class Verrou {
         this.sansPasskey = { raison: 'sans-secret', ...(creee ? { aRetirer: creee } : {}) };
       } else {
         if (creee) this.aRedemander = r.creee;
-        this.codeSeul = true;
+        this.echoue = creee ? 'creer' : 'choisir';
         this.avis = creee && r.creee
           ? 'La passkey est créée, mais votre appareil ne l’a pas donnée à Tirelire : la fenêtre s’est fermée, ou n’a pas abouti. Recommencez, ou protégez cet appareil par un code seul.'
           : 'Aucune passkey n’a été donnée à Tirelire : la fenêtre s’est fermée, ou n’a pas abouti. Recommencez, ou protégez cet appareil par un code seul.';
