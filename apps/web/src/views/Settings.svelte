@@ -265,7 +265,7 @@
   {#if tenu && tenu.id !== app.jeu}
     <div class="actions"><button class="btn primary" onclick={() => ouvrirLeTenu(tenu!)}>Ouvrir « {tenu.nom} »</button></div>
   {/if}
-  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. La copie enregistrée porte les données, pas l'appareil : ouvert ailleurs, ou réimporté ici, il donne une nouvelle instance.</p>
+  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. La copie enregistrée porte les données, pas l'appareil : ouverte ailleurs, ou réimportée ici, elle donne une nouvelle instance.</p>
 </div>
 
 <h2>Synchronisation entre appareils</h2>
