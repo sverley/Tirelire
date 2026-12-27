@@ -13,7 +13,7 @@
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { replaceKey } from './changer-cle.js';
-import { forgetQuittedGroup, groupStanding, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement } from './radier.js';
+import { forgetQuittedGroup, groupStanding, inconnusDUnRadie, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement, without } from './radier.js';
 import { requestUnanswered } from './depots.js';
 import { deviceName } from './echange.js';
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, keyId, needsNewInvitation, noteReplacedFingerprints, openSigned, roomAt, sealSigned, type Envelope, type RelayRoom } from './enveloppe.js';
@@ -582,7 +582,7 @@ export type EntryReply =
       effect: InvitationEffect;
       /** Le nom de l'hôte. */
       host?: string;
-      /** Ceux que la liste d'ici tenait et que celle de l'hôte ne porte pas, par leurs noms : ils sont à approuver de nouveau. */
+      /** Ceux que la liste d'ici tenait et que celle de l'hôte ne porte pas, et ceux de l'hôte qu'un radié d'ici avait fait entrer, par leurs noms : ils sont à approuver de nouveau. */
       toApproveAgain: string[];
     }
   | { accepted: false; host?: string; reason: EntryRefusal; text: string };
@@ -659,7 +659,9 @@ export function applyReply(store: LedgerStore, { d, reason, key, list, keys = []
     if (estRadie(tous, d.by)) throw refus('inconnu', 'L’appareil qui a répondu a été radié du groupe entre-temps. Demandez une invitation à un autre.');
     if (!ecrivain(tous, id)) throw refus('inconnu', 'Cet appareil a été radié du groupe entre-temps. Demandez une nouvelle invitation.');
     const ancien = tenue && hasIdentity(store) ? instanceIdentity(store).id : undefined;
-    const toApproveAgain = (tenue?.members ?? []).filter((m) => m.id !== ancien && !entre(tous, m.id) && !estRadie(tous, m.id)).map((m) => m.name);
+    // L'hôte vient d'être approuvé par qui a suivi son invitation, et ceux qu'il a fait entrer avec lui.
+    const ecartes = tenue ? inconnusDUnRadie(list, { ...tenue, members: [...tenue.members, entre(list, d.by)!] }) : [];
+    const oublies = (tenue?.members ?? []).filter((m) => m.id !== ancien && !entre(tous, m.id) && !estRadie(tous, m.id));
     const { site } = JSON.parse(d.message) as { site: string };
     const prendre = d.fresh ? takeAskingIdentity(store) : undefined;
     const quittee = datasetKey(store);
@@ -683,9 +685,10 @@ export function applyReply(store: LedgerStore, { d, reason, key, list, keys = []
       setRelayAddress(store, d.relay);
       noteArrival(store);
     }
-    // Un radié d'ici tient cette clé : elle change dans le même trait (#923).
-    if (tenue && isTrustedDevice(store) && removedAmong(list, tenue)) renewKey(store);
-    return { accepted: true, effect, ...nom, toApproveAgain };
+    // Un radié d'ici, ou un inconnu qu'il a fait entrer, tient cette clé : elle change dans le même trait, sans cet inconnu (#923).
+    const change = !!tenue && isTrustedDevice(store) && (ecartes.length > 0 || removedAmong(list, tenue));
+    if (change) renewKey(store, without(memberList(store)!, ecartes));
+    return { accepted: true, effect, ...nom, toApproveAgain: [...oublies, ...(change ? ecartes : [])].map((m) => m.name) };
   });
 }
 

@@ -268,6 +268,16 @@ export function relayOfRoom(store: LedgerStore, room: string): string {
   return retenu !== undefined && retenu.replace(/\/+$/, '') === relay ? retenu : relay;
 }
 
+/** Le salon de la clé d'ici, que l'instance quitte, reste à couper : sauf s'il n'a pas de relais, si elle sait déjà sa clé remplacée, ou si elle n'est pas un `appareil`. */
+function aCouper(store: LedgerStore, relay: string | undefined, list: MemberList): void {
+  const key = datasetKey(store)!;
+  if (!relay || needsNewInvitation(store) || !isTrustedDevice(store) || quittedRooms(store).some((r) => r.key === key)) return;
+  const { url } = roomAt(relay, key, store.siteId);
+  const generation = roomGeneration(store, url);
+  const salon: QuittedRoom = { key, relay, signed: true, list, after: roomCursor(store, url), ...(generation !== undefined ? { generation } : {}) };
+  garderListe(store, CLE_SALONS_A_PREVENIR, [...(lire<unknown[]>(store, CLE_SALONS_A_PREVENIR) ?? []), salon]);
+}
+
 /**
  * Prend cette clé et cette liste à la place des siennes ; `toutOuRien` autour. Le salon quitté reste à couper, sauf s'il l'est déjà (`cut`, ou ce que l'instance en sait) ; la
  * clé quittée se garde ; ce qui manquait se demande au salon neuf, où tout l'état se dépose. Un assistant ne coupe rien et ne garde rien.
@@ -275,12 +285,7 @@ export function relayOfRoom(store: LedgerStore, room: string): string {
 function prendre(store: LedgerStore, key: string, list: MemberList, relay: string | undefined, cut = false, avant = memberList(store)!): void {
   const old = datasetKey(store)!;
   const { wanted, missing, passed } = readRequest(store);
-  if (relay && !cut && !needsNewInvitation(store) && isTrustedDevice(store) && !quittedRooms(store).some((r) => r.key === old)) {
-    const { url } = roomAt(relay, old, store.siteId);
-    const generation = roomGeneration(store, url);
-    const salon: QuittedRoom = { key: old, relay, signed: true, list: avant, after: roomCursor(store, url), ...(generation !== undefined ? { generation } : {}) };
-    garderListe(store, CLE_SALONS_A_PREVENIR, [...(lire<unknown[]>(store, CLE_SALONS_A_PREVENIR) ?? []), salon]);
-  }
+  if (!cut) aCouper(store, relay, avant);
   store.joinDataset(store.datasetId, key);
   writeRequest(store, { wanted: wanted || passed === true, ...(missing ? { missing } : {}) });
   noteKeyReplaced(store, old);
@@ -358,7 +363,8 @@ export interface Announcement {
  * `appareil`, ou elle a été changée. Un format trop récent, ou d'un autre jeu, se refuse (`FormatRefused`).
  */
 export function judgeAnnouncement(list: MemberList, dataset: string, kid: string, s: SignedMessage): Announcement | 'unknown' | 'invalid' | undefined {
-  if (!s.message.includes('cle_remplacee')) return undefined;
+  // Ne lit en JSON que ce qui peut dire ce type, en clair ou par un échappement.
+  if (!/cle_remplacee|\\u/.test(s.message)) return undefined;
   let message: unknown;
   try {
     message = JSON.parse(s.message);
@@ -413,8 +419,10 @@ export type AnnouncementOutcome = 'followed' | 'known' | 'out';
  * vient d'ailleurs, et `relais` est alors celui dont l'instance se sert. Une clé que l'instance sait remplacée ne revient jamais, ni l'ancienne liste.
  *
  * Sous la clé neuve, la liste est celle de l'annonce. Y restent aussi les radiés connus d'ici, et ceux que l'instance avait elle-même fait entrer et que l'annonce ignorait :
- * elle leur remettra la clé. Si l'un des radiés d'ici a reçu cette clé, ou si l'instance en a radié depuis qu'elle a quitté ce salon et que l'annonce ne les dit pas,
- * la clé change à son tour, dans le même trait.
+ * elle leur remettra la clé. Si l'un des radiés d'ici, ou un inconnu qu'il a fait entrer, a reçu cette clé, ou si l'instance en a radié depuis qu'elle a quitté ce
+ * salon et que l'annonce ne les dit pas, la clé change à son tour, dans le même trait, et cet inconnu n'est plus de la liste.
+ *
+ * Deux annonces qui se sont croisées laissent chacun sous la clé que l'autre a quittée : chacune dit l'autre remplacée. Un `appareil` réunit alors les deux listes sous une clé neuve.
  */
 export function followAnnouncement(store: LedgerStore, a: Announcement, where?: { room: string } | QuittedRoom, relais = relayAddress(store)): AnnouncementOutcome {
   return store.toutOuRien(() => {
@@ -422,7 +430,15 @@ export function followAnnouncement(store: LedgerStore, a: Announcement, where?: 
     const ferme = where && !quitte;
     if (quitte) roomCut(store, quitte.key);
     if (quitte?.past || (quitte && a.by === instanceIdentity(store).id)) return 'known';
-    const hors = (sort: SortGarde) => (noteStanding(store, sort), 'out' as const);
+    const relay = where ? ('room' in where ? relayOfRoom(store, where.room) : where.relay) : relais;
+    /** Le relais où est le salon de la clé d'ici : l'instance a pu en changer depuis qu'elle a quitté l'autre. */
+    const relaisDIci = quitte ? (relayAddress(store) ?? relay) : relay;
+    const hors = (sort: SortGarde) => {
+      // Cette annonce ne ferme pas le salon de la clé d'ici, que d'autres ont pu recevoir : il sera à couper, une fois l'instance de retour.
+      if (!ferme && sort.status !== 'removed') aCouper(store, relaisDIci, memberList(store)!);
+      noteStanding(store, sort);
+      return 'out' as const;
+    };
     const lu = lireAnnonce(store, a);
     if ('removed' in lu) return hors(lu.removed);
     if ('ignored' in lu) return hors(sortDeLIgnore(store, lu.ignored));
@@ -430,6 +446,7 @@ export function followAnnouncement(store: LedgerStore, a: Announcement, where?: 
     if ('damaged' in lu) return quitte ? 'known' : hors({ status: 'closed' });
     const { key, list, keys, replaced } = lu.carried;
     const ici = datasetKey(store)!;
+    if (key !== ici && outdatedKeys(store).includes(keyFingerprint(key)) && replaced.includes(keyFingerprint(ici)) && isTrustedDevice(store)) return reunirSousUneCle(store, lu.carried, relaisDIci);
     if (key === ici || outdatedKeys(store).includes(keyFingerprint(key))) return ferme ? hors({ status: 'closed' }) : 'known';
     const mienne = memberList(store)!;
     const moi = instanceIdentity(store).id;
@@ -437,14 +454,17 @@ export function followAnnouncement(store: LedgerStore, a: Announcement, where?: 
     const ignores = mienne.members.filter((m) => m.by === moi && m.id !== moi && !entre(list, m.id) && !estRadie(list, m.id));
     const neuve = mergeMemberLists(list, { ...connus, members: [...connus.members, ...ignores] });
     const depuis = quitte ? mienne.removed.filter((r) => !estRadie(quitte.list, r.id) && !estRadie(list, r.id)) : [];
-    const relay = where ? ('room' in where ? relayOfRoom(store, where.room) : where.relay) : relais;
-    prendre(store, key, neuve, relay, ferme);
+    const ecartes = inconnusDUnRadie(list, mienne);
+    prendre(store, key, neuve, relaisDIci, ferme);
     noteReplacedFingerprints(store, replaced);
     keepFormerKeys(store, keys);
     if (!isTrustedDevice(store)) return 'followed';
-    if (relay && ignores.length) garderListe(store, CLE_REMISES, [...handovers(store).filter((r) => !ignores.some((m) => m.id === r.to)), ...ignores.map((m) => ({ to: m.id, relay }))]);
+    // Radié ici, celui que l'annonce ignore attendrait la clé de cette instance : c'est elle qui lui dit qu'il l'est.
+    const radiesIgnores = mienne.removed.filter((r) => r.was?.by === moi && r.id !== moi && !entre(list, r.id) && !estRadie(list, r.id));
+    const remises = [...ignores, ...radiesIgnores].map((m) => m.id);
+    if (relay && remises.length) garderListe(store, CLE_REMISES, [...handovers(store).filter((r) => !remises.includes(r.to)), ...remises.map((to) => ({ to, relay }))]);
     // Un radié d'ici qui tient la clé reçue a pu en changer encore : ce qu'il annonce au salon de celle-ci se lit d'après la liste qui la portait.
-    if (depuis.length || removedAmong(list, mienne)) renewKey(store, undefined, relay, list);
+    if (depuis.length || ecartes.length || removedAmong(list, mienne)) renewKey(store, without(memberList(store)!, ecartes), relay, list);
     return 'followed';
   });
 }
@@ -461,7 +481,7 @@ function sortDeLIgnore(store: LedgerStore, removed: RemovedMember[]): SortGarde 
 
 // ── Remettre la clé à un entré que l'annonce ignorait ─────────────────────────────────────────
 
-/** À qui l'instance doit encore remettre la clé, au salon qu'ils ont à eux deux, à ce relais. */
+/** À qui l'instance doit encore remettre l'annonce, où il lit la clé, ou qu'il est radié, au salon qu'ils ont à eux deux, à ce relais. */
 export interface Handover {
   to: string;
   relay: string;
@@ -486,24 +506,32 @@ export function meetAnnouncement(store: LedgerStore, a: Announcement, divergent:
   return store.toutOuRien(() => {
     const lu = lireAnnonce(store, a);
     if (!('carried' in lu)) return followAnnouncement(store, a);
-    const { key, keys, list, replaced } = lu.carried;
-    if (key === datasetKey(store)) return 'known';
-    const reunie = reunir(memberList(store)!, list);
-    renewKey(store, reunie);
-    noteReplacedFingerprints(store, [...replaced, keyFingerprint(key)]);
-    keepFormerKeys(store, [...keys, key]);
-    return 'followed';
+    return lu.carried.key === datasetKey(store) ? 'known' : reunirSousUneCle(store, lu.carried);
   });
 }
 
-/** Les radiés des deux listes, et les entrés de chacune, sauf ceux qu'un radié de l'autre avait fait entrer sans qu'elle les connaisse. */
-function reunir(a: MemberList, b: MemberList): MemberList {
-  const tenus = (l: MemberList, autre: MemberList) => {
-    const radies = new Set(autre.removed.filter((r) => !estRadie(l, r.id)).map((r) => r.id));
-    return l.members.filter((m) => entre(autre, m.id) || !enteredThrough(l, m.id, radies, (id) => entre(autre, id) !== undefined));
-  };
-  return mergeMemberLists({ ...a, members: tenus(a, b) }, { ...b, members: tenus(b, a) });
+/** Réunit la liste d'ici et celle d'une annonce sous une clé neuve ; `toutOuRien` autour. `relay` : le relais où est le salon que l'instance quitte. */
+function reunirSousUneCle(store: LedgerStore, { key, keys, list, replaced }: Carried, relay?: string): 'followed' {
+  renewKey(store, reunir(memberList(store)!, list), relay);
+  noteReplacedFingerprints(store, [...replaced, keyFingerprint(key)]);
+  keepFormerKeys(store, [...keys, key]);
+  return 'followed';
 }
+
+/** Les radiés des deux listes, et les entrés de chacune, sauf ceux qu'un radié de l'autre avait fait entrer sans qu'elle les connaisse (`inconnusDUnRadie`). */
+function reunir(a: MemberList, b: MemberList): MemberList {
+  return mergeMemberLists(without(a, inconnusDUnRadie(a, b)), without(b, inconnusDUnRadie(b, a)));
+}
+
+/** Les entrés de `list` que `autre` ne connaît pas, et qu'a fait entrer, de proche en proche, un radié de `autre` que `list` ne sait pas radié : personne d'autre ne les a approuvés (#923, point 17). */
+export function inconnusDUnRadie(list: MemberList, autre: MemberList): Member[] {
+  const radies = new Set(autre.removed.filter((r) => !estRadie(list, r.id)).map((r) => r.id));
+  const connu = (id: string) => entre(autre, id) !== undefined;
+  return list.members.filter((m) => !connu(m.id) && !estRadie(autre, m.id) && enteredThrough(list, m.id, radies, connu));
+}
+
+/** Cette liste, sans ces entrés. */
+export const without = (list: MemberList, ecartes: readonly Member[]): MemberList => ({ ...list, members: list.members.filter((m) => !ecartes.some((e) => e.id === m.id)) });
 
 // ── Par texte ou par fichier ──────────────────────────────────────────────────────────────────
 
@@ -530,6 +558,8 @@ export async function keyAnnouncementText(store: LedgerStore): Promise<string> {
 export interface KeyAnnouncementResult {
   outcome: 'followed' | 'known' | 'removed';
   standing?: GroupStanding;
+  /** Ceux de l'annonce qu'un radié d'ici avait fait entrer, inconnus de cette instance, par leurs noms : ils n'ont pas la clé neuve, et sont à approuver de nouveau. */
+  toApproveAgain?: string[];
 }
 
 /** Lit l'annonce donnée en texte par un appareil du groupe. Refuse (`FormatRefused`), sans rien changer, celle qui n'est pas pour cette instance. */
@@ -562,15 +592,16 @@ export async function readKeyAnnouncement(store: LedgerStore, texte: string): Pr
   const signe = await openSigned(sous, envelope).catch((err: unknown) => {
     throw err instanceof FormatRefused && err.reason === 'abime' ? abimee : err;
   });
-  const list = memberList(store);
-  const a = list && judgeAnnouncement(list, store.datasetId, keyFingerprint(sous), signe);
+  const list = memberList(store)!;
+  const a = judgeAnnouncement(list, store.datasetId, keyFingerprint(sous), signe);
   if (a === 'invalid' || a === undefined) throw abimee;
   if (a === 'unknown') throw refus('inconnu', 'Cette annonce ne vient pas d’un appareil de confiance de ce groupe. Demandez-la à un autre.');
   const lu = lireAnnonce(store, a);
   if ('ignored' in lu) throw refus('inconnu', PAS_POUR_ICI);
   if ('damaged' in lu) throw abimee;
+  const ecartes = 'carried' in lu ? inconnusDUnRadie(lu.carried.list, list).map((m) => m.name) : [];
   const outcome = followAnnouncement(store, a);
-  if (outcome !== 'out') return { outcome };
+  if (outcome !== 'out') return { outcome, ...(outcome === 'followed' && ecartes.length && isTrustedDevice(store) ? { toApproveAgain: ecartes } : {}) };
   return { outcome: 'removed', standing: groupStanding(store)! };
 }
 

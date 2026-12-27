@@ -483,11 +483,11 @@ async function couper(store: LedgerStore, q: QuittedRoom, init: RequestInit, con
   if (!lue?.outcome) roomCut(store, q.key);
 }
 
-/** Remet la clé à ceux que l'instance avait fait entrer et qu'une annonce ignorait, chacun au salon qu'ils ont à eux deux : la liste qui les porte est déjà au salon du jeu. */
+/** Remet la clé à ceux que l'instance avait fait entrer et qu'une annonce ignorait, ou leur dit qu'ils sont radiés, chacun au salon qu'ils ont à eux deux : la liste qui les porte est déjà au salon du jeu. */
 async function remettreLaCle(store: LedgerStore, init: RequestInit, continuer: () => void): Promise<void> {
   for (const r of handovers(store))
     try {
-      const cle = memberList(store)?.members.some((m) => m.id === r.to) ? keyWith(store, r.to) : undefined;
+      const cle = keyWith(store, r.to);
       if (cle) {
         const enveloppe = await sealAnnouncement(store, cle);
         continuer();

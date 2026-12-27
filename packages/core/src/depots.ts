@@ -199,6 +199,8 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
             ({ message, members: list } = t);
           } else if (d.signed) throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
           const lu = checkDeposit(store, message);
+          // Dans un groupe, seule une annonce jugée ci-dessus arrête la lecture (#923).
+          if (members && lu.type === 'cle_remplacee') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
           if (lu.type === 'cle_remplacee') {
             end = { id: d.id, closing: lu };
             again = true;
@@ -442,7 +444,7 @@ export function receiveQuittedDeposits(store: LedgerStore, room: QuittedRoom, de
     const vues = lists.reduce(mergeMemberLists, room.list);
     const radies = new Set(tenue.removed.map((r) => r.id));
     result.toApproveAgain = vues.members
-      .filter((m) => !entre(room.list, m.id) && !entre(tenue, m.id) && !radies.has(m.id) && enteredThrough(vues, m.id, radies, (id) => entre(tenue, id) !== undefined))
+      .filter((m) => !entre(tenue, m.id) && !radies.has(m.id) && enteredThrough(vues, m.id, radies, (id) => entre(tenue, id) !== undefined))
       .map((m) => m.name);
     if (announcement) result.outcome = followAnnouncement(store, announcement, room);
     const standing = groupStanding(store);

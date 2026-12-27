@@ -693,8 +693,8 @@ refuse, sans rien changer, si l'instance n'est plus vierge et tient un autre jeu
 
 - **Sous une autre clé que la sienne, la liste de l'hôte remplace celle du nouveau** : ceux que le nouveau avait fait entrer n'ont
   pas cette clé. Ceux que la liste de l'hôte ne porte pas sont rendus par leurs noms : ils sont à approuver de nouveau. Les radiés
-  que le nouveau connaissait le restent ; si l'un d'eux est de la liste de l'hôte, la clé change dans le même trait (« Radier un
-  membre »). Le nouveau ne ferme pas le salon qu'il quitte, sauf ceux qu'il lui restait à couper.
+  que le nouveau connaissait le restent ; si l'un d'eux, ou un inconnu qu'il a fait entrer, est de la liste de l'hôte, la clé
+  change dans le même trait (« La suivre »). Le nouveau ne ferme pas le salon qu'il quitte, sauf ceux qu'il lui restait à couper.
 - **Sous la même clé**, c'est le même groupe : les deux listes se fondent.
 
 ### Les voies
@@ -814,7 +814,8 @@ le `seal` du destinataire ; `iv`, 12 octets, et `blob`, l'étiquette de 16 octet
 compression : `{ "appareils", "replaced" }`, la liste entière et les `kid` des clés remplacées.
 
 **L'auteur** se cherche dans la liste que l'on a, sinon dans `chain`. L'annonce ne vaut que d'un `appareil`, avec sa signature et pour
-ce jeu ; le `site` de l'en-tête ne se compare pas. Une annonce qui ne vaut pas se passe comme un dépôt illisible.
+ce jeu ; le `site` de l'en-tête ne se compare pas. Une annonce qui ne vaut pas se passe comme un dépôt illisible, et n'arrête pas la lecture,
+de quelque façon que son `type` soit écrit en JSON.
 
 **Qui tient la clé d'avant** y lit donc les `id` des radiés, par qui et quand, et la suite des clés publiques qui ont fait entrer
 l'auteur. Le radié y lit de plus le nom de qui l'a radié. Il n'y lit ni une clé, ni la liste, ni le nom d'un autre, ni une donnée ; `boxes` lui
@@ -832,10 +833,17 @@ L'instance y cherche d'abord son `id` dans `removed`, puis dans `boxes`. D'un tr
 l'annonce porte aussi, ce qu'elle en sait (« Fondre deux listes »). Elle y remet ceux **qu'elle avait elle-même fait entrer** et que
 l'annonce ignorait, et leur remettra la clé. Les autres n'y sont plus.
 
-**Une clé remplacée ne revient jamais** : une annonce relue, redonnée ou arrivée en retard, dont la clé est celle d'ici ou l'une de celles que
-l'instance sait remplacées, ne change rien.
+**Celui qu'un radié d'ici avait fait entrer n'y est pas non plus**, si l'instance ne le connaît pas et que l'annonce ne sait pas ce membre radié : de proche en
+proche, personne d'autre ne l'a approuvé. Il tient la clé de l'annonce : elle change donc à son tour, ci-dessous, et il ne reçoit pas la suivante. Il se rend par son
+nom, à approuver, quand l'instance lit le salon qu'elle quitte, ou l'annonce par texte. Il en va de même sous la liste que porte un accueil,
+sauf pour l'hôte, dont on vient de suivre l'invitation, et pour ceux qu'il a fait entrer.
 
-**La clé change à son tour**, dans le même trait, si un radié de l'instance est de la liste de l'annonce, ou si l'instance en a radié,
+**Une clé remplacée ne revient jamais** : une annonce relue, redonnée ou arrivée en retard, dont la clé est celle d'ici ou l'une de celles que
+l'instance sait remplacées, ne change rien. **Une exception : deux annonces qui se sont croisées**, par texte par exemple. Chacun a pris la clé
+que l'autre venait de quitter : la clé annoncée est de celles que l'instance sait remplacées, et l'annonce dit remplacée celle de l'instance. Un
+`appareil` réunit alors les deux listes sous une clé neuve, comme en direct (« Deux membres, en direct »), et l'autre la suit.
+
+**La clé change à son tour**, dans le même trait, si un radié de l'instance, ou un inconnu qu'il a fait entrer, est de la liste de l'annonce, ou si l'instance en a radié,
 depuis qu'elle a quitté ce salon, que l'annonce ne dit pas. La clé qu'elle vient de recevoir est alors à couper comme l'ancienne.
 
 ### Couper, au relais
@@ -860,14 +868,15 @@ sous un pseudonyme tiré au sort, le relais ne rendant pas à chacun ses propres
 clé mène peut porter lui-même une annonce : ils les suivent d'une traite. Tant que l'annonce est au relais, 90 jours, un absent retrouve tout.
 
 **Deux gestes à la fois.** Le premier à couper l'emporte. Le second suit son annonce, change la clé si l'une de ses radiations n'y
-est pas, et coupe le salon de la clé qu'il abandonne. S'ils se radient l'un l'autre, le second apprend qu'il est radié ; approuvé de
+est pas, et coupe le salon de la clé qu'il abandonne, même si l'annonce l'ignorait : il le fait alors une fois la clé
+neuve reçue. S'ils se radient l'un l'autre, le second apprend qu'il est radié ; approuvé de
 nouveau, ses radiations valent toujours.
 
 **Remettre la clé à un entré que l'annonce ignorait.** Deux membres ont une clé à eux deux, que chacun tire seul : HKDF-SHA-256, sans sel,
 sur 32 octets, de ce que partagent (X25519) la clé privée de l'un et le `seal` de l'autre, avec `info` =
 `tirelire/paire/v1\n<id>\n<id>`, les deux `id` dans l'ordre de leurs octets. Écrite en base64url, elle donne, comme une clé du jeu (« La clé »), un
 salon, un chiffrement et un `kid`. Celui qui l'avait fait entrer y dépose l'annonce, une fois la liste au salon neuf ; l'entré, qui a lu l'autre annonce, y relit
-à chaque synchronisation, et suit la dernière qui vaut. Ce salon ne se ferme pas.
+à chaque synchronisation, et suit la dernière qui vaut. S'il a été radié entre-temps sans que l'autre annonce le sache, il y lit de même qu'il l'est. Ce salon ne se ferme pas.
 
 ### Hors du groupe
 
