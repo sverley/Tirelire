@@ -127,9 +127,10 @@ Un dépôt perdu se découvre ainsi au dépôt suivant de la même instance, et 
 même par une troisième instance si la première n'est jamais rouverte.
 
 **Par la ligne de commande** (#562), `synchroniser` fait le même échange, depuis un fichier de la machine ; un
-appareil du groupe peut donc être une ligne de commande. Avec `arreter-relais --effacer`, c'est sa seule commande qui
-sort de la machine (I7) ; celle-ci ne porte aucune donnée du fichier, mais dépose, s'il en reste, l'annonce chiffrée d'une clé
-remplacée (« Changer la clé »), avec le nom de l'appareil, et le dit avant d'être validée.
+appareil du groupe peut donc être une ligne de commande. Avec `arreter-relais --effacer` et `inviter` dans un groupe qui a un
+relais, c'est sa seule commande qui sort de la machine (I7). `arreter-relais --effacer` ne porte aucune donnée du fichier, mais
+dépose, s'il en reste, l'annonce chiffrée d'une clé remplacée (« Changer la clé »), avec le nom de l'appareil, et le dit avant
+d'être validée. `inviter` dépose d'abord les données (« Par la ligne de commande », à « Entrer dans un groupe »).
 
 - Elle propose d'abord, sans aucune requête : l'adresse, l'avertissement de l'écran, ce que l'instance a à déposer
   et où. Ce qui sera reçu ne s'y montre pas : il faudrait interroger le relais. L'échange se fait une fois la
@@ -440,8 +441,8 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 
 ## Les membres d'un groupe
 
-**Rien ne s'en sert encore** : ni l'application, ni la ligne de commande ne commencent de groupe avant #925. Le cœur en porte
-les règles (#932, conception #921). Une instance sans liste échange comme il est dit plus haut ; devant une enveloppe
+**Seule la ligne de commande s'en sert, sur un jeu qui a déjà une liste** (#941) : ni l'application, ni elle ne commencent de groupe
+avant #925. Le cœur en porte les règles (#932, conception #921). Une instance sans liste échange comme il est dit plus haut ; devant une enveloppe
 `v: 2`, elle demande sa mise à jour. Comment on entre par approbation est dans « Entrer dans un groupe » (#933) ; comment on radie, et
 comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; ce qui se lit d'un assistant, et comment on revient sur ce
 qu'il a changé, dans « Un assistant » (#924).
@@ -587,9 +588,9 @@ pas : restauré, il est un auteur inconnu jusqu'à ce qu'un `appareil` l'ajoute 
 
 ## Entrer dans un groupe
 
-**Rien ne s'en sert avant #925** : l'application et la ligne de commande gardent l'invitation d'aujourd'hui (« L'invitation »), et
-demandent leur mise à jour devant celle-ci. Le cœur en porte les règles (`packages/core/src/entree.ts` ; au relais,
-`relais-entree.ts`).
+**L'application ne s'en sert pas avant #925** : elle garde l'invitation d'aujourd'hui (« L'invitation »), et demande sa mise à jour
+devant celle-ci. La ligne de commande s'en sert dans un jeu qui a une liste (« Par la ligne de commande », plus bas). Le cœur en porte
+les règles (`packages/core/src/entree.ts` ; au relais, `relais-entree.ts`).
 
 L'**hôte** est l'instance qui invite, et le **nouveau**, celle qui demande à entrer, même si elle tient déjà le jeu. L'hôte
 invite ; le nouveau demande ; les deux montrent un même nombre ; l'hôte approuve ou refuse, et répond. La clé et la liste ne
@@ -772,9 +773,35 @@ jeu, et il reçoit le reste.
 **Deux appareils ont chacun commencé une liste** : l'un se fait approuver par l'autre, et prend sa clé et sa liste (« Approuver ou
 refuser »). Une fois approuvés de nouveau ceux qu'il avait fait entrer, tous convergent.
 
+### Par la ligne de commande
+
+Dans un jeu qui a une liste (#941) ; sans liste, `inviter`, `rejoindre`, `changer-cle` et `synchroniser` font ce qui est dit plus haut.
+Ce que ces commandes ont en commun avec l'écran est dans `packages/core/src/groupe.ts`.
+
+- **`inviter`** écrit dans un fichier une invitation sans clé. Avec un relais, elle propose, puis, validée, dépose d'abord l'état. Sans
+  relais, ou avec `--sans-relais`, rien ne sort. `--annuler` retire l'invitation.
+- **`rejoindre`** prend l'invitation et montre le nombre à comparer. L'invitation porte un relais : `synchroniser` y dépose la demande,
+  puis y lit la réponse. Sinon la demande s'écrit dans un fichier (`--sortie`), et la réponse se lit dans un fichier (`--reponse`).
+- **`synchroniser`** fait, dans l'ordre : poursuivre la demande d'entrer de ce fichier ; au salon du jeu, couper ce qui est à couper, suivre
+  une annonce, lire et déposer les données ; remettre les réponses décidées ; lire qui demande à entrer. Elle rend chaque demandeur avec son
+  nombre, et n'approuve personne.
+- **`approuver`** et **`refuser`** répondent à un demandeur nommé, sans rien envoyer : la réponse part à la synchronisation suivante, ou
+  dans un fichier. `--demande` lit la demande dans un fichier ; `--sortie` y écrit la réponse ; `remettre-reponse` écrit dans un fichier
+  une réponse déjà décidée.
+- **`groupe`** montre les membres, leur rôle, qui les a fait entrer, leur dernier passage connu et ce qui est en cours.
+- **`radier`** et **`changer-cle`** valent aussitôt ici ; la suite, au relais, se fait à la synchronisation suivante. `annoncer-cle` écrit
+  l'annonce dans un fichier, et `suivre-cle` la lit : c'est « Par texte ».
+
+L'invitation, la demande, la réponse et l'annonce passent chacune par un fichier que seul son propriétaire peut lire, jamais par la
+sortie ni par un argument.
+
+La commande coupée ou tuée laisse le fichier et l'état d'avant, ou ceux d'après, et la suivante reprend, avec la même demande et le
+même nombre.
+
 ## Radier un membre, changer la clé d'un groupe
 
-**Rien ne s'en sert avant #925** : sans liste, « Changer la clé » reste ce qui est décrit plus haut. Le cœur en porte les règles
+**L'application ne s'en sert pas avant #925** ; la ligne de commande, dans un jeu qui a une liste (« Par la ligne de commande », plus haut).
+Sans liste, « Changer la clé » reste ce qui est décrit plus haut. Le cœur en porte les règles
 (`packages/core/src/radier.ts` ; au relais, `relais.ts` ; en direct, `entree.ts`).
 
 **Radier et changer la clé sont un même geste**, qu'un `appareil` du groupe fait, sans réseau et d'un trait : la liste dit les
@@ -1126,7 +1153,9 @@ l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. 
 groupe ») s'y gardent de même, et une restauration les oublie. Ce qu'il lui reste à demander et à
 répondre s'y garde aussi. Dans un groupe, s'y gardent encore les clés d'avant, les salons à couper et ce qui tient l'instance hors du groupe (« Radier
 un membre, changer la clé d'un groupe ») : une restauration du même jeu les conserve, et ils s'oublient avec la clé quand le jeu
-change. Il en va de même de la copie d'avant et de ce qui attend d'un assistant (« Un assistant »). Rouvrir l'application n'y change rien.
+change. Le **dernier passage** de chaque membre s'y garde aussi : l'heure d'envoi du plus récent de ses messages lus ici, par
+toute voie, ou l'heure de lecture si l'envoi est en avance sur elle. Il ne voyage pas : chacun ne dit que ce qu'il a lu lui-même. Une
+restauration du même jeu le conserve ; il s'oublie quand le jeu change. Il en va de même de la copie d'avant et de ce qui attend d'un assistant (« Un assistant »). Rouvrir l'application n'y change rien.
 
 **Un navigateur tient plusieurs jeux de données** (#299), et garde tout cela pour chacun : son instance, sa clé,
 son relais, ses curseurs, ses dates. Deux jeux n'ont ni la même identité d'instance, ni le même salon ; seul le

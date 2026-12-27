@@ -53,7 +53,7 @@ export {
 } from './sync.js';
 export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
-export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
+export { ENVELOPE_FORMAT, ENVELOPE_VERSION, SIGNED_ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export { instanceIdentity, type PublicIdentity } from './identite.js';
 export { addMember, enterGroup, memberList, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
 export * from './invitation.js';

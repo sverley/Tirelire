@@ -7,8 +7,8 @@
  * Les lectures ouvrent un fichier comme l'application l'ouvre (D58), ou l'exemple de l'application en
  * mémoire (D89), et rendent en JSON ce que le cœur calcule, à une date de lecture (D52) : la commande ne
  * calcule rien elle-même. Le fichier est lu sur la machine ; rien n'y est écrit, et rien ne sort de la
- * machine (I7). Deux commandes en sortent, vers le relais, sur validation : `synchroniser` (#562), et `arreter-relais`
- * quand elle demande au relais d'effacer (#913).
+ * machine (I7). Trois commandes en sortent, vers le relais, sur validation : `synchroniser` (#562), `arreter-relais`
+ * quand elle demande au relais d'effacer (#913), et `inviter` dans un groupe qui a un relais (#941).
  *
  * Le copilote de l'application se sert de la même table, sur les données que la page tient (`Io.page`,
  * `copilote.ts`, D103, #615) : elle se charge donc aussi dans une page, sans module de Node (`#machine`).
@@ -784,8 +784,10 @@ export interface Commande {
    * dossier — ce que le test de la table joue sur chaque commande qui écrit.
    */
   ecrit?: { essai(dossier: string): Promise<readonly string[]> };
-  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. `synchroniser` l'a, et `arreter-relais`, pour --effacer (#913). */
+  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. `synchroniser` l'a, `arreter-relais`, pour --effacer (#913), et `inviter`, dans un groupe (#941). */
   sort?: string;
+  /** Présent si la commande propose puis valide sans rien écrire dans le fichier (#941) : ce que l'aide dit de ce qu'elle garde. */
+  propose?: string;
   lancer(args: readonly string[], io: Io): Promise<number>;
 }
 
@@ -1087,6 +1089,36 @@ async function horsDuDepot(chemin: string, refus = `${chemin} est ${LIEU.dans} :
   if (!rel.startsWith('..') && !isAbsolute(rel)) throw new Arret(2, refus);
 }
 
+/** Le nom sous lequel s'écrit ce qui remplacera `brut`, avant que le fichier ne change : il dit de quoi il prend la suite. */
+const nomDEcriture = (instance: string, brut: string | null) => `${instance}.ecriture-${empreinte(brut ?? '').slice(0, 16)}-`;
+
+/**
+ * Ce qui est à côté du fichier, tel quel ; `null` : rien. Une écriture tuée après avoir remplacé le fichier, et avant ce qui décrit
+ * l'instance, l'a laissé sous un nom d'attente (`attente`, son chemin) : c'est lui qui vaut, puisque le fichier est celui qu'il dit (#941).
+ */
+async function etatGarde(instance: string, fichier: string | undefined): Promise<{ brut: string | null; attente?: string }> {
+  const brut = await readFile(instance, 'utf8').catch((err: NodeJS.ErrnoException) => {
+    if (err.code === 'ENOENT') return null;
+    throw err;
+  });
+  const vaut = (texte: string | null) => {
+    try {
+      return (JSON.parse(texte ?? '') as Partial<InstanceGardee>).fichier === fichier;
+    } catch {
+      return false;
+    }
+  };
+  if (fichier === undefined || vaut(brut)) return { brut };
+  const prefixe = basename(nomDEcriture(instance, brut));
+  for (const nom of await readdir(dirname(instance)).catch(() => [])) {
+    if (!nom.startsWith(prefixe)) continue;
+    const attente = join(dirname(instance), nom);
+    const garde = await readFile(attente, 'utf8').catch(() => null);
+    if (vaut(garde)) return { brut: garde, attente };
+  }
+  return { brut };
+}
+
 /**
  * Ce qui décrit l'instance de la ligne de commande pour ce fichier (D58) : absent, rien (une instance
  * neuve) ; si le fichier n'est plus tel qu'elle l'a laissé, ses données ont été remplacées, et c'est une
@@ -1095,12 +1127,14 @@ async function horsDuDepot(chemin: string, refus = `${chemin} est ${LIEU.dans} :
  * code 2 ; d'un autre format : code 1, sauf celui du format 11 à côté d'un fichier qui en est aussi
  * (`previous`, #818).
  */
-async function lireInstance(chemin: string, octets: Uint8Array, previous = false): Promise<{ brut: string | null; instance?: InstanceState; remplacee?: InstanceState }> {
+async function lireInstance(chemin: string, octets: Uint8Array, previous = false): Promise<{ brut: string | null; attente?: string; instance?: InstanceState; remplacee?: InstanceState }> {
   let brut: string;
+  let attente: string | undefined;
   try {
-    brut = await readFile(chemin, 'utf8');
+    const lu = await etatGarde(chemin, empreinte(octets));
+    if (lu.brut === null) return { brut: null };
+    ({ brut, attente } = lu);
   } catch (err) {
-    if ((err as NodeJS.ErrnoException).code === 'ENOENT') return { brut: null };
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ${err instanceof Error ? err.message : String(err)}. Rien n’a été écrit.`);
   }
   let g: Partial<InstanceGardee> | null = null;
@@ -1113,7 +1147,7 @@ async function lireInstance(chemin: string, octets: Uint8Array, previous = false
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
   if (typeof g.version !== 'number' || (g.version < OLDEST_READ && !(previous && g.version === FORMAT_11.format)) || g.version > FORMAT_VERSION)
     throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJourPourUneInstance}, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
-  return { brut, ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
+  return { brut, ...(attente ? { attente } : {}), ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
 }
 
 /** Le fichier ouvert par l'instance de la ligne de commande. */
@@ -1124,6 +1158,8 @@ interface Session {
   store: LedgerStore;
   /** Ce qui était à côté du fichier, tel quel ; `null` : rien. */
   instanceLue: string | null;
+  /** Où attendait `instanceLue`, laissé là par une écriture tuée en chemin (`etatGarde`) : l'écriture suivante le met à sa place. */
+  attente?: string;
   /** L'instance qui ouvre n'est encore gardée nulle part : aucune à côté du fichier, ou le fichier n'est plus tel qu'elle l'a laissé. */
   neuve: boolean;
   /** L'instant de l'écriture : toute horloge et toute date écrite en part. */
@@ -1174,7 +1210,7 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
     // vient de dater, dans un fichier fabriqué ou repris du format 11, sont les siennes.
     const siennes = store.rowsNewerThan({}).filter((r) => siteOf(r.hlc) === store.siteId).length;
     if (store.takeover) io.erreur(direLaReprise(fichier, store.takeover.pairs));
-    if (lue.instance || siennes <= store.completion.horloges.length + (store.takeover?.pairs ?? 0)) return { chemin, octets, store, instanceLue: lue.brut, neuve: !lue.instance, at, absent };
+    if (lue.instance || siennes <= store.completion.horloges.length + (store.takeover?.pairs ?? 0)) return { chemin, octets, store, instanceLue: lue.brut, ...(lue.attente ? { attente: lue.attente } : {}), neuve: !lue.instance, at, absent };
     store.close();
     if (fixe) throw new Arret(1, 'La proposition ne correspond plus au fichier. Rien n’a été écrit ; faites une nouvelle proposition.');
   }
@@ -1192,54 +1228,75 @@ async function pasSurLeFichier(chemin: string, fichier: string, quoi = 'le paque
       throw new Arret(2, `${chemin} est ${proche === fichier ? 'le fichier' : 'ce qui décrit l’instance de la ligne de commande, à côté du fichier'} : ${quoi} l’écraserait. Rien n’a été écrit ; donnez un autre chemin.`);
 }
 
+/** Ce qui se garde à côté d'un fichier de cette empreinte, en JSON. À chaque écriture s'oublie, à l'heure de cette machine, le secret d'une invitation périmée (#941). */
+function aGarder({ store }: Session, fichier: string): string {
+  coeur.forgetExpiredInvitation(store, Date.now());
+  const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier, instance: store.instanceState() };
+  return JSON.stringify(gardee, null, 2);
+}
+
 /**
- * Écrit, ensemble, le fichier et ce qui décrit l'instance ; une écriture interrompue laisse le fichier tel quel.
- * `avant` : ce qui se vérifie juste avant de remplacer ce qui est sur le disque ; un refus ne laisse rien.
+ * Écrit, ensemble, le fichier et ce qui décrit l'instance ; une écriture interrompue laisse le fichier tel quel, ou, entre les deux, ce que
+ * l'ouverture suivante achève (`etatGarde`). `avant` : ce qui se vérifie juste avant de remplacer ce qui est sur le disque ; un refus ne laisse rien.
  */
 async function enregistrer(session: Session, avant?: () => Promise<void>): Promise<void> {
   const octets = session.store.export();
-  const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier: empreinte(octets), instance: session.store.instanceState() };
+  const garde = aGarder(session, empreinte(octets));
   const instance = cheminInstance(session.chemin);
   const tmpFichier = `${session.chemin}.ecriture-${process.pid}`;
-  const tmpInstance = `${instance}.ecriture-${process.pid}`;
+  const surDisque = session.attente ? await readFile(instance, 'utf8').catch(() => null) : session.instanceLue;
+  const tmpInstance = `${nomDEcriture(instance, surDisque)}${process.pid}`;
+  let remplace = false;
   try {
-    await writeFile(tmpInstance, JSON.stringify(gardee, null, 2), { mode: 0o600 });
+    await writeFile(tmpInstance, garde, { mode: 0o600 });
     if (octets.length) await writeFile(tmpFichier, octets);
     await avant?.();
     await rename(tmpFichier, session.chemin);
+    remplace = true;
     await rename(tmpInstance, instance);
   } catch (err) {
     await rm(tmpFichier, { force: true });
-    await rm(tmpInstance, { force: true });
+    if (!remplace) await rm(tmpInstance, { force: true });
     if (err instanceof Arret) throw err;
     throw new Arret(2, `Écriture impossible à côté de ${session.chemin} : ${err instanceof Error ? err.message : String(err)}`);
   }
+  await continuerDApres(session, garde, octets);
+  session.absent = false;
 }
 
 /** Garde ce qui décrit l'instance, sans toucher au fichier (un paquet fait, un nom donné, une invitation). Elle porte la clé du jeu : lisible de l'utilisateur seul. */
 async function enregistrerInstance(session: Session, avant?: () => Promise<void>): Promise<void> {
-  const gardee: InstanceGardee = { format: INSTANCE_FORMAT, version: FORMAT_VERSION, fichier: empreinte(session.octets), instance: session.store.instanceState() };
+  const garde = aGarder(session, empreinte(session.octets));
   const instance = cheminInstance(session.chemin);
   const tmp = `${instance}.ecriture-${process.pid}`;
   try {
-    await writeFile(tmp, JSON.stringify(gardee, null, 2), { mode: 0o600 });
+    await writeFile(tmp, garde, { mode: 0o600 });
     await avant?.();
     await rename(tmp, instance);
   } catch (err) {
     await rm(tmp, { force: true });
     throw err;
   }
+  await continuerDApres(session, garde, session.octets);
+}
+
+/** La session continue d'après ce qu'elle vient d'écrire. */
+async function continuerDApres(session: Session, garde: string, octets: Uint8Array): Promise<void> {
+  if (session.attente) await rm(session.attente, { force: true });
+  delete session.attente;
+  Object.assign(session, { instanceLue: garde, octets } satisfies Partial<Session>);
 }
 
 /** Refuse, code 3, si le fichier ou ce qui décrit l'instance n'est plus tel que la session l'a ouvert (D58) : ce qui l'a changé est plus récent. `auRelais` : ce qu'il en est de ses dépôts. */
-async function exigerInchange({ chemin, octets, instanceLue }: Session, auRelais = 'ce qui était au relais y est encore'): Promise<void> {
-  const [fichier, instance] = await Promise.all([
-    readFile(chemin).then(empreinte, () => undefined),
-    readFile(cheminInstance(chemin), 'utf8').catch((err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? null : undefined)),
-  ]);
-  if (fichier !== empreinte(octets) || instance !== instanceLue)
-    throw new Arret(3, `Le fichier, ou ce qui décrit l’instance, a changé pendant l’échange : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ${auRelais}.`);
+async function exigerInchange({ chemin, octets, instanceLue, absent }: Session, auRelais = 'ce qui était au relais y est encore', quand = 'pendant l’échange'): Promise<void> {
+  const fichier = await readFile(chemin).then(empreinte, (err: NodeJS.ErrnoException) => (err.code === 'ENOENT' ? undefined : null));
+  const instance = await etatGarde(cheminInstance(chemin), fichier ?? undefined).then((e) => e.brut, () => undefined);
+  if (fichier !== (absent ? undefined : empreinte(octets)) || instance !== instanceLue)
+    throw new Arret(3, `Le fichier, ou ce qui décrit l’instance, a changé ${quand} : une autre commande l’a écrit, ou il a été remplacé. Rien n’a été écrit par-dessus ; ${auRelais}.`);
 }
+
+/** Le même refus pour une commande qui n'envoie rien. */
+const inchangeIci = (session: Session) => () => exigerInchange(session, 'relancez la commande', 'pendant la commande');
 
 /**
  * Une copie des données de la page, ouverte au nom de son instance (#615) : une commande qui écrit y fait son
@@ -1415,7 +1472,8 @@ export function ecriture(options: readonly string[], geste: (g: Geste) => Record
       }
       if (fixe.digest !== digest)
         throw new Arret(1, 'La proposition ne correspond plus à ce qui s’écrirait : le fichier, ce qui décrit l’instance ou la demande ont changé depuis, ou elle est déjà écrite. Rien n’a été écrit ; faites une nouvelle proposition.');
-      await (session.fichierInchange ? enregistrerInstance(session) : enregistrer(session));
+      const avantDEcrire = coeur.memberList(store) ? inchangeIci(session) : undefined;
+      await (session.fichierInchange ? enregistrerInstance(session, avantDEcrire) : enregistrer(session, avantDEcrire));
       await session.ensuite?.();
       io.sortie(JSON.stringify({ source, written: true, instance: session.store.siteId, changes, ...rendu }, null, 2));
       return 0;
@@ -1432,14 +1490,15 @@ function exigerLIdentite({ store }: Session, fichier: string, rien: string): voi
   throw new Arret(1, `${fichier} ne porte pas l’identité de son jeu de données : chaque paquet en porterait une différente, chaque invitation aussi, et les appareils n’y verraient pas le même jeu. ${rien} Écrivez d’abord dans le fichier par une commande qui propose puis valide (« Écrit dans le fichier : oui » dans l’aide), ou ouvrez-le dans l’application et exportez-le : il reçoit son identité et la garde.`);
 }
 
-/** Où écrire une invitation : hors du clone du dépôt, et ni sur le fichier ni sur ce qui décrit l'instance ; refuse (code 2) sinon. */
-async function cheminDeLInvitation(lu: Lu, io: Io, session: Session): Promise<string> {
+/** Où écrire un texte (`quoi`) : `--sortie`, ou à côté du fichier ; hors du clone du dépôt (`porte` dit ce qu'il porte), et ni sur le fichier ni sur ce qui décrit l'instance ; refuse (code 2) sinon. */
+async function cheminDuTexte(lu: Lu, io: Io, session: Session, suffixe: string, quoi: string, porte: string): Promise<string> {
   const sortie = lu.options.get('--sortie');
-  const chemin = sortie !== undefined ? resolve(io.cwd, sortie) : `${session.chemin}.invitation.txt`;
-  await horsDuDepot(chemin, `${chemin} est ${LIEU.dans} : ${LIEU.raison('une invitation porte la clé des données')}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
-  await pasSurLeFichier(chemin, session.chemin, 'l’invitation');
+  const chemin = sortie !== undefined ? resolve(io.cwd, sortie) : `${session.chemin}.${suffixe}.txt`;
+  await horsDuDepot(chemin, `${chemin} est ${LIEU.dans} : ${LIEU.raison(porte)}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
+  await pasSurLeFichier(chemin, session.chemin, quoi);
   return chemin;
 }
+const cheminDeLInvitation = (lu: Lu, io: Io, session: Session) => cheminDuTexte(lu, io, session, 'invitation', 'l’invitation', 'une invitation porte la clé des données');
 
 /** L'adresse de l'application que porte une invitation (`--application`), si elle est donnée. */
 function adresseDeLApplication(lu: Lu): { appAddress?: string } {
@@ -1646,6 +1705,10 @@ async function echanger(session: Session, relais: string, retenu: string | undef
   return 3;
 }
 
+/** Ce qui part d'abord, dans un groupe, aux salons quittés qui restent à couper (#923). */
+const coupuresDites = (cuts: ReadonlyArray<{ relay: string }>) =>
+  cuts.length ? ` D’abord, ces données et l’annonce de la nouvelle clé partent, chiffrées, au relais, et l’ancien salon, à ${[...new Set(cuts.map((c) => c.relay))].join(' et à ')}, s’efface et se ferme.` : '';
+
 /** « Arrêter et effacer » (#913) : proposé, rien ne part ; validé, le relais efface, puis l'instance l'oublie, qu'il ait effacé ou non. */
 async function arreterEtEffacer(lu: Lu, io: Io): Promise<number> {
   const valider = lu.options.get('--valider');
@@ -1655,6 +1718,8 @@ async function arreterEtEffacer(lu: Lu, io: Io): Promise<number> {
   try {
     exigerLIdentite(session, lu.fichier!, 'Rien n’est envoyé, et le relais n’est pas arrêté.');
     const relay = relayAddress(store);
+    exigerDansLeGroupe(store);
+    const cuts = coupures(store);
     const sansObjet =
       relay === undefined ? 'Aucun relais n’est retenu pour ces données.'
       : relayAddressProblem(relay) ? `Le relais retenu ne peut pas servir. ${relayAddressProblem(relay)}`
@@ -1665,16 +1730,20 @@ async function arreterEtEffacer(lu: Lu, io: Io): Promise<number> {
     const digest = empreinte(JSON.stringify({ commande: 'arreter-relais', chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, relay }));
     if (!fixe) {
       const annonces = pendingKeyNotices(store).map((a) => a.relay);
-      io.sortie(JSON.stringify({ source: { file: lu.fichier }, written: false, proposal: jeton(at, store.siteId, digest), text: RELAY_ERASE_OFFER + annoncesDites(annonces), relay, ...(annonces.length ? { keyNotices: annonces } : {}), instance: store.siteId }, null, 2));
+      io.sortie(JSON.stringify({ source: { file: lu.fichier }, written: false, proposal: jeton(at, store.siteId, digest), text: RELAY_ERASE_OFFER + annoncesDites(annonces) + coupuresDites(cuts), relay, ...(cuts.length ? { cuts } : {}), ...(annonces.length ? { keyNotices: annonces } : {}), instance: store.siteId }, null, 2));
       return 0;
     }
     if (fixe.digest !== digest)
       throw new Arret(1, 'La proposition ne correspond plus à ce qui se ferait : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis. Rien n’a été écrit ni envoyé ; faites une nouvelle proposition.');
-    const erased = await eraseRelayDeposits(store, { url: relay, redirect: 'manual' }, deviceName(store));
+    const relai = parLeRelais(session);
+    const { redirect, name, signal, beforeSending } = relai.options;
+    const erased = await eraseRelayDeposits(store, { url: relay, redirect, beforeSending }, name, signal);
+    if (relai.refus()) throw relai.refus()!;
     declineRelay(store);
     const auRelais = erased ? 'ce que le relais gardait est effacé, et il n’est pas arrêté : relancez arreter-relais' : 'le relais n’a pas confirmé l’effacement, et il n’est pas arrêté : relancez arreter-relais';
     try {
-      await enregistrerInstance(session, () => exigerInchange(session, auRelais));
+      // Couper, dans un groupe, a pu recevoir des lignes (#923).
+      await (relai.garde.change() === 'fichier' && tientUnGroupe(store) ? enregistrer : enregistrerInstance)(session, () => exigerInchange(session, auRelais));
     } catch (err) {
       if (err instanceof Arret) throw err;
       throw new Arret(2, `Écriture impossible à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)} ; ${auRelais}.`);
@@ -1686,7 +1755,590 @@ async function arreterEtEffacer(lu: Lu, io: Io): Promise<number> {
   }
 }
 
+// ── Le groupe (#941) ──────────────────────────────────────────────────────────────────────────
+
+const SANS_GROUPE = 'Ces données n’ont pas encore de groupe : leurs appareils se relient par une invitation qui porte la clé (inviter, rejoindre).';
+/** L'instance tient-elle la liste des membres d'un groupe ? */
+const tientUnGroupe = (store: LedgerStore) => coeur.memberList(store) !== undefined;
+
+/** Refuse, code 1, avec les mots du cœur, si l'instance est hors du groupe qu'elle tient. */
+function exigerDansLeGroupe(store: LedgerStore, rien = 'Rien n’a été écrit ni envoyé.'): void {
+  const sort = coeur.groupStanding(store);
+  if (sort) throw new Arret(1, `${sort.text} ${rien}`);
+}
+
+/** Écrit un texte à remettre, lisible de l'utilisateur seul, en entier ou pas du tout. */
+async function ecrireLeTexte(chemin: string, texte: string, reprise: string): Promise<void> {
+  const tmp = `${chemin}.ecriture-${process.pid}`;
+  try {
+    await writeFile(tmp, `${texte}\n`, { mode: 0o600 });
+    await rename(tmp, chemin);
+  } catch (err) {
+    await rm(tmp, { force: true }).catch(() => undefined);
+    throw new Arret(2, `Écriture impossible de ${chemin} : ${err instanceof Error ? err.message : String(err)}. ${reprise}`);
+  }
+}
+
+/** Lit un texte remis par l'autre appareil (`option`), posé hors du clone du dépôt. */
+async function lireLeTexte(lu: Lu, io: Io, option: string, porte: string): Promise<string> {
+  const p = lu.options.get(option)!;
+  const chemin = resolve(io.cwd, p);
+  await horsDuDepot(chemin, `${p} est ${LIEU.dans} : ${LIEU.raison(porte)}. Le fichier n’a pas été lu, et rien n’a été écrit ; posez-le ${LIEU.horsCourt}.`);
+  try {
+    return await readFile(chemin, 'utf8');
+  } catch (err) {
+    throw new Arret(2, `Lecture impossible de ${p} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** Ce que l'instance ouverte a de plus que ce qui est écrit, et comment le garder. */
+function suivi(session: Session) {
+  const { store } = session;
+  const etatDe = () => JSON.stringify(store.instanceState());
+  let ecrit = { marque: marqueDesDonnees(store), jeu: store.datasetId, etat: etatDe() };
+  const change = (): 'fichier' | 'instance' | undefined => {
+    const fichier = session.absent || store.completion.identite || store.datasetId !== ecrit.jeu || marqueDesDonnees(store) !== ecrit.marque;
+    if (!fichier && etatDe() === ecrit.etat) return undefined;
+    // Des lignes que l'ouverture vient de dater s'écrivent avec la première chose qui se garde (D58).
+    return fichier || store.completion.horloges.length ? 'fichier' : 'instance';
+  };
+  let gardes = 0;
+  return {
+    change,
+    /** Quelque chose a-t-il déjà été écrit ? */
+    ecrit: () => gardes > 0,
+    async garder(avant: () => Promise<void>): Promise<void> {
+      const quoi = change() ?? (session.attente ? 'instance' : undefined);
+      if (!quoi) return;
+      try {
+        await (quoi === 'fichier' ? enregistrer : enregistrerInstance)(session, avant);
+      } catch (err) {
+        throw err instanceof Arret ? err : new Arret(2, `Écriture impossible à côté de ${session.chemin} : ${err instanceof Error ? err.message : String(err)}`);
+      }
+      gardes++;
+      ecrit = { marque: marqueDesDonnees(store), jeu: store.datasetId, etat: etatDe() };
+    },
+  };
+}
+
+interface GesteDuGroupe {
+  store: LedgerStore;
+  lu: Lu;
+  io: Io;
+  session: Session;
+}
+/** Ce qu'un geste montre avant d'être validé, ce qui se valide en plus de l'état ouvert et des arguments, et le geste. `aussitot` : il ne se propose pas. */
+interface GestePrevu {
+  montre?: Record<string, unknown>;
+  vu?: unknown;
+  aussitot?: boolean;
+  faire(): Promise<Record<string, unknown>>;
+}
+
+/**
+ * Une commande du groupe : elle montre ce qu'elle ferait, puis le fait sur validation, si le fichier, ce qui décrit l'instance, les arguments et ce
+ * qu'elle a montré sont les mêmes. À l'heure où elle est lancée, et non à celle de sa proposition : une invitation périmée ne s'approuve plus.
+ */
+function gesteDuGroupe(nom: string, manque: string, options: readonly string[], drapeaux: readonly string[], prevoir: (g: GesteDuGroupe) => Promise<GestePrevu>, { creer = false, avant }: { creer?: boolean; avant?: (lu: Lu, io: Io) => Promise<void> } = {}) {
+  return async (args: readonly string[], io: Io): Promise<number> => {
+    const lu = lireArguments(args, ['--valider', ...options], manque, drapeaux);
+    const valider = lu.options.get('--valider');
+    const fixe = valider === undefined ? undefined : lireJeton(valider);
+    await avant?.(lu, io);
+    const session = await ouvrirSession(lu.fichier!, io, fixe, creer, () => Date.now());
+    const { store, at } = session;
+    const source = { file: lu.fichier };
+    try {
+      if (!creer) exigerLIdentite(session, lu.fichier!, 'Rien n’est fait.');
+      const { montre, vu, aussitot, faire } = await prevoir({ store, lu, io, session });
+      if (aussitot && fixe) throw new MalAppelee('--valider ne sert pas ici : ce geste ne se propose pas.');
+      if (!aussitot) {
+        const demande = args.filter((_, i) => args[i] !== '--valider' && args[i - 1] !== '--valider');
+        const digest = empreinte(JSON.stringify({ commande: nom, demande, chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, vu: vu ?? null }));
+        if (!fixe) {
+          io.sortie(JSON.stringify({ source, written: false, proposal: jeton(at, store.siteId, digest), instance: store.siteId, ...montre }, null, 2));
+          return 0;
+        }
+        if (fixe.digest !== digest)
+          throw new Arret(1, 'La proposition ne correspond plus à ce qui se ferait : le fichier, ce qui décrit l’instance, un texte lu ou les arguments ont changé depuis, ou elle est déjà faite. Rien n’a été écrit ni envoyé ; faites une nouvelle proposition.');
+      }
+      const rendu = await faire();
+      io.sortie(JSON.stringify({ source, written: true, instance: store.siteId, ...rendu }, null, 2));
+      return 0;
+    } catch (err) {
+      if (err instanceof FormatRefused) throw new Arret(1, err.message);
+      throw err;
+    } finally {
+      store.close();
+    }
+  };
+}
+
+/** Garde ce qui décrit l'instance après un geste du groupe, si rien ne l'a changé entre-temps. */
+async function garderLInstance(session: Session): Promise<void> {
+  try {
+    await enregistrerInstance(session, inchangeIci(session));
+  } catch (err) {
+    throw err instanceof Arret ? err : new Arret(2, `Écriture impossible à côté de ${session.chemin} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+}
+
+/** Une heure, telle que les commandes la rendent. */
+const heureRendue = (ms: number) => new Date(ms).toISOString();
+/** La même, à l'heure de cette machine, pour une phrase. */
+const heureDite = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+
+/** Les échanges par un relais dans un groupe : leurs réglages, ce qu'ils ont lu, et ce qui se garde avant que rien ne parte. */
+function parLeRelais(session: Session) {
+  const { store } = session;
+  const garde = suivi(session);
+  const arret = new AbortController();
+  const lectures: DepositsResult[] = [];
+  let refus: Arret | undefined;
+  return {
+    garde,
+    lectures,
+    /** Pourquoi l'instance n'a pas pu se garder, s'il le faut. */
+    refus: () => refus,
+    options: {
+      redirect: 'manual' as const,
+      name: deviceName(store),
+      signal: arret.signal,
+      received: (l: DepositsResult) => void lectures.push(l),
+      // Tuée ensuite, l'instance a déjà la clé, la liste et les lignes dont les autres vont dépendre.
+      beforeSending: async () => {
+        if (!tientUnGroupe(store)) return;
+        try {
+          await garde.garder(() => exigerInchange(session));
+        } catch (err) {
+          refus = err instanceof Arret ? err : new Arret(2, String(err));
+          arret.abort(refus);
+          throw refus;
+        }
+      },
+    },
+  };
+}
+
+/** Le message d'une étape qui a manqué, sans salon, ni ce que l'échange entier dira mieux. */
+const manqueDit = (err: unknown) => sansSalon(err instanceof Error ? err.message : String(err)).replace(' Rien n’a été écrit ni déposé.', '');
+
+/** Ce que des lectures du relais ont donné, tel que `synchroniser` le rend. */
+function lecturesRendues(lectures: readonly DepositsResult[]): Record<string, unknown> {
+  const entendus = new Map(lectures.flatMap((l) => l.heard.map((h) => [h.site, h.clockAhead] as const)));
+  const passes = lectures.reduce((n, l) => n + l.skipped, 0);
+  return {
+    bundles: lectures.reduce((n, l) => n + l.bundles, 0),
+    applied: lectures.reduce((n, l) => n + l.applied, 0),
+    conflicts: lectures.flatMap((l) => l.conflicts).map(conflitRendu),
+    clocksAhead: [...entendus.values()].filter((c) => c !== undefined),
+    toKnow: [...(passes ? [skippedDepositsText(passes)] : []), ...(lectures.at(-1)?.tooRecent ? [TOO_RECENT_DEPOSIT_TEXT] : [])],
+    asking: [...new Map(lectures.flatMap((l) => l.asking.map((a) => [a.site, a] as const))).values()],
+  };
+}
+
+const COUPURES_RENDUES = '« cuts », les coupures qui ne sont pas finies : l’adresse du relais (« relay »), ceux qui y lisent encore (« removed ») et la même chose en clair (« text »)';
+const coupures = (store: LedgerStore) => coeur.pendingCuts(store).map(({ relay, removed, text }) => ({ relay, removed, text }));
+
+/** La demande d'un nouveau, telle que l'hôte la voit. */
+const demandeurRendu = ({ asking, kind }: coeur.InvitationView) =>
+  asking && { id: asking.id, name: coeur.memberName(asking.name, kind), kind, number: asking.number, alreadyMember: asking.member ?? null, removed: asking.removed, text: coeur.entryAskingText(asking, kind) };
+
+/** Les réponses qui restent à remettre, telles que les commandes les rendent. */
+const reponsesRendues = (store: LedgerStore) => coeur.pendingReplies(store).map(({ id, name, accepted, relay }) => ({ id, name, accepted, relay: relay ?? null, text: relay ? `La réponse à « ${name} » partira par le relais à la prochaine synchronisation.` : `La réponse à « ${name} » reste à remettre par un fichier (remettre-reponse).` }));
+
+/** `inviter`, dans un groupe (#941, points 2 et 3) : une invitation sans clé. */
+const inviterDansLeGroupe = gesteDuGroupe('inviter', 'Donnez le chemin du fichier du jeu où inviter.', ['--application', '--sortie'], ['--sans-relais', '--annuler'], async ({ store, lu, io, session }) => {
+  if (lu.options.has('--annuler')) {
+    if (lu.options.size > 1) throw new MalAppelee('--annuler va seul : la commande annule l’invitation en cours, et n’en fait pas d’autre.');
+    return {
+      aussitot: true,
+      async faire() {
+        if (!['waiting', 'asked', 'several'].includes(coeur.currentInvitation(store)?.status ?? '')) throw new Arret(1, 'Aucune invitation n’est en cours : rien n’est à annuler.');
+        coeur.cancelInvitation(store);
+        await garderLInstance(session);
+        return { cancelled: true, text: 'L’invitation est annulée : plus personne ne peut entrer avec elle. Une réponse déjà donnée part quand même.' };
+      },
+    };
+  }
+  const adresse = adresseDeLApplication(lu);
+  // Devant un salon fermé sans rien dire de la clé neuve, un appareil invite, sous une clé neuve : le cœur le dit et le fait.
+  const ferme = coeur.groupStanding(store)?.status === 'closed';
+  if (!ferme) exigerDansLeGroupe(store, 'Aucune invitation n’est faite.');
+  const retenu = relayAddress(store);
+  coeur.peutInviter(store);
+  const chemin = await cheminDuTexte(lu, io, session, 'invitation', 'l’invitation', 'une invitation fait demander à entrer dans le groupe');
+  const nom = deviceName(store);
+  const relais = lu.options.has('--sans-relais') ? undefined : retenu;
+  const options = { kind: 'appareil' as const, ...(nom ? { name: nom } : {}), ...adresse };
+  const rendre = async (texte: string): Promise<Record<string, unknown>> => {
+    const { until } = coeur.currentInvitation(store)!;
+    await ecrireLeTexte(chemin, texte, 'L’invitation n’est donnée nulle part : relancez inviter avec un autre chemin, une nouvelle la remplacera.');
+    return {
+      invitation: chemin, kind: 'appareil', until: heureRendue(until!), text: `${coeur.INVITATION_HARMLESS_TEXT} Elle vaut jusqu’à ${heureDite(until!)}.`,
+      ...(nom ? { name: nom } : {}), ...(relais ? { relay: relais } : {}),
+      next: relais
+        ? 'Donnez ce fichier à l’autre appareil. Une fois sa demande déposée, synchroniser dit ici qui demande et son nombre ; approuver ou refuser y répond.'
+        : 'Donnez ce fichier à l’autre appareil, qui rend sa demande dans un fichier : approuver ou refuser la lit (--demande).',
+    };
+  };
+  if (!relais) {
+    const faire = async () => {
+      const texte = coeur.inviteToGroup(store, options);
+      await garderLInstance(session);
+      return rendre(texte);
+    };
+    if (!ferme) return { aussitot: true, faire };
+    return { montre: { invitation: chemin, text: `Le salon de ces données est fermé, et rien n’y dit la nouvelle clé : cet appareil en tire une, et invite sous elle. Rien ne part. ${coeur.INVITATION_HARMLESS_TEXT}` }, faire };
+  }
+  const refus = relayAddressProblem(relais);
+  if (refus) throw new Arret(1, `Le relais retenu ne peut pas servir. ${refus} Invitez sans relais (--sans-relais), ou changez d’adresse (synchroniser --relais <adresse>). Aucune invitation n’est faite, et rien n’est envoyé.`);
+  return {
+    montre: {
+      invitation: chemin,
+      relay: relais,
+      warning: relayWarning(relais),
+      toSend: coeur.groupSendings(store, relais, nom),
+      text: `L’invitation porte l’adresse du relais, et ne se fait qu’une fois toutes ces données déposées là, chiffrées : celui qui entrera les y trouvera. Si le relais ne répond pas, il n’y a pas d’invitation ; --sans-relais en fait une sans rien envoyer. ${coeur.INVITATION_HARMLESS_TEXT}`,
+      toReceive: 'Ce que les autres appareils ont déposé s’écrira dans le fichier.',
+    },
+    async faire() {
+      const relai = parLeRelais(session);
+      let texte: string;
+      try {
+        texte = await coeur.inviteThroughRelay(store, relais, { ...options, ...relai.options });
+      } catch (err) {
+        const dit = `${relai.refus()?.message ?? manqueDit(err)} Aucune invitation n’est faite.`;
+        if (!relai.garde.ecrit() && !relai.garde.change()) throw new Arret(1, `${dit} Rien n’a été écrit.`);
+        if (!relai.refus()) await relai.garde.garder(() => exigerInchange(session));
+        throw new Arret(3, `${dit} Ce qui avait été reçu et déposé avant est gardé ; relancez inviter, ou invitez avec --sans-relais.`);
+      }
+      noterSynchronisation(store, { date: todayISO(), moyen: 'relais' });
+      await relai.garde.garder(() => exigerInchange(session));
+      return { ...(await rendre(texte)), ...lecturesRendues(relai.lectures), cuts: coupures(store) };
+    },
+  };
+});
+
+/** `rejoindre` par approbation (#941, points 4, 5 et 9) : demander à entrer, lire la réponse, ou renoncer. */
+const demanderAEntrer = gesteDuGroupe('rejoindre', 'Donnez le chemin du fichier où entrer.', ['--invitation', '--reponse', '--sortie'], ['--sans-relais', '--annuler'], async ({ store, lu, io, session }) => {
+  const voies = ['--invitation', '--reponse', '--annuler'].filter((o) => lu.options.has(o));
+  if (voies.length !== 1) throw new MalAppelee('Donnez soit --invitation <chemin>, soit --reponse <chemin>, soit --annuler.');
+  if (!lu.options.has('--invitation') && (lu.options.has('--sortie') || lu.options.has('--sans-relais'))) throw new MalAppelee('--sortie et --sans-relais ne vont qu’avec --invitation.');
+  if (session.absent && !lu.options.has('--invitation')) throw new Arret(2, `Lecture impossible de ${lu.fichier} : il n’existe pas.`);
+  if (lu.options.has('--annuler'))
+    return {
+      aussitot: true,
+      async faire() {
+        if (!coeur.currentEntryRequest(store)) throw new Arret(1, 'Aucune demande d’entrer n’est en cours : rien n’est à annuler.');
+        coeur.cancelEntryRequest(store);
+        await garderLInstance(session);
+        return { cancelled: true, text: 'La demande est annulée : ce fichier est comme avant elle. Une réponse qui viendrait ne se lira plus.' };
+      },
+    };
+  if (lu.options.has('--reponse')) {
+    const texte = await lireLeTexte(lu, io, '--reponse', 'une réponse porte la clé des données, fermée pour cet appareil');
+    const garde = suivi(session);
+    const r = await coeur.readEntryReply(store, texte);
+    const rendu = r.accepted
+      ? {
+          accepted: true, effect: r.effect, ...(r.host ? { host: r.host } : {}), toApproveAgain: r.toApproveAgain,
+          text: `L’accord ${r.host ? `de « ${r.host} » ` : ''}fait entrer cet appareil dans le groupe : il en prend la clé et la liste. Ses données ne changent pas.${r.toApproveAgain.length ? ` À approuver de nouveau : ${r.toApproveAgain.map((n) => `« ${n || 'un appareil sans nom'} »`).join(', ')}.` : ''}`,
+          next: 'Échangez ensuite un paquet de toutes les données dans chaque sens (faire-paquet, recevoir-paquet), ou synchronisez.',
+        }
+      : { accepted: false, ...(r.host ? { host: r.host } : {}), reason: r.reason, text: r.text };
+    return {
+      montre: rendu,
+      vu: empreinte(texte),
+      async faire() {
+        await garde.garder(inchangeIci(session));
+        return rendu;
+      },
+    };
+  }
+  const texte = await lireLeTexte(lu, io, '--invitation', 'une invitation fait demander à entrer dans le groupe');
+  const invitation = coeur.readEntryInvitation(texte);
+  if (coeur.datasetEffect(store, invitation.dataset) === 'refused') throw new Arret(1, autreJeu(lu.fichier!));
+  const relais = lu.options.has('--sans-relais') ? undefined : invitation.relay;
+  if (relais && lu.options.has('--sortie')) throw new MalAppelee('Cette invitation passe par un relais : aucun fichier de demande ne s’écrit. Pour passer par un fichier, ajoutez --sans-relais.');
+  const chemin = relais ? undefined : await cheminDuTexte(lu, io, session, 'demande', 'la demande', 'une demande fait entrer cet appareil');
+  const avant = coeur.currentEntryRequest(store)?.number;
+  const held = !store.isBlank();
+  const garde = suivi(session);
+  const demande = coeur.requestEntry(store, invitation, { name: deviceName(store), relay: relais !== undefined });
+  const texteDeLaDemande = chemin && (await coeur.entryRequestText(store));
+  const { number } = coeur.currentEntryRequest(store) ?? demande;
+  const deja = number !== undefined && number === avant;
+  const hote = invitation.name ? `« ${invitation.name} »` : 'l’appareil qui invite';
+  const commun = {
+    ...(invitation.name ? { host: invitation.name } : {}), ...(relais ? { relay: relais } : { request: chemin }), alreadyAsked: deja,
+    ...(invitation.relayRefused && !lu.options.has('--sans-relais') ? { relayRefused: invitation.relayRefused } : {}),
+  };
+  return {
+    montre: {
+      ...commun, ...(deja ? { number } : {}),
+      text: coeur.entryRequestWarning({ host: invitation.name, relay: relais, held }),
+      ...(avant !== undefined && !deja ? { replaces: 'La demande en cours sur ce fichier, faite pour une autre invitation, est remplacée.' } : {}),
+    },
+    vu: { invitation: empreinte(texte), relais: relais ?? null },
+    async faire() {
+      await garde.garder(inchangeIci(session));
+      if (chemin) await ecrireLeTexte(chemin, texteDeLaDemande!, 'La demande est retenue : relancez rejoindre avec la même invitation et un autre chemin, elle y sera la même.');
+      return {
+        ...commun, number,
+        text: `Cet appareil demande à entrer. Son nombre : ${number}. Comparez-le avec celui que montre ${hote} : s’ils sont les mêmes, approuvez là-bas ; sinon, refusez.`,
+        next: relais
+          ? 'Lancez synchroniser : elle dépose la demande. Une fois approuvée sur l’autre appareil, relancez-la : elle lit la réponse et reçoit les données.'
+          : 'Donnez le fichier de la demande à l’autre appareil (approuver --demande), puis lisez la réponse qu’il rend : rejoindre --reponse <chemin>.',
+      };
+    },
+  };
+}, {
+  creer: true,
+  async avant(lu, io) {
+    const chemin = resolve(io.cwd, lu.fichier!);
+    if (!(await existe(chemin))) await horsDuDepot(chemin, fichierDansLeDepot(chemin));
+  },
+});
+const autreJeu = (fichier: string) => `Cette invitation est pour un autre jeu de données que celui de ${fichier} : deux jeux ne se mélangent pas. Rien n’a été écrit. Un fichier par jeu : donnez le fichier qui tient ce jeu ou, si vous n’en avez pas, un chemin où il n’y a pas encore de fichier ; la commande l’y crée.`;
+const fichierDansLeDepot = (chemin: string) => `${chemin} est ${LIEU.dans} : ${LIEU.raisonDuFichier}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`;
+
+/** `rejoindre` avec une invitation qui porte la clé (D100, #740). */
+const rejoindreAvecLaCle = ecriture(['--invitation'], async ({ store, lu, io, session }) => {
+  const p = lu.options.get('--invitation');
+  if (p === undefined) throw new MalAppelee('Donnez le fichier de l’invitation : --invitation <chemin>.');
+  const chemin = resolve(io.cwd, p);
+  let texte: string;
+  await horsDuDepot(chemin, `${p} est ${LIEU.dans} : ${LIEU.raison('une invitation porte la clé des données')}. Elle n’a pas été lue, et rien n’a été écrit ; posez-la ${LIEU.horsCourt}.`);
+  try {
+    texte = await readFile(chemin, 'utf8');
+  } catch (err) {
+    throw new Arret(2, `Lecture impossible de ${p} : ${err instanceof Error ? err.message : String(err)}`);
+  }
+  const lue = readInvitation(texte);
+  const sansRelais = lu.options.has('--sans-relais');
+  const { relay, relayRefused, ...reste } = lue;
+  const invitation: Invitation = sansRelais ? reste : lue;
+  const held = holdsInvitation(store, invitation);
+  const prevu = invitationEffect(store, invitation);
+  if (prevu === 'refused')
+    throw new Arret(1, autreJeu(lu.fichier!));
+  const text = invitationEffectText(prevu, invitation, { replaces: replacesKey(store, invitation) });
+  // Par un relais, l'instance déposera une demande : c'est ce qui la fait voir de qui l'invite (#31), à une autre adresse aussi.
+  const effect = sansRelais ? joinWithoutRelay(store, invitation) : relay ? joinThroughRelay(store, { ...invitation, relay }) : joinWithInvitation(store, invitation);
+  if (!sansRelais && relayRefused) noteArrival(store);
+  const next = sansRelais
+    ? 'Les données viendront par un paquet de l’autre appareil (recevoir-paquet), ou par synchroniser, si vous lui donnez l’adresse d’un relais (--relais).'
+    : relay
+      ? 'Les données viendront par la commande synchroniser, à lancer ensuite : elle passe par ce relais, et l’autre appareil y voit que celui-ci est arrivé. Sinon, par un paquet (recevoir-paquet).'
+      : `Les données viendront par un paquet de l’autre appareil (recevoir-paquet), ou par synchroniser, avec l’adresse d’un ${relayRefused ? 'autre ' : ''}relais (--relais).`;
+  session.fichierInchange = effect === 'key' && !store.completion.horloges.length;
+  return { effect, text, held, next, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.relayRefused ? { relayRefused: invitation.relayRefused } : {}) };
+}, ['--sans-relais'], {
+  creer: true,
+  async avant(lu, io) {
+    const chemin = resolve(io.cwd, lu.fichier!);
+    if (!(await existe(chemin))) await horsDuDepot(chemin, fichierDansLeDepot(chemin));
+  },
+});
+
+/** `rejoindre` passe-t-elle par l'approbation ? D'après ses options, puis d'après ce que porte l'invitation, sans rien en lire dans le dépôt. */
+async function parApprobation(args: readonly string[], io: Io): Promise<boolean> {
+  if (args.includes('--reponse') || args.includes('--annuler')) return true;
+  const i = args.indexOf('--invitation');
+  if (i < 0 || args[i + 1] === undefined) return false;
+  const chemin = resolve(io.cwd, args[i + 1]!);
+  try {
+    await horsDuDepot(chemin);
+    return coeur.isEntryText(await readFile(chemin, 'utf8'));
+  } catch {
+    return false;
+  }
+}
+
+/** Approuver ou refuser qui demande (#941, points 7 à 9). */
+const repondre = (approuver: boolean) =>
+  gesteDuGroupe(approuver ? 'approuver' : 'refuser', `Donnez le chemin du fichier du groupe où ${approuver ? 'approuver' : 'refuser'}.`, ['--demande', '--sortie'], [], async ({ store, lu, io, session }) => {
+    if (!tientUnGroupe(store)) throw new Arret(1, `${SANS_GROUPE} Personne n’est à ${approuver ? 'approuver' : 'refuser'}.`);
+    exigerDansLeGroupe(store, 'Rien n’a été écrit.');
+    coeur.peutInviter(store);
+    const texte = lu.options.has('--demande') ? await lireLeTexte(lu, io, '--demande', 'une demande fait entrer un appareil') : undefined;
+    const vue = texte === undefined ? coeur.currentInvitation(store) : await coeur.readEntryRequest(store, texte);
+    const { asking } = vue ?? {};
+    if (!vue) throw new Arret(1, 'Aucune invitation n’est en cours. Faites-en une (inviter), et donnez-la à l’autre appareil. Rien n’a été écrit.');
+    if (!asking)
+      throw new Arret(1, `${vue.text ?? `Personne n’a encore répondu à cette invitation. ${vue.relay ? 'Lancez synchroniser, qui lit au relais qui demande' : 'Donnez la demande que rend l’autre appareil'}, ou donnez-la : --demande <chemin>.`} Rien n’a été écrit.`);
+    const demandeur = demandeurRendu(vue)!;
+    (approuver ? coeur.approveEntry : coeur.refuseEntry)(store, asking);
+    const due = coeur.pendingReplies(store).find((r) => r.id === asking.id)!;
+    const parFichier = !due.relay || lu.options.has('--sortie');
+    const chemin = parFichier ? await cheminDuTexte(lu, io, session, 'reponse', 'la réponse', 'une réponse porte la clé des données, fermée pour l’autre appareil') : undefined;
+    const voie = chemin ? { reply: chemin } : { relay: due.relay };
+    return {
+      montre: { asking: demandeur, ...voie, text: approuver ? demandeur.text : `« ${demandeur.name} » (${demandeur.number}) sera refusé : rien ne lui est donné, et l’invitation ne sert plus.` },
+      vu: { id: asking.id, request: asking.request, number: asking.number, texte: texte === undefined ? null : empreinte(texte) },
+      async faire() {
+        await garderLInstance(session);
+        if (chemin) await donnerLaReponse(session, chemin, asking.id);
+        return {
+          approved: approuver, asking: { id: demandeur.id, name: demandeur.name, kind: demandeur.kind, number: demandeur.number }, ...voie,
+          text: approuver ? `« ${demandeur.name} » est dans le groupe.` : `« ${demandeur.name} » est refusé.`,
+          next: chemin
+            ? `Donnez ce fichier à l’autre appareil (rejoindre --reponse)${approuver ? ' ; puis échangez un paquet de toutes les données dans chaque sens (faire-paquet, recevoir-paquet)' : ''}. Lui seul peut l’ouvrir.`
+            : `La réponse n’est pas encore partie : elle part à la prochaine synchronisation${approuver ? ', après la liste des membres et les données' : ''}. Lancez synchroniser.`,
+        };
+      },
+    };
+  });
+
+/** Écrit la réponse due à ce demandeur, puis la dit remise. */
+async function donnerLaReponse(session: Session, chemin: string, id: string): Promise<{ name: string; accepted: boolean }> {
+  const r = await coeur.entryReplyText(session.store, id);
+  if (!r) throw new Arret(1, 'Aucune réponse n’est à remettre. Rien n’a été écrit.');
+  await ecrireLeTexte(chemin, r.text, 'La réponse est retenue : relancez remettre-reponse avec un autre chemin.');
+  r.delivered();
+  await garderLInstance(session);
+  return { name: r.name, accepted: r.accepted };
+}
+
+/** `synchroniser` quand l'instance tient un groupe, ou demande à y entrer par un relais (#941, point 10). */
+async function synchroniserLeGroupe(session: Session, donne: string | undefined, fixe: ReturnType<typeof lireJeton> | undefined, lu: Lu, io: Io): Promise<number> {
+  const { store, at } = session;
+  const fichier = lu.fichier!;
+  exigerLIdentite(session, fichier, 'Rien n’est envoyé.');
+  coeur.forgetExpiredInvitation(store, Date.now());
+  const demande = coeur.currentEntryRequest(store);
+  const sort = coeur.groupStanding(store);
+  if (sort && sort.status !== 'waiting' && !demande?.relay) throw new Arret(1, `${sort.text} Rien n’a été écrit ni envoyé.`);
+  const retenu = relayAddress(store);
+  let relais = donne ?? retenu;
+  if (!hasDatasetKey(store) || (sort && sort.status !== 'waiting') || (!sort && needsNewInvitation(store))) {
+    if (donne !== undefined) throw new Arret(1, 'Cet appareil attend d’entrer dans un groupe : la synchronisation passe par le relais de l’invitation. Relancez sans --relais. Rien n’a été écrit ni envoyé.');
+    relais = undefined;
+  } else if (sort) {
+    const refus = relais === undefined ? 'Aucun relais n’est retenu.' : relayAddressProblem(relais);
+    if (refus && !demande?.relay) throw new Arret(1, `${sort.text} ${refus} Rien n’a été écrit ni envoyé.`);
+    if (refus) relais = undefined;
+  } else if (relais !== undefined || !coeur.entryPending(store)) relais = relaisOuRefus(session, fichier, relais);
+  const nom = deviceName(store);
+  const digest = empreinte(JSON.stringify({ commande: 'synchroniser', chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, donne: donne ?? null, relais: relais ?? null, demande: demande?.relay ?? null }));
+  if (!fixe) {
+    const envois = coeur.groupSendings(store, relais, nom);
+    const { rows, request } = relais && !sort ? depositsDue(store, relayRoomAt(store, relais).url, nom) : { rows: 0, request: false };
+    io.sortie(
+      JSON.stringify(
+        {
+          source: { file: fichier }, written: false, proposal: jeton(at, store.siteId, digest), instance: store.siteId,
+          relay: relais ?? null,
+          relayKept: retenu ?? null,
+          relayChanges: relais !== undefined && (retenu === undefined || relayRoomAt(store, retenu).url !== relayRoomAt(store, relais).url),
+          warning: [...new Set([...(relais ? [relais] : []), ...envois.map((e) => e.relay)].flatMap(relayWarning))],
+          toSend: envois,
+          toDeposit: { rows, request, keyNotices: pendingKeyNotices(store).map((a) => a.relay), text: envois.map((e) => `À ${e.relay} : ${e.text}`).join(' ') },
+          toReceive: 'Ce que les autres appareils ont déposé s’écrira dans le fichier. Rien ne peut en être montré d’avance : le relais ne s’interroge qu’une fois l’échange validé. Le résultat dira ce qui a été reçu, et chaque ligne modifiée des deux côtés.',
+          ...(demande ? { entry: { number: demande.number ?? null, ...(demande.host ? { host: demande.host } : {}), ...(demande.text ? { text: demande.text } : {}) } } : {}),
+          ...(sort ? { standing: { status: sort.status, text: sort.text } } : {}),
+          repliesLeft: reponsesRendues(store),
+          cuts: coupures(store),
+          ...manqueRendu(store),
+        },
+        null,
+        2,
+      ),
+    );
+    return 0;
+  }
+  if (fixe.digest !== digest)
+    throw new Arret(1, 'La proposition ne correspond plus à ce qui partirait : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis. Rien n’a été écrit ni envoyé ; faites une nouvelle proposition.');
+
+  const relai = parLeRelais(session);
+  const { garde, lectures } = relai;
+  let pushed = 0;
+  const problemes: string[] = [];
+  let r: coeur.GroupSyncResult = { arrived: [] };
+  try {
+    r = await coeur.syncGroup(store, relais, { ...relai.options, deposited: (m) => void (pushed += m.type === 'lignes' ? m.rows.length : 0) });
+    if (r.failure) problemes.push(manqueDit(r.failure.err));
+  } catch (err) {
+    problemes.push(relai.refus()?.message ?? manqueDit(err));
+  }
+  const { entry } = r;
+  const sortDApres = coeur.groupStanding(store);
+  // Hors du groupe, et déjà avant cet appel, il ne faisait que poursuivre sa demande d'y revenir : elle a abouti ou attend.
+  const revient = sort && entry && entry.status !== 'closed';
+  if (sortDApres && !revient) problemes.push(sortDApres.text);
+  else if (r.sync?.keyReplaced && !sortDApres) problemes.push(REFUSAL_MESSAGES['cle-remplacee']);
+  if (entry?.status === 'closed') problemes.push(coeur.ENTRY_ROOM_CLOSED_TEXT);
+  if (problemes.length && !garde.ecrit() && !garde.change()) throw new Arret(1, `${problemes.join(' ')} Rien n’a été reçu ni déposé, et rien n’a été écrit.`);
+  if (r.sync && !r.sync.keyReplaced && !sortDApres) noterSynchronisation(store, { date: todayISO(), moyen: 'relais' });
+  let ecrit = false;
+  if (!relai.refus())
+    try {
+      await garde.garder(() => exigerInchange(session));
+      ecrit = true;
+    } catch (err) {
+      problemes.push(err instanceof Error ? err.message : String(err));
+    }
+  const aApprouver = new Set([...(entry?.reply?.accepted ? entry.reply.toApproveAgain : []), ...(r.sync?.toApproveAgain ?? []), ...lectures.flatMap((l) => ('toApproveAgain' in l ? (l.toApproveAgain as string[]) : []))]);
+  const vue = r.host?.invitation;
+  io.sortie(
+    JSON.stringify(
+      {
+        source: { file: fichier },
+        written: ecrit,
+        completed: !problemes.length,
+        ...(problemes.length ? { problem: problemes.join(' ') } : {}),
+        instance: store.siteId,
+        relay: r.relay ?? null,
+        pushed,
+        ...lecturesRendues(lectures),
+        ...(entry ? { entry: demandeRendue(entry) } : {}),
+        askingToEnter: vue?.asking ? [demandeurRendu(vue)] : [],
+        ...(vue?.text ? { invitationText: vue.text } : {}),
+        arrived: r.arrived,
+        toApproveAgain: [...aApprouver].map((n) => n || 'un appareil sans nom'),
+        unknownAuthors: lectures.reduce((n, l) => n + (l.unknownAuthors ?? 0), 0),
+        repliesLeft: reponsesRendues(store),
+        ...(r.host?.closed.length ? { repliesClosed: r.host.closed.map((n) => ({ name: n || 'un appareil sans nom', text: 'La réponse n’a pas pu lui être remise : l’invitation était déjà fermée au relais. Invitez-le de nouveau.' })) } : {}),
+        cuts: coupures(store),
+        ...(sortDApres ? { standing: { status: sortDApres.status, text: sortDApres.text } } : {}),
+        ...manqueRendu(store),
+        keyNoticesLeft: pendingKeyNotices(store).map((a) => a.relay),
+      },
+      null,
+      2,
+    ),
+  );
+  if (!problemes.length) return 0;
+  io.erreur(`La synchronisation a commencé sans aboutir. ${problemes.join(' ')}${sortDApres || entry?.status === 'closed' ? '' : ` Relancez synchroniser${donne !== undefined && relayAddress(store) !== donne ? ` avec --relais ${donne}` : ''} : elle reprendra, sans perte ni doublon.`}`);
+  return 3;
+}
+
+/** Où en est la demande d'entrer de cette instance, après un passage au relais. */
+function demandeRendue({ status, request, reply }: coeur.EntryProgress): Record<string, unknown> {
+  if (reply)
+    return reply.accepted
+      ? { status: 'approved', ...(reply.host ? { host: reply.host } : {}), text: `Cet appareil est entré dans le groupe${reply.host ? `, approuvé par « ${reply.host} »` : ''}.` }
+      : { status: 'refused', ...(reply.host ? { host: reply.host } : {}), text: reply.text };
+  const number = request?.number ?? null;
+  if (status === 'closed') return { status, number, text: coeur.ENTRY_ROOM_CLOSED_TEXT };
+  return { status, number, ...(request?.host ? { host: request.host } : {}), text: request?.text ?? `La demande est au relais. Comparez le nombre ${number} avec celui que montre l’autre appareil ; une fois approuvée là-bas, relancez synchroniser.` };
+}
+
 // ── Les commandes ─────────────────────────────────────────────────────────────────────────────
+
+const VALIDER_ICI: Argument = {
+  forme: '--valider <proposition>',
+  dit: 'fait ce que la commande a proposé sans lui (« proposal »), à relancer avec les mêmes arguments ; sans lui, elle propose, et rien ne change',
+};
+
+/** Les codes de sortie des commandes du groupe, qui n'écrivent rien dans le fichier et n'envoient rien (#941). */
+const SORTIES_DU_GROUPE = {
+  0: 'sans --valider : la proposition est rendue, rien ne change ; avec : elle est faite, et rendue',
+  1: 'le fichier, ou ce qui décrit l’instance, est refusé ; ces données n’ont pas de groupe, l’instance en est sortie ou n’y est qu’un assistant, et le message le dit ; ou la proposition ne correspond plus : rien n’est écrit',
+  2: `la commande est mal appelée, un chemin est ${LIEU.dans} ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas ; le message dit ce qui est gardé quand un texte seul n’a pas pu s’écrire`,
+  3: 'le fichier, ou ce qui décrit l’instance, a changé pendant la commande : rien n’est écrit par-dessus ; relancez',
+} as const;
 
 const SORTIES_LECTURE = {
   0: 'le document JSON est rendu',
@@ -5019,24 +5671,38 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'inviter',
     portee: { hors: 'elle fait une invitation, qui porte la clé des données ; inviter un appareil se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Inviter un autre appareil » de l’écran Synchronisation : l’invitation qui fait rejoindre ce jeu de données à un autre appareil, écrite dans un fichier, et nulle part ailleurs. Qui l’a peut lire et modifier toutes les données du jeu : ce fichier ne se montre ni ne se copie dans une conversation. Le jeu qui n’a pas de clé en reçoit une ; sinon l’invitation porte la même. La clé se garde dans ce qui décrit l’instance, à côté du fichier ; rien ne s’écrit dans le fichier, donc rien ne se valide. L’autre appareil colle le contenu dans Synchronisation, « Rejoindre », ou le donne à la commande rejoindre. « invitation » : le chemin du fichier ; « keyCreated » : si la clé vient d’être créée ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un (commande appareil) ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une ; « instance » : l’identité de l’instance.',
+      'le geste « Inviter un autre appareil » de l’écran Synchronisation : l’invitation qui fait rejoindre ce jeu de données à un autre appareil, écrite dans un fichier, et nulle part ailleurs. Qui l’a peut lire et modifier toutes les données du jeu : ce fichier ne se montre ni ne se copie dans une conversation. Le jeu qui n’a pas de clé en reçoit une ; sinon l’invitation porte la même. La clé se garde dans ce qui décrit l’instance, à côté du fichier ; rien ne s’écrit dans le fichier, donc rien ne se valide. L’autre appareil colle le contenu dans Synchronisation, « Rejoindre », ou le donne à la commande rejoindre. « invitation » : le chemin du fichier ; « keyCreated » : si la clé vient d’être créée ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un (commande appareil) ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une ; « instance » : l’identité de l’instance. Quand ces données ont un groupe (commande groupe), l’invitation ne porte pas la clé : elle ne donne accès à rien, et fait seulement demander à entrer, comme appareil, à qui sera approuvé (approuver) ; « until » : jusqu’à quand elle vaut, dix minutes ; « text » : ce qu’elle vaut ; « next » : ce qui reste à faire. Une nouvelle remplace la précédente ; --annuler y renonce. Si l’instance a un relais, l’invitation le porte, et ne se fait qu’une fois toutes ces données déposées là, chiffrées : cela sort de la machine, donc se propose, sans qu’aucune requête parte (« toSend », ce qui partira et à quelle adresse ; « warning », ce que le serveur voit), puis se valide par --valider ; si le relais ne répond pas, il n’y a pas d’invitation. Avec --sans-relais, rien ne part et rien ne se valide. Le résultat rend alors aussi, comme synchroniser, ce qui a été reçu.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier du jeu où inviter ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--application <adresse>', dit: 'l’adresse de l’application, pour que l’invitation s’ouvre d’un clic ; sans elle, l’invitation commence à « # » et se colle' },
       { forme: '--sortie <chemin>', dit: `où écrire l’invitation, ${LIEU.hors}, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, <fichier.sqlite>.invitation.txt` },
+      { forme: '--sans-relais', dit: 'dans un groupe : inviter sans le relais, par des fichiers ; rien ne part' },
+      { forme: '--annuler', dit: 'dans un groupe : renoncer à l’invitation en cours, sans en faire d’autre' },
+      { forme: '--valider <proposition>', dit: 'dans un groupe qui a un relais : dépose, puis fait l’invitation que la commande a proposée sans lui (« proposal »), à relancer avec les mêmes arguments' },
     ],
     sorties: {
-      0: 'l’invitation est écrite',
-      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données : rien n’est écrit',
+      0: 'l’invitation est écrite ; dans un groupe qui a un relais, sans --valider : elle est proposée, rien n’est parti ni écrit ; avec --annuler : elle ne vaut plus',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données ; dans un groupe : l’instance en est sortie ou n’y est qu’un assistant, la proposition ne correspond plus, ou le relais ne répond pas : rien n’est écrit, et aucune invitation n’est faite',
       2: `la commande est mal appelée, le chemin de l’invitation est ${LIEU.dans} ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas`,
+      3: 'dans un groupe : le relais a lâché après avoir reçu ou donné quelque chose, qui est gardé, ou le fichier a changé pendant l’échange ; aucune invitation n’est faite, et relancer reprend',
     },
-    fait: [verifierFichier, LedgerStore, createInvitation, hasDatasetKey, relayAddress, deviceName],
+    fait: [
+      verifierFichier, LedgerStore, createInvitation, hasDatasetKey, relayAddress, deviceName, coeur.memberList, coeur.inviteToGroup, coeur.inviteThroughRelay, coeur.currentInvitation, coeur.cancelInvitation, coeur.peutInviter,
+      coeur.groupSendings, coeur.groupStanding, coeur.forgetExpiredInvitation,
+    ],
+    sort: 'non — dans un groupe qui a un relais, propose sans --valider ; avec, passe par le relais, hors de la machine, y dépose ces données, chiffrées, et écrit ce qu’elle a reçu ; partout ailleurs, et avec --sans-relais, rien ne sort',
     async lancer(args, io) {
-      const lu = lireArguments(args, ['--application', '--sortie'], 'Donnez le chemin du fichier du jeu où inviter.');
+      const lu = lireArguments(args, ['--application', '--sortie', '--valider'], 'Donnez le chemin du fichier du jeu où inviter.', ['--sans-relais', '--annuler']);
       const adresse = adresseDeLApplication(lu);
       const session = await ouvrirSession(lu.fichier!, io);
       const { store } = session;
       try {
+        if (tientUnGroupe(store)) {
+          store.close();
+          return await inviterDansLeGroupe(args, io);
+        }
+        const deTrop = ['--sans-relais', '--annuler', '--valider'].find((o) => lu.options.has(o));
+        if (deTrop) throw new MalAppelee(`${deTrop} ne sert que dans un groupe, et ces données n’en ont pas.`);
         exigerLIdentite(session, lu.fichier!, 'Aucune invitation n’est faite.');
         const chemin = await cheminDeLInvitation(lu, io, session);
         const avait = hasDatasetKey(store);
@@ -5067,7 +5733,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'changer-cle',
     portee: { hors: 'elle change la clé des données et fait une nouvelle invitation ; ce geste se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Changer la clé » de l’écran Synchronisation, pour exclure quelqu’un ou un appareil perdu : le jeu de données reçoit une clé neuve, tirée au sort ; ses données et son identité ne changent pas, et le fichier non plus. Écrite, la commande pose la nouvelle invitation dans un fichier, comme inviter ; proposée, elle n’en écrit pas. Ce fichier ne se montre ni ne se copie dans une conversation. « text » : ce que cela entraîne ; « notice », seulement si ce jeu a une adresse de relais : cette commande n’envoie rien ; c’est synchroniser, à lancer ensuite, qui prévient les autres appareils et dépose toutes les données sous la nouvelle clé — ou, si la clé était déjà remplacée ailleurs, que rien ne les préviendra ; « invitation » : le chemin du fichier ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une. La clé ne paraît dans rien de ce que rend la commande.',
+      'le geste « Changer la clé » de l’écran Synchronisation, pour exclure quelqu’un ou un appareil perdu : le jeu de données reçoit une clé neuve, tirée au sort ; ses données et son identité ne changent pas, et le fichier non plus. Écrite, la commande pose la nouvelle invitation dans un fichier, comme inviter ; proposée, elle n’en écrit pas. Ce fichier ne se montre ni ne se copie dans une conversation. « text » : ce que cela entraîne ; « notice », seulement si ce jeu a une adresse de relais : cette commande n’envoie rien ; c’est synchroniser, à lancer ensuite, qui prévient les autres appareils et dépose toutes les données sous la nouvelle clé — ou, si la clé était déjà remplacée ailleurs, que rien ne les préviendra ; « invitation » : le chemin du fichier ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une. La clé ne paraît dans rien de ce que rend la commande. Quand ces données ont un groupe (commande groupe), la clé change sans radier personne et sans invitation : ceux qui restent n’ont rien à refaire, et « next » dit comment ils l’apprennent ; pour écarter quelqu’un, radier.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier du jeu dont changer la clé ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--application <adresse>', dit: 'l’adresse de l’application, pour que l’invitation s’ouvre d’un clic ; sans elle, l’invitation commence à « # » et se colle' },
@@ -5079,11 +5745,19 @@ export const COMMANDES: readonly Commande[] = [
       1: `${SORTIES_ECRITURE[1]} ; ou le jeu n’a pas encore de clé, ou le fichier ne porte pas l’identité de son jeu`,
       2: `${SORTIES_ECRITURE[2]} ; ou le chemin de l’invitation est ${LIEU.dans}, ou désigne le fichier ou ce qui décrit l’instance ; si l’invitation seule n’a pas pu s’écrire, le message dit que la clé est changée, et de relancer inviter`,
     },
-    fait: [verifierFichier, LedgerStore, changeDatasetKey, needsNewInvitation, createInvitation, relayAddress, deviceName],
+    fait: [verifierFichier, LedgerStore, changeDatasetKey, needsNewInvitation, createInvitation, relayAddress, deviceName, coeur.cutNextText, coeur.pendingCuts],
     ecrit: { essai: cleEssai },
     lancer: ecriture(['--application', '--sortie'], async ({ store, lu, io, session }) => {
       const adresse = adresseDeLApplication(lu);
       exigerLIdentite(session, lu.fichier!, 'La clé n’est pas changée.');
+      if (tientUnGroupe(store)) {
+        const deTrop = ['--application', '--sortie'].find((o) => lu.options.has(o));
+        if (deTrop) throw new MalAppelee(`${deTrop} ne sert pas dans un groupe : aucune invitation n’y est à refaire.`);
+        changeDatasetKey(store);
+        session.fichierInchange = true;
+        session.cleNeuve = true;
+        return { text: coeur.GROUP_KEY_CHANGE_TEXT, next: coeur.cutNextText(store), cuts: coupures(store) };
+      }
       const chemin = await cheminDeLInvitation(lu, io, session);
       const remplacee = needsNewInvitation(store);
       changeDatasetKey(store);
@@ -5118,59 +5792,26 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'rejoindre',
     portee: { hors: 'elle demande une invitation, qui porte la clé des données ; rejoindre se fait à l’écran Synchronisation' },
     rend:
-      `le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu — ; « held » : si le fichier tenait déjà ce jeu et cette clé ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. « next » : par où les données viendront, synchroniser ou un paquet ; cette commande n’envoie rien. Quand l’invitation porte un relais, la première synchroniser dépose une demande, à laquelle l’autre appareil voit que celui-ci est arrivé ; avec --sans-relais, « Rejoindre sans relais », l’instance ne retient aucun relais. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et ${LIEU.hors}, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande.`,
+      `le geste « Rejoindre » de l’écran Synchronisation, sur une invitation lue dans un fichier que l’utilisateur a posé : « effect », ce qui se passe — key, le fichier tient déjà ce jeu de données et son instance en prend la clé, sans qu’aucune donnée change ; join, le fichier est vierge (rien n’y a jamais été écrit) et prend l’identité du jeu — ; « held » : si le fichier tenait déjà ce jeu et cette clé ; « text », la même chose en clair, qui dit aussi, quand l’invitation fait prendre une autre clé, que les appareils qui gardent l’ancienne sont à réinviter ; « name » : le nom de l’appareil qui invite, s’il en a un ; « relay » : l’adresse du relais que l’instance retient, si l’invitation en porte une ; « relayRefused » : pourquoi celle qu’elle porte est écartée — en http:// hors de cette machine, ou illisible —, la clé étant prise quand même. « next » : par où les données viendront, synchroniser ou un paquet ; cette commande n’envoie rien. Quand l’invitation porte un relais, la première synchroniser dépose une demande, à laquelle l’autre appareil voit que celui-ci est arrivé ; avec --sans-relais, « Rejoindre sans relais », l’instance ne retient aucun relais. Une invitation faite pour se relier en direct se lit comme une autre, sans s’y connecter. Un chemin où il n’y a pas encore de fichier, dans un dossier qui existe et ${LIEU.hors}, reçoit un jeu vierge, qui rejoint : c’est ainsi qu’un autre jeu s’ouvre à côté, un fichier par jeu. Un fichier qui tient un autre jeu refuse, code 1. Une clé différente de celle que tenait l’instance fait repartir de zéro ce qu’elle retient du relais. Ni la clé ni l’invitation ne paraissent dans ce que rend la commande. Une invitation d’un groupe ne porte pas la clé : la commande propose alors de demander à entrer (« text », ce qui se passera, et qu’il faudra être approuvé sur l’autre appareil), puis, validée, retient la demande, et rend « number », le nombre de huit chiffres à comparer avec celui que montre l’autre appareil, et « next », ce qui reste à faire. Rien ne part, et rien ne change dans les données, la clé, le groupe ni le relais avant l’accord. La même invitation donnée de nouveau rend la même demande et le même nombre (« alreadyAsked »). Par le relais que porte l’invitation (« relay »), c’est synchroniser qui dépose la demande, puis lit la réponse ; sans relais, la demande s’écrit dans un fichier (« request ») à donner à l’autre appareil, et sa réponse se lit par --reponse, proposée puis validée : « accepted », « text », et « toApproveAgain », ceux qui sont à approuver de nouveau.`,
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier qui rejoint le jeu, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
       { forme: '--invitation <chemin>', dit: `le fichier qui porte l’invitation, ${LIEU.hors} ; jamais l’invitation elle-même` },
-      { forme: '--sans-relais', dit: 'rejoindre sans le relais que porte l’invitation : l’instance n’en a plus' },
+      { forme: '--sans-relais', dit: 'rejoindre sans le relais que porte l’invitation : l’instance n’en a plus ; pour entrer dans un groupe, passer par des fichiers' },
+      { forme: '--sortie <chemin>', dit: `pour entrer dans un groupe sans relais : où écrire la demande, ${LIEU.hors} ; sans lui, <fichier.sqlite>.demande.txt` },
+      { forme: '--reponse <chemin>', dit: `au lieu de --invitation : le fichier de la réponse à la demande en cours, ${LIEU.hors}` },
+      { forme: '--annuler', dit: 'au lieu de --invitation : renoncer à la demande en cours ; le fichier est comme avant elle' },
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; ou l’invitation est refusée, ou le fichier tient un autre jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou l’invitation est introuvable ou ${LIEU.dans}, et n’est pas lue ; ou le fichier à créer est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, replacesKey, invitationEffectText, holdsInvitation, joinWithInvitation, joinThroughRelay, joinWithoutRelay, noteArrival],
+    fait: [verifierFichier, LedgerStore, readInvitation, invitationEffect, replacesKey, invitationEffectText, holdsInvitation, joinWithInvitation, joinThroughRelay, joinWithoutRelay, noteArrival, coeur.isEntryText, coeur.readEntryInvitation, coeur.datasetEffect, coeur.requestEntry, coeur.entryRequestWarning, coeur.entryRequestText, coeur.currentEntryRequest, coeur.cancelEntryRequest, coeur.readEntryReply],
     ecrit: { essai: async (dossier) => ['--invitation', await invitationEssai(dossier)] },
-    lancer: ecriture(['--invitation'], async ({ store, lu, io, session }) => {
-      const p = lu.options.get('--invitation');
-      if (p === undefined) throw new MalAppelee('Donnez le fichier de l’invitation : --invitation <chemin>.');
-      const chemin = resolve(io.cwd, p);
-      let texte: string;
-      await horsDuDepot(chemin, `${p} est ${LIEU.dans} : ${LIEU.raison('une invitation porte la clé des données')}. Elle n’a pas été lue, et rien n’a été écrit ; posez-la ${LIEU.horsCourt}.`);
-      try {
-        texte = await readFile(chemin, 'utf8');
-      } catch (err) {
-        throw new Arret(2, `Lecture impossible de ${p} : ${err instanceof Error ? err.message : String(err)}`);
-      }
-      const lue = readInvitation(texte);
-      const sansRelais = lu.options.has('--sans-relais');
-      const { relay, relayRefused, ...reste } = lue;
-      const invitation: Invitation = sansRelais ? reste : lue;
-      const held = holdsInvitation(store, invitation);
-      const prevu = invitationEffect(store, invitation);
-      if (prevu === 'refused')
-        throw new Arret(1, `Cette invitation est pour un autre jeu de données que celui de ${lu.fichier} : deux jeux ne se mélangent pas. Rien n’a été écrit. Un fichier par jeu : donnez le fichier qui tient ce jeu ou, si vous n’en avez pas, un chemin où il n’y a pas encore de fichier ; la commande l’y crée.`);
-      const text = invitationEffectText(prevu, invitation, { replaces: replacesKey(store, invitation) });
-      // Par un relais, l'instance déposera une demande : c'est ce qui la fait voir de qui l'invite (#31), à une autre adresse aussi.
-      const effect = sansRelais ? joinWithoutRelay(store, invitation) : relay ? joinThroughRelay(store, { ...invitation, relay }) : joinWithInvitation(store, invitation);
-      if (!sansRelais && relayRefused) noteArrival(store);
-      const next = sansRelais
-        ? 'Les données viendront par un paquet de l’autre appareil (recevoir-paquet), ou par synchroniser, si vous lui donnez l’adresse d’un relais (--relais).'
-        : relay
-          ? 'Les données viendront par la commande synchroniser, à lancer ensuite : elle passe par ce relais, et l’autre appareil y voit que celui-ci est arrivé. Sinon, par un paquet (recevoir-paquet).'
-          : `Les données viendront par un paquet de l’autre appareil (recevoir-paquet), ou par synchroniser, avec l’adresse d’un ${relayRefused ? 'autre ' : ''}relais (--relais).`;
-      session.fichierInchange = effect === 'key' && !store.completion.horloges.length;
-      return { effect, text, held, next, ...(invitation.name ? { name: invitation.name } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.relayRefused ? { relayRefused: invitation.relayRefused } : {}) };
-    }, ['--sans-relais'], {
-      creer: true,
-      async avant(lu, io) {
-        const chemin = resolve(io.cwd, lu.fichier!);
-        if (!(await existe(chemin))) await horsDuDepot(chemin, `${chemin} est ${LIEU.dans} : ${LIEU.raisonDuFichier}. Rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
-      },
-    }),
+    lancer: async (args, io) => ((await parApprobation(args, io)) ? demanderAEntrer : rejoindreAvecLaCle)(args, io),
   },
   {
     nom: 'synchroniser',
     portee: { hors: 'elle décrit l’instance et sort de la machine, vers le relais ; synchroniser se fait à l’écran Synchronisation' },
     rend:
-      'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. Elle sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas.',
+      'les gestes « Synchroniser maintenant », « Activer ce relais » et « Changer d’adresse » de l’écran Synchronisation : lire ce que les autres appareils ont déposé au relais, l’écrire dans le fichier, puis y déposer ce qu’ils n’ont pas, chiffré avec la clé du jeu. Elle sort de la machine, vers le relais, et seulement validée ; la clé vient d’inviter ou de rejoindre. Proposée, elle ne fait partir aucune requête et n’écrit rien : « relay », l’adresse du relais ; « relayKept », celle que l’instance retient, null si elle n’en a pas ; « relayChanges », si c’en est une autre ; « warning », à montrer avant de valider : ce qui sera déposé et pour combien de temps, ce que le serveur voit et ne voit jamais ; « toDeposit », ce qu’il y a aujourd’hui à déposer : les lignes (« rows »), si une demande part (« request »), l’adresse de chaque annonce d’une clé remplacée (« keyNotices »), qui peut être celle d’un relais précédent, et la même chose en clair (« text ») ; « toReceive » : ce qui sera reçu s’écrira sans pouvoir se montrer d’avance ; « missing », si des données demandées manquent encore, et « missingText », ce qu’il faut en faire. Validée, elle fait l’échange, à l’heure où il se fait, et rend : « written », si ce qu’il a donné est écrit ; « completed », s’il a abouti, et sinon « problem », pourquoi ; « pushed », les lignes déposées ; « bundles », les paquets reçus ; « applied », les lignes mises à jour ; « conflicts », chaque ligne modifiée des deux côtés, comme recevoir-paquet la rend ; « clocksAhead », chaque appareil dont l’heure a 24 heures d’avance ou plus : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days ») ; « toKnow », les dépôts passés parce qu’illisibles et le dépôt trop récent, en clair ; « asking », les appareils dont une demande a été lue, avec leur nom s’il est connu : ils viennent d’arriver, ou il leur manquait des données ; « missing » et « missingText », comme ci-dessus ; « keyNoticesLeft », les relais où l’annonce d’une clé remplacée reste à faire. Le fichier n’est réécrit que si des lignes ont été reçues ou datées ; la clé, l’adresse, ce qui a été lu et déposé et le jour de la synchronisation (reglages) se gardent à côté. L’adresse donnée par --relais n’est retenue que si l’échange aboutit. Une redirection du relais ne se suit pas. Quand ces données ont un groupe (commande groupe), ou que ce fichier demande à y entrer (rejoindre), un seul appel fait tout ce qui attend : lire et déposer, finir une coupure, suivre une clé changée ailleurs, remettre une réponse, lire qui demande à entrer, et poursuivre la demande de ce fichier, qui reçoit ses données dans le même appel dès qu’elle est approuvée. La proposition dit alors « toSend », ce qui partira et à quelle adresse. Le résultat dit aussi : « entry », où en est la demande de ce fichier (« status » : waiting, approved, refused, closed), avec son nombre ; « askingToEnter », qui demande à entrer ici — « name », « kind », « number », « alreadyMember », « removed », « text » — ; « arrived », les membres entrés depuis qui se synchronisent pour la première fois ; « toApproveAgain », ceux qui sont à approuver de nouveau, par leurs noms ; « unknownAuthors », combien de dépôts d’un auteur inconnu ont été passés ; « repliesLeft », les réponses qui restent à remettre ; « cuts », les coupures qui ne sont pas finies, de qui et à quel relais ; « standing », ce qui tient l’instance hors du groupe.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier à synchroniser ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--relais <adresse>', dit: 'l’adresse du relais, en https://, ou en http:// sur cette machine ; sans elle, celle que l’instance retient. Elle n’est pas un secret, et l’utilisateur la choisit' },
@@ -5178,7 +5819,7 @@ export const COMMANDES: readonly Commande[] = [
     ],
     sorties: {
       0: 'sans --valider : l’échange est proposé, rien n’est parti ni écrit ; avec : il a abouti',
-      1: 'refusé, sans qu’aucune requête parte — le fichier ou ce qui décrit l’instance est refusé, aucun relais n’est retenu ni donné, le jeu n’a pas de clé, ou elle a été remplacée, le fichier ne porte pas l’identité de son jeu, la proposition ne correspond plus — ; ou le relais n’a pas répondu, ou pas comme un relais, ou le salon est fermé et l’annonce de la clé remplacée n’y est plus (il faut alors une nouvelle invitation), sans que rien n’ait été reçu ni déposé : rien n’est écrit',
+      1: 'refusé, sans qu’aucune requête parte — le fichier ou ce qui décrit l’instance est refusé, aucun relais n’est retenu ni donné, le jeu n’a pas de clé, ou elle a été remplacée, le fichier ne porte pas l’identité de son jeu, l’instance n’est plus dans son groupe, la proposition ne correspond plus — ; ou le relais n’a pas répondu, ou pas comme un relais, ou le salon est fermé et l’annonce de la clé remplacée n’y est plus (il faut alors une nouvelle invitation), sans que rien n’ait été reçu ni déposé : rien n’est écrit',
       2: 'la commande est mal appelée (une adresse de relais refusée comprise), ou un fichier ne se lit pas : rien n’est parti ni écrit',
       3: 'commencé sans aboutir : le relais a lâché, et ce qui a été reçu et déposé avant est écrit et rendu ; ou la clé a été remplacée, ou le salon est fermé : il faut une nouvelle invitation ; ou le fichier, ou ce qui décrit l’instance, a changé pendant l’échange ou ne s’écrit pas, et rien n’est écrit par-dessus. La synchronisation n’est pas datée ; relancer reprend',
     },
@@ -5186,7 +5827,7 @@ export const COMMANDES: readonly Commande[] = [
       verifierFichier, LedgerStore, relayAddress, setRelayAddress, relayDeclined, declineRelay, relayAddressProblem, relayWarning, hasDatasetKey, needsNewInvitation, relayRoomAt, coeur.keyId, depositsDue,
       pendingKeyNotices, awaitingRest, requestUnanswered, relaySync, coeur.announceKeyChange, coeur.delaiDuDepot, coeur.roomCursor, coeur.roomRestarted, coeur.lastDepositRead, coeur.openDeposits, coeur.openMessage,
       coeur.receiveDeposits, coeur.checkSyncFormat, coeur.isKeyReplacedMessage, coeur.nextDeposit, coeur.exportBundle, coeur.sealMessage, coeur.noteDeposit, skippedDepositsText, deviceName, noterSynchronisation,
-      marqueDesDonnees, conflictName, conflictDifferences, todayISO,
+      marqueDesDonnees, conflictName, conflictDifferences, todayISO, coeur.syncGroup, coeur.groupSendings, coeur.entryPending, coeur.pursueEntryThroughRelay, coeur.serveEntryThroughRelay, coeur.pendingCuts, coeur.groupStanding, coeur.currentEntryRequest, coeur.forgetExpiredInvitation,
     ],
     sort: 'oui — propose sans --valider ; avec, passe par le relais, hors de la machine, puis écrit ce qu’elle a reçu',
     async lancer(args, io) {
@@ -5197,6 +5838,7 @@ export const COMMANDES: readonly Commande[] = [
       const session = await ouvrirSession(lu.fichier!, io, fixe, false, () => Date.now());
       const { store, at } = session;
       try {
+        if (tientUnGroupe(store) || coeur.currentEntryRequest(store)?.relay) return await synchroniserLeGroupe(session, donne, fixe, lu, io);
         const retenu = relayAddress(store);
         const relais = relaisOuRefus(session, lu.fichier!, donne ?? retenu);
         const digest = empreinte(JSON.stringify({ commande: 'synchroniser', chemin: session.chemin, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId, donne: donne ?? null, relais }));
@@ -5216,7 +5858,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'arreter-relais',
     portee: { hors: 'elle décrit l’instance ; arrêter le relais se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. Avec --effacer, le geste « Arrêter et effacer » : elle fait d’abord effacer au relais tout ce qu’il garde de ces données ; si une clé remplacée reste à annoncer, l’annonce, chiffrée, y part aussi, avec le nom de l’appareil ; cela sort de la machine, donc se propose, sans qu’aucune requête parte, puis se valide par --valider. « text » : ce que devient ce qui a été déposé, ou, proposé, ce que l’effacement entraîne et l’annonce qui part, à montrer avant de valider ; « keyNotices », s’il en reste : l’adresse de chaque annonce d’une clé remplacée, qui peut être celle d’un relais précédent ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; avec --effacer, « erased » : si le relais a effacé — sinon, il est arrêté quand même, et ses dépôts s’effacent d’eux-mêmes ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
+      'le geste « Arrêter le relais » de l’écran Synchronisation : l’instance oublie l’adresse du relais et retient le choix de s’en passer. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. Avec --effacer, le geste « Arrêter et effacer » : elle fait d’abord effacer au relais tout ce qu’il garde de ces données ; si une clé remplacée reste à annoncer, l’annonce, chiffrée, y part aussi, avec le nom de l’appareil ; cela sort de la machine, donc se propose, sans qu’aucune requête parte, puis se valide par --valider. « text » : ce que devient ce qui a été déposé, ou, proposé, ce que l’effacement entraîne et l’annonce qui part, à montrer avant de valider ; « keyNotices », s’il en reste : l’adresse de chaque annonce d’une clé remplacée, qui peut être celle d’un relais précédent ; dans un groupe, « cuts », s’il en reste : les coupures que l’effacement finit d’abord ; « relay » : l’adresse oubliée, null s’il n’y en avait pas ; avec --effacer, « erased » : si le relais a effacé — sinon, il est arrêté quand même, et ses dépôts s’effacent d’eux-mêmes ; « instance » : l’identité de l’instance. Pour en reprendre un : synchroniser, avec --relais.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier dont l’instance se passe de relais ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--effacer', dit: 'fait d’abord effacer au relais tout ce qu’il garde de ces données, pour tous les appareils, qui gardent les leurs' },
@@ -5284,6 +5926,7 @@ export const COMMANDES: readonly Commande[] = [
         await horsDuDepot(chemin);
         await pasSurLeFichier(chemin, session.chemin);
         if (!hasDatasetKey(store)) throw new Arret(1, REFUSAL_MESSAGES['sans-cle']);
+        exigerDansLeGroupe(store, 'Aucun paquet n’est fait.');
         const paquet = await makeBundleFile(store, pour, nom);
         try {
           await writeFile(chemin, paquet.text);
@@ -5293,7 +5936,7 @@ export const COMMANDES: readonly Commande[] = [
         }
         io.sortie(
           JSON.stringify(
-            { source: { file: lu.fichier }, bundle: chemin, rows: paquet.rows, instance: store.siteId, ...(nom ? { name: nom } : {}), ...(pour ? { for: pour } : {}), format: ENVELOPE_FORMAT, version: ENVELOPE_VERSION, knownPeers: pairs.map(({ site, name, at }) => ({ site, ...(name ? { name } : {}), at })) },
+            { source: { file: lu.fichier }, bundle: chemin, rows: paquet.rows, instance: store.siteId, ...(nom ? { name: nom } : {}), ...(pour ? { for: pour } : {}), format: ENVELOPE_FORMAT, version: tientUnGroupe(store) ? coeur.SIGNED_ENVELOPE_VERSION : ENVELOPE_VERSION, knownPeers: pairs.map(({ site, name, at }) => ({ site, ...(name ? { name } : {}), at })) },
             null,
             2,
           ),
@@ -5308,7 +5951,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'recevoir-paquet',
     portee: { hors: 'elle demande un paquet, un autre fichier de l’utilisateur ; l’échange par fichier se fait à l’écran Réglages' },
     rend:
-      'l’application au fichier d’un paquet que l’application a exporté (Réglages, « Exporter un paquet »), comme « Importer un paquet… » : « bundle », d’où il vient ; « applied », les lignes qui s’appliquent ; « ignored », celles déjà connues ; « stale », celles plus anciennes que celles du fichier ; « conflicts », chaque ligne modifiée des deux côtés, comme l’application la montre — sa table, son identifiant, son nom, la version retenue (« kept »), l’écartée (« discarded ») et ce qui les distingue (« differences » : « deleted », la ligne supprimée d’un côté ; « columns », chaque colonne qui diffère) ; « clockAhead », seulement si l’heure de l’instance du paquet avait, quand elle l’a fait, 24 heures d’avance ou plus sur celle de cet ordinateur (#604) : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days »), comme l’application le signale. Le paquet s’ouvre avec la clé du jeu de données : sans elle, avec une autre, ou abîmé, il se refuse, code 1, en disant quoi faire ; un paquet qui suppose connues des données que le fichier n’a pas se refuse de même, sans rien écrire : il faut un paquet de toutes les données ; l’identité d’un jeu ne se prend que par une invitation (commande rejoindre). Ensuite, la ligne de commande connaît l’instance du paquet, et sa dernière synchronisation se date de ce jour, par paquet.',
+      'l’application au fichier d’un paquet que l’application a exporté (Réglages, « Exporter un paquet »), comme « Importer un paquet… » : « bundle », d’où il vient ; « applied », les lignes qui s’appliquent ; « ignored », celles déjà connues ; « stale », celles plus anciennes que celles du fichier ; « conflicts », chaque ligne modifiée des deux côtés, comme l’application la montre — sa table, son identifiant, son nom, la version retenue (« kept »), l’écartée (« discarded ») et ce qui les distingue (« differences » : « deleted », la ligne supprimée d’un côté ; « columns », chaque colonne qui diffère) ; « clockAhead », seulement si l’heure de l’instance du paquet avait, quand elle l’a fait, 24 heures d’avance ou plus sur celle de cet ordinateur (#604) : l’instance (« site »), son nom s’il est connu (« name ») et son avance en jours entiers (« days »), comme l’application le signale. Le paquet s’ouvre avec la clé du jeu de données : sans elle, avec une autre, ou abîmé, il se refuse, code 1, en disant quoi faire ; un paquet qui suppose connues des données que le fichier n’a pas se refuse de même, sans rien écrire : il faut un paquet de toutes les données ; l’identité d’un jeu ne se prend que par une invitation (commande rejoindre). Dans un groupe, seul le paquet d’un membre se lit ; s’il apprend une radiation à l’instance, ou qu’elle en sait une qu’il ignore, la clé change (« keyChanged », et « text » dit la suite). Ensuite, la ligne de commande connaît l’instance du paquet, et sa dernière synchronisation se date de ce jour, par paquet.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier où écrire ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--paquet <paquet.json>', dit: 'le paquet que l’application a exporté' },
@@ -5317,7 +5960,7 @@ export const COMMANDES: readonly Commande[] = [
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, receiveBundleFile, openMessage, checkBundle, importBundle, noterSynchronisation, rowName, conflictName, conflictDifferences],
     ecrit: { essai: async (dossier) => ['--paquet', await paquetEssai(dossier)] },
-    lancer: ecriture(['--paquet'], async ({ store, lu, io }) => {
+    lancer: ecriture(['--paquet'], async ({ store, lu, io, session }) => {
       const p = lu.options.get('--paquet');
       if (p === undefined) throw new MalAppelee('Donnez le paquet à recevoir : --paquet <paquet.json>.');
       let texte: string;
@@ -5326,9 +5969,193 @@ export const COMMANDES: readonly Commande[] = [
       } catch (err) {
         throw new Arret(2, `Lecture impossible de ${p} : ${err instanceof Error ? err.message : String(err)}`);
       }
+      exigerDansLeGroupe(store, 'Rien n’a été écrit.');
+      const cle = tientUnGroupe(store) ? keyId(store) : undefined;
       const r = await receiveBundleFile(store, texte);
+      // Une radiation que le paquet apprend fait changer la clé, tirée au sort (#923).
+      session.cleNeuve = cle !== undefined && keyId(store) !== cle;
       noterSynchronisation(store, { date: todayISO(), moyen: 'paquet' });
-      return { bundle: { file: p, site: r.site, ...(r.name ? { name: r.name } : {}) }, applied: r.applied, ignored: r.ignored, stale: r.stale, conflicts: r.conflicts.map(conflitRendu), ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}) };
+      return { bundle: { file: p, site: r.site, ...(r.name ? { name: r.name } : {}) }, applied: r.applied, ignored: r.ignored, stale: r.stale, conflicts: r.conflicts.map(conflitRendu), ...(r.clockAhead ? { clockAhead: r.clockAhead } : {}),
+        ...(session.cleNeuve ? { keyChanged: true, text: `Ce paquet et la liste d’ici ne s’accordaient pas sur un radié : la clé change, pour qu’il ne l’ait plus. ${coeur.cutNextText(store)}`, cuts: coupures(store) } : {}) };
+    }),
+  },
+  // ── Le groupe : la liste, approuver, radier, la clé changée (#941) ──
+  {
+    nom: 'groupe',
+    portee: { hors: 'elle décrit l’instance et les appareils de l’utilisateur, pas ses données' },
+    rend:
+      `le groupe des appareils de ces données, tel que l’instance de la ligne de commande le connaît ; elle n’écrit et n’envoie rien. « members » : chaque membre, le plus ancien d’abord, ou null si ces données n’ont pas de groupe — « id », de quoi le désigner (radier) ; « name » ; « kind », sa nature : appareil, assistant ou passkey ; « here », si c’est cette instance ; « enteredOn », le jour de son entrée ; « started », s’il a commencé le groupe, ou « enteredBy », qui l’a fait entrer (« id », et « name » s’il est connu) ; « lastSeen », son dernier passage connu, l’heure d’envoi du dernier message de lui que cette instance a lu, null si elle n’en a jamais lu, et « lastSeenText », la même chose en clair. Un membre peut servir encore sans que cette instance l’ait lu. « invitation » : l’invitation en cours ou la dernière, null s’il n’y en a pas — « status », « until », jusqu’à quand elle vaut, « relay », « asking », qui demande à entrer, comme synchroniser le rend, et « text », ce qu’il faut faire quand elle n’approuve plus rien. « request » : la demande d’entrer que fait ce fichier, null s’il n’en fait pas — « number », le nombre à comparer, « host », qui a invité, « relay », « since », et « text » si elle est restée sans réponse. « repliesLeft » : les réponses qui restent à remettre. ${COUPURES_RENDUES}. « standing » : ce qui tient l’instance hors du groupe, et ce qu’elle attend (« status », « text »), null si elle en est.`,
+    arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier du jeu dont lire le groupe ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
+    sorties: { ...SORTIES_LECTURE, 1: 'le fichier, ou ce qui décrit l’instance, est refusé, sur la sortie d’erreur, et rien d’autre' },
+    fait: [verifierFichier, LedgerStore, coeur.groupView, coeur.memberList, coeur.groupStanding, coeur.pendingCuts, coeur.pendingReplies, coeur.currentInvitation, coeur.currentEntryRequest, coeur.memberName, coeur.entryAskingText],
+    async lancer(args, io) {
+      const lu = lireArguments(args, [], 'Donnez le chemin du fichier à lire.');
+      const session = await ouvrirSession(lu.fichier!, io, undefined, false, undefined, true);
+      const { store } = session;
+      try {
+        const { members, invitation, request, standing } = coeur.groupView(store);
+        io.sortie(
+          JSON.stringify(
+            {
+              source: { file: lu.fichier },
+              members: members?.map(({ lastSeen, ...m }) => ({
+                ...m, lastSeen: lastSeen === undefined ? null : heureRendue(lastSeen),
+                lastSeenText: m.here ? 'Cette instance.' : lastSeen === undefined ? 'Jamais lu par cette instance.' : `Dernier message lu : envoyé le ${new Date(lastSeen).toLocaleDateString('fr-FR')} à ${heureDite(lastSeen)}.`,
+              })) ?? null,
+              ...(members ? {} : { text: SANS_GROUPE }),
+              invitation: invitation
+                ? { status: invitation.status, ...(invitation.until ? { until: heureRendue(invitation.until) } : {}), ...(invitation.relay ? { relay: invitation.relay } : {}), ...(invitation.text ? { text: invitation.text } : {}), ...(invitation.asking ? { asking: demandeurRendu(invitation) } : {}) }
+                : null,
+              request: request ? { number: request.number ?? null, ...(request.host ? { host: request.host } : {}), ...(request.relay ? { relay: request.relay } : {}), since: heureRendue(request.at), ...(request.text ? { text: request.text } : {}) } : null,
+              repliesLeft: reponsesRendues(store),
+              cuts: coupures(store),
+              standing: standing ? { status: standing.status, text: standing.text } : null,
+              instance: session.neuve ? null : store.siteId,
+            },
+            null,
+            2,
+          ),
+        );
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  ...([true, false] as const).map((approuver): Commande => ({
+    nom: approuver ? 'approuver' : 'refuser',
+    portee: { hors: 'elle décide qui entre dans le groupe des appareils ; seul l’utilisateur le fait' },
+    rend: approuver
+      ? 'l’entrée d’un appareil dans le groupe, approuvée. Proposée, elle montre qui demande (« asking ») : « name », son nom ou « un appareil sans nom », « kind », la nature qu’il aura, « number », son nombre de huit chiffres, « alreadyMember », sa nature s’il est déjà membre, « removed », s’il a été radié, et « text » : l’utilisateur n’approuve que si l’autre appareil montre le même nombre, ce que la commande ne peut pas vérifier. Ce qui se valide est cette demande, et aucune autre. Validée, le demandeur est aussitôt dans la liste ; la réponse part par le relais à la prochaine synchronisation, si la demande en vient (« relay »), sinon elle s’écrit dans un fichier (« reply »), que lui seul peut ouvrir ; « next », ce qui reste à faire. Deux demandeurs, un radié ou une invitation finie : rien ne s’approuve, et le message dit quoi faire. Rien n’est envoyé.'
+      : 'le refus d’un appareil qui demande à entrer dans le groupe : proposée, elle le montre comme approuver ; validée, rien ne lui est donné, l’invitation ne sert plus, et la réponse suit la même voie. Rien n’est envoyé.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier du groupe ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--demande <chemin>', dit: `le fichier qui porte la demande que rend l’autre appareil, ${LIEU.hors} ; sans lui, celle que synchroniser a lue au relais` },
+      { forme: '--sortie <chemin>', dit: `écrire la réponse dans ce fichier, ${LIEU.hors}, même si la demande vient du relais ; sans lui, une réponse à remettre par fichier s’écrit dans <fichier.sqlite>.reponse.txt` },
+      VALIDER_ICI,
+    ],
+    sorties: { ...SORTIES_DU_GROUPE, 1: `${SORTIES_DU_GROUPE[1]} ; ou personne ne demande, ou cette demande ne peut pas ${approuver ? 's’approuver' : 'se refuser'}` },
+    fait: [verifierFichier, LedgerStore, coeur.currentInvitation, coeur.readEntryRequest, coeur.entryAskingText, approuver ? coeur.approveEntry : coeur.refuseEntry, coeur.peutInviter, coeur.pendingReplies, coeur.entryReplyText],
+    propose: approuver ? 'non — propose sans --valider ; avec, garde à côté du fichier l’entrée et la réponse' : 'non — propose sans --valider ; avec, garde à côté du fichier la réponse',
+    lancer: repondre(approuver),
+  })),
+  {
+    nom: 'remettre-reponse',
+    portee: { hors: 'elle écrit une réponse à un appareil qui demande à entrer dans le groupe' },
+    rend: 'une réponse déjà donnée et pas encore remise (« repliesLeft » de la commande groupe), écrite dans un fichier : quand son fichier n’a pas pu s’écrire, ou que le relais où elle devait partir ne répond plus. Elle ne redonne pas une réponse déjà écrite ou partie. « reply » : le chemin du fichier ; « name » : à qui elle est ; « approved » : si c’est un accord.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier du groupe ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--pour <id>', dit: 'à qui est la réponse, par l’« id » que rend la commande groupe ; sans lui, la dernière donnée' },
+      { forme: '--sortie <chemin>', dit: `où écrire la réponse, ${LIEU.hors} ; sans lui, <fichier.sqlite>.reponse.txt` },
+    ],
+    sorties: { ...SORTIES_DU_GROUPE, 0: 'la réponse est écrite', 1: `${SORTIES_DU_GROUPE[1]} ; ou aucune réponse n’est à remettre` },
+    fait: [verifierFichier, LedgerStore, coeur.pendingEntryReplies, coeur.entryReplyText],
+    lancer: gesteDuGroupe('remettre-reponse', 'Donnez le chemin du fichier du groupe.', ['--pour', '--sortie'], [], async ({ store, lu, io, session }) => {
+      if (!tientUnGroupe(store)) throw new Arret(1, SANS_GROUPE);
+      exigerDansLeGroupe(store, 'Rien n’a été écrit.');
+      const pour = lu.options.get('--pour');
+      const due = coeur.pendingEntryReplies(store).filter((r) => pour === undefined || r.id === pour).at(-1);
+      if (!due) throw new Arret(1, 'Aucune réponse n’est à remettre. Rien n’a été écrit.');
+      const chemin = await cheminDuTexte(lu, io, session, 'reponse', 'la réponse', 'une réponse porte la clé des données, fermée pour l’autre appareil');
+      return {
+        aussitot: true,
+        async faire() {
+          const { name, accepted } = await donnerLaReponse(session, chemin, due.id);
+          return { reply: chemin, name: coeur.memberName(name), approved: accepted, next: 'Donnez ce fichier à l’autre appareil (rejoindre --reponse). Lui seul peut l’ouvrir.' };
+        },
+      };
+    }),
+  },
+  {
+    nom: 'radier',
+    portee: { hors: 'elle écarte un membre du groupe des appareils ; seul l’utilisateur le fait' },
+    rend:
+      `la radiation d’un ou de plusieurs membres du groupe. Proposée : « removes », ceux qui le seraient (« id », « name », « kind ») ; « enteredThrough », ceux qu’ils ont fait entrer, de proche en proche, et qui restent dans le groupe si on ne les donne pas aussi ; « text », ce que radier fait et ce qu’il ne reprend pas, à montrer avant de valider. Validée, elle vaut ici aussitôt — la liste les dit radiés et la clé change —, sans rien envoyer : « next » dit que c’est synchroniser qui coupe au relais ou, sans relais, que chacun l’apprendra à son prochain échange ; ${COUPURES_RENDUES}. Ceux qui restent n’ont rien à refaire. La clé ne paraît dans rien de ce que rend la commande.`,
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier du groupe ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--membres <id,id>', dit: 'les membres à radier, par l’« id » que rend la commande groupe, séparés par des virgules' },
+      VALIDER_ICI,
+    ],
+    sorties: { ...SORTIES_DU_GROUPE, 1: `${SORTIES_DU_GROUPE[1]} ; ou un « id » n’est pas celui d’un membre, est celui de cette instance, ou tous sont déjà radiés` },
+    fait: [verifierFichier, LedgerStore, coeur.memberList, coeur.enteredThroughMembers, coeur.removeMembers, coeur.removalWarning, coeur.cutNextText, coeur.pendingCuts, coeur.groupStanding, coeur.instanceIdentity],
+    propose: 'non — propose sans --valider ; avec, garde à côté du fichier la liste et la clé neuve',
+    lancer: gesteDuGroupe('radier', 'Donnez le chemin du fichier du groupe où radier.', ['--membres'], [], async ({ store, lu, session }) => {
+      const ids = (lu.options.get('--membres') ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+      if (!ids.length) throw new MalAppelee('Donnez les membres à radier : --membres <id,id>, les « id » que rend la commande groupe.');
+      if (!tientUnGroupe(store)) throw new Arret(1, `${SANS_GROUPE} Personne n’est à radier ; pour exclure un appareil, changez la clé (changer-cle).`);
+      const membres = coeur.memberList(store)!.members;
+      const autres = coeur.enteredThroughMembers(store, ids);
+      const { removed } = coeur.removeMembers(store, ids);
+      if (!removed.length) throw new Arret(1, 'Ces membres sont déjà radiés : rien ne change.');
+      const vue = (l: ReadonlyArray<{ id: string; name: string }>) => l.map(({ id, name }) => {
+        const { kind } = membres.find((m) => m.id === id)!;
+        return { id, name: coeur.memberName(name, kind), kind };
+      });
+      const [removes, enteredThrough] = [vue(removed), vue(autres)];
+      const relay = relayAddress(store);
+      return {
+        montre: { removes, enteredThrough, text: coeur.removalWarning(removes, enteredThrough), ...(relay ? { relay } : {}) },
+        async faire() {
+          await garderLInstance(session);
+          return { removes, enteredThrough, text: `${removes.map((m) => `« ${m.name} »`).join(', ')} : radié${removes.length > 1 ? 's' : ''}. La clé a changé.`, next: coeur.cutNextText(store), cuts: coupures(store) };
+        },
+      };
+    }),
+  },
+  {
+    nom: 'annoncer-cle',
+    portee: { hors: 'elle écrit l’annonce d’une clé changée, pour un autre appareil' },
+    rend: 'l’annonce de la clé en service, écrite dans un fichier à donner aux appareils du groupe qui ne se synchronisent pas par un relais : elle leur porte la nouvelle clé, fermée pour chacun, et apprend à un radié qu’il l’est. Elle se lit par suivre-cle. La même vaut pour tous ; elle ne se donne qu’à eux. « announcement » : le chemin du fichier. Rien n’est envoyé, et rien ne change ici.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier du groupe ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--sortie <chemin>', dit: `où écrire l’annonce, ${LIEU.hors} ; sans lui, <fichier.sqlite>.annonce.txt` },
+    ],
+    sorties: { ...SORTIES_DU_GROUPE, 0: 'l’annonce est écrite', 1: `${SORTIES_DU_GROUPE[1]} ; ou la clé n’a jamais changé` },
+    fait: [verifierFichier, LedgerStore, coeur.keyAnnouncementText, coeur.groupStanding],
+    lancer: gesteDuGroupe('annoncer-cle', 'Donnez le chemin du fichier du groupe.', ['--sortie'], [], async ({ store, lu, io, session }) => {
+      if (!tientUnGroupe(store)) throw new Arret(1, SANS_GROUPE);
+      exigerDansLeGroupe(store, 'Rien n’a été écrit.');
+      const texte = await coeur.keyAnnouncementText(store);
+      const chemin = await cheminDuTexte(lu, io, session, 'annonce', 'l’annonce', 'une annonce porte la clé des données, fermée pour chaque membre');
+      return {
+        aussitot: true,
+        async faire() {
+          await ecrireLeTexte(chemin, texte, 'Rien n’a changé : relancez avec un autre chemin.');
+          return { announcement: chemin, next: 'Donnez ce fichier à chaque appareil du groupe (suivre-cle --annonce), puis échangez un paquet dans chaque sens (faire-paquet, recevoir-paquet).' };
+        },
+      };
+    }),
+  },
+  {
+    nom: 'suivre-cle',
+    portee: { hors: 'elle prend la clé changée sur un autre appareil' },
+    rend: 'la clé changée sur un autre appareil, prise d’après l’annonce qu’il a écrite (annoncer-cle), sans invitation ni approbation. « outcome » : followed, l’instance prend la nouvelle clé et la liste ; known, elle les avait déjà, et rien ne change ; removed, l’annonce lui apprend qu’elle a été radiée ; « text », la même chose en clair ; « toApproveAgain » : ceux qui sont à approuver de nouveau, par leurs noms. Les données ne changent pas, et rien n’est envoyé.',
+    arguments: [
+      { forme: '<fichier.sqlite>', dit: 'le fichier du groupe ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
+      { forme: '--annonce <chemin>', dit: `le fichier de l’annonce, ${LIEU.hors}` },
+      VALIDER_ICI,
+    ],
+    sorties: { ...SORTIES_DU_GROUPE, 1: `${SORTIES_DU_GROUPE[1]} ; ou l’annonce est refusée : elle n’est pas pour cet appareil, ou ne vient pas d’un appareil du groupe` },
+    fait: [verifierFichier, LedgerStore, coeur.readKeyAnnouncement, coeur.groupStanding],
+    propose: 'non — propose sans --valider ; avec, garde à côté du fichier la liste et la nouvelle clé',
+    lancer: gesteDuGroupe('suivre-cle', 'Donnez le chemin du fichier du groupe.', ['--annonce'], [], async ({ store, lu, io, session }) => {
+      if (!lu.options.has('--annonce')) throw new MalAppelee('Donnez le fichier de l’annonce : --annonce <chemin>.');
+      if (!tientUnGroupe(store)) throw new Arret(1, SANS_GROUPE);
+      const texte = await lireLeTexte(lu, io, '--annonce', 'une annonce porte la clé des données, fermée pour chaque membre');
+      const { outcome, standing, toApproveAgain = [] } = await coeur.readKeyAnnouncement(store, texte);
+      const rendu = {
+        outcome, toApproveAgain: toApproveAgain.map((n) => n || 'un appareil sans nom'),
+        text: standing?.text ?? (outcome === 'known' ? 'Cet appareil a déjà cette clé, ou une plus récente : rien ne change.' : 'Cet appareil prend la nouvelle clé et la liste du groupe. Il n’a rien d’autre à faire.'),
+        ...(standing ? { standing: { status: standing.status, text: standing.text } } : {}),
+      };
+      return {
+        montre: rendu,
+        vu: empreinte(texte),
+        async faire() {
+          await garderLInstance(session);
+          return rendu;
+        },
+      };
     }),
   },
   // ── Réglages : régler, sauvegarder, remplacer les données (#561) ──
@@ -7809,7 +8636,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'exception',
     dit: 'la synchronisation directe, l’exception d’I12',
     fonctions: [
-      coeur.runSync, coeur.memoryTransportPair, coeur.createAnswer, coeur.readAnswer,
+      coeur.runSync, coeur.memoryTransportPair, coeur.createAnswer, coeur.readAnswer, coeur.createEntryAnswer, coeur.readEntryAnswer, coeur.enterDirect, coeur.welcomeDirect,
     ],
   },
   {
@@ -7860,22 +8687,13 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
-    dit: 'l’identité d’une instance et les membres d’un groupe (#932) : aucun écran ne les appelle, et aucune commande ne commence de groupe avant que l’application et la ligne de commande n’en prennent l’échange ensemble (#925)',
-    fonctions: [coeur.instanceIdentity, coeur.memberList, coeur.mergeMemberLists, coeur.startGroup, coeur.addMember, coeur.enterGroup],
+    dit: 'commencer le groupe d’un jeu (#932, #933) : aucun écran ne le fait, et aucune commande ne le fait avant que l’application et la ligne de commande n’en prennent l’échange ensemble (#925)',
+    fonctions: [coeur.startGroup, coeur.beginGroup, coeur.beginGroupThroughRelay],
   },
   {
     raison: 'autre',
-    dit: 'inviter sans donner la clé, demander à entrer dans un groupe, approuver et refuser (#933) : aucun écran ne les appelle, et l’application et la ligne de commande gardent leur invitation jusqu’à ce qu’elles en changent ensemble (#925)',
-    fonctions: [
-      coeur.beginGroup, coeur.beginGroupThroughRelay, coeur.inviteToGroup, coeur.inviteThroughRelay, coeur.cancelInvitation, coeur.currentInvitation, coeur.readEntryInvitation,
-      coeur.datasetEffect, coeur.requestEntry, coeur.currentEntryRequest, coeur.cancelEntryRequest, coeur.entryRequestText, coeur.readEntryRequest, coeur.pursueEntryThroughRelay, coeur.serveEntryThroughRelay,
-      coeur.approveEntry, coeur.refuseEntry, coeur.pendingEntryReplies, coeur.entryReplyText, coeur.readEntryReply, coeur.createEntryAnswer, coeur.readEntryAnswer, coeur.enterDirect, coeur.welcomeDirect, coeur.entryNumber,
-    ],
-  },
-  {
-    raison: 'autre',
-    dit: 'radier un membre d’un groupe, dire ce qui reste à couper, et suivre une clé changée ailleurs (#923) : aucun écran ne les appelle, et aucune commande ne commence de groupe avant que l’application et la ligne de commande n’en prennent l’échange ensemble (#925)',
-    fonctions: [coeur.removeMembers, coeur.enteredThroughMembers, coeur.pendingCuts, coeur.groupStanding, coeur.keyAnnouncementText, coeur.readKeyAnnouncement, coeur.datasetKeys],
+    dit: 'une étape de l’entrée dans un groupe ou de l’échange entre ses membres (#932, #933, #923), que les commandes du groupe font en entier ; aucun écran ne l’appelle',
+    fonctions: [coeur.mergeMemberLists, coeur.addMember, coeur.enterGroup, coeur.entryNumber, coeur.datasetKeys],
   },
   {
     raison: 'autre',
@@ -7976,7 +8794,7 @@ export const COLONNES_PROPOSEES = 'chaque colonne qui change, avec sa valeur ava
 /** L'aide, produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
 export function aide(commandes: readonly Commande[] = COMMANDES): string {
   const lignes = [
-    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Deux commandes sortent de la machine, vers le relais et seulement sur validation : synchroniser, dont rien ne part qui ne soit chiffré, et arreter-relais avec --effacer, qui ne porte aucune donnée du fichier, mais dépose, s’il en reste, l’annonce chiffrée d’une clé remplacée. Des autres, rien ne sort de la machine.',
+    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Trois commandes sortent de la machine, vers le relais et seulement sur validation : synchroniser, dont rien ne part qui ne soit chiffré ; arreter-relais avec --effacer, qui ne porte aucune donnée du fichier, mais dépose, s’il en reste, l’annonce chiffrée d’une clé remplacée ; et inviter, seulement dans un groupe qui a un relais, qui y dépose d’abord ces données, chiffrées. Des autres, rien ne sort de la machine.',
     '',
     ...LIEU.aide,
     '',
@@ -7992,7 +8810,7 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
   ];
   for (const c of commandes) {
     lignes.push('', `${c.nom} ${synopsis(c.arguments)}`.trimEnd(), `  Rend ${c.rend}`);
-    lignes.push(`  Écrit dans le fichier : ${c.sort ?? (c.ecrit ? 'oui — propose sans --valider, écrit avec' : 'non')}`);
+    lignes.push(`  Écrit dans le fichier : ${c.sort ?? c.propose ?? (c.ecrit ? 'oui — propose sans --valider, écrit avec' : 'non')}`);
     if (c.arguments.length) lignes.push('  Arguments :', ...c.arguments.map((a) => `    ${a.forme} : ${a.dit}`));
     lignes.push('  Codes de sortie :', ...Object.entries(c.sorties).map(([code, dit]) => `    ${code} : ${dit}`));
   }
@@ -8032,6 +8850,11 @@ export async function executer(args: readonly string[], io: Io, commandes: reado
   if (args.some((a) => a.includes('rejoindre='))) {
     // Ne pas le redire : une invitation porte la clé des données (D84).
     io.erreur('Une invitation ne se donne pas en argument : elle porte la clé des données. Posez-la dans un fichier et donnez son chemin. Rien n’a été écrit.');
+    return 2;
+  }
+  if (args.some((a) => /(?:^|#)(?:entree|accueil|cle|reponse)=[\w-]{20,}/.test(a))) {
+    // Ne pas le redire : une réponse et une annonce portent la clé, fermée pour un membre (#941).
+    io.erreur('Une demande d’entrer, sa réponse et l’annonce d’une clé ne se donnent pas en argument. Posez ce texte dans un fichier et donnez son chemin. Rien n’a été écrit.');
     return 2;
   }
   if (porteUnCode(args)) {

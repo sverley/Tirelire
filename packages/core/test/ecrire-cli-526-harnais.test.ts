@@ -107,7 +107,8 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
     // `synchroniser` écrit aussi, mais ne peut pas montrer d'avance ce qu'elle écrira (#562).
     const sortent = COMMANDES.filter((c) => c.sort).map((c) => c.nom);
     // `arreter-relais` sort aussi, avec --effacer, sans rien écrire dans le fichier (#913).
-    expect(sortent).toEqual(['synchroniser', 'arreter-relais']);
+    // `inviter` aussi, dans un groupe qui a un relais (#941).
+    expect(sortent).toEqual(['inviter', 'synchroniser', 'arreter-relais']);
     for (const n of sortent) expect(ecrivent).not.toContain(n);
     expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length + 1);
     expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - 1);

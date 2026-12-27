@@ -8,7 +8,7 @@
  *
  * Ici, ce que chacun retient, les messages, et les voies sans relais : le texte et le direct. Le relais est dans `relais-entree.ts`. L'état se garde à côté
  * du fichier (D58) : fermés puis rouverts, l'un et l'autre reprennent. L'écriture exacte est dans `docs/synchronisation.md`.
- * L'application et la ligne de commande ne s'en servent pas avant #925.
+ * L'application ne s'en sert pas avant #925.
  */
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';

@@ -21,7 +21,7 @@ import * as copilote from '../bin/copilote.js';
 const RACINE = resolve(import.meta.dirname, '../../..');
 const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette', 'exception']);
 /** Les seules fonctions que l'exception d'I12 admet : la synchronisation directe (#564, point 3), la protection de l'appareil (D107, #909), et enregistrer un fichier chiffré (D107, #940). */
-const SYNCHRONISATION_DIRECTE = ['createAnswer', 'memoryTransportPair', 'readAnswer', 'runSync'];
+const SYNCHRONISATION_DIRECTE = ['createAnswer', 'createEntryAnswer', 'enterDirect', 'memoryTransportPair', 'readAnswer', 'readEntryAnswer', 'runSync', 'welcomeDirect'];
 const PROTECTION_DE_L_APPAREIL = [
   'ProfileRefused', 'closeProfileKey', 'fileKeyFromSecret', 'newProfileKey', 'newRescueCode', 'openProfileData', 'openProfileDataSync', 'openProfileKey', 'profileOpeners', 'sealProfileData', 'sealProfileDataSync',
 ];
