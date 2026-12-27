@@ -27,6 +27,7 @@ import {
   readAlerts,
   readTirelireProposals,
   sectionsDuBrouillon,
+  tirelirePlaceeSur,
   tirelireRealPosition,
   unallocated,
   type Ledger,
@@ -117,18 +118,60 @@ describe('[niveau 4] #899 · 17 à 19 — l’assistant', () => {
     expect(deCote(assistant({ tirelires: [p.name] }))).toEqual({ 'Compte courant': euros(3200) });
   });
 
-  it('18. retirer le livret dans l’assistant, une fois la tirelire posée, ne perd rien non plus : les 3 200 € vont sur le compte principal', () => {
+  /** L'assistant, tous les raccourcis de l'exemple acceptés, avant validation. */
+  const enCours = () => {
     const projet = emptyLedger();
     projet.accounts.push(defaultMainAccount());
     const b = nouveauBrouillon(projet);
     let n = 0;
     const cible = cibleDuBrouillon(projet, b, JOUR, () => `id-${n++}`);
     poserRaccourcis(b, cible, 'tous');
-    const { comptes } = sectionsDuBrouillon(cible);
+    const precaution = () => alive(cible.ledger.tirelires).find((x) => x.name === 'Épargne de précaution')!;
+    return { cible, precaution, principal: cible.mainAccountId(), ...sectionsDuBrouillon(cible) };
+  };
+
+  it('18. retirer le livret dans l’assistant, une fois la tirelire posée, ne perd rien non plus : les 3 200 € vont sur le compte principal', () => {
+    const { cible, precaution, principal, comptes } = enCours();
     comptes.retirer(compte(cible.ledger, 'Livret A'));
-    const t = alive(cible.ledger.tirelires).find((x) => x.name === 'Épargne de précaution')!;
-    expect(t.placement.map((p) => p.accountId)).toEqual([cible.mainAccountId()]);
-    expect(t.openingBalances).toEqual([{ accountId: cible.mainAccountId(), amount: euros(3200) }]);
+    expect(precaution().placement.map((p) => p.accountId)).toEqual([principal]);
+    expect(precaution().openingBalances).toEqual([{ accountId: principal, amount: euros(3200) }]);
+  });
+
+  it.each([
+    ['à « Peu importe »', false],
+    ['au « Compte courant »', true],
+  ])('18. passée %s, puis le livret retiré : elle garde 3 200 €, tous sur le compte principal', (_dit, surLePrincipal) => {
+    const { cible, precaution, principal, comptes } = enCours();
+    cible.upsert('tirelires', tirelirePlaceeSur(precaution(), surLePrincipal ? principal : '', { principalId: principal }));
+    expect(precaution().openingBalances).toHaveLength(2);
+    comptes.retirer(compte(cible.ledger, 'Livret A'));
+    expect(precaution().placement.map((p) => p.accountId)).toEqual(surLePrincipal ? [principal] : []);
+    expect(precaution().openingBalances).toEqual([{ accountId: principal, amount: euros(3200) }]);
+  });
+
+  it('18. un montant sur trois comptes : retirer le livret ne déplace que le sien, sur le compte par défaut du placement qui reste', () => {
+    const { cible, precaution, principal, comptes } = enCours();
+    const livret = compte(cible.ledger, 'Livret A').id;
+    const carte = compte(cible.ledger, 'Carte enfants').id;
+    const openingBalances = [{ accountId: livret, amount: euros(100) }, { accountId: principal, amount: euros(20) }, { accountId: carte, amount: euros(3) }];
+    const placee = (...ids: string[]) => ids.map((accountId, i) => ({ accountId, share: i === 0 ? ({ kind: 'variable' } as const) : ({ kind: 'fixed', amount: euros(10) } as const) }));
+    const base = precaution();
+    cible.upsert('tirelires', { ...base, placement: placee(livret, principal, carte), openingBalances });
+    // Placée sur le livret et la carte : la carte est le seul compte qui reste, donc le compte par défaut.
+    cible.upsert('tirelires', { ...base, id: 'autre', name: 'Autre', placement: placee(livret, carte), openingBalances });
+    comptes.retirer(compte(cible.ledger, 'Livret A'));
+    expect(precaution().openingBalances).toEqual([{ accountId: principal, amount: euros(120) }, { accountId: carte, amount: euros(3) }]);
+    expect(cible.ledger.tirelires.find((t) => t.id === 'autre')!.openingBalances).toEqual([{ accountId: principal, amount: euros(20) }, { accountId: carte, amount: euros(103) }]);
+  });
+
+  it('18. une tirelire déjà enregistrée garde ses montants où ils sont, même sur le compte retiré', () => {
+    const projet = exampleLedger();
+    let n = 0;
+    const cible = cibleDuBrouillon(projet, nouveauBrouillon(projet), JOUR, () => `id-${n++}`);
+    const deCote = () => alive(cible.ledger.tirelires).find((x) => x.name === 'Épargne de précaution')!.openingBalances;
+    const avant = structuredClone(deCote());
+    sectionsDuBrouillon(cible).comptes.retirer(compte(cible.ledger, 'Livret A'));
+    expect(deCote()).toEqual(avant);
   });
 
   it('19. accepté tel quel, il donne les comptes, les tirelires avec leur placement et leur solde par compte, et les catégories avec leur parente ; aucun automatisme', () => {

@@ -18,7 +18,6 @@ import {
   hasOpeningBalance,
   defaultOpeningAccount,
   openingFollowingPlacement,
-  openingTotal,
   standingOrderTarget,
   validityState,
   type Account,
@@ -27,6 +26,8 @@ import {
   type Id,
   type ISODate,
   type Ledger,
+  type OpeningPart,
+  type PlacementPart,
   type PlannedFlow,
   type SettlementDirection,
   type Tirelire,
@@ -206,24 +207,35 @@ export class AccountsSection {
     if (a.kind === 'principal') return;
     this.#d.remove('accounts', a.id);
     for (const t of alive(this.#d.ledger.tirelires)) {
-      if (t.placement.some((p) => p.accountId === a.id)) {
-        const placement = t.placement.filter((p) => p.accountId !== a.id);
-        // Le solde initial d'une tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi
-        // (D38) ; celui d'une tirelire que l'assistant crée suit le placement qui reste (#483, point 5).
-        // Quand il porte sur plusieurs comptes, dont celui qu'on retire, son total va, sans rien perdre, sur
-        // le compte par défaut du placement qui reste, comme si on l'ajoutait sans ce compte (#899).
-        const principal = this.#d.mainAccountId();
-        const creee = !(this.#d.tirelireEnregistree?.(t.id) ?? true);
-        const surPlusieurs = t.openingBalances.length > 1 && t.openingBalances.some((o) => o.accountId === a.id);
-        const suivi = () => (surPlusieurs ? [{ accountId: defaultOpeningAccount(placement, principal), amount: openingTotal(t) }] : openingFollowingPlacement(t, placement, principal));
-        const openingBalances = creee ? suivi() : t.openingBalances;
-        this.#d.upsert('tirelires', { ...t, placement, openingBalances });
-      }
+      // Le solde initial d'une tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi (D38) ;
+      // celui d'une tirelire que l'assistant crée ne reste pas sur un compte retiré, même quand son
+      // placement ne le contient plus (#899).
+      const creee = !(this.#d.tirelireEnregistree?.(t.id) ?? true);
+      const place = t.placement.some((p) => p.accountId === a.id);
+      if (!place && !(creee && t.openingBalances.some((o) => o.accountId === a.id))) continue;
+      const placement = t.placement.filter((p) => p.accountId !== a.id);
+      const openingBalances = creee ? soldeInitialSansCompte(t, a.id, placement, this.#d.mainAccountId()) : t.openingBalances;
+      this.#d.upsert('tirelires', { ...t, placement, openingBalances });
     }
     for (const f of alive(this.#d.ledger.plannedFlows)) {
       if (standingOrderTarget(f, MAIN_ACCOUNT_ID) === a.id && !(this.#d.ordreEnregistre?.(f.id) ?? true)) this.#d.remove('plannedFlows', f.id);
     }
   }
+}
+
+/**
+ * Le solde initial d'une tirelire que l'assistant crée, quand le compte `retire` s'en va et que son
+ * placement devient `placement` : ce qu'elle a sur ce compte va sur le compte par défaut du placement qui
+ * reste, et s'ajoute à ce qui y est ; ses autres montants ne bougent pas (#899). Rien sur ce compte : la
+ * règle d'un placement qui change (#483, point 5).
+ */
+function soldeInitialSansCompte(t: Tirelire, retire: Id, placement: PlacementPart[], principalId: Id): OpeningPart[] {
+  const parti = t.openingBalances.find((o) => o.accountId === retire);
+  if (!parti) return openingFollowingPlacement(t, placement, principalId);
+  const accountId = defaultOpeningAccount(placement, principalId);
+  const restent = t.openingBalances.filter((o) => o !== parti);
+  if (!restent.some((o) => o.accountId === accountId)) return [...restent, { accountId, amount: parti.amount }];
+  return restent.map((o) => (o.accountId === accountId ? { ...o, amount: o.amount + parti.amount } : o));
 }
 
 /**

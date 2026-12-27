@@ -1113,7 +1113,10 @@ a fait bouger (ajouté le 27 décembre 2026, #898).
 Amendé le 27 décembre 2026 (#899) : une **sous-catégorie** se propose avec sa parente, et la garde une fois
 acceptée ; quand la parente n'est pas parmi les catégories de celui qui l'ajoute, elle s'ajoute sans parente. Ce
 qu'une tirelire a **déjà de côté** se propose compte par compte (D19) ; s'il manque l'un de ces comptes chez celui
-qui l'ajoute, le tout va, sans rien perdre, sur le compte par défaut de son placement.
+qui l'ajoute, le tout va, sans rien perdre, sur le compte par défaut de son placement. Retirer un compte dans
+l'assistant ne perd rien non plus : ce qu'une tirelire qu'il crée a de côté sur ce compte, qu'il soit encore dans son
+placement ou non, va sur le compte par défaut du placement qui lui reste et s'ajoute à ce qui y est, sans toucher à ses
+montants sur les autres comptes.
 
 **Rouvrir l'assistant ne doit rien casser.** Les propositions ne s'offrent que sur un projet vierge —
 aucune tirelire, aucun besoin, aucun flux, aucun compte en plus du principal. Les opérations ne
