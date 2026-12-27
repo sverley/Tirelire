@@ -1,10 +1,11 @@
 /**
- * Tests du codeur de #905, dans le navigateur (points 1, 7, 8 et 16 du « Fait quand ») : le fichier que remet Réglages, ce qui l'ouvre
- * avec les passkeys de l'authentificateur simulé de Chromium, la mise en page de la demande, et les requêtes. Le reste est dans
- * `../fichiers-chiffres-905.test.ts`. Le navigateur ne passe pas par l'entrée commune : la passkey est l'objet de ce fichier. Un autre
- * appareil est ici la même page, une fois effacé ce que l'appareil garde : ses passkeys restent, comme celles d'un compte. Données inventées.
+ * Harnais d'audit de #905, troisième fichier, dans le navigateur, hors registre : I7, niveau 0 — les tests du codeur, retenus (points 1, 7, 8
+ * et 16 du « Fait quand »). Le fichier que remet Réglages, ce qui l'ouvre avec les passkeys de l'authentificateur simulé de Chromium, la mise en
+ * page de la demande, et les requêtes. Le reste est dans `../fichiers-chiffres-905-harnais.test.ts`. Le navigateur ne passe pas par l'entrée
+ * commune : la passkey est l'objet de ce fichier. Un autre appareil est ici la même page, une fois effacé ce que l'appareil garde : ses passkeys
+ * restent, comme celles d'un compte. Données inventées (D84).
  */
-import { mkdtempSync, readdirSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer, { type Browser, type BrowserContext, type ElementHandle, type Page } from 'puppeteer-core';
@@ -15,11 +16,13 @@ import { ouvrirLeFichierRemis } from '../fichierDEssai';
 const DEMANDE = 'section[aria-label="Ouvrir un fichier chiffré"]';
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe.skipIf(!navigateur)('[niveau 4] #905 · le fichier chiffré, dans le navigateur', () => {
+describe.skipIf(!navigateur)('#905 · le fichier chiffré, dans le navigateur', () => {
   let site: Site;
   let chrome: Browser;
   let contexte: BrowserContext;
   let dossier: string;
+  /** Ne laisse à l'authentificateur que sa première passkey : l'utilisateur la choisirait, lui la prend au hasard de son identifiant. */
+  let garderLaPremierePasskey: (geste: () => Promise<unknown>) => Promise<void>;
   beforeAll(async () => {
     site = await ouvrirLeSite();
     chrome = await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
@@ -32,7 +35,10 @@ describe.skipIf(!navigateur)('[niveau 4] #905 · le fichier chiffré, dans le na
     contexte = await chrome.createBrowserContext();
     dossier = mkdtempSync(join(tmpdir(), 'tirelire-905-'));
   });
-  afterEach(async () => await contexte.close());
+  afterEach(async () => {
+    await contexte.close();
+    rmSync(dossier, { recursive: true, force: true });
+  });
 
   /** Une page de 375 px, un authentificateur à passkeys, et ses téléchargements dans `dossier`. */
   async function ouvrir(): Promise<Page> {
@@ -41,9 +47,17 @@ describe.skipIf(!navigateur)('[niveau 4] #905 · le fichier chiffré, dans le na
     p.on('dialog', (d) => void d.accept());
     const cdp = await p.createCDPSession();
     await cdp.send('WebAuthn.enable');
-    await cdp.send('WebAuthn.addVirtualAuthenticator', {
+    const { authenticatorId } = await cdp.send('WebAuthn.addVirtualAuthenticator', {
       options: { protocol: 'ctap2', ctap2Version: 'ctap2_1', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, hasPrf: true, automaticPresenceSimulation: true },
     });
+    const passkeys = async () => (await cdp.send('WebAuthn.getCredentials', { authenticatorId })).credentials.map((c) => c.credentialId);
+    garderLaPremierePasskey = async (geste) => {
+      const avant = await passkeys();
+      await geste();
+      const neuves = (await passkeys()).filter((c) => !avant.includes(c));
+      expect([avant.length, neuves.length]).toEqual([1, 1]);
+      await cdp.send('WebAuthn.removeCredential', { authenticatorId, credentialId: neuves[0]! });
+    };
     await cdp.send('Browser.setDownloadBehavior', { behavior: 'allow', downloadPath: dossier, browserContextId: contexte.id! });
     await p.goto(site.url, { waitUntil: 'load' });
     return p;
@@ -117,7 +131,7 @@ describe.skipIf(!navigateur)('[niveau 4] #905 · le fichier chiffré, dans le na
     return requetes;
   }
 
-  it('1, 7, 16 · Réglages remet un .tirelire que le code ouvre ; ailleurs, la même passkey l’ouvre sans rien demander, et aucune requête ne part', async () => {
+  it('[niveau 0] 1, 7, 16 · Réglages remet un .tirelire que le code ouvre ; ailleurs, la même passkey l’ouvre sans rien demander, et aucune requête ne part', async () => {
     const p = await ouvrir();
     const { code, nom } = await enregistrerLExemple(p);
     expect(nom).toMatch(/^tirelire-.*\d{4}-\d\d-\d\d\.tirelire$/);
@@ -135,11 +149,11 @@ describe.skipIf(!navigateur)('[niveau 4] #905 · le fichier chiffré, dans le na
     expect(requetes).toEqual([]);
   });
 
-  it('8, 16 · un appareil d’une autre passkey : la demande, lisible à 375 px et sur ordinateur, que la passkey du fichier ouvre, ou son code', async () => {
+  it('[niveau 0] 8, 16 · un appareil d’une autre passkey : la demande, lisible à 375 px et sur ordinateur, que la passkey du fichier ouvre, ou son code', async () => {
     const p = await ouvrir();
     const { code, nom } = await enregistrerLExemple(p);
     await commeNeuf(p);
-    await proteger(p, 'Créer ma passkey');
+    await garderLaPremierePasskey(() => proteger(p, 'Créer ma passkey'));
     await reglages(p);
     const requetes = await noterLesRequetes(p);
     await donner(p, nom);
