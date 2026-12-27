@@ -95,11 +95,12 @@ cœur reste indépendant.
 
 ### D08 · Stockage : tables SQLite, un état
 
-Les tables SQLite (sql.js en WebAssembly, persisté dans IndexedDB, exportable en un fichier)
-sont la vérité, et le fichier n'est qu'un état : chaque ligne porte l'horloge de sa dernière
-écriture, et rien ne garde ce qu'elle a remplacé (D58). Suppressions logiques (`deletedAt`) ; ce
-qui se recalcule ne se stocke pas. Le journal d'événements comme stockage, les CRDT génériques et
-la blockchain ont été examinés et écartés (`docs/synchronisation.md`).
+Les tables SQLite (sql.js en WebAssembly, persisté dans IndexedDB, chiffré quand l'appareil est
+protégé (D107), exportable en un fichier) sont la vérité, et le fichier n'est qu'un état : chaque
+ligne porte l'horloge de sa dernière écriture, et rien ne garde ce qu'elle a remplacé (D58).
+Suppressions logiques (`deletedAt`) ; ce qui se recalcule ne se stocke pas. Le journal
+d'événements comme stockage, les CRDT génériques et la blockchain ont été examinés et écartés
+(`docs/synchronisation.md`).
 
 ### D09 · Deux familles d'identifiants
 
@@ -2001,8 +2002,8 @@ usage (I3) :
 - **Ce qui décrit une instance reste à l'instance.** Son identité, son horloge, ce qu'elle sait des
   autres, les secrets et curseurs du relais, le réglage du copilote et sa clé (D103), et ce qui ne
   concerne qu'elle ne voyagent ni par la synchronisation ni dans un fichier : l'application les garde à
-  côté du fichier. Deux instances ouvertes depuis le même fichier sont deux
-  instances, qui convergent sans perte. Ouvrir un fichier sans l'état que l'on gardait de lui, une
+  côté du fichier, chiffrés comme lui quand l'appareil est protégé (D107). Deux instances ouvertes
+  depuis le même fichier sont deux instances, qui convergent sans perte. Ouvrir un fichier sans l'état que l'on gardait de lui, une
   restauration comprise, donne une nouvelle instance, qui sait ce que disent les lignes du fichier (#741) :
   sous l'ancienne identité, sa première écriture ferait croire qu'elle a tout ce qu'elle avait écrit après la
   sauvegarde, et synchroniser ne le lui rendrait plus. Ainsi, synchroniser ne perd rien de ce que les
@@ -2013,9 +2014,10 @@ usage (I3) :
   main ; celle qui la perd enregistre ce qu'elle a reçu, le dit aussi et s'arrête. Aucune n'enregistre
   par-dessus un état plus récent que celui qu'elle a lu, même là où le navigateur ne sait pas dire
   qu'une autre page est ouverte. La règle porte sur l'instance : deux pages peuvent en ouvrir deux
-  différentes, quand le navigateur en tient plusieurs (D88) (#593).
+  différentes, quand le navigateur en tient plusieurs (D88), du même jeu dans deux profils compris (D107) (#593).
 - **Le format se dit.** Le fichier et chaque paquet portent leur format et sa version ; un format
-  inconnu est refusé sans rien perdre ni écrire (D30, C8).
+  inconnu est refusé sans rien perdre ni écrire (D30, C8). Chiffrer le fichier, là où l'appareil le garde ou
+  quand on l'enregistre, ne change pas ce format : c'est une enveloppe autour de lui (D107).
 
 Le format d'état ne reprend pas celui du journal : le produit n'a pas encore d'utilisateur, et un
 fichier au format du journal est refusé comme tout format inconnu. Le format parle le vocabulaire du
@@ -2528,7 +2530,7 @@ les mêmes gestes (#547).
 
 **Plusieurs instances.** Des groupes différents — un couple, une colocation, des amis en vacances
 (U6 à U8) — partagent chacun leurs données par leurs clés. Un même navigateur doit pouvoir tenir
-plusieurs instances, chacune avec ses clés : l'application en tient une par jeu de données, une seule
+plusieurs instances, chacune avec ses clés : un profil (D107) en tient une par jeu de données, une seule
 ouverte à la fois par page (#299, `apps/web/src/lib/jeux.ts`). Le partage de certaines opérations seulement, pour une gestion
 individuelle, passe par un compte lié (D100).
 
@@ -3378,8 +3380,9 @@ versions d'U6 à U8, #300, après `v1`). Le protocole, sa clé et ses messages s
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
 par la séparation des jeux, jamais par des lignes cachées dans un jeu : la synchronisation résume ce
 qu'une instance sait par une horloge par instance (D58), et retenir une ligne ferait croire à
-l'autre qu'il l'a reçue. Une application tient plusieurs jeux (#299), et de chacun une seule instance : un
-fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Tant que `datasetName`
+l'autre qu'il l'a reçue. Un profil (D107) tient plusieurs jeux (#299), et de chacun une seule instance : un
+fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Deux profils d'un même
+appareil qui tiennent le même jeu en ont chacun une, avec son identité et son horloge (D58). Tant que `datasetName`
 n'existe pas, le nom donné à un jeu reste à l'appareil : ni dans le fichier, ni dans un échange, ni dans
 une invitation.
 
@@ -3410,7 +3413,7 @@ vacances à quatre : Ana paie 120 € de restaurant avec sa carte.
 - Les amis ne voient que l'opération qu'Ana a partagée ; son jeu individuel ne reçoit du jeu des
   amis que ce qui la concerne.
 
-Ce pont ne passe par aucun réseau : il se fait sur un appareil qui tient les deux jeux, donc les
+Ce pont ne passe par aucun réseau : il se fait dans un profil qui tient les deux jeux, donc les
 deux clés, et ce qu'il écrit se valide (I10). Le virement mensuel vers le compte joint suit la même
 voie.
 
@@ -3418,12 +3421,21 @@ voie.
 dans le jeu commun, avec son titulaire, et tous le voient ; ou dans un jeu à soi, relié au commun
 par un compte lié, et personne d'autre ne le voit.
 
+**Partagée ou cachée, la tirelire suit le jeu où elle est** ; l'argent, lui, est toujours sur un compte (I2).
+
+- **Tirelire commune, argent chez quelqu'un.** Dans le jeu commun, l'argent est sur le compte hors banque de la
+  personne qui le garde ; ni sa banque, ni son compte, ni son solde réel n'y paraissent. Ce que chacun met est un
+  **apport** : un revenu sur son propre compte hors banque, qui lui revient (`person_id`). Un apport ne change pas ce
+  qui est dû : l'argent reste chez qui l'a mis, jusqu'à un virement vers un autre compte du jeu.
+- **Tirelire cachée, argent sur un compte partagé.** Elle est dans le jeu à soi, placée sur le compte lié. Elle cache
+  son nom et son but, pas l'argent : le solde du compte partagé et ses opérations, avec leur libellé, se voient.
+
 **Les automatismes** (porteur, 24 décembre 2026, #762) appartiennent au jeu dont ils classent les
 opérations. Les appareils d'une personne et les membres d'un jeu commun ont donc les mêmes, sans
 geste, et aucun n'y est personnel : une opération commune n'a qu'un classement. Recevoir un
 automatisme ne les rejoue pas ; le prochain passage, à l'import ou quand on enregistre une recherche
-comme automatisme, le fait. D'un jeu à l'autre, un automatisme ne passe que par une **copie**, sur
-un appareil qui tient les deux jeux, après que la personne a vu tout ce qui partira et l'aperçu
+comme automatisme, le fait. D'un jeu à l'autre, un automatisme ne passe que par une **copie**, dans
+un profil qui tient les deux jeux, après que la personne a vu tout ce qui partira et l'aperçu
 (D23, I10). Le compte s'y retrouve par son numéro (D18), la catégorie par sa nature et son nom
 (D61), la tirelire par son nom, jamais par l'identifiant ; ce qui ne se retrouve pas se choisit. La
 copie prend le dernier rang, comme un automatisme proposé que l'on garde (D99), et ne suit plus
@@ -3444,7 +3456,7 @@ ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte 
 - L'identité d'un jeu ne se prend que par une invitation (#740) : une instance vierge qui rejoint un jeu
   en prend l'identité et la clé, et ses lignes viennent à la première synchronisation. Recevoir ne la
   change jamais. Une invitation pour un jeu que
-  l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
+  le profil ouvert tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
   l'ouvre **à côté** (#299), sans toucher à celui qui était ouvert : deux jeux ne se fusionnent pas. Par la
   ligne de commande, un jeu est un fichier : rejoindre à côté, c'est donner un nouveau chemin. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
@@ -3550,6 +3562,36 @@ solde comme de l'argent disponible.
 - **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
+
+### D107 · Ce que l'appareil garde est chiffré, et s'ouvre par une passkey ou un code de secours
+
+Tout se range par **profil** : ce qu'une personne tient dans l'application, sur un appareil. Un profil chiffre ce
+qu'il garde — les jeux de données, l'état de leur instance, leur liste — avec une clé qui lui est propre, et qui ne sort
+jamais ouverte de l'appareil. Une passkey l'ouvre ; un code de secours aussi, seul là où aucune passkey ne convient
+(C2). C'est obligatoire pour tous (porteur, 26 décembre 2026, #902). Il n'y a ni compte, ni serveur qui vérifie :
+l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
+
+- **Plusieurs profils.** Un appareil peut en tenir plusieurs, qui ne se voient pas ; tant qu'il n'y en a qu'un,
+  l'application n'en parle pas (I4). Un profil tient de chaque jeu une seule instance ; deux profils qui tiennent le même
+  jeu se synchronisent comme deux appareils (D100).
+- **La clé d'un jeu ne chiffre pas ce que l'appareil garde** : elle sert aux échanges, se partage et se change (D100).
+  Celle du profil ne se partage pas : deux profils qui tiennent le même jeu ne s'ouvrent pas l'un l'autre.
+- **Un fichier que l'utilisateur enregistre**, jeu de données ou budget JSON, est chiffré aussi, avec une clé propre au
+  fichier, qu'ouvrent la passkey, le code ou la clé de son jeu ; passkey, code et appareils reliés perdus, il l'est avec
+  eux (C5). Un fichier en clair s'ouvre toujours (D30).
+- **Un LLM lit ce qui est déchiffré, jamais avec le code** : par le copilote, dans l'application ouverte (D103) ; par la
+  ligne de commande (D105), quand un appareil du jeu l'y a autorisé. « Je ne veux pas te fournir de code. A la limite, je
+  suis ok pour te fournir une cle qui pourra être radiée » (porteur, 26 décembre 2026, #921). Un LLM ainsi autorisé peut
+  modifier ; on peut revenir à ce qui était avant lui, et on peut le radier.
+
+**Fait** : au cœur, la clé du profil, le code de secours et ce qui s'en chiffre (#903) ; dans la webapp, garder par profil et
+protéger ce qui est déjà là (#908). Aucun écran ne s'en sert encore : tant que l'application ne fait pas protéger, elle garde
+ses données en clair, comme avant.
+
+**Reste dû** : faire protéger au premier lancement, et ouvrir (#909) ; les fichiers enregistrés (#905), en clair jusque-là ;
+reverrouiller après un délai que l'on règle, et refaire la protection (#906) ; autoriser et radier un LLM ou un appareil,
+et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair ou rejoint par
+une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
 
 ### D101 · Un rapport suit un modèle, qui est une donnée
 
