@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// #930 — les trois gestes du placement et le choix de la destination, au Bilan. Foyer inventé (D84).
+// Harnais d'audit de #930 : les trois gestes du placement et le choix de la destination, au Bilan. Foyer inventé (D84).
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, type Ledger, type Need } from '@tirelire/core';
 import { JOUR, allerAuBilan, app, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
@@ -20,7 +20,7 @@ function foyer(): Ledger {
 const gestes = () => tous<HTMLButtonElement>('button', document.querySelector('[data-gestes="placementAdjustment:Vac"]')!);
 const geste = (nom: string) => presser(gestes().find((b) => t(b) === nom)!);
 
-describe('[niveau 4] #930 · à l’écran', () => {
+describe('[niveau 1] #930 · à l’écran', () => {
   it('2, 7, 8 : trois gestes ; « À autre chose » demande la destination avant d’écrire', async () => {
     await ouvrirLApplication();
     await app.replaceWith(foyer());
