@@ -3618,10 +3618,11 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
   modifier ; on peut revenir à ce qui était avant lui, et on peut le radier.
 
 **Fait** : au cœur, la clé du profil, le code de secours et ce qui s'en chiffre (#903) ; dans la webapp, garder par profil et
-protéger ce qui est déjà là (#908). Aucun écran ne s'en sert encore : tant que l'application ne fait pas protéger, elle garde
-ses données en clair, comme avant.
+protéger ce qui est déjà là (#908) ; les écrans qui font protéger au premier lancement, et ouvrir ensuite à chaque chargement
+de la page, par la passkey ou par le code (#909). Protéger garde aussi, sous le profil, les clés tirées de ses secrets pour
+fermer les fichiers ; rien ne s'en sert encore.
 
-**Reste dû** : faire protéger au premier lancement, et ouvrir (#909) ; les fichiers enregistrés (#905), en clair jusque-là ;
+**Reste dû** : les fichiers enregistrés (#905), en clair jusque-là ;
 reverrouiller après un délai que l'on règle, et refaire la protection (#906) ; autoriser et radier un LLM ou un appareil,
 et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair ou rejoint par
 une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).

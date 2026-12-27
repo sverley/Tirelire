@@ -269,6 +269,10 @@ Chemins : `apps/web/src/views/Wizard.svelte`
   franchit par son seul bouton primaire — aucun champ rempli, aucune liste dépliée, aucun détour par
   la Configuration — et le Plan qui suit dote des tirelires et réserve un montant non nul.
   Témoin rouge : « témoin rouge · un parcours simple qui exige un réglage pour avancer »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — au premier lancement, sans donnée déjà là, la protection
+  se franchit par deux boutons primaires, avec une passkey ou sans, sans rien à remplir, et mène au Plan
+  vide (D107, #909).
+  Témoin rouge : « témoin rouge · un premier écran qui donne un champ à remplir »
 - **Vérification manuelle** · `VM-I4-simple` — Suivre l'usage simple que la PR touche (assistant,
   plan, saisie, import) : il aboutit sans ouvrir de réglage avancé, et ce que la PR ajoute pour un
   usage avancé reste replié ou hors de ce chemin.
@@ -316,7 +320,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -369,6 +373,17 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   « Réessayer » après la mise en service d'un autre. L'annonce d'une clé remplacée restée due (#742) n'est
   pas visée (#851).
   Témoin rouge : « témoin rouge · une requête partie vers un relais quitté »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — un appareil protégé, l'écran
+  verrouillé ne montre ni donnée, ni nom de jeu, ni date, et aucun événement ni refus ne l'ouvre ou n'y
+  change rien ; à aucun moment la passkey, le code de secours, la clé du profil ni ce qui en dérive ne sont
+  dans ce que le navigateur garde, un fichier enregistré, l'adresse, un message ou une requête (D107, #909).
+  Témoin rouge : « témoin rouge · un écran verrouillé qui montre le nom d’un jeu »
+- **Vérification manuelle** · `VM-I7-ouvrir` — Si la PR touche la protection de l'appareil, son ouverture ou
+  la passkey : sur Chrome Android et sur un ordinateur, ouvrir avec la passkey, appareil hors ligne ; sur
+  l'ordinateur, ouvrir avec la passkey créée sur le téléphone ; quand un APK est construit, l'ouvrir par le
+  code, rempli par le gestionnaire de mots de passe. Sinon, et notamment si elle ne touche que des tests, de
+  l'outillage ou de la documentation : dire dans le compte rendu du codeur pourquoi ni la protection ni
+  l'ouverture ne sont atteintes.
 - **Harnais** · `packages/core/test/membres-932-harnais.test.ts` — « [niveau 0] #932 · I7 · le secret de l’identité ne sort pas » :
   sous aucune écriture, il ne paraît dans le fichier, le budget JSON, un message ouvert ou fermé, une erreur ni la sortie
   d'une commande (#932).
@@ -727,7 +742,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -761,6 +776,12 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
   laisse tout comme avant, et ce qui est saisi pendant ce temps se garde ou se dit ; sous un profil, rien n'est gardé en clair et les garanties ci-dessus tiennent ; un profil
   laisse intact ce qui est à un autre ; ce qui ne se déchiffre pas ne s'efface ni ne se remplace de soi-même (#908).
   Témoin rouge : « témoin rouge · une protection en deux temps, interrompue entre les deux, qui mélange le clair et le chiffré »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — protéger des données déjà là, par les écrans, n'en perd
+  ni n'en change rien, saisie mise à l'abri et format plus ancien ou refusé compris ; refusé ou interrompu, rien n'a
+  changé, et recommencer garde la même passkey et le même code ; deux pages ne font pas deux protections ; la valeur
+  qui tire le secret des passkeys ne change pas ; un jeu ou une liste abîmés ne s'effacent ni ne se remplacent
+  d'eux-mêmes (#909).
+  Témoin rouge : « témoin rouge · une protection qui perd le jeu qui n’était pas ouvert »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater
@@ -784,6 +805,10 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`
   rien et se masque ; un geste l'enregistre et la date aussitôt ; ces dates restent à l'instance, et
   remplacer les données oublie la sauvegarde (#41).
   Témoin rouge : « témoin rouge · des données jamais sauvegardées que l’accueil ne rappelle pas »
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — la copie de chaque jeu se propose, dite non chiffrée, avant
+  que protéger ne change rien ; l'écran verrouillé dit ce qui reste possible, passkey et code perdus, et n'efface
+  ce que l'appareil garde qu'une fois confirmé, protection abîmée ou plus récente comprise (#909).
+  Témoin rouge : « témoin rouge · des données protégées sans que leur copie ait été proposée »
 
 ## C6 · Une application web ne compte pas sur l'arrière-plan
 

@@ -39,6 +39,16 @@ const copie = (v: unknown): unknown => (v instanceof Uint8Array ? v.slice() : Ar
 /** Ce que le navigateur refuse d'écrire : rend vrai pour la clé qui fait échouer la transaction, faute de place. */
 export const pannes: { ecriture?: ((cle: string) => boolean) | undefined } = {};
 
+type Tx = ReturnType<typeof transaction>['tx'];
+let detour: ((ouvrir: () => Tx, mode: string) => unknown) | undefined;
+/**
+ * Fait passer par `faire` les transactions que l'application demande : il ouvre la vraie, ou en rend une autre. Le changement
+ * de numéro de la base n'en est pas une.
+ */
+export function surLesTransactions<T>(faire: (ouvrir: () => T, mode: string) => T): void {
+  detour = faire as unknown as typeof detour;
+}
+
 /** Tout ce que garde une base, tel quel. */
 export const contenu = (nom = 'tirelire', magasin = 'files'): Magasin => bases.get(nom)?.magasins.get(magasin) ?? new Map<IDBValidKey, unknown>();
 export const versionDe = (nom = 'tirelire'): number | undefined => bases.get(nom)?.version;
@@ -168,7 +178,8 @@ function connecter(base: Base): Connexion {
     {
       transaction: (_nom: string, mode = 'readonly') => {
         if (c.fermee) throw new DOMException('La base est fermée.', 'InvalidStateError');
-        return transaction(base, mode).tx;
+        const vraie = () => transaction(base, mode).tx;
+        return (detour ? detour(vraie, mode) : vraie()) as Tx;
       },
     },
   );

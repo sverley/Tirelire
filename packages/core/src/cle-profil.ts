@@ -21,6 +21,8 @@ import { auHasard, chiffrer, chiffrerSync, dechiffrer, dechiffrerSync, deriver, 
 const FORMAT = 'tirelire-profil';
 const VERSION = 1;
 const ETIQUETTES = { passkey: 'tirelire/profil/passkey/v1', code: 'tirelire/profil/code/v1', donnees: 'tirelire/profil/donnees/v1' } as const;
+/** Celles des clés de fichier (#902, « Le changement de format ») : un fichier enregistré en dépendra pour toujours. */
+const ETIQUETTES_DE_FICHIER = { passkey: 'tirelire/fichier/passkey/v1', code: 'tirelire/fichier/code/v1' } as const;
 
 /** Par quoi une clé de profil s'ouvre. */
 export type ProfileOpener = 'passkey' | 'code';
@@ -189,6 +191,18 @@ export async function openProfileKey<P>(profils: ReadonlyArray<{ profile: P; clo
   // Ce qui n'a pas la forme d'un secret n'a fermé aucune clé, même abîmée.
   if (octets && etats.has('abimee')) throw refus('cle-abimee');
   throw refus(par === 'code' ? 'mauvais-code' : 'passkey-inconnue');
+}
+
+/**
+ * La clé de fichier qu'un secret donne : elle ne tient qu'à lui et à son étiquette, et le même secret la redonne sur un
+ * autre appareil ou dans un autre profil. Elle n'ouvre pas le profil. Tirée en protégeant, elle se garde fermée avec la
+ * clé du profil : après coup, il faudrait redemander le secret (#902). Refuse (`ProfileRefused`) ce qui n'est pas un secret.
+ */
+export function fileKeyFromSecret(secret: ProfileSecret): Uint8Array {
+  const par: ProfileOpener = 'code' in secret ? 'code' : 'passkey';
+  const octets = 'code' in secret ? octetsDuCode(secret.code) : estUneCle(secret.passkey) ? secret.passkey : undefined;
+  if (!octets) throw new ProfileRefused('secret-impropre', 'Ce n’est ni un code de secours de Tirelire, ni ce que donne une passkey : aucune clé ne s’en tire.');
+  return deriver(octets, ETIQUETTES_DE_FICHIER[par], TAILLE_CLE);
 }
 
 // ── Ce que l'appareil garde ───────────────────────────────────────────────────────────────────

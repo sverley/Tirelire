@@ -55,7 +55,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, RACINE, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, ouvrirParLeCode, RACINE, type Site } from '../harnais.js';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 
@@ -768,7 +768,7 @@ const bacPrêt = () => {
 beforeAll(async () => {
   if (!navigateur) return;
   bac = créerLeBac();
-  chrome = await puppeteer.launch({ executablePath: navigateur, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-features=BackForwardCache'] });
+  chrome = ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-features=BackForwardCache'] }));
   // L'un après l'autre : ils partagent le dossier d'essai.
   for (const sorte of ['main', 'main-suivant', 'pr'] as const) dossiers[sorte] = await jouerLaCI(bac, sorte);
 }, 1_200_000);

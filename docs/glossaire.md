@@ -324,7 +324,7 @@ D100, D107).
 Ce qu'une personne tient dans l'application, sur un appareil : ses **jeux de données**, leur liste, la **clé du
 profil**, la **passkey** et le **code de secours** qui l'ouvrent (D107). Il n'existe que sur l'appareil : aucun serveur ne
 le connaît, et ni un fichier ni un échange ne le dit. L'application n'en tient qu'un et n'en parle pas (dette : le
-deuxième, avec les versions d'U6 à U8, #300) ; elle ne le fait pas encore protéger (dette : #909). À ne pas confondre
+deuxième, avec les versions d'U6 à U8, #300). À ne pas confondre
 avec le profil d'import, qui dit comment lire un relevé (D18), avec le profil d'un navigateur, ni avec une **personne**,
 qui est une donnée du jeu.
 
@@ -338,15 +338,14 @@ données, qui se partage.
 
 La clé d'accès que garde un téléphone, un ordinateur ou un gestionnaire de mots de passe, et que l'on donne en
 déverrouillant l'appareil. Tirelire en tire un secret qui ouvre le **profil** (D107) ; celle qui n'en donne pas ne convient
-pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée. L'application ne la
-demande pas encore (dette : #909).
+pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée.
 
 ## Code de secours
 
 Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, et les fichiers chiffrés qu'on y enregistre,
 sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
-LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5). L'application ne le donne pas encore (dette :
-#909), et aucun fichier ne s'ouvre encore avec lui (dette : #905).
+LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5). Aucun fichier ne s'ouvre encore avec lui
+(dette : #905).
 
 ## Jeu de données
 

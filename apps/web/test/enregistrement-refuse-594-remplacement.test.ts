@@ -4,6 +4,7 @@
  * à neuf) ne le défait pas : les cas voisins, le cas même étant dans le harnais. Le stockage d'`ecran.ts` est ralenti : chaque écriture met `LENT` ms à aboutir.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { surLesTransactions } from './baseEnMemoire';
 import { app, attendre, ouvrirLApplication, pause, rouvrirLApplication, t } from './ecran';
 
 const LENT = 700;
@@ -17,32 +18,23 @@ let illisible = false;
 
 type Fin = (() => void) | null;
 interface Tx { error: unknown; oncomplete: Fin; onabort: Fin; objectStore(): Record<'get' | 'put' | 'delete', (...a: unknown[]) => unknown> }
-interface Base { transaction(nom: string, mode?: string): Tx }
-const vraie = (globalThis as unknown as { indexedDB: { open(n: string): { result?: Base } } }).indexedDB;
-const ouvrir = vraie.open.bind(vraie);
-vraie.open = (nom) => {
-  const r = ouvrir(nom);
-  let base: Base | undefined;
-  const transaction = (b: Base) => (n: string, mode?: string): Tx => {
-    if (mode !== 'readwrite') {
-      if (illisible) throw new DOMException('illisible', 'UnknownError');
-      return b.transaction(n, mode);
-    }
-    ecritures++;
-    const reelle = b.transaction(n, mode);
-    const refusee = refus.shift() ?? false;
-    const tx: Tx = {
-      error: null,
-      oncomplete: null,
-      onabort: null,
-      objectStore: () => (refusee ? { ...reelle.objectStore(), put: () => undefined, delete: () => undefined } : reelle.objectStore()),
-    };
-    reelle.oncomplete = () => void setTimeout(() => (refusee ? tx.onabort : tx.oncomplete)?.(), lent);
-    return tx;
+surLesTransactions<Tx>((ouvrir, mode) => {
+  if (mode !== 'readwrite') {
+    if (illisible) throw new DOMException('illisible', 'UnknownError');
+    return ouvrir();
+  }
+  ecritures++;
+  const reelle = ouvrir();
+  const refusee = refus.shift() ?? false;
+  const tx: Tx = {
+    error: null,
+    oncomplete: null,
+    onabort: null,
+    objectStore: () => (refusee ? { ...reelle.objectStore(), put: () => undefined, delete: () => undefined } : reelle.objectStore()),
   };
-  Object.defineProperty(r, 'result', { configurable: true, get: () => base, set: (b: Base) => void (base = { ...b, transaction: transaction(b) }) });
-  return r;
-};
+  reelle.oncomplete = () => void setTimeout(() => (refusee ? tx.onabort : tx.oncomplete)?.(), lent);
+  return tx;
+});
 
 const reglages = () => app.store.load().settings;
 const message = () => t(document.querySelector('.refus-enregistrement'));

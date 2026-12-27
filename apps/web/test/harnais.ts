@@ -12,8 +12,9 @@ import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { dirname, join, resolve } from 'node:path';
 import { build, preview, type PreviewServer } from 'vite';
-import puppeteer, { type Browser, type Page } from 'puppeteer-core';
+import puppeteer, { type Browser, type BrowserContext, type Page } from 'puppeteer-core';
 import { inject } from 'vitest';
+import type { ProfileSecret } from '@tirelire/core';
 import '../vitest.site-du-lancement';
 import { JOUR_DES_TESTS } from './jour-des-tests';
 
@@ -121,11 +122,13 @@ export async function ouvrirLeSite(): Promise<Site> {
       logLevel: 'error',
     });
     const url = serveur.resolvedUrls?.local[0] ?? `http://localhost:${serveur.config.preview.port}/`;
-    const chrome = await puppeteer.launch({
-      executablePath: navigateur!,
-      headless: true,
-      args: ['--no-sandbox', '--disable-dev-shm-usage'],
-    });
+    const chrome = ouvrirParLeCode(
+      await puppeteer.launch({
+        executablePath: navigateur!,
+        headless: true,
+        args: ['--no-sandbox', '--disable-dev-shm-usage'],
+      }),
+    );
     return {
       url,
       chrome,
@@ -139,6 +142,115 @@ export async function ouvrirLeSite(): Promise<Site> {
     nettoyer();
     throw err;
   }
+}
+
+/** Les écrans de la protection (D107, #909), par leur titre. */
+const ECRANS_DE_PROTECTION = ['Protégez Tirelire sur cet appareil', 'Gardez votre code de secours', 'Protéger vos données', 'Tirelire est verrouillé'];
+/** Le code de secours de chaque site, par contexte de navigation : ses pages partagent un stockage, donc une protection. */
+const codes = new WeakMap<BrowserContext, Map<string, string>>();
+const codesDe = (contexte: BrowserContext) => codes.get(contexte) ?? codes.set(contexte, new Map()).get(contexte)!;
+const codeConnu = (page: Page) => codesDe(page.browserContext()).get(new URL(page.url()).origin);
+/** Le secret de cette page, si elle est passée par la protection. */
+export const secretDe = (page: Page): ProfileSecret | undefined => {
+  const code = codeConnu(page);
+  return code === undefined ? undefined : { code };
+};
+/** Le code de secours qui ouvre ce que garde cette page. */
+export function codeDe(page: Page): string {
+  const code = codeConnu(page);
+  if (!code) throw new Error('Cette page n’a encore protégé aucun appareil.');
+  return code;
+}
+/** Dit à cette page, avant qu'elle s'ouvre, le code d'un appareil qu'un navigateur fermé depuis a protégé. */
+export const retenirLeCode = (page: Page, origine: string, code: string) => void codesDe(page.browserContext()).set(new URL(origine).origin, code);
+
+/** Dans la page, à chaque chargement : passe par les écrans de la protection, comme le ferait qui a gardé son code. */
+function passeur(ecrans: string[]): void {
+  if (window !== window.top) return;
+  // Une passkey demande un geste au système : ces pages n'en ont pas, et le code seul les protège.
+  delete (window as { PublicKeyCredential?: unknown }).PublicKeyCredential;
+  const tirelire = window as unknown as { __garderLeCode(origine: string, code: string): Promise<void>; __codeGarde(origine: string): Promise<string | undefined> };
+  let dernier = '';
+  const presser = (texte: string) => [...document.querySelectorAll<HTMLButtonElement>('main button')].find((b) => b.textContent?.trim() === texte)?.click();
+  const passer = async () => {
+    const ecran = document.querySelector('main h1')?.textContent?.trim() ?? '';
+    if (ecran === dernier) return;
+    dernier = ecran;
+    const code = document.querySelector('main .code')?.textContent?.trim();
+    if (ecran === ecrans[0]) presser('Continuer avec un code');
+    else if (ecran === ecrans[1] && code) {
+      await tirelire.__garderLeCode(location.origin, code);
+      presser('J’ai gardé ce code');
+    } else if (ecran === ecrans[2]) presser('Protéger mes données');
+    else if (ecran === ecrans[3]) {
+      const garde = await tirelire.__codeGarde(location.origin);
+      const champ = document.querySelector<HTMLInputElement>('main input[autocomplete="current-password"]');
+      if (!garde || !champ) return;
+      champ.value = garde;
+      champ.dispatchEvent(new Event('input', { bubbles: true }));
+      presser('Ouvrir avec le code');
+    }
+  };
+  new MutationObserver(() => void passer()).observe(document, { subtree: true, childList: true, characterData: true });
+}
+
+/** Attend que la page, si c'est Tirelire, soit passée par sa protection : elle montre l'application, ou ce qui l'empêche de s'ouvrir. */
+export async function passerLaProtection(page: Page): Promise<void> {
+  const fin = Date.now() + 15_000;
+  let vu: { ecran: string; ouvre: boolean } | undefined;
+  while (Date.now() < fin) {
+    vu = await page
+      .evaluate(() => ({
+        ecran: document.querySelector('main h1')?.textContent?.trim() ?? '',
+        ouvre: !!document.getElementById('app') && (!document.querySelector('main') || !!document.body.textContent?.includes('Ouverture de la base')),
+      }))
+      .catch(() => undefined);
+    if (vu && !vu.ouvre && !ECRANS_DE_PROTECTION.includes(vu.ecran)) return;
+    // Une ouverture qui attend une autre page est l'affaire du test.
+    if (vu?.ouvre && Date.now() > fin - 12_000) return;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  if (vu) throw new Error(`La page n’est pas passée par sa protection : « ${vu.ecran} », ${await page.evaluate(() => document.querySelector('main [role="alert"]')?.textContent?.trim() ?? 'sans rien dire')}`);
+}
+
+const suivies = new WeakSet<Page>();
+/** Fait passer cette page par la protection à chaque chargement ; `goto` et `reload` ne rendent la main qu'ensuite. */
+async function suivre(page: Page): Promise<Page> {
+  if (suivies.has(page)) return page;
+  suivies.add(page);
+  const gardes = codesDe(page.browserContext());
+  await page.exposeFunction('__garderLeCode', (origine: string, code: string) => void gardes.set(origine, code));
+  await page.exposeFunction('__codeGarde', (origine: string) => gardes.get(origine));
+  await page.evaluateOnNewDocument(passeur, ECRANS_DE_PROTECTION);
+  const [aller, recharger] = [page.goto.bind(page), page.reload.bind(page)];
+  page.goto = async (...a) => {
+    const reponse = await aller(...a);
+    await passerLaProtection(page);
+    return reponse;
+  };
+  page.reload = async (...a) => {
+    const reponse = await recharger(...a);
+    await passerLaProtection(page);
+    return reponse;
+  };
+  return page;
+}
+
+/**
+ * Fait passer par la protection toutes les pages que ce navigateur ouvrira : au premier lancement comme à chaque
+ * rechargement, par les écrans et le code de secours. Un test dont l'objet est la protection ouvre un navigateur sans elle.
+ */
+export function ouvrirParLeCode(chrome: Browser): Browser {
+  const suivi = (c: BrowserContext): BrowserContext => {
+    const neuve = c.newPage.bind(c);
+    c.newPage = async () => suivre(await neuve());
+    return c;
+  };
+  suivi(chrome.defaultBrowserContext());
+  const [contexte, neuve] = [chrome.createBrowserContext.bind(chrome), chrome.newPage.bind(chrome)];
+  chrome.createBrowserContext = async (...a) => suivi(await contexte(...a));
+  chrome.newPage = async () => suivre(await neuve());
+  return chrome;
 }
 
 /** Le jour où tournent les pages (`jour-des-tests.ts`). */
