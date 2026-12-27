@@ -1,8 +1,9 @@
 /**
- * Tests du codeur de #906, dans le navigateur : la page figée puis réveillée, le clavier et le retour, le défilement et la saisie
- * retrouvés, la seconde passkey de l'authentificateur simulé de Chromium, les requêtes, et la mise en page. Le site est celui
- * qui est servi, sans l'entrée commune (`ouvrirParLeCode`) : les écrans sont l'objet de ce fichier. Chaque titre dit le point du
- * « Fait quand ». Le reste est dans `../verrouiller-906.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #906, troisième fichier, dans le navigateur, hors registre — les tests du codeur, retenus (points 5, 9, 14, 19, 21 et 27 du
+ * « Fait quand », que l'issue demande dans une vraie page). La page figée puis réveillée, le clavier et le retour, le défilement et la saisie
+ * retrouvés, la seconde passkey de l'authentificateur simulé de Chromium, les requêtes, et la mise en page (niveau 3). Le site est celui qui est
+ * servi, sans l'entrée commune (`ouvrirParLeCode`) : les écrans sont l'objet de ce fichier. Le reste est dans
+ * `../verrouiller-906-harnais.test.ts`. Données inventées (D84).
  */
 import puppeteer, { type Browser, type BrowserContext, type CDPSession, type Page } from 'puppeteer-core';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -11,7 +12,7 @@ import { navigateur, ouvrirLeSite, type Site } from '../harnais';
 const VERROU = 'Tirelire est verrouillé';
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-describe.skipIf(!navigateur)('[niveau 4] #906 · se verrouiller, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 0] #906 · se verrouiller, dans le navigateur', () => {
   let site: Site;
   let chrome: Browser;
   let contexte: BrowserContext;
@@ -189,6 +190,16 @@ describe.skipIf(!navigateur)('[niveau 4] #906 · se verrouiller, dans le navigat
     expect(await p.$eval(champ, (e) => (e as HTMLInputElement).value)).toBe(saisi);
   });
 
+  it('8 · sur un petit téléphone, l’écran verrouillé se montre par son début, même si l’on avait défilé [niveau 3]', async () => {
+    await proteger();
+    await p.setViewport({ width: 375, height: 560 });
+    await plus('Réglages');
+    await p.evaluate(() => window.scrollTo(0, 900));
+    await pause(200);
+    await verrouiller();
+    expect(await p.$eval('main h1', (e) => e.getBoundingClientRect().top)).toBeGreaterThanOrEqual(0);
+  });
+
   it('19, 21 · la passkey de l’appareil se refuse ; une seconde le protège, et l’ancienne ne l’ouvre plus, ni l’ancien code', async () => {
     const ancien = await proteger();
     const [ancienne] = await passkeys();
@@ -246,7 +257,7 @@ describe.skipIf(!navigateur)('[niveau 4] #906 · se verrouiller, dans le navigat
   });
 
   for (const largeur of [375, 1280]) {
-    it(`la mise en page, à ${largeur} px : « Protection » à chaque étape, l’écran verrouillé, la proposition après le code`, async () => {
+    it(`la mise en page, à ${largeur} px : « Protection » à chaque étape, l’écran verrouillé, la proposition après le code [niveau 3]`, async () => {
       await proteger(largeur);
       await plus('Réglages');
       const P = '[data-reglage="protection"]';

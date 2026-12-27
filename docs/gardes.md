@@ -398,6 +398,12 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   fermés par le code, par la passkey et par la clé du jeu, sans laisser lire une donnée, un code ni une clé, et sans requête ; si rien ne peut
   les fermer, rien ne sort ni ne se date (D107, #905).
   Témoin rouge : « témoin rouge · un fichier enregistré en clair »
+- **Harnais** · `apps/web/test/verrouiller-906-harnais.test.ts` — « [niveau 0] I7 · #906 · verrouillée, rien ne se lit ni ne se fait sans la passkey ou le code » et
+  « [niveau 0] I7 · #906 · la protection refaite, les anciens n’ouvrent plus » : le délai écoulé, l'heure reculée ou sur demande, la page cache
+  tout, le geste qui la réveille ne fait rien d'autre, la caméra et le copilote s'arrêtent, et elle ne s'ouvre que par ce que l'appareil garde à
+  cet instant ; un autre profil, ou un profil effacé, ne laisse rien voir du premier ; refaite, l'ancienne passkey et l'ancien code n'ouvrent
+  plus l'appareil, et aucun secret n'est gardé en clair ni ne passe entre deux pages (D107, #906).
+  Témoin rouge : « témoin rouge · une page dont le délai est écoulé et qui montre encore ses réglages »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -796,6 +802,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
   qui tire le secret des passkeys ne change pas ; un jeu ou une liste abîmés ne s'effacent ni ne se remplacent
   d'eux-mêmes (#909).
   Témoin rouge : « témoin rouge · une protection qui perd le jeu qui n’était pas ouvert »
+- **Harnais** · `apps/web/test/verrouiller-906-harnais.test.ts` — « [niveau 0] C4 · #906 · ni se verrouiller ni refaire la protection ne perdent de donnée ni de saisie » :
+  verrouillée, une saisie, un échange lancé et des modifications refusées se retrouvent, page fermée ou main rendue comprises, et tout se garde de
+  nouveau si le navigateur a tout effacé ; refusée ou devancée par une autre page, l'ancienne protection vaut entière, et une page
+  restée ouverte ne la remet jamais (D107, #906).
+  Témoin rouge : « témoin rouge · une protection refaite en deux écritures, interrompue entre les deux »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater
@@ -828,6 +839,10 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packa
   qui l'a enregistrée, avec les mêmes données ; celle d'avant de protéger s'ouvre par le code et la passkey reçus, même si une autre page a protégé
   l'appareil ; l'écran du code et l'écran verrouillé disent ce qui ouvre une copie (D107, #905).
   Témoin rouge : « témoin rouge · une copie que le code reçu n’ouvre pas »
+- **Harnais** · `apps/web/test/verrouiller-906-harnais.test.ts` — « [niveau 1] C5 · #906 · les fichiers d’avant et d’après s’ouvrent par ce que l’écran en dit » :
+  la protection refaite, un fichier d'après s'ouvre par les nouveaux et plus par les anciens ; un fichier d'avant s'ouvre ici sans rien demander,
+  même après deux fois, et ailleurs par les anciens ; clés gardées ou protection abîmées, un fichier s'enregistre encore (D107, #906).
+  Témoin rouge : « témoin rouge · un fichier d’après que l’ancien code ouvrirait encore »
 
 ## C6 · Une application web ne compte pas sur l'arrière-plan
 
