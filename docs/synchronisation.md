@@ -423,6 +423,140 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
   « Tout effacer » —, l'instance oublie ce qu'elle retenait de l'ancien : la clé, les instances
   connues, l'adresse du relais et ce qu'elle en a lu. Relié de nouveau, son premier dépôt porte alors toutes les lignes du nouveau jeu.
 
+## Les membres d'un groupe
+
+**Rien ne s'en sert encore** : ni l'application, ni la ligne de commande ne commencent de groupe avant #925. Le cœur en porte
+les règles (#932, conception #921). Une instance sans liste échange comme il est dit plus haut ; devant une enveloppe
+`v: 2`, elle demande sa mise à jour. Comment on entre par approbation (#933), comment on radie (#923) et les autres limites d'un
+assistant (#924) viennent ensuite.
+
+### L'identité d'une instance
+
+Chaque instance en a une, propre au jeu : un secret de 32 octets tirés au sort, gardé à côté du fichier et nulle part
+ailleurs (D58). Elle survit à la fermeture de l'application et à une restauration du même jeu ; elle s'oublie avec la clé quand
+le jeu change. Deux valeurs en dérivent par HKDF-SHA-256, comme pour la clé du jeu (« La clé ») : matière de départ, les
+32 octets du secret ; sans sel ; `info`, l'étiquette en UTF-8 ; longueur, 32 octets.
+
+| Valeur | Étiquette (`info`) | Usage |
+|---|---|---|
+| La clé privée de signature | `tirelire/signature/v1` | la graine d'une clé Ed25519 (RFC 8032, § 5.1.5) |
+| La clé privée pour recevoir | `tirelire/reception/v1` | le scalaire d'une clé X25519 (RFC 7748, § 5), borné par la fonction X25519 elle-même |
+
+- `sign` est la clé publique Ed25519, et `seal`, la clé publique X25519 : 32 octets chacune, en base64url, 43 caractères.
+- `id` est les 16 premiers octets du SHA-256 des 32 octets de `sign` suivis des 32 octets de `seal`, en base64url,
+  22 caractères.
+
+Ces calculs ne passent pas par le chiffrement du navigateur, qui ne connaît pas partout ces deux courbes (C2).
+
+### L'enveloppe signée
+
+`{ "format": "tirelire-enveloppe", "v": 2, "kid": …, "iv": …, "blob": … }`
+
+Elle se fait comme « L'enveloppe », à deux différences près : les données authentifiées portent la version 2,
+`tirelire-enveloppe\n2\n<kid>` ; et ce qui est compressé puis chiffré est, en JSON (UTF-8) :
+
+| Champ | Sens |
+|---|---|
+| `by` | l'`id` de l'auteur |
+| `sig` | sa signature : 64 octets en base64url, 86 caractères |
+| `message` | le message, en JSON, **dans un texte** : ses caractères exacts sont ceux qui sont signés |
+
+La signature est celle d'Ed25519 (RFC 8032, sans contexte ni hachage préalable), sur ces octets, en UTF-8, sans rien à la fin :
+
+`tirelire-enveloppe\n2\n<kid>\n<by>\n<message>`
+
+Exemple, avec le secret inventé des octets `20` à `3f`, `ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8`, et la clé du jeu de
+l'exemple de « La clé », dont le `kid` est `yXg5hrdg2NB4lGBIC9Yq6w` :
+
+- `sign` : `DbKpaddf1aCXJIm7sq6AAxnH3lSqvYeLaWPi5mKWFwA`
+- `seal` : `7mbJImM5phedNdcmT1s6xpTNLUp0DQ7aGJUIPL4FdDw`
+- `id` : `uiS0HD5y-ksMqM36DrTDHA`
+- la signature du message `{"type":"bye"}` :
+  `Pej3Pghhn_ICoG_U-JGbbjKgvdCnoiTpxpvzHuJG38xKNLIlVnqyGyP6ZF5DEusqMqaMl_EJdf-hdj0ZZoj2AA`
+
+**Une instance qui tient une liste échange ainsi, et seulement ainsi**, en direct, par le relais et par fichier, réponse d'une
+mise en relation directe et annonce d'une clé remplacée comprises. Un message `v: 1`, même fermé avec la clé du jeu, se refuse
+avant toute écriture, en disant que l'autre appareil doit se mettre à jour ou se faire approuver ; au relais, il se
+passe comme un dépôt illisible.
+
+### La liste
+
+`demande` et `lignes` portent un champ de plus, `appareils` : `{ "members": […], "removed": […] }`.
+
+Un entré, dans `members` :
+
+| Champ | Sens |
+|---|---|
+| `id`, `sign`, `seal` | son identité publique |
+| `site` | l'instance qu'il est : celle de l'en-tête de ses messages. Une passkey n'en a pas |
+| `name` | son nom |
+| `kind` | sa nature : `appareil`, `assistant` ou `passkey` |
+| `at`, `by` | quand il est entré, et l'`id` de qui l'a fait entrer ; de qui commence le groupe, lui-même |
+| `updated` | quand il a écrit cette ligne : toujours plus que la fois d'avant, même si l'heure de l'appareil recule |
+| `left` | facultatif : les `site` qu'il a quittés, dans l'ordre alphabétique |
+
+Un radié, dans `removed` : `{ id, at, by }`, qui est écarté, quand, et par qui. Les heures sont en millisecondes depuis le
+1er janvier 1970 UTC, en nombres entiers.
+
+- **Qui l'écrit.** Commencer un groupe demande la clé du jeu, et y met l'instance seule, de nature `appareil`. Un `appareil` y
+  ajoute un membre d'après ses clés publiques, son `site`, son nom et sa nature. Ensuite, un `appareil` récrit seul sa ligne, à
+  l'échange qui suit : son `site` après une restauration, son nom s'il change. Un assistant ne récrit pas la sienne :
+  personne ne la lirait.
+- **Qui la lit.** Elle ne se lit que d'un `appareil`, avant les lignes, et même quand elles attendent (`base` non couvert).
+  Un appareil restauré annonce ainsi son `site` neuf dans le message même où il s'en sert.
+- **L'illisible s'écarte** : une entrée d'une autre forme, un `appareil` ou un `assistant` sans `site`, un `id` qui ne vient
+  pas de `sign` et `seal` ; le reste de la liste se lit. Une nature et un champ inconnus se gardent et repartent tels quels (D100).
+
+**Fondre deux listes** donne la même, quels que soient l'ordre, les regroupements et les répétitions :
+
+- un radié l'emporte toujours sur un entré ; de deux radiations du même, la plus ancienne reste (`at`, puis `by`) ;
+- du même entré, la ligne au plus grand `updated` donne le `site`, le nom et les champs inconnus ; à égalité, le plus grand
+  `site`, puis le plus grand nom, puis la ligne qui porte le plus de champs inconnus, puis l'ordre de leur écriture. Une ligne
+  sans `site` ne l'emporte jamais sur une ligne qui en a un. Tous les `site` des deux lignes, hors celui-là, vont dans `left` ;
+- `at`, `by` et la nature sont ceux de l'entrée la plus ancienne (`at`, puis `by`, puis la nature) ; mais il est un
+  assistant si l'un des deux l'a dit assistant.
+
+Un `site` que deux membres disent leur, courant ou quitté, reste écrit chez les deux ; il n'est qu'au plus ancien entré (`at`,
+puis `id`), le même pour tous.
+
+### Ce qu'un message vaut
+
+| L'auteur, `by` | Ce qui en est fait |
+|---|---|
+| est un `appareil` ou un `assistant` de la liste, et la signature est la sienne | le message se lit |
+| est de la liste, mais la signature n'est pas la sienne : message, auteur ou signature changés | un paquet abîmé |
+| n'est pas de la liste, est une passkey ou d'une nature inconnue, ou le `site` de l'en-tête n'est pas à lui une fois lue la liste que porte ce message | un auteur **inconnu** |
+| est radié | un auteur **radié** |
+
+**En direct et par fichier**, un auteur inconnu ou radié se refuse avant toute écriture, sans que rien en soit appris, en
+disant de le faire approuver, ou de synchroniser d'abord avec celui qui l'a fait entrer. En direct, aucune ligne ne part vers
+lui, et les deux le disent.
+
+**Au relais**, les règles de « Par le relais » et de « Retrouver ce qui manque » valent, avec celles-ci :
+
+- **La liste se dépose** dès qu'elle porte ce que le salon n'a pas — un entré, un `site`, un nom —, même sans aucune ligne : un
+  `lignes` ordinaire, vide s'il le faut. L'instance retient, par salon, ce qu'elle y a lu et déposé de la liste. Un salon neuf,
+  vidé ou d'un autre relais la reçoit donc avec tout l'état ; ce qu'elle y a appris ne s'y redépose pas. Seul un
+  `appareil` la dépose pour elle-même.
+- **Les dépôts lus ensemble se jugent ensemble** : la liste que porte l'un fait lire ce qu'un nouveau venu a déposé, avant
+  ou après lui. La liste d'un auteur que l'un d'eux dit radié n'apprend rien.
+- **Un dépôt d'un auteur inconnu se passe** : rien n'en est écrit ni appris, les suivants se lisent, et le résultat le compte à
+  part des illisibles. L'instance retient cet auteur, à côté du fichier. Elle demande ce qu'il portait la première fois
+  qu'elle le passe, puis de nouveau quand elle le connaît, même si une demande a déjà eu sa réponse : qui a répondu pouvait ne
+  pas le connaître non plus. Entre les deux, ses autres dépôts ne font rien demander : il répondrait à chaque demande, et
+  personne ne le lirait.
+- **Une `demande` d'un membre qui sait plus** que l'instance, une fois tout lu, fait demander ce qu'il a de plus : il a pu
+  passer la demande de l'instance, tant qu'il ne la connaissait pas.
+- **Un dépôt d'un auteur radié se passe**, sans rien écrire, apprendre ni demander pour lui.
+
+### Après une restauration
+
+L'instance restaurée pour le même jeu garde son identité, la liste et la clé, et prend un `site` neuf (« Ce qui reste à
+l'instance »). Un `appareil` l'annonce au premier échange : ce qu'il écrit s'accepte sans nouvelle approbation, et ce qu'il avait
+déposé sous l'ancien se lit encore, même par un membre entré depuis, puisque `left` voyage. La liste d'un assistant ne se lit
+pas : restauré, il est un auteur inconnu jusqu'à ce qu'un `appareil` l'ajoute de nouveau, avec la même identité et son
+`site` neuf. Le même fichier ouvert ailleurs, sans l'état de l'instance, n'a ni identité ni liste.
+
 ## Le protocole visé
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
