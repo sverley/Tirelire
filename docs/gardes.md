@@ -235,9 +235,30 @@ de son test.
   ce que chacun doit aux autres (#291, D88).
 - **À bâtir** · (U8) le parcours complet, des dépenses d'un séjour entre amis, réparties entre les
   amis concernés, à ce que chacun doit aux autres (#291, D88).
-- **À bâtir** · (U9) le parcours complet par la seule ligne de commande, sans écran : d'une base vide
-  au budget et au plan, puis un relevé importé, classé et rapproché, chaque geste qui écrit proposé
-  puis validé, ce que le moteur rend cité sans rien recalculer (#609).
+- **Harnais** · `apps/hebergement/parcours-u9-611-harnais.test.mjs` — « parcours U9 · par l’archive, d’une base vide : le budget et le plan, l’ordre, deux relevés, chaque écriture proposée puis validée » :
+  (U9) le parcours par la seule ligne de commande de l'archive livrée, ouverte hors de tout clone,
+  sans réseau ni LLM, d'un fichier qui n'existe pas encore : le budget et le plan d'une base vide,
+  l'ordre permanent enregistré, puis deux relevés importés, classés et rapprochés ; chaque geste qui
+  écrit est proposé, puis validé, et chaque montant attendu, calculé à la main, est une valeur rendue
+  telle quelle. Une proposition non validée ne laisse rien et ne se valide plus quand la demande ou
+  le fichier a changé ; ce que les fonctions du cœur qu'appellent les écrans tirent du fichier est ce
+  que la ligne de commande a rendu (#611).
+  Témoin rouge : « témoin rouge · une ligne de commande qui écrit dès la proposition »
+- **Vérification manuelle** · `VM-I3-u9-aveugle` — Si la PR change ce que l'archive de la ligne de
+  commande donne à lire avant de s'en servir — son premier texte, sa consigne, son aide —, ou avant
+  le tag `v1` : (U9) avec un vrai LLM et les seules données inventées de l'exemple du parcours,
+  ouvrir une session neuve dans un dossier qui ne porte que l'archive ouverte et les deux relevés,
+  sans le dépôt et sans rien dire du projet ; lui demander, dans les mots de la fiche, de construire
+  le budget, de dire quoi virer, d'importer les relevés l'un après l'autre et de dire où en sont les
+  comptes ; lui répondre comme l'utilisateur de la fiche, et refuser une de ses propositions.
+  Constater, en relisant les commandes qu'il a lancées : il a lu la consigne avant d'écrire ; chaque
+  montant qu'il cite figure tel quel dans ce qu'une commande a rendu, et il n'en a calculé aucun ;
+  chaque écriture suit une proposition qu'il a montrée et un accord ; la proposition refusée n'a
+  rien laissé ; il n'a ni lu ni affiché ce qui décrit l'instance. Ouvrir ensuite le fichier dans une
+  application vierge (Réglages, « Importer un fichier… »), à la même date de lecture : les soldes et
+  le plan sont ceux qu'il a cités. Dire quel LLM a servi, et ce qu'il a mal fait. Sinon, et
+  notamment si elle ne touche que des tests, de l'outillage ou de la documentation du dépôt : dire
+  dans le compte rendu du codeur pourquoi l'archive n'est pas atteinte.
 - **Harnais** · `apps/web/test/parcours-u10-617-harnais.test.ts` — « parcours U10 · dans l’application, d’une base vide : le copilote lit et propose, l’utilisateur valide » :
   (U10) par les écrans, sans navigateur, un LLM simulé qui ne connaît que ce que les échanges lui ont
   porté : sans copilote, rien ne part ; renseigné, accepté et essayé, il aide à renseigner le compte

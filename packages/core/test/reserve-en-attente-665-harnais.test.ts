@@ -151,7 +151,7 @@ describe('[niveau 2] #665 · 4, 10 et 11. rien d’autre sur elle ; le compte ; 
       const a = JSON.parse(await lire('a-ajuster', fichier, '--date', '2026-01-05'));
       expect([a.count, a.awaitingReserves]).toEqual([1, [attendu]]);
       expect(JSON.parse(await lire('alertes', fichier, '--date', '2026-01-05', '--genres', 'awaitingReserve')).alerts).toEqual([attendu]);
-      expect(await lire('aide')).toContain('awaitingReserves');
+      expect(await lire('aide', 'tout')).toContain('awaitingReserves');
     } finally {
       rmSync(dossier, { recursive: true });
     }

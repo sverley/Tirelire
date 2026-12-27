@@ -18,9 +18,11 @@ seulement ce qui est propre à une session qui a le dépôt.
 
 ## Appeler la ligne de commande
 
-Depuis la racine d'un clone du dépôt, l'aide, et de même chaque commande qu'elle liste :
+Depuis la racine d'un clone du dépôt, la liste des commandes, et de même chaque commande qu'elle liste :
 
     pnpm --silent --dir packages/core run tirelire aide
+
+Avant de te servir d'une commande, lis son aide : la même ligne, suivie de son nom.
 
 ## Le clone est le dossier du programme
 

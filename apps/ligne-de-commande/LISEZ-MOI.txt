@@ -26,7 +26,8 @@ QUOI LIRE ENSUITE
 
 1. consigne.txt : la consigne de travail d'un LLM qui se sert de Tirelire. À lire en entier avant de lire ou
    d'écrire un fichier de l'utilisateur ; elle dit notamment ce qui sort de la machine.
-2. L'aide, par la commande ci-dessus : chaque commande, ce qu'elle rend, ses arguments. C'est leur seule liste.
+2. La liste des commandes, par la commande ci-dessus : c'est leur seule liste. Avant de vous servir d'une
+   commande, son aide : la même commande, suivie de son nom (« aide plan »).
 3. format-budget-json.md : le format du budget JSON, pour construire ou reprendre un budget d'ensemble.
 
 AUCUNE DONNÉE DANS CE DOSSIER
