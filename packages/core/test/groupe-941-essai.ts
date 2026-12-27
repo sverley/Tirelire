@@ -1,11 +1,12 @@
 /**
- * Ce que partagent les tests du codeur de #941 : des postes, chacun un dossier avec un fichier et l'instance de sa ligne de commande.
- * Aucune sortie, d'erreur comprise, n'y passe sans qu'on y cherche une clé, un secret ou un texte à remettre. Données et clés inventées (D84).
+ * Ce que partagent les tests de #941 : des postes, chacun un dossier avec un fichier et l'instance de sa ligne de commande.
+ * Aucune commande ne s'y joue sans qu'on cherche dans sa sortie et ses erreurs une clé, un secret ou un texte à remettre, ni sans qu'on vérifie qu'aucune requête ne part
+ * hors d'une validation de `synchroniser`, d'`inviter` ou d'`arreter-relais --effacer`. Données et clés inventées (D84).
  */
 import { existsSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { expect } from 'vitest';
+import { expect, vi } from 'vitest';
 import { cheminInstance, executer } from '../bin/commandes.js';
 import { beginGroup, LedgerStore, setDeviceName, setRelayAddress, sha256Hex, FORMAT_VERSION, type Member } from '../src/index.js';
 import { SQL } from './membres-932-essai.js';
@@ -35,7 +36,12 @@ export class Poste {
     let sortie = '';
     let erreur = '';
     const [commande, ...reste] = args as [string, ...string[]];
+    const requetes = vi.spyOn(globalThis, 'fetch');
     const code = await executer([commande, 'budget.sqlite', ...reste], { cwd: this.cwd, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
+    const parties = requetes.mock.calls.length;
+    requetes.mockRestore();
+    if (!args.includes('--valider') || !['synchroniser', 'inviter', 'arreter-relais'].includes(commande)) expect(parties, `${args.join(' ')} : une requête est partie`).toBe(0);
+    for (const s of secretsDe(this)) expect((sortie + erreur).includes(s), `${commande} : un secret`).toBe(false);
     expect(sansProposition(sortie + erreur), commande).not.toMatch(/[\w-]{43}|#(rejoindre|entree|accueil|cle)=/);
     return { code, erreur, json: code === 0 || sortie ? (JSON.parse(sortie) as Record<string, any>) : {} };
   }
@@ -84,6 +90,14 @@ export class Poste {
   membres = () => (JSON.parse(this.instance().local['members']!) as { members: Member[] }).members;
   id = (nom: string) => this.membres().find((m) => m.name === nom)!.id;
   cle = () => this.instance().local['dataset_key'];
+}
+
+/** Ce que l'instance d'un poste tient de secret : la clé du jeu et celles d'avant, son identité, et ce qui sert à entrer. */
+export function secretsDe(p: Poste): string[] {
+  if (!existsSync(cheminInstance(p.fichier))) return [];
+  const { local } = p.instance();
+  const entree = ['entry_invitation', 'entry_replies', 'entry_request'].flatMap((c) => [...(local[c] ?? '').matchAll(/"secret":"([^"]+)"/g)].map((m) => m[1]!));
+  return [local['dataset_key'], local['identity_secret'], ...((local['former_keys'] ?? '').match(/[\w-]{43}/g) ?? []), ...entree].filter((x): x is string => !!x);
 }
 
 /** Un poste qui a commencé son groupe, avec une ligne à lui ; `relais` : son adresse retenue. */
