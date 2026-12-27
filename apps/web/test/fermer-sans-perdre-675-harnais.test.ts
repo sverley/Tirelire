@@ -8,6 +8,7 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { exampleLedger } from '@tirelire/core';
+import { abrisGardes as abris, jeuGarde, poserLeJeu, remettreUnAbri } from './garde';
 import { app, ecran, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, tous } from './ecran';
 
 interface Tx { oncomplete: unknown; objectStore(n: string): Record<'get' | 'put' | 'delete', (...a: unknown[]) => unknown> }
@@ -33,27 +34,10 @@ idb.open = (nom) => {
   return r;
 };
 
-const abris = () => Object.keys(localStorage).filter((c) => c.startsWith('tirelire/abri/'));
-const laBase = () => new Promise<Base>((fin) => {
-  const r = idb.open('tirelire');
-  r.onsuccess = () => fin(r.result!);
-});
 /** Change la marque de l'état enregistré, comme une autre page qui l'a écrit ; sans valeur, l'ôte, comme une version d'avant #593. */
-async function marquer(marque?: string): Promise<void> {
-  const magasin = (await laBase()).transaction('files', 'readwrite').objectStore('files');
-  if (marque) magasin.put(marque, 'marque');
-  else magasin.delete('marque');
-  await pause();
-}
+const marquer = (marque?: string) => poserLeJeu({ marque: marque ?? null });
 /** Ce que le stockage garde, lu à côté de l'application. */
-async function enregistre(): Promise<Record<string, unknown>> {
-  const base = await laBase();
-  const lire = (cle: string) => new Promise<unknown>((fin) => {
-    const r = base.transaction('files').objectStore('files').get(cle) as { result: unknown; onsuccess: () => void };
-    r.onsuccess = () => fin(r.result);
-  });
-  return { fichier: await lire('ledger.sqlite'), instance: await lire('instance.json'), marque: await lire('marque') };
-}
+const enregistre = () => jeuGarde();
 /** Le navigateur emporte la page : ses écritures en cours n'aboutissent pas. */
 async function mourirPuisRouvrir({ sansAbri = false, evenement = 'beforeunload' } = {}): Promise<void> {
   muet = true;
@@ -136,7 +120,7 @@ describe('[niveau 0] C4 · #675 · 1, 8 · fermer aussitôt après une saisie', 
   it('les données d’une version sans marque s’ouvrent, et une saisie s’y met à l’abri', async () => {
     app.setSetting('periodStartDay', 8);
     await app.ecrireMaintenant();
-    await marquer();
+    marquer();
     await rouvrirLApplication();
     expect(jour()).toBe(8);
     app.setSetting('orderRounding', 777);
@@ -191,16 +175,16 @@ describe('[niveau 0] C4 · #675 · 2 · le champ qu’on n’a pas quitté', () 
 describe('[niveau 0] C4 · #675 · 4 · la page cachée', () => {
   it('passer en arrière-plan enregistre sans attendre, une saisie faite cachée aussi', async () => {
     app.setSetting('periodStartDay', 8);
-    const avant = (await enregistre())['marque'];
+    const avant = enregistre().marque;
     cacher('hidden');
     expect(abris()).toHaveLength(1);
     await pause(60);
-    const apres = (await enregistre())['marque'];
+    const apres = enregistre().marque;
     expect(apres).not.toBe(avant);
     expect(abris()).toEqual([]);
     app.setSetting('periodStartDay', 9);
     await pause(60);
-    expect((await enregistre())['marque']).not.toBe(apres);
+    expect(enregistre().marque).not.toBe(apres);
   });
 });
 
@@ -229,8 +213,7 @@ describe('[niveau 0] C4 · #675 · 6 · rien d’ancien ne revient', () => {
     app.setSetting('orderRounding', 777);
     muet = true;
     fermer();
-    const [cle] = abris();
-    const reste = localStorage.getItem(cle!)!;
+    const [reste] = abris();
     muet = false;
     await rouvrirLApplication();
     app.setSetting('orderRounding', 5);
@@ -238,7 +221,7 @@ describe('[niveau 0] C4 · #675 · 6 · rien d’ancien ne revient', () => {
     await geste();
     expect(abris()).toEqual([]);
     const attendu = JSON.stringify(projet());
-    localStorage.setItem(cle!, reste);
+    remettreUnAbri(reste!);
     await rouvrirLApplication();
     expect(JSON.stringify(projet())).toBe(attendu);
     expect(abris()).toEqual([]);
@@ -251,14 +234,14 @@ describe('[niveau 0] C4 · #675 · 6 · rien d’ancien ne revient', () => {
     const fait = app.eraseAll();
     for (let i = 0; i < 40; i++) {
       fermer();
-      for (const c of abris()) laisses.set(localStorage.getItem(c)!, c);
+      for (const c of abris()) laisses.set(c.brut, c.cle);
       await pause(1);
     }
     await fait;
     expect(abris()).toEqual([]);
     expect(laisses.size).toBeGreaterThan(0);
-    for (const [abri, cle] of laisses) {
-      localStorage.setItem(cle, abri);
+    for (const [brut, cle] of laisses) {
+      remettreUnAbri({ cle, brut });
       await rouvrirLApplication();
       expect(projet().settings.orderRounding).not.toBe(777);
       expect(abris()).toEqual([]);
@@ -267,13 +250,13 @@ describe('[niveau 0] C4 · #675 · 6 · rien d’ancien ne revient', () => {
 
   it('une page qui a perdu la main, une saisie non enregistrée comprise, n’écrit rien en se fermant', async () => {
     app.setSetting('periodStartDay', 8);
-    await marquer('une autre page');
+    marquer('une autre page');
     await (app as unknown as { perdreLaMain(): Promise<void> }).perdreLaMain();
-    const avant = await enregistre();
+    const avant = enregistre();
     fermer();
     fermer('pagehide');
     await pause(50);
     expect(abris()).toEqual([]);
-    expect(await enregistre()).toEqual(avant);
+    expect(enregistre()).toEqual(avant);
   });
 });
