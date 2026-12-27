@@ -316,7 +316,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -480,6 +480,19 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   l'enveloppe se rend telle quelle ; un dépôt de plus de 90 jours ne se rend plus et quitte le disque, dans un
   salon abandonné aussi ; un refus ne change rien (#673, #603).
   Témoin rouge : « témoin rouge · un relais qui oublie son compteur en effaçant »
+- **Harnais** · `apps/hebergement/effacer-limiter-913-harnais.test.mjs` — le même test sur le relais PHP et sur
+  le relais Node : un salon qu'on fait effacer ne laisse sur le disque aucun dépôt, ceux d'avant ce contrat
+  compris, garde sa génération et continue ses numéros ; un dépôt qui dépasserait 100 Mio dans un salon, 2 Gio au
+  relais, ou 1 Gio en ouvrant un salon est refusé sans rien changer, et lire et effacer restent possibles ; un
+  salon fermé ne garde que l'annonce et refuse pour toujours, l'annonce expirée comprise, dépôt et effacement (#913).
+  Témoin rouge : « témoin rouge · un relais qui dit avoir effacé, et garde les dépôts d’avant ce contrat »
+- **Harnais** · `apps/web/test/relais-effacer-913-harnais.test.ts` — un salon effacé à la demande, même pendant un
+  échange, ne perd aucune ligne : les autres instances et un nouvel arrivant finissent dans le même état sans
+  geste ; « Arrêter et effacer » efface puis arrête, et arrête quand même si le relais ne répond pas ou ne sait pas
+  effacer ; « Changer la clé » ferme l'ancien salon : il ne garde que l'annonce, que la
+  personne écartée ne peut ni effacer ni remplacer, et un appareil gardé l'y apprend ; un relais plein se dit, et ce qui
+  restait part ensuite (#913).
+  Témoin rouge : « témoin rouge · un ancien salon prévenu, mais pas effacé »
 - **Harnais** · `apps/web/test/contrat-du-relais-673-harnais.test.ts` — sans autre geste que synchroniser, les
   instances retrouvent ce qui leur manque : un autre relais, un relais vidé ou remis à une copie plus ancienne,
   des dépôts effacés avant d'être lus, un dépôt illisible, passé en le disant ; un dépôt trop récent arrête la
@@ -617,7 +630,8 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   calcul que le cœur ne fasse pas (D89), et qu'elle ne déclare interne aucune fonction pour une raison
   qu'elle n'a pas. Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la
   documentation : dire dans le compte rendu du codeur pourquoi aucun geste d'écran n'est atteint.
-- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790).
+- **À bâtir** · renseigner, essayer et retirer le copilote par la ligne de commande (D103, #790) ;
+  ouvrir par la ligne de commande ce que l’application chiffre (#905).
 
 ## C1 · Aucun geste technique pour l'utilisateur
 
@@ -703,7 +717,7 @@ le dire — se garde dans le navigateur, sur le site construit, données de `mai
 adresse comprises ; la vérification manuelle garde ce que le harnais ne rejoue pas : les données
 d'une vraie version antérieure, retrouvées à la même adresse.
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/lib/champEnCours.ts`, `apps/web/src/lib/persistance.ts`, `apps/web/vite.config.ts`, `apps/hebergement/assembler.mjs`
 
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
@@ -732,6 +746,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/abri.ts`, `apps/web/src/li
   est saisi s'enregistre avant de quitter un jeu, et une saisie mise à l'abri dans l'un survit à l'usage d'un
   autre (#299).
   Témoin rouge : « témoin rouge · un jeu dont l’usage efface ce qu’un autre avait mis à l’abri »
+- **Harnais** · `apps/web/test/profil-908-harnais.test.ts`, `apps/web/test/navigateur/profil-908-harnais.test.ts` — protéger
+  ce que le navigateur garde n'en perd ni n'en change rien, saisie mise à l'abri comprise ; interrompu ou refusé, il
+  laisse tout comme avant, et ce qui est saisi pendant ce temps se garde ou se dit ; sous un profil, rien n'est gardé en clair et les garanties ci-dessus tiennent ; un profil
+  laisse intact ce qui est à un autre ; ce qui ne se déchiffre pas ne s'efface ni ne se remplace de soi-même (#908).
+  Témoin rouge : « témoin rouge · une protection en deux temps, interrompue entre les deux, qui mélange le clair et le chiffré »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater

@@ -65,7 +65,7 @@ describe('[niveau 1] I9 · l’archive de la ligne de commande lit et écrit com
     const gestes = [
       ['remplacer-donnees', dedans, '--par-rien'],
       ['sauvegarder', 'budget.sqlite', '--sortie', dedans],
-      ['faire-paquet', 'a.sqlite', '--sortie', dedans],
+      ['faire-paquet', 'budget.sqlite', '--sortie', dedans],
       ['inviter', 'budget.sqlite', '--sortie', dedans],
       ['importer', 'budget.sqlite', '--releve', dejaLa],
       ['appliquer-budget', 'budget.sqlite', '--budget', dejaLa],
