@@ -1,12 +1,12 @@
 /** Plusieurs jeux de données dans l'application montée sans navigateur (#299) : ses gestes, et ce que le navigateur garde de chacun. Données inventées (D84). */
 import { expect } from 'vitest';
-import { createInvitation, readInvitation, setRelayAddress, type LedgerStore } from '@tirelire/core';
+import { inviteThroughRelay, type LedgerStore } from '@tirelire/core';
 import { app, attendre, ecran, pause, rendu, t, tous } from './ecran';
 import { jeuDeLaPage, toutGarde } from './garde';
-import { ecrire, neuf, RELAIS, sync } from './salonDEssai';
+import { commencer, ecrire, neuf, RELAIS } from './salonDEssai';
 
 export const page = () => t(document.body);
-export const cleDe = (s: LedgerStore) => readInvitation(createInvitation(s)).key;
+export const cleDe = (s: LedgerStore) => s.getLocal('dataset_key');
 export const bouton = (nom: string) => tous<HTMLButtonElement>('button').find((b) => t(b) === nom || b.getAttribute('aria-label') === nom);
 export const champ = (libelle: string) => tous<HTMLLabelElement>('label').find((l) => t(l).startsWith(libelle))?.querySelector<HTMLInputElement>('input, textarea');
 export async function presser(nom: string) {
@@ -59,12 +59,9 @@ export async function ouvrir(id: string) {
 }
 /** Un autre appareil, son jeu déposé au relais, et son invitation. */
 export async function invite(nom: string): Promise<{ a: LedgerStore; texte: string }> {
-  const a = await neuf(nom);
+  const a = commencer(await neuf(nom), 'Ordinateur');
   ecrire(a, `chez-${nom}`);
-  createInvitation(a);
-  setRelayAddress(a, RELAIS.url);
-  await sync(a);
-  return { a, texte: createInvitation(a, { name: 'Ordinateur' }) };
+  return { a, texte: await inviteThroughRelay(a, RELAIS.url, { kind: 'appareil', name: 'Ordinateur' }) };
 }
 /** Le navigateur n'accepte plus rien, le temps d'un geste. */
 export async function sansStockage(geste: () => Promise<unknown>): Promise<void> {

@@ -6,12 +6,13 @@
  * refuse est dans `plusieurs-jeux-299-ecran-harnais.test.ts`, hors registre. Données inventées (D84).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInvitation, relayRoom, setRelayAddress } from '@tirelire/core';
+import { approveEntry, changeDatasetKey, createInvitation, currentInvitation, entryReplyText, readEntryRequest, relayRoom, setRelayAddress } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, saisir } from './ecran';
 import { contenu } from './baseEnMemoire';
 import { abrisGardes, lieuGarde, poserLeJeu, poserLeJeuDeLaPage, remettreUnAbri } from './garde';
+import { vienne } from './groupeDEssai';
 import { aLaCategorie, bouton, categorie, champ, cleDe, deuxJeux, duPremier, garde, invite, ouvrir, page, presser, retenu } from './jeuxDEssai';
-import { ecrire, neuf, relais, RELAIS, sync } from './salonDEssai';
+import { approuverQuandIlVient, commencer, ecrire, neuf, relais, RELAIS, sync } from './salonDEssai';
 
 const jour = () => projet().settings.periodStartDay;
 /** « N'a pas changé » (l'issue) : le même fichier, octet pour octet, et le même état gardé à côté. Partagée avec le témoin rouge. */
@@ -57,11 +58,11 @@ describe('[niveau 0] I8 · #299 · 7, 12, 16, 18 · deux jeux tenus par le même
     /** Tous les gestes, dans le jeu ouvert. */
     const gestes = async () => {
       categorie('vacances');
-      app.inviter();
+      commencer(app.store);
       setRelayAddress(app.store, RELAIS.url);
       await sync(app.store);
-      app.changerLaCle();
-      await app.prevenirDuChangement();
+      changeDatasetKey(app.store);
+      await sync(app.store);
       app.noteSynchronisation('relais');
       await app.saveBackup();
       expect(await app.importFile(app.store.export())).toBe(true);
@@ -70,7 +71,7 @@ describe('[niveau 0] I8 · #299 · 7, 12, 16, 18 · deux jeux tenus par le même
       await app.eraseAll();
       await app.ecrireMaintenant();
     };
-    app.inviter(); // le premier a sa clé
+    commencer(app.store); // le premier a sa clé
     const second = await deuxJeux();
     const premier = await dUnJeu('premier');
     const identites = [JSON.parse(premier['instance.json'] as string).siteId, app.store.siteId];
@@ -90,20 +91,21 @@ describe('[niveau 0] I8 · #299 · 7, 12, 16, 18 · deux jeux tenus par le même
 
   it('16, 18 · une invitation pour un jeu que l’on n’a pas : il s’ouvre à côté et reçoit ses données ; le premier est intact, et rien n’en est parti', async () => {
     categorie('foyer');
-    app.inviter();
+    commencer(app.store);
     await app.ecrireMaintenant();
     const avant = await duPremier();
     const [salon, site] = [relayRoom(app.store), app.store.siteId];
     const { a, texte } = await invite('a');
     await ecran('Synchronisation');
     await saisir(champ('Invitation reçue')!, texte);
-    expect(page()).toMatch(/de « Ordinateur » : il s’ouvrira à côté de celui-ci, qui ne change pas/);
+    expect(page()).toMatch(/« Ordinateur » invite cet appareil.*il s’ouvrira à côté de celui-ci, qui ne change pas/);
     expect([champ('Nom du jeu ouvert')!.value, champ('Nom du nouveau jeu')!.value]).toEqual(['Jeu 1', 'Jeu 2']);
     expect(await duPremier()).toEqual(avant);
     await saisir(champ('Nom du nouveau jeu')!, 'Vacances');
     relais.requetes.length = 0;
     await presser('Rejoindre');
-    await attendre(() => page().includes('Relié avec Ordinateur'), 'l’échange');
+    await approuverQuandIlVient(a);
+    await vienne('Relié avec Ordinateur');
     expect([app.nomDuJeu, app.view, app.history, app.relais, aLaCategorie('chez-a'), aLaCategorie('foyer')]).toEqual(['Vacances', 'sync', ['more'], RELAIS.url, true, false]);
     expect([app.store.datasetId, cleDe(app.store), app.store.siteId === site]).toEqual([a.datasetId, cleDe(a), false]);
     expect(relais.requetes.length).toBeGreaterThan(0);
@@ -116,7 +118,7 @@ describe('[niveau 0] I8 · #299 · 7, 12, 16, 18 · deux jeux tenus par le même
     expect([relais.requetes, app.relais, aLaCategorie('foyer'), aLaCategorie('chez-a')]).toEqual([[], undefined, true, false]);
   });
 
-  it('16 · une invitation pour un autre jeu déjà tenu : il s’ouvre et prend la clé, sans qu’une donnée change ; le jeu quitté, vierge, reste ce qu’il est', async () => {
+  it('16 · une invitation pour un autre jeu déjà tenu : il s’ouvre et, approuvé, prend la clé, sans qu’une donnée change ; le jeu quitté, vierge, reste ce qu’il est', async () => {
     const { a, texte } = await invite('b');
     categorie('foyer');
     await app.creerJeu({ nom: 'Vacances', nomDuSeul: 'Foyer' }, a.export());
@@ -127,9 +129,17 @@ describe('[niveau 0] I8 · #299 · 7, 12, 16, 18 · deux jeux tenus par le même
     app.invitationRecue = texte;
     app.go('sync');
     await rendu();
-    expect(page()).toContain('que cet appareil tient déjà : « Vacances »');
+    expect(page()).toContain('cet appareil le tient déjà : « Vacances »');
     await presser('Rejoindre sans relais');
     await attendre(() => app.jeu === vacances, 'le jeu tenu');
+    // La demande et la réponse, par des textes.
+    await presser('Copier ma demande');
+    await attendre(() => !!champ('Votre demande (texte)')?.value, 'la demande');
+    await readEntryRequest(a, champ('Votre demande (texte)')!.value);
+    approveEntry(a, currentInvitation(a)!.asking!);
+    await saisir(champ('Réponse de l’appareil qui invite')!, (await entryReplyText(a))!.text);
+    await presser('Lire la réponse');
+    await attendre(() => app.aLaCle, 'l’accord');
     await rendu();
     expect([cleDe(app.store), app.relais, app.jeux.length]).toEqual([cleDe(a), undefined, 3]);
     expect(app.store.rowsNewerThan({})).toEqual(lignes);

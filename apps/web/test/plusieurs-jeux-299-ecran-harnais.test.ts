@@ -8,7 +8,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, cliquerExactement, ecran, ouvrirLApplication, pause, rendu, rouvrirLApplication, saisir, t } from './ecran';
 import { abrisGardes, lieuGarde, poserLeJeu, poserLeJeuDeLaPage, poserUnAbri } from './garde';
 import { aLaCategorie, bouton, categorie, champ, deuxJeux, donner, duPremier, garde, invite, ouvrir, page, presser, retenu, sansStockage } from './jeuxDEssai';
-import { ecrire, neuf } from './salonDEssai';
+import { inviteToGroup } from '@tirelire/core';
+import { approuverQuandIlVient, ecrire, neuf } from './salonDEssai';
+import { vienne } from './groupeDEssai';
 
 beforeEach(async () => {
   localStorage.clear();
@@ -60,7 +62,7 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     await presser('Enregistrer');
     await attendre(() => app.nomDuJeu === 'Vacances : été/hiver', 'le nom');
     // Le nom reste à l'appareil : ni dans le fichier, ni dans une invitation ; il ne va que dans le nom de la copie (point 15).
-    expect([Buffer.from(app.store.export()).includes('Vacances'), app.inviter().includes('Vacances')]).toEqual([false, false]);
+    expect([Buffer.from(app.store.export()).includes('Vacances'), inviteToGroup(app.store, { kind: 'appareil' }).includes('Vacances')]).toEqual([false, false]);
     const copies: string[] = [];
     HTMLAnchorElement.prototype.click = function () { copies.push(this.download); };
     await app.saveBackup();
@@ -252,8 +254,9 @@ describe('[niveau 2] #299 · rejoindre à côté', () => {
     app.go('sync');
     await rendu();
     await cliquerExactement('Rejoindre');
-    await attendre(() => app.store.datasetId === a.datasetId, 'le jeu');
-    await attendre(() => page().includes('Relié avec Ordinateur'), 'l’échange');
+    await approuverQuandIlVient(a);
+    await vienne('Relié avec Ordinateur');
+    expect(app.store.datasetId).toBe(a.datasetId);
     expect([app.jeux.length, app.nomDuJeu]).toEqual([1, '']);
   });
 });

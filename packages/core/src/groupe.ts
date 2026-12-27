@@ -9,14 +9,34 @@ import { depositsDue } from './depots.js';
 import { currentEntryRequest, currentInvitation, repliesToHandOver, type EntryAsking, type EntryRequestView, type InvitationView } from './entree.js';
 import { datasetKey, needsNewInvitation, relayRoomAt } from './enveloppe.js';
 import { hasIdentity, instanceIdentity } from './identite.js';
+import type { InvitationEffect } from './invitation.js';
 import { entre, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, lastSeen, memberList, type Member, type RemovedMember } from './membres.js';
 import type { ISODate } from './model.js';
-import { groupStanding, handovers, pendingCuts, type GroupStanding, type PendingCut } from './radier.js';
+import { datasetKeys, groupStanding, handovers, pendingCuts, type GroupStanding, type PendingCut } from './radier.js';
 import { pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
 import { relaySync, type RelayResult } from './relais.js';
-import type { LedgerStore } from './store.js';
+import { FormatRefused, type LedgerStore } from './store.js';
 import type { DataMessage } from './sync.js';
-import { decoder, INVITATION_HASH, quelTexte } from './texte-code.js';
+
+// ── Un jeu d'avant le groupe (#925) ───────────────────────────────────────────────────────────
+
+/** Un jeu d'avant : il a une clé, et pas de liste. Il n'échange plus rien tant que ses appareils ne sont pas approuvés. */
+export const needsGroup = (store: LedgerStore): boolean => !!datasetKey(store) && !holdsMemberList(store);
+
+const COMMENCER = 'Chaque appareil a maintenant son identité, ce qui permet d’en écarter un sans rien refaire sur les autres. Il faut pour cela approuver chacun une fois. Commencez sur un seul, et faites-y entrer les autres. Rien n’est perdu, ce que vous saisissez d’ici là non plus.';
+const DEJA_COMMENCE = 'Un autre de vos appareils a déjà commencé : faites-vous inviter par lui. Rien n’est perdu, ce que vous avez saisi ici non plus.';
+
+/** Pourquoi ce jeu n'échange plus, et le remède ; absent s'il n'est pas d'avant. */
+export const groupNeededText = (store: LedgerStore): string | undefined => (!needsGroup(store) ? undefined : needsNewInvitation(store) ? DEJA_COMMENCE : COMMENCER);
+
+/** Refuse (`FormatRefused`) d'échanger un jeu d'avant, par quelque voie que ce soit : ses appareils sont d'abord à approuver. À appeler avant d'écrire ou d'envoyer. */
+export function refuseBeforeGroup(store: LedgerStore): void {
+  const dit = groupNeededText(store);
+  if (dit) throw new FormatRefused('ancien', `Ces données ne s’échangent plus tant que vos appareils ne sont pas approuvés. ${dit} Rien n’a été écrit ni envoyé.`);
+}
+
+/** Ce que la première invitation d'un jeu d'avant entraîne, à dire avant elle. */
+export const FIRST_INVITATION_WARNING = 'Vos autres appareils ne se synchroniseront plus avec ces données tant que vous ne les aurez pas approuvés, un par un, même si personne ne répond à cette invitation. Ils gardent tout, et ce qu’ils ont écrit viendra avec eux.';
 
 // ── La liste ──────────────────────────────────────────────────────────────────────────────────
 
@@ -59,6 +79,8 @@ export interface GroupView {
   cuts: PendingCut[];
   /** Ce qui tient l'instance hors du groupe, et ce qu'elle attend. */
   standing?: GroupStanding;
+  /** Un membre a été radié et la clé a changé : l'annonce peut se donner à qui ne passe pas par le relais (`keyAnnouncementText`). */
+  announceable: boolean;
 }
 
 function vueDUnMembre(store: LedgerStore, m: Member, nom: (id: string) => string | undefined, ici: string): MemberView {
@@ -85,6 +107,7 @@ export function groupView(store: LedgerStore): GroupView {
     replies: pendingReplies(store),
     cuts: pendingCuts(store),
     ...(standing ? { standing } : {}),
+    announceable: !!list && !standing && list.removed.length > 0 && isTrustedDevice(store) && datasetKeys(store).length > 1,
   };
 }
 
@@ -95,6 +118,9 @@ export const pendingReplies = (store: LedgerStore): ReplyDue[] => repliesToHandO
 
 /** Ce que vaut l'invitation d'un groupe, à dire avec elle. */
 export const INVITATION_HARMLESS_TEXT = 'Ce texte ne donne accès à rien par lui-même : qui l’a peut seulement demander à entrer, et rien ne lui est donné sans votre approbation. Il vaut pour une seule entrée, et dix minutes. Il remplace l’invitation d’avant.';
+
+/** Le nombre à comparer, en deux groupes de quatre chiffres. */
+export const numberInGroups = (number: string): string => number.replace(/^(\d{4})(\d{4})$/, '$1\u00a0$2');
 
 /** Ce qui se dit d'une demande avant d'y répondre. */
 export function entryAskingText({ name, number, member, removed }: EntryAsking, kind: string = KIND_DEVICE): string {
@@ -111,6 +137,33 @@ export function entryRequestWarning({ host, relay, held }: { host?: string | und
     held ? 'Il tient déjà ces données : approuvé, il en gardera tout, et les deux appareils échangeront leurs changements.' : 'Il n’a encore aucune donnée : approuvé, il recevra toutes celles du groupe.',
     relay ? `Rien ne part encore : la demande partira par le relais ${relay}, à la synchronisation que vous validerez.` : `Rien ne part : la demande s’écrira dans un fichier, à donner à ${hote}.`,
   ].join(' ');
+}
+
+/**
+ * Ce que « Rejoindre » fera, dans l'application, avant de le faire (#925) : qui invite, qu'il faudra être approuvé, et ce que deviennent les données.
+ * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu ; `memberHere` : l'instance est déjà de ce groupe, et en direct il n'y a rien à approuver.
+ */
+export function joinEntryText(effect: InvitationEffect, { host, heldName, memberHere = false }: { host?: string | undefined; heldName?: string | undefined; memberHere?: boolean }): string {
+  const qui = host ? `« ${host} »` : 'L’autre appareil';
+  if (memberHere && effect === 'key') return `${qui} invite cet appareil, qui est déjà de son groupe : ils échangeront leurs changements. Vos données ne sont pas remplacées.`;
+  const suite = {
+    key: 'Cet appareil tient déjà ces données : une fois approuvé, les deux échangeront leurs changements, et rien de ce que vous avez saisi ici n’est remplacé.',
+    join: 'Cet appareil n’a encore aucune donnée : une fois approuvé, il recevra toutes celles de l’autre.',
+    other: `C’est un autre jeu de données que celui qui est ouvert, et cet appareil le tient déjà${heldName ? ` : « ${heldName} »` : ''}. Il s’ouvrira, et une fois approuvé échangera ses changements avec l’autre appareil. Le jeu ouvert maintenant ne change pas.`,
+    beside: 'C’est un autre jeu de données : il s’ouvrira à côté de celui-ci, qui ne change pas. Une fois approuvé, il recevra toutes les données de l’autre appareil. Refusé ou annulé, il s’en ira.',
+    refused: '',
+  }[effect];
+  return `${qui} invite cet appareil. Les deux écrans montreront un nombre : s’il est le même, on vous approuvera là-bas. D’ici là, rien ne change ici. ${suite}`;
+}
+
+/** Ce que radier fait et ne reprend pas, en mots courants, pour l'écran (#925) : une phrase par ligne. */
+export function removalTexts({ name, kind }: { name: string; kind: string }): string[] {
+  const nom = `« ${memberName(name, kind)} »`;
+  return [
+    `${nom} ne recevra plus rien, et plus rien n’en sera reçu, par aucune voie. S’il se synchronise encore, il apprendra qu’il est radié.`,
+    'Vos autres appareils continuent : il n’y a rien à y refaire.',
+    `Radier ne reprend pas ce qu’il a déjà : les données qu’il a reçues, les fichiers et les copies qui s’y trouvent. Ce qu’il a écrit et qui est déjà dans vos données y reste ; ce qu’il n’avait pas encore envoyé n’y entrera plus.`,
+  ];
 }
 
 const liste = (noms: readonly string[]) => noms.map((n) => `« ${n} »`).join(', ');
@@ -133,13 +186,6 @@ export function cutNextText(store: LedgerStore): string {
   return pendingCuts(store).length
     ? 'Rien n’est encore parti : la prochaine synchronisation prévient les autres, et ferme l’ancien salon au relais.'
     : 'Rien n’est parti. Sans relais, chacun apprend la nouvelle clé à son prochain échange avec un appareil qui la sait, ou par l’annonce que donne celui-ci.';
-}
-
-/** Ce texte demande-t-il à passer par l'approbation : une invitation sans clé, ou un autre texte de Tirelire, donné pour elle ? Une invitation qui porte la clé, ou ce qui ne se reconnaît pas, non. */
-export function isEntryText(texte: string): boolean {
-  const code = decoder(INVITATION_HASH, texte);
-  if (!code) return quelTexte(texte) !== undefined;
-  return (code.lu as { v?: unknown } | null | undefined)?.v === 2;
 }
 
 // ── Synchroniser ──────────────────────────────────────────────────────────────────────────────

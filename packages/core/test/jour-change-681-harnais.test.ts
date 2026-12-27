@@ -332,7 +332,7 @@ describe('[niveau 0] #681 — aucune opération n’est réécrite, quel que soi
     const json = `${parLeBudget}.json`;
     writeFileSync(json, JSON.stringify(budget).replaceAll('2026-01-05', '2026-01-12'));
     await jouer('appliquer-budget', parLeBudget, '--budget', json, '--date', LE_20, '--valider');
-    for (const chemin of [parLaLigne, parLePaquet]) await relierLeFichier(chemin);
+    await relierLeFichier([parLaLigne, parLePaquet]);
     const { bundle } = await jouer('faire-paquet', parLaLigne);
     await jouer('recevoir-paquet', parLePaquet, '--paquet', bundle, '--valider');
     for (const chemin of [parLaLigne, parLeBudget, parLePaquet]) {

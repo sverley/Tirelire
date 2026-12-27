@@ -8,9 +8,10 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { cheminInstance, executer } from '../bin/commandes.js';
 import {
-  awaitingRest, changeDatasetKey, createAnswer, createInvitation, declineRelay, holdsInvitation, invitationEffect, invitationEffectText, joinThroughRelay, joinWithoutRelay,
+  awaitingRest, beginGroup, changeDatasetKey, createAnswer, createInvitation, declineRelay, holdsInvitation, invitationEffect, invitationEffectText, joinThroughRelay, joinWithoutRelay,
   joinWithInvitation, readAnswer, readInvitation, relayAddress, relayAddressProblem, relayDeclined, relayWarning, setRelayAddress, type Invitation,
 } from '../src/index.js';
+import { nouvelleInvitation } from '../src/entree.js';
 import { ecrire, hote, invite, lignes, restaurer, Salon, types } from './salon-d-essai.js';
 
 const RELAIS = 'https://relais.exemple.invalid';
@@ -134,18 +135,22 @@ it('[niveau 2] #31 · 17. `rejoindre` lit une invitation qui porte `offer`, et �
   const cwd = mkdtempSync(join(tmpdir(), 'relier-31-'));
   const a = await hote('a');
   ecrire(a, 'un');
+  beginGroup(a);
   const fichier = join(cwd, 'budget.sqlite');
   writeFileSync(fichier, (await hote('b')).export());
-  const jouer = async (invitation: Partial<Invitation>) => {
-    writeFileSync(join(cwd, 'i.txt'), invitationDe({ ...contenu(createInvitation(a)), ...invitation }));
+  const jouer = async (options: { offer?: string; relay?: string }) => {
+    writeFileSync(join(cwd, 'i.txt'), nouvelleInvitation(a, { kind: 'appareil', ...options }));
     let texte = '';
     const code = await executer(['rejoindre', fichier, '--invitation', join(cwd, 'i.txt')], { cwd, sortie: (t) => (texte += t), erreur: (t) => (texte += t) });
     expect(code, texte).toBe(0);
     return JSON.parse(texte) as Record<string, unknown>;
   };
-  expect(await jouer({ offer: 'offre' })).toMatchObject({ effect: 'join', text: expect.stringMatching(/Rien ne sera envoyé/) });
+  // Elle se lit comme une autre, sans s'y connecter, et se répond par fichier.
+  const directe = await jouer({ offer: 'offre' });
+  expect(directe).toMatchObject({ request: `${fichier}.demande.txt` });
+  expect(directe).not.toHaveProperty('relay');
   const ecarte = await jouer({ relay: 'http://relais.exemple.invalid' });
-  expect(ecarte).toMatchObject({ relayRefused: expect.stringMatching(/Utilisez une adresse en https/), text: expect.stringMatching(/écartée/) });
+  expect(ecarte).toMatchObject({ relayRefused: expect.stringMatching(/Utilisez une adresse en https/), request: `${fichier}.demande.txt` });
   expect(ecarte).not.toHaveProperty('relay');
   expect(existsSync(cheminInstance(fichier)) ? readFileSync(cheminInstance(fichier), 'utf8') : '').not.toContain('http://relais');
 });

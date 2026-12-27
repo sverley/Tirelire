@@ -18,7 +18,7 @@ recopie rien : affiche-la avant de te servir des commandes. Elle dit aussi comme
   donnée réelle.
 
 **Tout ce qui porte des données se pose hors du dossier du programme** : le fichier, un relevé, un budget
-JSON et sa lecture, une copie, un paquet, une invitation. La ligne de commande refuse d'y
+JSON et sa lecture, une copie, un paquet, une invitation, une demande, une réponse. La ligne de commande refuse d'y
 créer un fichier de données, une copie, un paquet ou une invitation, et d'y prendre un relevé, un budget JSON
 ou une invitation.
 
@@ -29,7 +29,7 @@ Dis-le à l'utilisateur avant de lire un fichier réel :
 - la commande lit le fichier sur la machine où elle tourne, et ne fait partir aucune requête d'elle-même ;
   seules sortent, vers le relais et validées, `synchroniser`, `arreter-relais --effacer`, qui ne porte
   aucune donnée du fichier, mais dépose, s'il en reste, l'annonce chiffrée d'une clé remplacée, et
-  `inviter`, seulement quand les données ont un groupe et un relais : elle y dépose d'abord les données,
+  `inviter`, seulement par un relais : elle y dépose d'abord les données,
   chiffrées ;
 - mais ce que tu lis de sa sortie, ton client l'envoie à ton fournisseur, sauf si tu tournes toi-même sur la
   machine ;
@@ -125,7 +125,8 @@ Un fichier `.tirelire` vient de l'application, qui chiffre ce qu'elle enregistre
 données ou un budget : demande-le à l'utilisateur, ou essaie ; la commande le dit une fois ouvert.
 
 - Il ne s'ouvre ici que dans un fichier de travail relié au même jeu de données. Si tu n'en as pas, relie-en un d'abord
-  (« Relier la ligne de commande à l'application ») : `rejoindre` sur un chemin où il n'y a pas encore de fichier en crée un.
+  (« Relier la ligne de commande à l'application ») : `rejoindre` sur un chemin où il n'y a pas encore de fichier en crée un,
+  et l'utilisateur l'approuve depuis son application.
 - Un jeu se reprend par `remplacer-donnees <fichier de travail> --par-fichier <fichier.tirelire>` (« Remplacer les
   données » vaut aussi) ; un budget, par `appliquer-budget <fichier de travail> --budget <fichier.tirelire>`.
 - **Ne demande jamais le code de secours, ni la passkey** : ils ouvrent l'appareil de l'utilisateur, ne se donnent à
@@ -150,42 +151,78 @@ dis-le-lui : il se fait entre deux appareils où l'application est ouverte.
 
 ## Relier la ligne de commande à l'application, avant la première synchronisation ou le premier paquet
 
-Ce qui s'échange est chiffré avec la clé du jeu de données : sans elle, `synchroniser`, `faire-paquet` et
-`recevoir-paquet` refusent. Elle vient de l'application, par une invitation :
+Les appareils d'un même jeu de données forment un groupe : on y entre parce qu'un appareil qui en est l'approuve,
+et seuls ses membres échangent. Le fichier de travail y entre comme un appareil de plus. Sans cela, `synchroniser`,
+`faire-paquet` et `recevoir-paquet` refusent. Une invitation ne donne accès à rien : elle permet de demander à entrer.
+
+### Faire entrer le fichier de travail
 
 1. Demande à l'utilisateur d'inviter depuis l'application : Plus → Synchronisation, « Inviter un autre
-   appareil », « Copier l'invitation ». Qui a l'invitation lit et modifie toutes ses données.
+   appareil », « Copier l'invitation ». Elle vaut dix minutes, et pour un seul appareil.
 2. Il enregistre **lui-même** ce texte dans un fichier, hors du dossier du programme, à côté du fichier de
    ses données, et te dit son nom. Il ne le colle pas dans la conversation.
-3. `rejoindre <fichier> --invitation <ce fichier>` propose, puis se valide comme une écriture. Le fichier
-   est du même jeu, puisqu'il vient de l'application : la commande n'en prend que la clé. Avant de valider,
-   dis à l'utilisateur ce que rend « text » : il dit notamment quand des appareils seront à réinviter.
-4. Dis à l'utilisateur qu'il peut supprimer le fichier de l'invitation, et par où les données viendront
-   (« next ») : si elle portait un relais, par `synchroniser` ; sinon, par un paquet. S'il ne veut pas du
-   relais que porte l'invitation, `--sans-relais`.
+3. `rejoindre <fichier> --invitation <ce fichier>` propose, puis se valide. Avant de valider, dis à
+   l'utilisateur ce que rend « text » : il faudra l'approuver sur l'application, et d'ici là rien ne change.
+4. Validée, elle rend un nombre de huit chiffres (« number »). Donne-le à l'utilisateur : **c'est lui qui le
+   compare** avec celui que montre son application, et qui y approuve s'ils sont les mêmes, ou y refuse sinon. Ne lui
+   demande pas le nombre de l'application pour le comparer à sa place.
+5. Si l'invitation porte un relais, `synchroniser`, proposée puis validée, dépose la demande : l'application la
+   montre alors. Une fois approuvée, relance-la : elle lit la réponse et reçoit les données.
+   Sinon, ou si l'utilisateur ne veut pas du relais (`--sans-relais`), la demande s'écrit dans un fichier
+   (« request ») : l'utilisateur en colle le contenu dans l'application, là où l'invitation est montrée, approuve, et
+   enregistre la réponse qu'elle donne dans un fichier ; `rejoindre <fichier> --reponse <ce fichier>` la lit. Un paquet dans
+   chaque sens fait alors l'échange.
+6. Refusée, ou sans réponse au bout de dix minutes, rien n'a changé : dis-le, et demande une nouvelle invitation.
+   `rejoindre <fichier> --annuler` renonce.
+
+Si « toApproveAgain » nomme des appareils, dis à l'utilisateur qu'ils sont à approuver de nouveau.
 
 **Un fichier par jeu de données.** Un foyer et un pot commun de vacances sont deux jeux : deux fichiers, chacun
 avec ce qui décrit son instance à côté. `rejoindre` sur le fichier d'un autre jeu refuse, code 1. Rejoindre à
 côté, c'est donner un nouveau chemin, où il n'y a pas encore de fichier, dans un dossier qui existe et hors du
-dossier du programme : la commande y crée le jeu, vierge ; ses données viennent par `synchroniser` ou par un paquet de
-l'application. En changer, le renommer ou le retirer, c'est changer de fichier, ou renommer ou supprimer le fichier et
-son `.instance.json` ensemble — jamais sans que l'utilisateur l'ait demandé.
+dossier du programme : la commande y crée le jeu, vierge ; ses données viennent une fois approuvé, par `synchroniser` ou
+par un paquet de l'application. En changer, le renommer ou le retirer, c'est changer de fichier, ou renommer ou supprimer
+le fichier et son `.instance.json` ensemble — jamais sans que l'utilisateur l'ait demandé.
 
-**Tu ne lis ni n'affiches jamais ce fichier**, ni l'invitation que fait `inviter`, ni ce qui décrit
+**Tu ne lis ni n'affiches jamais ces textes** — invitation, demande, réponse, annonce —, ni ce qui décrit
 l'instance (`.instance.json`), qui garde la clé : ni `cat`, ni `head`, ni recherche dedans. Si
-l'utilisateur colle quand même son invitation dans la conversation, ne la recopie nulle part, et dis-lui
-que la conversation la garde.
+l'utilisateur en colle quand même un dans la conversation, ne le recopie nulle part, et dis-lui
+que la conversation le garde.
 
-`inviter <fichier>` fait l'inverse, quand c'est toi qui as créé le fichier : elle écrit
-l'invitation dans un fichier, dont tu ne donnes que le chemin ; l'utilisateur va l'y prendre lui-même,
-sans passer par la conversation, et la colle dans Synchronisation, « Rejoindre ».
+### Faire entrer un autre appareil
 
-`changer-cle <fichier>` exclut quelqu'un, ou un appareil perdu : elle propose, puis se valide, sans toucher aux
-données, et écrit la nouvelle invitation comme `inviter`, à ne pas lire non plus. Avant de valider, dis à
-l'utilisateur ce que rendent « text » et « notice » : chaque autre appareil, son application comprise, ne se
-synchronisera plus sans cette invitation ; ce que la personne exclue a déjà reçu, elle le garde. Rien n'est
-encore parti : quand un relais est renseigné, propose ensuite `synchroniser`, qui y fait effacer ce qu'il garde sous
-l'ancienne clé et prévient les autres appareils.
+Quand c'est toi qui as créé le fichier, ou quand l'utilisateur te le demande :
+
+1. `inviter <fichier>` écrit l'invitation dans un fichier, dont tu ne donnes que le chemin ; l'utilisateur va l'y
+   prendre lui-même, sans passer par la conversation, et la colle dans Synchronisation, « Rejoindre ». Sur un fichier
+   sans groupe, elle le commence. Par un relais — celui que l'instance retient, ou `--relais` —, elle se propose, avec ce
+   qui part, puis se valide ; `--sans-relais` ne fait rien partir.
+2. L'autre appareil montre un nombre. `synchroniser` dit ici qui demande et son nombre (« askingToEnter ») ; sans
+   relais, `approuver` ou `refuser` lisent la demande que l'utilisateur a enregistrée (`--demande`).
+3. Donne à l'utilisateur le nom et le nombre, et attends qu'il ait **comparé lui-même** : s'ils sont les mêmes,
+   `approuver` ; sinon, `refuser`. N'approuve jamais sans sa réponse. Un appareil approuvé lit et modifie toutes les données.
+4. Par le relais, la réponse part à la `synchroniser` suivante ; sans relais, `approuver` l'écrit dans un fichier, à
+   donner à l'autre appareil.
+
+### Des données reliées avant que les appareils s'approuvent
+
+`synchroniser`, `faire-paquet`, `recevoir-paquet` et `changer-cle` le refusent, et disent pourquoi : chaque appareil a maintenant son
+identité, et chacun est à approuver une fois. Rien n'est perdu. Propose à l'utilisateur de commencer dans son application,
+et d'y faire entrer le fichier de travail. S'il préfère commencer ici, `inviter` se propose toujours : montre-lui
+« firstInvitation » avant de valider. Si un autre appareil a déjà commencé, c'est à lui d'inviter. Une invitation, une
+réponse ou un paquet d'une version d'avant se refusent : l'autre appareil est à mettre à jour.
+
+### Les appareils du groupe, et en écarter un
+
+- `groupe <fichier>` rend la liste : qui en est, qui l'a fait entrer, quand, et son dernier passage connu d'ici. Un
+  appareil peut servir encore sans que ce fichier l'ait vu.
+- `radier <fichier> --membres <id>`, pour un appareil perdu ou quelqu'un à écarter : elle propose, puis se valide. Avant de
+  valider, dis à l'utilisateur ce que rend « text » — ce que radier fait, et ce qu'il ne reprend pas —, et demande-lui, pour
+  chacun de ceux que le radié avait fait entrer (« enteredThrough »), s'il faut le radier aussi. Ceux qui restent n'ont rien à
+  refaire. Propose ensuite `synchroniser` : c'est elle qui coupe au relais ; tant que « cuts » n'est pas vide, dis-le.
+- Sans relais, `annoncer-cle` écrit l'annonce à donner aux autres, et `suivre-cle` la lit.
+- `changer-cle` change la clé sans écarter personne ; personne n'est à réinviter.
+- « standing » dit que ce fichier est hors du groupe, et quoi faire : redis-le tel quel.
 
 ## Synchroniser par le relais
 
@@ -194,7 +231,7 @@ ensemble.
 
 ### L'adresse
 
-- L'invitation de l'application apporte la clé et l'adresse. Quand aucun relais n'est renseigné, ou que
+- L'invitation de l'application apporte l'adresse. Quand aucun relais n'est renseigné, ou que
   l'invitation n'en portait pas, demande l'adresse à l'utilisateur, et donne-la par `--relais`. Elle n'est
   pas un secret ; ne la choisis ni ne la devines jamais.
 - Pour cesser de s'en servir : `arreter-relais`, seulement si l'utilisateur le demande. Dis-lui qu'il peut
@@ -216,13 +253,6 @@ ensemble.
 Rien ne tourne en arrière-plan : pour voir si l'autre appareil est arrivé, ou a répondu, relance
 `synchroniser`, avec l'accord de l'utilisateur.
 
-### Avec une invitation que tu fais
-
-- Synchronise avant d'inviter : l'autre appareil trouve ainsi les données au relais, même si tu
-  t'arrêtes.
-- Pour un jeu que tu as créé : `inviter`, qui lui donne sa clé ; `synchroniser` avec `--relais` ; puis
-  `inviter` de nouveau : l'invitation porte alors le relais, et c'est celle-là que l'utilisateur prend.
-
 ### Sans relais, ou quand il ne répond pas
 
 - Le paquet reste la voie sans relais (« Le retour à l'application »).
@@ -233,7 +263,7 @@ Rien ne tourne en arrière-plan : pour voir si l'autre appareil est arrivé, ou 
 
 Dis-le à l'utilisateur avant de faire le premier paquet :
 
-- le paquet porte les données, chiffrées : seul un appareil qui a la clé du jeu l'ouvre ;
+- le paquet porte les données, chiffrées : seul un appareil du groupe l'ouvre ;
 - il se pose hors du dossier du programme, à côté du fichier ;
 - un environnement cloud ne garde le fichier, ce qui décrit son instance et ses paquets que le temps de
   la session : le paquet se rapporte, ou la synchronisation se fait, avant qu'elle finisse, sans quoi ce qui a
@@ -262,5 +292,5 @@ de toutes les données.
 
 Un fichier, un paquet ou ce qui décrit l'instance d'un autre format que celui du programme est refusé,
 sans rien écrire. Dis-le à l'utilisateur : c'est la ligne de commande, ou l'application, qui est à
-mettre à jour. Un paquet en clair vient d'une application d'avant l'invitation : elle est à mettre à
-jour. Un paquet fait avec une autre clé demande une nouvelle invitation.
+mettre à jour. Un paquet que ne signe aucun appareil du groupe vient d'une application d'avant, à mettre à jour, ou d'un
+appareil à approuver. Un paquet fait avec une autre clé : redis ce que dit le refus.

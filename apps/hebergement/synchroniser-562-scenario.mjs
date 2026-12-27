@@ -15,7 +15,7 @@ import path from 'node:path';
 const COEUR = new URL('../../packages/core/', import.meta.url);
 const coeur = await import(new URL('src/index.ts', COEUR).href);
 const { cheminInstance, executer } = await import(new URL('bin/commandes.ts', COEUR).href);
-const { LedgerStore, relaySync, createInvitation, readInvitation, joinWithInvitation, setRelayAddress, verifierFichier } = coeur;
+const { LedgerStore, approveEntry, changeDatasetKey, inviteThroughRelay, syncGroup, verifierFichier } = coeur;
 
 const [vraiRelais, casse] = process.argv.slice(2);
 
@@ -41,7 +41,12 @@ const RELAIS = `http://127.0.0.1:${passage.address().port}`;
 const cwd = mkdtempSync(path.join(tmpdir(), 'synchroniser-562-'));
 const fichier = path.join(cwd, 'budget.sqlite');
 const app = await LedgerStore.create({ siteId: 'aaaaaaaaaaaa' });
-const syncApp = () => relaySync(app, { url: RELAIS }, 'Téléphone');
+/** « Synchroniser maintenant », dans l'application : sans échec ; qui demande à entrer est dans `host`. */
+const syncApp = async () => {
+  const r = await syncGroup(app, RELAIS, { name: 'Téléphone' });
+  if (r.failure) throw r.failure.err;
+  return r;
+};
 const ecrire = (id) => app.upsert('categories', { id, name: id, nature: 'expense' });
 
 async function jouer(attendu, ...args) {
@@ -70,17 +75,21 @@ const memes = async () => assert.deepEqual(await lignesDuFichier(), triees(app))
 try {
   // 12 et 19 · l'application invite, la ligne de commande arrive, dans les deux sens.
   ecrire('un');
-  createInvitation(app);
-  setRelayAddress(app, RELAIS);
-  await syncApp();
-  writeFileSync(path.join(cwd, 'i.txt'), createInvitation(app, { name: 'Téléphone' }));
+  writeFileSync(path.join(cwd, 'i.txt'), await inviteThroughRelay(app, RELAIS, { kind: 'appareil', name: 'Téléphone' }));
   const avant = ailleurs;
   assert.equal((await valider(0, 'rejoindre', 'budget.sqlite', '--invitation', 'i.txt')).relay, RELAIS);
   await jouer(0, 'appareil', 'budget.sqlite', '--nom', 'Session');
   await proposer('synchroniser', 'budget.sqlite');
   assert.equal(ailleurs, avant, 'une requête est partie avant la validation');
-  assert.deepEqual([(await synchroniser()).missing, existsSync(fichier)], [false, true]);
-  assert.deepEqual((await syncApp()).asking.map((a) => a.name), ['Session']);
+  // Elle demande à entrer ; l'application l'approuve (#925).
+  const { entry } = await synchroniser();
+  const { asking } = (await syncApp()).host.invitation;
+  assert.deepEqual([entry.status, entry.number], ['waiting', asking.number]);
+  approveEntry(app, asking);
+  await syncApp();
+  const entree = await synchroniser();
+  assert.deepEqual([entree.entry.status, entree.missing, existsSync(fichier)], ['approved', false, true]);
+  assert.deepEqual((await syncApp()).sync.asking.map((a) => a.name), ['Session']);
   await regler(111);
   ecrire('deux');
   await syncApp();
@@ -112,7 +121,6 @@ try {
   ecrire('quatre');
   await syncApp();
   await regler(333);
-  const octets = readFileSync(fichier);
   const proposition = await proposer('synchroniser', 'budget.sqlite');
   coupure = 'retient';
   const range = new Promise((ok) => (retenu = ok));
@@ -122,33 +130,31 @@ try {
   p.kill('SIGKILL');
   assert.equal(await fin, 'SIGKILL');
   coupure = undefined;
-  assert.ok(readFileSync(fichier).equals(octets));
-  assert.equal((await verifierFichier(new Uint8Array(octets))).ouvre, true);
-  assert.equal((await synchroniser()).applied, 1);
+  // Ce qu'elle a lu s'écrit avant son dépôt (#941) : le fichier est entier, avec la ligne reçue, qui ne se reçoit plus.
+  assert.equal((await verifierFichier(new Uint8Array(readFileSync(fichier)))).ouvre, true);
+  assert.ok((await lignesDuFichier()).some((l) => l.id === 'quatre'));
+  assert.equal((await synchroniser()).applied, 0);
   await syncApp();
   await memes();
 
-  // 13 · la ligne de commande change la clé : l'ancien salon l'apprend, le nouveau reçoit tout.
+  // 13 · la ligne de commande change la clé : l'ancien salon l'apprend, le nouveau reçoit tout, et l'application suit sans invitation.
   ecrire('avant-la-cle');
   await syncApp();
   await valider(0, 'changer-cle', 'budget.sqlite');
-  assert.deepEqual((await synchroniser()).keyNoticesLeft, []);
+  assert.deepEqual((await synchroniser()).cuts, []);
   ecrire('jamais-envoyee');
-  assert.equal((await syncApp()).keyReplaced, true);
-  joinWithInvitation(app, readInvitation(readFileSync(`${fichier}.invitation.txt`, 'utf8')));
+  const cle = app.getLocal('dataset_key');
   await syncApp();
+  assert.notEqual(app.getLocal('dataset_key'), cle);
   await synchroniser();
   await syncApp();
   await memes();
   assert.ok(triees(app).some((l) => l.id === 'jamais-envoyee'));
 
   // Et dans l'autre sens.
-  coeur.changeDatasetKey(app);
+  changeDatasetKey(app);
   await syncApp();
   await regler(444);
-  assert.equal((await synchroniser(3)).pushed, 0);
-  writeFileSync(path.join(cwd, 'i.txt'), createInvitation(app));
-  await valider(0, 'rejoindre', 'budget.sqlite', '--invitation', 'i.txt');
   await synchroniser();
   await syncApp();
   await memes();

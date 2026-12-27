@@ -13,7 +13,16 @@ import { cheminInstance, COMMANDES, executer } from '../bin/commandes.js';
 import {
   ecrireBudgetJson,
   ecrireLeProjet,
+  approveEntry,
+  beginGroup,
   createInvitation,
+  entryReplyText,
+  entryRequestText,
+  inviteToGroup,
+  readEntryInvitation,
+  readEntryReply,
+  readEntryRequest,
+  requestEntry,
   exampleLedger,
   exportBundle,
   hasDatasetKey,
@@ -205,6 +214,40 @@ async function dossier() {
   return { d, f };
 }
 
+/** Un secret que tient l'instance de ce fichier. */
+const tenu = (f: string, cle: string) => (JSON.parse(readFileSync(cheminInstance(f), 'utf8')) as { instance: InstanceState }).instance.local![cle]!;
+/** `app` demande à entrer par cette invitation, et la session l'approuve : proposé, puis validé (#925). */
+async function approuvee(app: LedgerStore, f: string, d: string, invitation: string) {
+  requestEntry(app, readEntryInvitation(invitation), { name: 'Téléphone' });
+  writeFileSync(join(d, 'demande.txt'), await entryRequestText(app));
+  const args = ['approuver', f, '--demande', 'demande.txt'];
+  const p = await jouer(args, d);
+  expect(p.code, p.erreur).toBe(0);
+  const a = await jouer([...args, '--valider', p.json()['proposal']], d);
+  expect(a.code, a.erreur).toBe(0);
+  expect(await readEntryReply(app, readFileSync(a.json()['reply'], 'utf8'))).toMatchObject({ accepted: true });
+}
+/** La session demande à entrer chez `app`, qui l'approuve. */
+async function approuveePar(app: LedgerStore, f: string, d: string, invitation: string) {
+  writeFileSync(join(d, 'invitation.txt'), invitation + '\n');
+  const args = ['rejoindre', f, '--invitation', 'invitation.txt'];
+  const p = await jouer(args, d);
+  expect(p.code, p.erreur).toBe(0);
+  const avant = readFileSync(f);
+  const r = await jouer([...args, '--valider', p.json()['proposal']], d);
+  expect(r.code, r.erreur).toBe(0);
+  expect(readFileSync(f).equals(avant)).toBe(true); // demander ne change rien aux données
+  const vue = await readEntryRequest(app, readFileSync(r.json()['request'], 'utf8'));
+  expect(vue.asking!.number).toBe(r.json()['number']);
+  approveEntry(app, vue.asking!);
+  writeFileSync(join(d, 'reponse.txt'), (await entryReplyText(app))!.text);
+  const q = await jouer(['rejoindre', f, '--reponse', 'reponse.txt'], d);
+  expect(q.code, q.erreur).toBe(0);
+  const e = await jouer(['rejoindre', f, '--reponse', 'reponse.txt', '--valider', q.json()['proposal']], d);
+  expect(e.code, e.erreur).toBe(0);
+  return q.json();
+}
+
 describe('[niveau 2] #740 · 16 et 17. la ligne de commande', () => {
   it('[niveau 0] inviter, rejoindre, puis un paquet dans chaque sens avec l’application ; aucune sortie ne dit la clé', async () => {
     const [{ d, f }, { d: d2, f: f2 }] = [await dossier(), await dossier()];
@@ -216,29 +259,27 @@ describe('[niveau 2] #740 · 16 et 17. la ligne de commande', () => {
     // Sans clé : rien.
     const sans = await jouer(['faire-paquet', f], d);
     expect([sans.code, sans.erreur]).toEqual([1, expect.stringMatching(/pas de clé/)]);
-    // La session invite.
+    // La session invite : le groupe commence, et l'invitation ne porte pas la clé.
     const inv = await jouer(['inviter', f], d);
     expect(inv.code, inv.erreur).toBe(0);
     const chemin = join(d, 'budget.sqlite.invitation.txt');
-    const texte = readFileSync(chemin, 'utf8');
-    expect([texte.startsWith('#rejoindre='), readFileSync(f).equals(octets), statSync(chemin).mode & 0o077, statSync(cheminInstance(f)).mode & 0o077]).toEqual([true, true, 0, 0]);
+    const premiere = readFileSync(chemin, 'utf8');
+    expect([premiere.startsWith('#rejoindre='), readFileSync(f).equals(octets), statSync(chemin).mode & 0o077, statSync(cheminInstance(f)).mode & 0o077]).toEqual([true, true, 0, 0]);
     await jouer(['inviter', f, '--sortie', 'deux.txt', '--application', 'https://exemple.invalid/'], d);
-    expect(readInvitation(readFileSync(join(d, 'deux.txt'), 'utf8')).key).toBe(readInvitation(texte).key);
+    const texte = readFileSync(join(d, 'deux.txt'), 'utf8');
+    for (const x of [premiere, texte]) expect(Buffer.from(x.trim().split('=')[1]!, 'base64url').toString()).not.toContain(tenu(f, 'dataset_key'));
 
-    // L'application rejoint, et le paquet passe.
-    joinWithInvitation(app, readInvitation(texte));
+    // L'application demande à entrer, la session l'approuve, et le paquet passe.
+    await approuvee(app, f, d, texte);
     const paquet = readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8');
     expect(Object.keys(JSON.parse(paquet))).toEqual(['format', 'v', 'kid', 'iv', 'blob']);
     await receiveBundleFile(app, paquet);
 
-    // L'application invite un fichier vierge : proposé, puis validé ; ensuite son paquet s'y reçoit.
+    // L'application fait entrer un fichier vierge ; ensuite son paquet s'y reçoit.
     writeFileSync(f2, (await neuf()).export());
-    writeFileSync(join(d2, 'invitation.txt'), createInvitation(app, { name: 'Téléphone' }) + '\n');
-    const p = await jouer(['rejoindre', f2, '--invitation', 'invitation.txt'], d2);
-    expect(p.code, p.erreur).toBe(0);
-    const avant = readFileSync(f2);
-    expect((await ouvrir(new Uint8Array(avant))).datasetId).not.toBe(app.datasetId);
-    expect((await jouer(['rejoindre', f2, '--invitation', 'invitation.txt', '--valider', p.json()['proposal']], d2)).code).toBe(0);
+    const deuxieme = inviteToGroup(app, { kind: 'appareil', name: 'Téléphone' });
+    expect((await ouvrir(new Uint8Array(readFileSync(f2)))).datasetId).not.toBe(app.datasetId);
+    expect(await approuveePar(app, f2, d2, deuxieme)).toMatchObject({ accepted: true, effect: 'join', host: 'Téléphone' });
     writeFileSync(join(d2, 'p.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
     const q = await jouer(['recevoir-paquet', f2, '--paquet', 'p.json'], d2);
     expect(q.code, q.erreur).toBe(0);
@@ -246,17 +287,19 @@ describe('[niveau 2] #740 · 16 et 17. la ligne de commande', () => {
     const lu = await ouvrir(new Uint8Array(readFileSync(f2)));
     expect([lu.datasetId, lignes(lu)]).toEqual([app.datasetId, lignes(app)]);
 
-    for (const secret of [readInvitation(texte).key, relayRoom(app), '#rejoindre=', texte.trim().split('=')[1]!, createInvitation(app, { name: 'Téléphone' }).split('=')[1]!]) expect(sorties).not.toContain(secret);
+    const secrets = [tenu(f, 'dataset_key'), tenu(f, 'identity_secret'), tenu(f2, 'identity_secret'), relayRoom(app), '#rejoindre=', ...[texte, deuxieme, readFileSync(join(d2, 'reponse.txt'), 'utf8')].map((x) => x.trim().split('=')[1]!)];
+    for (const secret of secrets) expect(sorties).not.toContain(secret);
   });
 
   it('[niveau 0] rejoindre refuse un autre jeu et une invitation abîmée, code 1 ; une invitation en argument, code 2 sans la redire', async () => {
     const { d, f } = await dossier();
     writeFileSync(f, (await garni('a')).export());
-    const autre = createInvitation(await garni('b'));
+    const autre = inviteToGroup(await garni('b'), { kind: 'appareil' });
     writeFileSync(join(d, 'autre.txt'), autre);
     writeFileSync(join(d, 'abimee.txt'), autre.slice(0, -5));
+    writeFileSync(join(d, 'avant.txt'), createInvitation(await garni('c'))); // celle qui portait la clé (#925)
     const avant = Object.fromEntries(readdirSync(d).map((n) => [n, readFileSync(join(d, n), 'latin1')]));
-    for (const [n, dit] of [['autre.txt', /deux jeux/], ['abimee.txt', /abîmée/]] as const) {
+    for (const [n, dit] of [['autre.txt', /deux jeux/], ['abimee.txt', /abîmée/], ['avant.txt', /mettez à jour Tirelire/]] as const) {
       const r = await jouer(['rejoindre', f, '--invitation', n], d);
       expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(dit)]);
     }
@@ -266,16 +309,13 @@ describe('[niveau 2] #740 · 16 et 17. la ligne de commande', () => {
     expect(COMMANDES.map((c) => c.nom)).toEqual(expect.arrayContaining(['inviter', 'rejoindre']));
   });
 
-  it('rejoindre le jeu que le fichier tient déjà : la clé seulement, et le fichier reste le même octet pour octet', async () => {
+  it('rejoindre le jeu que le fichier tient déjà : la clé et la liste seulement, et le fichier reste le même octet pour octet', async () => {
     const { d, f } = await dossier();
     const a = await garni('a');
     writeFileSync(f, a.export());
-    writeFileSync(join(d, 'i.txt'), createInvitation(a));
     const octets = readFileSync(f);
-    const p = await jouer(['rejoindre', f, '--invitation', 'i.txt'], d);
-    expect([p.code, p.json()['effect'], p.json()['written']]).toEqual([0, 'key', false]);
     expect((await jouer(['faire-paquet', f], d)).code).toBe(1);
-    expect((await jouer(['rejoindre', f, '--invitation', 'i.txt', '--valider', p.json()['proposal']], d)).code).toBe(0);
+    expect(await approuveePar(a, f, d, inviteToGroup(a, { kind: 'appareil' }))).toMatchObject({ accepted: true, effect: 'key', written: false });
     expect(readFileSync(f).equals(octets)).toBe(true);
     await receiveBundleFile(a, readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8'));
   });
@@ -285,7 +325,9 @@ describe('[niveau 2] #740 · 16 et 17. la ligne de commande', () => {
     const a = await garni('a');
     writeFileSync(f, a.export());
     await jouer(['inviter', f], d);
-    writeFileSync(join(d, 'autre.json'), (await makeBundleFile(dansSonJeu(await ouvrir(a.export())))).text);
+    const ailleurs = await ouvrir(a.export());
+    beginGroup(ailleurs); // le même jeu, dans un autre groupe
+    writeFileSync(join(d, 'autre.json'), (await makeBundleFile(ailleurs)).text);
     writeFileSync(join(d, 'clair.json'), JSON.stringify(exportBundle(a)));
     const bon = JSON.parse(readFileSync((await jouer(['faire-paquet', f], d)).json()['bundle'], 'utf8')) as { iv: string };
     writeFileSync(join(d, 'abime.json'), JSON.stringify({ ...bon, iv: 'AAAAAAAAAAAAAAAA' }));

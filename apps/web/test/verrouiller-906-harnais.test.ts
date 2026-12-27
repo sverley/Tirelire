@@ -14,6 +14,7 @@ import { aLaCategorie, bouton, categorie, champ, deuxJeux, invite, presser, rete
 import { demandes, fenetre, passkeys, secretDe } from './passkeyDEssai';
 import { appuyer, avis, base64, chaqueTestSurUnAppareilNeuf, h1, instantane, leCode, ouverte, taper } from './protectionDEssai';
 import { appuyerIci, ecouler, estVerrouillee, FERMEE, geste, jusquAuNouveauCode, passer, profilTenu, refaire, refaireParLeCodeSeul, reglages, remettreLHeure, secondePage, section, visible } from './verrouillerDEssai';
+import { faireEntrer } from './salonDEssai';
 
 /** Rien de ce qui était ouvert ne se voit ni ne s'atteint. Partagée avec le témoin rouge. */
 function verifierQueRienNeSeVoit(): void {
@@ -402,9 +403,9 @@ describe('[niveau 0] C4 · #906 · ni se verrouiller ni refaire la protection ne
 
   it('10 · un échange et un enregistrement déjà lancés finissent, sans rien montrer', async () => {
     const code = await avecPasskey();
-    const { texte } = await invite('dddddddddddd');
-    app.invitationRecue = texte;
-    app.rejoindre();
+    const { a } = await invite('dddddddddddd');
+    await faireEntrer(a, app.store);
+    app.reload();
     app.go('sync');
     await rendu();
     const vrai = globalThis.fetch;

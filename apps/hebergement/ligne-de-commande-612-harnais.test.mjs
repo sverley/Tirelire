@@ -50,10 +50,12 @@ describe('[niveau 1] I9 · l’archive de la ligne de commande lit et écrit com
       assert.deepEqual(a, c, releve);
     }
 
-    // Le paquet : d'un fichier au même jeu, ouvert ailleurs par l'invitation du premier.
+    // Le paquet : d'un fichier au même jeu, ouvert ailleurs et approuvé par le premier (#925).
     json(lancer(['inviter', 'a.sqlite', '--sortie', 'invitation.txt']));
     copyFileSync(path.join(donnees, 'budget.sqlite'), path.join(donnees, 'b.sqlite'));
-    ecrire('rejoindre', 'b.sqlite', '--invitation', 'invitation.txt');
+    ecrire('rejoindre', 'b.sqlite', '--invitation', 'invitation.txt', '--sortie', 'demande.txt');
+    ecrire('approuver', 'a.sqlite', '--demande', 'demande.txt', '--sortie', 'reponse.txt');
+    ecrire('rejoindre', 'b.sqlite', '--reponse', 'reponse.txt');
     json(lancer(['faire-paquet', 'a.sqlite', '--sortie', 'paquet.json']));
     ecrire('recevoir-paquet', 'b.sqlite', '--paquet', 'paquet.json');
     assert.ok(lancer(['operations', 'b.sqlite', '--date', DATE, '--filtre', 'all']).sortie.includes('KIOSQUE'));

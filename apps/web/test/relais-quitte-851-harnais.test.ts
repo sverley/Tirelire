@@ -6,12 +6,12 @@
  * mémoire et se fait attendre à la demande. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { changeDatasetKey, createInvitation, joinWithInvitation, keyId, readInvitation, setRelayAddress } from '@tirelire/core';
+import { currentEntryRequest, inviteThroughRelay, keyId, relayRoom } from '@tirelire/core';
 import { app, attendre, rendu } from './ecran';
-import { A, activer, B, bouton, changement, departs, enConflit, laisser, page, presser, quitterEtRevenir, reliee, retenir, saisir, vers } from './relaisQuitte';
-import { neuf } from './salonDEssai';
+import { A, activer, B, bouton, changement, departs, enConflit, laisser, presser, quitterEtRevenir, reliee, retenir, saisir, vers } from './relaisQuitte';
+import { commencer, ecrire, faireEntrer, neuf } from './salonDEssai';
 
-/** « Arrêter le relais » pendant « Changer la clé » : ensuite, rien ne part. `apres` : ce que ferait en plus une version cassée. */
+/** « Arrêter le relais » pendant « Radier » : ensuite, rien ne part. `apres` : ce que ferait en plus une version cassée. */
 async function rienApresLArret(salons: number, repond: boolean, revient: boolean, apres?: () => Promise<unknown>) {
   const { porte, depuis, cle } = await changement(salons);
   if (revient) await quitterEtRevenir();
@@ -91,52 +91,47 @@ describe('[niveau 0] I7 · #851 · rien ne part vers un relais quitté, et il ne
 
   for (const [repond, salons] of [[true, 1], [false, 1], [true, 2]] as const)
     for (const revient of [false, true])
-      it(`5. relais arrêté pendant « Changer la clé », ${salons} ancien(s) salon(s), le premier ${repond ? 'répond' : 'échoue'}${revient ? ', écran quitté puis rouvert' : ''}`, () => rienApresLArret(salons, repond, revient));
+      it(`5. relais arrêté pendant « Radier », ${salons} ancien(s) salon(s), le premier ${repond ? 'répond' : 'échoue'}${revient ? ', écran quitté puis rouvert' : ''}`, () => rienApresLArret(salons, repond, revient));
 
   for (const geste of ['Activer ce relais', 'Rejoindre sans relais', 'Rejoindre'])
-    it(`7. « ${geste} » pendant « Changer la clé » : rien ne reprend sur A`, async () => {
-      const { porte, depuis, neuf: salonNeuf } = await changement();
+    it(`7. « ${geste} » pendant « Radier » : rien ne reprend sur A`, async () => {
+      const { porte, neuf: salonNeuf, ...debut } = await changement();
+      let { depuis } = debut;
       if (geste === 'Activer ce relais') await activer(B);
       else {
+        // Un appareil du même groupe, qui passe par B, invite celui-ci de nouveau.
         const autre = await neuf('cccccccccccc');
-        joinWithInvitation(autre, readInvitation(createInvitation(app.store)));
-        changeDatasetKey(autre);
-        setRelayAddress(autre, B);
-        await presser('Cacher');
-        app.invitationRecue = createInvitation(autre);
+        await faireEntrer(app.store, autre);
+        app.invitationRecue = await inviteThroughRelay(autre, B, { kind: 'appareil' });
+        await rendu();
+        depuis = departs.length;
         await presser(geste);
       }
       await laisser();
       porte.lacher();
       await laisser();
-      // Vers A, seule la fermeture restée due peut partir (#913), par le relais B mis en service (#742, point 2).
-      expect(vers(A, depuis).filter((d) => !d.startsWith('DELETE ') || d.endsWith(salonNeuf))).toEqual([]);
-      if (geste === 'Rejoindre sans relais') expect(vers(A, depuis)).toEqual([]);
-      expect(app.relais).toBe(geste === 'Rejoindre sans relais' ? undefined : B);
+      // Vers A, seule la coupure restée due peut partir : lire l'ancien salon une dernière fois, puis le fermer (#913, #923), par le relais B mis en service (#742, point 2).
+      expect(vers(A, depuis).filter((d) => d.startsWith('POST ') || d.endsWith(salonNeuf))).toEqual([]);
+      if (geste !== 'Activer ce relais') expect(vers(A, depuis)).toEqual([]);
+      // Demander à entrer ne change pas le relais d'ici : il ne change qu'une fois approuvé (#925, point 11).
+      expect([app.relais, !!currentEntryRequest(app.store)]).toEqual(geste === 'Activer ce relais' ? [B, false] : [A, true]);
     });
 
-  it('8. « Réessayer » ne ramène pas le relais de l’invitation après la mise en service d’un autre', async () => {
+  it('8. une demande d’entrer qui attend au relais de l’invitation ne le ramène pas après la mise en service d’un autre', async () => {
     await reliee(true);
-    const autre = await neuf('cccccccccccc');
-    joinWithInvitation(autre, readInvitation(createInvitation(app.store)));
-    changeDatasetKey(autre);
-    setRelayAddress(autre, A);
-    const a = retenir((u) => u.origin === A);
-    a.lacher(false);
-    app.invitationRecue = createInvitation(autre);
+    const autre = commencer(await neuf('cccccccccccc'), 'Ordinateur');
+    ecrire(autre, 'chez-c');
+    app.invitationRecue = await inviteThroughRelay(autre, A, { kind: 'appareil' });
+    app.store.setLocal('entry_request', undefined);
     await rendu();
-    await presser('Rejoindre');
-    await attendre(() => !!bouton('Réessayer'), 'l’échec');
     await presser('Inviter un autre appareil');
-    await attendre(() => page().includes("l'invitation n'est pas encore faite"), 'l’échec de l’invitation');
-    await presser("Changer d'adresse"); // celui de l'échec, avant celui de la section du relais
     await saisir(B);
     await presser('Utiliser ce relais');
     await attendre(() => app.relais === B, 'B');
     const depuis = departs.length;
-    if (bouton('Réessayer')) await presser('Réessayer');
     await laisser();
-    expect([app.relais, vers(A, depuis)]).toEqual([B, []]);
+    // A ne reçoit que ce qui concerne la demande, jamais rien du jeu d'ici.
+    expect([app.relais, vers(A, depuis).filter((d) => d.endsWith(relayRoom(app.store)))]).toEqual([B, []]);
   });
 
   it.fails('témoin rouge · une requête partie vers un relais quitté', () => rienApresLArret(1, true, false, () => fetch(`${A}/r/salon?site=b&after=0`)));

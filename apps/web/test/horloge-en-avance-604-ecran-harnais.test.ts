@@ -4,11 +4,12 @@
 /** Le signal d'un appareil dont l'heure est en avance, à l'écran et par le relais (points 4 à 6), sans navigateur. */
 import initSqlJs from 'sql.js';
 import { describe, expect, it, vi } from 'vitest';
-import { createInvitation, LedgerStore, makeBundleFile, memoryTransportPair, runSync, setRelayAddress, type Transport } from '@tirelire/core';
+import { inviteToGroup, LedgerStore, makeBundleFile, memoryTransportPair, setRelayAddress, welcomeDirect, type Transport } from '@tirelire/core';
 import { app, ouvrirLApplication, ouvrirLesSignaux, rendu, t } from './ecran';
 import { relaySync } from '@tirelire/core';
-import { relie, relier } from './jeuDEssai';
+import { relie } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
+import { commencer, faireEntrer, neuf } from './salonDEssai';
 
 const JOUR = 86_400_000;
 /** L'horloge simulée avance un peu pendant l'import : une marge, pour rester au même nombre de jours. */
@@ -33,10 +34,19 @@ vi.doMock('../src/lib/webrtc', () => ({
 const RELAIS = { url: 'https://relais.exemple.invalid' };
 const relaisEnMemoire = () => void new RelaisEnMemoire().brancher();
 
-/** L'application entre dans le jeu d'essai, comme après « Rejoindre ». */
+/** L'application commence un groupe, où entrent les autres. */
 function relierLApplication(): void {
-  relier(app.store);
+  commencer(app.store);
   app.reload();
+}
+/** Un autre appareil du groupe, dont l'horloge avance ; il entre à l'heure. */
+async function entre(avance: { ms: number }, siteId = A) {
+  const { ms } = avance;
+  avance.ms = 0;
+  const s = await neuf(siteId, { now: () => Date.now() + avance.ms });
+  await faireEntrer(app.store, s, siteId === A ? 'Téléphone' : '');
+  avance.ms = ms;
+  return s;
 }
 
 /** « Importer un paquet… », dans Réglages. */
@@ -58,7 +68,7 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
     await ouvrirLApplication();
     relierLApplication();
     const avance = { ms: 365 * JOUR + HEURE };
-    const a = await autre(avance);
+    const a = await entre(avance);
     await importer(a, 'Téléphone');
     await ouvrirLesSignaux();
     expect(page()).toContain(texte('Téléphone', '365 jours'));
@@ -73,17 +83,18 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
     avance.ms = JOUR + HEURE;
     await importer(a);
     await importer(a);
-    expect(app.clocksAhead).toEqual([{ site: A, name: 'Téléphone', days: 1 }]);
+    expect(app.clocksAhead).toEqual([{ site: a.siteId, name: 'Téléphone', days: 1 }]);
     await ouvrirLesSignaux();
     expect(page()).toContain(texte('Téléphone', '1 jour'));
-    await importer(await autre({ ms: 2 * JOUR + HEURE }, 'cccccccccccc'));
+    const c = await entre({ ms: 2 * JOUR + HEURE }, 'cccccccccccc');
+    await importer(c);
     await ouvrirLesSignaux();
-    expect(page()).toContain(texte('cccccccccccc', '2 jours'));
+    expect(page()).toContain(texte(c.siteId, '2 jours'));
     expect(JSON.stringify(app.store.instanceState())).not.toContain('clockAhead');
 
     avance.ms = 0;
     await importer(a);
-    expect(app.clocksAhead.map((s) => s.site)).toEqual(['cccccccccccc']);
+    expect(app.clocksAhead.map((s) => s.site)).toEqual([c.siteId]);
   });
 
   it('par le relais : chaque instance entendue, dans l’ordre des dépôts ; le dernier décide', async () => {
@@ -118,14 +129,14 @@ describe('[niveau 2] #604 · 6. le signal à l’écran', () => {
       app.go('sync');
       await rendu();
       const avance = { ms: 365 * JOUR + HEURE };
-      const a = await autre(avance);
+      const a = await entre(avance);
       const [ici, la] = memoryTransportPair();
       transportDIci = ici;
-      app.invitationRecue = createInvitation(a, { offer: 'offre inventée' });
+      app.invitationRecue = inviteToGroup(a, { kind: 'appareil', offer: 'offre inventée' });
       await rendu();
-      const pair = runSync(a, la, { name: 'Téléphone' });
+      const pair = welcomeDirect(a, la, { name: 'Téléphone', decide: () => Promise.reject(new Error('rien à décider')) });
       bouton('Accepter la synchronisation')[0]!.click();
-      expect(await pair).not.toHaveProperty('clockAhead');
+      expect((await pair).sync).not.toHaveProperty('clockAhead');
       await vi.waitFor(() => expect(page()).toContain('Relié avec Téléphone'));
       expect(page()).toContain(texte('Téléphone', '365 jours'));
 

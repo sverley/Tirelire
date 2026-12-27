@@ -422,8 +422,8 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
       plein = true;
     }
     if (!memeCle()) return false;
-    joint = true;
     if (needsNewInvitation(store)) return groupStanding(store)?.status !== 'waiting';
+    joint = true;
     if (annoncer) {
       if (!plein) await remettreLaCle(store, init, continuer);
       for (const q of lus) {

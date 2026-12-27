@@ -9,8 +9,12 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, expect, vi } from 'vitest';
 import { COMMANDES, cheminInstance, executer, type Commande } from '../bin/commandes.js';
-import { createInvitation, LedgerStore, relayRoom, relaySync, setDeviceName, setRelayAddress, type RelayResult } from '../src/index.js';
+import {
+  approveEntry, beginGroup, entryReplyText, entryRequestText, FORMAT_VERSION, LedgerStore, readEntryInvitation, readEntryReply, readEntryRequest, relayRoom, relaySync, requestEntry, setDeviceName, setRelayAddress, sha256Hex,
+  type RelayResult,
+} from '../src/index.js';
 import { datasetKey as datasetKeyDe, roomOfKey } from '../src/enveloppe.js';
+import { nouvelleInvitation } from '../src/entree.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 
 export const sqlJs = await initSqlJs();
@@ -73,21 +77,41 @@ export function terminal(table: readonly Commande[] = COMMANDES) {
     const brut = existsSync(cheminInstance(fichier)) ? (JSON.parse(readFileSync(cheminInstance(fichier), 'utf8')) as { instance: any }).instance : undefined;
     return LedgerStore.create({ sqlJs, bytes: new Uint8Array(readFileSync(fichier)), ...(brut ? { instance: brut } : {}) });
   };
-  const rejoindre = async (invitation: string, ...plus: string[]) => {
-    writeFileSync(join(cwd, 'i.txt'), invitation);
-    return valider('rejoindre', 'budget.sqlite', '--invitation', 'i.txt', ...plus);
+  /** Pose ce que tient `s` : le fichier, et l'instance à côté. */
+  const poser = (s: LedgerStore) => {
+    const octets = s.export();
+    writeFileSync(fichier, octets);
+    writeFileSync(cheminInstance(fichier), JSON.stringify({ format: 'tirelire-instance', version: FORMAT_VERSION, fichier: sha256Hex(octets), instance: s.instanceState() }, null, 2));
+  };
+  /** L'application l'approuve : elle entre dans le groupe, ou y rentre. `adresse` : le relais que portait l'invitation ; vide, aucun. */
+  const entrer = async (app: LedgerStore, adresse: string = relais.adresse) => {
+    const s = existsSync(fichier) ? await ouvrir() : await LedgerStore.create({ sqlJs });
+    await faireEntrer(app, s, adresse);
+    poser(s);
+    s.close();
+    retenirCelleDuFichier();
   };
   /** Écrit une ligne par la ligne de commande : un réglage. */
   const regler = async (coussin: number) => expect((await valider('regler', 'budget.sqlite', '--coussin', String(coussin))).code).toBe(0);
-  return { cwd, fichier, jouer, valider, ouvrir, rejoindre, regler, instance: () => JSON.parse(readFileSync(cheminInstance(fichier), 'utf8')).instance as { siteId: string; local: Record<string, string> } };
+  return { cwd, fichier, jouer, valider, ouvrir, entrer, regler, instance: () => JSON.parse(readFileSync(cheminInstance(fichier), 'utf8')).instance as { siteId: string; local: Record<string, string> } };
 }
 
-/** Une instance de l'application, qui a un relais et y a tout déposé. */
+/** `s` entre dans le groupe de `app`, qui l'approuve, sans requête ; `adresse` : le relais que porte l'invitation. */
+export async function faireEntrer(app: LedgerStore, s: LedgerStore, adresse: string, name?: string) {
+  const invitation = readEntryInvitation(nouvelleInvitation(app, { kind: 'appareil', ...(adresse ? { relay: adresse } : {}) }));
+  requestEntry(s, invitation, { name, relay: !!adresse });
+  const vue = await readEntryRequest(app, await entryRequestText(s));
+  approveEntry(app, vue.asking!);
+  expect(await readEntryReply(s, (await entryReplyText(app))!.text)).toMatchObject({ accepted: true });
+}
+
+/** Une instance de l'application, qui a commencé son groupe, qui a un relais et y a tout déposé. */
 export async function application(siteId = 'aaaaaaaaaaaa', adresse = relais.adresse) {
   const app = await LedgerStore.create({ sqlJs, siteId });
   setDeviceName(app, 'Téléphone');
   ecrire(app, 'un');
-  createInvitation(app);
+  beginGroup(app, { name: 'Téléphone' });
+  app.setLocal('rooms_to_notify', undefined);
   setRelayAddress(app, adresse);
   retenir(app);
   await relaySync(app, { url: adresse }, 'Téléphone');
@@ -95,11 +119,19 @@ export async function application(siteId = 'aaaaaaaaaaaa', adresse = relais.adre
 }
 export const sync = (s: LedgerStore, r = relais): Promise<RelayResult> => relaySync(s, { url: r.adresse }, 'Téléphone');
 
+/** L'invitation de `app` par ce relais, que la commande `rejoindre` lit dans un fichier ; validée. */
+export async function rejoindre(app: LedgerStore, t: ReturnType<typeof terminal>, adresse = relais.adresse, ...plus: string[]) {
+  writeFileSync(join(t.cwd, 'i.txt'), nouvelleInvitation(app, { kind: 'appareil', relay: adresse }));
+  const r = await t.valider('rejoindre', 'budget.sqlite', '--invitation', 'i.txt', ...plus);
+  expect(r.code, r.erreur).toBe(0);
+  return r.json();
+}
+
 /** Une application et une ligne de commande reliées par le relais, au calme. */
 export async function paire(table?: readonly Commande[]) {
   const app = await application();
   const t = terminal(table);
-  expect((await t.rejoindre(createInvitation(app))).code).toBe(0);
+  await t.entrer(app);
   const r = await t.valider('synchroniser', 'budget.sqlite');
   expect(r.code, r.erreur).toBe(0);
   await sync(app);

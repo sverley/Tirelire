@@ -23,9 +23,7 @@ import {
   nomDeLaCopie,
   noterSauvegarde,
   noterSynchronisation,
-  announceKeyChange,
   fileEffect,
-  invitationEffect,
   type FileEffect,
   profileOpeners,
   ProfileRefused,
@@ -37,19 +35,22 @@ import {
   awaitingRest,
   declineRelay,
   eraseRelayDeposits,
-  joinThroughRelay,
-  joinWithoutRelay,
+  INVITATION_LIFE_MS,
   relayAddress,
   relayDeclined,
-  changeDatasetKey,
-  createInvitation,
   needsNewInvitation,
-  replacesKey,
   requestUnanswered,
-  readInvitation,
-  joinWithInvitation,
-  type Invitation,
-  type InvitationEffect,
+  cancelEntryRequest,
+  CLE_JEU_D_AVANT,
+  currentEntryRequest,
+  datasetEffect,
+  groupView,
+  memberList,
+  needsGroup,
+  readEntryInvitation,
+  requestEntry,
+  type EntryReply,
+  type GroupView,
   brouillonDUnBudget,
   marqueDesDonnees,
   refusalAnswer,
@@ -144,10 +145,9 @@ export interface NomsDonnes {
   nomDuSeul?: string | undefined;
 }
 
-/** Ce que l'écran Synchronisation a encore à faire, une fois ouvert le jeu qu'une invitation rejoint à côté (#299). */
+/** Ce que l'écran Synchronisation a encore à faire ou à dire, une fois ouvert un autre jeu pour une demande d'entrer (#299, #925). */
 export interface SuiteDeRejoindre {
-  nom?: string | undefined;
-  relais?: string | undefined;
+  dit?: string | undefined;
   offre?: string | undefined;
   /** Pour se relier en direct en passant par Internet (D106) : le temps de cette fois, jamais enregistré. */
   parInternet?: boolean;
@@ -177,6 +177,22 @@ export class LectureInterrompue extends Error {
   constructor() {
     super('La synchronisation s’est arrêtée avant que vous ayez vu les lignes modifiées des deux côtés : rien n’en est écrit, et la prochaine les montrera de nouveau.');
     this.name = 'LectureInterrompue';
+  }
+}
+
+/** Le navigateur refuse d'enregistrer : ce dont les autres appareils vont dépendre ne part pas avant d'être gardé ici (#925). */
+export class PasEnregistre extends Error {
+  constructor() {
+    super('Le navigateur n’enregistre pas ce que Tirelire lui donne : rien n’est envoyé, pour que vos appareils ne dépendent pas de ce qui se perdrait ici. Faites de la place, puis recommencez.');
+    this.name = 'PasEnregistre';
+  }
+}
+
+/** Le secret donné ouvre un autre profil que celui de la page : il ne confirme rien ici (#925). */
+export class AutreProfil extends Error {
+  constructor() {
+    super('Cette passkey ou ce code ouvre d’autres données que celles-ci : rien n’est fait. Donnez ce qui ouvre ces données.');
+    this.name = 'AutreProfil';
   }
 }
 
@@ -255,13 +271,14 @@ class AppState {
   sansRelais = $state(false);
   /** La clé que tient cet appareil a été remplacée : il lui faut une nouvelle invitation (#742). */
   cleRemplacee = $state(false);
-  /**
-   * Le jeu ouvert a pris une autre clé par une invitation, et « J'ai vu » n'a pas été choisi (#781) : l'écran
-   * Synchronisation dit qui réinviter.
-   */
-  autreClePrise = $state(false);
-  /** Les jeux de données dans ce cas, le temps de la session : la liste suit le changement de jeu. */
-  private jeuxAAutreCle: string[] = [];
+  /** Le groupe de ce jeu (#925) : ses appareils, l'invitation en cours, la demande d'entrer, et ce qui y attend. */
+  groupe = $state.raw<GroupView>({ replies: [], cuts: [], announceable: false });
+  /** Un jeu d'avant le groupe : ses appareils sont à approuver, et rien ne s'échange d'ici là (#925). */
+  aApprouver = $state(false);
+  /** Les appareils que ce groupe a perdus de vue, à approuver de nouveau, par leurs noms ; le temps de la session. */
+  aReapprouver = $state<string[]>([]);
+  /** Relit le groupe quand l'invitation ou la demande en cours finit : son secret s'oublie alors, sur tout écran. */
+  private finDInvitation: ReturnType<typeof setTimeout> | undefined;
   /**
    * L'invitation collée, scannée ou portée par l'adresse d'ouverture, dans l'écran Synchronisation (#740) :
    * elle attend « Rejoindre », et rien ne change avant. Elle n'est gardée nulle part.
@@ -1089,6 +1106,8 @@ class AppState {
       if (!rouvert) this.retenirCeJeu();
       this.ouvrirParAdresse();
       if (this.invitationRecue && this.view !== 'sync') this.montrerLInvitation();
+      // Refusée ou annulée juste avant que la page se ferme : le jeu ajouté s'en va maintenant.
+      if (this.store.getLocal(CLE_JEU_D_AVANT)) setTimeout(() => this.ready && void this.quitterLeJeuAjoute('').catch(() => undefined));
     } catch (err) {
       if (err instanceof OuvertureRefusee) {
         this.retenirLeRefus(err);
@@ -1164,12 +1183,46 @@ class AppState {
     this.donneesDemandees = awaitingRest(this.store);
     this.demandeSansReponse = requestUnanswered(this.store);
     this.cleRemplacee = needsNewInvitation(this.store);
-    // La clé prise a été remplacée à son tour : il faut une nouvelle invitation, et il n'y a plus qui réinviter.
-    if (this.cleRemplacee) this.oublierAutreCle(this.store.datasetId);
-    this.autreClePrise = this.jeuxAAutreCle.includes(this.store.datasetId);
+    this.aApprouver = needsGroup(this.store);
+    this.lireLeGroupe();
     this.relais = relayAddress(this.store);
     this.sansRelais = relayDeclined(this.store);
     this.reprise = readTakeover(this.store);
+  }
+
+  /** Relit le groupe ; ce qui y est périmé s'oublie, et la suite se relit à la minute dite. */
+  lireLeGroupe(): void {
+    const { store } = this;
+    this.groupe = groupView(store);
+    clearTimeout(this.finDInvitation);
+    const { invitation, request } = this.groupe;
+    const fins = [...(invitation?.until !== undefined ? [invitation.until] : []), ...(request && !request.expired ? [request.at + INVITATION_LIFE_MS] : [])];
+    if (fins.length) this.finDInvitation = setTimeout(() => this.tient(store) && this.lireLeGroupe(), Math.max(0, Math.min(...fins) - Date.now()) + 50);
+  }
+
+  /**
+   * Confirme un geste par ce qui ouvre le profil de cette page (#925) ; lève sinon. Tout se fait sur l'appareil, et le secret ne se garde pas : cela ne
+   * vaut que pour ce geste, sans rien ouvrir ni prolonger.
+   */
+  async confirmer(secret: ProfileSecret): Promise<void> {
+    const tenu = profilOuvert();
+    if (!tenu) throw new AutreProfil();
+    let trouve: Profil;
+    try {
+      trouve = await trouverLeProfil(secret);
+    } catch (err) {
+      if (!(err instanceof ProfileRefused) || (await etatDuProfil(tenu.id)) !== 'disparu') throw err;
+      trouve = await rouvrirLeProfilTenu(tenu, secret);
+    }
+    if (trouve.id !== tenu.id || profilOuvert() !== tenu) throw new AutreProfil();
+  }
+
+  /** À faire avant chaque envoi : ce que l'instance tient est enregistré. Lève si le navigateur le refuse et que d'autres appareils vont en dépendre. */
+  async garderAvantDEnvoyer(store: LedgerStore): Promise<void> {
+    if (!this.tient(store)) throw new LectureInterrompue();
+    const engage = () => this.groupe.cuts.length > 0 || this.groupe.replies.length > 0 || this.groupe.invitation?.until !== undefined || (memberList(store)?.members.length ?? 0) === 1;
+    const garde = await this.opened!.flush().catch(() => false);
+    if (!garde && engage()) throw new PasEnregistre();
   }
 
   /** Relier ce jeu sans relais, ou cesser de s'en servir (#31). */
@@ -1184,81 +1237,65 @@ class AppState {
     const { store, relais } = this;
     const cours = this.signalDuRelais(this.arret);
     try {
-      const abouti = await eraseRelayDeposits(store, { url: relais! }, nomDeLAppareil(), cours.signal);
+      const abouti = await eraseRelayDeposits(store, { url: relais!, beforeSending: () => this.garderAvantDEnvoyer(store) }, nomDeLAppareil(), cours.signal);
       return cours.signal.aborted || !this.tient(store) ? undefined : abouti;
     } finally {
       cours.fini();
     }
   }
 
-  /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. `offer` relie en direct (#31). */
-  inviter(offer?: string): string {
-    const texte = createInvitation(this.store, { name: nomDeLAppareil(), appAddress: adresseDeLApplication(), offer });
-    this.lireDates();
-    return texte;
-  }
-
-  /** « Changer la clé » (#742) : le jeu en reçoit une neuve ; rend la nouvelle invitation. */
-  changerLaCle(): string {
-    changeDatasetKey(this.store);
-    return this.inviter();
-  }
-
   /**
-   * Dit à l'ancien salon que la clé a changé ; rend faux si l'annonce reste à faire. Elle ne part qu'une fois la
-   * nouvelle clé enregistrée : fermée sans elle, l'application reviendrait à un salon où plus personne n'est.
-   * `cesser` : le relais est quitté, aucune annonce de plus ne part (#851).
+   * « Rejoindre » (#925) : demande à entrer dans le jeu de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. Rien ne part d'ici, et rien
+   * d'autre ne change avant l'accord. `parRelais` : par le relais qu'elle porte.
    */
-  async prevenirDuChangement(cesser?: AbortSignal): Promise<boolean> {
-    const { store } = this;
-    try {
-      if (!(await this.opened?.flush())) return false;
-    } catch {
+  rejoindre(parRelais: boolean): void {
+    requestEntry(this.store, readEntryInvitation(this.invitationRecue), { name: nomDeLAppareil(), relay: parRelais });
+    this.invitationRecue = '';
+    this.lireDates();
+  }
+
+  /** La demande a reçu sa réponse : ce qui se voit ici suit. Refusé, le jeu qu'elle avait ajouté s'en va. */
+  async apresLaReponse(reponse: EntryReply): Promise<void> {
+    if (!reponse.accepted) {
+      this.lireDates();
+      return void (await this.quitterLeJeuAjoute(reponse.text));
+    }
+    this.store.setLocal(CLE_JEU_D_AVANT, undefined);
+    this.aReapprouver = reponse.toApproveAgain.map((n) => n || 'un appareil sans nom');
+    if (reponse.effect !== 'key') this.conversation.effacer();
+    this.reload();
+    await this.ecrireMaintenant().catch(() => undefined);
+    void this.relireLesJeux();
+  }
+
+  /** Renonce à entrer : tout est comme avant la demande. Rend vrai si un autre jeu s'est rouvert, où l'écran le dit. */
+  renoncerAEntrer(dit: string): Promise<boolean> {
+    cancelEntryRequest(this.store);
+    this.lireDates();
+    return this.quitterLeJeuAjoute(dit);
+  }
+
+  /** Le jeu ouvert est celui qu'une demande avait ajouté, elle ne vaut plus, et rien n'y est : il s'en va, et celui d'avant se rouvre (#925). */
+  private async quitterLeJeuAjoute(dit: string): Promise<boolean> {
+    const { store, jeu } = this;
+    const avant = store.getLocal(CLE_JEU_D_AVANT);
+    if (!avant || currentEntryRequest(store)) return false;
+    const autre = this.jeux.find((j) => j.id === avant) ?? this.jeux.find((j) => j.id !== jeu && !j.abime);
+    if (!store.isBlank() || memberList(store) || !autre) {
+      store.setLocal(CLE_JEU_D_AVANT, undefined);
       return false;
     }
-    return announceKeyChange(store, nomDeLAppareil(), this.arret, undefined, cesser);
+    await this.enBloc(async () => {
+      if (this.tient(store)) await this.passerA(autre.id, { suite: { dit } });
+    });
+    // Resté là, il ne ferait que proposer un jeu vide : il se retire dans « Jeux de données ».
+    await this.retirerJeu(jeu).catch(() => undefined);
+    return true;
   }
 
-  /**
-   * « Rejoindre » (#740) : prend la clé de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. Rien
-   * ne part d'ici. `relais` : celui par qui se synchroniser ensuite, celui de l'invitation si rien n'est dit ;
-   * faux, « Rejoindre sans relais » (#31).
-   */
-  rejoindre(relais?: string | false): InvitationEffect {
-    const jeu = this.store.datasetId;
-    const { effet, noter } = this.prendreLInvitation(this.store, readInvitation(this.invitationRecue), relais);
-    noter();
-    if (this.store.datasetId !== jeu) this.conversation.effacer();
-    this.invitationRecue = '';
-    this.reload();
-    return effet;
-  }
-
-  /** `noter` retient ce que l'écran aura à dire de la clé (#781) : à appeler quand le jeu a bien pris la sienne. */
-  private prendreLInvitation(store: LedgerStore, invitation: Invitation, relais?: string | false): { effet: InvitationEffect; noter: () => void } {
-    const relay = relais === false ? undefined : (relais ?? invitation.relay);
-    const remplace = replacesKey(store, invitation);
-    // Sans clé avant, ou une clé déjà sue remplacée : il n'y a personne à prévenir, et rien d'ancien à redire.
-    const personne = !hasDatasetKey(store) || needsNewInvitation(store);
-    const effet = relais === false ? joinWithoutRelay(store, invitation) : relay ? joinThroughRelay(store, { ...invitation, relay }) : joinWithInvitation(store, invitation);
-    const jeu = store.datasetId;
-    return {
-      effet,
-      noter: () => {
-        if (remplace || personne) this.oublierAutreCle(jeu);
-        if (remplace) this.jeuxAAutreCle.push(jeu);
-      },
-    };
-  }
-
-  private oublierAutreCle(jeu: string): void {
-    this.jeuxAAutreCle = this.jeuxAAutreCle.filter((j) => j !== jeu);
-  }
-
-  /** L'utilisateur a vu ce qu'entraîne la clé qu'a prise le jeu ouvert. */
-  dismissAutreCle(): void {
-    this.oublierAutreCle(this.store.datasetId);
-    this.autreClePrise = false;
+  /** L'utilisateur a vu qui est à approuver de nouveau. */
+  dismissAReapprouver(): void {
+    this.aReapprouver = [];
   }
 
   /** Une synchronisation vient d'aboutir : elle se date, avec son moyen. Un essai qui échoue n'appelle pas ceci. */
@@ -1869,7 +1906,7 @@ class AppState {
         this.reload();
         this.ready = true;
         this.suiteDeRejoindre = suite;
-        if (suite) this.montrerLInvitation();
+        if (suite && (suite.dit !== '' || suite.offre)) this.montrerLInvitation();
         this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
       }
     }
@@ -1894,7 +1931,10 @@ class AppState {
     this.clocksAhead = [];
     this.signalDonneesMasque = false;
     this.sauvegarde = this.synchronisation = undefined;
-    this.aLaCle = this.donneesDemandees = this.demandeSansReponse = this.sansRelais = this.cleRemplacee = this.autreClePrise = false;
+    this.aLaCle = this.donneesDemandees = this.demandeSansReponse = this.sansRelais = this.cleRemplacee = this.aApprouver = false;
+    clearTimeout(this.finDInvitation);
+    this.groupe = { replies: [], cuts: [], announceable: false };
+    this.aReapprouver = [];
     this.relais = undefined;
     this.copilote = undefined;
     this.conversation.effacer(); // elle ne parlait que du jeu quitté, même si le suivant a le même copilote
@@ -2006,29 +2046,27 @@ class AppState {
 
   /**
    * « Rejoindre » pour un autre jeu que celui qui est ouvert : celui-ci s'enregistre et ne change pas ; l'autre
-   * s'ouvre s'il est déjà tenu, ou se crée vierge à côté, et prend la clé (D100). Tenu, mais ouvert dans une autre
-   * page, il ne la prend qu'une fois utilisé ici. L'échange se poursuit dans son écran Synchronisation (`suite`).
+   * s'ouvre s'il est déjà tenu, ou se crée vierge à côté, et demande à entrer (D100, #925). Tenu, mais ouvert dans une autre
+   * page, il ne demande qu'une fois utilisé ici. La demande se poursuit dans son écran Synchronisation (`suite`).
    */
-  rejoindreACote(relais: string | false | undefined, noms: NomsDonnes, parInternet = false): Promise<boolean> {
+  rejoindreACote(parRelais: boolean, noms: NomsDonnes, parInternet = false): Promise<boolean> {
     return this.changerDeJeu(async () => {
       const texte = this.invitationRecue;
-      const invitation = readInvitation(texte);
-      const par = relais === false ? undefined : (relais ?? invitation.relay);
-      const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer, parInternet };
-      let noter: (() => void) | undefined;
-      const prendre = (store: LedgerStore) => void ({ noter } = this.prendreLInvitation(store, invitation, relais));
+      const invitation = readEntryInvitation(texte);
+      const suite: SuiteDeRejoindre = { offre: parRelais ? undefined : invitation.offer, parInternet };
+      const avant = this.jeu;
+      const demander = (store: LedgerStore) => void requestEntry(store, invitation, { name: nomDeLAppareil(), relay: parRelais });
       await this.enBloc(async () => {
         await this.relireLesJeux();
-        const effet = invitationEffect(this.store, invitation, this.autresIdentites);
+        const effet = datasetEffect(this.store, invitation.dataset, this.autresIdentites);
         const tenu = this.jeuTenu(invitation.dataset);
-        if (effet === 'other' && tenu) await this.passerA(tenu.id, { preparer: prendre, suite, invitation: texte });
-        else if (effet === 'beside') await this.creerPuisOuvrir(noms, undefined, prendre, suite);
+        if (effet === 'other' && tenu) await this.passerA(tenu.id, { preparer: demander, suite, invitation: texte });
+        else if (effet === 'beside')
+          await this.creerPuisOuvrir(noms, undefined, (store) => {
+            demander(store);
+            store.setLocal(CLE_JEU_D_AVANT, avant);
+          }, suite);
         else throw new JeuRefuse('Ce que cet appareil tient a changé entre-temps : relisez ce que l’invitation y fera, puis recommencez.');
-        // Le jeu est ouvert, avec sa clé ; tenu par une autre page, il ne l'a pas encore prise.
-        if (noter) {
-          noter();
-          this.lireDates();
-        }
       });
       return true;
     });

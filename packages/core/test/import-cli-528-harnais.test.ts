@@ -409,7 +409,7 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
     expect(p.code, p.erreur).toBe(0);
     expect((await jouer([...args, '--valider', p.json()['proposal']], dossier)).code).toBe(0);
     // Les paquets, dans les deux sens.
-    await relierLeFichier(chemin);
+    await relierLeFichier(chemin, [app]);
     writeFileSync(join(dossier, 'app.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
     expect((await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json', '--valider', (await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier)).json()['proposal']], dossier)).code).toBe(0);
     const recu = await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier);

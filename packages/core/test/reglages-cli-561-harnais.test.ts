@@ -236,8 +236,8 @@ describe('[niveau 0] #561 · 8 à 12. Remplacer les données', () => {
 
   it('une nouvelle instance garde l’horloge et la synchronisation, oublie la sauvegarde (#741) ; de même si le fichier a changé hors d’elle', async () => {
     const { app, dossier } = await export_();
+    await relierLeFichier(join(dossier, 'budget.sqlite'), [app]);
     writeFileSync(join(dossier, 'p.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
-    await relierLeFichier(join(dossier, 'budget.sqlite'));
     const recevoir = ['recevoir-paquet', 'budget.sqlite', '--paquet', 'p.json'];
     await jouer(recevoir, dossier);
     await jouer(['faire-paquet', 'budget.sqlite'], dossier);

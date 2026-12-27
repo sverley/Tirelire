@@ -3,15 +3,16 @@
  * et les requêtes notées au moment où elles partent. Données inventées (D84).
  */
 import { expect, vi } from 'vitest';
-import { changeDatasetKey, createInvitation, joinWithInvitation, keyId, pendingKeyNotices, readInvitation, relayRoom, setRelayAddress } from '@tirelire/core';
+import { changeDatasetKey, keyId, pendingCuts, relayRoom, setRelayAddress } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, pause, rendu, t, tous } from './ecran';
-import { ecrire, neuf, RELAIS, sync } from './salonDEssai';
+import { confirmer } from './groupeDEssai';
+import { commencer, ecrire, faireEntrer, neuf, RELAIS, sync } from './salonDEssai';
 
 export const A = new URL(RELAIS.url).origin;
 export const B = 'https://autre.exemple.invalid';
 
 export const page = () => t(document.body);
-export const bouton = (nom: string) => tous<HTMLButtonElement>('button').find((b) => t(b) === nom);
+export const bouton = (nom: string) => tous<HTMLButtonElement>('button').find((b) => t(b) === nom || b.getAttribute('aria-label') === nom);
 export async function presser(nom: string) {
   await attendre(() => !!bouton(nom) && !bouton(nom)!.disabled, `« ${nom} »`);
   bouton(nom)!.click();
@@ -64,10 +65,10 @@ export function retenir(vise: (url: URL, methode: string) => boolean) {
 }
 export const vers = (origine: string, depuis: number) => departs.slice(depuis).filter((d) => d.includes(origine));
 
-/** L'application a la clé et, sauf `sansAdresse`, se synchronise par A ; l'écran Synchronisation est ouvert. */
+/** L'application est d'un groupe et, sauf `sansAdresse`, se synchronise par A ; l'écran Synchronisation est ouvert. */
 export async function reliee(sansAdresse = false) {
   await ouvrirLApplication();
-  app.inviter();
+  commencer(app.store);
   ecrire(app.store, 'un');
   if (!sansAdresse) {
     setRelayAddress(app.store, A);
@@ -79,12 +80,11 @@ export async function reliee(sansAdresse = false) {
   await rendu();
   compter();
 }
-/** Un pair, qui a la clé, et a modifié la même ligne que l'application : le prochain échange montre un conflit. */
+/** Un pair, du même groupe, qui a modifié la même ligne que l'application : le prochain échange montre un conflit. */
 export async function enConflit() {
   await reliee();
   const a = await neuf('aaaaaaaaaaaa');
-  joinWithInvitation(a, readInvitation(createInvitation(app.store)));
-  setRelayAddress(a, A);
+  await faireEntrer(app.store, a);
   for (const s of [a, app.store, a, app.store]) await sync(s);
   ecrire(a, 'un', 'vu par A');
   vi.setSystemTime(Date.now() + 60_000);
@@ -102,15 +102,30 @@ export async function activer(adresse: string) {
 /** Oublie ce qui faisait attendre : le relais répond de nouveau. */
 export const reprendre = () => void (portes.length = 0);
 
-/** « Changer la clé », avec `salons` anciens salons à prévenir, un ou deux : l'annonce au premier attend. */
+/** « Radier » un appareil, par l'écran, et le confirmer. */
+export async function radierParLEcran(nom = 'Portable') {
+  await presser(`Radier ${nom}`);
+  await presser('Radier cet appareil');
+  await confirmer();
+}
+/** Un appareil de plus au groupe : celui que l'on radiera. */
+export async function unDePlus(nom = 'Portable') {
+  const x = await neuf('zzzzzzzzzzzz');
+  await faireEntrer(app.store, x, nom);
+  app.reload();
+  await rendu();
+  return x;
+}
+/** « Radier », dont la coupure a `salons` anciens salons à fermer, un ou deux : l'annonce au premier attend. */
 export async function changement(salons = 2) {
   await reliee();
+  await unDePlus();
   await sync(app.store);
   if (salons === 2) await unDeDu();
   const porte = retenir((u, m) => u.origin === A && m !== 'GET'); // fermer l'ancien salon (#913), ou y déposer l'annonce
-  await presser('Changer la clé');
+  await radierParLEcran();
   await attendre(() => porte.retenus() === 1, 'l’annonce');
-  expect(pendingKeyNotices(app.store)).toHaveLength(salons);
+  expect(pendingCuts(app.store)).toHaveLength(salons);
   return { porte, depuis: departs.length, cle: keyId(app.store), neuf: `${A}/r/${relayRoom(app.store)}` };
 }
 /** Une clé déjà changée, dont l'annonce n'est pas partie. */
@@ -123,5 +138,5 @@ async function unDeDu() {
   vi.stubGlobal('fetch', vrai);
   app.lireDates();
   await rendu();
-  expect(pendingKeyNotices(app.store)).toHaveLength(1);
+  expect(pendingCuts(app.store)).toHaveLength(1);
 }

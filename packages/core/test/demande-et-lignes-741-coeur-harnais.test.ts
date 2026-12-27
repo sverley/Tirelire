@@ -189,7 +189,7 @@ describe('[niveau 2] #741 · 4 et 16. la ligne de commande', () => {
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-741-'));
     const fichier = join(dossier, 'budget.sqlite');
     writeFileSync(fichier, a.export());
-    await relierLeFichier(fichier);
+    await relierLeFichier(fichier, [a]);
     ecrire(a, 'perdu');
     a.notePeer('b', a.getKnowledge());
     ecrire(a, 'suite');

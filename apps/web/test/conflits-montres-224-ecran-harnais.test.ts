@@ -6,9 +6,10 @@
  * est un dépôt du cœur ; le relais et le transport direct sont en mémoire. Données inventées (D84).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { createInvitation, exampleLedger, joinWithInvitation, LedgerStore, makeBundleFile, memoryTransportPair, readInvitation, runSync, setRelayAddress, type SyncOptions, type Transport } from '@tirelire/core';
+import { exampleLedger, inviteThroughRelay, inviteToGroup, LedgerStore, makeBundleFile, memoryTransportPair, setRelayAddress, welcomeDirect, type SyncOptions, type Transport } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, ouvrirLesSignaux, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
-import { ecrire, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
+import { approuverIci, montree, vienne } from './groupeDEssai';
+import { commencer, demander, ecrire, faireEntrer, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
 
 let ici: Transport;
 vi.doMock('../src/lib/webrtc', () => ({
@@ -36,8 +37,8 @@ async function enConflit(): Promise<LedgerStore> {
   const a = await neuf('aaaaaaaaaaaa');
   ecrire(a, 'un');
   setRelayAddress(a, RELAIS.url);
-  joinWithInvitation(app.store, readInvitation(createInvitation(a)));
-  setRelayAddress(app.store, RELAIS.url);
+  commencer(a, 'Tablette');
+  await faireEntrer(a, app.store);
   for (const s of [a, app.store, a, app.store]) await sync(s);
   ecrire(a, 'un', 'vu par A');
   ecrire(a, 'neuve', 'Reçue avec');
@@ -63,10 +64,10 @@ async function importer(contenu: string) {
 async function enDirect(a: LedgerStore, opts: SyncOptions = {}, tel: (t: Transport) => Transport = (x) => x) {
   const [d, la] = memoryTransportPair();
   ici = d;
-  app.invitationRecue = createInvitation(a, { offer: 'offre inventée' });
+  app.invitationRecue = inviteToGroup(a, { kind: 'appareil', offer: 'offre inventée' });
   await rendu();
   const arret = new AbortController();
-  const chezA = runSync(a, tel(la), { name: 'Tablette', signal: arret.signal, ...opts });
+  const chezA = welcomeDirect(a, tel(la), { name: 'Tablette', signal: arret.signal, decide: () => Promise.reject(new Error('rien à décider')), ...opts });
   chezA.catch(() => undefined);
   await presser('Accepter la synchronisation');
   return { chezA, arret };
@@ -83,7 +84,11 @@ async function rienDeRecu(avant: ReturnType<typeof instantane>) {
   expect(instantane()).toEqual(avant);
   expect([aLEcran('un'), aLEcran('neuve')]).toEqual(['vu ici', undefined]);
 }
-const instantane = () => ({ lignes: lignes(app.store), instance: app.store.instanceState() });
+/** Tout, sauf l'heure du dernier passage des autres (#941) : elle se retient dès qu'un message est lu, même si rien ne s'en écrit. */
+const instantane = () => {
+  const instance = app.store.instanceState();
+  return { lignes: lignes(app.store), instance: { ...instance, local: { ...instance.local, last_seen: undefined } } };
+};
 
 describe('[niveau 2] #224 · l’application montre un conflit avant d’écrire', () => {
   it('1 à 3 et 7. par le relais : la liste, « Continuer », puis les mêmes comptes ; un dépôt refusé garde les conflits', async () => {
@@ -201,13 +206,17 @@ describe('[niveau 2] #224 · l’application montre un conflit avant d’écrire
     expect(app.aLire).toBeUndefined();
     await rienDeRecu(avant);
 
-    // L'attente de l'arrivée d'un autre appareil relit le relais d'elle-même, et y trouve le conflit.
+    // L'attente de l'arrivée d'un appareil approuvé relit le relais d'elle-même, et y trouve le conflit.
     app.go('sync');
     await rendu();
     await presser('Inviter un autre appareil');
     await attend();
     await presser('Continuer'); // l'échange qui précède l'invitation
-    await attendre(() => page().includes("En attente de l'autre appareil"), 'l’attente');
+    await attendre(() => !!montree(), 'l’invitation');
+    await demander(await neuf('cccccccccccc'), montree()!, 'Ordinateur');
+    await vienne('« Ordinateur » demande à entrer');
+    await approuverIci();
+    await vienne('La réponse est au relais');
     ecrire(a, 'neuve', 'vu par A');
     vi.setSystemTime(Date.now() + 60_000);
     app.upsert('categories', { id: 'neuve', name: 'vu ici', nature: 'expense' });
@@ -223,16 +232,18 @@ describe('[niveau 2] #224 · l’application montre un conflit avant d’écrire
   for (const geste of ['Arrêter le relais', 'Rejoindre sans relais'])
     it(`15. « ${geste} » pendant la lecture : l’échange s’arrête, plus rien ne part, et le relais ne revient pas`, async () => {
       const a = await enConflit();
+      const invitation = await inviteThroughRelay(a, RELAIS.url, { kind: 'appareil' });
       const [recu, depots] = [lignes(app.store), relais.depots.length];
       await presser('Synchroniser maintenant');
       await attend();
-      if (geste === 'Rejoindre sans relais') app.invitationRecue = createInvitation(a);
+      if (geste === 'Rejoindre sans relais') app.invitationRecue = invitation;
       await quitterEtRevenir();
       await presser(geste);
       if (app.aLire) await presser('Continuer');
       for (let i = 0; i < 20; i++) await pause();
       await rendu();
-      expect([app.relais, app.sansRelais, relais.depots.length]).toEqual([undefined, true, depots]);
+      // Demander à entrer ne change pas le relais d'ici avant l'accord (#925, point 11).
+      expect([app.relais, app.sansRelais, relais.depots.length]).toEqual([geste === 'Arrêter le relais' ? undefined : RELAIS.url, geste === 'Arrêter le relais', depots]);
       expect(lignes(app.store)).toEqual(recu);
     });
 
@@ -319,7 +330,7 @@ describe('[niveau 2] #224 · l’application montre un conflit avant d’écrire
     // A ne dit pas « bye », puis se déconnecte.
     const { arret } = await enDirect(a, {}, (la) => {
       ici.onClose = (cb) => (couper = cb);
-      return { ...la, send: (m) => (++envois > 2 ? undefined : la.send(m)) };
+      return { ...la, send: (m) => (++envois > 3 ? undefined : la.send(m)) };
     });
     await attend();
     await presser('Continuer');

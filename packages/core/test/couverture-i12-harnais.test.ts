@@ -21,7 +21,7 @@ import * as copilote from '../bin/copilote.js';
 const RACINE = resolve(import.meta.dirname, '../../..');
 const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette', 'exception']);
 /** Les seules fonctions que l'exception d'I12 admet : la synchronisation directe (#564, point 3), la protection de l'appareil (D107, #909), et enregistrer un fichier chiffré (D107, #940). */
-const SYNCHRONISATION_DIRECTE = ['createAnswer', 'createEntryAnswer', 'enterDirect', 'memoryTransportPair', 'readAnswer', 'readEntryAnswer', 'runSync', 'welcomeDirect'];
+const SYNCHRONISATION_DIRECTE = ['createEntryAnswer', 'enterDirect', 'memoryTransportPair', 'readEntryAnswer', 'runSync', 'welcomeDirect'];
 const PROTECTION_DE_L_APPAREIL = [
   'ProfileRefused', 'closeProfileKey', 'fileKeyFromSecret', 'newProfileKey', 'newRescueCode', 'openProfileData', 'openProfileDataSync', 'openProfileKey', 'profileOpeners', 'sealProfileData', 'sealProfileDataSync',
 ];
@@ -113,15 +113,15 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
   });
 
   it('7. une fonction que l’interface appelle, déclarée pour une autre raison qu’afficher, saisir, la dette ou l’exception, est nommée ; une commande qui ne la fait plus, aussi', () => {
-    const interne = INTERNES.map((d) => (d.fonctions.includes(coeur.runSync) ? { ...d, fonctions: d.fonctions.filter((f) => f !== coeur.runSync) } : d));
-    expect(manques(coeur, COMMANDES, [...interne, { raison: 'autre', dit: 'témoin', fonctions: [coeur.runSync] }], interface_)).toEqual([
-      'runSync : appelée par apps/web/src/views/Sync.svelte, déclarée interne pour une raison autre qu’afficher, saisir, la dette ou l’exception d’I12',
+    const interne = INTERNES.map((d) => (d.fonctions.includes(coeur.enterDirect) ? { ...d, fonctions: d.fonctions.filter((f) => f !== coeur.enterDirect) } : d));
+    expect(manques(coeur, COMMANDES, [...interne, { raison: 'autre', dit: 'témoin', fonctions: [coeur.enterDirect] }], interface_)).toEqual([
+      'enterDirect : appelée par apps/web/src/views/Sync.svelte, déclarée interne pour une raison autre qu’afficher, saisir, la dette ou l’exception d’I12',
     ]);
     const sansBilan = COMMANDES.filter((c) => c.nom !== 'adopter-suggestion');
     expect(manques(coeur, sansBilan, INTERNES, interface_)).toEqual(['adoptSuggestion : ni faite par une commande, ni déclarée interne']);
   });
 
-  it('#564 · 3, #909, #940. l’exception d’I12 : les quatre fonctions de la synchronisation directe, celles de la protection de l’appareil et celle qui ferme un fichier enregistré la portent, sans rester en dette ; une autre, appelée ou non par l’interface, est nommée', () => {
+  it('#564 · 3, #909, #940. l’exception d’I12 : les fonctions de la synchronisation directe, celles de la protection de l’appareil et celle qui ferme un fichier enregistré la portent, sans rester en dette ; une autre, appelée ou non par l’interface, est nommée', () => {
     const exceptions = INTERNES.filter((d) => d.raison === 'exception');
     const nomDe = new Map(Object.entries(coeur).map(([n, f]) => [f as unknown, n]));
     expect(exceptions.map((d) => [d.dit, d.fonctions.map((f) => nomDe.get(f)).sort()])).toEqual([
@@ -141,7 +141,7 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
   it('7. l’interface lue : un appel du cœur sur plusieurs lignes, renommé, ou réexporté, compte ; un import de types seuls, non', () => {
     const lus = appeleesParLInterface();
     expect(lus.get('adoptSuggestion')).toEqual(['apps/web/src/views/Review.svelte']);
-    expect(lus.get('runSync')).toContain('apps/web/src/views/Sync.svelte');
+    expect(lus.get('enterDirect')).toContain('apps/web/src/views/Sync.svelte');
     expect([...lus.keys()].some((n) => n.startsWith('type ') || /\s/.test(n))).toBe(false);
     const autreForme = new Map([...interface_, ['', ['apps/web/src/lib/temoin.ts']]]);
     expect(manques(coeur, COMMANDES, INTERNES, autreForme)).toEqual(['apps/web/src/lib/temoin.ts : le cœur nommé sous une forme que la couverture ne lit pas']);

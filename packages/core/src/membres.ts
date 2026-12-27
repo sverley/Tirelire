@@ -2,8 +2,7 @@
  * La liste des membres du groupe d'un jeu de données (#932, conception #921) : les entrés, les radiés, et ce que
  * l'instance croit d'un message d'après elle. Elle se tient à côté du fichier (D58), jamais dedans, et voyage dans le
  * champ `appareils` de `demande` et de `lignes`. Une instance qui en tient une échange en `v: 2` (`enveloppe.ts`),
- * et seulement ainsi ; sans liste, rien ne change. L'application et la ligne de commande n'en commencent aucune
- * avant #925.
+ * et seulement ainsi. L'application et la ligne de commande n'échangent rien sans elle (#925).
  *
  * Fondre deux listes donne la même dans n'importe quel ordre : chaque partie d'une ligne est un maximum, un minimum
  * ou une réunion. Rien ne s'y perd pour autant : un `site` que deux membres diraient leur reste écrit chez les deux,

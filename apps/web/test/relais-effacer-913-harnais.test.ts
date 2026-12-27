@@ -3,9 +3,9 @@
 // Le contrat des deux relais est jugé dans apps/hebergement, la ligne de commande dans packages/core.
 /** #913 — faire effacer le relais, et un relais plein : l'écran, et les autres appareils. Données inventées (D84). */
 import { describe, expect, it, vi } from 'vitest';
-import { announceKeyChange, changeDatasetKey, createInvitation, eraseRelayDeposits, joinWithInvitation, openMessage, pendingKeyNotices, readInvitation, RELAY_FULL_TEXT, RELAY_STOPPED_TEXT, RelayRoomClosed, relayRoom, relayStoppedText, setRelayAddress } from '@tirelire/core';
+import { announceKeyChange, changeDatasetKey, createInvitation, eraseRelayDeposits, joinWithInvitation, memberList, openMessage, pendingKeyNotices, readInvitation, RELAY_FULL_TEXT, RELAY_STOPPED_TEXT, RelayRoomClosed, relayRoom, relayStoppedText, removeMembers } from '@tirelire/core';
 import { app, attendre } from './ecran';
-import { A, bouton, departs, page, presser, reliee, retenir, vers } from './relaisQuitte';
+import { A, bouton, departs, page, presser, radierParLEcran, reliee, retenir, unDePlus, vers } from './relaisQuitte';
 import { copie, deposes, ecrire, groupe, invite, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
 
 /** Le relais, à une autre adresse que la page, n'autorise pas la méthode : le navigateur refuse sans dire pourquoi. */
@@ -99,19 +99,14 @@ describe('[niveau 1] I8 · #913 · 3. « Arrêter et effacer »', () => {
       expect(deposes(relayRoom(app.store)).length).toBeGreaterThan(0);
     });
 
-  it('une clé remplacée ailleurs : effacer ne se propose pas, l’annonce reste', async () => {
+  it('radié ailleurs : effacer ne se propose pas, l’annonce reste', async () => {
     await reliee();
-    const autre = await neuf('cccccccccccc');
-    joinWithInvitation(autre, readInvitation(createInvitation(app.store)));
-    changeDatasetKey(autre);
-    setRelayAddress(autre, A);
+    const autre = await unDePlus();
     const salon = relayRoom(app.store);
-    joinWithInvitation(await copie(app.store, 'z'), readInvitation(createInvitation(app.store)));
-    const c = await copie(app.store, 'y');
-    changeDatasetKey(c);
-    await announceKeyChange(c);
+    removeMembers(autre, [memberList(autre)!.members.find((m) => m.name !== 'Portable')!.id]);
+    await sync(autre);
     await presser('Synchroniser maintenant');
-    await attendre(() => app.cleRemplacee, 'la clé remplacée');
+    await attendre(() => app.cleRemplacee, 'la radiation');
     expect([bouton('Arrêter et effacer'), await eraseRelayDeposits(app.store, RELAIS), deposes(salon)]).toEqual([undefined, false, [expect.anything()]]);
   });
 
@@ -136,17 +131,19 @@ async function ancienSalonApres() {
   expect(lus.map((m) => (m as { type: string }).type)).toEqual(['cle_remplacee']);
 }
 
-describe('[niveau 1] I8 · #913 · 4. « Changer la clé » ne laisse à l’ancien salon que l’annonce', () => {
+describe('[niveau 1] I8 · #913 · 4. « Radier » ne laisse à l’ancien salon que l’annonce', () => {
   it('à l’écran, il ne reste que l’annonce ; le nouveau salon reçoit tout', async () => {
     await reliee();
     const salon = relayRoom(app.store);
+    await unDePlus();
     const temoin = await copie(app.store, 'temoin');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    await presser('Changer la clé');
-    await attendre(() => deposes(relayRoom(app.store)).length > 0, 'le nouveau salon');
+    departs.length = 0;
+    await radierParLEcran();
+    await attendre(() => page().includes('La coupure est finie'), 'la coupure');
+    expect(deposes(relayRoom(app.store)).length).toBeGreaterThan(0);
     expect(deposes(salon)).toHaveLength(1);
     expect(await openMessage(temoin, deposes(salon)[0]!.envelope)).toMatchObject({ type: 'cle_remplacee' });
-    expect([vers(`${A}/r/${salon}`, 0), relais.salon(salon)!.ferme]).toEqual([[`DELETE ${A}/r/${salon}`], true]);
+    expect([vers(`${A}/r/${salon}`, 0).filter((d) => !d.startsWith('GET ')), relais.salon(salon)!.ferme]).toEqual([[`DELETE ${A}/r/${salon}`], true]);
   });
 
   for (const [cas, empecher] of [['405', () => void (relais.efface = false)], ['une demande que le navigateur retient', sansPreVol]] as const)
@@ -182,13 +179,13 @@ describe('[niveau 1] I8 · #913 · 4. « Changer la clé » ne laisse à l’anc
     await reliee();
     relais.sachantFermer = false; // il efface sans ranger l'annonce, qui resterait à déposer
     const porte = retenir((_, m) => m === 'DELETE');
-    vi.spyOn(window, 'confirm').mockReturnValue(true);
-    await presser('Changer la clé');
+    await unDePlus();
+    await radierParLEcran();
     await attendre(() => porte.retenus() === 1, 'l’effacement');
     await presser('Arrêter le relais');
     const n = departs.length;
     porte.lacher();
-    await attendre(() => !bouton('Changer la clé')!.disabled, 'la fin');
+    await attendre(() => app.sansRelais && !bouton('Inviter un autre appareil')!.disabled, 'la fin');
     expect(departs.slice(n)).toEqual([]);
   });
 });
@@ -309,17 +306,19 @@ describe('[niveau 1] I8 · #913 · 4. l’ancien salon se ferme', () => {
     expect([await announceKeyChange(c), pendingKeyNotices(c), deposes(salon).length]).toEqual([true, [], 1]);
   });
 
-  it('un salon fermé dont l’annonce a expiré se dit ; « Arrêter et effacer » arrête quand même', async () => {
+  it('un salon fermé dont l’annonce a expiré se dit ; « Arrêter le relais » arrête quand même', async () => {
     await reliee();
     const salon = relayRoom(app.store);
     Object.assign(relais.salon(salon)!, { ferme: true, depots: [] });
     ecrire(app.store, 'pas-depose');
     await presser('Synchroniser maintenant');
-    await attendre(() => page().includes(new RelayRoomClosed().message), 'le salon fermé');
+    await attendre(() => page().includes('Le salon de ces données au relais est fermé'), 'le salon fermé');
     expect(lignes(app.store).map((l) => l.id)).toContain('pas-depose');
-    await presser('Arrêter et effacer');
+    // Il n'y a plus rien à y effacer : seul l'arrêt se propose.
+    expect(bouton('Arrêter et effacer')).toBeUndefined();
+    await presser('Arrêter le relais');
     await attendre(() => app.sansRelais, 'le relais arrêté');
-    expect(page()).toContain(relayStoppedText(false));
+    expect(page()).toContain(RELAY_STOPPED_TEXT);
   });
 });
 

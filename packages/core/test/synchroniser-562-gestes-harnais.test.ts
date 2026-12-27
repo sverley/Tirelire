@@ -3,10 +3,11 @@
  * Le premier, au registre : `synchroniser-562-harnais.test.ts`. Tests du codeur retenus et complétés.
  */
 import { readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { COMMANDES, aide, cheminInstance } from '../bin/commandes.js';
-import { createInvitation, joinThroughRelay, LedgerStore, openMessage, readInvitation, relaySync, UNANSWERED_REQUEST_TEXT } from '../src/index.js';
-import { application, contenu, ecrire, JOUR, memes, paire, relais, relais2, relaisNeufs, sqlJs, sync, terminal } from './synchroniser-562-essai.js';
+import { approveEntry, entryReplyText, LedgerStore, openMessage, readEntryRequest, relaySync, syncGroup, UNANSWERED_REQUEST_TEXT } from '../src/index.js';
+import { application, contenu, ecrire, faireEntrer, JOUR, memes, paire, rejoindre, relais, relais2, relaisNeufs, sqlJs, sync, terminal } from './synchroniser-562-essai.js';
 
 relaisNeufs();
 
@@ -17,7 +18,7 @@ describe('[niveau 2] #562 · 2 et 4 à 7. proposer, échanger, et ce qui se rend
     const app = await application();
     relais.salons.clear();
     const t = terminal();
-    await t.rejoindre(createInvitation(app));
+    await t.entrer(app);
     expect((await t.jouer('synchroniser', 'budget.sqlite')).json()).toMatchObject({ toDeposit: { rows: 0, request: true, text: expect.stringMatching(/une demande aux autres/) }, missing: false });
     const r = await t.valider('synchroniser', 'budget.sqlite');
     expect(r.json()).toMatchObject({ completed: true, missing: true, missingText: expect.stringMatching(/Il manque encore des données/) });
@@ -45,11 +46,11 @@ describe('[niveau 2] #562 · 2 et 4 à 7. proposer, échanger, et ce qui se rend
     const { app, t } = await paire();
     app.setSetting('principalCushion', 111);
     await t.regler(222);
+    const tablette = await LedgerStore.create({ sqlJs, siteId: 'cccccccccccc' });
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + 3 * JOUR + 60_000 });
+    await faireEntrer(app, tablette, relais.adresse, 'Tablette');
     await sync(app);
     vi.useRealTimers();
-    const tablette = await LedgerStore.create({ sqlJs, siteId: 'cccccccccccc' });
-    joinThroughRelay(tablette, readInvitation(createInvitation(app, { name: 'x' })) as { relay: string } & ReturnType<typeof readInvitation>);
     await relaySync(tablette, { url: relais.adresse }, 'Tablette');
     const [salon] = [...relais.salons.values()];
     salon!.depots.push({ id: ++salon!.latest, site: 'z', envelope: { ...(salon!.depots[0]!.envelope as object), blob: 'abime' } });
@@ -58,7 +59,7 @@ describe('[niveau 2] #562 · 2 et 4 à 7. proposer, échanger, et ce qui se rend
     expect(r.code, r.erreur).toBe(0);
     const j = r.json();
     expect(j).toMatchObject({
-      written: true, completed: true, bundles: expect.any(Number), clocksAhead: [{ site: app.siteId, name: 'Téléphone', days: 3 }], asking: [{ site: 'cccccccccccc', name: 'Tablette' }], missing: true, keyNoticesLeft: [],
+      written: true, completed: true, bundles: expect.any(Number), clocksAhead: [{ site: app.siteId, name: 'Téléphone', days: 3 }], asking: [{ site: tablette.siteId, name: 'Tablette' }], missing: true, keyNoticesLeft: [],
       toKnow: [expect.stringMatching(/illisible/), expect.stringMatching(/version plus récente/)],
     });
     expect(j['conflicts']).toEqual([expect.objectContaining({ table: 'settings', id: 'principalCushion', kept: expect.anything(), discarded: expect.anything(), differences: expect.objectContaining({ columns: expect.any(Array) }) })]);
@@ -131,9 +132,12 @@ describe('[niveau 2] #562 · 9 à 12. les refus, et les autres commandes', () =>
 
   it('12 · rejoindre n’envoie rien ; la première synchronisation dépose une demande, une fois, même déjà reliée ; rien ne manque', async () => {
     const { app, t } = await paire();
-    const j = await t.rejoindre(createInvitation(app));
-    expect(j.json()).toMatchObject({ held: true, next: expect.stringMatching(/synchroniser.*paquet/) });
+    expect(await rejoindre(app, t)).toMatchObject({ relay: relais.adresse, next: expect.stringMatching(/synchroniser/) });
     expect(relais.requetes).toEqual([]);
+    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, entry: { status: 'waiting' } });
+    const vue = (await syncGroup(app, relais.adresse, { name: 'Téléphone' })).host!.invitation!;
+    approveEntry(app, vue.asking!);
+    await syncGroup(app, relais.adresse, { name: 'Téléphone' });
     expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, missing: false });
     expect((await sync(app)).asking).toHaveLength(1);
     await t.valider('synchroniser', 'budget.sqlite');
@@ -143,16 +147,22 @@ describe('[niveau 2] #562 · 9 à 12. les refus, et les autres commandes', () =>
   it('12 · --sans-relais ne retient aucun relais ; une adresse écartée se remplace, et l’appareil se voit arriver', async () => {
     const app = await application();
     const t = terminal();
-    expect((await t.rejoindre(createInvitation(app), '--sans-relais')).json()).toMatchObject({ next: expect.stringMatching(/paquet/), text: expect.not.stringMatching(/relais/) });
-    expect(t.instance().local).toMatchObject({ relay_declined: 'oui' });
+    const demande = await rejoindre(app, t, relais.adresse, '--sans-relais');
+    expect(demande).toMatchObject({ next: expect.stringMatching(/--reponse/), text: expect.not.stringMatching(/relais/) });
+    approveEntry(app, (await readEntryRequest(app, readFileSync(demande['request'], 'utf8'))).asking!);
+    writeFileSync(join(t.cwd, 'r.txt'), (await entryReplyText(app))!.text);
+    expect((await t.valider('rejoindre', 'budget.sqlite', '--reponse', 'r.txt')).json()).toMatchObject({ accepted: true, next: expect.stringMatching(/paquet/) });
     expect(t.instance().local).not.toHaveProperty('relay_address');
-    app.setLocal('relay_address', 'http://relais.exemple.invalid');
     const u = terminal();
-    const contenuEcarte = JSON.parse(Buffer.from(createInvitation(app).split('=')[1]!, 'base64url').toString()) as object;
-    const invitation = `#rejoindre=${Buffer.from(JSON.stringify({ ...contenuEcarte, relay: 'http://relais.exemple.invalid' })).toString('base64url')}`;
-    expect((await u.rejoindre(invitation)).json()).toMatchObject({ relayRefused: expect.any(String), next: expect.stringMatching(/--relais/) });
-    expect((await u.valider('synchroniser', 'budget.sqlite', '--relais', relais.adresse)).json()).toMatchObject({ completed: true, missing: false });
+    const ecartee = await rejoindre(app, u, 'http://relais.exemple.invalid');
+    expect(ecartee).toMatchObject({ relayRefused: expect.any(String), request: expect.any(String) });
+    approveEntry(app, (await readEntryRequest(app, readFileSync(ecartee['request'], 'utf8'))).asking!);
+    writeFileSync(join(u.cwd, 'r.txt'), (await entryReplyText(app))!.text);
+    await u.valider('rejoindre', 'budget.sqlite', '--reponse', 'r.txt');
+    await sync(app); // approuver, puis synchroniser : la liste neuve est au relais
+    expect((await u.valider('synchroniser', 'budget.sqlite', '--relais', relais.adresse)).json()).toMatchObject({ completed: true, applied: 1 });
     expect((await sync(app)).asking).toHaveLength(1);
+    expect((await u.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, missing: false });
   });
 });
 

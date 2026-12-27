@@ -7,8 +7,9 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { setRelayAddress } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, t } from './ecran';
 import { relaySync } from '@tirelire/core';
-import { relie, relier } from './jeuDEssai';
+import { relie } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
+import { commencer, faireEntrer, neuf } from './salonDEssai';
 
 const RELAIS = { url: 'https://relais.exemple.invalid' };
 const MANQUE = 'Il manque des données à cet appareil. Synchronisez un autre appareil, puis de nouveau celui-ci.';
@@ -30,7 +31,8 @@ describe('[niveau 2] #741 · l’écran et le client du relais', () => {
   it('« Il manque des données » tant que la demande attend, sans erreur ; la réponse le retire ; le fichier réimporté le redit après sa synchronisation', async () => {
     const relais = new RelaisEnMemoire().brancher();
     await ouvrirLApplication();
-    relier(app.store);
+    const autre = commencer(await neuf('aaaaaaaaaaaa'), 'Ordinateur');
+    await faireEntrer(autre, app.store);
     setRelayAddress(app.store, RELAIS.url);
     app.reload();
     app.go('sync');
@@ -41,7 +43,6 @@ describe('[niveau 2] #741 · l’écran et le client du relais', () => {
     expect(page()).toMatch(/Relais : \d+ lignes déposées, 0 paquets reçus/);
     expect(app.synchronisation?.moyen).toBe('relais');
 
-    const autre = await relie({ sqlJs: await initSqlJs() });
     autre.setSetting('periodStartDay', 5);
     await relaySync(autre, RELAIS);
     await synchroniser();

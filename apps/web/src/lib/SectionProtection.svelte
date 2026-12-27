@@ -75,6 +75,7 @@
               <li>Vos données ne changent pas.</li>
               <li>Aucun autre appareil, ni aucun LLM, n’est écarté de ces données, et la protection des autres appareils ne change pas.</li>
             </ul>
+            <p class="small">Un appareil perdu, ou qui n’est plus à vous ? <a href="#top" onclick={(e) => { e.preventDefault(); app.go('sync'); }}>Vos appareils, dans Synchronisation</a> : vous pouvez y radier celui-là.</p>
             <div class="actions"><button class="btn primary" onclick={() => r.continuer()}>Continuer</button></div>
           {:else if r.etape === 'passkey'}
             <h3>Votre nouvelle passkey</h3>
