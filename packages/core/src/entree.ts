@@ -20,7 +20,7 @@ import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, keyId, needsNe
 import { askingIdentity, drawAskingIdentity, estUnId, hasIdentity, idOfKeys, instanceIdentity, sealingKeyFor, signatureTient, signer, takeAskingIdentity, type AskingIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { datasetEffect, relayAddress, relayAddressProblem, setRelayAddress, type Invitation, type InvitationEffect } from './invitation.js';
-import { addMember, clockOwners, ecrivain, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, readMemberList, refuseAssistantWithData, removedAmong, replaceMembers, startGroup, type MemberList } from './membres.js';
+import { addMember, clockOwners, ecrivain, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, mayAdmit, memberList, membersField, mergeMemberLists, readMemberList, refuseAssistantWithData, removedAmong, replaceMembers, startGroup, type MemberList } from './membres.js';
 import { entryNumber } from './nombre.js';
 import { CLE_DEMANDE_ENTREE, CLE_IDENTITE_RADIEE, CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_SECRET_DEMANDE, CLE_SORT_DU_GROUPE, newSiteId } from './sauvegarde.js';
 import { FormatRefused, OtherDatasetRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
@@ -628,7 +628,7 @@ export async function openReply(store: LedgerStore, recu: unknown): Promise<Repo
   if (!estUnObjet(porte) || porte['dataset'] !== d.dataset || !isDatasetKey(porte['key'])) throw refus('abime', ABIMEE_ICI);
   const list = readMemberList(porte['appareils']);
   if (!ecrivain(list, moi.id) || !ecrivain(list, by)) throw refus('abime', ABIMEE_ICI);
-  if (entre(list, by)!.kind !== KIND_DEVICE) throw refus('inconnu', HOTE_ASSISTANT);
+  if (!mayAdmit(list, undefined, d.dataset, by)) throw refus('inconnu', HOTE_ASSISTANT);
   const textes = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   return { d, key: porte['key'], list, keys: textes(porte['keys']).filter(isDatasetKey), replaced: textes(porte['replaced']) };
 }
@@ -658,7 +658,7 @@ export function applyReply(store: LedgerStore, { d, reason, key, list, keys = []
     const { id } = identiteDe(store, d);
     const tenue = effect === 'key' ? memberList(store) : undefined;
     const tous = tenue ? mergeMemberLists({ members: datasetKey(store) === key ? tenue.members : [], removed: tenue.removed }, list) : list;
-    if (entre(tous, d.by)?.kind === KIND_ASSISTANT) throw refus('inconnu', HOTE_ASSISTANT);
+    if (!mayAdmit(list, tenue, d.dataset, d.by)) throw refus('inconnu', HOTE_ASSISTANT);
     if (estRadie(tous, d.by)) throw refus('inconnu', 'L’appareil qui a répondu a été radié du groupe entre-temps. Demandez une invitation à un autre.');
     if (!ecrivain(tous, id)) throw refus('inconnu', 'Cet appareil a été radié du groupe entre-temps. Demandez une nouvelle invitation.');
     refuseAssistantWithData(store, tous, id, datasetKey(store) === key);

@@ -37,6 +37,10 @@ Tirelire/
 │   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle ; rien ne s'en sert avant #925
 │   ├── src/entree.ts       entrer dans un groupe par approbation : inviter sans la clé, demander, approuver, refuser, commencer une liste, par texte et en direct ; rien ne s'en sert avant #925
 │   ├── src/radier.ts       radier un membre ou changer la clé d'un groupe : l'annonce, la suivre, les clés gardées, par texte ; rien ne s'en sert avant #925
+│   ├── src/assistants.ts   ce qui se lit d'un assistant d'un groupe, et ce qui attend de lui ; rien ne s'en sert avant #925
+│   ├── src/copie.ts        la copie d'avant : ce qu'un assistant a remplacé, gardé à côté du fichier, et comment elle voyage ; rien ne s'en sert avant #925
+│   ├── src/retour.ts       dire ce qu'un assistant a changé, montrer un retour en arrière et l'écrire ; rien ne s'en sert avant #925
+│   ├── src/lignes.ts       ce qui se dit d'une ligne telle qu'elle voyage, pour la fusion et pour le retour
 │   ├── src/relais-entree.ts la même chose par le relais : le salon de rencontre, et la liste commencée en prévenant l'ancien salon
 │   ├── src/nombre.ts       les huit chiffres que l'on compare avant d'approuver
 │   ├── src/texte-code.ts   les textes copiés d'un appareil à l'autre : invitation, demande, réponses
@@ -238,7 +242,7 @@ sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
 et pour la commande `synchroniser` ; sous l'enveloppe chiffrée
-d'`enveloppe.ts`, avec la clé que transmet une invitation, et signée dans un groupe (`identite.ts`, `membres.ts`), où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) et que l'on quitte radié (`radier.ts`), dont rien ne
+d'`enveloppe.ts`, avec la clé que transmet une invitation, et signée dans un groupe (`identite.ts`, `membres.ts`), où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`), dont rien ne
 se sert encore (#925) ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.

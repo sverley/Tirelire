@@ -484,6 +484,18 @@ export function trustedSignKey(list: MemberList, dataset: string, id: string, ch
   return sign;
 }
 
+/**
+ * Qui répond à une demande d'entrer peut-il faire entrer (#924) ? Sa propre liste le dit `appareil`, celle d'ici, s'il y en a une, ne le dit pas assistant, et
+ * l'entrée qu'il se donne est celle qu'a signée qui l'a fait entrer : un assistant ne se dit pas appareil avec celle qu'il a reçue.
+ */
+export function mayAdmit(received: MemberList, mine: MemberList | undefined, dataset: string, id: string): boolean {
+  const la = entre(received, id);
+  if (la?.kind !== KIND_DEVICE) return false;
+  if (mine && (admissionOf(mine, id)?.kind === KIND_ASSISTANT || mine.former?.some((m) => m.id === id))) return false;
+  const par = la.by === id ? undefined : admissionOf(received, la.by);
+  return !par || (la.admission !== undefined && signatureTient(par.sign, la.admission, admissionSignee(dataset, id, la.kind, la.at)));
+}
+
 /** Ce membre est-il entré, de proche en proche, par l'un de ceux-ci ? La remontée s'arrête à qui fait dire vrai `stop`. */
 export function enteredThrough(list: MemberList, id: string, through: ReadonlySet<string>, stop: (id: string) => boolean = () => false): boolean {
   const vus = new Set([id]);

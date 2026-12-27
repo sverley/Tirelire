@@ -251,6 +251,22 @@ describe('[niveau 4] #924 · ce qui se lit d’un assistant', () => {
     expect(tout(x)).toBe(pareil);
   });
 
+  it('8. un accueil d’un assistant qui se dit appareil se refuse, chez un neuf comme chez un membre', async () => {
+    const [a, b, x] = (await groupe('a', 'b', 'x')) as [LedgerStore, LedgerStore, LedgerStore];
+    // Un programme qui n'est pas le nôtre : il se fait appareil dans sa propre liste, et invite.
+    const liste = memberList(x)!;
+    x.setLocal('members', JSON.stringify({ ...liste, members: liste.members.map((m) => (m.id === idDe(x) ? { ...m, kind: 'appareil' } : m)) }));
+    const invitation = inviteToGroup(x, { kind: 'appareil', withoutRelay: true });
+    for (const n of [await vierge('n', now), b]) {
+      await demander(x, n, n === b ? inviteToGroup(x, { kind: 'appareil', withoutRelay: true }) : invitation);
+      approuver(x);
+      const avant = tout(n);
+      await expect(readEntryReply(n, await reponse(x))).rejects.toThrow(/assistant/);
+      expect(tout(n)).toBe(avant);
+    }
+    expect(memberList(a)!.members).toHaveLength(3);
+  });
+
   it('15. la liste garde d’un radié son nom, sa nature et ses `site`, quel que soit l’ordre où les listes se fondent', async () => {
     const [a, b, x] = (await groupe('a', 'b', 'x')) as [LedgerStore, LedgerStore, LedgerStore];
     const entre = memberList(a)!.members.find((m) => m.id === idDe(x))!;
