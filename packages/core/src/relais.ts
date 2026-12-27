@@ -24,6 +24,8 @@ export interface RelayConfig {
   redirect?: 'manual' | undefined;
   /** Attendu avant chaque requête qui dépose, efface ou ferme (#941) : qui tient l'instance dans un fichier la garde d'abord, pour que rien ne parte sous une clé que lui seul tiendrait en mémoire. */
   beforeSending?: (() => Promise<void>) | undefined;
+  /** Un échange de passage (#941) : ce relais n'est pas retenu pour celui des données, même s'il répond jusqu'au bout. */
+  passing?: boolean | undefined;
 }
 
 /** Ce qu'a donné l'échange ; d'une lecture interrompue, `recu` a déjà rendu le détail. */
@@ -456,7 +458,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   };
 
   while (!(await echanger()));
-  if (joint) setRelayAddress(store, cfg.url);
+  if (joint && !cfg.passing) setRelayAddress(store, cfg.url);
   return rendre();
 }
 

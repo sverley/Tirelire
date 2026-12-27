@@ -9,7 +9,6 @@ import { depositsDue } from './depots.js';
 import { currentEntryRequest, currentInvitation, repliesToHandOver, type EntryAsking, type EntryRequestView, type InvitationView } from './entree.js';
 import { datasetKey, needsNewInvitation, relayRoomAt } from './enveloppe.js';
 import { hasIdentity, instanceIdentity } from './identite.js';
-import { declineRelay, relayAddress, relayDeclined, setRelayAddress } from './invitation.js';
 import { entre, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, lastSeen, memberList, type Member, type RemovedMember } from './membres.js';
 import type { ISODate } from './model.js';
 import { groupStanding, handovers, pendingCuts, type GroupStanding, type PendingCut } from './radier.js';
@@ -154,6 +153,29 @@ export interface GroupSending {
 /** Une demande d'entrer par un relais est-elle à poursuivre, ou une réponse ou une invitation à servir par un relais ? */
 export const entryPending = (store: LedgerStore): boolean => !!currentEntryRequest(store)?.relay || pendingReplies(store).some((r) => r.relay) || !!currentInvitation(store)?.relay;
 
+/** L'annonce due à chaque ancien salon d'avant le groupe. */
+const keyNoticeSendings = (store: LedgerStore, name?: string): GroupSending[] =>
+  pendingKeyNotices(store, name).map(({ relay }) => ({ relay, text: 'L’annonce, chiffrée, que la clé a été remplacée : l’ancien salon s’efface et se ferme avec elle.' }));
+
+/** Ce que l'échange des données avec ce relais enverrait, à chaque adresse : tout ce que fait partir une invitation (`inviteThroughRelay`), et une part de ce qu'une synchronisation envoie. */
+export function dataSendings(store: LedgerStore, relay: string, name?: string): GroupSending[] {
+  const envois: GroupSending[] = [];
+  if (datasetKey(store) && !needsNewInvitation(store)) {
+    const { rows, request, members, copies } = depositsDue(store, relayRoomAt(store, relay).url, name);
+    const quoi = [
+      rows ? `${rows} ligne${rows > 1 ? 's' : ''}` : 'aucune ligne',
+      ...(request ? ['une demande aux autres appareils'] : []),
+      ...(members ? ['la liste des membres'] : []),
+      ...(copies ? ['ce que des assistants ont remplacé'] : []),
+    ];
+    envois.push({ relay, text: `À déposer aujourd’hui, chiffré : ${quoi.join(', ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.` });
+  } else if (groupStanding(store)?.status === 'waiting') envois.push({ relay, text: `Rien n’y est déposé : la nouvelle clé s’y cherche. ${groupStanding(store)!.text}` });
+  envois.push(...keyNoticeSendings(store, name));
+  for (const c of pendingCuts(store)) envois.push({ relay: c.relay, text: `L’annonce, chiffrée, de la nouvelle clé : l’ancien salon est lu une dernière fois, s’efface et se ferme avec elle.${c.removed.length ? ` ${liste(c.removed)} n’y lira et n’y déposera plus rien.` : ''}` });
+  for (const ou of new Set(handovers(store).map((r) => r.relay))) envois.push({ relay: ou, text: 'La nouvelle clé, chiffrée pour ceux que cet appareil avait fait entrer et qui ne l’ont pas reçue.' });
+  return envois;
+}
+
 /** Tout ce qu'une synchronisation enverrait aujourd'hui, à chaque adresse, sans rien envoyer ni changer. `relay` : celui des données, s'il y en a un. */
 export function groupSendings(store: LedgerStore, relay: string | undefined, name?: string): GroupSending[] {
   const envois: GroupSending[] = [];
@@ -163,21 +185,8 @@ export function groupSendings(store: LedgerStore, relay: string | undefined, nam
       relay: demande.relay,
       text: `La demande d’entrer de cet appareil, chiffrée, si elle n’y est pas déjà : elle ne porte aucune de vos données. Si l’on a déjà répondu, la réponse se lit ; approuvé, cet appareil y échange ses données dans le même appel, ce qu’il a écrit de son côté compris.`,
     });
-  if (relay && datasetKey(store) && !needsNewInvitation(store)) {
-    const { rows, request, members, copies } = depositsDue(store, relayRoomAt(store, relay).url, name);
-    const quoi = [
-      rows ? `${rows} ligne${rows > 1 ? 's' : ''}` : 'aucune ligne',
-      ...(request ? ['une demande aux autres appareils'] : []),
-      ...(members ? ['la liste des membres'] : []),
-      ...(copies ? ['ce que des assistants ont remplacé'] : []),
-    ];
-    envois.push({ relay, text: `À déposer aujourd’hui, chiffré : ${quoi.join(', ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.` });
-  } else if (relay && groupStanding(store)?.status === 'waiting') envois.push({ relay, text: `Rien n’y est déposé : la nouvelle clé s’y cherche. ${groupStanding(store)!.text}` });
-  for (const { relay: ou } of pendingKeyNotices(store, name)) envois.push({ relay: ou, text: 'L’annonce, chiffrée, que la clé a été remplacée : l’ancien salon s’efface et se ferme avec elle.' });
-  if (relay) {
-    for (const c of pendingCuts(store)) envois.push({ relay: c.relay, text: `L’annonce, chiffrée, de la nouvelle clé : l’ancien salon est lu une dernière fois, s’efface et se ferme avec elle.${c.removed.length ? ` ${liste(c.removed)} n’y lira et n’y déposera plus rien.` : ''}` });
-    for (const ou of new Set(handovers(store).map((r) => r.relay))) envois.push({ relay: ou, text: 'La nouvelle clé, chiffrée pour ceux que cet appareil avait fait entrer et qui ne l’ont pas reçue.' });
-  }
+  if (relay) envois.push(...dataSendings(store, relay, name));
+  else envois.push(...keyNoticeSendings(store, name));
   for (const r of pendingReplies(store))
     if (r.relay) envois.push({ relay: r.relay, text: `La réponse, chiffrée, à « ${r.name} » : ${r.accepted ? 'approuvé, il reçoit la clé, fermée pour lui seul ; la liste et toutes les données partent d’abord' : 'refusé, rien ne lui est donné'}.` });
   const invitation = currentInvitation(store);
@@ -235,14 +244,10 @@ export async function syncGroup(store: LedgerStore, relay: string | undefined, {
       rendu.sync = await relaySync(store, { url, redirect: options.redirect, beforeSending: options.beforeSending }, options.name, options.signal, options.received, true, deposited, options.show);
     });
   }
-  if (isTrustedDevice(store) && !groupStanding(store)) {
-    const [refuse, garde] = [relayDeclined(store), relayAddress(store)];
+  if (isTrustedDevice(store) && !groupStanding(store))
     await essayer(async () => {
       rendu.host = await serveEntryThroughRelay(store, options);
     });
-    if (refuse) declineRelay(store);
-    else if (relayAddress(store) !== garde) setRelayAddress(store, garde ?? '');
-  }
   if (holdsMemberList(store)) {
     const list = memberList(store)!;
     const moi = entre(list, instanceIdentity(store).id);

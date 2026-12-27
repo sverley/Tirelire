@@ -64,7 +64,7 @@ export {
 } from './entree.js';
 export { beginGroupThroughRelay, inviteThroughRelay, pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
 export {
-  cutNextText, entryAskingText, entryPending, entryRequestWarning, GROUP_KEY_CHANGE_TEXT, groupSendings, groupView, INVITATION_HARMLESS_TEXT, isEntryText, memberName, pendingReplies, removalWarning, syncGroup,
+  cutNextText, dataSendings, entryAskingText, entryPending, entryRequestWarning, GROUP_KEY_CHANGE_TEXT, groupSendings, groupView, INVITATION_HARMLESS_TEXT, isEntryText, memberName, pendingReplies, removalWarning, syncGroup,
   type GroupSending, type GroupSyncOptions, type GroupSyncResult, type GroupView, type MemberView, type ReplyDue,
 } from './groupe.js';
 export { entryNumber } from './nombre.js';

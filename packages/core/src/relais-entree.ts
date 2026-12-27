@@ -98,8 +98,8 @@ export async function inviteThroughRelay(store: LedgerStore, url: string, option
   return nouvelleInvitation(store, { kind: options.kind, name: options.name, ...(options.appAddress ? { appAddress: options.appAddress } : {}), relay: url });
 }
 
-async function synchroniserLeJeu(store: LedgerStore, url: string, { redirect, beforeSending, name, signal, show, received }: EntryRelayOptions): Promise<void> {
-  const r = await relaySync(store, { url, redirect, beforeSending }, name, signal, received, true, undefined, show);
+async function synchroniserLeJeu(store: LedgerStore, url: string, { redirect, beforeSending, name, signal, show, received }: EntryRelayOptions, passing = false): Promise<void> {
+  const r = await relaySync(store, { url, redirect, beforeSending, passing }, name, signal, received, true, undefined, show);
   if (r.standing) throw new FormatRefused(r.standing.status === 'removed' ? 'radie' : 'cle-remplacee', r.standing.text);
   if (r.keyReplaced) throw cleRemplacee();
 }
@@ -112,7 +112,8 @@ export interface EntryRelayView {
 
 /**
  * Un passage de l'hôte au relais : remet les réponses données, un accueil seulement une fois la liste déposée au salon du jeu, puis lit qui
- * demande. À refaire tant que l'invitation est montrée ; interrompu, tout se reprend au suivant.
+ * demande. À refaire tant que l'invitation est montrée ; interrompu, tout se reprend au suivant. Le relais des données reste ce qu'il est, à tout moment :
+ * l'instance a pu quitter celui où une réponse attendait (#941).
  */
 export async function serveEntryThroughRelay(store: LedgerStore, options: EntryRelayOptions = {}): Promise<EntryRelayView> {
   const init = reglage(options.signal, options.redirect, options.beforeSending);
@@ -122,7 +123,7 @@ export async function serveEntryThroughRelay(store: LedgerStore, options: EntryR
   for (const r of repliesToHandOver(store)) {
     if (!r.relay) continue;
     try {
-      if (r.accepted) await synchroniserLeJeu(store, r.relay, options);
+      if (r.accepted) await synchroniserLeJeu(store, r.relay, options, true);
       const salon = salonDeRencontre(r.relay, r.secret, id);
       const cle = datasetKey(store);
       const reponse = await sealReply(store, r);

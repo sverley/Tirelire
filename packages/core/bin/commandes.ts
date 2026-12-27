@@ -1998,7 +1998,7 @@ const inviterDansLeGroupe = gesteDuGroupe('inviter', 'Donnez le chemin du fichie
       invitation: chemin,
       relay: relais,
       warning: relayWarning(relais),
-      toSend: coeur.groupSendings(store, relais, nom),
+      toSend: coeur.dataSendings(store, relais, nom),
       text: `L’invitation porte l’adresse du relais, et ne se fait qu’une fois toutes ces données déposées là, chiffrées : celui qui entrera les y trouvera. Si le relais ne répond pas, il n’y a pas d’invitation ; --sans-relais en fait une sans rien envoyer. ${coeur.INVITATION_HARMLESS_TEXT}`,
       toReceive: 'Ce que les autres appareils ont déposé s’écrira dans le fichier.',
     },
@@ -5688,7 +5688,7 @@ export const COMMANDES: readonly Commande[] = [
     },
     fait: [
       verifierFichier, LedgerStore, createInvitation, hasDatasetKey, relayAddress, deviceName, coeur.memberList, coeur.inviteToGroup, coeur.inviteThroughRelay, coeur.currentInvitation, coeur.cancelInvitation, coeur.peutInviter,
-      coeur.groupSendings, coeur.groupStanding, coeur.forgetExpiredInvitation,
+      coeur.dataSendings, coeur.groupStanding, coeur.forgetExpiredInvitation,
     ],
     sort: 'non — dans un groupe qui a un relais, propose sans --valider ; avec, passe par le relais, hors de la machine, y dépose ces données, chiffrées, et écrit ce qu’elle a reçu ; partout ailleurs, et avec --sans-relais, rien ne sort',
     async lancer(args, io) {
