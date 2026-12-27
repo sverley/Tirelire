@@ -251,7 +251,11 @@ describe('[niveau 1] #816 · I12 : la ligne de commande (point 12)', () => {
     for (const key of LEDGER_KEYS) for (const row of l[key] as Array<{ id: string }>) store.upsert(key, row as never);
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-816-'));
     writeFileSync(join(dossier, 'f.sqlite'), store.export());
+    const lu = store.load();
     store.close();
+    // Écrire puis relire ne change que l'ordre des lignes de même rang (#879) : ni ligne perdue, ni montant changé.
+    const sansOrdre = (g: Ledger) => lire(g).map((t) => ({ ...t, periods: t.periods.map((p) => ({ ...p, details: p.details.map((d) => JSON.stringify(d, Object.keys(d).sort())).sort() })) }));
+    expect(sansOrdre(lu)).toEqual(sansOrdre(l));
     for (const [args, duree] of [
       [['--periodes', '12'], { periods: 12 }],
       [['--du', '2026-03-01', '--au', '2026-08-31'], { from: '2026-03-01', to: '2026-08-31' }],
@@ -261,7 +265,7 @@ describe('[niveau 1] #816 · I12 : la ligne de commande (point 12)', () => {
       expect(code).toBe(0);
       // La ligne de commande ajoute, à côté des identifiants, les noms de la tirelire et du besoin.
       const rendues = JSON.parse(sortie, (cle, v) => (cle === 'tirelireName' || cle === 'needName' || cle === 'operationLabel' ? undefined : v)).tirelires;
-      expect(rendues).toEqual(JSON.parse(JSON.stringify(readTirelireYears(l, durationPeriods(l, FIN, duree), FIN))));
+      expect(rendues).toEqual(JSON.parse(JSON.stringify(readTirelireYears(lu, durationPeriods(lu, FIN, duree), FIN))));
     }
   });
 });

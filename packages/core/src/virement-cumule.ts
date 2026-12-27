@@ -15,6 +15,9 @@
  * tirelire ; puis sur ce qu'elles tiennent encore là, la dernière financée d'abord. Aucune ne cède plus que
  * ce qu'elle tient sur le compte.
  *
+ * Un geste qui écrit un virement et le verrouille montre la même répartition avant d'écrire (#877) : elle se lit
+ * comme si l'opération n'était pas verrouillée.
+ *
  * Rien ne s'écrit ici (I10) : les gestes rendent ce que l'application écrira. Le résultat se fige sur
  * l'opération, qui se verrouille (D22, D27) ; une avance ne change le solde d'aucune tirelire (D29).
  */
@@ -682,14 +685,15 @@ function dernieresImportees(l: Ledger): Set<Operation> {
  * à chaque virement : les virements à répartir ; celles qui portent un lien, un virement ou une part de tirelire ; celles qui se proposent à un
  * flux ou comme virement, avec les montants qui peuvent en être l'autre côté ; et la dernière importée de chaque
  * compte, qui dit jusqu'où il est connu ; et celles d'un compte d'où revient un retour, dont le solde se lit. Les autres
- * ne pèsent que sur le solde des comptes, que rien n'en lit ici.
+ * ne pèsent que sur le solde des comptes, que rien n'en lit ici. `gestes` : les opérations qu'un geste va écrire comme
+ * virements avec `compte` (#877), à garder comme les virements à répartir.
  */
-function allege(l: Ledger, candidats: Virement[]): Ledger {
-  const gardees = new Set([...candidats.map((v) => v.op.id), ...[...occurrenceProposals(l).values()].flatMap((ps) => ps.map((p) => p.operationId))]);
+function allege(l: Ledger, candidats: Virement[], gestes?: { ids: Id[]; compte: Id }): Ledger {
+  const gardees = new Set([...(gestes?.ids ?? []), ...candidats.map((v) => v.op.id), ...[...occurrenceProposals(l).values()].flatMap((ps) => ps.map((p) => p.operationId))]);
   const tirelires = new Set(l.subOperations.flatMap((s) => (s.tirelireId ? [s.operationId] : [])));
   const doutes = montantsDouteux(l);
   const dernieres = dernieresImportees(l);
-  const rendent = new Set(candidats.flatMap((v) => (v.retour ? [v.compte.id] : [])));
+  const rendent = new Set([...(gestes ? [gestes.compte] : []), ...candidats.flatMap((v) => (v.retour ? [v.compte.id] : []))]);
   const operations = l.operations.filter(
     (o) => o.origin === 'manual' || !!o.transferAccountId || resumesSomething(o) || gardees.has(o.id) || tirelires.has(o.id) || doutes.has(Math.abs(o.amount)) || dernieres.has(o) || rendent.has(o.accountId),
   );
@@ -778,6 +782,8 @@ export interface TransferSplitChoice {
   declined?: string[];
 }
 
+const nommerOperation = (label: string, date: ISODate, amount: Cents): string => `« ${label} » du ${shortDate(date)}, de ${formatCents(Math.abs(amount))}`;
+
 const PLUS_PROPOSEE = 'Aucune répartition ne se propose pour cette opération.';
 
 /**
@@ -819,11 +825,10 @@ export function acceptTransferSplits(ledger: Ledger, operationIds: Id[], today: 
   if (!operationIds.length) return { ok: false, message: 'Aucune répartition n’est choisie.' };
   const choisies = new Set(operationIds);
   const retenues = proposees(lectureUnie(ledger), today).filter((p) => choisies.has(p.split.operationId));
-  const nommer = (label: string, date: ISODate, amount: Cents) => `« ${label} » du ${shortDate(date)}, de ${formatCents(Math.abs(amount))}`;
   if (retenues.length < choisies.size) {
     const absente = operationIds.find((id) => !retenues.some((p) => p.split.operationId === id));
     const op = ledger.operations.find((o) => o.id === absente);
-    return { ok: false, message: op ? `Aucune répartition ne se propose pour ${nommer(op.label, op.date, op.amount)}.` : PLUS_PROPOSEE };
+    return { ok: false, message: op ? `Aucune répartition ne se propose pour ${nommerOperation(op.label, op.date, op.amount)}.` : PLUS_PROPOSEE };
   }
   let refus: string | undefined;
   const patch = surLectureUnie(ledger, (l) => {
@@ -831,7 +836,7 @@ export function acceptTransferSplits(ledger: Ledger, operationIds: Id[], today: 
     for (const p of retenues) {
       const ecrit = p.protegee ? undefined : ecrire(w, p, montants(p.split), new Set());
       if (!ecrit || ecrit.refus?.length) {
-        refus = `${nommer(p.split.operationLabel, p.split.date, p.split.amount)} : ${ecrit?.refus?.[0]?.message ?? MESSAGE_PROTEGEE}`;
+        refus = `${nommerOperation(p.split.operationLabel, p.split.date, p.split.amount)} : ${ecrit?.refus?.[0]?.message ?? MESSAGE_PROTEGEE}`;
         return emptyPatch();
       }
       w = applyPatchToLedger(w, ecrit);
@@ -863,6 +868,131 @@ export function leaveTransferUnallocated(ledger: Ledger, operationId: Id, today:
     return difference(l, w);
   });
   return refusee ? { ok: false, message: MESSAGE_PROTEGEE } : { ok: true, patch };
+}
+
+// ── La répartition dans le geste qui écrit un virement (#877) ─────────────────────────────────
+
+/** Une ligne d'un virement porte-t-elle une part d'une tirelire vivante ? */
+const portePart = (l: Ledger, o: Operation): boolean => {
+  const vivantes = new Set(alive(l.tirelires).map((e) => e.id));
+  return liveSubOperations(l.subOperations).some((s) => s.operationId === o.id && !!s.tirelireId && vivantes.has(s.tirelireId));
+};
+
+/**
+ * Le grand livre où le virement `operationId`, désigné par l'une ou l'autre de ses lignes, n'est pas verrouillé, et sa
+ * ligne du compte principal, celle dont la répartition se propose. Une ligne verrouillée qui porte une part de
+ * tirelire le reste : l'utilisateur l'a arrêtée.
+ */
+function commeDeverrouille(ledger: Ledger, operationId: Id): { ledger: Ledger; ligne: Id } | undefined {
+  const uni = lectureUnie(ledger);
+  const principal = alive(uni.accounts).find((a) => a.kind === 'principal');
+  const op = uni.operations.find((o) => o.id === operationId && !o.deletedAt);
+  if (!principal || !op) return undefined;
+  const autreId = transferPairs(countedOperations(uni.operations)).get(op.id);
+  const lignes = [op, ...uni.operations.filter((o) => o.id === autreId)];
+  const ligne = lignes.find((o) => o.accountId === principal.id);
+  if (!ligne) return undefined;
+  const rendues = new Set(lignes.filter((o) => isLocked(o) && !portePart(uni, o)).map((o) => o.id));
+  if (!rendues.size) return { ledger, ligne: ligne.id };
+  return { ledger: { ...ledger, operations: ledger.operations.map((o) => (rendues.has(o.id) ? { ...o, state: 'reconciled' as const } : o)) }, ligne: ligne.id };
+}
+
+/**
+ * La répartition que `transferSplits` proposerait pour ce virement, ou ce retour, s'il n'était pas verrouillé (#877) :
+ * les mêmes règles et les mêmes exclusions, les répartitions en attente d'avant étant lues comme validées. L'opération
+ * est déjà écrite comme virement ; elle se désigne par l'une ou l'autre de ses lignes. Une ligne verrouillée qui porte
+ * une part de tirelire n'a rien à proposer. Rien ne s'écrit (I10).
+ */
+export function unlockedTransferSplit(ledger: Ledger, operationId: Id, today: ISODate): TransferSplit | undefined {
+  const lu = commeDeverrouille(ledger, operationId);
+  if (!lu) return undefined;
+  const p = proposees(lectureUnie(lu.ledger), today, lu.ligne).find((x) => x.split.operationId === lu.ligne);
+  return p && !p.protegee ? p.split : undefined;
+}
+
+/** Le grand livre une fois le geste écrit, où les lignes du virement qu'il vient de verrouiller ne le sont pas ; rien quand le geste n'interroge pas : il ne change pas ce virement, ou une ligne déjà verrouillée porte une part de tirelire. */
+function gesteLu(ledger: Ledger, geste: Patch, operationId: Id): { ecrit: Ledger; lu: Ledger } | undefined {
+  const avant = lectureUnie(ledger);
+  const ecrit = applyPatchToLedger(ledger, geste);
+  const apres = lectureUnie(ecrit);
+  const op = apres.operations.find((o) => o.id === operationId);
+  if (!op?.transferAccountId) return undefined;
+  const autre = transferPairs(countedOperations(apres.operations)).get(op.id);
+  const etaient = avant.operations.filter((o) => o.id === op.id || o.id === autre);
+  if (etaient.some((o) => isLocked(o) && portePart(avant, o))) return undefined;
+  const meme = (o: Operation) => {
+    const next = apres.operations.find((x) => x.id === o.id);
+    return isLocked(o) && next?.transferAccountId === o.transferAccountId && next?.transferOperationId === o.transferOperationId;
+  };
+  if (etaient.every(meme)) return undefined;
+  const ouvertes = new Set(etaient.flatMap((o) => (isLocked(o) ? [] : [o.id])));
+  return { ecrit, lu: { ...ecrit, operations: ecrit.operations.map((o) => (ouvertes.has(o.id) && isLocked(o) ? { ...o, state: 'reconciled' as const } : o)) } };
+}
+
+/**
+ * La répartition à montrer avant d'écrire un geste qui fait de l'opération un virement et la verrouille (#877, points 1 à
+ * 4) — `confirmTransferAccount`, `designateTransfer` ou `acceptInternalTransfer`, dont `gesture` est ce qu'il écrirait :
+ * celle qui se proposerait si le geste ne verrouillait pas. Rien : le geste s'écrit aussitôt. Rien ne s'écrit ici (I10).
+ */
+export function transferGestureSplit(ledger: Ledger, gesture: Patch, operationId: Id, today: ISODate): TransferSplit | undefined {
+  const g = gesteLu(ledger, gesture, operationId);
+  return g && unlockedTransferSplit(g.lu, operationId, today);
+}
+
+/**
+ * Écrire ce geste avec sa répartition, telle quelle ou corrigée (#877, points 5 et 6), en une fois : le résultat du
+ * virement écrit sans être verrouillé, puis réparti (`acceptTransferSplit`), avec les mêmes refus ; ce que le geste
+ * verrouille l'est. Sur un refus, `split` dit que la répartition se proposait.
+ */
+export function acceptTransferGesture(ledger: Ledger, gesture: Patch, operationId: Id, today: ISODate, choice: TransferSplitChoice = {}): { ok: true; split: TransferSplit; patch: Patch } | { ok: false; message: string; split?: TransferSplit } {
+  const g = gesteLu(ledger, gesture, operationId);
+  const lu = g && commeDeverrouille(g.lu, operationId);
+  if (!lu) return { ok: false, message: PLUS_PROPOSEE };
+  const r = acceptTransferSplit(lu.ledger, lu.ligne, today, choice);
+  if (!r.ok) {
+    const split = unlockedTransferSplit(g.lu, operationId, today);
+    return split ? { ...r, split } : { ok: false, message: PLUS_PROPOSEE };
+  }
+  const verrouillees = new Map(g.ecrit.operations.flatMap((o) => (isLocked(o) ? [[o.id, o] as const] : [])));
+  const changees = new Set(r.patch.operations.map((o) => o.id));
+  const reparti = applyPatchToLedger(lu.ledger, r.patch);
+  const operations = reparti.operations.map((o) => (isLocked(o) || !verrouillees.has(o.id) ? o : changees.has(o.id) ? { ...o, state: 'locked' as const } : verrouillees.get(o.id)!));
+  return { ok: true, split: r.split, patch: difference(ledger, { ...reparti, operations }) };
+}
+
+/** Plusieurs opérations écrites comme virements, avec leurs répartitions (#877, points 9 et 10). */
+export interface TransferGesturesSplits {
+  /** La répartition de chaque opération qui en a une, par l'opération désignée. */
+  splits: Map<Id, TransferSplit>;
+  /** Ce que les virements et leurs répartitions écrivent, en une fois ; rien quand l'une est refusée. */
+  patch: Patch;
+  /** Le refus, qui nomme l'opération. */
+  refusal?: string;
+}
+
+/**
+ * Désigner ces opérations comme virements avec ce compte (`designateTransfer`), l'une après l'autre dans l'ordre donné,
+ * chacune avec sa répartition, lue une fois les précédentes validées (#877, point 10). `recognized` : ce que rend
+ * `recognizedDestinations`. Tout, ou rien avec le refus.
+ */
+export function designateTransfersWithSplits(ledger: Ledger, operationIds: Id[], accountId: Id, today: ISODate, recognized?: Map<Id, Id>): TransferGesturesSplits {
+  const splits = new Map<Id, TransferSplit>();
+  let refusal: string | undefined;
+  const patch = surLectureUnie(ledger, (l) => {
+    // La suite relit le grand livre à chaque geste : sur des copies simples, l'écran n'attend pas (#637).
+    const copie: Ledger = { ...l, operations: l.operations.map((o) => ({ ...o })), subOperations: l.subOperations.map((s) => ({ ...s })) };
+    const depart = allege(copie, virements(copie, today), { ids: operationIds, compte: accountId });
+    let courant = depart;
+    for (const operationId of operationIds) {
+      const geste = designateTransfer(courant, operationId, accountId, undefined, recognized);
+      const r = acceptTransferGesture(courant, geste, operationId, today);
+      if (r.split) splits.set(operationId, r.split);
+      if (!r.ok && r.split) refusal ??= `${nommerOperation(r.split.operationLabel, r.split.date, r.split.amount)} : ${r.message}`;
+      courant = applyPatchToLedger(courant, r.ok ? r.patch : geste);
+    }
+    return refusal === undefined ? difference(depart, courant) : emptyPatch();
+  });
+  return { splits, patch, ...(refusal === undefined ? {} : { refusal }) };
 }
 
 /**

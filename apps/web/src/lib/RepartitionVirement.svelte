@@ -2,7 +2,8 @@
   La répartition proposée d'un virement entre les tirelires de son compte (#817), ou d'un retour de ce compte
   vers le compte principal (#823), ouverte sous sa ligne :
   d'où vient chaque part, le non affecté qui se relit à mesure qu'on corrige, et les occurrences que le
-  virement couvre, chacune à garder ou à écarter. Rien ne s'écrit avant le geste (I10) ; ce qui se
+  virement couvre, chacune à garder ou à écarter. Ouverte par un geste qui écrit le virement (#877), elle dit aussi ce
+  virement, qui ne s'écrit qu'à la réponse. Rien ne s'écrit avant le geste (I10) ; ce qui se
   calcule est au cœur (D89) : l'écran ne fait que lire les montants saisis.
 -->
 <script lang="ts">
@@ -11,7 +12,7 @@
   import { centsToInput, inputToCents, money, shortDate } from './format';
   import { texteDuSansPart } from './repartitionLue';
 
-  let { split, onvalider, onlaisser, onfermer }: { split: TransferSplit; onvalider: (choix: TransferSplitChoice) => void; onlaisser: () => void; onfermer: () => void } = $props();
+  let { split, virement, onvalider, onlaisser, onfermer }: { split: TransferSplit; virement?: string; onvalider: (choix: TransferSplitChoice) => void; onlaisser: () => void; onfermer: () => void } = $props();
 
   // Les montants proposés, à l'ouverture du panneau : ce que l'utilisateur corrige ensuite est à lui.
   let saisies = $state<Record<string, string>>(untrack(() => Object.fromEntries(split.parts.map((p) => [p.tirelireId, centsToInput(p.amount)]))));
@@ -30,6 +31,7 @@
 
 <form class="edit attached repartition" style="width:100%" onsubmit={(e) => { e.preventDefault(); valider(); }}>
   <p class="titre-panneau">Répartir {money(split.amount)} {split.takenBack ? 'revenus de' : 'vers'} « {split.accountName} » — {split.operationLabel}</p>
+  {#if virement}<p class="sub virement-a-ecrire" style="margin:0">{virement}, à écrire avec votre réponse : répartie, ou laissée non affectée, l’opération se verrouille. Fermer n’écrit rien.</p>{/if}
   {#each split.parts as p (p.tirelireId)}
     <label class="f part-repartie">{p.tirelireName}
       <input inputmode="decimal" bind:value={saisies[p.tirelireId]} />

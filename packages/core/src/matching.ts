@@ -1888,7 +1888,7 @@ export function missingFlows(ledger: Ledger, from: ISODate, asOf: ISODate): Miss
     for (const o of flowOccurrencesThatCount(ledger, f, from, asOf, asOf, undefined, proposals).notReceived)
       out.push({ flowId: f.id, name: f.name, expectedDate: o.date, amount: f.amount, windowEnd: o.windowEnd, ...(o.proposals?.length ? { proposals: o.proposals } : {}) });
   }
-  return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : -1));
+  return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : a.expectedDate > b.expectedDate ? -1 : 0));
 }
 
 /**
@@ -1908,7 +1908,7 @@ export function doubtedOccurrences(ledger: Ledger, from: ISODate, asOf: ISODate)
       if (o.status === 'aConfirmer' && o.windowEnd < known && !(account.openingDate !== undefined && o.date < account.openingDate))
         out.push({ flowId: f.id, name: f.name, expectedDate: o.date, amount: f.amount, windowEnd: o.windowEnd, proposals: o.proposals! });
   }
-  return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : -1));
+  return out.sort((a, b) => (a.expectedDate < b.expectedDate ? 1 : a.expectedDate > b.expectedDate ? -1 : 0));
 }
 
 // ---------------------------------------------------------------------------

@@ -1,0 +1,3905 @@
+{
+ "format": 11,
+ "luLe": "2026-03-20",
+ "lectures": {
+  "soldes": {
+   "commande": [
+    "soldes"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "accounts": [
+     {
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "kind": "principal",
+      "third": false,
+      "balance": 150000,
+      "unallocated": -11008
+     },
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "kind": "epargne",
+      "third": false,
+      "balance": 500000,
+      "unallocated": 318948
+     },
+     {
+      "accountId": "reserve",
+      "accountName": "Réserve",
+      "kind": "epargne",
+      "third": false,
+      "balance": 80000,
+      "unallocated": 80000
+     },
+     {
+      "accountId": "joint",
+      "accountName": "Joint",
+      "kind": "courant",
+      "third": true,
+      "principalOwes": 0
+     },
+     {
+      "accountId": "voisin",
+      "accountName": "Compte du voisin",
+      "kind": "courant",
+      "third": true,
+      "principalOwes": 0
+     },
+     {
+      "accountId": "club",
+      "accountName": "Compte du club",
+      "kind": "courant",
+      "third": true,
+      "principalOwes": 0
+     },
+     {
+      "accountId": "sans-solde",
+      "accountName": "Ancien livret",
+      "kind": "epargne",
+      "third": false,
+      "balance": null,
+      "unallocated": null,
+      "unknownBalance": true
+     }
+    ],
+    "tirelires": [
+     {
+      "tirelireId": "courses",
+      "tirelireName": "Courses",
+      "balance": 60000,
+      "position": [
+       {
+        "accountId": "acc-principal",
+        "accountName": "Courant",
+        "amount": 60000
+       }
+      ]
+     },
+     {
+      "tirelireId": "sante",
+      "tirelireName": "Santé",
+      "balance": 21392,
+      "position": [
+       {
+        "accountId": "livret",
+        "accountName": "Livret",
+        "amount": 5052
+       },
+       {
+        "accountId": "acc-principal",
+        "accountName": "Courant",
+        "amount": 16340
+       }
+      ]
+     },
+     {
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "balance": 100000,
+      "position": [
+       {
+        "accountId": "livret",
+        "accountName": "Livret",
+        "amount": 60000
+       },
+       {
+        "accountId": "acc-principal",
+        "accountName": "Courant",
+        "amount": 40000
+       }
+      ]
+     },
+     {
+      "tirelireId": "impots",
+      "tirelireName": "Impôts",
+      "balance": 116668,
+      "position": [
+       {
+        "accountId": "livret",
+        "accountName": "Livret",
+        "amount": 20000
+       },
+       {
+        "accountId": "acc-principal",
+        "accountName": "Courant",
+        "amount": 96668
+       }
+      ]
+     },
+     {
+      "tirelireId": "primes",
+      "tirelireName": "Primes",
+      "balance": 30000,
+      "position": [
+       {
+        "accountId": "livret",
+        "accountName": "Livret",
+        "amount": 90000
+       },
+       {
+        "accountId": "acc-principal",
+        "accountName": "Courant",
+        "amount": -60000
+       }
+      ]
+     },
+     {
+      "tirelireId": "energie",
+      "tirelireName": "Énergie",
+      "balance": 14000,
+      "position": [
+       {
+        "accountId": "livret",
+        "accountName": "Livret",
+        "amount": 6000
+       },
+       {
+        "accountId": "acc-principal",
+        "accountName": "Courant",
+        "amount": 8000
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "plan": {
+   "commande": [
+    "plan"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "period": {
+     "start": "2026-03-03",
+     "end": "2026-04-02",
+     "label": "mars 2026",
+     "key": "2026-03"
+    },
+    "planReadingDate": "2026-03-20",
+    "plan": {
+     "period": {
+      "start": "2026-03-03",
+      "end": "2026-04-02",
+      "label": "mars 2026",
+      "key": "2026-03"
+     },
+     "asOf": "2026-03-20",
+     "today": "2026-03-20",
+     "simulated": false,
+     "incomes": [
+      {
+       "flowId": "f-salaire",
+       "flowName": "Salaire",
+       "name": "Salaire",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "dates": [
+        "2026-03-05"
+       ],
+       "amount": 260000,
+       "variable": false
+      }
+     ],
+     "fixedCharges": [
+      {
+       "flowId": "f-loyer",
+       "flowName": "Loyer",
+       "name": "Loyer",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "dates": [
+        "2026-03-06"
+       ],
+       "amount": -70000,
+       "variable": false
+      },
+      {
+       "flowId": "f-energie",
+       "flowName": "Énergie",
+       "name": "Énergie",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "dates": [
+        "2026-03-11"
+       ],
+       "amount": -8000,
+       "variable": false
+      },
+      {
+       "flowId": "f-cantine",
+       "flowName": "Cantine",
+       "name": "Cantine",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "dates": [
+        "2026-03-28"
+       ],
+       "amount": -5500,
+       "variable": false
+      },
+      {
+       "flowId": "f-marche",
+       "flowName": "Marché",
+       "name": "Marché",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "dates": [
+        "2026-03-07",
+        "2026-03-21"
+       ],
+       "amount": -3000,
+       "variable": false
+      },
+      {
+       "flowId": "f-parcmetre",
+       "flowName": "Parcmètre",
+       "name": "Parcmètre",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "dates": [
+        "2026-03-05",
+        "2026-03-15",
+        "2026-03-25"
+       ],
+       "amount": -600,
+       "variable": false
+      }
+     ],
+     "lines": [
+      {
+       "tirelireId": "impots",
+       "tirelireName": "Impôts",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "balance": 92501,
+       "funded": 7500,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-impots",
+       "needName": "Impôts",
+       "name": "Impôts",
+       "kind": "dueDate",
+       "priority": 10,
+       "held": 90000,
+       "cruise": 7500,
+       "catchUp": 7500,
+       "requested": 7500,
+       "floor": 7500,
+       "smoothing": 0,
+       "dueDate": "2026-10-15",
+       "target": 90000
+      },
+      {
+       "tirelireId": "impots",
+       "tirelireName": "Impôts",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "balance": 92501,
+       "funded": 16667,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-toiture",
+       "needName": "Toiture",
+       "name": "Toiture",
+       "kind": "dueDate",
+       "priority": 10,
+       "held": 2501,
+       "cruise": 16667,
+       "catchUp": 16667,
+       "requested": 16667,
+       "floor": 16667,
+       "smoothing": 0,
+       "dueDate": "2026-06-20",
+       "target": 200000
+      },
+      {
+       "tirelireId": "energie",
+       "tirelireName": "Énergie",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "balance": 12000,
+       "funded": 2000,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-matelas",
+       "needName": "Matelas",
+       "name": "Matelas",
+       "kind": "buffer",
+       "priority": 15,
+       "held": 12000,
+       "cruise": 2000,
+       "catchUp": 2000,
+       "requested": 2000,
+       "floor": 0,
+       "smoothing": 0,
+       "target": 24000
+      },
+      {
+       "tirelireId": "courses",
+       "tirelireName": "Courses",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "balance": 30000,
+       "funded": 30000,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-courses",
+       "needName": "Courses",
+       "name": "Courses",
+       "kind": "recurring",
+       "priority": 20,
+       "held": 30000,
+       "cruise": 30000,
+       "catchUp": 30000,
+       "requested": 30000,
+       "floor": 0,
+       "smoothing": 0,
+       "target": 30000
+      },
+      {
+       "tirelireId": "sante",
+       "tirelireName": "Santé",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "balance": 16044,
+       "funded": 3000,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-sante",
+       "needName": "Pharmacie",
+       "name": "Pharmacie",
+       "kind": "recurring",
+       "priority": 20,
+       "held": 16044,
+       "cruise": 3000,
+       "catchUp": 3000,
+       "requested": 3000,
+       "floor": 0,
+       "smoothing": 0,
+       "target": 3000
+      },
+      {
+       "tirelireId": "sante",
+       "tirelireName": "Santé",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "balance": 16044,
+       "funded": 1739,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-hebdo",
+       "needName": "Piscine",
+       "name": "Piscine",
+       "kind": "recurring",
+       "priority": 25,
+       "held": 0,
+       "cruise": 1739,
+       "catchUp": 1739,
+       "requested": 1739,
+       "floor": 0,
+       "smoothing": 0,
+       "target": 400
+      },
+      {
+       "tirelireId": "sante",
+       "tirelireName": "Santé",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "balance": 16044,
+       "funded": 609,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-jours",
+       "needName": "Lentilles",
+       "name": "Lentilles",
+       "kind": "recurring",
+       "priority": 26,
+       "held": 0,
+       "cruise": 609,
+       "catchUp": 609,
+       "requested": 609,
+       "floor": 0,
+       "smoothing": 0,
+       "target": 900
+      },
+      {
+       "tirelireId": "primes",
+       "tirelireName": "Primes",
+       "accountId": "livret",
+       "accountName": "Livret",
+       "balance": 45000,
+       "funded": -15000,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-primes",
+       "needName": "Primes",
+       "name": "Primes",
+       "kind": "payout",
+       "priority": 30,
+       "held": 45000,
+       "cruise": 15000,
+       "catchUp": 0,
+       "requested": -15000,
+       "floor": 0,
+       "smoothing": 0,
+       "target": 15000
+      },
+      {
+       "tirelireId": "voyage",
+       "tirelireName": "Voyage",
+       "accountId": "reserve",
+       "accountName": "Réserve",
+       "balance": 90000,
+       "funded": 10000,
+       "virtual": false,
+       "status": "ok",
+       "needId": "b-voyage",
+       "needName": "Voyage",
+       "name": "Voyage",
+       "kind": "goal",
+       "priority": 40,
+       "held": 90000,
+       "cruise": 10000,
+       "catchUp": 10000,
+       "requested": 10000,
+       "floor": 0,
+       "smoothing": 0,
+       "target": 200000
+      }
+     ],
+     "gaps": [
+      {
+       "tirelireId": "sante",
+       "tirelireName": "Santé",
+       "fromAccountId": "acc-principal",
+       "fromAccountName": "Courant",
+       "toAccountId": "livret",
+       "toAccountName": "Livret",
+       "amount": 16340,
+       "status": "todo"
+      },
+      {
+       "tirelireId": "voyage",
+       "tirelireName": "Voyage",
+       "fromAccountId": "livret",
+       "fromAccountName": "Livret",
+       "toAccountId": "reserve",
+       "toAccountName": "Réserve",
+       "amount": 40000,
+       "status": "todo"
+      },
+      {
+       "tirelireId": "voyage",
+       "tirelireName": "Voyage",
+       "fromAccountId": "livret",
+       "fromAccountName": "Livret",
+       "toAccountId": "acc-principal",
+       "toAccountName": "Courant",
+       "amount": 15000,
+       "status": "todo"
+      },
+      {
+       "tirelireId": "impots",
+       "tirelireName": "Impôts",
+       "fromAccountId": "acc-principal",
+       "fromAccountName": "Courant",
+       "toAccountId": "livret",
+       "toAccountName": "Livret",
+       "amount": 96668,
+       "status": "todo"
+      },
+      {
+       "tirelireId": "primes",
+       "tirelireName": "Primes",
+       "fromAccountId": "livret",
+       "fromAccountName": "Livret",
+       "toAccountId": "acc-principal",
+       "toAccountName": "Courant",
+       "amount": 60000,
+       "status": "todo"
+      },
+      {
+       "tirelireId": "energie",
+       "tirelireName": "Énergie",
+       "fromAccountId": "acc-principal",
+       "fromAccountName": "Courant",
+       "toAccountId": "livret",
+       "toAccountName": "Livret",
+       "amount": 8000,
+       "status": "todo"
+      }
+     ],
+     "unknownBalances": [
+      "sans-solde"
+     ],
+     "transfers": [
+      {
+       "accountId": "livret",
+       "accountName": "Livret",
+       "accountKind": "epargne",
+       "labels": [
+        "EPARGNE MENSUELLE"
+       ],
+       "orders": [
+        {
+         "tirelireId": "impots",
+         "tirelireName": "Impôts",
+         "standing": 24167,
+         "exceptional": 72501,
+         "amount": 96668,
+         "status": "todo"
+        },
+        {
+         "tirelireId": "primes",
+         "tirelireName": "Primes",
+         "standing": 0,
+         "exceptional": -60000,
+         "amount": -60000,
+         "status": "todo",
+         "back": 60000
+        },
+        {
+         "tirelireId": "sante",
+         "tirelireName": "Santé",
+         "standing": 5348,
+         "exceptional": 10992,
+         "amount": 16340,
+         "status": "todo"
+        },
+        {
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage",
+         "standing": 0,
+         "exceptional": -15000,
+         "amount": -15000,
+         "status": "todo",
+         "back": 15000
+        },
+        {
+         "tirelireId": "energie",
+         "tirelireName": "Énergie",
+         "standing": 2000,
+         "exceptional": 6000,
+         "amount": 8000,
+         "status": "todo"
+        }
+       ],
+       "standing": 31515,
+       "permanent": 31515,
+       "breakdown": [
+        {
+         "tirelireId": "sante",
+         "tirelireName": "Santé",
+         "cruise": 5348
+        },
+        {
+         "tirelireId": "impots",
+         "tirelireName": "Impôts",
+         "cruise": 24167
+        },
+        {
+         "tirelireId": "energie",
+         "tirelireName": "Énergie",
+         "cruise": 2000
+        }
+       ],
+       "exceptional": 14493,
+       "settlement": 0,
+       "surplus": 318948,
+       "net": -272940,
+       "bankOrder": {
+        "flowIds": [
+         "f-ordre-livret"
+        ],
+        "flowNames": [
+         "Virement Livret"
+        ],
+        "flowId": "f-ordre-livret",
+        "flowName": "Virement Livret",
+        "since": "2026-01-07",
+        "amount": 25000,
+        "drift": 6515,
+        "signaled": true,
+        "parts": [
+         {
+          "tirelireId": "impots",
+          "tirelireName": "Impôts",
+          "amount": 15000,
+          "requested": 24167,
+          "drift": 9167,
+          "signaled": true
+         },
+         {
+          "tirelireId": "sante",
+          "tirelireName": "Santé",
+          "amount": 3000,
+          "requested": 5348,
+          "drift": 2348,
+          "signaled": true
+         }
+        ],
+        "kept": true
+       },
+       "proposal": {
+        "amount": 32000,
+        "allocation": [
+         {
+          "tirelireId": "impots",
+          "tirelireName": "Impôts",
+          "share": {
+           "kind": "fixed",
+           "amount": -24167
+          }
+         },
+         {
+          "tirelireId": "energie",
+          "tirelireName": "Énergie",
+          "share": {
+           "kind": "fixed",
+           "amount": -2000
+          }
+         },
+         {
+          "tirelireId": "sante",
+          "tirelireName": "Santé",
+          "share": {
+           "kind": "fixed",
+           "amount": -5348
+          }
+         }
+        ]
+       }
+      },
+      {
+       "accountId": "reserve",
+       "accountName": "Réserve",
+       "accountKind": "epargne",
+       "labels": [],
+       "orders": [],
+       "standing": 0,
+       "permanent": 4000,
+       "breakdown": [
+        {
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage",
+         "cruise": 4000
+        }
+       ],
+       "exceptional": 0,
+       "settlement": 0,
+       "surplus": 80000,
+       "net": -80000,
+       "bankOrder": {
+        "flowIds": [
+         "f-ordre-reserve"
+        ],
+        "flowNames": [
+         "Virement Réserve"
+        ],
+        "flowId": "f-ordre-reserve",
+        "flowName": "Virement Réserve",
+        "since": "2026-01-09",
+        "amount": 6000,
+        "drift": -2000,
+        "signaled": true,
+        "parts": [
+         {
+          "tirelireId": "voyage",
+          "tirelireName": "Voyage",
+          "amount": 6000,
+          "requested": 4000,
+          "drift": -2000,
+          "signaled": true
+         }
+        ]
+       },
+       "proposal": {
+        "amount": 4000,
+        "allocation": [
+         {
+          "tirelireId": "voyage",
+          "tirelireName": "Voyage",
+          "share": {
+           "kind": "fixed",
+           "amount": -4000
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "totals": {
+      "incomes": 260000,
+      "fixedCharges": 87100,
+      "requested": 56515,
+      "funded": 56515,
+      "margin": 116385,
+      "cushion": 30000,
+      "principalUnallocated": -11008
+     },
+     "warnings": [
+      {
+       "code": "bankOrderDrift",
+       "message": "L'ordre permanent vers « Réserve » est enregistré à 60,00 €, le budget en demande 40,00 € : à modifier chez votre banque, puis à confirmer ici.",
+       "accountId": "reserve",
+       "accountName": "Réserve"
+      },
+      {
+       "code": "bankOrderPartDrift",
+       "message": "La part de « Voyage » dans l'ordre permanent vers « Réserve » est enregistrée à 60,00 €, le budget lui en demande 40,00 € : l'ordre est à modifier chez votre banque, puis à confirmer ici.",
+       "accountId": "reserve",
+       "accountName": "Réserve",
+       "tirelireId": "voyage",
+       "tirelireName": "Voyage"
+      },
+      {
+       "code": "principalOverdrawn",
+       "message": "Les dotations dépassent ce que le compte principal contient : le non affecté est négatif.",
+       "accountId": "acc-principal",
+       "accountName": "Courant"
+      }
+     ]
+    },
+    "principalNetOut": -352940,
+    "principalNetOutLeftAside": [],
+    "enterBalance": [],
+    "remainingToTransfer": [
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "tirelireId": "sante",
+      "tirelireName": "Santé",
+      "amount": 16340,
+      "status": "todo"
+     },
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "tirelireId": "impots",
+      "tirelireName": "Impôts",
+      "amount": 96668,
+      "status": "todo"
+     },
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "tirelireId": "energie",
+      "tirelireName": "Énergie",
+      "amount": 8000,
+      "status": "todo"
+     },
+     {
+      "accountId": "reserve",
+      "accountName": "Réserve",
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "amount": null,
+      "status": null
+     }
+    ],
+    "gapsBetweenOtherAccounts": [
+     {
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "fromAccountId": "livret",
+      "fromAccountName": "Livret",
+      "toAccountId": "reserve",
+      "toAccountName": "Réserve",
+      "amount": 40000,
+      "status": "todo"
+     }
+    ],
+    "hasUserData": true,
+    "periods": [
+     {
+      "start": "2026-01-03",
+      "end": "2026-02-02",
+      "label": "janvier 2026",
+      "key": "2026-01"
+     },
+     {
+      "start": "2026-02-03",
+      "end": "2026-03-02",
+      "label": "février 2026",
+      "key": "2026-02"
+     },
+     {
+      "start": "2026-03-03",
+      "end": "2026-04-02",
+      "label": "mars 2026",
+      "key": "2026-03"
+     },
+     {
+      "start": "2026-04-03",
+      "end": "2026-05-02",
+      "label": "avril 2026",
+      "key": "2026-04"
+     },
+     {
+      "start": "2026-05-03",
+      "end": "2026-06-02",
+      "label": "mai 2026",
+      "key": "2026-05"
+     },
+     {
+      "start": "2026-06-03",
+      "end": "2026-07-02",
+      "label": "juin 2026",
+      "key": "2026-06"
+     }
+    ],
+    "cards": [
+     {
+      "accountId": "livret",
+      "accountName": "Livret",
+      "accountKind": "epargne",
+      "accountRetired": false,
+      "net": -272940,
+      "requested": 31515,
+      "breakdown": [
+       {
+        "tirelireId": "sante",
+        "tirelireName": "Santé",
+        "cruise": 5348,
+        "remaining": {
+         "amount": 16340,
+         "status": "todo"
+        }
+       },
+       {
+        "tirelireId": "impots",
+        "tirelireName": "Impôts",
+        "cruise": 24167,
+        "remaining": {
+         "amount": 96668,
+         "status": "todo"
+        }
+       },
+       {
+        "tirelireId": "energie",
+        "tirelireName": "Énergie",
+        "cruise": 2000,
+        "remaining": {
+         "amount": 8000,
+         "status": "todo"
+        }
+       }
+      ],
+      "charges": null,
+      "exceptional": 14493,
+      "settlement": 0,
+      "surplus": 318948,
+      "surplusReading": {
+       "kind": "toReturn",
+       "status": "todo"
+      },
+      "perOrder": null,
+      "inNoOrder": [],
+      "inSeveralOrders": [],
+      "divisible": true,
+      "bankOrder": {
+       "amount": 25000,
+       "drift": 6515,
+       "signaled": true,
+       "kept": true,
+       "notRequested": false,
+       "status": {
+        "kind": "kept",
+        "notRequested": false
+       }
+      },
+      "signaledParts": [
+       {
+        "tirelireId": "impots",
+        "tirelireName": "Impôts",
+        "requested": 24167
+       },
+       {
+        "tirelireId": "sante",
+        "tirelireName": "Santé",
+        "requested": 5348
+       }
+      ],
+      "proposal": null,
+      "recordedOrders": [
+       {
+        "flowId": "f-ordre-livret",
+        "flowName": "Virement Livret",
+        "order": {
+         "name": "Virement Livret",
+         "kind": "transfer",
+         "amount": -25000,
+         "accountId": "acc-principal",
+         "accountName": "Courant",
+         "counterpartAccountId": "livret",
+         "counterpartAccountName": "Livret",
+         "periodicity": {
+          "interval": 1,
+          "unit": "month",
+          "anchorDate": "2026-01-07"
+         },
+         "dateWindowDays": 5,
+         "amountTolerance": {
+          "pct": 20
+         },
+         "labelPattern": "EPARGNE MENSUELLE",
+         "action": {
+          "allocation": [
+           {
+            "tirelireId": "impots",
+            "tirelireName": "Impôts",
+            "share": {
+             "kind": "fixed",
+             "amount": -15000
+            }
+           },
+           {
+            "tirelireId": "sante",
+            "tirelireName": "Santé",
+            "share": {
+             "kind": "fixed",
+             "amount": -3000
+            }
+           },
+           {
+            "tirelireId": "voyage",
+            "tirelireName": "Voyage",
+            "share": {
+             "kind": "variable"
+            }
+           }
+          ]
+         },
+         "kept": {
+          "amount": 31515,
+          "parts": [
+           {
+            "tirelireId": "impots",
+            "tirelireName": "Impôts",
+            "amount": 24167
+           },
+           {
+            "tirelireId": "sante",
+            "tirelireName": "Santé",
+            "amount": 5348
+           }
+          ]
+         }
+        },
+        "allocation": {
+         "lines": [
+          {
+           "share": {
+            "kind": "fixed",
+            "amount": 15000
+           },
+           "amount": 15000,
+           "tirelireId": "impots",
+           "tirelireName": "Impôts"
+          },
+          {
+           "share": {
+            "kind": "fixed",
+            "amount": 3000
+           },
+           "amount": 3000,
+           "tirelireId": "sante",
+           "tirelireName": "Santé"
+          },
+          {
+           "share": {
+            "kind": "variable"
+           },
+           "amount": 7000,
+           "tirelireId": "voyage",
+           "tirelireName": "Voyage"
+          }
+         ],
+         "unallocated": 0
+        },
+        "instruction": {
+         "label": "EPARGNE MENSUELLE",
+         "day": 7,
+         "periodicity": {
+          "interval": 1,
+          "unit": "month",
+          "anchorDate": "2026-01-07"
+         },
+         "windowDays": 5
+        }
+       }
+      ],
+      "labels": [],
+      "transfersToOrder": [],
+      "occurrences": [],
+      "gestures": [
+       {
+        "gesture": "resume",
+        "button": "Reprendre la proposition"
+       },
+       {
+        "gesture": "correct",
+        "button": "Corriger mon ordre"
+       }
+      ]
+     },
+     {
+      "accountId": "reserve",
+      "accountName": "Réserve",
+      "accountKind": "epargne",
+      "accountRetired": false,
+      "net": -80000,
+      "requested": 4000,
+      "breakdown": [
+       {
+        "tirelireId": "voyage",
+        "tirelireName": "Voyage",
+        "cruise": 4000,
+        "remaining": null
+       }
+      ],
+      "charges": null,
+      "exceptional": 0,
+      "settlement": 0,
+      "surplus": 80000,
+      "surplusReading": {
+       "kind": "toReturn",
+       "status": "todo"
+      },
+      "perOrder": null,
+      "inNoOrder": [],
+      "inSeveralOrders": [],
+      "divisible": false,
+      "bankOrder": {
+       "amount": 6000,
+       "drift": -2000,
+       "signaled": true,
+       "kept": false,
+       "notRequested": false,
+       "status": {
+        "kind": "toChange",
+        "amount": 4000
+       }
+      },
+      "signaledParts": [
+       {
+        "tirelireId": "voyage",
+        "tirelireName": "Voyage",
+        "requested": 4000
+       }
+      ],
+      "proposal": {
+       "amount": 4000,
+       "allocation": {
+        "lines": [
+         {
+          "share": {
+           "kind": "fixed",
+           "amount": 4000
+          },
+          "amount": 4000,
+          "tirelireId": "voyage",
+          "tirelireName": "Voyage"
+         }
+        ],
+        "unallocated": 0
+       },
+       "orderToPlace": {
+        "flowId": "f-ordre-reserve",
+        "flowName": "Virement Réserve",
+        "order": {
+         "name": "Virement Réserve",
+         "kind": "transfer",
+         "amount": -4000,
+         "accountId": "acc-principal",
+         "accountName": "Courant",
+         "counterpartAccountId": "reserve",
+         "counterpartAccountName": "Réserve",
+         "periodicity": {
+          "interval": 1,
+          "unit": "month",
+          "anchorDate": "2026-01-09"
+         },
+         "dateWindowDays": 5,
+         "action": {
+          "allocation": [
+           {
+            "tirelireId": "voyage",
+            "tirelireName": "Voyage",
+            "share": {
+             "kind": "fixed",
+             "amount": -4000
+            }
+           }
+          ]
+         }
+        },
+        "allocation": {
+         "lines": [
+          {
+           "share": {
+            "kind": "fixed",
+            "amount": 4000
+           },
+           "amount": 4000,
+           "tirelireId": "voyage",
+           "tirelireName": "Voyage"
+          }
+         ],
+         "unallocated": 0
+        },
+        "instruction": {
+         "day": 9,
+         "periodicity": {
+          "interval": 1,
+          "unit": "month",
+          "anchorDate": "2026-01-09"
+         },
+         "windowDays": 5
+        }
+       },
+       "labelAlreadyShown": true
+      },
+      "recordedOrders": [
+       {
+        "flowId": "f-ordre-reserve",
+        "flowName": "Virement Réserve",
+        "order": {
+         "name": "Virement Réserve",
+         "kind": "transfer",
+         "amount": -6000,
+         "accountId": "acc-principal",
+         "accountName": "Courant",
+         "counterpartAccountId": "reserve",
+         "counterpartAccountName": "Réserve",
+         "periodicity": {
+          "interval": 1,
+          "unit": "month",
+          "anchorDate": "2026-01-09"
+         },
+         "dateWindowDays": 5,
+         "action": {
+          "allocation": [
+           {
+            "tirelireId": "voyage",
+            "tirelireName": "Voyage",
+            "share": {
+             "kind": "fixed",
+             "amount": -6000
+            }
+           }
+          ]
+         }
+        },
+        "allocation": {
+         "lines": [
+          {
+           "share": {
+            "kind": "fixed",
+            "amount": 6000
+           },
+           "amount": 6000,
+           "tirelireId": "voyage",
+           "tirelireName": "Voyage"
+          }
+         ],
+         "unallocated": 0
+        },
+        "instruction": {
+         "day": 9,
+         "periodicity": {
+          "interval": 1,
+          "unit": "month",
+          "anchorDate": "2026-01-09"
+         },
+         "windowDays": 5
+        }
+       }
+      ],
+      "labels": [],
+      "transfersToOrder": [],
+      "occurrences": [],
+      "gestures": [
+       {
+        "gesture": "confirm",
+        "button": "Confirmer mon nouvel ordre"
+       },
+       {
+        "gesture": "keep",
+        "button": "Garder mon ordre tel quel"
+       },
+       {
+        "gesture": "correct",
+        "button": "Corriger mon ordre"
+       }
+      ]
+     }
+    ],
+    "lapsedKeptOrders": [],
+    "warningsShown": [
+     {
+      "code": "bankOrderDrift",
+      "period": {
+       "start": "2026-03-03",
+       "end": "2026-04-02",
+       "label": "mars 2026",
+       "key": "2026-03"
+      },
+      "message": "L'ordre permanent vers « Réserve » est enregistré à 60,00 €, le budget en demande 40,00 € : à modifier chez votre banque, puis à confirmer ici.",
+      "accountId": "reserve",
+      "accountName": "Réserve",
+      "recorded": 6000,
+      "requested": 4000,
+      "accountRetired": false
+     },
+     {
+      "code": "bankOrderPartDrift",
+      "period": {
+       "start": "2026-03-03",
+       "end": "2026-04-02",
+       "label": "mars 2026",
+       "key": "2026-03"
+      },
+      "message": "La part de « Voyage » dans l'ordre permanent vers « Réserve » est enregistrée à 60,00 €, le budget lui en demande 40,00 € : l'ordre est à modifier chez votre banque, puis à confirmer ici.",
+      "accountId": "reserve",
+      "accountName": "Réserve",
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "recorded": 6000,
+      "requested": 4000,
+      "tirelireRetired": false
+     }
+    ],
+    "forecast": null,
+    "shortfalls": [
+     {
+      "needId": "b-toiture",
+      "needName": "Toiture",
+      "tirelireId": "impots",
+      "tirelireName": "Impôts",
+      "dueDate": "2026-06-20",
+      "cruise": 16667,
+      "amount": 10835,
+      "proposal": {
+       "parts": [
+        {
+         "date": "2026-03-03",
+         "amount": 2708
+        },
+        {
+         "date": "2026-04-03",
+         "amount": 2708
+        },
+        {
+         "date": "2026-05-03",
+         "amount": 2708
+        },
+        {
+         "date": "2026-06-03",
+         "amount": 2711
+        }
+       ],
+       "total": 10835,
+       "count": 4
+      },
+      "answer": null,
+      "gestures": [
+       {
+        "gesture": "smooth",
+        "button": "Lisser"
+       },
+       {
+        "gesture": "modify",
+        "button": "Modifier"
+       },
+       {
+        "gesture": "refuse",
+        "button": "Refuser"
+       }
+      ]
+     },
+     {
+      "needId": "b-impots",
+      "needName": "Impôts",
+      "tirelireId": "impots",
+      "tirelireName": "Impôts",
+      "dueDate": "2026-10-15",
+      "cruise": 7500,
+      "amount": 4167,
+      "proposal": {
+       "parts": [
+        {
+         "date": "2026-03-03",
+         "amount": 520
+        },
+        {
+         "date": "2026-04-03",
+         "amount": 520
+        },
+        {
+         "date": "2026-05-03",
+         "amount": 520
+        },
+        {
+         "date": "2026-06-03",
+         "amount": 520
+        },
+        {
+         "date": "2026-07-03",
+         "amount": 520
+        },
+        {
+         "date": "2026-08-03",
+         "amount": 520
+        },
+        {
+         "date": "2026-09-03",
+         "amount": 520
+        },
+        {
+         "date": "2026-10-03",
+         "amount": 527
+        }
+       ],
+       "total": 4167,
+       "count": 8
+      },
+      "answer": null,
+      "gestures": [
+       {
+        "gesture": "smooth",
+        "button": "Lisser"
+       },
+       {
+        "gesture": "modify",
+        "button": "Modifier"
+       },
+       {
+        "gesture": "refuse",
+        "button": "Refuser"
+       }
+      ]
+     }
+    ]
+   }
+  },
+  "operations": {
+   "commande": [
+    "operations",
+    "--filtre",
+    "all"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "filter": "all",
+    "periodOnly": false,
+    "selection": {},
+    "count": 0,
+    "total": 0,
+    "operations": []
+   }
+  },
+  "opérations non traitées": {
+   "commande": [
+    "operations"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "filter": "untreated",
+    "periodOnly": false,
+    "selection": {},
+    "count": 0,
+    "total": 0,
+    "operations": []
+   }
+  },
+  "alertes": {
+   "commande": [
+    "alertes"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "periods": [
+     {
+      "start": "2026-03-03",
+      "end": "2026-04-02",
+      "label": "mars 2026",
+      "key": "2026-03"
+     }
+    ],
+    "alerts": [
+     {
+      "code": "dueDateShortfall",
+      "needId": "b-toiture",
+      "needName": "Toiture",
+      "tirelireId": "impots",
+      "name": "Toiture",
+      "tirelireName": "Impôts",
+      "dueDate": "2026-06-20",
+      "amount": 10835,
+      "cruise": 16667,
+      "proposal": [
+       {
+        "date": "2026-03-03",
+        "amount": 2708
+       },
+       {
+        "date": "2026-04-03",
+        "amount": 2708
+       },
+       {
+        "date": "2026-05-03",
+        "amount": 2708
+       },
+       {
+        "date": "2026-06-03",
+        "amount": 2711
+       }
+      ],
+      "signaledIn": [
+       "2026-03"
+      ],
+      "inReading": false,
+      "message": "Il manquera 108,35 € le 20 juin 2026 pour « Toiture » dans « Impôts », en plus des virements permanents. Il vous est proposé de le lisser : 27,08 € le 3 mars 2026, 27,08 € le 3 avr. 2026, 27,08 € le 3 mai 2026, 27,11 € le 3 juin 2026."
+     },
+     {
+      "code": "dueDateShortfall",
+      "needId": "b-impots",
+      "needName": "Impôts",
+      "tirelireId": "impots",
+      "name": "Impôts",
+      "tirelireName": "Impôts",
+      "dueDate": "2026-10-15",
+      "amount": 4167,
+      "cruise": 7500,
+      "proposal": [
+       {
+        "date": "2026-03-03",
+        "amount": 520
+       },
+       {
+        "date": "2026-04-03",
+        "amount": 520
+       },
+       {
+        "date": "2026-05-03",
+        "amount": 520
+       },
+       {
+        "date": "2026-06-03",
+        "amount": 520
+       },
+       {
+        "date": "2026-07-03",
+        "amount": 520
+       },
+       {
+        "date": "2026-08-03",
+        "amount": 520
+       },
+       {
+        "date": "2026-09-03",
+        "amount": 520
+       },
+       {
+        "date": "2026-10-03",
+        "amount": 527
+       }
+      ],
+      "signaledIn": [
+       "2026-03"
+      ],
+      "inReading": false,
+      "message": "Il manquera 41,67 € le 15 oct. 2026 pour « Impôts », en plus des virements permanents. Il vous est proposé de le lisser : 5,20 € le 3 mars 2026, 5,20 € le 3 avr. 2026, 5,20 € le 3 mai 2026, 5,20 € le 3 juin 2026, 5,20 € le 3 juil. 2026, 5,20 € le 3 août 2026, 5,20 € le 3 sept. 2026, 5,27 € le 3 oct. 2026."
+     },
+     {
+      "code": "bankOrderDrift",
+      "period": {
+       "start": "2026-03-03",
+       "end": "2026-04-02",
+       "label": "mars 2026",
+       "key": "2026-03"
+      },
+      "message": "L'ordre permanent vers « Réserve » est enregistré à 60,00 €, le budget en demande 40,00 € : à modifier chez votre banque, puis à confirmer ici.",
+      "accountId": "reserve",
+      "accountName": "Réserve",
+      "recorded": 6000,
+      "requested": 4000,
+      "accountRetired": false
+     },
+     {
+      "code": "bankOrderPartDrift",
+      "period": {
+       "start": "2026-03-03",
+       "end": "2026-04-02",
+       "label": "mars 2026",
+       "key": "2026-03"
+      },
+      "message": "La part de « Voyage » dans l'ordre permanent vers « Réserve » est enregistrée à 60,00 €, le budget lui en demande 40,00 € : l'ordre est à modifier chez votre banque, puis à confirmer ici.",
+      "accountId": "reserve",
+      "accountName": "Réserve",
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "recorded": 6000,
+      "requested": 4000,
+      "tirelireRetired": false
+     },
+     {
+      "code": "principalOverdrawn",
+      "period": {
+       "start": "2026-03-03",
+       "end": "2026-04-02",
+       "label": "mars 2026",
+       "key": "2026-03"
+      },
+      "message": "Les dotations dépassent ce que le compte principal contient : le non affecté est négatif.",
+      "accountId": "acc-principal",
+      "accountName": "Courant",
+      "unallocated": -11008
+     }
+    ]
+   }
+  },
+  "bilan": {
+   "commande": [
+    "bilan",
+    "--tout",
+    "--revenus"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "horizon": 1,
+    "withIncome": true,
+    "budget": {
+     "periods": [
+      {
+       "period": {
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "label": "mars 2026",
+        "key": "2026-03"
+       },
+       "asOf": "2026-03-20",
+       "totals": {
+        "incomes": 260000,
+        "fixedCharges": 87100,
+        "requested": 56515,
+        "funded": 56515,
+        "margin": 116385
+       },
+       "needs": [
+        {
+         "needId": "b-impots",
+         "needName": "Impôts",
+         "tirelireId": "impots",
+         "name": "Impôts",
+         "tirelireName": "Impôts",
+         "kind": "dueDate",
+         "requested": 7500,
+         "funded": 7500,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-toiture",
+         "needName": "Toiture",
+         "tirelireId": "impots",
+         "name": "Toiture",
+         "tirelireName": "Impôts",
+         "kind": "dueDate",
+         "requested": 16667,
+         "funded": 16667,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-matelas",
+         "needName": "Matelas",
+         "tirelireId": "energie",
+         "name": "Matelas",
+         "tirelireName": "Énergie",
+         "kind": "buffer",
+         "requested": 2000,
+         "funded": 2000,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-courses",
+         "needName": "Courses",
+         "tirelireId": "courses",
+         "name": "Courses",
+         "tirelireName": "Courses",
+         "kind": "recurring",
+         "requested": 30000,
+         "funded": 30000,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-sante",
+         "needName": "Pharmacie",
+         "tirelireId": "sante",
+         "name": "Pharmacie",
+         "tirelireName": "Santé",
+         "kind": "recurring",
+         "requested": 3000,
+         "funded": 3000,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-hebdo",
+         "needName": "Piscine",
+         "tirelireId": "sante",
+         "name": "Piscine",
+         "tirelireName": "Santé",
+         "kind": "recurring",
+         "requested": 1739,
+         "funded": 1739,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-jours",
+         "needName": "Lentilles",
+         "tirelireId": "sante",
+         "name": "Lentilles",
+         "tirelireName": "Santé",
+         "kind": "recurring",
+         "requested": 609,
+         "funded": 609,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-primes",
+         "needName": "Primes",
+         "tirelireId": "primes",
+         "name": "Primes",
+         "tirelireName": "Primes",
+         "kind": "payout",
+         "requested": -15000,
+         "funded": -15000,
+         "uncovered": 0,
+         "status": "ok"
+        },
+        {
+         "needId": "b-voyage",
+         "needName": "Voyage",
+         "tirelireId": "voyage",
+         "name": "Voyage",
+         "tirelireName": "Voyage",
+         "kind": "goal",
+         "requested": 10000,
+         "funded": 10000,
+         "uncovered": 0,
+         "status": "ok"
+        }
+       ],
+       "uncovered": []
+      }
+     ],
+     "shortfalls": [],
+     "uncovered": [],
+     "dueDateShortfalls": []
+    },
+    "periods": [
+     {
+      "start": "2026-03-03",
+      "end": "2026-04-02",
+      "label": "mars 2026",
+      "key": "2026-03"
+     }
+    ],
+    "tirelires": [
+     {
+      "tirelireId": "courses",
+      "tirelireName": "Courses",
+      "name": "Courses",
+      "received": 30000,
+      "paid": 0,
+      "returned": 0,
+      "balance": 60000,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "before": 30000,
+        "received": 30000,
+        "paid": 0,
+        "returned": 0,
+        "after": 60000,
+        "details": [
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Courses",
+          "amount": 30000,
+          "needId": "b-courses",
+          "needName": "Courses"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "tirelireId": "energie",
+      "tirelireName": "Énergie",
+      "name": "Énergie",
+      "received": 2000,
+      "paid": 0,
+      "returned": 0,
+      "balance": 14000,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "before": 12000,
+        "received": 2000,
+        "paid": 0,
+        "returned": 0,
+        "after": 14000,
+        "details": [
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Matelas",
+          "amount": 2000,
+          "needId": "b-matelas",
+          "needName": "Matelas"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "tirelireId": "impots",
+      "tirelireName": "Impôts",
+      "name": "Impôts",
+      "received": 24167,
+      "paid": 0,
+      "returned": 0,
+      "balance": 116668,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "before": 92501,
+        "received": 24167,
+        "paid": 0,
+        "returned": 0,
+        "after": 116668,
+        "details": [
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Impôts",
+          "amount": 7500,
+          "needId": "b-impots",
+          "needName": "Impôts"
+         },
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Toiture",
+          "amount": 16667,
+          "needId": "b-toiture",
+          "needName": "Toiture"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "tirelireId": "primes",
+      "tirelireName": "Primes",
+      "name": "Primes",
+      "received": 0,
+      "paid": 15000,
+      "returned": 0,
+      "balance": 30000,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "before": 45000,
+        "received": 0,
+        "paid": 15000,
+        "returned": 0,
+        "after": 30000,
+        "details": [
+         {
+          "kind": "dotation",
+          "total": "paid",
+          "date": "2026-03-03",
+          "label": "Primes",
+          "amount": 15000,
+          "needId": "b-primes",
+          "needName": "Primes"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "tirelireId": "sante",
+      "tirelireName": "Santé",
+      "name": "Santé",
+      "received": 5348,
+      "paid": 0,
+      "returned": 0,
+      "balance": 21392,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "before": 16044,
+        "received": 5348,
+        "paid": 0,
+        "returned": 0,
+        "after": 21392,
+        "details": [
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Pharmacie",
+          "amount": 3000,
+          "needId": "b-sante",
+          "needName": "Pharmacie"
+         },
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Piscine",
+          "amount": 1739,
+          "needId": "b-hebdo",
+          "needName": "Piscine"
+         },
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Lentilles",
+          "amount": 609,
+          "needId": "b-jours",
+          "needName": "Lentilles"
+         }
+        ]
+       }
+      ]
+     },
+     {
+      "tirelireId": "voyage",
+      "tirelireName": "Voyage",
+      "name": "Voyage",
+      "received": 10000,
+      "paid": 0,
+      "returned": 0,
+      "balance": 100000,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "before": 90000,
+        "received": 10000,
+        "paid": 0,
+        "returned": 0,
+        "after": 100000,
+        "details": [
+         {
+          "kind": "dotation",
+          "total": "received",
+          "date": "2026-03-03",
+          "label": "Voyage",
+          "amount": 10000,
+          "needId": "b-voyage",
+          "needName": "Voyage"
+         }
+        ]
+       }
+      ]
+     }
+    ],
+    "summary": {
+     "periods": [
+      {
+       "key": "2026-03",
+       "label": "mars 2026",
+       "partial": true,
+       "current": true,
+       "income": 0,
+       "expense": 0,
+       "balance": 0,
+       "setAside": 0,
+       "takenBack": 0,
+       "unclassifiedIncome": {
+        "count": 0,
+        "total": 0
+       },
+       "unclassifiedExpense": {
+        "count": 0,
+        "total": 0
+       }
+      }
+     ],
+     "total": {
+      "income": 0,
+      "expense": 0,
+      "balance": 0,
+      "setAside": 0,
+      "takenBack": 0,
+      "unclassifiedIncome": {
+       "count": 0,
+       "total": 0
+      },
+      "unclassifiedExpense": {
+       "count": 0,
+       "total": 0
+      },
+      "partialPeriods": 1,
+      "currentLast": true
+     }
+    },
+    "rows": [
+     {
+      "categoryId": "alimentation",
+      "categoryName": "Alimentation",
+      "name": "Alimentation",
+      "nature": "expense",
+      "level": 1,
+      "tirelireId": "courses",
+      "tirelireName": "Courses",
+      "target": 30000,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "spent": 0,
+        "oneOff": 0,
+        "count": 0,
+        "partial": true
+       }
+      ],
+      "avg3": 0,
+      "avg6": 0,
+      "avg12": 0,
+      "average": 0,
+      "min": 0,
+      "max": 0,
+      "last": 0,
+      "totalSpent": 0,
+      "gap": null,
+      "verdict": "none-classified"
+     },
+     {
+      "tirelireId": "courses",
+      "tirelireName": "Courses",
+      "name": "Budget « Courses »",
+      "nature": "expense",
+      "level": 1,
+      "target": 30000,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "spent": 0,
+        "oneOff": 0,
+        "count": 0,
+        "partial": true
+       }
+      ],
+      "avg3": 0,
+      "avg6": 0,
+      "avg12": 0,
+      "average": 0,
+      "min": 0,
+      "max": 0,
+      "last": 0,
+      "totalSpent": 0,
+      "gap": null,
+      "verdict": "none-classified",
+      "attachment": {
+       "reason": "no-spending"
+      }
+     },
+     {
+      "tirelireId": "sante",
+      "tirelireName": "Santé",
+      "name": "Budget « Santé »",
+      "nature": "expense",
+      "level": 1,
+      "target": 5348,
+      "periods": [
+       {
+        "key": "2026-03",
+        "label": "mars 2026",
+        "spent": 0,
+        "oneOff": 0,
+        "count": 0,
+        "partial": true
+       }
+      ],
+      "avg3": 0,
+      "avg6": 0,
+      "avg12": 0,
+      "average": 0,
+      "min": 0,
+      "max": 0,
+      "last": 0,
+      "totalSpent": 0,
+      "gap": null,
+      "verdict": "none-classified",
+      "attachment": {
+       "reason": "no-category"
+      }
+     }
+    ],
+    "categoriesToLink": [
+     {
+      "categoryId": "logement",
+      "categoryName": "Logement",
+      "name": "Logement",
+      "count": 0,
+      "total": 0
+     },
+     {
+      "categoryId": "loyer",
+      "categoryName": "Loyer",
+      "name": "Loyer",
+      "count": 0,
+      "total": 0
+     },
+     {
+      "categoryId": "maison",
+      "categoryName": "Maison",
+      "name": "Maison",
+      "count": 0,
+      "total": 0
+     }
+    ],
+    "toClassify": null,
+    "replenishments": [],
+    "provisions": [],
+    "variableCharges": [],
+    "automations": [
+     {
+      "automationId": "a-avoir",
+      "label": "AVOIR",
+      "selection": {
+       "labelPattern": "AVOIR"
+      },
+      "action": {
+       "allocation": [
+        {
+         "categoryId": "maison",
+         "categoryName": "Maison",
+         "share": {
+          "kind": "fixed",
+          "amount": 500
+         }
+        },
+        {
+         "tirelireId": "courses",
+         "tirelireName": "Courses",
+         "share": {
+          "kind": "percent",
+          "pct": 20
+         }
+        },
+        {
+         "share": {
+          "kind": "variable"
+         }
+        }
+       ],
+       "state": "unlock"
+      },
+      "rank": "q"
+     },
+     {
+      "automationId": "a-mutuelle",
+      "label": "MUTUELLE",
+      "selection": {
+       "labelPattern": "MUTUELLE"
+      },
+      "action": {
+       "tirelireId": "sante",
+       "tirelireName": "Santé",
+       "oneOff": false,
+       "state": "lock"
+      },
+      "rank": "h"
+     },
+     {
+      "automationId": "a-cafe",
+      "label": "CAFE",
+      "selection": {
+       "labelPattern": "CAFE"
+      },
+      "action": {
+       "state": "none"
+      },
+      "rank": "8"
+     },
+     {
+      "automationId": "a-halles",
+      "label": "Halles",
+      "selection": {
+       "labelPattern": "HALLES",
+       "accountId": "acc-principal",
+       "accountName": "Courant",
+       "amountMin": -20000,
+       "amountMax": 0,
+       "dateFrom": "2026-01-01",
+       "dateTo": "2026-12-31"
+      },
+      "action": {
+       "categoryId": "alimentation",
+       "categoryName": "Alimentation",
+       "state": "reconcile"
+      },
+      "rank": "3",
+      "validFrom": "2026-01-01",
+      "validTo": "2026-12-31"
+     }
+    ]
+   }
+  },
+  "budget": {
+   "commande": [
+    "budget"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "parts": [
+     "accounts",
+     "tirelires",
+     "needs",
+     "categories",
+     "plannedFlows",
+     "automations",
+     "periodStartDay",
+     "principalCushion"
+    ],
+    "fileName": "tirelire-budget-2026-03-20.json",
+    "budget": {
+     "format": "tirelire-budget",
+     "version": 11,
+     "accounts": [
+      {
+       "id": "acc-principal",
+       "name": "Courant",
+       "kind": "principal",
+       "bank": "Banque inventée",
+       "opening_balance": 150000,
+       "opening_date": "2025-12-01",
+       "tracks_settlement": false
+      },
+      {
+       "id": "livret",
+       "name": "Livret",
+       "kind": "epargne",
+       "account_number": "00012345678",
+       "opening_balance": 500000,
+       "opening_date": "2025-12-01"
+      },
+      {
+       "id": "reserve",
+       "name": "Réserve",
+       "kind": "epargne",
+       "opening_balance": 80000,
+       "opening_date": "2025-12-01",
+       "active_from": "2026-01-01"
+      },
+      {
+       "id": "joint",
+       "name": "Joint",
+       "kind": "courant",
+       "opening_balance": 0,
+       "opening_date": "2025-12-01",
+       "tracks_settlement": true,
+       "settlement_threshold": 5000,
+       "settlement_direction": "toThird"
+      },
+      {
+       "id": "voisin",
+       "name": "Compte du voisin",
+       "kind": "courant",
+       "opening_balance": 0,
+       "opening_date": "2025-12-01",
+       "tracks_settlement": true,
+       "settlement_direction": "fromThird"
+      },
+      {
+       "id": "club",
+       "name": "Compte du club",
+       "kind": "courant",
+       "opening_balance": 0,
+       "opening_date": "2025-12-01",
+       "tracks_settlement": true,
+       "settlement_direction": "both"
+      },
+      {
+       "id": "sans-solde",
+       "name": "Ancien livret",
+       "kind": "epargne",
+       "active_to": "2026-02-28"
+      }
+     ],
+     "tirelires": [
+      {
+       "id": "courses",
+       "name": "Courses",
+       "placement": [],
+       "opening_balances": [],
+       "opening_date": "2025-12-03",
+       "rollover": [
+        {
+         "mode": "none"
+        },
+        {
+         "from": "2026-02-03",
+         "mode": "unlimited"
+        },
+        {
+         "from": "2026-03-03",
+         "mode": "none"
+        }
+       ]
+      },
+      {
+       "id": "sante",
+       "name": "Santé",
+       "placement": [
+        {
+         "accountId": "livret",
+         "share": {
+          "kind": "variable"
+         }
+        }
+       ],
+       "opening_balances": [
+        {
+         "accountId": "livret",
+         "amount": 9000
+        }
+       ],
+       "opening_date": "2025-12-03",
+       "rollover": [
+        {
+         "mode": "capped",
+         "months": 3
+        },
+        {
+         "from": "2026-06-03",
+         "mode": "capped",
+         "months": 6
+        }
+       ]
+      },
+      {
+       "id": "voyage",
+       "name": "Voyage",
+       "placement": [
+        {
+         "accountId": "reserve",
+         "share": {
+          "kind": "percent",
+          "pct": 40
+         }
+        },
+        {
+         "accountId": "livret",
+         "share": {
+          "kind": "fixed",
+          "amount": 5000
+         }
+        },
+        {
+         "accountId": "acc-principal",
+         "share": {
+          "kind": "variable"
+         }
+        }
+       ],
+       "opening_balances": [
+        {
+         "accountId": "livret",
+         "amount": 60000
+        }
+       ],
+       "opening_date": "2025-12-03",
+       "rollover": [
+        {
+         "mode": "unlimited"
+        }
+       ]
+      },
+      {
+       "id": "impots",
+       "name": "Impôts",
+       "placement": [
+        {
+         "accountId": "livret",
+         "share": {
+          "kind": "variable"
+         }
+        }
+       ],
+       "opening_balances": [
+        {
+         "accountId": "livret",
+         "amount": 20000
+        }
+       ],
+       "opening_date": "2025-12-03"
+      },
+      {
+       "id": "primes",
+       "name": "Primes",
+       "placement": [
+        {
+         "accountId": "livret",
+         "share": {
+          "kind": "variable"
+         }
+        }
+       ],
+       "opening_balances": [
+        {
+         "accountId": "livret",
+         "amount": 90000
+        }
+       ],
+       "opening_date": "2025-12-03"
+      },
+      {
+       "id": "energie",
+       "name": "Énergie",
+       "placement": [
+        {
+         "accountId": "livret",
+         "share": {
+          "kind": "variable"
+         }
+        }
+       ],
+       "opening_balances": [
+        {
+         "accountId": "livret",
+         "amount": 6000
+        }
+       ],
+       "opening_date": "2025-12-03"
+      }
+     ],
+     "needs": [
+      {
+       "id": "b-courses",
+       "tirelire_id": "courses",
+       "kind": "recurring",
+       "amount": 30000,
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-01"
+       },
+       "priority": 20
+      },
+      {
+       "id": "b-sante",
+       "tirelire_id": "sante",
+       "kind": "recurring",
+       "name": "Pharmacie",
+       "amount": 3000,
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-01"
+       },
+       "priority": 20,
+       "active_from": "2026-01-03"
+      },
+      {
+       "id": "b-hebdo",
+       "tirelire_id": "sante",
+       "kind": "recurring",
+       "name": "Piscine",
+       "amount": 400,
+       "periodicity": {
+        "interval": 1,
+        "unit": "week",
+        "anchorDate": "2026-01-05"
+       },
+       "priority": 25,
+       "active_to": "2026-12-31"
+      },
+      {
+       "id": "b-jours",
+       "tirelire_id": "sante",
+       "kind": "recurring",
+       "name": "Lentilles",
+       "amount": 900,
+       "periodicity": {
+        "interval": 45,
+        "unit": "day",
+        "anchorDate": "2026-01-10"
+       },
+       "priority": 26
+      },
+      {
+       "id": "b-voyage",
+       "tirelire_id": "voyage",
+       "kind": "goal",
+       "amount": 200000,
+       "monthly_amount": 10000,
+       "priority": 40
+      },
+      {
+       "id": "b-impots",
+       "tirelire_id": "impots",
+       "kind": "dueDate",
+       "amount": 90000,
+       "periodicity": {
+        "interval": 1,
+        "unit": "year",
+        "anchorDate": "2026-10-15"
+       },
+       "priority": 10
+      },
+      {
+       "id": "b-toiture",
+       "tirelire_id": "impots",
+       "kind": "dueDate",
+       "name": "Toiture",
+       "amount": 200000,
+       "periodicity": {
+        "interval": 12,
+        "unit": "month",
+        "anchorDate": "2026-06-20"
+       },
+       "priority": 10
+      },
+      {
+       "id": "b-primes",
+       "tirelire_id": "primes",
+       "kind": "payout",
+       "amount": 15000,
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-01"
+       },
+       "priority": 30
+      },
+      {
+       "id": "b-matelas",
+       "tirelire_id": "energie",
+       "kind": "buffer",
+       "amount": 24000,
+       "periodicity": {
+        "interval": 12,
+        "unit": "month",
+        "anchorDate": "2026-01-01"
+       },
+       "priority": 15
+      }
+     ],
+     "categories": [
+      {
+       "id": "logement",
+       "name": "Logement",
+       "nature": "expense"
+      },
+      {
+       "id": "loyer",
+       "name": "Loyer",
+       "parent_id": "logement",
+       "nature": "expense"
+      },
+      {
+       "id": "alimentation",
+       "name": "Alimentation",
+       "tirelire_id": "courses",
+       "nature": "expense"
+      },
+      {
+       "id": "maison",
+       "name": "Maison",
+       "nature": "expense"
+      },
+      {
+       "id": "salaire",
+       "name": "Salaire",
+       "nature": "income"
+      }
+     ],
+     "planned_flows": [
+      {
+       "id": "f-salaire",
+       "name": "Salaire",
+       "kind": "income",
+       "amount": 260000,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-05"
+       },
+       "date_window_days": 5,
+       "label_pattern": "SALAIRE ATELIER",
+       "action": {
+        "categoryId": "salaire"
+       }
+      },
+      {
+       "id": "f-prime",
+       "name": "Prime",
+       "kind": "income",
+       "amount": 60000,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 6,
+        "unit": "month",
+        "anchorDate": "2026-06-25"
+       },
+       "date_window_days": 5,
+       "variable": true,
+       "action": {
+        "tirelireId": "primes"
+       }
+      },
+      {
+       "id": "f-loyer",
+       "name": "Loyer",
+       "kind": "fixedCharge",
+       "amount": -70000,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-06"
+       },
+       "date_window_days": 5,
+       "amount_tolerance": {
+        "abs": 500,
+        "pct": 5
+       },
+       "label_pattern": "BAILLEUR INVENTE",
+       "variable": false,
+       "action": {
+        "categoryId": "loyer",
+        "state": "lock"
+       }
+      },
+      {
+       "id": "f-cantine",
+       "name": "Cantine",
+       "kind": "fixedCharge",
+       "amount": -5500,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-28",
+        "months": [
+         1,
+         2,
+         3,
+         4,
+         5,
+         6,
+         9,
+         10,
+         11,
+         12
+        ]
+       },
+       "date_window_days": 5,
+       "active_from": "2026-01-01",
+       "active_to": "2026-12-31"
+      },
+      {
+       "id": "f-energie",
+       "name": "Énergie",
+       "kind": "fixedCharge",
+       "amount": -8000,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-11"
+       },
+       "date_window_days": 5,
+       "amount_tolerance": {
+        "pct": 60
+       },
+       "label_pattern": "ENERGIE INVENTEE",
+       "buffer_tirelire_id": "energie"
+      },
+      {
+       "id": "f-marche",
+       "name": "Marché",
+       "kind": "fixedCharge",
+       "amount": -1500,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 2,
+        "unit": "week",
+        "anchorDate": "2026-01-10"
+       },
+       "date_window_days": 5,
+       "action": {
+        "state": "reconcile",
+        "allocation": [
+         {
+          "categoryId": "alimentation",
+          "share": {
+           "kind": "percent",
+           "pct": 80
+          }
+         },
+         {
+          "share": {
+           "kind": "variable"
+          }
+         }
+        ]
+       }
+      },
+      {
+       "id": "f-licence",
+       "name": "Licence",
+       "kind": "fixedCharge",
+       "amount": -4500,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 1,
+        "unit": "year",
+        "anchorDate": "2026-09-12"
+       },
+       "date_window_days": 5
+      },
+      {
+       "id": "f-parcmetre",
+       "name": "Parcmètre",
+       "kind": "fixedCharge",
+       "amount": -200,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 10,
+        "unit": "day",
+        "anchorDate": "2026-01-04"
+       },
+       "date_window_days": 5
+      },
+      {
+       "id": "f-impots",
+       "name": "Taxe",
+       "kind": "dueDate",
+       "amount": -90000,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 12,
+        "unit": "month",
+        "anchorDate": "2026-10-15"
+       },
+       "date_window_days": 5,
+       "action": {
+        "tirelireId": "impots"
+       }
+      },
+      {
+       "id": "f-toiture",
+       "name": "Toiture",
+       "kind": "dueDate",
+       "amount": -200000,
+       "account_id": "acc-principal",
+       "periodicity": {
+        "interval": 12,
+        "unit": "month",
+        "anchorDate": "2026-06-20"
+       },
+       "date_window_days": 5,
+       "action": {
+        "tirelireId": "impots"
+       }
+      },
+      {
+       "id": "f-ordre-livret",
+       "name": "Virement Livret",
+       "kind": "transfer",
+       "amount": -25000,
+       "account_id": "acc-principal",
+       "counterpart_account_id": "livret",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-07"
+       },
+       "date_window_days": 5,
+       "amount_tolerance": {
+        "pct": 20
+       },
+       "label_pattern": "EPARGNE MENSUELLE",
+       "action": {
+        "allocation": [
+         {
+          "tirelireId": "impots",
+          "share": {
+           "kind": "fixed",
+           "amount": -15000
+          }
+         },
+         {
+          "tirelireId": "sante",
+          "share": {
+           "kind": "fixed",
+           "amount": -3000
+          }
+         },
+         {
+          "tirelireId": "voyage",
+          "share": {
+           "kind": "variable"
+          }
+         }
+        ]
+       },
+       "kept": {
+        "amount": 31515,
+        "parts": [
+         {
+          "tirelireId": "impots",
+          "amount": 24167
+         },
+         {
+          "tirelireId": "sante",
+          "amount": 5348
+         }
+        ]
+       }
+      },
+      {
+       "id": "f-ordre-reserve",
+       "name": "Virement Réserve",
+       "kind": "transfer",
+       "amount": -6000,
+       "account_id": "acc-principal",
+       "counterpart_account_id": "reserve",
+       "periodicity": {
+        "interval": 1,
+        "unit": "month",
+        "anchorDate": "2026-01-09"
+       },
+       "date_window_days": 5,
+       "action": {
+        "allocation": [
+         {
+          "tirelireId": "voyage",
+          "share": {
+           "kind": "fixed",
+           "amount": -6000
+          }
+         }
+        ]
+       }
+      }
+     ],
+     "automations": [
+      {
+       "id": "a-avoir",
+       "selection": {
+        "labelPattern": "AVOIR"
+       },
+       "action": {
+        "allocation": [
+         {
+          "categoryId": "maison",
+          "share": {
+           "kind": "fixed",
+           "amount": 500
+          }
+         },
+         {
+          "tirelireId": "courses",
+          "share": {
+           "kind": "percent",
+           "pct": 20
+          }
+         },
+         {
+          "share": {
+           "kind": "variable"
+          }
+         }
+        ],
+        "state": "unlock"
+       }
+      },
+      {
+       "id": "a-mutuelle",
+       "selection": {
+        "labelPattern": "MUTUELLE"
+       },
+       "action": {
+        "tirelireId": "sante",
+        "oneOff": false,
+        "state": "lock"
+       }
+      },
+      {
+       "id": "a-cafe",
+       "selection": {
+        "labelPattern": "CAFE"
+       },
+       "action": {
+        "state": "none"
+       }
+      },
+      {
+       "id": "a-halles",
+       "name": "Halles",
+       "selection": {
+        "labelPattern": "HALLES",
+        "accountId": "acc-principal",
+        "amountMin": -20000,
+        "amountMax": 0,
+        "dateFrom": "2026-01-01",
+        "dateTo": "2026-12-31"
+       },
+       "action": {
+        "categoryId": "alimentation",
+        "state": "reconcile"
+       },
+       "valid_from": "2026-01-01",
+       "valid_to": "2026-12-31"
+      }
+     ],
+     "settings": {
+      "periodStartDay": 3,
+      "principalCushion": 30000
+     }
+    }
+   }
+  },
+  "rapport general": {
+   "commande": [
+    "rapport",
+    "--patron",
+    "general"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "pattern": {
+     "id": "general",
+     "name": "Rapport général",
+     "description": "Ce qu’il faut mettre en place à la banque pour suivre le plan, ce que les comptes disent de l’usage de l’argent, et ce qu’il y aurait à ajuster.",
+     "blocks": [
+      {
+       "block": "incomeSplit"
+      },
+      {
+       "block": "standingTransfers"
+      },
+      {
+       "block": "oneOffTransfers"
+      },
+      {
+       "block": "upcomingDueDates"
+      },
+      {
+       "block": "goalProgress"
+      },
+      {
+       "block": "durationTotals"
+      },
+      {
+       "block": "tirelireTransfers"
+      },
+      {
+       "block": "regularTransfers"
+      },
+      {
+       "block": "categorySpending"
+      },
+      {
+       "block": "budgetComparison"
+      },
+      {
+       "block": "transfersToConfirm"
+      },
+      {
+       "block": "missingFlows"
+      },
+      {
+       "block": "adjustments"
+      }
+     ]
+    },
+    "origin": {
+     "kind": "provided"
+    },
+    "headline": {
+     "state": "toDo",
+     "blocks": [
+      {
+       "block": "standingTransfers",
+       "name": "Virements permanents",
+       "actions": 1
+      },
+      {
+       "block": "oneOffTransfers",
+       "name": "À faire une seule fois",
+       "actions": 8
+      },
+      {
+       "block": "adjustments",
+       "name": "Montants du budget à revoir",
+       "actions": 6
+      }
+     ],
+     "missing": []
+    },
+    "blocks": [
+     {
+      "block": "incomeSplit",
+      "name": "Répartition des revenus prévus",
+      "part": "bank",
+      "options": {},
+      "status": "read",
+      "values": {
+       "period": {
+        "start": "2026-03-03",
+        "end": "2026-04-02",
+        "label": "mars 2026",
+        "key": "2026-03"
+       },
+       "incomes": 260000,
+       "fixedCharges": 87100,
+       "requested": 56515,
+       "funded": 56515,
+       "margin": 116385,
+       "cushion": 30000,
+       "underCushion": false
+      },
+      "missing": [],
+      "actions": 0
+     },
+     {
+      "block": "standingTransfers",
+      "name": "Virements permanents",
+      "part": "bank",
+      "options": {},
+      "status": "read",
+      "values": {
+       "accounts": [
+        {
+         "accountId": "livret",
+         "accountName": "Livret",
+         "requested": 31515,
+         "breakdown": [
+          {
+           "tirelireId": "sante",
+           "tirelireName": "Santé",
+           "cruise": 5348
+          },
+          {
+           "tirelireId": "impots",
+           "tirelireName": "Impôts",
+           "cruise": 24167
+          },
+          {
+           "tirelireId": "energie",
+           "tirelireName": "Énergie",
+           "cruise": 2000
+          }
+         ],
+         "charges": null,
+         "order": {
+          "state": "kept",
+          "recordedAmount": 25000,
+          "recorded": [
+           {
+            "flowId": "f-ordre-livret",
+            "flowName": "Virement Livret",
+            "amount": 25000,
+            "instruction": {
+             "label": "EPARGNE MENSUELLE",
+             "day": 7,
+             "periodicity": {
+              "interval": 1,
+              "unit": "month",
+              "anchorDate": "2026-01-07"
+             },
+             "windowDays": 5
+            }
+           }
+          ],
+          "signaledParts": [
+           {
+            "tirelireId": "impots",
+            "tirelireName": "Impôts",
+            "requested": 24167
+           },
+           {
+            "tirelireId": "sante",
+            "tirelireName": "Santé",
+            "requested": 5348
+           }
+          ]
+         }
+        },
+        {
+         "accountId": "reserve",
+         "accountName": "Réserve",
+         "requested": 4000,
+         "breakdown": [
+          {
+           "tirelireId": "voyage",
+           "tirelireName": "Voyage",
+           "cruise": 4000
+          }
+         ],
+         "charges": null,
+         "order": {
+          "state": "toChange",
+          "recordedAmount": 6000,
+          "recorded": [
+           {
+            "flowId": "f-ordre-reserve",
+            "flowName": "Virement Réserve",
+            "amount": 6000,
+            "instruction": {
+             "day": 9,
+             "periodicity": {
+              "interval": 1,
+              "unit": "month",
+              "anchorDate": "2026-01-09"
+             },
+             "windowDays": 5
+            }
+           }
+          ],
+          "signaledParts": [
+           {
+            "tirelireId": "voyage",
+            "tirelireName": "Voyage",
+            "requested": 4000
+           }
+          ],
+          "proposed": {
+           "amount": 4000,
+           "instruction": {
+            "day": 9,
+            "periodicity": {
+             "interval": 1,
+             "unit": "month",
+             "anchorDate": "2026-01-09"
+            },
+            "windowDays": 5
+           }
+          }
+         }
+        }
+       ],
+       "counts": {
+        "toUpdate": 1,
+        "inPlace": 0,
+        "kept": 1
+       }
+      },
+      "missing": [],
+      "actions": 1
+     },
+     {
+      "block": "oneOffTransfers",
+      "name": "À faire une seule fois",
+      "part": "bank",
+      "options": {},
+      "status": "read",
+      "values": {
+       "transfers": [
+        {
+         "kind": "exceptional",
+         "status": "todo",
+         "tirelireId": "impots",
+         "tirelireName": "Impôts",
+         "fromAccountId": "acc-principal",
+         "fromAccountName": "Courant",
+         "toAccountId": "livret",
+         "toAccountName": "Livret",
+         "amount": 72501
+        },
+        {
+         "kind": "exceptional",
+         "status": "todo",
+         "tirelireId": "sante",
+         "tirelireName": "Santé",
+         "fromAccountId": "acc-principal",
+         "fromAccountName": "Courant",
+         "toAccountId": "livret",
+         "toAccountName": "Livret",
+         "amount": 10992
+        },
+        {
+         "kind": "exceptional",
+         "status": "todo",
+         "tirelireId": "energie",
+         "tirelireName": "Énergie",
+         "fromAccountId": "acc-principal",
+         "fromAccountName": "Courant",
+         "toAccountId": "livret",
+         "toAccountName": "Livret",
+         "amount": 6000
+        },
+        {
+         "kind": "toReturn",
+         "status": "todo",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 318948
+        },
+        {
+         "kind": "toReturn",
+         "status": "todo",
+         "fromAccountId": "reserve",
+         "fromAccountName": "Réserve",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 80000
+        },
+        {
+         "kind": "back",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 15000,
+         "status": "todo",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        },
+        {
+         "kind": "back",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 60000,
+         "status": "todo",
+         "tirelireId": "primes",
+         "tirelireName": "Primes"
+        },
+        {
+         "kind": "betweenAccounts",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "reserve",
+         "toAccountName": "Réserve",
+         "amount": 40000,
+         "status": "todo",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        }
+       ]
+      },
+      "missing": [],
+      "actions": 8
+     },
+     {
+      "block": "upcomingDueDates",
+      "name": "Prochaines échéances",
+      "part": "bank",
+      "options": {},
+      "status": "read",
+      "values": {
+       "dueDates": [
+        {
+         "needId": "b-toiture",
+         "needName": "Toiture",
+         "name": "Toiture",
+         "tirelireId": "impots",
+         "tirelireName": "Impôts",
+         "dueDate": "2026-06-20",
+         "amount": 200000,
+         "held": 2501
+        },
+        {
+         "needId": "b-impots",
+         "needName": "Impôts",
+         "name": "Impôts",
+         "tirelireId": "impots",
+         "tirelireName": "Impôts",
+         "dueDate": "2026-10-15",
+         "amount": 90000,
+         "held": 90000
+        }
+       ]
+      },
+      "missing": [],
+      "actions": 0
+     },
+     {
+      "block": "goalProgress",
+      "name": "Avancement des objectifs",
+      "part": "bank",
+      "options": {
+       "countSpent": false
+      },
+      "status": "read",
+      "values": {
+       "goals": [
+        {
+         "needId": "b-voyage",
+         "needName": "Voyage",
+         "name": "Voyage",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage",
+         "target": 200000,
+         "held": 100000,
+         "spent": 0,
+         "remaining": 100000,
+         "perPeriod": 10000,
+         "reached": false,
+         "reachedOn": {
+          "start": "2027-01-03",
+          "end": "2027-02-02",
+          "label": "janvier 2027",
+          "key": "2027-01"
+         },
+         "periodsLeft": 10,
+         "endsOn": null
+        }
+       ],
+       "note": "La date suit les dotations que le budget déclare et ne suppose aucune dépense à venir."
+      },
+      "missing": [],
+      "actions": 0
+     },
+     {
+      "block": "adjustments",
+      "name": "Montants du budget à revoir",
+      "part": "toAdjust",
+      "options": {},
+      "status": "read",
+      "values": {
+       "dueDates": [
+        {
+         "code": "dueDateShortfall",
+         "needId": "b-toiture",
+         "needName": "Toiture",
+         "tirelireId": "impots",
+         "name": "Toiture",
+         "tirelireName": "Impôts",
+         "dueDate": "2026-06-20",
+         "amount": 10835,
+         "cruise": 16667,
+         "proposal": [
+          {
+           "date": "2026-03-03",
+           "amount": 2708
+          },
+          {
+           "date": "2026-04-03",
+           "amount": 2708
+          },
+          {
+           "date": "2026-05-03",
+           "amount": 2708
+          },
+          {
+           "date": "2026-06-03",
+           "amount": 2711
+          }
+         ],
+         "signaledIn": [
+          "2026-03",
+          "2026-04",
+          "2026-05",
+          "2026-06"
+         ],
+         "inReading": true,
+         "message": "Il manquera 108,35 € le 20 juin 2026 pour « Toiture » dans « Impôts », en plus des virements permanents. Il vous est proposé de le lisser : 27,08 € le 3 mars 2026, 27,08 € le 3 avr. 2026, 27,08 € le 3 mai 2026, 27,11 € le 3 juin 2026."
+        },
+        {
+         "code": "dueDateShortfall",
+         "needId": "b-impots",
+         "needName": "Impôts",
+         "tirelireId": "impots",
+         "name": "Impôts",
+         "tirelireName": "Impôts",
+         "dueDate": "2026-10-15",
+         "amount": 4167,
+         "cruise": 7500,
+         "proposal": [
+          {
+           "date": "2026-03-03",
+           "amount": 520
+          },
+          {
+           "date": "2026-04-03",
+           "amount": 520
+          },
+          {
+           "date": "2026-05-03",
+           "amount": 520
+          },
+          {
+           "date": "2026-06-03",
+           "amount": 520
+          },
+          {
+           "date": "2026-07-03",
+           "amount": 520
+          },
+          {
+           "date": "2026-08-03",
+           "amount": 520
+          },
+          {
+           "date": "2026-09-03",
+           "amount": 520
+          },
+          {
+           "date": "2026-10-03",
+           "amount": 527
+          }
+         ],
+         "signaledIn": [
+          "2026-03",
+          "2026-04",
+          "2026-05",
+          "2026-06"
+         ],
+         "inReading": false,
+         "message": "Il manquera 41,67 € le 15 oct. 2026 pour « Impôts », en plus des virements permanents. Il vous est proposé de le lisser : 5,20 € le 3 mars 2026, 5,20 € le 3 avr. 2026, 5,20 € le 3 mai 2026, 5,20 € le 3 juin 2026, 5,20 € le 3 juil. 2026, 5,20 € le 3 août 2026, 5,20 € le 3 sept. 2026, 5,27 € le 3 oct. 2026."
+        }
+       ],
+       "shortfalls": [
+        {
+         "period": {
+          "start": "2026-06-03",
+          "end": "2026-07-02",
+          "label": "juin 2026",
+          "key": "2026-06"
+         },
+         "kind": "tirelire",
+         "id": "impots",
+         "name": "Impôts",
+         "amount": -10835,
+         "date": "2026-06-20",
+         "recurs": 0
+        },
+        {
+         "period": {
+          "start": "2026-06-03",
+          "end": "2026-07-02",
+          "label": "juin 2026",
+          "key": "2026-06"
+         },
+         "kind": "tirelire",
+         "id": "primes",
+         "name": "Primes",
+         "amount": -15000,
+         "date": "2026-06-03",
+         "recurs": 0
+        }
+       ],
+       "awaitingReserves": [],
+       "lifestyle": [],
+       "proposals": [],
+       "warnings": [
+        {
+         "code": "principalOverdrawn",
+         "period": {
+          "start": "2026-03-03",
+          "end": "2026-04-02",
+          "label": "mars 2026",
+          "key": "2026-03"
+         },
+         "message": "Les dotations dépassent ce que le compte principal contient : le non affecté est négatif.",
+         "accountId": "acc-principal",
+         "accountName": "Courant",
+         "unallocated": -11008
+        },
+        {
+         "code": "payoutShort",
+         "period": {
+          "start": "2026-06-03",
+          "end": "2026-07-02",
+          "label": "juin 2026",
+          "key": "2026-06"
+         },
+         "message": "La réserve de « Primes » ne porte plus sa part déclarée.",
+         "needId": "b-primes",
+         "needName": "Primes",
+         "tirelireId": "primes",
+         "tirelireName": "Primes",
+         "held": 0,
+         "cruise": 15000
+        }
+       ]
+      },
+      "missing": [],
+      "actions": 6
+     }
+    ],
+    "leftAside": [],
+    "actions": 15,
+    "silent": [
+     {
+      "block": "durationTotals"
+     },
+     {
+      "block": "tirelireTransfers"
+     },
+     {
+      "block": "regularTransfers"
+     },
+     {
+      "block": "categorySpending"
+     },
+     {
+      "block": "budgetComparison"
+     },
+     {
+      "block": "transfersToConfirm"
+     },
+     {
+      "block": "missingFlows"
+     }
+    ]
+   }
+  },
+  "rapport works": {
+   "commande": [
+    "rapport",
+    "--patron",
+    "works",
+    "--tirelires",
+    "voyage"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "pattern": {
+     "id": "works",
+     "name": "Travaux",
+     "description": "Combien est mis de côté, combien est dépensé, ce qui reste à réunir, et quand ce sera réuni au rythme du budget.",
+     "blocks": [
+      {
+       "block": "goalProgress",
+       "options": {
+        "countSpent": true
+       }
+      },
+      {
+       "block": "durationTotals",
+       "options": {
+        "periods": "all"
+       }
+      },
+      {
+       "block": "categorySpending",
+       "options": {
+        "periods": "all"
+       }
+      },
+      {
+       "block": "tirelireTransfers",
+       "options": {
+        "periods": "all"
+       }
+      },
+      {
+       "block": "upcomingDueDates"
+      },
+      {
+       "block": "standingTransfers"
+      },
+      {
+       "block": "oneOffTransfers"
+      },
+      {
+       "block": "adjustments"
+      }
+     ],
+     "scope": {
+      "tirelires": [
+       "voyage"
+      ]
+     }
+    },
+    "origin": {
+     "kind": "provided"
+    },
+    "headline": {
+     "state": "toDo",
+     "blocks": [
+      {
+       "block": "oneOffTransfers",
+       "name": "À faire une seule fois",
+       "actions": 2
+      }
+     ],
+     "missing": []
+    },
+    "blocks": [
+     {
+      "block": "goalProgress",
+      "name": "Avancement des objectifs",
+      "part": "bank",
+      "options": {
+       "countSpent": true
+      },
+      "status": "read",
+      "values": {
+       "goals": [
+        {
+         "needId": "b-voyage",
+         "needName": "Voyage",
+         "name": "Voyage",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage",
+         "target": 200000,
+         "held": 100000,
+         "spent": 0,
+         "remaining": 100000,
+         "perPeriod": 10000,
+         "reached": false,
+         "reachedOn": {
+          "start": "2027-01-03",
+          "end": "2027-02-02",
+          "label": "janvier 2027",
+          "key": "2027-01"
+         },
+         "periodsLeft": 10,
+         "endsOn": null
+        }
+       ],
+       "note": "La date suit les dotations que le budget déclare et ne suppose aucune dépense à venir."
+      },
+      "missing": [],
+      "actions": 0
+     },
+     {
+      "block": "standingTransfers",
+      "name": "Virements permanents",
+      "part": "bank",
+      "options": {},
+      "status": "read",
+      "values": {
+       "accounts": [
+        {
+         "accountId": "reserve",
+         "accountName": "Réserve",
+         "requested": 4000,
+         "breakdown": [
+          {
+           "tirelireId": "voyage",
+           "tirelireName": "Voyage",
+           "cruise": 4000
+          }
+         ],
+         "charges": null
+        }
+       ],
+       "counts": {
+        "toUpdate": 0,
+        "inPlace": 0,
+        "kept": 0
+       }
+      },
+      "missing": [],
+      "actions": 0
+     },
+     {
+      "block": "oneOffTransfers",
+      "name": "À faire une seule fois",
+      "part": "bank",
+      "options": {},
+      "status": "read",
+      "values": {
+       "transfers": [
+        {
+         "kind": "back",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 15000,
+         "status": "todo",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        },
+        {
+         "kind": "betweenAccounts",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "reserve",
+         "toAccountName": "Réserve",
+         "amount": 40000,
+         "status": "todo",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        }
+       ]
+      },
+      "missing": [],
+      "actions": 2
+     }
+    ],
+    "leftAside": [],
+    "actions": 2,
+    "silent": [
+     {
+      "block": "durationTotals"
+     },
+     {
+      "block": "categorySpending"
+     },
+     {
+      "block": "tirelireTransfers"
+     },
+     {
+      "block": "upcomingDueDates"
+     },
+     {
+      "block": "adjustments"
+     }
+    ]
+   }
+  },
+  "rapport rental": {
+   "commande": [
+    "rapport",
+    "--patron",
+    "rental",
+    "--categories",
+    "logement"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "pattern": {
+     "id": "rental",
+     "name": "Gestion immobilière",
+     "description": "Ce que le bien rapporte et coûte, crédit compris (l’argent entré moins l’argent sorti, pas un résultat fiscal), par période et sur l’année ; les loyers attendus et non reçus ; les échéances à venir.",
+     "blocks": [
+      {
+       "block": "durationTotals",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "missingFlows",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "categorySpending",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "budgetComparison",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "upcomingDueDates"
+      },
+      {
+       "block": "standingTransfers"
+      },
+      {
+       "block": "oneOffTransfers"
+      },
+      {
+       "block": "adjustments"
+      }
+     ],
+     "scope": {
+      "categories": [
+       "logement"
+      ]
+     }
+    },
+    "origin": {
+     "kind": "provided"
+    },
+    "headline": {
+     "state": "nothingKnown",
+     "blocks": [],
+     "missing": []
+    },
+    "blocks": [],
+    "leftAside": [],
+    "actions": 0,
+    "silent": [
+     {
+      "block": "durationTotals"
+     },
+     {
+      "block": "missingFlows"
+     },
+     {
+      "block": "categorySpending"
+     },
+     {
+      "block": "budgetComparison"
+     },
+     {
+      "block": "upcomingDueDates"
+     },
+     {
+      "block": "standingTransfers"
+     },
+     {
+      "block": "oneOffTransfers"
+     },
+     {
+      "block": "adjustments"
+     }
+    ]
+   }
+  },
+  "rapport children": {
+   "commande": [
+    "rapport",
+    "--patron",
+    "children",
+    "--categories",
+    "alimentation",
+    "--flux",
+    "f-cantine"
+   ],
+   "rendu": {
+    "readingDate": "2026-03-20",
+    "pattern": {
+     "id": "children",
+     "name": "Enfants",
+     "description": "Ce que coûtent les activités, la scolarité et l’épargne, par période et sur l’année ; les échéances à venir.",
+     "blocks": [
+      {
+       "block": "durationTotals",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "categorySpending",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "budgetComparison",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "upcomingDueDates"
+      },
+      {
+       "block": "goalProgress"
+      },
+      {
+       "block": "regularTransfers",
+       "options": {
+        "periods": 12
+       }
+      },
+      {
+       "block": "tirelireTransfers",
+       "options": {
+        "periods": "all"
+       }
+      },
+      {
+       "block": "standingTransfers"
+      },
+      {
+       "block": "adjustments"
+      }
+     ],
+     "scope": {
+      "categories": [
+       "alimentation"
+      ],
+      "flows": [
+       "f-cantine"
+      ]
+     }
+    },
+    "origin": {
+     "kind": "provided"
+    },
+    "headline": {
+     "state": "nothingKnown",
+     "blocks": [],
+     "missing": []
+    },
+    "blocks": [],
+    "leftAside": [],
+    "actions": 0,
+    "silent": [
+     {
+      "block": "durationTotals"
+     },
+     {
+      "block": "categorySpending"
+     },
+     {
+      "block": "budgetComparison"
+     },
+     {
+      "block": "upcomingDueDates"
+     },
+     {
+      "block": "goalProgress"
+     },
+     {
+      "block": "regularTransfers"
+     },
+     {
+      "block": "tirelireTransfers"
+     },
+     {
+      "block": "standingTransfers"
+     },
+     {
+      "block": "adjustments"
+     }
+    ]
+   }
+  }
+ }
+}

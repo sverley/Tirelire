@@ -421,8 +421,8 @@ describe('[niveau 1] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
   });
 
   it('7. apparier une paire proposée ; désigner un virement vers un compte : verrouillée, appariée au seul candidat', async () => {
-    await memesLignes(FABRIQUE, ['apparier', '--debit', 'op-vir-1', '--credit', 'op-vir-2'], (l) => acceptInternalTransfer(l, { debitId: 'op-vir-1', creditId: 'op-vir-2' }));
-    const doc = await memesLignes(FABRIQUE, ['designer-virement', '--operation', 'op-vir-1', '--compte', 'acc-livret'], (l) => designateTransfer(l, 'op-vir-1', 'acc-livret'));
+    await memesLignes(FABRIQUE, ['apparier', '--debit', 'op-vir-1', '--credit', 'op-vir-2', '--laisser-non-affecte'], (l) => acceptInternalTransfer(l, { debitId: 'op-vir-1', creditId: 'op-vir-2' }));
+    const doc = await memesLignes(FABRIQUE, ['designer-virement', '--operation', 'op-vir-1', '--compte', 'acc-livret', '--laisser-non-affecte'], (l) => designateTransfer(l, 'op-vir-1', 'acc-livret'));
     expect(doc['paired']).toBe('op-vir-2');
     expect((await proposer(FABRIQUE, ['apparier', '--debit', 'op-gaz', '--credit', 'op-vir-2'])).code).toBe(1);
   });

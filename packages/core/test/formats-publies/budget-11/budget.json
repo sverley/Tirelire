@@ -1,0 +1,701 @@
+{
+ "format": "tirelire-budget",
+ "version": 11,
+ "accounts": [
+  {
+   "id": "acc-principal",
+   "name": "Courant",
+   "kind": "principal",
+   "bank": "Banque inventée",
+   "opening_balance": 150000,
+   "opening_date": "2025-12-01",
+   "tracks_settlement": false
+  },
+  {
+   "id": "livret",
+   "name": "Livret",
+   "kind": "epargne",
+   "account_number": "00012345678",
+   "opening_balance": 500000,
+   "opening_date": "2025-12-01"
+  },
+  {
+   "id": "reserve",
+   "name": "Réserve",
+   "kind": "epargne",
+   "opening_balance": 80000,
+   "opening_date": "2025-12-01",
+   "active_from": "2026-01-01"
+  },
+  {
+   "id": "joint",
+   "name": "Joint",
+   "kind": "courant",
+   "opening_balance": 0,
+   "opening_date": "2025-12-01",
+   "tracks_settlement": true,
+   "settlement_threshold": 5000,
+   "settlement_direction": "toThird"
+  },
+  {
+   "id": "voisin",
+   "name": "Compte du voisin",
+   "kind": "courant",
+   "opening_balance": 0,
+   "opening_date": "2025-12-01",
+   "tracks_settlement": true,
+   "settlement_direction": "fromThird"
+  },
+  {
+   "id": "club",
+   "name": "Compte du club",
+   "kind": "courant",
+   "opening_balance": 0,
+   "opening_date": "2025-12-01",
+   "tracks_settlement": true,
+   "settlement_direction": "both"
+  },
+  {
+   "id": "sans-solde",
+   "name": "Ancien livret",
+   "kind": "epargne",
+   "active_to": "2026-02-28"
+  }
+ ],
+ "tirelires": [
+  {
+   "id": "courses",
+   "name": "Courses",
+   "placement": [],
+   "opening_balances": [],
+   "opening_date": "2025-12-03",
+   "rollover": [
+    {
+     "mode": "none"
+    },
+    {
+     "from": "2026-02-03",
+     "mode": "unlimited"
+    },
+    {
+     "from": "2026-03-03",
+     "mode": "none"
+    }
+   ]
+  },
+  {
+   "id": "sante",
+   "name": "Santé",
+   "placement": [
+    {
+     "accountId": "livret",
+     "share": {
+      "kind": "variable"
+     }
+    }
+   ],
+   "opening_balances": [
+    {
+     "accountId": "livret",
+     "amount": 9000
+    }
+   ],
+   "opening_date": "2025-12-03",
+   "rollover": [
+    {
+     "mode": "capped",
+     "months": 3
+    },
+    {
+     "from": "2026-06-03",
+     "mode": "capped",
+     "months": 6
+    }
+   ]
+  },
+  {
+   "id": "voyage",
+   "name": "Voyage",
+   "placement": [
+    {
+     "accountId": "reserve",
+     "share": {
+      "kind": "percent",
+      "pct": 40
+     }
+    },
+    {
+     "accountId": "livret",
+     "share": {
+      "kind": "fixed",
+      "amount": 5000
+     }
+    },
+    {
+     "accountId": "acc-principal",
+     "share": {
+      "kind": "variable"
+     }
+    }
+   ],
+   "opening_balances": [
+    {
+     "accountId": "livret",
+     "amount": 60000
+    }
+   ],
+   "opening_date": "2025-12-03",
+   "rollover": [
+    {
+     "mode": "unlimited"
+    }
+   ]
+  },
+  {
+   "id": "impots",
+   "name": "Impôts",
+   "placement": [
+    {
+     "accountId": "livret",
+     "share": {
+      "kind": "variable"
+     }
+    }
+   ],
+   "opening_balances": [
+    {
+     "accountId": "livret",
+     "amount": 20000
+    }
+   ],
+   "opening_date": "2025-12-03"
+  },
+  {
+   "id": "primes",
+   "name": "Primes",
+   "placement": [
+    {
+     "accountId": "livret",
+     "share": {
+      "kind": "variable"
+     }
+    }
+   ],
+   "opening_balances": [
+    {
+     "accountId": "livret",
+     "amount": 90000
+    }
+   ],
+   "opening_date": "2025-12-03"
+  },
+  {
+   "id": "energie",
+   "name": "Énergie",
+   "placement": [
+    {
+     "accountId": "livret",
+     "share": {
+      "kind": "variable"
+     }
+    }
+   ],
+   "opening_balances": [
+    {
+     "accountId": "livret",
+     "amount": 6000
+    }
+   ],
+   "opening_date": "2025-12-03"
+  }
+ ],
+ "needs": [
+  {
+   "id": "b-courses",
+   "tirelire_id": "courses",
+   "kind": "recurring",
+   "amount": 30000,
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-01"
+   },
+   "priority": 20
+  },
+  {
+   "id": "b-sante",
+   "tirelire_id": "sante",
+   "kind": "recurring",
+   "name": "Pharmacie",
+   "amount": 3000,
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-01"
+   },
+   "priority": 20,
+   "active_from": "2026-01-03"
+  },
+  {
+   "id": "b-hebdo",
+   "tirelire_id": "sante",
+   "kind": "recurring",
+   "name": "Piscine",
+   "amount": 400,
+   "periodicity": {
+    "interval": 1,
+    "unit": "week",
+    "anchorDate": "2026-01-05"
+   },
+   "priority": 25,
+   "active_to": "2026-12-31"
+  },
+  {
+   "id": "b-jours",
+   "tirelire_id": "sante",
+   "kind": "recurring",
+   "name": "Lentilles",
+   "amount": 900,
+   "periodicity": {
+    "interval": 45,
+    "unit": "day",
+    "anchorDate": "2026-01-10"
+   },
+   "priority": 26
+  },
+  {
+   "id": "b-voyage",
+   "tirelire_id": "voyage",
+   "kind": "goal",
+   "amount": 200000,
+   "monthly_amount": 10000,
+   "priority": 40
+  },
+  {
+   "id": "b-impots",
+   "tirelire_id": "impots",
+   "kind": "dueDate",
+   "amount": 90000,
+   "periodicity": {
+    "interval": 1,
+    "unit": "year",
+    "anchorDate": "2026-10-15"
+   },
+   "priority": 10
+  },
+  {
+   "id": "b-toiture",
+   "tirelire_id": "impots",
+   "kind": "dueDate",
+   "name": "Toiture",
+   "amount": 200000,
+   "periodicity": {
+    "interval": 12,
+    "unit": "month",
+    "anchorDate": "2026-06-20"
+   },
+   "priority": 10
+  },
+  {
+   "id": "b-primes",
+   "tirelire_id": "primes",
+   "kind": "payout",
+   "amount": 15000,
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-01"
+   },
+   "priority": 30
+  },
+  {
+   "id": "b-matelas",
+   "tirelire_id": "energie",
+   "kind": "buffer",
+   "amount": 24000,
+   "periodicity": {
+    "interval": 12,
+    "unit": "month",
+    "anchorDate": "2026-01-01"
+   },
+   "priority": 15
+  }
+ ],
+ "categories": [
+  {
+   "id": "logement",
+   "name": "Logement",
+   "nature": "expense"
+  },
+  {
+   "id": "loyer",
+   "name": "Loyer",
+   "parent_id": "logement",
+   "nature": "expense"
+  },
+  {
+   "id": "alimentation",
+   "name": "Alimentation",
+   "tirelire_id": "courses",
+   "nature": "expense"
+  },
+  {
+   "id": "maison",
+   "name": "Maison",
+   "nature": "expense"
+  },
+  {
+   "id": "salaire",
+   "name": "Salaire",
+   "nature": "income"
+  }
+ ],
+ "planned_flows": [
+  {
+   "id": "f-salaire",
+   "name": "Salaire",
+   "kind": "income",
+   "amount": 260000,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-05"
+   },
+   "date_window_days": 5,
+   "label_pattern": "SALAIRE ATELIER",
+   "action": {
+    "categoryId": "salaire"
+   }
+  },
+  {
+   "id": "f-prime",
+   "name": "Prime",
+   "kind": "income",
+   "amount": 60000,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 6,
+    "unit": "month",
+    "anchorDate": "2026-06-25"
+   },
+   "date_window_days": 5,
+   "variable": true,
+   "action": {
+    "tirelireId": "primes"
+   }
+  },
+  {
+   "id": "f-loyer",
+   "name": "Loyer",
+   "kind": "fixedCharge",
+   "amount": -70000,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-06"
+   },
+   "date_window_days": 5,
+   "amount_tolerance": {
+    "abs": 500,
+    "pct": 5
+   },
+   "label_pattern": "BAILLEUR INVENTE",
+   "variable": false,
+   "action": {
+    "categoryId": "loyer",
+    "state": "lock"
+   }
+  },
+  {
+   "id": "f-cantine",
+   "name": "Cantine",
+   "kind": "fixedCharge",
+   "amount": -5500,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-28",
+    "months": [
+     1,
+     2,
+     3,
+     4,
+     5,
+     6,
+     9,
+     10,
+     11,
+     12
+    ]
+   },
+   "date_window_days": 5,
+   "active_from": "2026-01-01",
+   "active_to": "2026-12-31"
+  },
+  {
+   "id": "f-energie",
+   "name": "Énergie",
+   "kind": "fixedCharge",
+   "amount": -8000,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-11"
+   },
+   "date_window_days": 5,
+   "amount_tolerance": {
+    "pct": 60
+   },
+   "label_pattern": "ENERGIE INVENTEE",
+   "buffer_tirelire_id": "energie"
+  },
+  {
+   "id": "f-marche",
+   "name": "Marché",
+   "kind": "fixedCharge",
+   "amount": -1500,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 2,
+    "unit": "week",
+    "anchorDate": "2026-01-10"
+   },
+   "date_window_days": 5,
+   "action": {
+    "state": "reconcile",
+    "allocation": [
+     {
+      "categoryId": "alimentation",
+      "share": {
+       "kind": "percent",
+       "pct": 80
+      }
+     },
+     {
+      "share": {
+       "kind": "variable"
+      }
+     }
+    ]
+   }
+  },
+  {
+   "id": "f-licence",
+   "name": "Licence",
+   "kind": "fixedCharge",
+   "amount": -4500,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 1,
+    "unit": "year",
+    "anchorDate": "2026-09-12"
+   },
+   "date_window_days": 5
+  },
+  {
+   "id": "f-parcmetre",
+   "name": "Parcmètre",
+   "kind": "fixedCharge",
+   "amount": -200,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 10,
+    "unit": "day",
+    "anchorDate": "2026-01-04"
+   },
+   "date_window_days": 5
+  },
+  {
+   "id": "f-impots",
+   "name": "Taxe",
+   "kind": "dueDate",
+   "amount": -90000,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 12,
+    "unit": "month",
+    "anchorDate": "2026-10-15"
+   },
+   "date_window_days": 5,
+   "action": {
+    "tirelireId": "impots"
+   }
+  },
+  {
+   "id": "f-toiture",
+   "name": "Toiture",
+   "kind": "dueDate",
+   "amount": -200000,
+   "account_id": "acc-principal",
+   "periodicity": {
+    "interval": 12,
+    "unit": "month",
+    "anchorDate": "2026-06-20"
+   },
+   "date_window_days": 5,
+   "action": {
+    "tirelireId": "impots"
+   }
+  },
+  {
+   "id": "f-ordre-livret",
+   "name": "Virement Livret",
+   "kind": "transfer",
+   "amount": -25000,
+   "account_id": "acc-principal",
+   "counterpart_account_id": "livret",
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-07"
+   },
+   "date_window_days": 5,
+   "amount_tolerance": {
+    "pct": 20
+   },
+   "label_pattern": "EPARGNE MENSUELLE",
+   "action": {
+    "allocation": [
+     {
+      "tirelireId": "impots",
+      "share": {
+       "kind": "fixed",
+       "amount": -15000
+      }
+     },
+     {
+      "tirelireId": "sante",
+      "share": {
+       "kind": "fixed",
+       "amount": -3000
+      }
+     },
+     {
+      "tirelireId": "voyage",
+      "share": {
+       "kind": "variable"
+      }
+     }
+    ]
+   },
+   "kept": {
+    "amount": 31515,
+    "parts": [
+     {
+      "tirelireId": "impots",
+      "amount": 24167
+     },
+     {
+      "tirelireId": "sante",
+      "amount": 5348
+     }
+    ]
+   }
+  },
+  {
+   "id": "f-ordre-reserve",
+   "name": "Virement Réserve",
+   "kind": "transfer",
+   "amount": -6000,
+   "account_id": "acc-principal",
+   "counterpart_account_id": "reserve",
+   "periodicity": {
+    "interval": 1,
+    "unit": "month",
+    "anchorDate": "2026-01-09"
+   },
+   "date_window_days": 5,
+   "action": {
+    "allocation": [
+     {
+      "tirelireId": "voyage",
+      "share": {
+       "kind": "fixed",
+       "amount": -6000
+      }
+     }
+    ]
+   }
+  }
+ ],
+ "automations": [
+  {
+   "id": "a-avoir",
+   "selection": {
+    "labelPattern": "AVOIR"
+   },
+   "action": {
+    "allocation": [
+     {
+      "categoryId": "maison",
+      "share": {
+       "kind": "fixed",
+       "amount": 500
+      }
+     },
+     {
+      "tirelireId": "courses",
+      "share": {
+       "kind": "percent",
+       "pct": 20
+      }
+     },
+     {
+      "share": {
+       "kind": "variable"
+      }
+     }
+    ],
+    "state": "unlock"
+   }
+  },
+  {
+   "id": "a-mutuelle",
+   "selection": {
+    "labelPattern": "MUTUELLE"
+   },
+   "action": {
+    "tirelireId": "sante",
+    "oneOff": false,
+    "state": "lock"
+   }
+  },
+  {
+   "id": "a-cafe",
+   "selection": {
+    "labelPattern": "CAFE"
+   },
+   "action": {
+    "state": "none"
+   }
+  },
+  {
+   "id": "a-halles",
+   "name": "Halles",
+   "selection": {
+    "labelPattern": "HALLES",
+    "accountId": "acc-principal",
+    "amountMin": -20000,
+    "amountMax": 0,
+    "dateFrom": "2026-01-01",
+    "dateTo": "2026-12-31"
+   },
+   "action": {
+    "categoryId": "alimentation",
+    "state": "reconcile"
+   },
+   "valid_from": "2026-01-01",
+   "valid_to": "2026-12-31"
+  }
+ ],
+ "settings": {
+  "periodStartDay": 3,
+  "principalCushion": 30000,
+  "transferThreshold": 2000,
+  "orderRounding": 500
+ }
+}

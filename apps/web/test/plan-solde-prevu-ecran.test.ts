@@ -17,6 +17,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, computePlan, exampleLedger, formatCents, type ForecastMovement } from '@tirelire/core';
+import { ledgerInReadingOrder } from '../../../packages/core/src/ordre-des-lignes';
 import { allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 import { shortDate } from '../src/lib/format';
 
@@ -106,7 +107,7 @@ function memesOperations(lu: Ligne['detail'], prevu: ForecastMovement[]): void {
 }
 
 describe('#419 · #296 — le solde prévu à l’écran Plan, sur l’exemple, sans navigateur', () => {
-  const plan = computePlan(exampleLedger(), DEBUT_OCTOBRE, LECTURE);
+  const plan = computePlan(ledgerInReadingOrder(exampleLedger()), DEBUT_OCTOBRE, LECTURE);
 
   it('[niveau 2] #296 point 6 (table #419, solde prévu 1) — la période où l’on lit ne montre pas de solde prévu', async () => {
     await ouvrirLExemple();

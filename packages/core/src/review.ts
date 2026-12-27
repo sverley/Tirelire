@@ -495,7 +495,7 @@ export function reviewProvisions(ledger: Ledger, from: ISODate, asOf: ISODate): 
       out.push({ needId: n.id, tirelireId: e.id, name: needName(n, e), dueDate: due, target, provisioned, paid, variance: prelevement ? paid - target : 0 });
     }
   }
-  return out.sort((a, b) => (a.dueDate < b.dueDate ? 1 : -1));
+  return out.sort((a, b) => (a.dueDate < b.dueDate ? 1 : a.dueDate > b.dueDate ? -1 : 0));
 }
 
 export interface ReplenishmentReview {

@@ -9,6 +9,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import initSqlJs from 'sql.js';
 import { LedgerStore, computePlan, exampleLedger, importerBudgetJson, lireBudgetJson, type Ledger } from '@tirelire/core';
+import { ledgerInReadingOrder } from '../../../packages/core/src/ordre-des-lignes';
 import { brouillonDuFichier, brouillonIntact, montrer, valider } from '../src/lib/brouillon';
 import { ADRESSE_BUDGET, adressePorteUnBudget, budgetDeLAdresse } from '../src/lib/importBudget';
 
@@ -60,7 +61,7 @@ describe('[niveau 4] #367 · 4 — la validation fait entrer le budget, tout en 
   it('valider donne au centime le plan de l’exemple privé de ses opérations (point 6)', async () => {
     const { store, projet, brouillon } = await importe();
     valider(store, projet, brouillon);
-    expect(planDe(store.load())).toEqual(planDe(sansOperations()));
+    expect(planDe(store.load())).toEqual(planDe(ledgerInReadingOrder(sansOperations())));
   });
 });
 

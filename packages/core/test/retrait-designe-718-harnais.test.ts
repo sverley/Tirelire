@@ -217,7 +217,7 @@ describe('[niveau 2] #718 · 5, 7 — le budget JSON et la ligne de commande', (
       { partie: 'categories', table: 'categories', garde: (id: string) => id !== 'cat-enfants', dit: ['cat-enfants', 2, 2, ['Cantine']] },
       { partie: 'categories', table: 'categories', garde: (id: string) => id !== 'cat-enfants', marquee: true, dit: ['cat-enfants', 2, 2, ['Cantine']] },
       { partie: 'plannedFlows', table: 'planned_flows', garde: (id: string) => id !== 'flow-salaire', dit: ['flow-salaire', 1, 0, []] },
-      { partie: 'accounts', table: 'accounts', garde: (id: string) => id !== 'acc-livret', dit: ['acc-livret', 0, 0, ['Taxe foncière', 'Assurance auto', 'Vacances', 'Épargne de précaution']] },
+      { partie: 'accounts', table: 'accounts', garde: (id: string) => id !== 'acc-livret', dit: ['acc-livret', 0, 0, ['Assurance auto', 'Épargne de précaution', 'Taxe foncière', 'Vacances']] },
     ] as const;
     for (const [i, c] of cas.entries()) {
       const fichier = join(dossier, `${i}.sqlite`);

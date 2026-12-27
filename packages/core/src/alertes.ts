@@ -845,8 +845,8 @@ function untreatedOperations(ledger: Ledger): UntreatedOperationsAlert[] {
 
 /**
  * L'ordre de la liste d'Opérations : la date, de la plus récente à la plus ancienne, puis le montant,
- * du plus grand au plus petit en valeur absolue. À égalité, la liste garde l'ordre du grand livre, son
- * tri étant stable. Les reprises proposées, qu'Opérations montre sur cette liste, viennent dans le
+ * du plus grand au plus petit en valeur absolue. À égalité, la liste garde l'ordre du grand livre
+ * (`ledgerInReadingOrder`, #879), son tri étant stable. Les reprises proposées, qu'Opérations montre sur cette liste, viennent dans le
  * même ordre (point 4) : l'écran et la fonction le prennent d'ici.
  */
 export function operationListOrder(a: Pick<Operation, 'date' | 'amount'>, b: Pick<Operation, 'date' | 'amount'>): number {

@@ -34,7 +34,18 @@ export function budgetPeriodContaining(date: ISODate, startDay: number): Period 
   return periodFromStart(start, startDay);
 }
 
+/** Les périodes déjà calculées, par jour de paie et premier jour : elles ne dépendent de rien d'autre (#877). */
+const calculees = new Map<string, Period>();
+
+/** La période qui commence ce jour ; chaque lecture en rend une copie. */
 function periodFromStart(start: ISODate, startDay: number): Period {
+  const cle = `${startDay} ${start}`;
+  let p = calculees.get(cle);
+  if (!p) calculees.set(cle, (p = calculerPeriode(start, startDay)));
+  return { ...p };
+}
+
+function calculerPeriode(start: ISODate, startDay: number): Period {
   const s = parseDate(start);
   const nextMonth = addMonths(formatDate({ y: s.y, m: s.m, d: 1 }), 1);
   const n = parseDate(nextMonth);

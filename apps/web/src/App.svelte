@@ -8,7 +8,7 @@
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
-  import { alive, BETA, nomDeLaCopie, PREVIOUS_VERSION_ORIGIN, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { alive, BETA, nomDeLaCopie, FORMAT_11_ORIGIN, FORMAT_11, FORMAT_VERSION, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -25,8 +25,7 @@
   import Operations from './views/Operations.svelte';
   import Import from './views/Import.svelte';
   import More from './views/More.svelte';
-  import Review from './views/Review.svelte';
-  import Rapport from './views/Rapport.svelte';
+  import Bilan from './views/Bilan.svelte';
   import Automations from './views/Automations.svelte';
   import Wizard from './views/Wizard.svelte';
   import ChoixAssistant from './views/ChoixAssistant.svelte';
@@ -117,11 +116,11 @@
   {#if app.view === 'jeux'}
     <Jeux />
   {:else if app.aReprendre}
-    <!-- Ce que la version précédente gardait dans ce navigateur (#818) : rien n'en change avant « Ouvrir mes données ». -->
+    <!-- Ce que ce navigateur garde au format 11 (#818) : rien n'en change avant « Ouvrir mes données ». -->
     <div class="card accent" role="status">
-      <h2 style="margin-top:0">Vos données viennent de {PREVIOUS_VERSION_ORIGIN}</h2>
-      <p>Elles vont être reprises par celle-ci, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec la version précédente.</p>
+      <h2 style="margin-top:0">Vos données sont {FORMAT_11_ORIGIN}</h2>
+      <p>Elles vont être reprises au format {FORMAT_VERSION}, celui de cette version, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec Tirelire {FORMAT_11.release}.</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
@@ -160,7 +159,7 @@
       </div>
     {/if}
     {#if app.reprise}
-      <!-- Les données viennent d'être reprises de la version précédente (#818) : dit une fois, jusqu'à « J’ai vu ». -->
+      <!-- Les données viennent d'être reprises du format 11 (#818) : dit une fois, jusqu'à « J’ai vu ». -->
       <div class="card accent" role="status">
         <h2 style="margin-top:0">Vos données sont reprises</h2>
         {#each takeoverTexts(app.reprise) as texte}<p>{texte}</p>{/each}
@@ -321,10 +320,8 @@
       <Operations />
     {:else if app.view === 'import'}
       <Import />
-    {:else if app.view === 'review'}
-      <Review />
-    {:else if app.view === 'report'}
-      <Rapport />
+    {:else if app.view === 'review' || app.view === 'report'}
+      <Bilan />
     {:else if app.view === 'more'}
       <More />
     {:else if app.view === 'wizard'}

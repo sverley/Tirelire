@@ -69,8 +69,8 @@ import {
   relayAddress,
   setRelayAddress,
   REFUSAL_MESSAGES,
-  PREVIOUS_VERSION,
-  PREVIOUS_VERSION_ORIGIN,
+  FORMAT_11,
+  FORMAT_11_ORIGIN,
   takenOverPairsText,
   importBundle,
   knownPeers,
@@ -250,6 +250,10 @@ import {
   confirmTransferAccount,
   acceptTransferSplit,
   acceptTransferSplits,
+  acceptTransferGesture,
+  designateTransfersWithSplits,
+  transferGestureSplit,
+  unlockedTransferSplit,
   checkTransferSplit,
   leaveTransferUnallocated,
   keepTransferRepartition,
@@ -869,7 +873,7 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
       ...(c.identite ? ['identité du jeu de données absente : tirée par l’ouverture'] : []),
     ];
     const gardees = verdict.gardees.length ? [`${verdict.gardees.length} valeur(s) d’une version plus récente ne passe(nt) pas la vérification : gardée(s) telle(s) quelle(s), sans servir.`, ...verdict.gardees.map((p) => `  - ${decrireProbleme(p)}`)] : [];
-    const origine = verdict.previous ? ` Il vient de ${PREVIOUS_VERSION_ORIGIN} : l’ouverture le reprend, sans le modifier.` : '';
+    const origine = verdict.previous ? ` Il est ${FORMAT_11_ORIGIN} : l’ouverture le reprend, sans le modifier.` : '';
     return { code: 0, previous: !!verdict.previous, lignes: [`${chemin} : s’ouvre.${origine}${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`), ...gardees] };
   }
   return {
@@ -878,9 +882,9 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
   };
 }
 
-/** Une lecture d'un fichier de la version précédente (#818) : d'où il vient, et ce que sa reprise dit distinct. */
+/** Une lecture d'un fichier au format 11 (#818) : d'où il vient, et ce que sa reprise dit distinct. */
 const direLaReprise = (chemin: string, pairs: number): string =>
-  [`${chemin} vient de ${PREVIOUS_VERSION_ORIGIN} : il se lit repris au format de celle-ci, et rien n’y est écrit.`, takenOverPairsText(pairs)].filter(Boolean).join(' ');
+  [`${chemin} est ${FORMAT_11_ORIGIN} : il se lit repris au format ${FORMAT_VERSION}, et rien n’y est écrit.`, takenOverPairsText(pairs)].filter(Boolean).join(' ');
 
 /** Ce qu'une lecture lit : le grand livre, et d'où il vient ; pour le copilote, toujours de l'écran, et rien ne le dit. */
 type Source = { ledger: Ledger; source: { file: string } | { example: true } | undefined };
@@ -1016,7 +1020,7 @@ async function horsDuDepot(chemin: string, refus = `${chemin} est ${LIEU.dans} :
  * neuve) ; si le fichier n'est plus tel qu'elle l'a laissé, ses données ont été remplacées, et c'est une
  * nouvelle instance, par la règle du cœur, comme dans l'application un fichier restauré
  * (`instanceApresRemplacement`) : `remplacee`, celle dont elle prend la suite. Ce qui ne se lit pas :
- * code 2 ; d'un autre format : code 1, sauf celui de la version précédente à côté d'un fichier qui en est aussi
+ * code 2 ; d'un autre format : code 1, sauf celui du format 11 à côté d'un fichier qui en est aussi
  * (`previous`, #818).
  */
 async function lireInstance(chemin: string, octets: Uint8Array, previous = false): Promise<{ brut: string | null; instance?: InstanceState; remplacee?: InstanceState }> {
@@ -1035,7 +1039,7 @@ async function lireInstance(chemin: string, octets: Uint8Array, previous = false
   }
   if (!g || typeof g !== 'object' || g.format !== INSTANCE_FORMAT || typeof g.instance?.siteId !== 'string' || typeof g.fichier !== 'string')
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
-  if (typeof g.version !== 'number' || (g.version < OLDEST_READ && !(previous && g.version === PREVIOUS_VERSION.format)) || g.version > FORMAT_VERSION)
+  if (typeof g.version !== 'number' || (g.version < OLDEST_READ && !(previous && g.version === FORMAT_11.format)) || g.version > FORMAT_VERSION)
     throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJourPourUneInstance}, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
   return { brut, ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
 }
@@ -1067,7 +1071,7 @@ interface Session {
  * celle qui est à côté du fichier, ou une instance neuve dont l'identité diffère de toutes celles dont
  * le fichier porte des lignes. `fixe` : l'instant et l'identité d'une proposition à valider. `creer` : un
  * fichier qui n'existe pas encore s'ouvre vide. `heure` : l'heure de l'instance, quand le geste dure ; sans
- * elle, celle de l'ouverture. Un fichier de la version précédente ne s'ouvre que pour se lire (`lecture`), et la sortie
+ * elle, celle de l'ouverture. Un fichier au format 11 ne s'ouvre que pour se lire (`lecture`), et la sortie
  * d'erreur le dit ; une commande qui écrirait, dedans ou à côté, est refusée (#818).
  */
 async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false, heure?: () => number, lecture = false): Promise<Session> {
@@ -1086,7 +1090,7 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
     if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
     previous = !!verdict.previous;
     if (previous && !lecture)
-      throw new Arret(1, `${fichier} vient de ${PREVIOUS_VERSION_ORIGIN} : cette version le lit, mais n’écrit ni dedans, ni à côté. Convertissez-le dans un autre fichier, « remplacer-donnees <nouveau fichier> --par-fichier ${fichier} », et écrivez dans celui-là. Rien n’a été écrit.`);
+      throw new Arret(1, `${fichier} est ${FORMAT_11_ORIGIN} : cette version le lit, mais n’écrit ni dedans, ni à côté. Convertissez-le dans un autre fichier, « remplacer-donnees <nouveau fichier> --par-fichier ${fichier} », et écrivez dans celui-là. Rien n’a été écrit.`);
   }
   const lue = await lireInstance(cheminInstance(chemin), octets, previous);
   const at = fixe?.at ?? Date.now();
@@ -1095,7 +1099,7 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
     const instance = lue.instance ?? (lue.remplacee ? instanceApresRemplacement(lue.remplacee, siteId) : { siteId });
     const store = await LedgerStore.create({ sqlJs: await SQL(), ...(absent ? {} : { bytes: octets, verifier: true }), instance, now: heure ?? (() => at) });
     // Une instance neuve n'a l'identité d'aucune dont le fichier porte des lignes ; celles que l'ouverture
-    // vient de dater, dans un fichier fabriqué ou repris de la version précédente, sont les siennes.
+    // vient de dater, dans un fichier fabriqué ou repris du format 11, sont les siennes.
     const siennes = store.rowsNewerThan({}).filter((r) => siteOf(r.hlc) === store.siteId).length;
     if (store.takeover) io.erreur(direLaReprise(fichier, store.takeover.pairs));
     if (lue.instance || siennes <= store.completion.horloges.length + (store.takeover?.pairs ?? 0)) return { chemin, octets, store, instanceLue: lue.brut, neuve: !lue.instance, at, absent };
@@ -1612,7 +1616,7 @@ function perimetreDonne(lu: Lu): Record<string, string[]> | undefined {
 function patronDuProjet(ledger: Ledger, lu: Lu): ReportPattern {
   const id = lu.options.get('--patron') ?? REPORT_PATTERNS[0]!.id;
   const patron = findReportPattern(ledger, id);
-  if (!patron) throw new MalAppelee(`Aucun patron n’a l’identifiant « ${id} » : ${reportPatterns(ledger).map((p) => p.id).join(', ')}.`);
+  if (!patron) throw new MalAppelee(`Aucun modèle n’a l’identifiant « ${id} » : ${reportPatterns(ledger).map((p) => p.id).join(', ')}.`);
   return patron;
 }
 
@@ -1620,9 +1624,9 @@ function patronDuProjet(ledger: Ledger, lu: Lu): ReportPattern {
 async function patronDeFichier(lu: Lu, io: Io): Promise<ReportPattern | undefined> {
   const chemin = lu.options.get('--patron-fichier');
   if (chemin === undefined) return undefined;
-  if (lu.options.has('--patron')) throw new MalAppelee('Donnez un patron du projet (--patron) ou celui d’un fichier (--patron-fichier), pas les deux.');
+  if (lu.options.has('--patron')) throw new MalAppelee('Donnez un modèle du projet (--patron) ou celui d’un fichier (--patron-fichier), pas les deux.');
   const patron = (await jsonLu(chemin, io)) as ReportPattern;
-  if (typeof patron === 'object' && patron && 'origin' in patron) throw new MalAppelee('Un patron écrit dans un fichier ne porte pas « origin », qui dit la sorte d’un patron du projet.');
+  if (typeof patron === 'object' && patron && 'origin' in patron) throw new MalAppelee('Un modèle écrit dans un fichier ne porte pas « origin », qui dit la sorte d’un modèle du projet.');
   return patron;
 }
 
@@ -1685,13 +1689,13 @@ function gestePatron(options: readonly string[], faire: (g: Geste) => ReportTemp
 
 const GENRES_PERIMETRE = OPTIONS_PERIMETRE.map(([option]) => option);
 const PERIMETRE_ECRIT: readonly Argument[] = [
-  { forme: '--categories <id,id>', dit: 'le périmètre : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, c’est le périmètre entier du patron' },
+  { forme: '--categories <id,id>', dit: 'le périmètre : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, c’est le périmètre entier du modèle' },
   { forme: '--tirelires <id,id>', dit: 'les tirelires du périmètre' },
   { forme: '--comptes <id,id>', dit: 'les comptes du périmètre' },
   { forme: '--flux <id,id>', dit: 'les flux du périmètre' },
 ];
-const PATRON_ECRIT: Argument = { forme: '--patron <id>', dit: 'un de vos patrons, par son identifiant (patrons-rapport les donne)' };
-const COMPOSITION: Argument = { forme: '--composition <composition.json>', dit: 'une composition, dans un fichier JSON : « blocks », une liste de { "block": <id>, "options": { … } }, et « description », sa phrase ; patrons-rapport rend celle de chaque patron, catalogue-rapport les blocs et leurs options', copilote: { forme: '--composition <json>', dit: 'le contenu d’une composition, un document JSON, pas un chemin : « blocks », une liste de { "block": <id>, "options": { … } }, et « description », sa phrase ; patrons-rapport rend celle de chaque patron, catalogue-rapport les blocs et leurs options' } };
+const PATRON_ECRIT: Argument = { forme: '--patron <id>', dit: 'un de vos modèles, par son identifiant (patrons-rapport les donne)' };
+const COMPOSITION: Argument = { forme: '--composition <composition.json>', dit: 'une composition, dans un fichier JSON : « blocks », une liste de { "block": <id>, "options": { … } }, et « description », sa phrase ; patrons-rapport rend celle de chaque modèle, catalogue-rapport les blocs et leurs options', copilote: { forme: '--composition <json>', dit: 'le contenu d’une composition, un document JSON, pas un chemin : « blocks », une liste de { "block": <id>, "options": { … } }, et « description », sa phrase ; patrons-rapport rend celle de chaque modèle, catalogue-rapport les blocs et leurs options' } };
 
 /** Pour le test de la table (#526) : un patron lié enregistré dans le fichier du dossier, que la commande désigne. */
 async function patronEssai(dossier: string): Promise<string[]> {
@@ -1701,7 +1705,7 @@ async function patronEssai(dossier: string): Promise<string[]> {
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: new Uint8Array(await readFile(fichier)) });
   try {
     const id = uuidv7();
-    store.upsert('reportTemplates', { id, name: 'Patron d’essai', follows: 'general' });
+    store.upsert('reportTemplates', { id, name: 'Modèle d’essai', follows: 'general' });
     await writeFile(fichier, store.export());
     return ['--patron', id];
   } finally {
@@ -1964,6 +1968,47 @@ function partsVirement(ledger: Ledger, lu: Lu): TransferSplitInput[] | undefined
     throw new MalAppelee('--parts attend un tableau JSON de parts, chacune avec « tirelireId » et « amount », en centimes.');
   (v as Array<Record<string, unknown>>).forEach((p, i) => partVivante(ledger, p, `--parts, part ${i + 1}`, undefined));
   return (v as Array<{ tirelireId: Id; amount?: unknown }>).map((p) => ({ tirelireId: p.tirelireId, amount: typeof p.amount === 'number' ? p.amount : undefined }));
+}
+
+/** Les deux réponses à la répartition d'un virement que le geste écrit (#877), et ses corrections pour une seule opération. */
+const REPARTIR: Argument = { forme: '--repartir', dit: 'écrit aussi la répartition que l’écran montre avant d’écrire ; la proposition la rend en entier (« split ») ; refusée quand aucune répartition ne se propose' };
+const LAISSER: Argument = { forme: '--laisser-non-affecte', dit: 'écrit le virement seul, non affecté, quand une répartition se propose' };
+const REPONSE_UNE: readonly Argument[] = [
+  REPARTIR,
+  { forme: '--parts <json>', dit: 'répartir, avec les parts corrigées, en tableau JSON : chacune avec « tirelireId » et « amount », en centimes, en positif ; une tirelire absente n’a rien' },
+  { forme: '--ecarter <cles>', dit: 'répartir, sauf les occurrences à ne pas toucher, par leur « key », séparées par des virgules' },
+  LAISSER,
+];
+const DRAPEAUX_REPONSE = ['--repartir', '--laisser-non-affecte'] as const;
+const SORTIES_REPONSE = { ...SORTIES_ECRITURE, 2: 'la commande est mal appelée, ou une répartition se propose et il faut dire --repartir ou --laisser-non-affecte, ou un fichier ne se lit pas ou ne s’écrit pas sur le disque : rien n’est écrit' };
+const REPONSE_DITE = ' Quand sa répartition entre les tirelires du compte se propose (#817, #823), l’écran la montre avant d’écrire (#877) : la demande dit alors --repartir, telle quelle ou corrigée, ou --laisser-non-affecte ; sans l’un ni l’autre, la commande s’arrête avec le code 2 et n’écrit rien. Répartie, la réponse porte « split », la répartition proposée, « parts », ce qui s’écrit, « unallocated » et « forCharges », ce qui reste non affecté et ce qui en revient aux charges du compte, et « declined », les occurrences écartées.';
+
+/** La réponse demandée, une correction valant répartir ; les deux réponses à la fois sont un mauvais appel. */
+function reponseRepartition(lu: Lu): 'repartir' | 'laisser' | undefined {
+  const repartir = ['--repartir', '--parts', '--ecarter'].some((o) => lu.options.has(o));
+  const laisser = lu.options.has('--laisser-non-affecte');
+  if (repartir && laisser) throw new MalAppelee('Répartir (--repartir, --parts, --ecarter) et --laisser-non-affecte se contredisent : donnez l’un ou l’autre.');
+  return repartir ? 'repartir' : laisser ? 'laisser' : undefined;
+}
+const REPONSE_ATTENDUE = 'Dites --repartir pour l’écrire avec le virement (la proposition la montre en entier), ou --laisser-non-affecte pour écrire le virement seul. Rien n’a été écrit.';
+const RIEN_A_REPARTIR = 'Aucune répartition ne se propose pour ce virement : relancez sans la demander. Rien n’a été écrit.';
+
+/** Ce qu'écrit un geste qui désigne un virement, avec la réponse à sa répartition (#877), et ce que la commande en rend. */
+function virementEtReponse(ledger: Ledger, geste: Patch, operationId: Id, lu: Lu, today: ISODate): { patch: Patch; rendu: Record<string, unknown> } {
+  const reponse = reponseRepartition(lu);
+  const parts = partsVirement(ledger, lu);
+  // Un geste que le cœur refuse n'écrit rien : c'est lui que la commande refuse.
+  if (!geste.operations.length) return { patch: geste, rendu: {} };
+  if (reponse === 'repartir') {
+    const declined = lu.options.get('--ecarter')?.split(',').map((k) => k.trim()).filter(Boolean) ?? [];
+    const r = acceptTransferGesture(ledger, geste, operationId, today, { ...(parts ? { parts } : {}), declined });
+    if (!r.ok) throw new Arret(1, r.split ? `${r.message} Rien n’a été écrit.` : RIEN_A_REPARTIR);
+    const ecrites = parts ?? r.split.parts.map((p) => ({ tirelireId: p.tirelireId, amount: p.amount }));
+    const { unallocated, forCharges } = checkTransferSplit(r.split, ecrites) as { unallocated: number; forCharges: number };
+    return { patch: r.patch, rendu: { split: r.split, parts: ecrites, unallocated, forCharges, declined } };
+  }
+  if (reponse === undefined && transferGestureSplit(ledger, geste, operationId, today)) throw new MalAppelee(`Ce virement peut se répartir entre les tirelires de son compte. ${REPONSE_ATTENDUE}`);
+  return { patch: geste, rendu: {} };
 }
 
 /**
@@ -3629,7 +3674,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'verifier-fichier',
     portee: { hors: 'elle demande un autre fichier de l’utilisateur ; l’application n’offre pas de vérifier un fichier sans l’ouvrir, et l’ouvrir remplacerait toutes les données', ligne: 'Vérifie un fichier SQLite comme l’application le ferait à son ouverture, sans l’ouvrir' },
     rend:
-      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il vient de la version précédente de Tirelire ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
+      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il est au format 11, celui de Tirelire v0.4 ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à vérifier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
     sorties: { 0: 'le fichier s’ouvre', 1: 'il est refusé', 2: 'la commande est mal appelée, ou le fichier ne se lit pas sur le disque' },
     fait: [verifierFichier, decrireProbleme],
@@ -4158,49 +4203,53 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'apparier',
     portee: { dit: 'Apparie les deux côtés d’un virement interne' },
-    rend: 'le geste « Apparier » d’une paire de virement interne proposée (#488) : les deux côtés se lient et se verrouillent. Les paires proposées se lisent par la commande operation.',
-    arguments: [FICHIER_ECRIT, { forme: '--debit <id>', dit: 'le côté qui sort' }, { forme: '--credit <id>', dit: 'le côté qui entre' }, VALIDER],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, acceptInternalTransfer, writeEcriture],
+    rend: 'le geste « Apparier » d’une paire de virement interne proposée (#488) : les deux côtés se lient et se verrouillent. Les paires proposées se lisent par la commande operation.' + REPONSE_DITE,
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, { forme: '--debit <id>', dit: 'le côté qui sort' }, { forme: '--credit <id>', dit: 'le côté qui entre' }, ...REPONSE_UNE, VALIDER],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, acceptInternalTransfer, transferGestureSplit, acceptTransferGesture, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--debit', e.debit, '--credit', e.credit]; } },
-    lancer: geste(['--debit', '--credit'], ({ store, ledger, lu }) => {
+    lancer: geste(['--debit', '--credit', '--parts', '--ecarter'], ({ store, ledger, lu, today }) => {
       const debitId = operationVivante(ledger, requis(lu, '--debit', 'le côté qui sort')).id;
       const creditId = operationVivante(ledger, requis(lu, '--credit', 'le côté qui entre')).id;
-      ecrire(store, acceptInternalTransfer(ledger, { debitId, creditId }), 'Cette paire de virement interne n’est pas proposée.');
-      return { debitId, creditId };
-    }),
+      const p = acceptInternalTransfer(ledger, { debitId, creditId });
+      const { patch, rendu } = virementEtReponse(ledger, p, debitId, lu, today);
+      ecrire(store, patch, 'Cette paire de virement interne n’est pas proposée.');
+      return { debitId, creditId, ...rendu };
+    }, DRAPEAUX_REPONSE),
   },
   {
     nom: 'designer-virement',
     portee: { dit: 'Désigne une opération comme un virement vers un compte' },
-    rend: 'le geste qui désigne une opération comme virement vers un compte (#488) : elle se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.',
-    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--compte <id>', dit: 'le compte vers lequel elle vire' }, VALIDER],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, designateTransfer, writeEcriture],
+    rend: 'le geste qui désigne une opération comme virement vers un compte (#488) : elle se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.' + REPONSE_DITE,
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, { forme: '--compte <id>', dit: 'le compte vers lequel elle vire' }, ...REPONSE_UNE, VALIDER],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, designateTransfer, transferGestureSplit, acceptTransferGesture, writeEcriture],
     ecrit: { essai: async (dossier) => { const e = await fichierEssai(dossier); return ['--operation', e.entree, '--compte', e.autreCompte]; } },
-    lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
+    lancer: geste(['--operation', '--compte', '--parts', '--ecarter'], ({ store, ledger, lu, today }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
       const accountId = vivant(ledger, 'compte', requis(lu, '--compte', 'le compte vers lequel elle vire'), '--compte');
       const p = designateTransfer(ledger, op.id, accountId);
-      ecrire(store, p, 'Une opération ne vire pas vers son propre compte.');
-      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
-    }),
+      const { patch, rendu } = virementEtReponse(ledger, p, op.id, lu, today);
+      ecrire(store, patch, 'Une opération ne vire pas vers son propre compte.');
+      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null, ...rendu };
+    }, DRAPEAUX_REPONSE),
   },
   {
     nom: 'confirmer-virement',
     portee: { dit: 'Confirme qu’une opération est un virement avec un compte du foyer' },
-    rend: 'le geste « Virement depuis … » ou « Virement vers … » (#533) : l’utilisateur lève le doute d’une opération proposée comme virement avec un compte du foyer ; elle est désignée virement avec ce compte, se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.',
-    arguments: [FICHIER_ECRIT, OPERATION, { forme: '--compte <id>', dit: 'un compte que la proposition offre' }, VALIDER],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, confirmTransferAccount, writeEcriture],
+    rend: 'le geste « Virement depuis … » ou « Virement vers … » (#533) : l’utilisateur lève le doute d’une opération proposée comme virement avec un compte du foyer ; elle est désignée virement avec ce compte, se verrouille, et s’apparie à l’autre côté s’il est le seul candidat.' + REPONSE_DITE,
+    arguments: [FICHIER_ECRIT, DATE_ECRITURE, OPERATION, { forme: '--compte <id>', dit: 'un compte que la proposition offre' }, ...REPONSE_UNE, VALIDER],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, confirmTransferAccount, transferGestureSplit, acceptTransferGesture, writeEcriture],
     ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operation', d.operation, '--compte', d.compte]; } },
-    lancer: geste(['--operation', '--compte'], ({ store, ledger, lu }) => {
+    lancer: geste(['--operation', '--compte', '--parts', '--ecarter'], ({ store, ledger, lu, today }) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
       const accountId = vivant(ledger, 'compte', requis(lu, '--compte', 'un compte que la proposition offre'), '--compte');
       const p = confirmTransferAccount(ledger, op.id, accountId);
-      ecrire(store, p, 'Ce compte n’est pas proposé pour cette opération.');
-      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null };
-    }),
+      const { patch, rendu } = virementEtReponse(ledger, p, op.id, lu, today);
+      ecrire(store, patch, 'Ce compte n’est pas proposé pour cette opération.');
+      return { operationId: op.id, accountId, paired: p.operations.find((o) => o.id === op.id)?.transferOperationId ?? null, ...rendu };
+    }, DRAPEAUX_REPONSE),
   },
   {
     nom: 'repartir-virement',
@@ -4290,7 +4339,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'confirmer-virements',
     portee: { dit: 'Confirme en une fois les virements proposés avec un même compte' },
     rend:
-      'le geste « Appliquer » des actions groupées avec un compte choisi dans « Confirmer les virements avec un compte » (#637) : les opérations désignées, ou que la recherche retient, qui se voient proposer ce compte sont désignées virement avec lui, de la plus ancienne à la plus récente, se verrouillent, et s’apparient à l’autre côté s’il est le seul candidat. Retirer une opération, c’est ne pas la désigner. « lines » : l’aperçu de l’écran, chaque opération concernée, son libellé, sa date, son compte, son montant, le sens, l’opération avec laquelle elle s’apparie et les autres comptes proposés ; « notConcerned » : chaque cible que le compte ne concerne pas, qui ne change pas. Ici, --compte est le compte avec lequel confirmer ; le critère « Compte » de la recherche se donne par --sur-compte.',
+      'le geste « Appliquer » des actions groupées avec un compte choisi dans « Confirmer les virements avec un compte » (#637) : les opérations désignées, ou que la recherche retient, qui se voient proposer ce compte sont désignées virement avec lui, de la plus ancienne à la plus récente, se verrouillent, et s’apparient à l’autre côté s’il est le seul candidat. Retirer une opération, c’est ne pas la désigner. « lines » : l’aperçu de l’écran, chaque opération concernée, son libellé, sa date, son compte, son montant, le sens, l’opération avec laquelle elle s’apparie et les autres comptes proposés ; « notConcerned » : chaque cible que le compte ne concerne pas, qui ne change pas. Ici, --compte est le compte avec lequel confirmer ; le critère « Compte » de la recherche se donne par --sur-compte. Quand la répartition de l’une au moins se propose (#817, #823), l’écran la montre avant d’écrire (#877), chacune lue une fois les précédentes validées (« split », sur sa ligne) : la demande dit alors --repartir, toutes comme montré, ou --laisser-non-affecte, toutes non affectées ; sans l’un ni l’autre, la commande s’arrête avec le code 2 et n’écrit rien. Rien ne s’y corrige : confirmer-virement le fait pour une seule. Si l’une est refusée, rien n’est écrit, et le message la nomme.',
     arguments: [
       FICHIER_ECRIT,
       DATE_ECRITURE,
@@ -4298,10 +4347,12 @@ export const COMMANDES: readonly Commande[] = [
       ...RECHERCHE.filter((a) => !a.forme.startsWith('--compte ')),
       { forme: '--sur-compte <id>', dit: 'le critère « Compte » de la recherche : le compte des opérations' },
       { forme: '--compte <id>', dit: 'un compte que la proposition offre à l’une des cibles au moins, avec lequel confirmer' },
+      REPARTIR,
+      LAISSER,
       VALIDER,
     ],
-    sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, bulkTransferAccounts, bulkTransferPlan, writeEcriture],
+    sorties: SORTIES_REPONSE,
+    fait: [verifierFichier, LedgerStore, bulkTransferAccounts, bulkTransferPlan, designateTransfersWithSplits, unlockedTransferSplit, writeEcriture],
     ecrit: { essai: async (dossier) => { const d = await fichierEssaiDoute(dossier); return ['--operations', d.operation, '--compte', d.compte]; } },
     lancer: geste(
       ['--operations', ...OPTIONS_RECHERCHE, '--sur-compte'],
@@ -4317,11 +4368,16 @@ export const COMMANDES: readonly Commande[] = [
         const c = cibles(ledger, { ...lu, options }, today);
         if (!bulkTransferAccounts(ledger, c.ids).some((a) => a.accountId === accountId))
           throw new Arret(1, 'Ce compte n’est proposé à aucune de ces opérations. Rien n’a été écrit.');
-        const plan = bulkTransferPlan(ledger, c.ids, accountId);
-        ecrire(store, plan.patch, 'Aucun virement à confirmer.');
+        const reponse = reponseRepartition(lu);
+        const plan = bulkTransferPlan(ledger, c.ids, accountId, new Set(), today);
+        const { distributed } = plan;
+        if (reponse === 'repartir' && !distributed) throw new Arret(1, 'Aucune répartition ne se propose pour ces virements : relancez sans --repartir. Rien n’a été écrit.');
+        if (reponse === undefined && distributed) throw new MalAppelee(`La répartition de ${plan.lines.filter((l) => l.split).length} de ces virements se propose. ${REPONSE_ATTENDUE}`);
+        if (reponse === 'repartir' && !distributed!.ok) throw new Arret(1, `${distributed!.message} Rien n’a été écrit.`);
+        ecrire(store, reponse === 'repartir' && distributed?.ok ? distributed.patch : plan.patch, 'Aucun virement à confirmer.');
         return { accountId, targets: c.ids, count: plan.lines.length, lines: plan.lines, notConcerned: plan.notConcerned };
       },
-      DRAPEAUX_RECHERCHE,
+      [...DRAPEAUX_RECHERCHE, ...DRAPEAUX_REPONSE],
     ),
   },
   {
@@ -5210,10 +5266,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'remplacer-donnees',
     portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages', ligne: 'Remplace toutes les données du fichier : par un autre fichier, l’exemple ou rien' },
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier de la version précédente de Tirelire, converti au format de celle-ci : cette version (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « converted », seulement pour un fichier au format 11, celui de Tirelire v0.4, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
-      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier de la version précédente, la ${PREVIOUS_VERSION.name}, se convertit ainsi, dans un autre fichier que lui` },
+      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier ${FORMAT_11_ORIGIN}, se convertit ainsi, dans un autre fichier que lui` },
       { forme: '--par-exemple', dit: 'par l’exemple de l’application, inventé' },
       { forme: '--par-rien', dit: 'par une base vide' },
       VALIDER,
@@ -5245,9 +5301,9 @@ export const COMMANDES: readonly Commande[] = [
           ...(neuf.takeover
             ? {
                 converted: {
-                  from: PREVIOUS_VERSION.name,
+                  from: FORMAT_11.format,
                   distinctPairs: neuf.takeover.pairs,
-                  message: [`${source!} vient de ${PREVIOUS_VERSION_ORIGIN} : ses données sont converties au format de celle-ci, et lui ne change pas.`, takenOverPairsText(neuf.takeover.pairs)].filter(Boolean).join(' '),
+                  message: [`${source!} est ${FORMAT_11_ORIGIN} : ses données sont converties au format ${FORMAT_VERSION}, et lui ne change pas.`, takenOverPairsText(neuf.takeover.pairs)].filter(Boolean).join(' '),
                 },
               }
             : {}),
@@ -7086,15 +7142,15 @@ export const COMMANDES: readonly Commande[] = [
   // ── Le rapport (#628) ──────────────────────────────────────────────────────────────────────
   {
     nom: 'rapport',
-    portee: { dit: 'Le rapport du projet selon un patron, bloc par bloc' },
+    portee: { dit: 'Le rapport du projet selon un modèle, bloc par bloc' },
     rend:
-      'le rapport du projet selon un patron (#628, D101) : une liste de blocs dans l’ordre du patron, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le patron lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au patron livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un patron de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du patron ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le patron nomme et que cette version ne connaît pas, le patron livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du patron qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Dans standingTransfers, « requested », « breakdown » et « recordedAmount » sont par mois ; « occurrence », pour un ordre qui n’est pas mensuel, dit le montant d’un virement et ce que le budget y demande, et « signaledParts » et « proposed » sont alors par virement. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
+      'le rapport du projet selon un modèle (#628, D101) : une liste de blocs dans l’ordre du modèle, chaque valeur étant celle des lectures plan, situation, a-ajuster, bilan et alertes. « pattern » : le modèle lu ; « origin », sa sorte (« kind ») — provided : livré ; linked : le vôtre, lié au modèle livré que nomme « follows » ; personal : le vôtre, personnel —, absente d’un modèle de fichier ; « headline » : l’essentiel — « state », toDo : des points sont à faire ; allInPlace : aucun, et tout est en place ; nothingKnown : aucun d’après ce que l’application connaît —, les blocs qui ont des points à faire et leur nombre (« blocks »), et ce qui manque pour en dire plus (« missing ») ; « blocks » : les blocs qui ont quelque chose à dire, chacun avec « block », son identifiant, « name », « part », la partie où il se range, « options », ses options, défauts compris, « status » — read : il conclut, ses valeurs sont dans « values » ; inconclusive : il ne peut pas conclure ; notApplicable : le périmètre du modèle ne s’y applique pas —, « missing », ce qui lui manque, avec son motif (« reason ») et sa phrase (« message »), et « actions », son nombre de points à faire ; « leftAside » : ce que le modèle nomme et que cette version ne connaît pas, le modèle livré qu’il suit s’il manque, et les éléments de son périmètre qui ne sont plus dans le projet ; « actions » : le total des points à faire, un bloc répété compté une fois ; « silent » : les blocs du modèle qui n’ont rien à dire à cette date, dans son ordre, chacun avec « block », son identifiant (catalogue-rapport dit à quelle condition il paraît). Les montants sont en centimes. Dans standingTransfers, « requested », « breakdown » et « recordedAmount » sont par mois ; « occurrence », pour un ordre qui n’est pas mensuel, dit le montant d’un virement et ce que le budget y demande, et « signaledParts » et « proposed » sont alors par virement. Ce que chaque bloc lit, quand il se montre et ses options : catalogue-rapport. Cette lecture n’écrit rien.',
     arguments: [
       ...SOURCE,
       DATE,
-      { forme: '--patron <id>', dit: 'un patron du projet, le vôtre ou livré, par son identifiant (patrons-rapport les donne) ; sans lui, le patron général' },
-      { forme: '--patron-fichier <patron.json>', dit: 'à la place, un patron écrit dans un fichier JSON : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all">, "countSpent": <true ou false> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »', copilote: { forme: '--patron-fichier <json>', dit: 'à la place, le contenu d’un patron, un document JSON, pas un chemin : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all">, "countSpent": <true ou false> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »' } },
-      { forme: '--categories <id,id>', dit: 'le périmètre, sans écrire un patron : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, il remplace celui du patron. Les patrons dédiés (« requiresScope » dans catalogue-rapport) en demandent un' },
+      { forme: '--patron <id>', dit: 'un modèle du projet, le vôtre ou livré, par son identifiant (patrons-rapport les donne) ; sans lui, le modèle général' },
+      { forme: '--patron-fichier <patron.json>', dit: 'à la place, un modèle écrit dans un fichier JSON : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all">, "countSpent": <true ou false> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »', copilote: { forme: '--patron-fichier <json>', dit: 'à la place, le contenu d’un modèle, un document JSON, pas un chemin : « id », « name », « description », « blocks » — une liste de { "block": <id>, "options": { "periods": <nombre ou "all">, "countSpent": <true ou false> } } —, et, s’il en a un, « scope », des listes d’identifiants du projet : « categories », « tirelires », « accounts », « flows »' } },
+      { forme: '--categories <id,id>', dit: 'le périmètre, sans écrire un modèle : ces catégories, avec leurs sous-catégories ; avec --tirelires, --comptes et --flux, il remplace celui du modèle. Les modèles dédiés (« requiresScope » dans catalogue-rapport) en demandent un' },
       { forme: '--tirelires <id,id>', dit: 'les tirelires du périmètre' },
       { forme: '--comptes <id,id>', dit: 'les comptes du périmètre' },
       { forme: '--flux <id,id>', dit: 'les flux du périmètre, avec les versions qui leur succèdent' },
@@ -7120,9 +7176,9 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'catalogue-rapport',
-    portee: { dit: 'Les blocs, les options et les patrons livrés dont un rapport se compose' },
+    portee: { dit: 'Les blocs, les options et les modèles livrés dont un rapport se compose' },
     rend:
-      'ce dont un patron de rapport se compose (#628, D101), sans lire de fichier. « blocks » : les blocs du catalogue, chacun avec « id », « name », « part », la partie où il se range (« parts » les nomme), « reads », ce qu’il lit, « shownWhen », la condition où il se montre, « inconclusiveWhen », quand il ne peut pas conclure et ce qu’il en dit, « options », ses options avec leur valeur par défaut, « mayStayUnset », celles qui peuvent rester sans valeur, et « acceptsScope », si un périmètre s’y applique ; « patterns » : les patrons livrés, chacun avec sa phrase (« description »), ses blocs, et « requiresScope », s’il demande un périmètre.',
+      'ce dont un modèle de rapport se compose (#628, D101), sans lire de fichier. « blocks » : les blocs du catalogue, chacun avec « id », « name », « part », la partie où il se range (« parts » les nomme), « reads », ce qu’il lit, « shownWhen », la condition où il se montre, « inconclusiveWhen », quand il ne peut pas conclure et ce qu’il en dit, « options », ses options avec leur valeur par défaut, « mayStayUnset », celles qui peuvent rester sans valeur, et « acceptsScope », si un périmètre s’y applique ; « patterns » : les modèles livrés, chacun avec sa phrase (« description »), ses blocs, et « requiresScope », s’il demande un périmètre.',
     arguments: [],
     sorties: { 0: 'le catalogue est rendu', 2: 'la commande est mal appelée' },
     fait: [reportCatalogue],
@@ -7135,9 +7191,9 @@ export const COMMANDES: readonly Commande[] = [
   // ── Les patrons de l'utilisateur (#630) ────────────────────────────────────────────────────
   {
     nom: 'patrons-rapport',
-    portee: { dit: 'Les patrons de rapport de l’utilisateur et ceux que l’application livre' },
+    portee: { dit: 'Les modèles de rapport de l’utilisateur et ceux que l’application livre' },
     rend:
-      'les patrons de rapport du projet (#630, D101), dans « patterns » : les vôtres, par ordre alphabétique, puis ceux que l’application livre. Chacun avec « id », « name », sa sorte (« kind ») — linked : lié, il suit un patron livré et ses mises à jour ; personal : personnel, aucune mise à jour ne le change ; provided : livré avec l’application, il ne se modifie pas —, « follows », le patron livré que suit un patron lié, et « missing », vrai si cette version ne le fournit pas, « description », sa phrase, « scope », son périmètre, des listes d’identifiants, et « scopeNames », les noms de ces éléments, dans le même ordre, « requiresScope », s’il demande un périmètre, « followsName », le nom du patron livré qu’il suit, « scopeStart », le début de son périmètre par nom, « asksScope », s’il est livré et demandera ce qu’il doit lire, et « composition », sa phrase et ses blocs, options par défaut comprises, à la forme que creer-patron-rapport et modifier-patron-rapport lisent. Cette lecture n’écrit rien.',
+      'les modèles de rapport du projet (#630, D101), dans « patterns » : les vôtres, par ordre alphabétique, puis ceux que l’application livre. Chacun avec « id », « name », sa sorte (« kind ») — linked : lié, il suit un modèle livré et ses mises à jour ; personal : personnel, aucune mise à jour ne le change ; provided : livré avec l’application, il ne se modifie pas —, « follows », le modèle livré que suit un modèle lié, et « missing », vrai si cette version ne le fournit pas, « description », sa phrase, « scope », son périmètre, des listes d’identifiants, et « scopeNames », les noms de ces éléments, dans le même ordre, « requiresScope », s’il demande un périmètre, « followsName », le nom du modèle livré qu’il suit, « scopeStart », le début de son périmètre par nom, « asksScope », s’il est livré et demandera ce qu’il doit lire, et « composition », sa phrase et ses blocs, options par défaut comprises, à la forme que creer-patron-rapport et modifier-patron-rapport lisent. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, reportPatterns, reportComposition, patternRequiresScope, patternSummary],
@@ -7145,9 +7201,9 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'perimetre-rapport',
-    portee: { dit: 'Ce qui peut entrer dans le périmètre d’un patron de rapport' },
+    portee: { dit: 'Ce qui peut entrer dans le périmètre d’un modèle de rapport' },
     rend:
-      'ce que montre le panneau où l’on choisit le périmètre d’un patron (#631), pour le périmètre donné : « empty », vrai s’il n’y a rien à retenir : ni catégorie, ni tirelire, ni flux, ni opération, et pas d’autre compte que le principal né avec la base ; « choices », ce qu’un périmètre peut porter — « kind », le genre (categories, tirelires, accounts, flows), « id », « name », « level » pour une catégorie, « closed », « retained », et « coveredBy », la catégorie retenue qui l’emporte ; un flux et ses versions (D51) n’y font qu’une ligne, sous le nom de la version en vigueur, avec toutes leurs identifiants dans « ids » — ; « retained », ce qui est retenu, « removed » pour ce qui n’est plus dans le projet et « subcategories », le nombre qu’une catégorie emporte ; « proposals », ce que les données relient au périmètre et qu’il ne couvre pas, avec « why » et « brings », ce qu’il ferait entrer d’autre. Rien n’y est ajouté de lui-même, et cette lecture n’écrit rien.',
+      'ce que montre le panneau où l’on choisit le périmètre d’un modèle (#631), pour le périmètre donné : « empty », vrai s’il n’y a rien à retenir : ni catégorie, ni tirelire, ni flux, ni opération, et pas d’autre compte que le principal né avec la base ; « choices », ce qu’un périmètre peut porter — « kind », le genre (categories, tirelires, accounts, flows), « id », « name », « level » pour une catégorie, « closed », « retained », et « coveredBy », la catégorie retenue qui l’emporte ; un flux et ses versions (D51) n’y font qu’une ligne, sous le nom de la version en vigueur, avec toutes leurs identifiants dans « ids » — ; « retained », ce qui est retenu, « removed » pour ce qui n’est plus dans le projet et « subcategories », le nombre qu’une catégorie emporte ; « proposals », ce que les données relient au périmètre et qu’il ne couvre pas, avec « why » et « brings », ce qu’il ferait entrer d’autre. Rien n’y est ajouté de lui-même, et cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, ...PERIMETRE_ECRIT, { forme: '--recherche <texte>', dit: 'ne rend, dans « choices », que ce dont le nom contient ce texte, sans tenir compte de la casse ni des accents' }],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readScopePanel, nameMatches],
@@ -7159,14 +7215,14 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'creer-patron-rapport',
-    portee: { dit: 'Crée un patron de rapport' },
-    rend: 'la création d’un patron de rapport à vous (#630) : lié à un patron livré, dont il suivra les mises à jour, ou personnel, à partir d’un patron livré ou d’une composition. « pattern » : le patron, comme patrons-rapport le rend.',
+    portee: { dit: 'Crée un modèle de rapport' },
+    rend: 'la création d’un modèle de rapport à vous (#630) : lié à un modèle livré, dont il suivra les mises à jour, ou personnel, à partir d’un modèle livré ou d’une composition. « pattern » : le modèle, comme patrons-rapport le rend.',
     arguments: [
       FICHIER_ECRIT,
-      { forme: '--suit <id>', dit: 'un patron lié à ce patron livré' },
-      { forme: '--depuis <id>', dit: 'ou un patron personnel, qui part de ce patron livré' },
-      { ...COMPOSITION, dit: `${COMPOSITION.dit} ; seule, un patron personnel ; avec --depuis, le patron part du patron livré avec cette composition : lié si c’est la sienne, personnel sinon` },
-      { forme: '--nom <nom>', dit: 'son nom ; sans lui, celui du patron livré' },
+      { forme: '--suit <id>', dit: 'un modèle lié à ce modèle livré' },
+      { forme: '--depuis <id>', dit: 'ou un modèle personnel, qui part de ce modèle livré' },
+      { ...COMPOSITION, dit: `${COMPOSITION.dit} ; seule, un modèle personnel ; avec --depuis, le modèle part du modèle livré avec cette composition : lié si c’est la sienne, personnel sinon` },
+      { forme: '--nom <nom>', dit: 'son nom ; sans lui, celui du modèle livré' },
       ...PERIMETRE_ECRIT,
       VALIDER,
     ],
@@ -7178,15 +7234,15 @@ export const COMMANDES: readonly Commande[] = [
       const donnes = { name: lu.options.get('--nom'), scope: perimetreDonne(lu) };
       if (depuis !== undefined && chemin !== undefined && suit === undefined)
         return createFromProvided(store.load(), depuis, { ...donnes, composition: (await jsonLu(chemin, io)) as ReportComposition }, nouvelId);
-      if ([suit, depuis, chemin].filter((x) => x !== undefined).length !== 1) throw new MalAppelee('Donnez ce dont naît le patron : --suit, --depuis ou --composition, un seul des trois, ou --depuis avec --composition.');
+      if ([suit, depuis, chemin].filter((x) => x !== undefined).length !== 1) throw new MalAppelee('Donnez ce dont naît le modèle : --suit, --depuis ou --composition, un seul des trois, ou --depuis avec --composition.');
       const source = suit !== undefined ? { follows: suit } : depuis !== undefined ? { from: depuis } : { composition: await jsonLu(chemin!, io) };
       return createReportTemplate(store.load(), source, donnes, nouvelId);
     }),
   },
   {
     nom: 'modifier-patron-rapport',
-    portee: { dit: 'Change le nom, le périmètre ou la composition d’un patron de rapport' },
-    rend: 'la modification d’un de vos patrons de rapport (#630) : ce qui n’est pas donné reste. Le nom et le périmètre d’un patron lié le laissent lié ; une autre composition le rend personnel, et la même ne change rien. « pattern » : le patron, comme patrons-rapport le rend ; « unlinked » : le patron livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
+    portee: { dit: 'Change le nom, le périmètre ou la composition d’un modèle de rapport' },
+    rend: 'la modification d’un de vos modèles de rapport (#630) : ce qui n’est pas donné reste. Le nom et le périmètre d’un modèle lié le laissent lié ; une autre composition le rend personnel, et la même ne change rien. « pattern » : le modèle, comme patrons-rapport le rend ; « unlinked » : le modèle livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
     arguments: [
       FICHIER_ECRIT,
       PATRON_ECRIT,
@@ -7202,7 +7258,7 @@ export const COMMANDES: readonly Commande[] = [
     lancer: gestePatron(
       ['--patron', '--composition', '--nom', ...GENRES_PERIMETRE],
       async ({ store, lu, io }) => {
-        const id = requis(lu, '--patron', 'le patron à modifier');
+        const id = requis(lu, '--patron', 'le modèle à modifier');
         const chemin = lu.options.get('--composition');
         const donne = { name: lu.options.get('--nom'), scope: perimetreDonne(lu), composition: chemin === undefined ? undefined : await jsonLu(chemin, io) };
         if (Object.values(donne).every((v) => v === undefined)) throw new MalAppelee('Donnez ce qui change : --nom, --composition, un périmètre ou --sans-perimetre.');
@@ -7213,34 +7269,34 @@ export const COMMANDES: readonly Commande[] = [
   },
   {
     nom: 'personnaliser-patron-rapport',
-    portee: { dit: 'Détache un patron de rapport du patron livré qu’il suit' },
-    rend: 'un patron lié rendu personnel, sans autre changement (#630) : les mêmes blocs, les mêmes options, le même identifiant ; aucune mise à jour ne le changera plus, et il n’y a pas de geste inverse. « pattern » : le patron ; « unlinked » : le patron livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
+    portee: { dit: 'Détache un modèle de rapport du modèle livré qu’il suit' },
+    rend: 'un modèle lié rendu personnel, sans autre changement (#630) : les mêmes blocs, les mêmes options, le même identifiant ; aucune mise à jour ne le changera plus, et il n’y a pas de geste inverse. « pattern » : le modèle ; « unlinked » : le modèle livré qu’il ne suivra plus (« follows »), et la phrase qui le dit (« message »).',
     arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, makeReportTemplatePersonal],
     ecrit: { essai: patronEssai },
-    lancer: gestePatron(['--patron'], ({ store, lu }) => makeReportTemplatePersonal(store.load(), requis(lu, '--patron', 'le patron à rendre personnel'))),
+    lancer: gestePatron(['--patron'], ({ store, lu }) => makeReportTemplatePersonal(store.load(), requis(lu, '--patron', 'le modèle à rendre personnel'))),
   },
   {
     nom: 'dupliquer-patron-rapport',
-    portee: { dit: 'Copie un patron de rapport' },
-    rend: 'un second patron, de même sorte et de même contenu qu’un des vôtres, sous un autre identifiant et le nom « … (copie) » (#630). « pattern » : le nouveau patron.',
+    portee: { dit: 'Copie un modèle de rapport' },
+    rend: 'un second modèle, de même sorte et de même contenu qu’un des vôtres, sous un autre identifiant et le nom « … (copie) » (#630). « pattern » : le nouveau modèle.',
     arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, duplicateReportTemplate],
     ecrit: { essai: patronEssai },
-    lancer: gestePatron(['--patron'], ({ store, lu, nouvelId }) => duplicateReportTemplate(store.load(), requis(lu, '--patron', 'le patron à dupliquer'), nouvelId)),
+    lancer: gestePatron(['--patron'], ({ store, lu, nouvelId }) => duplicateReportTemplate(store.load(), requis(lu, '--patron', 'le modèle à dupliquer'), nouvelId)),
   },
   {
     nom: 'supprimer-patron-rapport',
-    portee: { dit: 'Supprime un patron de rapport' },
-    rend: 'la suppression d’un de vos patrons de rapport (#630). « deleted » : son identifiant et son nom.',
+    portee: { dit: 'Supprime un modèle de rapport' },
+    rend: 'la suppression d’un de vos modèles de rapport (#630). « deleted » : son identifiant et son nom.',
     arguments: [FICHIER_ECRIT, PATRON_ECRIT, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, removeReportTemplate],
     ecrit: { essai: patronEssai },
     lancer: ecriture(['--patron'], ({ store, lu }) => {
-      const r = removeReportTemplate(store.load(), requis(lu, '--patron', 'le patron à supprimer'));
+      const r = removeReportTemplate(store.load(), requis(lu, '--patron', 'le modèle à supprimer'));
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       store.remove('reportTemplates', r.template.id);
       return { deleted: { id: r.template.id, name: r.template.name } };
@@ -7448,10 +7504,11 @@ export const COMMANDES: readonly Commande[] = [
 
 /**
  * Pourquoi une fonction exportée du cœur n'est faite par aucune commande : elle n'est qu'afficher ou
- * saisir, ou elle est dans la dette d'I12 (#555) — seules raisons pour une fonction qu'un écran appelle
+ * saisir, ou elle est dans la dette d'I12, au registre, ou dans son exception, la synchronisation directe,
+ * que ses quatre fonctions seules portent (#564) — seules raisons pour une fonction qu'un écran appelle
  * (#530, point 7) —, ou une autre raison, dite en clair.
  */
-export type RaisonInterne = 'afficher' | 'saisir' | 'dette' | 'autre';
+export type RaisonInterne = 'afficher' | 'saisir' | 'dette' | 'exception' | 'autre';
 
 /** Des fonctions exportées du cœur, déclarées internes pour une même raison. */
 export interface Interne {
@@ -7469,7 +7526,7 @@ export interface Interne {
 export const INTERNES: readonly Interne[] = [
   {
     raison: 'afficher',
-    dit: 'ce que l’application dit une fois des données reprises de la version précédente (#818), retenu à côté d’elles jusqu’à ce qu’on l’ait vu ; remplacer-donnees le dit sur le moment, « converted »',
+    dit: 'ce que l’application dit une fois des données reprises d’un fichier au format 11, celui de Tirelire v0.4 (#818), retenu à côté d’elles jusqu’à ce qu’on l’ait vu ; remplacer-donnees le dit sur le moment, « converted »',
     fonctions: [
       coeur.noteTakeover, coeur.readTakeover, coeur.takeoverTexts,
     ],
@@ -7483,7 +7540,7 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'afficher',
-    dit: 'un patron de rapport dit à l’écran (#733) : les blocs que le panneau propose, un bloc et ses options en mots, ce qui sera enregistré lié ou personnel, et ce qu’une mise à jour a changé depuis ce que cet appareil a montré',
+    dit: 'un modèle de rapport dit à l’écran (#733) : les blocs que le panneau propose, un bloc et ses options en mots, ce qui sera enregistré lié ou personnel, et ce qu’une mise à jour a changé depuis ce que cet appareil a montré',
     fonctions: [
       coeur.composableBlocks, coeur.blockName, coeur.periodsInWords, coeur.optionsInWords, coeur.blockInWords,
       coeur.changesComposition, coeur.compositionDifferences,
@@ -7496,7 +7553,7 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'saisir',
-    dit: 'un bloc ajouté au brouillon d’un patron, ses options par défaut : la composition que creer-patron-rapport et modifier-patron-rapport lisent',
+    dit: 'un bloc ajouté au brouillon d’un modèle, ses options par défaut : la composition que creer-patron-rapport et modifier-patron-rapport lisent',
     fonctions: [
       coeur.newBlock,
     ],
@@ -7516,8 +7573,8 @@ export const INTERNES: readonly Interne[] = [
     ],
   },
   {
-    raison: 'dette',
-    dit: 'la synchronisation en direct, que la ligne de commande ne fait pas encore (#564)',
+    raison: 'exception',
+    dit: 'la synchronisation directe, l’exception d’I12',
     fonctions: [
       coeur.runSync, coeur.memoryTransportPair, coeur.createAnswer, coeur.readAnswer,
     ],
@@ -7542,7 +7599,15 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused, coeur.ProfileRefused,
+    ],
+  },
+  {
+    raison: 'autre',
+    dit: 'la clé d’un profil, son code de secours et ce qu’elle chiffre (#903) : rien n’est encore protégé, aucun écran ni aucune commande ne s’en sert avant la tâche suivante (#904)',
+    fonctions: [
+      coeur.newRescueCode, coeur.newProfileKey, coeur.closeProfileKey, coeur.profileOpeners, coeur.openProfileKey,
+      coeur.sealProfileData, coeur.openProfileData, coeur.sealProfileDataSync, coeur.openProfileDataSync,
     ],
   },
   {
@@ -7568,7 +7633,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet, coeur.ecrituresDesAutomatismes,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
-      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
+      coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.readFieldPatterns, coeur.transferOrderPattern, coeur.transfersOrderPattern, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
       coeur.parseCsv, coeur.lireCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
       coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,
@@ -7648,7 +7713,7 @@ function enTete(): string[] {
     `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu.`,
     '',
     `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
-    `Un fichier de la version précédente de Tirelire, la ${PREVIOUS_VERSION.name}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier de la ${PREVIOUS_VERSION.name}>.`,
+    `Un fichier ${FORMAT_11_ORIGIN}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier au format ${FORMAT_11.format}>.`,
     '',
   ];
 }

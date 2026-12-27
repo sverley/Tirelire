@@ -138,7 +138,7 @@ export function sameOperationPairs(ledger: Ledger): SamePair[] {
 
 /**
  * Toutes les paires d'opérations importées qui comptent et qui pourraient se proposer, aujourd'hui ou une fois qu'une
- * autre est dite distincte : ce que la reprise d'un fichier de la version précédente dit distinct (#818).
+ * autre est dite distincte : ce que la reprise d'un fichier au format 11 dit distinct (#818).
  */
 export function resemblingPairs(ledger: Ledger): DistinctPair[] {
   const { chaine, voisines } = graphe(ledger);

@@ -5,7 +5,7 @@
  * (`tirelireTimeline`, D29), les mouvements sont les écritures qu'elle compte. Rien ne se stocke ni ne s'écrit (I10).
  */
 import { indexLedger, tirelireTimeline, type LedgerIndex } from './balances.js';
-import { alive, needActive, needName, openingTotal, type Cents, type Id, type ISODate, type Ledger, type Tirelire } from './model.js';
+import { alive, needActive, needName, openingTotal, type Cents, type Id, type ISODate, type Ledger, type Need, type Tirelire } from './model.js';
 import type { Period } from './periods.js';
 
 /** Ce qui fait un reçu, un payé ou un rendu : une dotation, une part d'un lissage décidé, une part d'opération, ce qui est rendu. */
@@ -59,7 +59,11 @@ export function readTirelireYears(ledger: Ledger, periods: Period[], asOf: ISODa
   return alive(ledger.tirelires)
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'))
     .flatMap((e) => {
-      const lues = periods.map((p) => readPeriod(e, idx, p, asOf));
+      // Ses besoins se montrent par priorité, puis dans l'ordre du grand livre (#879) ; `needsByTirelire` a le sien, que les calculs suivent.
+      const needs = alive(ledger.needs)
+        .filter((n) => n.tirelireId === e.id)
+        .sort((a, b) => a.priority - b.priority);
+      const lues = periods.map((p) => readPeriod(e, needs, idx, p, asOf));
       const premiere = lues.findIndex((x) => x?.shown);
       if (premiere < 0) return [];
       let derniere = lues.length - 1;
@@ -70,21 +74,20 @@ export function readTirelireYears(ledger: Ledger, periods: Period[], asOf: ISODa
     });
 }
 
-function readPeriod(e: Tirelire, idx: LedgerIndex, p: Period, asOf: ISODate): { read: TirelireYearPeriod; shown: boolean } | undefined {
+function readPeriod(e: Tirelire, needs: Need[], idx: LedgerIndex, p: Period, asOf: ISODate): { read: TirelireYearPeriod; shown: boolean } | undefined {
   const from = p.start > e.openingDate ? p.start : e.openingDate;
   const to = p.end < asOf ? p.end : asOf;
   if (from > to) return undefined;
-  const needs = idx.needsByTirelire.get(e.id) ?? [];
   const chronologie = tirelireTimeline(e, idx, p.start);
   const snap = chronologie.find((s) => s.period.start === p.start);
   // La période d'une ouverture après son premier jour n'est pas dans la chronologie : le solde initial, rien de doté ni de rendu.
   const before = snap?.balanceBefore ?? openingTotal(e);
 
   const details: TirelireYearLine[] = [];
-  for (const s of snap?.needs ?? []) {
-    const part = s.requested - s.smoothing;
+  for (const need of needs) {
+    const s = snap?.needs.find((x) => x.needId === need.id);
+    const part = s ? s.requested - s.smoothing : 0;
     if (part === 0) continue;
-    const need = needs.find((n) => n.id === s.needId)!;
     details.push({ kind: 'dotation', total: part > 0 ? 'received' : 'paid', date: p.start, label: needName(need, e), amount: Math.abs(part), needId: need.id });
   }
 

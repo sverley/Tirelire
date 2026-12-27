@@ -233,6 +233,9 @@ Amendé le 22 décembre 2026 (#637) : plusieurs propositions vers un même compt
 une seule action groupée (D26), chacune nommée à l'aperçu et retirable avant le geste ; elle vaut la
 confirmation de chacune.
 
+Amendé le 25 décembre 2026 (#877) : quand la répartition d'un virement qu'on confirme, désigne ou apparie se propose, le
+geste la montre et attend la réponse avant de l'écrire (D21).
+
 Ce que l'hypothèse d'avant cachait : un retour d'un compte non importé se lisait comme une recette sans
 catégorie, et le compte d'où il venait gardait un solde trop haut, dont le plan tirait des compléments.
 
@@ -583,6 +586,16 @@ La validation d'ensemble écrit en une fois les répartitions cochées, telles q
 récente : en décocher une ne change pas les autres, et si l'une est refusée, rien n'est écrit. Elle ne corrige rien, ne se
 garde pas et ne se rejoue pas : c'est un geste, sur des opérations nommées.
 
+Amendé le 25 décembre 2026 (#877) : cette répartition se propose aussi **dans le geste** qui fait d'une opération un
+virement et la verrouille — confirmer le compte que son libellé désigne, choisir ce compte à la main, apparier deux
+lignes, confirmer plusieurs virements à la fois (D11). Quand elle se proposerait si l'opération n'était pas
+verrouillée, le geste la montre et n'écrit rien avant la réponse : valider, telle quelle ou corrigée, écrit le virement
+et sa répartition ensemble ; laisser non affecté écrit le virement seul, et rien ne se repropose ; fermer n'écrit rien.
+Une opération verrouillée qui porte déjà une part de tirelire n'est pas interrogée. Pour plusieurs à la fois, chaque
+répartition se lit une fois les précédentes validées, et une seule réponse, jamais choisie d'avance, vaut pour toutes.
+La question se pose avant d'écrire parce que « confirmé sans répartition » et « laissé non affecté » s'écrivent de même :
+un virement déjà confirmé ne se repropose pas.
+
 Amendé le 25 décembre 2026 (#25) : quand les ordres du compte sont rangés (D60) et que l'on sait lequel a fait le
 virement — il en reprend une occurrence, déjà validée ou seule à se proposer, ou son libellé est celui de cet ordre
 seul (D11) —, sa répartition ne va qu'aux tirelires que cet ordre nomme, ne couvre que des occurrences de cet ordre, et
@@ -778,10 +791,17 @@ version que l'application ne lit pas est refusée en le disant, sans rien ouvrir
 effacer : l'utilisateur garde le fichier tel quel et choisit la suite (C1, C8).
 
 La liberté du format vaut pour les bêtas (D91). Avant `v1`, la première version publique, un
-changement de format passe par une nouvelle version du format. À partir de `v0.5`, une version
-publiée ouvre les fichiers de la version numérotée qui la précède, `v0.4` pour la première, et les
-convertit sans perte (porteur, 25 décembre 2026, #814) ; un format plus ancien peut être refusé en le
-disant, comme une version inconnue. Le code ne garde rien d'autre des formats anciens — ni colonne
+changement de format passe par une nouvelle version du format. La version que portent le fichier, un
+paquet et un budget JSON est celle de leur format, jamais celle du programme ; dire quelle version
+numérotée l'écrit n'est qu'une indication (porteur, 25 décembre 2026, #876 : « La version dans le fichier
+ne doit pas être unes version programme mais une version du format lui-même »). À partir de la `v0.5`, un
+format de fichier que la version publiée précédente ouvrait, le sien compris, reste ouvert, et se convertit
+sans perte s'il n'est plus celui du code (#814, #876) ; il ne se retire que pour une raison, dite dans
+l'issue qui le retire (porteur, 25 décembre 2026, #876 : « Si la v0.6 a des raisons de ne pas accepter des
+fichiers de v0.4, alors on bloque. Mais s'il n'y a aucune raison de mettre cette limitation, on ne la met
+pas »). Le plus ancien ouvert est le 11, celui de la `v0.4`. Un format qui n'a jamais eu de conversion est
+refusé en le disant : c'est sa raison, et rien n'oblige à en écrire une. Le code ne garde des formats
+anciens que ce que ces conversions lisent — ni colonne
 retirée, ni table laissée pour un pair en arrière, ni synonyme d'une valeur ancienne. Un paquet de
 synchronisation ou un budget JSON d'une autre version reste refusé. À partir de `v1`, toute
 version lit les formats publiés depuis `v1` : un changement de format fournit une migration ou reste
@@ -790,8 +810,8 @@ alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retir�
 n'est plus lue qu'à cette occasion. L'écart entre deux instances de versions différentes se tolère
 selon D100 (`format_min`).
 
-Trois nombres le disent (#43) : la version qui écrit, la plus ancienne qui peut lire et modifier ce qu'elle
-écrit, et la plus ancienne qu'elle lit. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
+Trois nombres le disent (#43), tous des versions du format : celle qui s'écrit, la plus ancienne qui suffit
+pour lire et modifier ce qui est écrit, et la plus ancienne qui se lit sans conversion. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
 `v1`, la dernière ne bouge plus. Une version plus grande que celle de l'application ne refuse donc rien à elle
 seule : seul `format_min` le fait.
 
@@ -1973,8 +1993,8 @@ domaine : la table `tirelires` et les colonnes `tirelire_id` (D42), la table `au
 nom de table ni de colonne ne dit « enveloppe » ni « règle », et un même nom désigne la même chose
 d'une table à l'autre — `rank` n'est que la clé triable d'un automatisme (D31). Il ne porte ni
 colonne dépréciée, ni table laissée pour un pair en arrière, ni version du modèle à côté de celle du
-format : `FORMAT_VERSION` seule dit le format. La seule conversion du code est celle que D30 admet, des
-fichiers de la version numérotée précédente, et aucun nom de l'ancien format n'en sort (#818). La clé d'une
+format : `FORMAT_VERSION` seule dit le format. Les seules conversions du code sont celles que D30 admet,
+et aucun nom d'un ancien format n'en sort (#818). La clé d'une
 opération importée (D09) est `op_` + 16 hexadécimaux. L'écriture par ligne entière autorise
 `NOT NULL` et `CHECK` : une colonne obligatoire est `NOT NULL`, une colonne énumérée porte un
 `CHECK` nommé `table.colonne`, et le cœur vérifie la même chose avant d'écrire, localement comme à la
@@ -1983,7 +2003,7 @@ colonne. Les références et les autres invariants sont vérifiés par une fonct
 aussi à l'ouverture d'un fichier étranger. Un fichier que l'utilisateur ouvre — une restauration, un
 fichier fabriqué hors de l'application — passe par cette vérification entière ; celui que
 l'application tient déjà, rouvert au démarrage, ne passe que par le contrôle du format, chaque
-écriture l'ayant vérifié ligne par ligne. Ce que la version précédente a écrit passe toujours par la vérification
+écriture l'ayant vérifié ligne par ligne. Un fichier d'un format plus ancien passe toujours par la vérification
 entière, au format d'alors, puis au format de cette version une fois converti (D30, #818). S'y complète ce que l'application pose d'elle-même pour
 ses propres lignes : une table absente vaut une table vide, une colonne facultative absente vaut
 vide, un réglage absent prend sa valeur par défaut, le compte principal absent naît (D40), une ligne
@@ -2189,7 +2209,12 @@ exception, l'ordre qu'on venait de poser chez sa banque était aussitôt dit non
 n'existait pas, et proposé à l'arrêt (D96). Un ordre fait d'un virement importé s'ancre sur la date de ce virement, qui en est la
 première occurrence (#40, #434). Un flux fait d'opérations importées, un ordre compris, s'ancre sur la
 plus ancienne occurrence que l'utilisateur valide, un virement seul étant sa propre plus ancienne
-occurrence (#456).
+occurrence (#456). Le motif de libellé d'un ordre fait d'un virement que ne fonde aucune série est,
+quand il se lit, le motif de paiement de ce virement, sans ce qui varie (D95), avec sa contrepartie
+quand un débit importé vers une autre contrepartie porte le même ; sinon, la contrepartie d'un champ
+`POUR:` ou `VERS:` ; sinon, le motif que propose un automatisme (D39). Une même personne reçoit des
+virements pour plusieurs raisons : à qui l'on vire ne distingue pas l'ordre, pour quoi l'on vire, si
+(#873).
 
 Le jeu d'exemple porte l'ordre, et le porte **décalé** : la banque vire 600 €, le budget en demande
 650, si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
@@ -2378,7 +2403,7 @@ Amendé le 24 décembre 2026 (#578) : le même rapprochement se propose aussi qu
 deux opérations importées par deux instances ; l'utilisateur l'accepte ou le refuse. L'application garde la
 réponse « ce ne sont pas les mêmes » : une paire dite distincte, à l'import, en refusant la proposition ou en
 défaisant le rapprochement, ne se propose plus, ni ici ni sur une autre instance, tant que l'utilisateur ne la
-retire pas. La conversion d'un fichier de la version précédente dit de même distinctes toutes les paires qui
+retire pas. La conversion d'un fichier au format 11 dit de même distinctes toutes les paires qui
 s'y ressemblent, puisque toutes y comptaient (D30, #818). Elle vaut pour les deux lignes et pour celles que chacune rapproche au moment du geste. Deux lignes
 d'un même relevé sont deux opérations : l'import garde distinctes celles qui se proposeraient sinon.
 Porteur, 22 décembre (#578) : « Oui. Une information issue de l'utilisateur lève le doute ». C'est la
@@ -3151,7 +3176,8 @@ Dans le panneau d'une opération, un choix fermé écrit aussitôt la division d
 que le panneau la montre, et l'opération se verrouille au premier choix écrit (D22) ; un choix que le
 cœur refuse n'écrit rien. Un champ libre attend « Enregistrer » ; « Fermer » n'a rien à défaire. Ne
 sont pas écrits au clic : « Montant fixe » et « Pourcentage », qui vont avec la valeur à taper, et
-« Ajouter une ligne ». La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
+« Ajouter une ligne ». Le compte d'un virement n'y est pas écrit au clic non plus quand une répartition s'y propose, puisqu'elle va
+avec des montants à lire et à corriger (#877, D21). La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
 proposé ; tant que le panneau reste ouvert, il suit la catégorie et la tirelire de la première ligne,
 le motif corrigé s'écrit à « Enregistrer », et décocher la case le supprime.
 
@@ -3382,10 +3408,11 @@ ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte 
   `dataset_id` et une nouvelle clé.
 
 **La tolérance entre versions** (C8, #43). Une version plus ancienne garde ce
-qu'elle ne comprend pas. Elle sert à partir de `v1` : jusque-là, chaque changement du format refuse le précédent (D30, D91).
+qu'elle ne comprend pas. Elle sert à partir de `v1` : jusque-là, chaque changement du format refuse les paquets du précédent (D30, D91).
 
-- Le fichier et les paquets portent deux nombres : `format_version`, la version qui les a écrits, et
-  `format_min`, la plus ancienne qui peut les lire **et les modifier** sans rien fausser. Celui d'un
+- Le fichier et les paquets portent deux nombres : `format_version`, la version du format où ils sont
+  écrits, et `format_min`, la plus ancienne version du format qui suffit pour les lire **et les modifier**
+  sans rien fausser. Celui d'un
   fichier est le plus grand entre la constante de la version qui l'écrit et ceux des paquets qu'il a
   reçus ; un message porte celui du fichier. Un appareil intermédiaire ne peut donc pas abaisser
   l'exigence d'un plus récent.
@@ -3478,9 +3505,9 @@ solde comme de l'argent disponible.
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
 
-### D101 · Un rapport suit un patron, qui est une donnée
+### D101 · Un rapport suit un modèle, qui est une donnée
 
-Un **rapport** est la lecture d'un projet à une date (#628), selon un **patron** : une liste ordonnée de
+Un **rapport** est la lecture d'un projet à une date (#628), selon un **modèle** : une liste ordonnée de
 **blocs** pris dans un catalogue, leurs options, et un **périmètre** facultatif. Ajouter, retirer ou déplacer
 un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
 
@@ -3490,13 +3517,13 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
   qui restent où ils sont (I10).
 - **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
   manque.
-- **Un patron livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
+- **Un modèle livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
   réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
   laissent de côté (C8).
-- **Général ou dédié.** L'application livre un patron général, qui se lit sans rien régler, et des patrons dédiés
+- **Général ou dédié.** L'application livre un modèle général, qui se lit sans rien régler, et des modèles dédiés
   à un usage — travaux, gestion immobilière, enfants —, qui ne se lisent qu'avec un périmètre (#734). Ce qui reste
-  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le patron, pas selon une donnée du projet.
-  Un patron de l'utilisateur lié à un patron dédié demande un périmètre lui aussi ; un patron personnel, non :
+  à réunir d'un objectif compte ou non ce qui est déjà dépensé selon le modèle, pas selon une donnée du projet.
+  Un modèle de l'utilisateur lié à un modèle dédié demande un périmètre lui aussi ; un modèle personnel, non :
   sans périmètre, il lit tout le projet (#631).
 - **Ce qui complète un périmètre se propose d'après les liens que portent les données**, jamais d'après un nom
   (#631).
@@ -3505,16 +3532,18 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
   rapports : deux rapports ne s'additionnent pas.
 - **L'évolution d'une tirelire** dans un rapport vient des seuls virements réels, par leur ventilation (D21) ;
   ce n'est pas un solde.
-- **Il se lit depuis le Bilan** (#629), en pleine page, et s'ouvre sur le dernier patron affiché sur
-  l'appareil, à défaut le patron général. Ce souvenir est un choix de l'instance, gardé hors du fichier : il ne
-  se synchronise pas et ne se sauvegarde pas.
-- **Les patrons de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un patron **lié**
-  garde le patron fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un patron
+- **L'onglet Bilan affiche un bilan à la fois** (#895), choisi par un seul bouton : un rapport, selon son
+  modèle, en pleine page (#629), ou l'une des lectures « Où j'en suis », « À ajuster », « Ce qui a été
+  dépensé ». Il s'ouvre sur celui que l'appareil désigne, à défaut le dernier choisi, à défaut le Rapport
+  général. Ces choix sont de l'instance, gardés hors du fichier : ils ne se synchronisent pas et ne se
+  sauvegardent pas.
+- **Les modèles de l'utilisateur sont dans le fichier** (#630), avec le jeu de données (D100). Un modèle **lié**
+  garde le modèle fourni qu'il suit, son nom et son périmètre, et prend le reste à chaque lecture ; un modèle
   **personnel** garde tout, options par défaut comprises, et aucune mise à jour ne le change. Changer la
-  composition d'un patron lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
-- **L'application peut donc changer un patron fourni** ; elle ne réemploie jamais l'identifiant d'un patron, d'un
+  composition d'un modèle lié le rend personnel. Ce qui est figé est la composition, pas le calcul d'un bloc.
+- **L'application peut donc changer un modèle fourni** ; elle ne réemploie jamais l'identifiant d'un modèle, d'un
   bloc ou d'une option pour un autre sens. Une option ajoutée à un bloc a pour valeur par défaut ce que le bloc
-  faisait avant elle, sans quoi elle changerait les patrons personnels.
+  faisait avant elle, sans quoi elle changerait les modèles personnels.
 - **Ce qu'un appareil ouvre d'office et ce qu'il a déjà montré** restent à l'instance (D58).
 
 ### D102 · Le fichier classe, sur demande

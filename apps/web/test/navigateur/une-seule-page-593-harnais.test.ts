@@ -10,6 +10,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import type { BrowserContext, Page } from 'puppeteer-core';
 import { navigateur, ouvrirLeSite, type Site } from '../harnais.js';
+import { gardeDe, poserDansLaPage } from './garde.js';
 
 const MESSAGE = 'Tirelire est déjà ouvert ailleurs dans ce navigateur';
 const NON_ENREGISTREES = "Vos dernières saisies ici n'ont pas été enregistrées";
@@ -78,17 +79,7 @@ async function lus(p: Page): Promise<[string, string]> {
   return p.evaluate((b: string, n: string) => [document.querySelector<HTMLInputElement>(b)!.value, document.querySelector<HTMLInputElement>(n)!.value], selecteur('Banque'), selecteur('Numéro')) as Promise<[string, string]>;
 }
 /** Tout ce que le stockage de l'application garde : le fichier, l'instance, la marque. */
-const stockage = (p: Page) =>
-  p.evaluate(
-    () =>
-      new Promise<string>((fin) => {
-        const o = indexedDB.open('tirelire', 1);
-        o.onsuccess = () => {
-          const r = o.result.transaction('files').objectStore('files').getAll();
-          r.onsuccess = () => fin(r.result.map((v: unknown) => (v instanceof Uint8Array ? v.join() : String(v))).join('|') + JSON.stringify({ ...localStorage }));
-        };
-      }),
-  );
+const stockage = async (p: Page) => JSON.stringify([(await gardeDe(p)).tout(), await p.evaluate(() => ({ ...localStorage }))]);
 const figer = async (p: Page, etat: 'frozen' | 'active') => {
   const cdp = await p.createCDPSession();
   await cdp.send('Page.setWebLifecycleState', { state: etat });
@@ -226,17 +217,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #593 · une seule page à la fois
     await comptes(a);
     await saisir(a, 'Banque', 'Banque Alpha');
     await pause(700);
-    await a.evaluate(
-      () =>
-        new Promise<void>((fin) => {
-          const o = indexedDB.open('tirelire', 1);
-          o.onsuccess = () => {
-            const tx = o.result.transaction('files', 'readwrite');
-            tx.objectStore('files').delete('marque');
-            tx.oncomplete = () => fin();
-          };
-        }),
-    );
+    await poserDansLaPage(a, { marque: null });
     await a.reload();
     await ouverte(a);
     expect((await lus(a))[0]).toBe('Banque Alpha');

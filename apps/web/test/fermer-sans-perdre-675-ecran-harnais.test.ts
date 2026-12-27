@@ -5,9 +5,9 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { exampleLedger } from '@tirelire/core';
+import { abrisGardes as abris } from './garde';
 import { allerA, app, cliquer, ecran, ouvrirLApplication, pause, projet, rouvrirLApplication, t, tous } from './ecran';
 
-const abris = () => Object.keys(localStorage).filter((c) => c.startsWith('tirelire/abri/'));
 const fermer = () => window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
 /** Tape dans un champ, sans le quitter. */
 function taper(el: HTMLInputElement, valeur: string): void {
@@ -85,8 +85,7 @@ describe('[niveau 3] #675 · rien d’autre ne change', () => {
     const debut = performance.now();
     expect(fermer()).toBe(true);
     const duree = performance.now() - debut;
-    const [cle] = abris();
-    const taille = localStorage.getItem(cle!)!.length;
+    const taille = abris()[0]!.brut.length;
     expect(taille).toBeLessThan(300_000);
     expect(duree).toBeLessThan(2000);
     expect(t(document.querySelector('.refus-enregistrement'))).toBe('');

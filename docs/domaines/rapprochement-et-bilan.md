@@ -32,7 +32,8 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    la fige sur l'opération. Celle d'un **retour** vers le compte principal se propose de même (D21, #823) : ce qui
    était non affecté, sans part ; puis ce qui était à ramener pour chaque tirelire ; puis, pour le reste, la dernière
    financée cède la première, jamais plus que ce qu'elle tient sur ce compte. Plusieurs répartitions se valident
-   ensemble, telles que montrées.
+   ensemble, telles que montrées. La répartition se propose aussi dans le geste qui confirme, désigne ou apparie un
+   virement, un seul ou plusieurs à la fois, avant qu'il s'écrive (D21, #877).
 2. Le suivi montre ce qui se lit sur le réel ou à une date : soldes réels et prévus des comptes et
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
    exceptionnel, à rapatrier, écarts entre comptes, règlements. Un virement dont la répartition attend s'y lit comme
@@ -50,7 +51,8 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    #756, #757).
    Il montre aussi l'avancement des objectifs, par la même lecture que le rapport (#475).
 4. Le **rapport** (glossaire, D101) reprend ce que le Plan, le suivi et le Bilan lisent déjà, dans l'ordre et sur
-   le périmètre d'un patron. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). La ligne de
-   commande le rend ; il se lit depuis le Bilan, sur le dernier patron affiché sur l'appareil, un choix de
-   l'instance gardé hors du fichier (#629).
+   le périmètre d'un modèle. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). La ligne de
+   commande le rend ; l'onglet Bilan l'affiche, ou l'une de ses trois autres lectures, une à la fois, au choix
+   d'un seul bouton, et s'ouvre sur ce que l'appareil désigne, à défaut le dernier choisi, à défaut le Rapport
+   général, un choix de l'instance gardé hors du fichier (#895).
 5. L’année des tirelires — ce que chacune a reçu, payé et contient, période par période — se lit au Bilan, dans « Ce qui a été dépensé », sous « Vos tirelires, période par période » (#816).

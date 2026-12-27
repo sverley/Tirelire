@@ -145,7 +145,7 @@ export const CLE_CLES_REMPLACEES = 'replaced_keys';
 /** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
 export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
 
-/** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `version-precedente.ts`). */
+/** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `format-11.ts`). */
 export const CLE_REPRISE = 'taken_over';
 
 /** Par où la synchronisation s'est faite. */

@@ -204,7 +204,8 @@ describe('#417 · #213 — sur un projet existant, sans navigateur', () => {
   it('[niveau 2] #213 points 5 et 9 (table #417, flux 8) — le raccourci d’un flux apporte toutes ses versions, avec leurs dates, et disparaît dès qu’un flux du même nom existe ; il montre le montant de la version en vigueur', async () => {
     await projetValide();
     await rouvrirAuxRevenus();
-    expect(lignes().map((l) => l.nom), 'sur un projet existant, rien n’est semé d’office').toEqual(['Salaire', 'Salaire', 'Loyer locatif', 'Allocations']);
+    // Des lignes que l'assistant crée d'un même geste : leur ordre tient à l'instant de chacune (#879).
+    expect(lignes().map((l) => l.nom).sort(), 'sur un projet existant, rien n’est semé d’office').toEqual(['Allocations', 'Loyer locatif', 'Salaire', 'Salaire']);
     expect(raccourcis()).toEqual([]);
 
     await retirer('Salaire');
