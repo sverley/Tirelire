@@ -14,7 +14,7 @@ import { auHasard, chiffrerSync, dechiffrerSync, deriver, enc, fromBase64Url, TA
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, noteReplacedFingerprints, openSigned, replacedKeys, roomAt, sealSigned, type Envelope } from './enveloppe.js';
 import { askingIdentity, instanceIdentity, pairKey, sealingKeyFor, signatureTient, signer } from './identite.js';
 import { relayAddress } from './invitation.js';
-import { admissionChain, admissionOf, enteredThrough, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_DEVICE, memberList, membersField, mergeMemberLists, readMemberList, removalOf, removedAmong, replaceMembers, trustedSignKey, type Member, type MemberList, type RemovedMember, type SignedMessage } from './membres.js';
+import { admissionChain, admissionOf, enteredThrough, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, readMemberList, removalOf, removedAmong, replaceMembers, trustedSignKey, type Member, type MemberList, type RemovedMember, type SignedMessage } from './membres.js';
 import { roomCursor, roomGeneration } from './salons.js';
 import { CLE_CLES_GARDEES, CLE_IDENTITE_RADIEE, CLE_REMISES, CLE_SALONS_A_PREVENIR, CLE_SORT_DU_GROUPE } from './sauvegarde.js';
 import { FormatRefused, type LedgerStore } from './store.js';
@@ -450,7 +450,7 @@ export function followAnnouncement(store: LedgerStore, a: Announcement, where?: 
     if (key === ici || outdatedKeys(store).includes(keyFingerprint(key))) return ferme ? hors({ status: 'closed' }) : 'known';
     const mienne = memberList(store)!;
     const moi = instanceIdentity(store).id;
-    const connus = { members: mienne.members.filter((m) => entre(list, m.id)), removed: mienne.removed };
+    const connus = { members: mienne.members.filter((m) => entre(list, m.id)), removed: mienne.removed, former: mienne.former ?? [] };
     const ignores = mienne.members.filter((m) => m.by === moi && m.id !== moi && !entre(list, m.id) && !estRadie(list, m.id));
     const neuve = mergeMemberLists(list, { ...connus, members: [...connus.members, ...ignores] });
     const depuis = quitte ? mienne.removed.filter((r) => !estRadie(quitte.list, r.id) && !estRadie(list, r.id)) : [];
@@ -530,8 +530,12 @@ export function inconnusDUnRadie(list: MemberList, autre: MemberList): Member[] 
   return list.members.filter((m) => !connu(m.id) && !estRadie(autre, m.id) && enteredThrough(list, m.id, radies, connu));
 }
 
-/** Cette liste, sans ces entrés. */
-export const without = (list: MemberList, ecartes: readonly Member[]): MemberList => ({ ...list, members: list.members.filter((m) => !ecartes.some((e) => e.id === m.id)) });
+/** Cette liste, sans ces entrés ; un assistant s'y reconnaît encore (#924). */
+export const without = (list: MemberList, ecartes: readonly Member[]): MemberList => ({
+  ...list,
+  members: list.members.filter((m) => !ecartes.some((e) => e.id === m.id)),
+  ...(ecartes.some((e) => e.kind === KIND_ASSISTANT) ? { former: [...(list.former ?? []), ...ecartes.filter((e) => e.kind === KIND_ASSISTANT)] } : {}),
+});
 
 // ── Par texte ou par fichier ──────────────────────────────────────────────────────────────────
 

@@ -14,7 +14,7 @@ import { deviceName } from './echange.js';
 import { estUnId, estUneSignature, idOfKeys, instanceIdentity, signatureTient, signer } from './identite.js';
 import { enc } from './chiffrement.js';
 import { CLE_AUTEURS_INCONNUS, CLE_MEMBRES, CLE_RELAIS_MEMBRES } from './sauvegarde.js';
-import type { LedgerStore } from './store.js';
+import { FormatRefused, type LedgerStore } from './store.js';
 import { askAgain } from './sync.js';
 
 /** Un entré. Une nature et un champ inconnus de cette version se gardent et repartent tels quels (D100). */
@@ -49,13 +49,21 @@ export interface RemovedMember {
   at: number;
   by: string;
   /** Son entrée d'avant : ceux qu'il a fait entrer se prouvent par elle, et c'est à lui que l'annonce dit qui l'a radié (#923). */
-  was?: Admission;
+  was?: PastEntry;
 }
+
+/** L'entrée d'un radié : de quoi la prouver et, pour reconnaître encore ce qu'il a écrit (#924), son nom et ses `site`. L'annonce ne porte pas ces derniers. */
+export type PastEntry = Admission & Partial<Pick<Member, 'site' | 'name' | 'updated' | 'left'>>;
 
 /** La liste, telle qu'elle se garde et voyage ; dans l'ordre des `id`. */
 export interface MemberList {
   members: Member[];
   removed: RemovedMember[];
+  /**
+   * Les assistants qui ne sont plus entrés sans avoir été radiés : une annonce ou un accueil ne les portait pas (#923). Ils ne sont plus du groupe ; ce qu'ils ont écrit
+   * se reconnaît encore (#924). Absent s'il n'y en a pas.
+   */
+  former?: Member[];
 }
 
 export const KIND_DEVICE = 'appareil';
@@ -84,7 +92,7 @@ function rangee(v: unknown): unknown {
 
 const CHAMPS_ENTRE = ['id', 'site', 'sign', 'seal', 'name', 'kind', 'at', 'by', 'updated', 'left', 'admission'];
 const CHAMPS_RADIE = ['id', 'at', 'by', 'was'];
-const CHAMPS_LISTE = ['members', 'removed'];
+const CHAMPS_LISTE = ['members', 'removed', 'former'];
 
 /** Ce que porte un objet au-delà des champs que cette version connaît. */
 const inconnus = (v: object, connus: readonly string[]): Objet => rangee(Object.fromEntries(Object.entries(v).filter(([k]) => !connus.includes(k)))) as Objet;
@@ -119,11 +127,26 @@ function lireAdmission(v: unknown, id: string): Admission | undefined {
   return admissionDe({ sign: sign as string, seal: seal as string, kind, at, by, ...(estUneSignature(admission) ? { admission } : {}) });
 }
 
+/** Ce qui reste d'un entré quand il est radié. */
+const passe = ({ site, name, updated, left, ...m }: PastEntry): PastEntry => ({
+  ...admissionDe(m),
+  ...(site !== undefined ? { site } : {}), ...(name !== undefined ? { name } : {}), ...(updated !== undefined ? { updated } : {}), ...(left?.length ? { left } : {}),
+});
+
+function lirePasse(v: unknown, id: string): PastEntry | undefined {
+  const admission = lireAdmission(v, id);
+  if (!admission) return undefined;
+  const { site, name, updated, left } = v as Objet;
+  if (!estUneHeure(updated) || typeof name !== 'string') return admission;
+  const quittes = Array.isArray(left) ? [...new Set(left.filter(estUnTexte))].filter((s) => s !== site).sort() : [];
+  return passe({ ...admission, ...(estUnTexte(site) ? { site } : {}), name, updated, left: quittes });
+}
+
 function lireRadie(v: unknown): RemovedMember | undefined {
   if (!estUnObjet(v)) return undefined;
   const { id, at, by } = v;
   if (!estUnId(id) || !estUneHeure(at) || !estUnTexte(by)) return undefined;
-  const was = lireAdmission(v['was'], id);
+  const was = lirePasse(v['was'], id);
   return { id, at, by, ...(was ? { was } : {}), ...inconnus(v, CHAMPS_RADIE) };
 }
 
@@ -131,7 +154,7 @@ function lireRadie(v: unknown): RemovedMember | undefined {
 export function readMemberList(v: unknown): MemberList {
   if (!estUnObjet(v)) return { members: [], removed: [] };
   const lire = <T>(liste: unknown, un: (e: unknown) => T | undefined) => (Array.isArray(liste) ? liste.flatMap((e) => un(e) ?? []) : []);
-  return fondre(lire(v['members'], lireEntre), lire(v['removed'], lireRadie), [inconnus(v, CHAMPS_LISTE)]);
+  return fondre(lire(v['members'], lireEntre), lire(v['removed'], lireRadie), lire(v['former'], lireEntre), [inconnus(v, CHAMPS_LISTE)]);
 }
 
 // ── Fondre ────────────────────────────────────────────────────────────────────────────────────
@@ -156,35 +179,84 @@ function fondreEntres(a: Member, b: Member): Member {
   return lireEntre({ ...ligne, ...fondreAdmissions(a, b), left: sitesDe(a).concat(sitesDe(b)) })!;
 }
 
-/** Du même radié, la radiation la plus ancienne ; et de ce que l'on sait de son entrée, ce que donnerait `fondreEntres`. */
-function fondreRadies(a: RemovedMember, b: RemovedMember): RemovedMember {
-  const { was: _was, ...radiation } = dans(a.at - b.at, compare(a.by, b.by), parLInconnu(b, a, CHAMPS_RADIE)) <= 0 ? a : b;
-  const was = a.was && b.was ? fondreAdmissions(a.was, b.was) : (a.was ?? b.was);
-  return { ...radiation, ...(was ? { was } : {}) };
+/** De deux entrées passées du même membre, ce que donnerait `fondreEntres`. */
+function fondrePasses(a: PastEntry, b: PastEntry): PastEntry {
+  const ligne = (p: PastEntry) => ({ ...p, name: p.name ?? '', updated: p.updated ?? -1 }) as Member;
+  const { site, name, updated } = derniere(ligne(a), ligne(b));
+  const left = [...new Set([...sitesDe(a), ...sitesDe(b)])].filter((s) => s !== site).sort();
+  return passe({ ...fondreAdmissions(a, b), ...(site !== undefined ? { site } : {}), ...(updated >= 0 ? { name, updated } : {}), left });
 }
 
-function fondre(entres: Member[], radies: RemovedMember[], autres: Objet[]): MemberList {
+/** Du même radié, la radiation la plus ancienne ; et de ce que l'on sait de son entrée, ce que donnerait `fondreEntres`. */
+function fondreRadies(a: RemovedMember, b: RemovedMember): RemovedMember {
+  const radiation = dans(a.at - b.at, compare(a.by, b.by), parLInconnu(b, a, CHAMPS_RADIE)) <= 0 ? a : b;
+  const was = a.was && b.was ? fondrePasses(a.was, b.was) : (a.was ?? b.was);
+  return avecEntree(radiation, was);
+}
+
+/** Cette radiation, avec ce que l'on sait de l'entrée qu'elle défait. */
+const avecEntree = (r: RemovedMember, was: PastEntry | undefined): RemovedMember => ({ id: r.id, at: r.at, by: r.by, ...(was ? { was } : {}), ...inconnus(r, CHAMPS_RADIE) });
+
+function fondre(entres: Member[], radies: RemovedMember[], sortis: Member[], autres: Objet[]): MemberList {
   const removed = new Map<string, RemovedMember>();
   for (const r of radies) removed.set(r.id, removed.has(r.id) ? fondreRadies(removed.get(r.id)!, r) : r);
   const members = new Map<string, Member>();
   for (const m of entres) if (!removed.has(m.id)) members.set(m.id, members.has(m.id) ? fondreEntres(members.get(m.id)!, m) : m);
+  // Ce que l'on sait d'un radié ou d'un entré vient de tout ce qu'en disent les deux listes (#924).
+  for (const m of [...entres, ...sortis]) {
+    const r = removed.get(m.id);
+    if (r) removed.set(m.id, avecEntree(r, r.was ? fondrePasses(r.was, passe(m)) : passe(m)));
+  }
+  const former = new Map<string, Member>();
+  for (const m of sortis) {
+    if (removed.has(m.id) || m.kind !== KIND_ASSISTANT) continue;
+    const ou = members.has(m.id) ? members : former;
+    ou.set(m.id, ou.has(m.id) ? fondreEntres(ou.get(m.id)!, m) : m);
+  }
   const parId = (a: { id: string }, b: { id: string }) => compare(a.id, b.id);
   const inconnu: Objet = {};
   for (const [k, v] of autres.flatMap((o) => Object.entries(o))) if (!Object.hasOwn(inconnu, k) || compare(JSON.stringify(inconnu[k]), JSON.stringify(v)) < 0) inconnu[k] = v;
-  return { members: [...members.values()].sort(parId), removed: [...removed.values()].sort(parId), ...(rangee(inconnu) as Objet) };
+  return { members: [...members.values()].sort(parId), removed: [...removed.values()].sort(parId), ...(former.size ? { former: [...former.values()].sort(parId) } : {}), ...(rangee(inconnu) as Objet) };
 }
 
 /** Deux listes n'en font qu'une, la même quels que soient l'ordre, les regroupements et les répétitions. */
 export function mergeMemberLists(a: MemberList, b: MemberList): MemberList {
-  return fondre([...a.members, ...b.members], [...a.removed, ...b.removed], [inconnus(a, CHAMPS_LISTE), inconnus(b, CHAMPS_LISTE)]);
+  return fondre([...a.members, ...b.members], [...a.removed, ...b.removed], [...(a.former ?? []), ...(b.former ?? [])], [inconnus(a, CHAMPS_LISTE), inconnus(b, CHAMPS_LISTE)]);
 }
 
 /** Tous les `site` d'un membre, quittés compris. */
-const sitesDe = (m: Member): string[] => [...(m.site !== undefined ? [m.site] : []), ...(m.left ?? [])];
+const sitesDe = (m: Pick<Member, 'site' | 'left'>): string[] => [...(m.site !== undefined ? [m.site] : []), ...(m.left ?? [])];
 
 /** Le membre à qui est ce `site` : de ceux qui le disent leur, le plus ancien entré, puis le plus petit `id`. */
 export function ownerOf(list: MemberList, site: string): Member | undefined {
   return list.members.filter((m) => sitesDe(m).includes(site)).sort((a, b) => dans(a.at - b.at, compare(a.id, b.id)))[0];
+}
+
+/** À qui est une horloge (#924) : un membre, encore là, radié ou que la liste ne porte plus. */
+export interface ClockOwner {
+  id: string;
+  name: string;
+  kind: string;
+  at: number;
+  status: 'entered' | 'removed' | 'former';
+}
+
+/**
+ * À qui est l'horloge de chaque `site`, radiés compris : au plus ancien entré de ceux qui le disent leur, puis au plus petit `id`. Rien pour une
+ * instance que la liste ne connaît pas, d'avant le groupe par exemple.
+ */
+export function clockOwners(list: MemberList | undefined): (site: string) => ClockOwner | undefined {
+  const a = new Map<string, ClockOwner>();
+  const dire = (m: PastEntry & { id: string }, status: ClockOwner['status']) => {
+    for (const s of sitesDe(m)) {
+      const tenu = a.get(s);
+      if (!tenu || dans(m.at - tenu.at, compare(m.id, tenu.id)) < 0) a.set(s, { id: m.id, name: m.name ?? '', kind: m.kind, at: m.at, status });
+    }
+  };
+  for (const m of list?.members ?? []) dire(m, 'entered');
+  for (const r of list?.removed ?? []) if (r.was) dire({ id: r.id, ...r.was }, 'removed');
+  for (const m of list?.former ?? []) dire(m, 'former');
+  return (site) => a.get(site);
 }
 
 /** Cet `id` est-il radié ? */
@@ -286,15 +358,42 @@ export interface NewMember {
   kind: string;
 }
 
-/** L'instance tient désormais cette liste, à la place de la sienne (#933). */
+/** L'instance tient désormais cette liste, à la place de la sienne (#933). Un assistant de la sienne que celle-ci ignore n'est plus du groupe, mais se reconnaît encore (#924). */
 export function replaceMembers(store: LedgerStore, list: MemberList): void {
-  garder(store, list);
+  const avant = memberList(store);
+  const assistants = [...(avant?.members ?? []), ...(avant?.former ?? [])].filter((m) => m.kind === KIND_ASSISTANT);
+  garder(store, mergeMemberLists(list, { members: [], removed: [], former: assistants }));
 }
 
 /** L'instance est-elle un `appareil` du groupe qu'elle tient ? Lui seul invite, approuve et refuse. */
 export function isTrustedDevice(store: LedgerStore): boolean {
   const list = memberList(store);
   return !!list && entre(list, instanceIdentity(store).id)?.kind === KIND_DEVICE;
+}
+
+/** Les `site` de l'instance si elle est, dans son groupe, un assistant ; rien pour un appareil, ou sans groupe (#924). */
+export function assistantSites(store: LedgerStore): ReadonlySet<string> | undefined {
+  const list = memberList(store);
+  const moi = list && entre(list, instanceIdentity(store).id);
+  return moi?.kind === KIND_ASSISTANT ? new Set([store.siteId, ...sitesDe(moi)]) : undefined;
+}
+
+/** L'instance est-elle le seul `appareil` de son groupe (#924) ? Seuls des assistants peuvent alors lui répondre. */
+export function onlyDevice(store: LedgerStore): boolean {
+  const list = memberList(store);
+  return !!list && isTrustedDevice(store) && list.members.filter((m) => m.kind === KIND_DEVICE).length === 1;
+}
+
+/**
+ * Un assistant entre vierge (#924) : ce qu'il aurait écrit avant, à une horloge qui n'est pas la sienne, ferait refuser pour toujours tout ce qu'il écrit ensuite.
+ * Refuse, sans rien changer, sauf à qui garde une identité encore entrée, comme après une restauration.
+ */
+export function refuseAssistantWithData(store: LedgerStore, received: MemberList, id: string, sameKey: boolean): void {
+  const la = entre(received, id);
+  if (la?.kind !== KIND_ASSISTANT || store.isBlank()) return;
+  const ici = entre(memberList(store) ?? readMemberList(undefined), id);
+  if (ici && (sameKey || (ici.at === la.at && ici.by === la.by))) return;
+  throw new FormatRefused('inconnu', 'Un assistant entre avec un fichier neuf, et celui-ci porte déjà des données : partez d’un fichier neuf, puis demandez une nouvelle invitation. Rien n’a changé.');
 }
 
 /**
@@ -326,6 +425,7 @@ export function enterGroup(store: LedgerStore, received: unknown): MemberList {
   const moi = instanceIdentity(store).id;
   const list = readMemberList(received);
   if (!entre(list, moi)) throw new Error('Cet appareil n’est pas dans le groupe : faites-le approuver par un appareil de confiance. Rien n’a changé.');
+  refuseAssistantWithData(store, list, moi, true);
   return store.toutOuRien(() => {
     learnMembers(store, list);
     return memberList(store)!;
@@ -397,7 +497,7 @@ export function enteredThrough(list: MemberList, id: string, through: ReadonlySe
 
 /** La radiation de cet entré, par l'instance. */
 export function removalOf(store: LedgerStore, m: Member): RemovedMember {
-  return { id: m.id, at: store.now(), by: instanceIdentity(store).id, was: admissionDe(m) };
+  return { id: m.id, at: store.now(), by: instanceIdentity(store).id, was: passe(m) };
 }
 
 // ── Ce qu'un message signé vaut ───────────────────────────────────────────────────────────────
@@ -415,11 +515,17 @@ export interface SignedMessage {
   checked?: boolean;
 }
 
+/** L'auteur d'un message, sous la nature que la liste lui connaît. */
+export interface Author {
+  id: string;
+  kind: string;
+}
+
 /**
  * Ce que l'instance croit d'un message : `known`, son auteur est un membre qui écrit, et `members` est la liste
  * qu'il porte, si elle se lit ; `unknown` ; `removed` ; ou `damaged`, il n'est plus tel que son auteur l'a fait.
  */
-export type Trust = { status: 'known'; message: unknown; members?: MemberList } | { status: 'unknown'; site?: string } | { status: 'removed' } | { status: 'damaged' };
+export type Trust = { status: 'known'; message: unknown; author: Author; members?: MemberList } | { status: 'unknown'; site?: string } | { status: 'removed' } | { status: 'damaged' };
 
 export function trust(list: MemberList, s: SignedMessage): Trust {
   if (estRadie(list, s.by)) return { status: 'removed' };
@@ -439,7 +545,7 @@ export function trust(list: MemberList, s: SignedMessage): Trust {
   if (estRadie(lue, s.by)) return { status: 'removed' };
   // Une réponse de mise en relation ne dit pas de `site`.
   if (typeof site === 'string' && ownerOf(lue, site)?.id !== s.by) return { status: 'unknown', site };
-  return { status: 'known', message, ...(members ? { members } : {}) };
+  return { status: 'known', message, author: { id: s.by, kind: auteur.kind }, ...(members ? { members } : {}) };
 }
 
 // ── Au relais ─────────────────────────────────────────────────────────────────────────────────

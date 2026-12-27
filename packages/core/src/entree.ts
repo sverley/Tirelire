@@ -20,7 +20,7 @@ import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, keyId, needsNe
 import { askingIdentity, drawAskingIdentity, estUnId, hasIdentity, idOfKeys, instanceIdentity, sealingKeyFor, signatureTient, signer, takeAskingIdentity, type AskingIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { datasetEffect, relayAddress, relayAddressProblem, setRelayAddress, type Invitation, type InvitationEffect } from './invitation.js';
-import { addMember, ecrivain, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, ownerOf, readMemberList, removedAmong, replaceMembers, startGroup, type MemberList } from './membres.js';
+import { addMember, clockOwners, ecrivain, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, readMemberList, refuseAssistantWithData, removedAmong, replaceMembers, startGroup, type MemberList } from './membres.js';
 import { entryNumber } from './nombre.js';
 import { CLE_DEMANDE_ENTREE, CLE_IDENTITE_RADIEE, CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_SECRET_DEMANDE, CLE_SORT_DU_GROUPE, newSiteId } from './sauvegarde.js';
 import { FormatRefused, OtherDatasetRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
@@ -384,7 +384,7 @@ export function approveEntry(store: LedgerStore, seen: Pick<EntryAsking, 'id' | 
   peutInviter(store);
   const list = memberList(store);
   if (list && estRadie(list, asking.id)) throw refus('inconnu', 'Cet appareil a été radié du groupe : il ne peut qu’être refusé. Il pourra ensuite demander de nouveau, avec une identité neuve.');
-  const autre = list && ownerOf(list, asking.site);
+  const autre = list && clockOwners(list)(asking.site);
   if (autre && autre.id !== asking.id) throw refus('inconnu', 'Cet appareil se dit être une instance déjà connue sous une autre identité : personne ne le lirait. Annulez sa demande sur lui, puis refaites une invitation.');
   store.toutOuRien(() => {
     const { sign, seal, site, name } = asking;
@@ -551,6 +551,7 @@ export function requestEntry(store: LedgerStore, invitation: EntryInvitation, { 
   return currentEntryRequest(store)!;
 }
 
+const HOTE_ASSISTANT = 'Seul un appareil de confiance fait entrer quelqu’un, et celui qui a répondu est un assistant. Demandez une invitation à un appareil. Rien n’a changé.';
 const HOTE_RADIE = 'L’appareil qui invite a été radié du groupe : il ne peut plus y faire entrer personne. Demandez une invitation à un autre.';
 
 /** La demande, sous l'enveloppe de l'invitation. */
@@ -627,6 +628,7 @@ export async function openReply(store: LedgerStore, recu: unknown): Promise<Repo
   if (!estUnObjet(porte) || porte['dataset'] !== d.dataset || !isDatasetKey(porte['key'])) throw refus('abime', ABIMEE_ICI);
   const list = readMemberList(porte['appareils']);
   if (!ecrivain(list, moi.id) || !ecrivain(list, by)) throw refus('abime', ABIMEE_ICI);
+  if (entre(list, by)!.kind !== KIND_DEVICE) throw refus('inconnu', HOTE_ASSISTANT);
   const textes = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
   return { d, key: porte['key'], list, keys: textes(porte['keys']).filter(isDatasetKey), replaced: textes(porte['replaced']) };
 }
@@ -656,8 +658,10 @@ export function applyReply(store: LedgerStore, { d, reason, key, list, keys = []
     const { id } = identiteDe(store, d);
     const tenue = effect === 'key' ? memberList(store) : undefined;
     const tous = tenue ? mergeMemberLists({ members: datasetKey(store) === key ? tenue.members : [], removed: tenue.removed }, list) : list;
+    if (entre(tous, d.by)?.kind === KIND_ASSISTANT) throw refus('inconnu', HOTE_ASSISTANT);
     if (estRadie(tous, d.by)) throw refus('inconnu', 'L’appareil qui a répondu a été radié du groupe entre-temps. Demandez une invitation à un autre.');
     if (!ecrivain(tous, id)) throw refus('inconnu', 'Cet appareil a été radié du groupe entre-temps. Demandez une nouvelle invitation.');
+    refuseAssistantWithData(store, tous, id, datasetKey(store) === key);
     const ancien = tenue && hasIdentity(store) ? instanceIdentity(store).id : undefined;
     // L'hôte vient d'être approuvé par qui a suivi son invitation, et ceux qu'il a fait entrer avec lui.
     const ecartes = tenue ? inconnusDUnRadie(list, { ...tenue, members: [...tenue.members, entre(list, d.by)!] }) : [];
