@@ -298,6 +298,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     total.heard.push(...r.heard);
     total.asking.push(...r.asking);
     total.skipped += r.skipped;
+    if (r.unknownAuthors) total.unknownAuthors = (total.unknownAuthors ?? 0) + r.unknownAuthors;
     total.keyReplaced = r.keyReplaced;
     total.tooRecent = r.tooRecent;
     recu?.(r);

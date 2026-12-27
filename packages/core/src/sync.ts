@@ -25,9 +25,10 @@
  * n'a pas sa clé n'envoie rien et ne lit rien (#740).
  */
 import { LIEU } from '#lieu';
-import { hasDatasetKey, noKey, openMessage, sealMessage, type Envelope } from './enveloppe.js';
+import { hasDatasetKey, noKey, openEnvelope, readOpened, sealMessage, type Envelope, type Opened } from './enveloppe.js';
 import { parseTimestamp } from './hlc.js';
 import { estIdentiteDeJeu } from './ids.js';
+import { learnMembers, membersField, type MemberList } from './membres.js';
 import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION, OLDEST_READ } from './schema.js';
 import type { Ledger } from './model.js';
@@ -67,6 +68,8 @@ export interface ClockAhead {
 export interface RequestMessage extends Header {
   type: 'demande';
   knowledge: Knowledge;
+  /** La liste des membres du groupe, si l'émetteur en tient une (#932, `membres.ts`). */
+  appareils?: MemberList;
 }
 
 /** « Voici ce qui dépasse `base`, et ce que je sais. » */
@@ -77,6 +80,8 @@ export interface StateBundle extends Header {
   /** Ce que l'émetteur savait en faisant le message. */
   knowledge: Knowledge;
   rows: RowState[];
+  /** Comme dans une demande : elle se lit avant les lignes. */
+  appareils?: MemberList;
 }
 
 /** Un message de données. */
@@ -206,6 +211,9 @@ export interface SyncOptions {
   received?: (receipt: DirectReceipt) => void;
 }
 
+/** Ce qui se dit à un appareil que celui-ci ne connaît pas (#932). */
+const NOT_TRUSTED_THERE = 'l’appareil d’où vous synchronisez n’est pas de confiance pour lui. Faites-le approuver, ou synchronisez d’abord l’autre avec celui qui l’a fait entrer. Rien n’a été écrit.';
+
 const ANCIEN_FORMAT = 'Le paquet vient d’une version antérieure de Tirelire, qui ne parle plus le même format : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.';
 
 /**
@@ -269,7 +277,7 @@ function header(store: LedgerStore, name?: string): Header {
 
 /** Ce que l'instance sait, avec la demande du reste. */
 export function exportRequest(store: LedgerStore, name?: string): RequestMessage {
-  return { ...header(store, name), type: 'demande', knowledge: store.getKnowledge() };
+  return { ...header(store, name), type: 'demande', knowledge: store.getKnowledge(), ...membersField(store, name) };
 }
 
 /** L'annonce, à l'ancien salon, que la clé a été remplacée. */
@@ -391,10 +399,12 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
     const refuse = (err: FormatRefused) => {
       stopped = true;
       refusal = err;
-      send({ ...header(store), type: 'bye', refused: err.message });
+      send({ ...header(store), type: 'bye', refused: err.reason === 'inconnu' ? NOT_TRUSTED_THERE : err.message });
       outgoing.then(() => fail(err), fail);
     };
-    const receive = async (msg: SyncMessage) => {
+    const receive = async (opened: Opened) => {
+      const { message, members } = readOpened(store, opened);
+      const msg = message as SyncMessage;
       if (isUnknownMessage(msg)) return;
       // L'autre ne sait pas lire ce que porte ce fichier (D100) : c'est lui qu'il faut mettre à jour.
       if (msg.version < store.formatMin)
@@ -410,12 +420,16 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
       peer = msg.site;
       peerName = msg.name ?? peerName;
       if (msg.type === 'demande') {
+        if (members) learnMembers(store, members);
         const reponse = exportBundle(store, msg.knowledge, opts.name);
         sent += reponse.rows.length;
         send(reponse);
         answered = true;
       } else {
-        const res = await receiveShowing(() => applyBundle(store, msg, asked));
+        const res = await receiveShowing(() => {
+          if (members) learnMembers(store, members);
+          return applyBundle(store, msg, asked);
+        });
         received += msg.rows.length;
         applied += res.applied;
         conflicts.push(...res.conflicts);
@@ -431,8 +445,8 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
       incoming = incoming.then(async () => {
         if (stopped) return;
         try {
-          const msg = await openMessage(store, recu);
-          if (!stopped) await receive(msg as SyncMessage);
+          const opened = await openEnvelope(store, recu);
+          if (!stopped) await receive(opened);
         } catch (err) {
           if (stopped) return;
           if (err instanceof FormatRefused) refuse(err);
@@ -459,7 +473,7 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
 /** Paquet des lignes qu'ignore une instance qui sait `since` (rien : tout l'état). */
 export function exportBundle(store: LedgerStore, since?: Knowledge, name?: string): StateBundle {
   const base = since ? { ...since } : {};
-  return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows: store.rowsNewerThan(base) };
+  return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows: store.rowsNewerThan(base), ...membersField(store, name) };
 }
 
 /** Paquet pour un pair déjà rencontré : seulement ce qu'il n'avait pas au dernier échange. */
@@ -522,6 +536,11 @@ export interface PendingRequest {
   arrival?: boolean;
   /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
   missing?: Knowledge;
+  /**
+   * Un auteur dont un dépôt avait été passé est maintenant connu (#932) : ce qu'il portait est à demander dans ce salon. Seul un dépôt
+   * qui répond à la demande l'éteint : en direct ou par fichier, qui répond peut ne pas l'avoir, et rien ne le dirait.
+   */
+  passed?: boolean;
   /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit, ou que le relais l'a effacée. */
   id?: number;
   knowledge?: Knowledge;
@@ -532,7 +551,7 @@ export interface PendingRequest {
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(d.arrival === true ? { arrival: true } : {}), ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
+    return { wanted: d.wanted === true, ...(d.arrival === true ? { arrival: true } : {}), ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(d.passed === true ? { passed: true } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
   } catch {
     return { wanted: false };
   }
@@ -540,8 +559,21 @@ export function readRequest(store: LedgerStore): PendingRequest {
 
 /** La même demande, à déposer de nouveau. */
 export function renewRequest(store: LedgerStore): void {
-  const { wanted, missing } = readRequest(store);
-  writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
+  const { wanted, missing, passed } = readRequest(store);
+  writeRequest(store, { wanted, ...(missing ? { missing } : {}), ...(passed ? { passed } : {}) });
+}
+
+/**
+ * Fait demander ce qu'un auteur jusque-là inconnu avait déposé, même si une demande attend déjà ou a reçu une réponse, dans
+ * chaque salon (#932) : qui a répondu a pu le passer, comme l'instance, ou ne pas être dans le même salon que lui.
+ */
+export function askAgain(store: LedgerStore): void {
+  const { id: _id, knowledge: _knowledge, ...need } = readRequest(store);
+  writeRequest(store, { ...need, passed: true });
+  changeOtherRooms(store, (asked) => {
+    for (const k of ['id', 'knowledge', 'at'] as const) delete asked[k];
+    asked.passed = true;
+  });
 }
 
 /** L'instance rejoint le jeu par le relais : une demande est à déposer, même si l'une attend déjà (#31). */
@@ -551,16 +583,16 @@ export function noteArrival(store: LedgerStore): void {
 
 /** Manque-t-il encore quelque chose ? */
 export function restNeeded(d: PendingRequest): boolean {
-  return d.wanted || d.missing !== undefined;
+  return d.wanted || d.missing !== undefined || d.passed === true;
 }
 
-/** Oublie, dans les autres salons (`salons.ts`), depuis quand une demande est sans réponse. */
-function forgetOtherSilences(store: LedgerStore): void {
+/** Change ce que l'instance retient de sa demande dans chacun des autres salons (`salons.ts`). */
+function changeOtherRooms(store: LedgerStore, change: (asked: Partial<PendingRequest>) => void): void {
   const ranges = store.getLocal(CLE_RELAIS_AUTRES);
   if (ranges === undefined) return;
   try {
-    const autres = JSON.parse(ranges) as Record<string, { asked: PendingRequest }>;
-    for (const { asked } of Object.values(autres)) delete asked.at;
+    const autres = JSON.parse(ranges) as Record<string, { asked: Partial<PendingRequest> }>;
+    for (const { asked } of Object.values(autres)) change(asked);
     const json = JSON.stringify(autres);
     if (json !== ranges) store.setLocal(CLE_RELAIS_AUTRES, json);
   } catch {
@@ -571,7 +603,8 @@ function forgetOtherSilences(store: LedgerStore): void {
 /** Retient la demande. Dès que rien ne manque plus, plus aucun silence ne se compte, dans aucun salon (#673). */
 export function writeRequest(store: LedgerStore, { at, ...request }: PendingRequest): void {
   const d: PendingRequest = restNeeded(request) && at !== undefined ? { ...request, at } : request;
-  if (!restNeeded(d)) forgetOtherSilences(store);
+  // Depuis quand elle est sans réponse.
+  if (!restNeeded(d)) changeOtherRooms(store, (asked) => delete asked.at);
   const json = restNeeded(d) || d.arrival || d.id !== undefined ? JSON.stringify(d) : undefined;
   if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
 }
@@ -619,10 +652,24 @@ export async function receiveBundleFile(store: LedgerStore, text: string, signal
   } catch {
     throw new FormatRefused('illisible', 'Paquet illisible : ce n’est pas un paquet de synchronisation Tirelire, ou il est incomplet. Rien n’a été écrit.');
   }
-  const bundle = await openMessage(store, recu);
+  const opened = await openEnvelope(store, recu);
   signal?.throwIfAborted();
+  const { message: bundle } = readOpened(store, opened);
   checkBundle(bundle);
-  const result = await showingConflicts(store, show, signal)(() => importBundle(store, bundle));
+  checkSameDataset(store, bundle);
+  /** La liste se lit avant les lignes. L'auteur se juge sur celle que tient l'instance au moment d'écrire : montrer un conflit prend du temps. */
+  const learn = () => {
+    const { members } = readOpened(store, opened);
+    if (members) learnMembers(store, members);
+  };
+  // Même quand les lignes supposent connu ce qui manque ici, et se refusent.
+  if (!bundleCovered(store, bundle)) learn();
+  const result = await showingConflicts(store, show, signal)(() =>
+    store.toutOuRien(() => {
+      learn();
+      return importBundle(store, bundle);
+    }),
+  );
   return { ...result, site: bundle.site, ...(bundle.name ? { name: bundle.name } : {}) };
 }
 

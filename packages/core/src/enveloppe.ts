@@ -9,21 +9,28 @@
  * Une enveloppe est `{ format, v, kid, iv, blob }` : `blob` est le message en JSON, compressé
  * (deflate-raw) puis chiffré en AES-256-GCM, avec `format`, `v` et `kid` authentifiés. L'écriture exacte
  * de chaque valeur est dans `docs/synchronisation.md`.
+ *
+ * Une instance qui tient la liste d'un groupe (`membres.ts`, #932) échange en `v: 2`, et seulement ainsi : le contenu
+ * chiffré est `{ by, sig, message }`, signé par son auteur, et ce qui ne vient pas d'un membre se refuse.
  */
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
+import { estUneSignature, instanceIdentity, signer } from './identite.js';
+import { holdsMemberList, memberList, trust, type MemberList, type SignedMessage } from './membres.js';
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU } from './sauvegarde.js';
 import { FormatRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
 
 /** Marqueur des enveloppes. */
 export const ENVELOPE_FORMAT = 'tirelire-enveloppe';
-/** Version de l'enveloppe. */
+/** Version de l'enveloppe d'une instance sans liste de membres. */
 export const ENVELOPE_VERSION = 1;
+/** Version de l'enveloppe signée, entre membres d'un groupe (#932). */
+export const SIGNED_ENVELOPE_VERSION = 2;
 
 /** Ce qui voyage, par les trois voies. */
 export interface Envelope {
   format: typeof ENVELOPE_FORMAT;
-  v: typeof ENVELOPE_VERSION;
+  v: typeof ENVELOPE_VERSION | typeof SIGNED_ENVELOPE_VERSION;
   /** L'empreinte de la clé qui l'a fermée. */
   kid: string;
   iv: string;
@@ -144,7 +151,10 @@ const cleDeChiffrement = (cle: string) => tirer(cle, ETIQUETTES.chiffrement, TAI
 // ── L'enveloppe ───────────────────────────────────────────────────────────────────────────────
 
 /** Ce que le chiffrement authentifie avec le message : `format`, `v` et `kid`, un par ligne. */
-const authentifie = (kid: string) => enc.encode(`${ENVELOPE_FORMAT}\n${ENVELOPE_VERSION}\n${kid}`);
+const authentifie = (v: Envelope['v'], kid: string) => enc.encode(`${ENVELOPE_FORMAT}\n${v}\n${kid}`);
+
+/** Ce que signe un auteur : la même chose, puis son `id`, puis les octets exacts du message, un par ligne. */
+const signe = (kid: string, by: string, message: string) => enc.encode(`${ENVELOPE_FORMAT}\n${SIGNED_ENVELOPE_VERSION}\n${kid}\n${by}\n${message}`);
 
 /** Fait passer des octets dans une compression ou une décompression. */
 async function passer(octets: Uint8Array, par: CompressionStream | DecompressionStream): Promise<Uint8Array> {
@@ -166,22 +176,29 @@ async function passer(octets: Uint8Array, par: CompressionStream | Decompression
 
 /** Met un message sous enveloppe, avec la clé du jeu ; refuse sans clé. */
 export async function sealMessage(store: LedgerStore, message: unknown): Promise<Envelope> {
-  return sealWithKey(requireKey(store), message);
+  return sealWithKey(store, requireKey(store), message);
 }
 
-/** Met un message sous enveloppe, avec cette clé. L'`iv` est neuf à chaque fois. */
-export async function sealWithKey(cle: string, message: unknown): Promise<Envelope> {
+/** Met un message sous enveloppe, avec cette clé ; signé par l'instance si elle tient une liste de membres. L'`iv` est neuf à chaque fois. */
+export async function sealWithKey(store: LedgerStore, cle: string, message: unknown): Promise<Envelope> {
   const kid = keyFingerprint(cle);
-  const clair = await passer(enc.encode(JSON.stringify(message)), new CompressionStream('deflate-raw'));
-  const { iv, blob } = await chiffrer(cleDeChiffrement(cle), authentifie(kid), clair);
-  return { format: ENVELOPE_FORMAT, v: ENVELOPE_VERSION, kid, iv: toBase64Url(iv), blob: toBase64Url(blob) };
+  let v: Envelope['v'] = ENVELOPE_VERSION;
+  let contenu = JSON.stringify(message);
+  if (holdsMemberList(store)) {
+    const by = instanceIdentity(store).id;
+    v = SIGNED_ENVELOPE_VERSION;
+    contenu = JSON.stringify({ by, sig: signer(store, signe(kid, by, contenu)), message: contenu });
+  }
+  const clair = await passer(enc.encode(contenu), new CompressionStream('deflate-raw'));
+  const { iv, blob } = await chiffrer(cleDeChiffrement(cle), authentifie(v, kid), clair);
+  return { format: ENVELOPE_FORMAT, v, kid, iv: toBase64Url(iv), blob: toBase64Url(blob) };
 }
 
-/** Le message d'un `iv` et d'un `blob` que cette clé a fermés, tels quels ; `undefined` sinon. */
-async function lireMessage(cle: string, iv: unknown, blob: unknown): Promise<{ message: unknown } | undefined> {
+/** Le contenu d'un `iv` et d'un `blob` que cette clé a fermés dans cette version de l'enveloppe, tels quels ; `undefined` sinon. */
+async function lireMessage(cle: string, v: Envelope['v'], iv: unknown, blob: unknown): Promise<{ message: unknown } | undefined> {
   const [i, b] = [fromBase64Url(iv), fromBase64Url(blob)];
   if (!i || !b) return undefined;
-  const clair = await dechiffrer(cleDeChiffrement(cle), authentifie(keyFingerprint(cle)), { iv: i, blob: b });
+  const clair = await dechiffrer(cleDeChiffrement(cle), authentifie(v, keyFingerprint(cle)), { iv: i, blob: b });
   if (!clair) return undefined;
   try {
     return { message: JSON.parse(dec.decode(await passer(clair, new DecompressionStream('deflate-raw')))) as unknown };
@@ -190,12 +207,45 @@ async function lireMessage(cle: string, iv: unknown, blob: unknown): Promise<{ m
   }
 }
 
+/** Une enveloppe ouverte : son message ; ou, entre membres, ce que son auteur a signé, à juger (`readOpened`). */
+export type Opened = { message: unknown; signed?: undefined } | { signed: SignedMessage; message?: undefined };
+
 /**
  * Le message que porte une enveloppe reçue. Tout ce qui n'est pas une enveloppe intacte, fermée avec la
- * clé d'ici, se refuse en disant pourquoi et quoi faire (`FormatRefused`), avant toute écriture.
+ * clé d'ici et, dans un groupe, signée par un de ses membres, se refuse en disant pourquoi et quoi faire
+ * (`FormatRefused`), avant toute écriture.
  */
 export async function openMessage(store: LedgerStore, recu: unknown): Promise<unknown> {
+  return readOpened(store, await openEnvelope(store, recu)).message;
+}
+
+/** Le message d'une enveloppe ouverte, si l'instance croit son auteur ; `members`, la liste qu'il porte et qui se lit. Rien ne s'en retient. */
+export function readOpened(store: LedgerStore, opened: Opened): { message: unknown; members?: MemberList } {
+  const list = memberList(store);
+  if (!list && !opened.signed) return opened;
+  // La liste est née, ou s'est oubliée, pendant que l'enveloppe s'ouvrait.
+  if (!list || !opened.signed) throw list ? sansSignature() : abimee();
+  const t = trust(list, opened.signed);
+  if (t.status === 'damaged') throw abimee();
+  if (t.status !== 'known') throw new FormatRefused('inconnu', REFUSAL_MESSAGES.inconnu);
+  return t;
+}
+
+const abimee = () => new FormatRefused('abime', REFUSAL_MESSAGES.abime);
+const sansSignature = () => new FormatRefused('ancien', SANS_SIGNATURE);
+
+/** Ce qu'un auteur a signé, tel que le porte le contenu d'une enveloppe `v: 2`. */
+function lireSigne(kid: string, contenu: unknown): SignedMessage {
+  const { by, sig, message } = (contenu ?? {}) as Record<string, unknown>;
+  if (typeof by !== 'string' || !estUneSignature(sig) || typeof message !== 'string') throw abimee();
+  return { by, sig, message, signed: signe(kid, by, message) };
+}
+
+/** Ouvre une enveloppe reçue. Refuse comme `openMessage`, sans juger encore l'auteur : au relais, un autre dépôt peut le faire connaître. */
+export async function openEnvelope(store: LedgerStore, recu: unknown): Promise<Opened> {
   const cle = requireKey(store);
+  const groupe = holdsMemberList(store);
+  const version = groupe ? SIGNED_ENVELOPE_VERSION : ENVELOPE_VERSION;
   const refus = (r: 'abime' | 'autre-cle' | 'etranger') => new FormatRefused(r, r === 'etranger' ? ETRANGER : REFUSAL_MESSAGES[r]);
   if (!recu || typeof recu !== 'object' || Array.isArray(recu)) throw refus('etranger');
   const e = recu as Record<string, unknown>;
@@ -208,15 +258,24 @@ export async function openMessage(store: LedgerStore, recu: unknown): Promise<un
   }
   const kid = keyFingerprint(cle);
   // Ce que la clé d'ici a fermé se reconnaît au chiffrement : si l'en-tête dit autre chose, il a été changé.
-  const ouvert = await lireMessage(cle, e['iv'], e['blob']);
-  if (ouvert && e['format'] === ENVELOPE_FORMAT && e['v'] === ENVELOPE_VERSION && e['kid'] === kid) return ouvert.message;
-  if (ouvert) throw refus('abime');
+  for (const v of groupe ? [SIGNED_ENVELOPE_VERSION, ENVELOPE_VERSION] as const : [ENVELOPE_VERSION] as const) {
+    const ouvert = await lireMessage(cle, v, e['iv'], e['blob']);
+    if (!ouvert) continue;
+    if (e['format'] !== ENVELOPE_FORMAT || e['v'] !== v || e['kid'] !== kid) throw refus('abime');
+    if (!groupe) return ouvert;
+    if (v === ENVELOPE_VERSION) throw sansSignature();
+    return { signed: lireSigne(kid, ouvert.message) };
+  }
   if (e['format'] !== ENVELOPE_FORMAT) throw refus(e['kid'] === kid ? 'abime' : 'etranger');
-  if (typeof e['v'] === 'number' && e['v'] > ENVELOPE_VERSION) throw new FormatRefused('recent', PLUS_RECENTE);
-  if (e['v'] !== ENVELOPE_VERSION || typeof e['kid'] !== 'string' || e['kid'] === kid) throw refus('abime');
+  if (typeof e['v'] === 'number' && e['v'] > version) throw new FormatRefused('recent', PLUS_RECENTE);
+  // Avec une autre clé, une enveloppe d'avant le groupe se dit de même.
+  if (groupe && e['v'] === ENVELOPE_VERSION && typeof e['kid'] === 'string' && e['kid'] !== kid) throw sansSignature();
+  if (e['v'] !== version || typeof e['kid'] !== 'string' || e['kid'] === kid) throw refus('abime');
   throw refus('autre-cle');
 }
 
+const SANS_SIGNATURE =
+  'L’autre appareil n’est pas de confiance ici : son message n’est signé par personne. Mettez à jour Tirelire sur l’autre appareil, ou faites-le approuver. Rien n’a été écrit.';
 const ETRANGER = 'Ce n’est pas un paquet de synchronisation Tirelire. Rien n’a été écrit.';
 const EN_CLAIR =
   'Le paquet vient d’une version antérieure de Tirelire, qui n’en chiffrait pas le contenu : mettez à jour Tirelire sur l’autre appareil, puis invitez-le depuis celui-ci. Rien n’a été écrit.';

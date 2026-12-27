@@ -62,7 +62,7 @@ export function pendingKeyNotices(store: LedgerStore, name?: string): KeyNotice[
   return roomsToNotify(store).map(({ key, relay }) => ({
     relay,
     room: roomAt(relay, key, store.siteId),
-    seal: () => sealWithKey(key, keyReplacedMessage(store, name)),
+    seal: () => sealWithKey(store, key, keyReplacedMessage(store, name)),
     accepted: () => {
       const left = roomsToNotify(store).filter((r) => r.key !== key);
       store.setLocal(CLE_SALONS_A_PREVENIR, left.length ? JSON.stringify(left) : undefined);
