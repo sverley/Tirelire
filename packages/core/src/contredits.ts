@@ -21,7 +21,7 @@ import { addDays, addMonths, maxDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
 import { isVariableCharge, payingFlow } from './charge-variable.js';
 import { EditError } from './edit.js';
-import { normalizeLabel, uuidv7 } from './ids.js';
+import { normalizeLabel } from './ids.js';
 import { emptyPatch } from './matching.js';
 import type { AdjustmentState, AdjustmentWrite } from './ajustements.js';
 import { newFlowVersionId, closeFlow, carriedOperations } from './version-flux.js';
@@ -553,10 +553,16 @@ export function keepPlacement(ledger: Ledger, today: ISODate, tirelireId: Id, de
     throw new EditError(`L’argent ne peut pas aller là : ${pourquoi}. Rien n’a été écrit.`);
   }
   const label = `De « ${x.tirelireName} » ${destination === null ? 'au non affecté' : `à « ${offered.label} »`}`;
-  const op: Operation = { id: uuidv7(), accountId: x.fromAccountId, origin: 'manual', date: today, label, normalizedLabel: normalizeLabel(label), amount: 0, state: 'locked' };
-  const part = (vers: Id | null, amount: Cents): SubOperation => ({ id: uuidv7(), operationId: op.id, ...(vers === null ? {} : { tirelireId: vers }), replenishment: 'internal', share: { kind: 'fixed', amount } });
+  // Identifiants établis (D09, D58) : deux instances qui répondent avant de se synchroniser écrivent la même saisie. Une
+  // saisie encore là est une réponse déjà vue, que celle-ci ne remplace pas : elle prend le rang suivant.
+  const cle = `saisie:placementAdjustment:${tirelireId}:${x.fromAccountId}:${x.toAccountId}:${readPeriods(ledger, today).lue.start}`;
+  const posees = new Set(alive(ledger.operations).map((o) => o.id));
+  let opId = cle;
+  for (let rang = 2; posees.has(opId); rang++) opId = `${cle}:${rang}`;
+  const op: Operation = { id: opId, accountId: x.fromAccountId, origin: 'manual', date: today, label, normalizedLabel: normalizeLabel(label), amount: 0, state: 'locked' };
+  const part = (cote: 'de' | 'vers', vers: Id | null, amount: Cents): SubOperation => ({ id: `${opId}:${cote}`, operationId: op.id, ...(vers === null ? {} : { tirelireId: vers }), replenishment: 'internal', share: { kind: 'fixed', amount } });
   out.patch.operations.push(op);
-  out.patch.subOperations.push(part(tirelireId, -x.amount), part(destination, x.amount));
+  out.patch.subOperations.push(part('de', tirelireId, -x.amount), part('vers', destination, x.amount));
   return out;
 }
 

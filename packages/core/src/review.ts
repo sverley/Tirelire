@@ -349,7 +349,9 @@ export function unclassifiedOperations(idx: LedgerIndex, periods: Period[], sign
   const out: Array<{ op: Operation; amount: Cents }> = [];
   for (const op of idx.operationsById.values()) {
     if (op.transferAccountId || idx.smoothingOperations.has(op.id) || (asOf !== undefined && op.date > asOf)) continue;
-    const parts = (idx.linesByOperation.get(op.id) ?? []).filter((l) => !l.categoryId && !l.tirelireId && l.replenishment !== 'internal' && l.amount * sign > 0 && periods.some((p) => l.date >= p.start && l.date <= p.end) && (!scope || scope.part(op, l)));
+    // La saisie de montant nul qui fait changer l'argent de côté (#930) : sa part au non affecté n'est pas à classer.
+    const coteChange = op.origin === 'manual' && op.amount === 0;
+    const parts = (idx.linesByOperation.get(op.id) ?? []).filter((l) => !l.categoryId && !l.tirelireId && !(coteChange && l.replenishment === 'internal') && l.amount * sign > 0 && periods.some((p) => l.date >= p.start && l.date <= p.end) && (!scope || scope.part(op, l)));
     if (parts.length) out.push({ op, amount: parts.reduce((s, l) => s + l.amount, 0) });
   }
   return out;
