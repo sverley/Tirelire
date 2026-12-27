@@ -8832,7 +8832,10 @@ export function refusDit(err: unknown): { message: string; code: 1 | 2 | 3 } | u
 function porteUnCode(args: readonly string[]): boolean {
   return args.some((a, i) => {
     if (/^-{1,2}code(?![a-z])/i.test(a) || isRescueCode(a) || isRescueCode(a.slice(a.search(/[=:]/) + 1))) return true;
-    let suite = a;
+    // Le nom d'une option ne commence pas un code : avec l'identifiant qui le suit, il en prenait la forme.
+    const option = /^--\w[\w-]*=?/.exec(a)?.[0];
+    let suite = option ? a.slice(option.length) : a;
+    if (option && !suite) return false;
     for (const b of args.slice(i + 1)) {
       if (/^--\w/.test(b) || suite.length > 200) return false;
       suite += ` ${b}`;
