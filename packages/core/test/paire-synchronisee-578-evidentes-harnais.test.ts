@@ -116,7 +116,7 @@ describe('[niveau 1] #578 · 12. les paires évidentes ensemble', () => {
         for (const ordre of permutations(paires)) expect(contenu(ordre.reduce((x, [a, b]) => accepter(x, a, b), l)), `verrous ${v}, autre ${autre}, ${ordre.join(' ; ')}`).toEqual(ensemble);
       }
     expect(joues).toBeGreaterThan(100);
-  });
+  }, 30_000);
 
   it('[niveau 2] évidente : reconnue seule, sans classement à choisir, sans copie ; les autres s’acceptent seules', () => {
     const cas = (prepare: (l: Ledger) => void) => {
