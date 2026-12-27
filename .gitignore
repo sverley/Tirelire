@@ -5,6 +5,8 @@ dist/
 .DS_Store
 coverage/
 *.csv
+# L'exemple d'U9, inventé (#611, D84).
+!apps/ligne-de-commande/exemple-u9/*.csv
 *.sqlite
 # Dossiers jetables de tests (#232, #302), créés dans un paquet pour que vitest s'y résolve : hors du
 # contenu joué, ils ne changent aucune empreinte pendant un lancement (#302).
