@@ -5,11 +5,11 @@
  */
 import { keyReplacedMessage, showingConflicts, type ShowConflicts } from './sync.js';
 import { openDeposits, TOO_RECENT_DEPOSIT_TEXT, type DepositsResult } from './depots.js';
-import { applyReply, beginGroup, currentEntryRequest, currentInvitation, demandeEnCours, handedOver, identiteDe, invitationAuRelais, natureValable, noterDemande, nouvelleInvitation, openReply, receiveEntryRequest, repliesToHandOver, salonDeRencontre, sealEntryRequest, sealReply, type EntryReply, type EntryRequestView, type InvitationView, type InviteOptions } from './entree.js';
+import { applyReply, beginGroup, currentEntryRequest, currentInvitation, demandeEnCours, handedOver, identiteDe, invitationAuRelais, natureValable, noterDemande, nouvelleInvitation, openReply, peutInviter, receiveEntryRequest, repliesToHandOver, salonDeRencontre, sealEntryRequest, sealReply, type EntryReply, type EntryRequestView, type InvitationView, type InviteOptions } from './entree.js';
 import { datasetKey, needsNewInvitation, openSigned, relayRoomAt, sealWithKey, type RelayRoom } from './enveloppe.js';
 import { instanceIdentity } from './identite.js';
 import { relayAddress, relayAddressProblem } from './invitation.js';
-import { holdsMemberList, isTrustedDevice } from './membres.js';
+import { holdsMemberList } from './membres.js';
 import { deposer, fermerAvec, lire, reglage, relaySync, RelayRoomClosed, tirerDuSalon, type RelayConfig } from './relais.js';
 import { enterRoom } from './salons.js';
 import { CLE_RELAIS_DEPOSE, newSiteId } from './sauvegarde.js';
@@ -82,9 +82,9 @@ async function annonceEstDIci(store: LedgerStore, { url }: RelayRoom, init: Requ
 export async function inviteThroughRelay(store: LedgerStore, url: string, options: Pick<InviteOptions, 'kind' | 'appAddress'> & EntryRelayOptions): Promise<string> {
   adresseValable(url);
   natureValable(options.kind);
-  if (holdsMemberList(store) && !isTrustedDevice(store)) throw new FormatRefused('inconnu', 'Seul un appareil de confiance de ce groupe peut en faire entrer un autre. Rien n’a changé.');
+  if (holdsMemberList(store)) peutInviter(store);
   await beginGroupThroughRelay(store, options);
-  if (needsNewInvitation(store)) throw cleRemplacee();
+  peutInviter(store);
   const salon = relayRoomAt(store, url);
   // Ce que l'instance y a déposé a pu expirer, en tout ou en partie : elle y redépose alors tout.
   const { latest, oldest } = await lire(salon, Number.MAX_SAFE_INTEGER, reglage(options.signal, options.redirect));
@@ -99,6 +99,7 @@ export async function inviteThroughRelay(store: LedgerStore, url: string, option
 
 async function synchroniserLeJeu(store: LedgerStore, url: string, { redirect, name, signal, show, received }: EntryRelayOptions): Promise<void> {
   const r = await relaySync(store, { url, redirect }, name, signal, received, true, undefined, show);
+  if (r.standing) throw new FormatRefused(r.standing.status === 'removed' ? 'radie' : 'cle-remplacee', r.standing.text);
   if (r.keyReplaced) throw cleRemplacee();
 }
 

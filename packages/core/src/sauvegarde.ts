@@ -147,6 +147,13 @@ export const CLE_CLES_REMPLACEES = 'replaced_keys';
 /** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
 export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
 
+/** Clé, dans l'état de l'instance, des clés que le jeu a eues avant celle d'aujourd'hui (#923, `radier.ts`) : un appareil d'un groupe les garde. */
+export const CLE_CLES_GARDEES = 'former_keys';
+/** Clé, dans l'état de l'instance, de ce qui la tient hors du groupe : radiée, ignorée d'une annonce, ou devant un salon fermé sans rien dire (#923). */
+export const CLE_SORT_DU_GROUPE = 'group_standing';
+/** Clé, dans l'état de l'instance, des membres qu'elle a fait entrer, qu'une annonce ignorait, et à qui elle doit remettre la clé (#923). */
+export const CLE_REMISES = 'key_handovers';
+
 /** Clé, dans l'état de l'instance, du secret d'où dérive son identité pour ce jeu (#932, `identite.ts`) : il ne la quitte pas. */
 export const CLE_SECRET_IDENTITE = 'identity_secret';
 /** Clé, dans l'état de l'instance, de la liste des membres du groupe (#932, `membres.ts`). */

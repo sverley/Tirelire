@@ -7,11 +7,14 @@
  * arrête l'échange avant que rien n'en soit écrit.
  */
 import { pendingKeyNotices } from './changer-cle.js';
-import { nextDeposit, openDeposits, receiveDeposits, type DepositsResult } from './depots.js';
-import { hasDatasetKey, keyId, needsNewInvitation, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
+import { nextDeposit, openDeposits, openQuittedDeposits, receiveDeposits, receiveQuittedDeposits, type DepositsResult, type QuittedResult } from './depots.js';
+import { hasDatasetKey, keyFingerprint, keyId, needsNewInvitation, openSigned, relayRoomAt, roomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 import { relayAddressProblem, setRelayAddress } from './invitation.js';
+import { holdsMemberList, memberList } from './membres.js';
+import { followAnnouncement, groupStanding, handoverMade, handovers, judgeAnnouncement, keyWith, noteStanding, pendingCuts, quittedRooms, roomCut, sealAnnouncement, type Announcement, type PendingCut, type QuittedRoom } from './radier.js';
+import { newSiteId } from './sauvegarde.js';
 import { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
-import type { LedgerStore } from './store.js';
+import { FormatRefused, type LedgerStore } from './store.js';
 import { showingConflicts, type DataMessage, type ShowConflicts } from './sync.js';
 
 export interface RelayConfig {
@@ -25,6 +28,10 @@ export interface RelayResult extends Omit<DepositsResult, 'bundles'> {
   /** Lignes déposées, nos réponses aux demandes des autres comprises. */
   pushed: number;
   pulledBundles: number;
+  /** Dans un groupe, les coupures qui ne sont pas finies (#923). */
+  cuts?: PendingCut[];
+  /** Ceux qu'un radié avait fait entrer sans que cette instance les connaisse, par leurs noms : ils sont à approuver de nouveau (#923). */
+  toApproveAgain?: string[];
 }
 
 const PAS_UN_RELAIS = 'Relais : cette adresse ne répond pas comme un relais Tirelire à jour. Vérifiez-la, ou mettez le relais à jour.';
@@ -260,8 +267,11 @@ export async function announceKeyChange(store: LedgerStore, deviceName?: string,
 export async function eraseRelayDeposits(store: LedgerStore, { url, redirect }: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
   if (!hasDatasetKey(store) || needsNewInvitation(store)) return false;
   await announceKeyChange(store, deviceName, arret, redirect);
+  // Dans un groupe, couper lit et dépose d'abord (#923).
+  if (quittedRooms(store).length || handovers(store).length) await relaySync(store, { url, redirect }, deviceName, arret).catch(() => undefined);
+  if (needsNewInvitation(store)) return false;
   try {
-    return (await effacer(relayRoomAt(store, url), reglage(arret, redirect))) && !pendingKeyNotices(store).some((n) => n.relay === url);
+    return (await effacer(relayRoomAt(store, url), reglage(arret, redirect))) && ![...pendingKeyNotices(store), ...quittedRooms(store)].some((n) => n.relay === url);
   } catch {
     return false;
   }
@@ -296,27 +306,20 @@ const TOURS = 3;
  * été remplacée ; faux quand on relit souvent, pour qu'un ancien relais muet ne retarde rien (#31). `depose` reçoit
  * chaque message que le relais a accepté dans ce salon. `montrer` montre les conflits avant que rien de ce qui est
  * reçu ne s'écrive, ni que rien d'autre ne se dépose (#224) ; sans lui, ils se rendent avec ce qui est écrit.
+ *
+ * Dans un groupe (#923), avec `annoncer`, l'instance coupe les salons qu'elle a quittés, chacun dans cet ordre : lire ce qui y attend, déposer tout son état dans le
+ * salon neuf, fermer. Une annonce, où qu'elle se trouve, se suit dans le même échange, qui reprend sous la clé neuve. Ce qui reste à couper, et ce qui tient l'instance hors du
+ * groupe, se rendent.
  */
 export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true, depose?: (message: DataMessage) => void, montrer?: ShowConflicts): Promise<RelayResult> {
   const refus = relayAddressProblem(cfg.url);
   if (refus) throw new Error(refus);
-  const salon = relayRoomAt(store, cfg.url);
-  const kid = keyId(store);
+  relayRoomAt(store, cfg.url);
   const init = reglage(arret, cfg.redirect);
   if (annoncer) await announceKeyChange(store, deviceName, arret, cfg.redirect);
-  /** Ce qui vient de ce salon, ou y part, ne vaut que pour sa clé : elle a pu changer pendant une attente. */
-  const continuer = () => {
-    arret?.throwIfAborted();
-    if (keyId(store) !== kid) throw new Error('La clé a changé pendant l’échange : synchronisez de nouveau.');
-  };
-  continuer();
   const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: true, skipped: 0, tooRecent: false };
-  if (needsNewInvitation(store)) return total;
-
   const recevoir = showingConflicts(store, montrer, arret);
-  /** Lit le salon, et écrit ce qu'il apporte. */
-  const tirer = async (change: boolean) => {
-    const r = await tirerDuSalon(store, salon, change, init, recevoir, continuer);
+  const noter = (r: DepositsResult) => {
     total.pulledBundles += r.bundles;
     total.applied += r.applied;
     total.conflicts.push(...r.conflicts);
@@ -328,37 +331,188 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     total.tooRecent = r.tooRecent;
     recu?.(r);
   };
-  /** Dépose tout ce qui reste à déposer. Rend faux si le salon n'est plus celui qui vient d'être lu. */
-  const pousser = async (): Promise<boolean> => {
-    for (let depot = nextDeposit(store, deviceName); depot; depot = nextDeposit(store, deviceName)) {
-      const { message, accepted } = depot;
-      const enveloppe = await sealMessage(store, message);
-      continuer();
-      const range = await deposer(salon, enveloppe, init);
-      continuer();
-      const suivi = store.toutOuRien(() => noteDeposit(store, range) && (accepted(range.id), true));
-      if (!suivi) return false;
-      if (message.type === 'lignes') total.pushed += message.rows.length;
-      depose?.(message);
-    }
-    return true;
+  const rendre = (): RelayResult => {
+    const [standing, cuts] = [groupStanding(store), pendingCuts(store)];
+    return { ...total, ...(standing ? { standing } : {}), ...(cuts.length ? { cuts } : {}) };
   };
-  /** Le même. Le salon fermé se relit depuis le début : l'annonce y dit que la clé a été remplacée ; expirée, c'est le refus qui le dit (#913). */
-  const pousserOuRelire = async (): Promise<boolean> => {
+
+  /** Ce relais a répondu jusqu'au bout. */
+  let joint = false;
+  /** Un échange sous la clé d'à présent ; rend faux si une annonce en a donné une autre : il est à refaire. */
+  const echanger = async (): Promise<boolean> => {
+    const salon = relayRoomAt(store, cfg.url);
+    const kid = keyId(store);
+    const memeCle = () => keyId(store) === kid;
+    /** Ce qui vient de ce salon, ou y part, ne vaut que pour sa clé : elle a pu changer pendant une attente. */
+    const continuer = () => {
+      arret?.throwIfAborted();
+      if (!memeCle()) throw new Error('La clé a changé pendant l’échange : synchronisez de nouveau.');
+    };
+    continuer();
+    if (needsNewInvitation(store) || groupStanding(store)?.status === 'removed') {
+      total.keyReplaced = true;
+      return groupStanding(store)?.status !== 'waiting' || !(await lireLaRemise(store, cfg.url, init, continuer));
+    }
+    const lus = annoncer ? await lireLesSalonsQuittes(continuer) : [];
+    if (!memeCle() || needsNewInvitation(store)) return false;
+
+    /** Lit le salon, et écrit ce qu'il apporte. */
+    const tirer = async (change: boolean, ou = salon) => noter(await tirerDuSalon(store, ou, change, init, recevoir, continuer));
+    /** Dépose tout ce qui reste à déposer. Rend faux si le salon n'est plus celui qui vient d'être lu. */
+    const pousser = async (): Promise<boolean> => {
+      for (let depot = nextDeposit(store, deviceName); depot; depot = nextDeposit(store, deviceName)) {
+        const { message, accepted } = depot;
+        const enveloppe = await sealMessage(store, message);
+        continuer();
+        const range = await deposer(salon, enveloppe, init);
+        continuer();
+        const suivi = store.toutOuRien(() => noteDeposit(store, range) && (accepted(range.id), true));
+        if (!suivi) return false;
+        if (message.type === 'lignes') total.pushed += message.rows.length;
+        depose?.(message);
+      }
+      return true;
+    };
+    /** Le même. Le salon fermé se relit depuis le début : l'annonce y dit que la clé a été remplacée ; expirée, c'est le refus qui le dit (#913). */
+    const pousserOuRelire = async (): Promise<boolean> => {
+      try {
+        return await pousser();
+      } catch (err) {
+        if (!(err instanceof RelayRoomClosed)) throw err;
+        const groupe = holdsMemberList(store);
+        // L'annonce peut être celle de l'instance même, que le relais ne lui rendrait pas sous son nom.
+        await tirer(true, groupe ? { url: salon.url, site: newSiteId() } : salon);
+        if (total.keyReplaced || !memeCle()) return true;
+        if (!groupe) throw err;
+        noteStanding(store, { status: 'closed' });
+        return (total.keyReplaced = true);
+      }
+    };
+    const toutDeposer = async () => {
+      for (let tour = 1; !(await pousserOuRelire()); tour++) {
+        if (tour === TOURS) throw new Error('Le relais ne garde pas ce qu’il reçoit : ses dépôts disparaissent pendant l’échange. Vos données ne changent pas ; synchronisez de nouveau, ou changez de relais.');
+        await tirer(true);
+        if (!memeCle()) return;
+      }
+    };
+    await tirer(false);
+    if (!memeCle()) return false;
+    /** Un relais plein n'empêche pas de couper, ce qui y fait de la place. */
+    let plein = false;
     try {
-      return await pousser();
+      await toutDeposer();
     } catch (err) {
-      if (!(err instanceof RelayRoomClosed)) throw err;
-      await tirer(true);
-      if (total.keyReplaced) return true;
-      throw err;
+      if (!lus.length || !(err instanceof Error) || !err.message.startsWith(RELAY_FULL_TEXT)) throw err;
+      plein = true;
     }
+    if (!memeCle()) return false;
+    joint = true;
+    if (needsNewInvitation(store)) return groupStanding(store)?.status !== 'waiting';
+    if (annoncer) {
+      if (!plein) await remettreLaCle(store, init, continuer);
+      for (const q of lus) {
+        await couper(store, q, init, continuer, recevoir);
+        if (!memeCle()) return false;
+      }
+    }
+    if (plein) await toutDeposer();
+    return memeCle();
   };
-  await tirer(false);
-  for (let tour = 1; !(await pousserOuRelire()); tour++) {
-    if (tour === TOURS) throw new Error('Le relais ne garde pas ce qu’il reçoit : ses dépôts disparaissent pendant l’échange. Vos données ne changent pas ; synchronisez de nouveau, ou changez de relais.');
-    await tirer(true);
+
+  /** Lit ce qui attend dans les salons quittés. Rend ceux qui restent à couper ; un relais qui ne répond pas les laisse pour une autre fois. */
+  const lireLesSalonsQuittes = async (continuer: () => void): Promise<QuittedRoom[]> => {
+    const lus: QuittedRoom[] = [];
+    for (const q of quittedRooms(store)) {
+      const lu = await lireUnSalonQuitte(q, init).catch((err: unknown) => {
+        continuer();
+        if (err instanceof Error) return undefined;
+        throw err;
+      });
+      if (!lu) continue;
+      const r: QuittedResult = await recevoir(() => {
+        continuer();
+        return receiveQuittedDeposits(store, q, lu.deposits, lu.oldest);
+      });
+      noter(r);
+      if (r.toApproveAgain.length) total.toApproveAgain = [...new Set([...(total.toApproveAgain ?? []), ...r.toApproveAgain])];
+      if (r.outcome === 'followed' || r.outcome === 'out') return [];
+      if (!r.outcome) lus.push(q);
+    }
+    return lus;
+  };
+
+  while (!(await echanger()));
+  if (joint) setRelayAddress(store, cfg.url);
+  return rendre();
+}
+
+// ── Couper, dans un groupe (#923) ─────────────────────────────────────────────────────────────
+
+/** Les dépôts d'un salon quitté que l'instance n'avait pas lus. Lus sous un nom tiré au sort : les siens y sont, dont une annonce dont la réponse s'est perdue. */
+async function lireUnSalonQuitte(q: QuittedRoom, init: RequestInit): Promise<{ deposits: Awaited<ReturnType<typeof openQuittedDeposits>>; oldest: number }> {
+  const salon = { url: roomAt(q.relay, q.key, '').url, site: newSiteId() };
+  let lu = await lire(salon, q.after, init);
+  if (q.after > 0 && (lu.latest < q.after || lu.generation !== q.generation)) lu = await lire(salon, 0, init);
+  return { deposits: await openQuittedDeposits(q.key, lu.records), oldest: lu.oldest ?? lu.latest + 1 };
+}
+
+/**
+ * Ferme un salon quitté avec l'annonce. Un relais qui ne sait pas fermer la reçoit comme un dépôt. S'il était déjà fermé, ou si une autre annonce y est la première, c'est
+ * elle qui compte : elle se suit. Un relais qui ne répond pas n'est pas une erreur : la coupure reste à finir.
+ */
+async function couper(store: LedgerStore, q: QuittedRoom, init: RequestInit, continuer: () => void, recevoir: ReturnType<typeof showingConflicts>): Promise<void> {
+  let deposits: Awaited<ReturnType<typeof openQuittedDeposits>> | undefined;
+  try {
+    const salon = roomAt(q.relay, q.key, store.siteId);
+    const enveloppe = await sealAnnouncement(store, q.key);
+    continuer();
+    const ferme = await fermer(salon, enveloppe, init, () => init.signal?.throwIfAborted());
+    if (ferme !== true) {
+      if (!ferme)
+        await deposer(salon, enveloppe, init).catch((err: unknown) => {
+          if (!(err instanceof RelayRoomClosed)) throw err;
+        });
+      ({ deposits } = await lireUnSalonQuitte({ ...q, after: 0 }, init));
+    }
+  } catch {
+    return continuer();
   }
-  setRelayAddress(store, cfg.url);
-  return total;
+  const reste = deposits;
+  const lue = reste && (await recevoir(() => (continuer(), receiveQuittedDeposits(store, q, reste, 0))));
+  // Fermé sans annonce valable, il l'est quand même, pour tous.
+  if (!lue?.outcome) roomCut(store, q.key);
+}
+
+/** Remet la clé à ceux que l'instance avait fait entrer et qu'une annonce ignorait, chacun au salon qu'ils ont à eux deux : la liste qui les porte est déjà au salon du jeu. */
+async function remettreLaCle(store: LedgerStore, init: RequestInit, continuer: () => void): Promise<void> {
+  for (const r of handovers(store))
+    try {
+      const cle = memberList(store)?.members.some((m) => m.id === r.to) ? keyWith(store, r.to) : undefined;
+      if (cle) {
+        const enveloppe = await sealAnnouncement(store, cle);
+        continuer();
+        await deposer(roomAt(r.relay, cle, store.siteId), enveloppe, init);
+      }
+      handoverMade(store, r);
+    } catch {
+      continuer();
+    }
+}
+
+/** Lit la clé que lui aurait remise celui qui l'avait fait entrer. Rend vrai si l'instance l'a prise. */
+async function lireLaRemise(store: LedgerStore, relais: string, init: RequestInit, continuer: () => void): Promise<boolean> {
+  const { by } = groupStanding(store) ?? {};
+  const cle = by === undefined ? undefined : keyWith(store, by);
+  if (!cle) return false;
+  const { records } = await lire({ url: roomAt(relais, cle, '').url, site: newSiteId() }, 0, init);
+  let derniere: Announcement | undefined;
+  for (const { envelope } of records)
+    try {
+      const a = judgeAnnouncement(memberList(store)!, store.datasetId, keyFingerprint(cle), await openSigned(cle, envelope));
+      if (typeof a === 'object') derniere = a;
+    } catch (err) {
+      if (!(err instanceof FormatRefused)) throw err;
+    }
+  continuer();
+  return derniere !== undefined && followAnnouncement(store, derniere) === 'followed';
 }

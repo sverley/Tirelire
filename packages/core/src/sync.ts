@@ -27,8 +27,10 @@
 import { LIEU } from '#lieu';
 import { hasDatasetKey, noKey, openEnvelope, readOpened, sealMessage, type Envelope, type Opened } from './enveloppe.js';
 import { parseTimestamp } from './hlc.js';
+import { instanceIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
-import { learnMembers, membersField, type MemberList } from './membres.js';
+import { isTrustedDevice, learnMembers, memberList, membersField, removedAmong, type MemberList } from './membres.js';
+import { refuseRemoved, renewKey } from './radier.js';
 import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION, OLDEST_READ } from './schema.js';
 import type { Ledger } from './model.js';
@@ -327,6 +329,11 @@ export function knownPeers(store: LedgerStore): Array<{ site: string; name?: str
  */
 export function runSync(store: LedgerStore, transport: Transport, opts: SyncOptions = {}): Promise<SyncResult> {
   if (!hasDatasetKey(store)) return Promise.reject(noKey());
+  try {
+    refuseRemoved(store);
+  } catch (err) {
+    return Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
     let peer: string | undefined;
     let peerName: string | undefined;
@@ -417,6 +424,7 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
       }
       checkDataMessage(msg);
       checkSameDataset(store, msg);
+      if (members) stopIfRemoved(store, members);
       peer = msg.site;
       peerName = msg.name ?? peerName;
       if (msg.type === 'demande') {
@@ -464,6 +472,28 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
     const asked = demande.knowledge;
     send(demande);
   });
+}
+
+/** En direct, une liste qui radie l'instance le lui apprend, et arrête l'échange. Une liste qui radie qui tient la clé d'ici la fait changer aussitôt (#923), et arrête l'échange : il reprend sous la clé neuve. */
+function stopIfRemoved(store: LedgerStore, members: MemberList): void {
+  const mine = memberList(store);
+  if (!mine) return;
+  const { id } = instanceIdentity(store);
+  if (members.removed.some((r) => r.id === id)) {
+    learnMembers(store, members);
+    return refuseRemoved(store);
+  }
+  if (!isTrustedDevice(store) || !(removedAmong(mine, members) || removedAmong(members, mine))) return;
+  store.toutOuRien(() => {
+    learnMembers(store, members);
+    renewKey(store);
+  });
+  throw new KeyRenewed();
+}
+class KeyRenewed extends Error {
+  constructor() {
+    super('Un membre a été radié : la clé vient de changer. Reliez de nouveau les deux appareils pour finir l’échange.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -629,6 +659,7 @@ export interface BundleFile {
 /** Le paquet par fichier pour un pair déjà rencontré, ou de toutes les données ; refuse sans la clé du jeu. */
 export async function makeBundleFile(store: LedgerStore, peer?: string, name?: string): Promise<BundleFile> {
   if (!hasDatasetKey(store)) throw noKey();
+  refuseRemoved(store);
   const bundle = exportBundleFor(store, peer, name);
   return { text: JSON.stringify(await sealMessage(store, bundle)), rows: bundle.rows.length };
 }
@@ -646,6 +677,7 @@ export interface BundleFileResult extends BundleResult {
  */
 export async function receiveBundleFile(store: LedgerStore, text: string, signal?: AbortSignal, show?: ShowConflicts): Promise<BundleFileResult> {
   if (!hasDatasetKey(store)) throw noKey();
+  refuseRemoved(store);
   let recu: unknown;
   try {
     recu = JSON.parse(text);
@@ -660,14 +692,19 @@ export async function receiveBundleFile(store: LedgerStore, text: string, signal
   /** La liste se lit avant les lignes. L'auteur se juge sur celle que tient l'instance au moment d'écrire : montrer un conflit prend du temps. */
   const learn = () => {
     const { members } = readOpened(store, opened);
-    if (members) learnMembers(store, members);
+    return members !== undefined && learnMembers(store, members) && isTrustedDevice(store);
   };
   // Même quand les lignes supposent connu ce qui manque ici, et se refusent.
-  if (!bundleCovered(store, bundle)) learn();
+  if (!bundleCovered(store, bundle))
+    store.toutOuRien(() => {
+      if (learn()) renewKey(store);
+    });
   const result = await showingConflicts(store, show, signal)(() =>
     store.toutOuRien(() => {
-      learn();
-      return importBundle(store, bundle);
+      const compromised = learn();
+      const r = importBundle(store, bundle);
+      if (compromised) renewKey(store);
+      return r;
     }),
   );
   return { ...result, site: bundle.site, ...(bundle.name ? { name: bundle.name } : {}) };

@@ -466,8 +466,9 @@ describe('[niveau 0] #933 · I8 · entrer par chaque voie, sans perte', () => {
     expect(noms(h)).toEqual(['de n']);
     expect(pendingEntryReplies(h)).toEqual([]);
     expect(currentEntryRequest(n)).toBeUndefined();
-    // La clé a changé sur l'hôte, sans que le nouveau le sache.
+    // La clé a changé sur l'hôte, qui ne connaît plus le nouveau ; connu, il la recevrait sans nombre (#923).
     changeDatasetKey(h);
+    h.setLocal('members', JSON.stringify({ ...memberList(h), members: memberList(h)!.members.filter((x) => x.id === instanceIdentity(h).id) }));
     ecrire(h, 'de h');
     await relier(h, n);
     c = canal();

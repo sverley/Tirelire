@@ -13,6 +13,8 @@ export const ANSWER_HASH = '#reponse=';
 /** Ce qui précède le texte codé d'une demande d'entrer, et celui de sa réponse. */
 export const ENTRY_HASH = '#entree=';
 export const WELCOME_HASH = '#accueil=';
+/** Ce qui précède le texte codé de l'annonce d'une clé changée (#923). */
+export const KEY_HASH = '#cle=';
 
 /** Le texte de cette valeur. `adresse` : celle qui le précède, sans ce qu'elle porterait après « # ». */
 export const enTexte = (etiquette: string, valeur: unknown, adresse = ''): string => adresse.replace(/#.*$/s, '') + etiquette + toBase64Url(enc.encode(JSON.stringify(valeur)));
@@ -34,6 +36,7 @@ const NOMS: ReadonlyArray<[string, string]> = [
   [ANSWER_HASH, 'la réponse d’une connexion directe'],
   [ENTRY_HASH, 'une demande d’entrer'],
   [WELCOME_HASH, 'la réponse à une demande d’entrer'],
+  [KEY_HASH, 'l’annonce d’une clé changée'],
   ['"tirelire-enveloppe"', 'un paquet de données'],
 ];
 
