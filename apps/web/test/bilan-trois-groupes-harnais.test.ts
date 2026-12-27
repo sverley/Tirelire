@@ -168,7 +168,7 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     }
   });
 
-  it('le nombre du bouton : un point par échéance sans réponse, par manque, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement, comptés sur ce que le groupe montre', async () => {
+  it('le nombre du bouton : un point par échéance sans réponse, par manque, par train de vie, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement, comptés sur ce que le groupe montre', async () => {
     await ouvrirLExemple();
     await allerAuBilan('À ajuster');
     const l = projet();
@@ -176,12 +176,13 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     const echeances = readAlerts(l, reading, ['dueDateShortfall']).filter((a) => a.signaledIn.length > 0 && !a.answer).length;
     const propositions = readAlerts(l, reading, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut']).filter((a) => !('answer' in a && a.answer)).length;
     const manques = tous('main [data-manque-solde]').length;
+    const trainsDeVie = readAlerts(l, reading, ['lifestyle']).length;
     const comptes = tous('main [data-virements-compte]').length;
     const ecartsTitre = tous('main h3').find((x) => t(x) === 'Écarts entre deux comptes');
     const ecarts = ecartsTitre ? tous('.row', ecartsTitre.nextElementSibling!).length : 0;
     const avertissements = tous('main .warnings > div').length;
     expect(comptes, 'l’exemple n’a aucun virement tiré du réel : ce test ne vérifie pas leur compte').toBeGreaterThan(0);
-    const n = echeances + manques + propositions + comptes + ecarts + avertissements;
+    const n = echeances + manques + trainsDeVie + propositions + comptes + ecarts + avertissements;
     expect((await lecturesDuBilan())[1]).toBe(`À ajuster · ${n}`);
   });
 

@@ -25,6 +25,7 @@ import {
   defaultMainAccount,
   emptyLedger,
   euros,
+  exampleBalancesAtPeriodStart,
   exampleLedger,
   suggestedOrder,
   suggestedTirelire,
@@ -238,7 +239,9 @@ describe('#336 · 7 et 10 — validé tel quel, le plan montre l’ordre et son 
       Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, canon(v)])) : x;
     const trie = <T>(xs: T[]) => xs.map((x) => JSON.stringify(canon(x))).sort();
     const a = cle(l);
-    const b = cle(exemple);
+    // L'assistant part des soldes du début de la période en cours de l'exemple (#898).
+    const depart = exampleBalancesAtPeriodStart(exemple).tirelires;
+    const b = cle({ ...exemple, tirelires: exemple.tirelires.map((t) => ({ ...t, openingBalances: depart.get(t.id)! })) });
     expect(trie(a.tirelires)).toEqual(trie(b.tirelires));
     expect(trie(a.besoins)).toEqual(trie(b.besoins));
     expect(trie(a.flux)).toEqual(trie(b.flux));

@@ -77,7 +77,7 @@ describe('[niveau 2] #409 · 1 — le fichier écrit porte la ligne retirée dé
     const j = ecrireBudgetJson(l);
     expect(retirees(j, 'tirelires')).toEqual(['env-auto']);
     const auto = lignes(j, 'tirelires').find((t) => t['id'] === 'env-auto')!;
-    expect(auto).toMatchObject({ name: 'Assurance auto', opening_balances: [{ accountId: 'acc-livret', amount: 30000 }], deleted_at: RETIRE });
+    expect(auto).toMatchObject({ name: 'Assurance auto', opening_balances: l.tirelires.find((t) => t.id === 'env-auto')!.openingBalances, deleted_at: RETIRE });
     expect(ids(j, 'tirelires')).not.toContain('env-sante');
   });
 

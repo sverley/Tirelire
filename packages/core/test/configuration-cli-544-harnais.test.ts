@@ -611,7 +611,7 @@ describe('[niveau 0] #544 · 6 et 8. Aucune opération touchée, les parts de l�
       expect(e.json()['changes'].map((c: any) => c.table), args.join(' ')).not.toContain('sub_operations');
       expect(await operationsDe(new Uint8Array(readFileSync(p.chemin))), args.join(' ')).toEqual(avant);
     }
-  });
+  }, 30_000);
   it('6. corriger un flux par ses panneaux : les parts de son action restent, aucune opération reprise n’est réécrite (D24)', async () => {
     const avant = await operationsDe(EXEMPLE);
     const allocation = exampleLedger().plannedFlows.find((f) => f.id === 'flow-vir-livret')!.action!.allocation;

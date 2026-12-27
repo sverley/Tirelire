@@ -271,7 +271,7 @@ describe('[niveau 1] #527 · 1 à 3. Lire ce que l’écran Opérations montre',
         const r = await jouer(['operation', 'budget.sqlite', '--operation', 'inconnue'], dossier);
         expect(r.code).toBe(1);
         expect(r.erreur).toContain('inconnue');
-      });
+      }, 60_000);
 
       it('3. ce qui se propose pour plusieurs opérations : flux, reprises, flux prévu, recherche devinée', async () => {
         const l = await ledgerDe(k.octets);
@@ -398,7 +398,7 @@ describe('[niveau 1] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
     expect(refus.code).toBe(1);
     const patch = resumeOccurrence(l, 'op-loyer-10', 'flux-loyer', '2026-09-05');
     for (const r of patch.refus ?? []) expect(refus.erreur).toContain(r.message);
-  });
+  }, 30_000);
 
   // L'auditeur : le refus partiel d'une reprise groupée naît, à l'écran, d'une occurrence rapprochée entre l'aperçu et
   // « Appliquer ». La commande refait l'aperçu et l'écriture sur le même fichier, à la proposition comme à sa

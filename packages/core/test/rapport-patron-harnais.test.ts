@@ -276,7 +276,7 @@ describe('[niveau 2] #628 · les blocs (points 7 à 11)', () => {
   it('à ajuster : une réponse donnée n’est plus un point à faire (point 9)', () => {
     const b = bloc(readReport(exampleLedger(), GENERAL, '2026-10-15'), 'adjustments');
     expect(b.values.dueDates.filter((d) => d.answer)).toHaveLength(1);
-    expect(b.actions).toBe(b.values.dueDates.length - 1 + b.values.shortfalls.length + b.values.proposals.filter((p) => !('answer' in p) || !p.answer).length + b.values.warnings.length);
+    expect(b.actions).toBe(b.values.dueDates.length - 1 + b.values.shortfalls.length + b.values.lifestyle.length + b.values.proposals.filter((p) => !('answer' in p) || !p.answer).length + b.values.warnings.length);
   });
 });
 

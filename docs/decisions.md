@@ -1105,6 +1105,11 @@ l'exemple désigne. Les dates de validité d'une ligne de l'exemple ne sont jama
 départ : un formulaire d'ajout les laisse vides, et elles n'arrivent qu'avec la ligne elle-même, par
 son raccourci ou en recopiant ses aides (#655).
 
+**Les soldes proposés sont ceux de l'exemple au début de sa période en cours**, avant sa dotation :
+celui de chaque compte, et ce qui est « Déjà de côté » dans chaque tirelire. Ils se calculent sur
+l'exemple et ne sont écrits nulle part ; ses soldes initiaux sont plus anciens, son passé importé les
+a fait bouger (ajouté le 27 décembre 2026, #898).
+
 **Rouvrir l'assistant ne doit rien casser.** Les propositions ne s'offrent que sur un projet vierge —
 aucune tirelire, aucun besoin, aucun flux, aucun compte en plus du principal. Les opérations ne
 comptent pas : un relevé peut avoir été importé avant que le budget existe. L'état est figé à
@@ -1509,8 +1514,8 @@ ni tester ce que produit un budget qui change, sinon en fabriquant des données 
 porte maintenant six, choisis pour couvrir les quatre formes que prend un changement — une révision
 déjà faite, une révision à venir, une ligne qui apparaît, une ligne qui s'arrête :
 
-- *Divers et sorties* passé de 300 à 250 € au 28 août : la version close se lit encore et ne dote
-  plus rien ;
+- *Divers et sorties* passé de 300 à 250 € au 28 août : la version close se lit encore ; elle a doté
+  les périodes d'avant et ne dote plus rien depuis (amendé le 27 décembre 2026, #898) ;
 - *Alimentation* de 900 à 950 € à partir de la période de novembre ;
 - *Cours de piano*, besoin qui apparaît en novembre sur une tirelire qui n'en portait qu'un (D28) ;
 - *Salaire* de 3 400 à 3 550 € à la paie de novembre (flux clos, successeur daté) ;
@@ -1748,6 +1753,12 @@ Amendé le 23 décembre 2026 (#682) : une charge fixe à qui l'on donne une tire
 (D50), et reste avant ce qu'elle était : le flux se clôt la veille et un autre lui succède (D51). Il se modifie sur
 place quand rien ne changerait à ce qu'une période close compte directement, ni à ce qu'une tirelire y paie (D96).
 L'application le dit avant et après le geste.
+
+Amendé le 27 décembre 2026 (#898) : l'exemple garde aussi un passé importé et un mois en cours. Le relevé du
+compte principal y couvre sept périodes closes, du 28 janvier au 27 août 2026, où chaque occurrence d'un flux est
+rapprochée, chaque opération classée ou verrouillée ; puis le début de la période en cours, dont deux à quatre
+dépenses courantes restent à traiter. Les opérations saisies des comptes tiers y restent. Les comptes ont, au
+27 août, les soldes de l'analyse.
 
 Au passage, trois restes du renommage de D42 (« l'tirelire ») dans deux libellés d'interface et un
 titre de test.
@@ -2251,11 +2262,14 @@ opérations déjà importées que son motif reconnaît, et ce qui leur arriverai
 le motif s'il le veut (#874).
 
 Le jeu d'exemple porte l'ordre, et le porte **décalé** : la banque vire 600 €, le budget en demande
-650, si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
+655 depuis le matelas (D98), si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
 saisir — un ordre déjà juste n'aurait rien appris. L'écart grandit encore en janvier, quand
-l'épargne de précaution reprend la mensualité du crédit (D51). Aucune opération ne lui correspond :
+l'épargne de précaution reprend la mensualité du crédit (D51). ~~Aucune opération ne lui correspond :
 l'exemple n'importe aucun relevé, et lui en donner une retrancherait 600 € de ce que le plan
-demande, alors que ce plan est celui de l'analyse au centime près.
+demande, alors que ce plan est celui de l'analyse au centime près~~ — amendé le 27 décembre 2026
+(#898) : la banque l'exécute chaque mois, et ses opérations importées le rapprochent, celle du
+28 août comprise. Ce que le budget demande n'en dépend pas (D96) ; seul ce qui reste à virer baisse,
+à 90 € en septembre.
 
 L'assistant propose l'ordre permanent de l'exemple comme un ordre déjà posé chez la banque, là où il
 demande où dort chaque tirelire, à côté de ce que son budget demande pour ce compte ; l'utilisateur

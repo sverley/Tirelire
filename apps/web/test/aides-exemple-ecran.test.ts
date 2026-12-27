@@ -334,7 +334,7 @@ describe('#417 · #214 — hors de l’assistant, sur l’exemple chargé, sans 
     expect(await cliquer('Saisir une opération')).toBe(true);
     const attendu: Array<[string, string, number, string]> = [
       ['expense', 'Dentiste (payé par Marie)', 8000, 'Santé'],
-      ['income', 'VIR SALAIRE AOUT', 340000, 'Salaire'],
+      ['income', 'Allocations reçues sur le compte de Marie', 10000, 'Allocations'],
       ['transfer', 'VIR PERM TIRELIRE CARTE ENFANTS', 20000, 'Virement interne'],
     ];
     for (const [nature, libelle, montant, categorie] of attendu) {

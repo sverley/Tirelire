@@ -14,8 +14,10 @@
  * Rien n'est imposé : une proposition remplit le formulaire, que l'utilisateur corrige avant
  * d'ajouter.
  */
-import { parseDate } from './dates.js';
-import { exampleLedger } from './example.js';
+import { accountBalance, componentsBeforeDotation, indexLedger } from './balances.js';
+import { addDays, parseDate } from './dates.js';
+import { exampleLedger, JOUR_DE_L_EXEMPLE } from './example.js';
+import { budgetPeriodContaining } from './periods.js';
 import { liveSubOperations } from './suboperations.js';
 import { signedAllocation } from './ventilation-ordre.js';
 import {
@@ -29,7 +31,6 @@ import {
   type Category,
   type CategoryNature,
   defaultOpeningAccount,
-  openingTotal,
   type Cents,
   type Id,
   type ISODate,
@@ -109,8 +110,8 @@ export interface TirelireSuggestion {
   /** Le sort du reliquat en fin de période, tel que l'exemple le dit (D05) ; absent, il est gardé. */
   rollover?: DatedRollover[];
   /**
-   * Ce qui y est déjà mis de côté : le solde initial de la tirelire de l'exemple, sa somme. La
-   * tirelire créée le porte sur le compte par défaut de son placement (#483, point 5).
+   * Ce qui y est déjà mis de côté : le solde de la tirelire de l'exemple au début de sa période en
+   * cours, avant sa dotation (`exampleBalancesAtPeriodStart`). La tirelire créée le porte sur le compte par défaut de son placement (#483, point 5).
    */
   openingBalance: Cents;
   /** Où elle dort (D38) : une part par compte, le compte par son nom, absent pour le compte principal. */
@@ -197,6 +198,23 @@ export interface BudgetSuggestions {
   categories: CategorySuggestion[];
 }
 
+/**
+ * Ce que l'exemple a sur chaque compte et dans chaque tirelire au début de sa période en cours, avant
+ * qu'elle soit dotée (D43, #898) : les soldes que l'assistant propose. Les soldes initiaux de l'exemple
+ * sont plus anciens, son passé les a fait bouger : ceux-ci se calculent sur lui, et ne sont écrits
+ * nulle part. Un compte ou une tirelire qui s'ouvre avec la période part de son solde initial.
+ */
+export function exampleBalancesAtPeriodStart(l: Ledger = exampleLedger()): { date: ISODate; accounts: Map<Id, Cents>; tirelires: Map<Id, Array<{ accountId: Id; amount: Cents }>> } {
+  const periode = budgetPeriodContaining(JOUR_DE_L_EXEMPLE, l.settings.periodStartDay);
+  const date = addDays(periode.start, -1);
+  const idx = indexLedger(l);
+  return {
+    date,
+    accounts: new Map(alive(l.accounts).map((a) => [a.id, accountBalance(a, l, date)])),
+    tirelires: new Map(alive(l.tirelires).map((t) => [t.id, [...(componentsBeforeDotation(t, idx, periode) ?? [])].map(([accountId, amount]) => ({ accountId, amount }))])),
+  };
+}
+
 /** Un flux de l'exemple, tel qu'il se propose : ce que l'exemple en dit, le compte par son nom quand ce n'est pas le principal. */
 function flowSuggestion(f: PlannedFlow, comptes: Account[], tirelires: Tirelire[] = []): FlowSuggestion {
   const matelas = tirelires.find((t) => t.id === f.bufferTirelireId);
@@ -242,7 +260,7 @@ function needSuggestion(n: Need): NeedSuggestion {
 }
 
 /** Les tirelires de l'exemple, dans son ordre, chacune avec tous ses besoins, son placement et ses prélèvements attendus. */
-function tirelireSuggestions(l: Ledger): TirelireSuggestion[] {
+function tirelireSuggestions(l: Ledger, soldes: ReturnType<typeof exampleBalancesAtPeriodStart>): TirelireSuggestion[] {
   const comptes = alive(l.accounts);
   const nomDuCompte = (id: Id) => {
     const a = comptes.find((x) => x.id === id);
@@ -252,7 +270,7 @@ function tirelireSuggestions(l: Ledger): TirelireSuggestion[] {
   return alive(l.tirelires).map((t) => ({
     name: t.name,
     ...(t.rollover ? { rollover: t.rollover.map((r) => ({ ...r })) } : {}),
-    openingBalance: openingTotal(t),
+    openingBalance: (soldes.tirelires.get(t.id) ?? []).reduce((s, c) => s + c.amount, 0),
     placement: t.placement.map((p) => ({ ...nomDuCompte(p.accountId), share: { ...p.share } })),
     needs: alive(l.needs).filter((n) => n.tirelireId === t.id).map(needSuggestion),
     payments: alive(l.plannedFlows)
@@ -483,14 +501,14 @@ export function entrySuggestions(): EntrySuggestion[] {
  */
 export function budgetSuggestions(_asOf?: ISODate): BudgetSuggestions {
   const l = exampleLedger();
+  const soldes = exampleBalancesAtPeriodStart(l);
 
   // Les comptes : tous ceux de l'exemple, le compte clos et les comptes tiers compris (porteur,
   // 24 septembre 2026). L'exemple porte toujours son compte principal.
   const main = alive(l.accounts).find((a) => a.kind === 'principal')!;
   const mainAccount: MainAccountSuggestion = {
     name: main.name,
-    // L'exemple porte un solde saisi pour chaque compte (#535, point 12).
-    balance: main.openingBalance ?? 0,
+    balance: soldes.accounts.get(main.id)!,
     cushion: l.settings.principalCushion,
   };
   const accounts: AccountSuggestion[] = alive(l.accounts)
@@ -498,7 +516,7 @@ export function budgetSuggestions(_asOf?: ISODate): BudgetSuggestions {
     .map((a) => ({
       name: a.name,
       kind: a.kind,
-      balance: a.openingBalance ?? 0,
+      balance: soldes.accounts.get(a.id)!,
       ...(a.tracksSettlement
         ? { settlement: { threshold: a.settlementThreshold ?? 0, direction: a.settlementDirection ?? ('both' as const) } }
         : {}),
@@ -511,7 +529,7 @@ export function budgetSuggestions(_asOf?: ISODate): BudgetSuggestions {
     accounts,
     incomes: flowSuggestions(l, 'income'),
     charges: flowSuggestions(l, 'fixedCharge'),
-    tirelires: tirelireSuggestions(l),
+    tirelires: tirelireSuggestions(l, soldes),
     orders: orderSuggestions(l),
     categories: categorySuggestions(l),
   };
