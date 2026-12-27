@@ -55,6 +55,7 @@ export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, 
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export * from './invitation.js';
+export * from './cle-profil.js';
 export { announceKeyChange, delaiDuDepot, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';

@@ -12,7 +12,8 @@ import { differences, lire, type Lectures } from '../../../packages/core/test/fo
 import { PUBLIES } from '../../../packages/core/test/formats-publies/publies';
 import { fichierDe, jsonDe, lignesDe, surLeDisque } from '../../../packages/core/test/formats-publies/verifier';
 import { app, attendre, ecran, fixerLeJour, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication } from './ecran';
-import { champ, donner, garde, magasin, page, retenu } from './jeuxDEssai';
+import { poserLeJeu } from './garde';
+import { champ, donner, garde, page, retenu } from './jeuxDEssai';
 import { sqlJs } from './salonDEssai';
 
 // La ligne de commande lit ici le disque, comme hors d'une page.
@@ -41,10 +42,7 @@ async function rouvrirSur(octets: Uint8Array) {
   await retenu();
   await app.ecrireMaintenant();
   await pause();
-  const m = await magasin('readwrite');
-  m.put(octets, 'ledger.sqlite');
-  m.put(JSON.stringify(jsonDe(surLeDisque, reference('instance.json'))), 'instance.json');
-  await pause();
+  poserLeJeu({ fichier: octets, instance: JSON.stringify(jsonDe(surLeDisque, reference('instance.json'))) });
   localStorage.clear();
   sessionStorage.clear();
   const avant = await garde();

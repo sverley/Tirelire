@@ -4,6 +4,7 @@
  * tout ce que l'application garde dans le navigateur.
  */
 import { expect, vi } from 'vitest';
+import { toutGarde } from './garde';
 import { attendre, cliquer, ecran, ouvrirLApplication, saisir, t, tous } from './ecran';
 
 export const CLE = 'cle-inventee-614';
@@ -28,16 +29,8 @@ vraie.open = (nom) => {
 
 /** Tout ce que l'application garde dans le navigateur, en texte. */
 export async function garde(): Promise<string> {
-  const lire = (cle: string) =>
-    new Promise<unknown>((fin) => {
-      const r = vraie.open('tirelire') as unknown as { result: { transaction(n: string): { objectStore(): { get(c: string): { result: unknown; onsuccess: () => void } } } }; onsuccess: () => void };
-      r.onsuccess = () => {
-        const g = r.result.transaction('files').objectStore().get(cle);
-        g.onsuccess = () => fin(g.result);
-      };
-    });
-  const fichier = (await lire('ledger.sqlite')) as Uint8Array | undefined;
-  return [Buffer.from(fichier ?? []).toString('latin1'), String(await lire('instance.json')), JSON.stringify({ ...localStorage })].join('\n');
+  const { 'ledger.sqlite': fichier, ...reste } = toutGarde();
+  return [Buffer.from(String(fichier ?? ''), 'base64').toString('latin1'), ...Object.values(reste).map(String), JSON.stringify({ ...localStorage })].join('\n');
 }
 
 export const envois: Array<{ url: string; init: RequestInit }> = [];
