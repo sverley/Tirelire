@@ -21,9 +21,9 @@ it('[niveau 4] #577 · 7. la première se dit « opération importée » ; celle
   const confirmer = vi.spyOn(window, 'confirm').mockReturnValue(false);
   for (const id of ['un', 'deux', 'saisie']) expect(supprimerOperations([id], 'Supprimer ?')).toBe(false);
   const [un, deux, saisie] = confirmer.mock.calls.map((c) => c[0]!);
-  expect(un).toMatch(/^Cette opération importée est reprise par « deux » .*supprimer l’opération importée \?$/s);
+  expect(un).toMatch(/^Cette opération importée est rapprochée de « deux » .*supprimer l’opération importée \?$/s);
   expect(deux).toBe('Supprimer ?');
-  expect(saisie).toMatch(/^Cette saisie est reprise par « banque » .*supprimer la saisie \?$/s);
+  expect(saisie).toMatch(/^Cette saisie est rapprochée de « banque » .*supprimer la saisie \?$/s);
   confirmer.mockReturnValue(true);
   expect(supprimerOperations(['deux'], 'Supprimer ?')).toBe(true);
   expect(app.ledger.operations.find((o) => o.id === 'trois')!.resumedOperationId).toBe('un');

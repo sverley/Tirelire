@@ -43,6 +43,7 @@ import { countedLines, resolveShares } from './suboperations.js';
 import { transferAdvance } from './avance-virement.js';
 import { gapsWithPayments, pairGaps, readUpcomingPayments } from './retours-echeance.js';
 import { budgetDeclared, closedAccountRemainders, closedAccountUses, type ClosedAccountRef, type ClosedAccountRemainder } from './comptes-clos.js';
+import { gardeParEtat } from './lecture-gardee.js';
 
 export interface PlanFlowLine {
   flowId: Id;
@@ -458,6 +459,13 @@ const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, buffer: 1
  * le solde prévu des comptes et des tirelires s'y ajoute (`forecast`, D52, D88).
  */
 export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf): Plan {
+  return planDe(ledger, asOf, today);
+}
+
+/** Un même plan ne se calcule qu'une fois (#878) : ceux qui le lisent le partagent, et ne le modifient pas. */
+const planDe = gardeParEtat(calculerPlan);
+
+function calculerPlan(ledger: Ledger, asOf: ISODate, today: ISODate): Plan {
   const startDay = ledger.settings.periodStartDay;
   const period = budgetPeriodContaining(asOf, startDay);
   const upcoming = period.start > today;
@@ -844,7 +852,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       principalUnallocated,
     },
     warnings,
-    ...(prevu ? { forecast: computeForecast(ledger, period, today, prevu) } : {}),
+    ...(prevu ? { forecast: computeForecast(ledger, period, today) } : {}),
   };
 }
 

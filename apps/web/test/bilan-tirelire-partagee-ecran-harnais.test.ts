@@ -43,11 +43,11 @@ describe('bilan : catégories qui partagent leur tirelire (#498)', () => {
     await allerAuBilan('Ce qui a été dépensé');
     for (const nom of ['Alimentation', 'Hygiène']) {
       const [ligne] = await ouvrirLesLignes(nom);
-      expect(ligne!.ligne, nom).not.toContain('cible');
+      expect(ligne!.ligne, nom).not.toContain('par période');
       expect(ligne!.adopter || ligne!.proposition, nom).toBe(false);
     }
     const [budget] = await ouvrirLesLignes('Budget « Alimentation »');
-    expect(budget!.ligne).toContain('cible 900,00 €');
+    expect(budget!.ligne).toContain('900,00 € par période');
     // Une proposition de recalibrage se lit pour cette tirelire (#574) : son geste prend la place d'« Adopter » (#570, point 12).
     expect([budget!.adopter, budget!.proposition]).toEqual([false, true]);
   });

@@ -112,7 +112,7 @@ describe('#435 · 1 et 2. les opérations qui se proposent, sans chercher', () =
     const vus = lignes();
     const proposes = vus.filter((l) => l.texte.includes(PROPOSITION)).map((l) => l.texte);
     expect(proposes).toHaveLength(2);
-    expect(proposes.some((x) => x.includes(AOUT) && x.includes('rapprochée'))).toBe(true);
+    expect(proposes.some((x) => x.includes(AOUT) && x.includes('classée automatiquement'))).toBe(true);
     expect(proposes.some((x) => x.includes(SEPT) && x.includes('verrouillée'))).toBe(true);
     // Aucune autre opération ne le dit : ni le virement vers le compte joint, où le budget ne demande rien, ni un crédit.
     expect(tous('main').some((m) => t(m).includes('ordre permanent vers « Compte joint »'))).toBe(false);
@@ -154,7 +154,7 @@ describe('[niveau 2] #435 · 3. ce qui se propose', () => {
     expect(parts.some((p) => p.includes('Vacances') && p.includes('200,00'))).toBe(true);
     expect(texte).toContain('le 2 de chaque mois');
     expect(texte).toMatch(/jusqu’à \d+ jours? avant ou après/);
-    expect(texte).toContain('première occurrence de l’ordre, qu’elle reprend : elle prend ses parts.');
+    expect(texte).toContain('première occurrence de l’ordre, et elle compte à sa place : elle prend ses parts.');
     expect(texte).toContain(`L’ordre commencera avec ce virement du ${SEPT}`);
     expect(texte).toContain(AOUT);
     // Le motif tiré du libellé n'est pas un libellé à recopier : pas de « Copier » ici.
@@ -195,7 +195,7 @@ describe('[niveau 0] #435 · 4. le garder, en un geste', () => {
     await rendu();
     const apres = ligneDu(SEPT);
     expect(apres, 'la ligne a quitté l’écran').toBeTruthy();
-    expect(apres!.texte).toMatch(new RegExp(`reprend l’opération prévue « .+ » du ${SEPT} · écart nul`));
+    expect(apres!.texte).toMatch(new RegExp(`rapprochée de « .+ » prévu le ${SEPT} · écart nul`));
     expect(apres!.texte).toContain('Taxe foncière');
     expect(apres!.texte).toContain('Vacances');
     expect(t(document.querySelector('main'))).not.toContain('Proposition : en faire');

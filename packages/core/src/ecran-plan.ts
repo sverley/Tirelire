@@ -274,7 +274,7 @@ export const PLAN_CARD_GESTURES = {
   modifyBeforeRecord: 'Modifier avant d’enregistrer',
   confirm: 'Confirmer mon nouvel ordre',
   keep: 'Garder mon ordre tel quel',
-  resume: 'Reprendre la proposition',
+  resume: 'Revenir à la proposition',
   correct: 'Corriger mon ordre',
   remove: 'Supprimer l’ordre enregistré',
 } as const;

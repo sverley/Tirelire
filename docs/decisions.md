@@ -960,6 +960,22 @@ plafond de position.
 Amendé le 25 décembre 2026 (#12) : une part qui vise un compte clos ne place rien, et le reste du placement se
 lit comme si elle n'y était pas (D56).
 
+Amendé le 25 décembre 2026 (#514) : **les tirelires d'un compte se reprennent sur le compte principal**, en un
+geste, depuis l'écran Comptes ou la ligne de commande. Le geste se propose pour tout autre compte qu'un compte
+tiers (D04), tant qu'il y reste une tirelire placée ou un retour à répartir ; rien ne le signale ailleurs.
+
+- **Ce qui s'écrit**, d'un seul tenant et après l'avoir montré, pour ce que l'utilisateur garde coché : la part
+  de chaque tirelire sur ce compte passe au compte principal, et ses autres parts ne changent pas ; chaque virement
+  confirmé de ce compte vers le compte principal que rien ne répartit reprend à sa tirelire ce qu'elle tient sur
+  ce compte, jamais plus, et la facture qu'il rembourse va à cette tirelire ; un ordre permanent que le budget
+  ne demande plus s'arrête la veille, ou se supprime s'il n'a pas de passé (D60).
+- **Ce qui ne se réécrit pas** : l'histoire. Les virements vers ce compte gardent leurs parts, et l'argent qui y
+  dort encore y reste, à ramener (D20, D52), jusqu'à ce qu'il soit viré. Ni montant, ni dotation, ni besoin, ni
+  catégorie ne change, et aucun solde de départ ne se déduit : sur un compte au solde inconnu, ce qui est à
+  ramener se dit d'après les seuls virements.
+- **Le geste vaut refus** de remettre sur ce compte une tirelire qu'on vient d'en reprendre, puisque l'argent y
+  dort encore (D96, « corriger ce placement ») ; ce refus se retire comme les autres.
+
 ### D39 · Une règle s'appelle un automatisme, et se crée depuis la recherche
 
 Le mot « règle » laissait croire à une contrainte ; ce sont des automatismes, qu'on ajoute et
@@ -2223,7 +2239,9 @@ quand il se lit, le motif de paiement de ce virement, sans ce qui varie (D95), a
 quand un débit importé vers une autre contrepartie porte le même ; sinon, la contrepartie d'un champ
 `POUR:` ou `VERS:` ; sinon, le motif que propose un automatisme (D39). Une même personne reçoit des
 virements pour plusieurs raisons : à qui l'on vire ne distingue pas l'ordre, pour quoi l'on vire, si
-(#873).
+(#873). Avant d'enregistrer un ordre fait d'opérations importées, l'application montre les autres
+opérations déjà importées que son motif reconnaît, et ce qui leur arriverait ; l'utilisateur corrige
+le motif s'il le veut (#874).
 
 Le jeu d'exemple porte l'ordre, et le porte **décalé** : la banque vire 600 €, le budget en demande
 650, si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
@@ -2363,11 +2381,15 @@ avec lui.
 un flux). Un flux n'est pas une opération : sans date ni montant total, c'est un automatisme qui en
 génère. Un automatisme est une sélection et des actions (D23, D39) ; celui d'un flux a en plus une
 récurrence, qui produit les opérations prévues, une par occurrence, et sa sélection, la seule,
-reconnaît l'opération bancaire qui réalise chacune et la rapproche (D24). Un virement interne porte
-le compte de l'autre côté ; quand les deux côtés ont chacun leur opération — prévus, corrigés, ou
-importés des deux relevés —, ce sont deux opérations, une par compte, appariées (D58). Les
-opérations bancaires et saisies s'enregistrent, avec ce que l'utilisateur décide sur elles ; une
-opération prévue se calcule depuis
+reconnaît l'opération bancaire qui réalise chacune et la rapproche (D24). Un virement interne est une
+seule opération, qui porte le compte de l'autre côté, tant qu'un seul des deux côtés a la sienne — un
+seul des deux relevés est importé, par exemple ; quand les deux côtés ont chacun leur
+opération — prévus, corrigés, ou importés des deux relevés —, ce sont deux opérations, une par
+compte, appariées (D58). Importées, chacune garde le montant, la date et le libellé de son relevé, et
+les deux ne se fondent pas en une : le relevé de chaque compte se retrouve ligne à ligne, l'identité
+d'une ligne vient de son relevé (D09), et les deux côtés n'ont pas forcément la même date ni le même
+libellé. Les opérations bancaires et saisies s'enregistrent, avec ce que l'utilisateur décide sur
+elles ; une opération prévue se calcule depuis
 son flux à chaque lecture, ne s'enregistre jamais, et se désigne par son flux et sa date. C'est la
 règle de D57 : se fige ce que la banque a fait et ce que l'utilisateur a validé, jamais une photo de
 ce que le budget prévoit. Une opération prévue n'est pas une hypothèse : calculée depuis un flux
@@ -2434,19 +2456,18 @@ classement n'est à choisir, et aucune des deux n'en rapproche déjà une import
 Deux paires qui sont les deux côtés d'un même virement, quand accepter l'une réécrit une ligne de l'autre, ne s'y
 acceptent pas ensemble : le résultat dépendrait de l'ordre.
 
-**Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
-catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
-en porter plusieurs, c'est diviser le montant, et une somme par valeur ne compte jamais deux fois le
-même euro. Les étiquettes **libres** ne sont pas exclusives : autant qu'on veut, sans diviser le
+**Les étiquettes.** Une étiquette classe une opération ou une sous-opération. Le compte réel est
+l'étiquette de l'**opération** : elle en a un seul, et ses sous-opérations n'en portent pas d'autre.
+La tirelire, la catégorie et la personne sont les étiquettes **exclusives** des sous-opérations : une
+seule valeur par sous-opération ; en porter plusieurs, c'est diviser le montant, et une somme par
+valeur ne compte jamais deux fois le même euro. Les étiquettes **libres** ne sont pas exclusives : autant qu'on veut, sans diviser le
 montant ; chacune compte le montant entier. Une sous-opération à qui il manque une étiquette sur un
 axe prend celle de l'opération qui la contient, de proche en proche ; une ventilation posée à un
 niveau vaut, en proportion, pour tout ce qu'il contient, sauf là où un niveau plus bas pose la
 sienne. Dans un rapprochement, l'opération qui rapproche garde ce qui a été décidé sur elle (l'état
 verrouillé de D22) et prend, sinon, la ventilation de l'opération rapprochée ; leurs étiquettes
-libres s'ajoutent. Le compte réel et la personne, comme étiquettes des sous-opérations, sont le
-modèle visé, non le code : le compte réel n'est porté que par l'opération — un virement en est deux,
-appariées, quand ses deux côtés en ont une —, et la personne n'existe pas encore (dette : #298,
-#485).
+libres s'ajoutent. La personne, comme étiquette des sous-opérations, est le modèle visé, non le code :
+elle n'existe pas encore (dette : #298).
 
 **Le compte et la tirelire.** Une tirelire est un compte virtuel, placé sur des comptes réels (D19,
 D38) : son solde se lit comme celui d'un compte, somme de ce qui y est inscrit. « Compte virtuel » dit
@@ -3129,6 +3150,8 @@ elle attend de nouveau une réponse :
   celle-là n'est jamais payée, se lit déjà refusé ; la ligne reste visible, « Revenir sur le refus » la rouvre,
   et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
+
+Reprendre sur le compte principal les tirelires d'un compte (D38, #514) écrit ce refus pour leur placement.
 
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
 aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le

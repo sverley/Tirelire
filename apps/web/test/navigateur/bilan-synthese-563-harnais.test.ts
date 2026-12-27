@@ -75,7 +75,7 @@ describe.skipIf(!navigateur)('[niveau 1] #563 · la synthèse du Bilan sur un t�
     const page = await ouvrir(site, largeur);
     expect(await cliquer(page, 'Tout l’historique')).toBe(true);
     expect(await cliquer(page, 'Détail par période')).toBe(true);
-    expect(await cliquer(page, 'cible')).toBe(true);
+    expect(await cliquer(page, 'par période ·')).toBe(true);
     expect(await page.evaluate(() => document.querySelectorAll('[data-detail] [data-periode]').length)).toBeGreaterThanOrEqual(13);
     expect(await page.evaluate(() => document.querySelectorAll('main tbody tr').length)).toBeGreaterThanOrEqual(13);
 

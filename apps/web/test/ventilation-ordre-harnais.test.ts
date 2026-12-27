@@ -20,7 +20,7 @@ describe('[niveau 2] #394 · 1 — lire une ventilation', () => {
       { tirelireId: 't1', share: { kind: 'fixed', amount: -20000 } },
       { tirelireId: 't2', categoryId: 'c1', share: { kind: 'percent', pct: 10 } },
     ], noms);
-    expect(l.lignes.map((x) => [x.nom, x.forme, x.montant])).toEqual([['Vacances', 'part fixe', 20000], ['Taxe · Loisirs', '10 %', 5000]]);
+    expect(l.lignes.map((x) => [x.nom, x.forme, x.montant])).toEqual([['Vacances', 'montant fixe', 20000], ['Taxe · Loisirs', '10 %', 5000]]);
     expect(l.nonAffecte).toBe(25000);
     expect(ligneNonAffecte(l.nonAffecte, 'Livret A')).toEqual({ libelle: 'Sans tirelire sur « Livret A »' });
   });

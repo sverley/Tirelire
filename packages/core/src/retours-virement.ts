@@ -17,6 +17,7 @@ import { diffDays } from './dates.js';
 import { normalizeAccountNumber } from './importer.js';
 import { readCounterpart } from './contrepartie.js';
 import { designateTransfer, emptyPatch, labelRecognizer, matchTirelireTransfers, resumesSomething, type LabelRecognition, type Patch } from './matching.js';
+import { gardeParEtat } from './lecture-gardee.js';
 
 /** La fenêtre de l'autre côté d'un virement, en jours, celle de l'appariement (`pairInternalTransfers`). */
 const FENETRE_AUTRE_COTE = 2;
@@ -116,8 +117,6 @@ function operationAuTexte(texte: string): Operation {
   return o;
 }
 
-const cache = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFlow[]; doubts: TransferDoubt[] }>();
-
 /** Les mêmes comptes, pour ce que lit un doute : ni leur solde de départ ni leurs dates n'y changent rien. */
 const memesComptes = (a: Account[], b: Account[]): boolean =>
   a === b || (a.length === b.length && a.every((x, i) => x === b[i] || (['id', 'name', 'kind', 'accountNumber', 'deletedAt'] as const).every((k) => x[k] === b[i]![k])));
@@ -133,13 +132,10 @@ const memesComptes = (a: Account[], b: Account[]): boolean =>
  * être l'autre côté, aucun n'est retenu non plus : on ne sait pas laquelle compte déjà (point 3).
  */
 export function transferDoubts(ledger: Ledger): TransferDoubt[] {
-  ledger = lectureUnie(ledger);
-  const vu = cache.get(ledger.operations);
-  if (vu && memesComptes(vu.accounts, ledger.accounts) && vu.flows === ledger.plannedFlows) return vu.doubts;
-  const doubts = computeDoubts(ledger);
-  cache.set(ledger.operations, { accounts: ledger.accounts, flows: ledger.plannedFlows, doubts });
-  return doubts;
+  return doutes(ledger);
 }
+
+const doutes = gardeParEtat((ledger: Ledger) => computeDoubts(lectureUnie(ledger)));
 
 function computeDoubts(ledger: Ledger): TransferDoubt[] {
   const comptes = alive(ledger.accounts);
@@ -233,7 +229,8 @@ function computeDoubts(ledger: Ledger): TransferDoubt[] {
 }
 
 const lus = new WeakSet<Operation[]>();
-const lecture = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFlow[]; operations: Operation[] }>();
+/** Les parties d'un grand livre qui se lisent comme lui (`readPartAs`). */
+const parties = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFlow[]; operations: Operation[] }>();
 
 /**
  * Les opérations telles que les calculs du cœur les lisent (#533, point 6) : chaque opération proposée
@@ -244,10 +241,16 @@ const lecture = new WeakMap<Operation[], { accounts: Account[]; flows: PlannedFl
  */
 export function operationsAsRead(ledger: Ledger): Operation[] {
   if (lus.has(ledger.operations)) return ledger.operations;
+  const vu = parties.get(ledger.operations);
+  if (vu && memesComptes(vu.accounts, ledger.accounts) && vu.flows === ledger.plannedFlows) return vu.operations;
+  return operationsLues(ledger);
+}
+
+const operationsLues = gardeParEtat(lireLesOperations);
+
+function lireLesOperations(ledger: Ledger): Operation[] {
   ledger = lectureUnie(ledger);
   const ops = ledger.operations;
-  const vu = lecture.get(ops);
-  if (vu && memesComptes(vu.accounts, ledger.accounts) && vu.flows === ledger.plannedFlows) return vu.operations;
   const retenus = transferDoubts(ledger).filter((d) => d.retainedAccountId);
   let operations = ops;
   if (retenus.length) {
@@ -274,7 +277,6 @@ export function operationsAsRead(ledger: Ledger): Operation[] {
     operations = ops.map((o) => changes.get(o.id) ?? o);
     lus.add(operations);
   }
-  lecture.set(ops, { accounts: ledger.accounts, flows: ledger.plannedFlows, operations });
   return operations;
 }
 
@@ -285,7 +287,7 @@ export function operationsAsRead(ledger: Ledger): Operation[] {
  */
 export function readPartAs(partie: Ledger, lues: Map<Id, Operation>): Ledger {
   const operations = partie.operations.some((o) => lues.has(o.id)) ? markAsRead(partie.operations.map((o) => lues.get(o.id) ?? o)) : partie.operations;
-  lecture.set(partie.operations, { accounts: partie.accounts, flows: partie.plannedFlows, operations });
+  parties.set(partie.operations, { accounts: partie.accounts, flows: partie.plannedFlows, operations });
   return partie;
 }
 
