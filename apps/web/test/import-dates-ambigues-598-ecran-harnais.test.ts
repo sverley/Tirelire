@@ -10,7 +10,7 @@ import { describe, expect, it } from 'vitest';
 import { allerA, attendre, cliquer, ouvrirLApplication, projet, rendu, saisir, t } from './ecran';
 
 // La bibliothèque des classeurs est une dépendance du cœur, pas de l'interface.
-const XLSX = createRequire(resolve(process.cwd(), '../../packages/core/package.json'))('xlsx');
+const XLSX = createRequire(resolve(process.cwd(), '../../packages/core/package.json'))('@e965/xlsx');
 
 const message = () => document.querySelector('main [data-dates-ambigues]');
 

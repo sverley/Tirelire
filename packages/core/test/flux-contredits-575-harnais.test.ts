@@ -411,7 +411,7 @@ describe('[niveau 1] #575 · rien sans le geste, et rien du passé', () => {
     expect(a!.options.map((o) => o.gesture)).toEqual(cas.startsWith('la date') ? ['accept', 'once'] : ['accept']);
     expect(() => acceptAdjustment(l, today, a!.subject, { gesture: 'stop' })).toThrow();
     const apres = await accepter(l, today);
-    // Une tirelire et le non affecté ne bougent que du paiement rapproché, comme par « Reprendre une opération » (point 11).
+    // Une tirelire et le non affecté ne bougent que du paiement rapproché, comme par « Rapprocher une opération » (point 11).
     const reprise = a!.matchesOperation ? applyPatchToLedger(l, resumeOccurrence(l, a!.operationId!, 'f', a!.occurrenceDate)) : l;
     for (const t of l.tirelires) expect(tirelireBalance(apres.tirelires.find((x) => x.id === t.id)!, indexLedger(apres), today)).toBe(tirelireBalance(t, indexLedger(reprise), today));
     for (const jour of ['2026-09-10', '2026-10-10', today]) expect(computePlan(apres, jour, today).totals).toEqual(computePlan(reprise, jour, today).totals);

@@ -1225,3 +1225,10 @@ Sur la sauvegarde d'Android, dans #917, le 26 décembre :
 
 Ce qui en est tiré : D107 ; D08, D58, D88 et D100 amendées ; C5 ; le glossaire (profil, clé du profil, passkey, code de
 secours) ; l'entrée `v0.6` du catalogue des versions. Ce qui relie les appareils et les LLM reste à écrire (#921).
+
+## 27 décembre 2026 · un virement importé des deux relevés reste deux lignes
+
+À la question « Garder les deux lignes d'un virement importé des deux relevés, simplement reliées ? »,
+réponse choisie parmi deux : « Oui, deux lignes reliées ». L'autre voie en faisait une seule opération.
+
+Ce qui en est tiré : D88 amendée ; le glossaire (étiquette).

@@ -106,10 +106,11 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
     for (const c of COMMANDES) expect(texte).toContain(`${c.nom} `);
     // `synchroniser` écrit aussi, mais ne peut pas montrer d'avance ce qu'elle écrira (#562).
     const sortent = COMMANDES.filter((c) => c.sort).map((c) => c.nom);
-    expect(sortent).toEqual(['synchroniser']);
-    expect(ecrivent).not.toContain('synchroniser');
-    expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length + sortent.length);
-    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - sortent.length);
+    // `arreter-relais` sort aussi, avec --effacer, sans rien écrire dans le fichier (#913).
+    expect(sortent).toEqual(['synchroniser', 'arreter-relais']);
+    for (const n of sortent) expect(ecrivent).not.toContain(n);
+    expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length + 1);
+    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - 1);
     expect(texte).toContain('--valider <proposition>');
   });
 

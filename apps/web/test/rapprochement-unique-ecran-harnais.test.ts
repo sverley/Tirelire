@@ -64,7 +64,7 @@ describe('[niveau 2] #481 · 1. l\'écran affiche la raison d\'un refus', () => 
     const ligne = tous<HTMLElement>('main button.label').find((r) => t(r).includes('LOYER PROPRIO'));
     expect(ligne, 'la ligne de y').toBeTruthy();
     await presser(ligne!);
-    const bouton = tous<HTMLButtonElement>('button').find((b) => /^Reprendre l’opération prévue « Loyer »/.test(t(b)));
+    const bouton = tous<HTMLButtonElement>('button').find((b) => /^Rapprocher de « Loyer »/.test(t(b)));
     expect(bouton, 'la proposition').toBeTruthy();
     // Une synchronisation rapproche l'occurrence par x, sans que l'écran ait eu le temps de se mettre à jour.
     const porteur = app.ledger.operations.find((o) => o.id === 'x')!;

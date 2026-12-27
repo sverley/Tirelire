@@ -13,6 +13,7 @@ import { isOnce } from './depense-unique.js';
 import { withPlannedOperations } from './forecast.js';
 import { budgetPeriodContaining, previousPeriod } from './periods.js';
 import { expectedReserves } from './reserve-attendue.js';
+import { enLecture } from './lecture-gardee.js';
 
 // ── Ce qui se déclare ─────────────────────────────────────────────────────────────────────────
 
@@ -191,6 +192,10 @@ export function bufferCharges(ledger: Ledger, n: Need, asOf: ISODate): CoveredCh
  * et 8 de #633). Les soldes sont ceux du solde prévu à cette date, comme les propositions les lisent.
  */
 export function readBuffers(ledger: Ledger, today: ISODate): BuffersReading {
+  return enLecture(ledger, () => lireLesMatelas(ledger, today));
+}
+
+function lireLesMatelas(ledger: Ledger, today: ISODate): BuffersReading {
   const prevu = withPlannedOperations(ledger, today, today).ledger;
   const idx = indexLedger(prevu);
   const startDay = ledger.settings.periodStartDay;

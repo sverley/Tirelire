@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { app, LectureInterrompue, RELAIS_ARRETE } from '../lib/state.svelte';
-  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_STOPPED_TEXT, relayAddressProblem, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult, type DirectReceipt, type SyncResult } from '@tirelire/core';
+  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_ERASE_OFFER, RELAY_STOPPED_TEXT, relayAddressProblem, relayStoppedText, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult, type DirectReceipt, type SyncResult } from '@tirelire/core';
   import { relire } from '../lib/attente';
   import ChoixRelais from '../lib/ChoixRelais.svelte';
   import { WebRtcPeer } from '../lib/webrtc';
@@ -559,6 +559,22 @@
     app.refuserLeRelais();
     msg = RELAY_STOPPED_TEXT;
   }
+  /** Le même, en faisant d'abord effacer ce que le relais garde (#913) : il s'arrête, que cela ait abouti ou non. */
+  async function arreterEtEffacer() {
+    app.arreterLesEchangesParLeRelais(RELAIS_ARRETE);
+    relayBusy = true;
+    try {
+      await repartir();
+      arrivee = undefined;
+      const abouti = await app.effacerAuRelais();
+      if (abouti === undefined) return;
+      app.refuserLeRelais();
+      msg = relayStoppedText(abouti);
+      if (quitte) app.direLaFin(msg);
+    } finally {
+      relayBusy = false;
+    }
+  }
 
   // --- Copier, scanner --------------------------------------------------------------------------
   async function copier(texte: string, fait: string) {
@@ -809,6 +825,10 @@
       <button class="btn" onclick={() => preparerLeRelais(true)} disabled={relayBusy}>Changer d'adresse</button>
       <button class="btn" onclick={arreterLeRelais} disabled={relayBusy}>Arrêter le relais</button>
     </div>
+    {#if app.aLaCle && !app.cleRemplacee}
+      <p class="small muted" style="margin-top:14px">{RELAY_ERASE_OFFER}</p>
+      <div class="actions" style="margin-bottom:0"><button class="btn" onclick={arreterEtEffacer} disabled={relayBusy || changement}>Arrêter et effacer</button></div>
+    {/if}
   {:else if !app.aLaCle}
     <p class="small">Reliez d'abord un appareil, ci-dessus : sans la clé, rien ne se synchronise et rien n'est envoyé.</p>
   {:else if activation}

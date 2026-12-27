@@ -37,7 +37,7 @@ it('[niveau 2] les sous-catégories sous leur parente, en retrait, la part de la
     return lignes().find((l) => nom(l) === n)!;
   };
   const logement = await ouvrir('Logement');
-  expect(t(logement)).toContain('cible 80,00 €');
+  expect(t(logement)).toContain('80,00 € par période');
   expect(t(logement)).toContain('en moyenne 30,00 € au-dessus du budget');
   expect(tous('button', logement).map(t)).toContain('Adopter');
   // Août : la facture ventilée et le radiateur, chacun une fois.
@@ -46,7 +46,7 @@ it('[niveau 2] les sous-catégories sous leur parente, en retrait, la part de la
     const l = await ouvrir(n);
     expect(tous('table', l), n).toHaveLength(1);
     expect(tous('table', logement), 'une seule ligne dépliée').toHaveLength(0);
-    expect(t(l), n).not.toContain('cible');
+    expect(t(l), n).not.toContain('par période');
     expect(tous('button', l).map(t), n).not.toContain('Adopter');
   }
 });

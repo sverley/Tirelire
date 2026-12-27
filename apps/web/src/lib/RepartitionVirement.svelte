@@ -63,7 +63,7 @@
     <label class="f check occurrence-couverte">
       <input type="checkbox" bind:checked={gardees[o.key]} />
       <span>
-        {#if o.gesture === 'resumed'}{o.already ? 'Reprend déjà' : 'Reprend'} l’opération prévue « {o.flowName} » du {shortDate(o.date)}, de {money(o.amount)}
+        {#if o.gesture === 'resumed'}{o.already ? 'Déjà rapprochée' : 'Rapprocher'} de l’opération prévue « {o.flowName} » du {shortDate(o.date)}, de {money(o.amount)}{o.already ? '' : ' : ce virement compte à sa place'}
         {:else}L’opération prévue « {o.flowName} » du {shortDate(o.date)}, de {money(o.amount)}, n’aura pas lieu : ce virement la couvre{/if}
       </span>
     </label>

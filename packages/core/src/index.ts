@@ -56,7 +56,7 @@ export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salo
 export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export * from './invitation.js';
 export * from './cle-profil.js';
-export { announceKeyChange, delaiDuDepot, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
+export { announceKeyChange, delaiDuDepot, eraseRelayDeposits, RELAY_FULL_TEXT, RelayRoomClosed, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
@@ -82,6 +82,7 @@ export { categoryLinkQuestionText, touchedFlowsText, type CategoryLinkQuestion, 
 export { flowHasPast, type TouchedFlow } from './passe-flux.js';
 export * from './ecran-plan.js';
 export * from './division-ordres.js';
+export * from './reprise-compte.js';
 export * from './ecran-bilan.js';
 export * from './choix-ajustements.js';
 export * from './assistant-brouillon.js';

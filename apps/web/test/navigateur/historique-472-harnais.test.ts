@@ -130,7 +130,7 @@ describe.skipIf(!navigateur)('#472 · l’historique à 375 px', () => {
     expect(await cliquer(page, 'Saisie manuelle')).toBe(true);
     await pause();
     const saisie = await mesurer(page, CROIX);
-    expect(saisie.h1).toBe('Saisie');
+    expect(saisie.h1).toBe('Saisie manuelle');
     expect(saisie.cibles).toBeGreaterThanOrEqual(3);
     expect(saisie.texte).toContain('lissage décidé · 3 parts');
     expect(saisie.defile).toBeLessThanOrEqual(saisie.largeur);
