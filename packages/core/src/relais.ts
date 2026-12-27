@@ -8,7 +8,7 @@
  */
 import { pendingKeyNotices } from './changer-cle.js';
 import { nextDeposit, openDeposits, receiveDeposits, type DepositsResult } from './depots.js';
-import { keyId, needsNewInvitation, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
+import { hasDatasetKey, keyId, needsNewInvitation, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 import { relayAddressProblem, setRelayAddress } from './invitation.js';
 import { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 import type { LedgerStore } from './store.js';
@@ -28,6 +28,17 @@ export interface RelayResult extends Omit<DepositsResult, 'bundles'> {
 }
 
 const PAS_UN_RELAIS = 'Relais : cette adresse ne répond pas comme un relais Tirelire à jour. Vérifiez-la, ou mettez le relais à jour.';
+
+/** Ce qui se dit quand le relais refuse un dépôt faute de place (#913). */
+export const RELAY_FULL_TEXT =
+  'Le relais est plein : il n’a pas pris ce dépôt. Les données de cet appareil sont intactes. Pour faire de la place, arrêtez le relais en effaçant ce qu’il garde, puis activez-le de nouveau ; ou changez de relais.';
+
+/** Le relais a fermé ce salon : la clé dont il vient a été remplacée, et plus rien ne s'y dépose, pour toujours (#913). */
+export class RelayRoomClosed extends Error {
+  constructor() {
+    super('Le salon de ces données au relais est fermé : leur clé a été remplacée. Demandez une nouvelle invitation. Vos données sont toujours là ; ce qui n’a pas pu être déposé le sera avec elle.');
+  }
+}
 
 /** Au-delà, un relais qui se tait n'est plus attendu, en millisecondes. */
 export const SILENCE = 10_000;
@@ -84,6 +95,8 @@ async function demander(url: string, init: RequestInit, suite: string, delai = S
     if (err instanceof SansReponse) throw new Error(`Le relais n’a pas répondu à temps : vérifiez son adresse et la connexion, ou réessayez plus tard. ${suite}`);
     throw new Error(`Relais injoignable : vérifiez son adresse et la connexion (${err instanceof Error ? err.message : String(err)}). ${suite}`);
   }
+  if (res.status === 409) throw new RelayRoomClosed();
+  if (res.status === 507) throw new Error(`${RELAY_FULL_TEXT} ${suite}`);
   if (!res.ok) throw new Error(`Relais : ${res.status}. Il n’a pas accepté la demande : vérifiez son adresse, ou réessayez plus tard. ${suite}`);
   let lu: unknown;
   try {
@@ -118,31 +131,91 @@ async function lire({ url, site }: RelayRoom, after: number, init: RequestInit):
   return { room: url, latest: latest as number, records: records as Lecture['records'], ...(garni ? { generation: generation as string } : {}), ...(oldest !== undefined ? { oldest: oldest as number } : {}) };
 }
 
+/** Ce que porte la requête qui dépose une enveloppe. */
+const corpsDuDepot = ({ site }: RelayRoom, envelope: Envelope) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site, envelope }) });
+
 /** Dépose une enveloppe ; rend le numéro et la génération qu'elle a reçus. */
-async function deposer({ url, site }: RelayRoom, envelope: Envelope, init: RequestInit): Promise<{ id: number; generation: string }> {
+async function deposer(room: RelayRoom, envelope: Envelope, init: RequestInit): Promise<{ id: number; generation: string }> {
   const suite = 'Ce qui restait à déposer partira à la prochaine synchronisation.';
-  const body = JSON.stringify({ site, envelope });
-  const { id, generation } = await demander(url, { ...init, method: 'POST', headers: { 'content-type': 'application/json' }, body }, suite, delaiDuDepot(body.length));
+  const corps = corpsDuDepot(room, envelope);
+  const { id, generation } = await demander(room.url, { ...init, ...corps, method: 'POST' }, suite, delaiDuDepot(corps.body.length));
   if (!estUnNumero(id) || !estUneGeneration(generation)) throw new Error(`${PAS_UN_RELAIS} ${suite}`);
   return { id, generation };
+}
+
+/**
+ * Demande l'effacement d'un salon (#913), avec ou sans corps. Rend la réponse ; `ferme`, si le salon l'est déjà ; rien,
+ * si le relais répond, mais ne sait pas le faire. Lève s'il ne répond pas, ou remet à plus tard. `poursuivre` lève
+ * s'il ne faut plus rien demander à ce relais, la première demande partie (#851).
+ */
+async function supprimer(room: RelayRoom, init: RequestInit, corps: RequestInit = {}, poursuivre?: () => void): Promise<Record<string, unknown> | 'ferme' | undefined> {
+  let appel: Awaited<ReturnType<typeof appeler>>;
+  try {
+    appel = await appeler(room.url, { ...init, ...corps, method: 'DELETE' }, SILENCE);
+  } catch (err) {
+    if (init.signal?.aborted || err instanceof SansReponse) throw err;
+    // Un relais d'avant, à une autre adresse que la page : le navigateur retient la demande, sans dire pourquoi. S'il se lit, il répond.
+    poursuivre?.();
+    await lire(room, Number.MAX_SAFE_INTEGER, init);
+    return undefined;
+  }
+  const { res, texte } = appel;
+  if (res.status === 409) return 'ferme';
+  if (!res.ok) {
+    // 408 et 429 : pas maintenant.
+    if ((res.status >= 400 && res.status < 500 && ![408, 429].includes(res.status)) || res.status === 501) return undefined;
+    throw new Error(`Relais : ${res.status}.`);
+  }
+  try {
+    const lu: unknown = JSON.parse(texte);
+    return lu && typeof lu === 'object' ? (lu as Record<string, unknown>) : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Fait effacer tous les dépôts d'un salon. Rend faux si le relais répond, mais ne l'a pas fait. */
+async function effacer(room: RelayRoom, init: RequestInit): Promise<boolean> {
+  const r = await supprimer(room, init);
+  if (!r || r === 'ferme') return false;
+  return r['generation'] === undefined ? r['latest'] === 0 : estUneGeneration(r['generation']) && estUnNumero(r['latest']);
+}
+
+/**
+ * Ferme un salon : tout s'y efface, `envelope` y reste seule, et plus rien ne s'y dépose. Rend vrai aussi s'il l'était
+ * déjà ; faux si le relais répond, mais ne sait pas le faire, ou a effacé sans ranger l'enveloppe.
+ */
+async function fermer(room: RelayRoom, envelope: Envelope, init: RequestInit, poursuivre: () => void): Promise<boolean> {
+  const r = await supprimer(room, init, corpsDuDepot(room, envelope), poursuivre);
+  return r === 'ferme' || (r !== undefined && estUnNumero(r['id']) && estUneGeneration(r['generation']));
 }
 
 /** Ce que toutes les requêtes d'un échange ont en commun. */
 const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirect']): RequestInit => ({ signal: signal ?? null, ...(redirect ? { redirect } : {}) });
 
 /**
- * Dit aux anciens salons que la clé a été remplacée, s'il en reste à prévenir (#742). Un relais qui ne répond
- * pas n'est pas une erreur : son annonce part à une synchronisation suivante. Rend faux s'il en reste.
- * `cesser` : plus aucune annonce ne part ensuite ; celle qui est déjà partie compte si le relais l'accepte (#851).
+ * Ferme les anciens salons qui restent à prévenir que la clé a été remplacée (#742, #913) : tout s'y efface, l'annonce
+ * y reste seule. Un relais qui ne sait pas fermer la reçoit comme un dépôt ; un salon déjà fermé n'est plus à
+ * prévenir ; un relais qui ne répond pas n'est pas une erreur : tout se refait à une synchronisation suivante. Rend
+ * faux s'il en reste. `cesser` : plus aucune requête ne part ensuite ; celle qui est déjà partie compte si le relais
+ * l'accepte (#851).
  */
 export async function announceKeyChange(store: LedgerStore, deviceName?: string, arret?: AbortSignal, redirect?: RelayConfig['redirect'], cesser?: AbortSignal): Promise<boolean> {
   let toutes = true;
+  const poursuivre = () => {
+    arret?.throwIfAborted();
+    cesser?.throwIfAborted();
+  };
   for (const { room, seal, accepted } of pendingKeyNotices(store, deviceName)) {
     try {
       const enveloppe = await seal();
-      arret?.throwIfAborted();
-      cesser?.throwIfAborted();
-      await deposer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect));
+      poursuivre();
+      if (!(await fermer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect), poursuivre))) {
+        poursuivre();
+        await deposer(room, enveloppe, reglage(AbortSignal.timeout(SILENCE), redirect)).catch((err) => {
+          if (!(err instanceof RelayRoomClosed)) throw err;
+        });
+      }
       arret?.throwIfAborted();
       accepted();
     } catch {
@@ -150,6 +223,22 @@ export async function announceKeyChange(store: LedgerStore, deviceName?: string,
     }
   }
   return toutes;
+}
+
+/**
+ * Fait effacer tout ce que le relais garde de ce jeu, avant de cesser de s'en servir (#913) : les anciens salons
+ * qui restent à prévenir, puis le sien. Rend faux, sans rien lever, s'il ne répond pas, ne sait pas effacer, ou si
+ * l'instance n'a pas la clé en service. Ce que l'instance retient du salon ne change pas : elle, comme les autres,
+ * y reprendrait comme après des dépôts expirés.
+ */
+export async function eraseRelayDeposits(store: LedgerStore, { url, redirect }: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
+  if (!hasDatasetKey(store) || needsNewInvitation(store)) return false;
+  await announceKeyChange(store, deviceName, arret, redirect);
+  try {
+    return (await effacer(relayRoomAt(store, url), reglage(arret, redirect))) && !pendingKeyNotices(store).some((n) => n.relay === url);
+  } catch {
+    return false;
+  }
 }
 
 /** Au-delà, un salon qui change à chaque échange n'est pas un relais sur qui compter. */
@@ -222,8 +311,19 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     }
     return true;
   };
+  /** Le même. Le salon fermé se relit depuis le début : l'annonce y dit que la clé a été remplacée ; expirée, c'est le refus qui le dit (#913). */
+  const pousserOuRelire = async (): Promise<boolean> => {
+    try {
+      return await pousser();
+    } catch (err) {
+      if (!(err instanceof RelayRoomClosed)) throw err;
+      await tirer(true);
+      if (total.keyReplaced) return true;
+      throw err;
+    }
+  };
   await tirer(false);
-  for (let tour = 1; !(await pousser()); tour++) {
+  for (let tour = 1; !(await pousserOuRelire()); tour++) {
     if (tour === TOURS) throw new Error('Le relais ne garde pas ce qu’il reçoit : ses dépôts disparaissent pendant l’échange. Vos données ne changent pas ; synchronisez de nouveau, ou changez de relais.');
     await tirer(true);
   }

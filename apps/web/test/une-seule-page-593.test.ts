@@ -167,7 +167,7 @@ function stockageNeuf(): void {
     });
     return tx;
   };
-  const base = { createObjectStore: () => undefined, transaction };
+  const base = { createObjectStore: () => undefined, transaction, close: () => undefined };
   Object.assign(globalThis, {
     indexedDB: { open: () => { const r: { result: unknown; onsuccess?: () => void } = { result: base }; setTimeout(() => r.onsuccess?.(), 0); return r; } },
     window: { addEventListener: () => undefined, removeEventListener: () => undefined },

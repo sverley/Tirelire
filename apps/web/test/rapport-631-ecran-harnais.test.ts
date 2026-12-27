@@ -11,6 +11,7 @@ import { join, resolve } from 'node:path';
 import { beforeEach, describe, expect, it } from 'vitest';
 import type { Ledger } from '@tirelire/core';
 import { allerA, app, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { repere } from './garde';
 import { JOUR, tousLesBlocs } from './rapport-629-donnees';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
@@ -63,7 +64,7 @@ describe('[niveau 2] #631 · l’écran', () => {
     await presser(bouton('Annuler'));
     expect(h1()).not.toContain('Nouveau rapport');
     expect(lignes()).toEqual([]);
-    expect(localStorage.getItem('tirelire.dernierPatron')).toBeNull();
+    expect(repere('dernierPatron')).toBeNull();
   });
 
   it('retenir, suivre le brouillon, enregistrer, modifier, supprimer', async () => {
@@ -89,7 +90,7 @@ describe('[niveau 2] #631 · l’écran', () => {
     await presser(bouton('Enregistrer'));
     expect(lignes()).toMatchObject([{ name: 'Le studio', follows: 'rental', scope: { categories: ['maison', 'marche'] } }]);
     expect(t(tous('[data-bilan-affiche]')[0])).toContain('Le studio');
-    expect(localStorage.getItem('tirelire.dernierPatron')).toBe(lignes()[0]!.id);
+    expect(repere('dernierPatron')).toBe(lignes()[0]!.id);
     await presser(tous('[data-bilan-affiche]')[0]!);
     expect(t(tous(`[data-patron="${lignes()[0]!.id}"] [data-precisions]`)[0])).toBe('Suit « Gestion immobilière » · Maison, Marché');
     await presser(tous('[data-bilan-affiche]')[0]!);
