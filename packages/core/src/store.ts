@@ -31,7 +31,7 @@ import { estUnReglage, settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_AUTEURS_INCONNUS, CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_MEMBRES, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLE_SECRET_IDENTITE, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import { resemblingPairs } from './paires.js';
 import { MESSAGE_PROTEGEE } from './protection.js';
 import { aPlat, aRelire, ecrireExtra, lireExtra, memeJson, ranger, reecrire, type Rangee } from './rangement.js';
@@ -110,7 +110,7 @@ export interface InstanceState {
   local?: Record<string, string>;
 }
 
-export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'a-reprendre' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'cle-remplacee' | 'abime' | 'incomplet';
+export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'a-reprendre' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'cle-remplacee' | 'abime' | 'incomplet' | 'inconnu';
 
 /** Un fichier ou un paquet qui n'est pas au format de cette version : rien n'en a été écrit. */
 export class FormatRefused extends Error {
@@ -171,6 +171,8 @@ export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   abime: 'Ce paquet est abîmé : il n’est plus tel que l’autre appareil l’a fait. Faites-en un nouveau. Rien n’a été écrit.',
   incomplet:
     'Ce paquet ne porte pas tout ce qui manque à cet appareil : il suppose connues des données que celui-ci n’a pas. Rien n’a été écrit. Demandez à l’autre appareil un paquet de toutes les données (Réglages, « Exporter un paquet »).',
+  inconnu:
+    'L’appareil qui a fait ce message n’est pas de confiance ici. Faites-le approuver, ou synchronisez d’abord avec celui qui l’a fait entrer. Rien n’a été écrit.',
 };
 
 /** Des lignes ou une invitation d'un autre jeu de données (D100) : rien n'a été écrit. */
@@ -802,7 +804,7 @@ export class LedgerStore {
     for (const cle of CLES_DU_RELAIS) delete this.local[cle];
   }
 
-  /** Ce que l'instance ne retient que pour un jeu : sa clé, son relais et ce qu'elle en a lu et déposé. */
+  /** Ce que l'instance ne retient que pour un jeu : sa clé, son identité et la liste du groupe, son relais et ce qu'elle en a lu et déposé. */
   private oublierLeJeu(): void {
     this.oublierLeRelais();
     delete this.local[CLE_RELAIS_ADRESSE];
@@ -810,6 +812,9 @@ export class LedgerStore {
     delete this.local[CLE_DU_JEU];
     delete this.local[CLE_CLES_REMPLACEES];
     delete this.local[CLE_SALONS_A_PREVENIR];
+    delete this.local[CLE_SECRET_IDENTITE];
+    delete this.local[CLE_MEMBRES];
+    delete this.local[CLE_AUTEURS_INCONNUS];
   }
 
   /**
