@@ -8,7 +8,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { surLesTransactions } from './baseEnMemoire';
-import { app, attendre, cliquer, ecran, allerA, ouvrirLApplication, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
+import { ouvrirLeFichierRemis } from './fichierDEssai';
+import { app, attendre, cliquer, codeDeSecours, ecran, allerA, ouvrirLApplication, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
 
 type Refus = 'erreur' | 'abandon' | 'exception';
 let refus: Refus | undefined;
@@ -101,11 +102,12 @@ const confirmation = () => !window.dispatchEvent(new Event('beforeunload', { can
 let remis: Blob[] = [];
 async function fichierRemis(): Promise<Uint8Array> {
   const b = remis.at(-1)!;
-  return new Promise((fin) => {
+  const octets = await new Promise<ArrayBuffer>((fin) => {
     const l = new FileReader();
-    l.onload = () => fin(new Uint8Array(l.result as ArrayBuffer));
+    l.onload = () => fin(l.result as ArrayBuffer);
     l.readAsArrayBuffer(b);
   });
+  return ouvrirLeFichierRemis(octets, codeDeSecours);
 }
 
 /** Une modification que le navigateur refuse : le message est là. */
@@ -201,7 +203,8 @@ describe('[niveau 0] C4 · #594 · un enregistrement refusé se dit, se copie et
     app.setSetting('orderRounding', 300);
     const attendu = app.store.load();
     await ecran('Réglages');
-    expect(await cliquer('Exporter le fichier SQLite')).toBe(true);
+    tous<HTMLButtonElement>('main button').find((b) => t(b) === 'Enregistrer une copie')!.click();
+    await attendre(() => remis.length > 1, 'la seconde copie');
     expect(remis).toHaveLength(2);
     const octets = await fichierRemis();
     await ouvrirLApplication((refus = undefined, '/'));

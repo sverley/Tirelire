@@ -11,10 +11,10 @@
  * par la transaction ; ce qui reste en clair s'efface après elle, et sinon à l'ouverture suivante du profil. C'est
  * aussi ce qui reprend l'abri d'une page de la version précédente, restée ouverte sans tenir la base.
  */
-import { closeProfileKey, newProfileKey, uuidv7, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
+import { closeProfileKey, newProfileKey, uuidv7, type FileKey, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
 import { cles as clesLocales, fermer, lireEnClair, nomDeLaMarque, ouvrir, reprendre, stockage, type Abri } from './abri';
 import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, openIdb, ouvrirSous } from './base';
-import { JEUX_KEY, lieuDans, lireLeRegistre, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
+import { clesDeLInstance, JEUX_KEY, lieuDans, lireLeRegistre, lireLInstance, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
 import { entrer, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, tenirLeProfil, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
 import { deplacerLesReperes, effacerLesReperes } from './rapport/reperes';
 import { UneSeulePage } from './uneSeulePage';
@@ -101,6 +101,8 @@ export interface Copie {
   /** Vide s'il est seul et sans nom. */
   nom: string;
   octets: Uint8Array;
+  /** Les clés de ce jeu, si son instance en tient. */
+  cles: FileKey[];
 }
 
 /** Les octets de chaque jeu gardé en clair, saisie mise à l'abri comprise. Rien de ce qui est gardé ne change. */
@@ -112,7 +114,8 @@ export async function lireLesCopies(): Promise<Copie[]> {
     const fichier = octetsDe(clair.entrees.get(lieu.fichier));
     const { etat } = reprendre(lieu, { marque: clair.entrees.get(lieu.marque) as string | undefined, octets: fichier ?? new Uint8Array() });
     const octets = etat?.octets ?? fichier;
-    return octets ? [{ id, nom: registre?.jeux.find((j) => j.id === id)?.nom ?? '', octets }] : [];
+    const instance = lireLInstance(etat?.instance ?? clair.entrees.get(lieu.instance));
+    return octets ? [{ id, nom: registre?.jeux.find((j) => j.id === id)?.nom ?? '', octets, cles: clesDeLInstance(instance) }] : [];
   });
 }
 

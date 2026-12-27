@@ -3,6 +3,7 @@
   import { app } from '../lib/state.svelte';
   import { copierTexte } from '../lib/consigneOrdre';
   import NouvelleVersion from '../lib/NouvelleVersion.svelte';
+  import SaisieDuCode from '../lib/SaisieDuCode.svelte';
 
   const v = app.verrou;
   const occupe = $derived(v.occupe !== '');
@@ -15,8 +16,6 @@
     if (copie === 'echec' && montre) window.getSelection()?.selectAllChildren(montre);
   }
 
-  let tape = $state('');
-  let lisible = $state(false);
   const soumettre = (faire: () => unknown) => (e: SubmitEvent) => {
     e.preventDefault();
     void faire();
@@ -88,8 +87,9 @@
     {/if}
     <ul class="small">
       <li>Gardez-le dans votre gestionnaire de mots de passe, ou écrit sur un papier rangé ailleurs que cet appareil.</li>
-      <li>Ne le donnez à personne : qui l’a peut ouvrir cet appareil.</li>
-      <li>{v.avecPasskey ? 'Passkey et code perdus' : 'Ce code perdu'}, ce que garde cet appareil est perdu, sauf sur un autre appareil relié, ou dans une copie que vous avez enregistrée.</li>
+      <li>Il ouvre aussi les fichiers que vous enregistrerez depuis cet appareil : ils seront chiffrés.</li>
+      <li>Ne le donnez à personne : qui l’a peut ouvrir cet appareil et ces fichiers.</li>
+      <li>{v.avecPasskey ? 'Passkey et code perdus' : 'Ce code perdu'}, ce que garde cet appareil est perdu, sauf sur un autre appareil relié. Une copie enregistrée d’ici ne s’ouvrirait plus, elle aussi, que sur un autre appareil relié au même jeu de données.</li>
     </ul>
     <div class="actions"><button class="btn primary" type="submit" disabled={occupe}>J’ai gardé ce code</button></div>
   </form>
@@ -97,7 +97,7 @@
 {:else if v.ecran === 'copie'}
   <h1>Protéger vos données</h1>
   <p>Rien n’a encore changé sur cet appareil. Avant de protéger vos données, vous pouvez en enregistrer une copie, que Tirelire saura rouvrir.</p>
-  <p class="small">Cette copie n’est pas chiffrée : qui a le fichier peut le lire. Rangez-la dans un endroit sûr.</p>
+  <p class="small">Cette copie est chiffrée : {v.avecPasskey ? 'votre passkey et le code que vous venez de garder l’ouvriront' : 'le code que vous venez de garder l’ouvrira'}, même si vous vous arrêtez ici, avant de protéger.</p>
   <div class="actions">
     {#each v.copies as c (c.id)}
       <button class="btn" onclick={() => v.copier(c.id)} disabled={occupe}>{c.nom ? `Enregistrer une copie de « ${c.nom} »` : 'Enregistrer une copie'}</button>
@@ -113,21 +113,15 @@
   {:else}
     <p>Ici, seul le code de secours de cet appareil l’ouvre : il n’y a pas de passkey, ou d’ici Tirelire ne peut pas la demander.</p>
   {/if}
-  <form class="card" onsubmit={soumettre(() => v.ouvrirParCode(tape))}>
-    <input class="cache" type="text" name="username" autocomplete="username" tabindex="-1" aria-hidden="true" />
-    <label class="f">Code de secours
-      <input type={lisible ? 'text' : 'password'} name="password" autocomplete="current-password" autocapitalize="characters" spellcheck="false" bind:value={tape} />
-    </label>
-    <label class="lisible"><input type="checkbox" bind:checked={lisible} /> Montrer ce que je tape</label>
-    <div class="actions" style="margin-bottom:0"><button class="btn" class:primary={!v.parPasskey} type="submit" disabled={occupe}>Ouvrir avec le code</button></div>
-  </form>
+  <div class="card"><SaisieDuCode bouton="Ouvrir avec le code" primaire={!v.parPasskey} {occupe} envoyer={(code) => v.ouvrirParCode(code)} /></div>
   {#if v.occupe === 'ouverture'}<p class="muted" role="status">Ouverture…</p>{/if}
   <details class="card" bind:open={v.perdu}>
     <summary>J’ai perdu ma passkey et mon code</summary>
     <p>Rien d’autre n’ouvre ce que garde cet appareil : ni un compte, ni un service ne peut le faire pour vous. Il reste :</p>
     <ul>
       <li>un autre appareil relié : il a vos données, et peut inviter celui-ci de nouveau ;</li>
-      <li>une copie que vous avez enregistrée : elle se rouvre dans Tirelire.</li>
+      <li>une copie chiffrée, enregistrée d’ici : sans passkey ni code, elle ne s’ouvre plus que sur un autre appareil relié au même jeu de données ;</li>
+      <li>une copie d’avant, que Tirelire ne chiffrait pas (<span class="nom">.sqlite</span>) : elle se rouvre toujours, ici aussi une fois l’appareil protégé de nouveau.</li>
     </ul>
     <p>Pour vous resservir de Tirelire ici, effacez d’abord ce que cet appareil garde. C’est sans retour.</p>
     <div class="actions" style="margin-bottom:0"><button class="btn danger" onclick={() => v.effacer()} disabled={occupe}>Effacer ce que garde cet appareil…</button></div>
@@ -144,6 +138,5 @@
   /* Présents pour le gestionnaire de mots de passe, qui ignore ce qui n'est pas affiché ; hors de la vue et de la tabulation. */
   .cache { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
   form { position: relative; }
-  .lisible { display: flex; align-items: center; gap: 8px; min-height: 44px; }
   summary { padding: 11px 0; cursor: pointer; }
 </style>

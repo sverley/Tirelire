@@ -174,8 +174,8 @@ describe.skipIf(!navigateur)('[niveau 2] #912 · les règles de la page', () => 
     });
     await allerÀ(page, 'Plus');
     await cliquer(page, 'Réglages');
-    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Exporter le fichier SQLite')!.click());
-    const copie = join(essai, 'copie.sqlite');
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Enregistrer une copie')!.click());
+    const copie = join(essai, 'copie.tirelire');
     cpSync(await fini, copie);
     page.on('dialog', (d) => void d.accept());
     await deposer(page, '.sqlite', copie);

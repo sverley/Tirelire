@@ -81,19 +81,20 @@ Passer de la clé de test à la clé de publication demande donc, **une seule fo
 réinstaller. Désinstaller efface les données de l'application : la copie passe avant.
 
 1. **Enregistrer une copie.** C'est la seule étape où les données peuvent se perdre.
-   - Dans Tirelire, Réglages → Données → « Exporter le fichier SQLite ». Le téléphone ouvre un panneau de
+   - Dans Tirelire, Réglages → Données → « Enregistrer une copie ». Le téléphone ouvre un panneau de
      partage : **rien n'est encore enregistré**. Fermé sans rien y choisir, il ne laisse la copie que dans
      Tirelire, et la désinstallation l'efface.
    - Y choisir où ranger le fichier, hors de Tirelire : l'application de fichiers du téléphone (« Files »,
      « Mes fichiers », selon la marque), dans les téléchargements, ou un envoi direct vers un ordinateur ou
-     un autre téléphone à soi. Le fichier n'est pas chiffré : éviter le courriel et les messageries.
+     un autre téléphone à soi. Le fichier est chiffré : **avoir son code de secours sous la main**, car
+     désinstaller efface ce que Tirelire garde, et sans ce code la copie ne s'ouvre que sur un appareil déjà relié.
    - S'il y a plusieurs jeux de données, recommencer pour chacun.
    - Fermer Tirelire, ouvrir l'application de fichiers, ou l'autre appareil, et y **retrouver chaque
-     fichier**, dont le nom finit par `.sqlite`. Ne passer à l'étape 2 qu'ensuite.
+     fichier**, dont le nom finit par `.tirelire`. Ne passer à l'étape 2 qu'ensuite.
 2. **Désinstaller** Tirelire.
 3. **Installer** le nouvel APK, joint à la release de la version sur GitHub (autoriser les sources
    inconnues si Android le demande).
-4. **Rouvrir la copie.** Réglages → Données → « Importer un fichier… ». Vérifier les comptes, puis
+4. **Rouvrir la copie.** Réglages → Données → « Importer un fichier… », avec le code de secours d'avant. Vérifier les comptes, puis
    refaire les réglages propres à l'appareil, dont la synchronisation s'il en avait une.
 
 Les versions suivantes s'installent par-dessus, sans rien refaire.

@@ -93,8 +93,7 @@ describe('[niveau 3] #909 · l’écran du code', () => {
   it('6 · le code, et ce qu’il faut en savoir ; le copier dit s’il a réussi', async () => {
     await appuyer('Créer ma passkey');
     expect(leCode()).toMatch(/^([0-9A-Z]{4}-){6}[0-9A-Z]{4}$/);
-    for (const dit of ['Il ne se montrera plus', 'gestionnaire de mots de passe', 'Ne le donnez à personne', 'est perdu, sauf sur un autre appareil relié, ou dans une copie']) expect(page()).toContain(dit);
-    expect(page(), 'les fichiers ne se chiffrent pas encore (#905)').not.toMatch(/fichiers? enregistrés? .*code/);
+    for (const dit of ['Il ne se montrera plus', 'gestionnaire de mots de passe', 'Ne le donnez à personne', 'est perdu, sauf sur un autre appareil relié', 'Il ouvre aussi les fichiers que vous enregistrerez depuis cet appareil', 'Une copie enregistrée d’ici ne s’ouvrirait plus, elle aussi, que sur un autre appareil relié']) expect(page()).toContain(dit);
     await appuyer('Copier le code');
     expect(page()).toContain('Rien n’a été copié');
     const copies: string[] = [];

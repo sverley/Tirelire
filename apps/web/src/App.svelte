@@ -1,13 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { app, type View } from './lib/state.svelte';
+  import { revealed } from './lib/actions';
   import { shortDate } from './lib/format';
-  import { isNative, saveFile } from './lib/platform';
+  import { isNative } from './lib/platform';
   import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { installation } from './lib/installation.svelte';
-  import { alive, BETA, nomDeLaCopie, FORMAT_11_ORIGIN, FORMAT_11, FORMAT_VERSION, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { alive, BETA, FORMAT_11_ORIGIN, FORMAT_VERSION, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -35,6 +36,7 @@
   import Protection from './views/Protection.svelte';
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import Signal from './lib/Signal.svelte';
+  import FichierLisible from './lib/FichierLisible.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
   import Copilote from './views/Copilote.svelte';
   import Conversation from './views/Conversation.svelte';
@@ -73,6 +75,16 @@
   });
 </script>
 
+{#snippet copieImpossible()}
+  {#if app.copieImpossible}
+    <!-- Rien n'a pu fermer le fichier demandé (#905) : il n'est pas sorti, et jamais en clair. -->
+    <div class="card warn" role="alert" use:revealed>
+      <p style="margin-top:0">{app.copieImpossible}</p>
+      <div class="actions" style="margin-bottom:0"><button class="btn small" onclick={() => (app.copieImpossible = '')}>Fermer</button></div>
+    </div>
+  {/if}
+{/snippet}
+
 <header class="topbar">
   {#if app.page === 'active' && app.history.length > 0}
     <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
@@ -89,7 +101,7 @@
 </header>
 
 {#if app.page === 'attente'}
-  <main><OuvertAilleurs /></main>
+  <main>{@render copieImpossible()}<OuvertAilleurs /></main>
 {:else if app.page === 'protection'}
   <main><Protection /></main>
 {:else if app.page === 'ouverture'}
@@ -105,6 +117,7 @@
 <main>
 {#key app.ouverture}
   <NouvelleVersion />
+  {@render copieImpossible()}
   {#if app.view === 'jeux'}
     <Jeux />
   {:else if app.aReprendre}
@@ -112,7 +125,7 @@
     <div class="card accent" role="status">
       <h2 style="margin-top:0">Vos données sont {FORMAT_11_ORIGIN}</h2>
       <p>Elles vont être reprises au format {FORMAT_VERSION}, celui de cette version, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec Tirelire {FORMAT_11.release}.</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie. Elle est chiffrée, et s'ouvre avec cette version de Tirelire, pas avec l'ancienne : il y faut la passkey ou le code de secours de cet appareil.</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
@@ -124,8 +137,9 @@
       <h2 style="margin-top:0">Ces données ne s'ouvrent pas ici</h2>
       <p>{app.refused.message}</p>
       <p class="small">Rien n'a été effacé. Enregistrez-les d'abord si vous voulez les garder, telles quelles, puis repartez d'un fichier neuf ou de l'exemple : c'est seulement à ce moment qu'elles seront remplacées.</p>
+      <p class="small">Cette copie est chiffrée : seule une version de Tirelire qui lit leur format, et les fichiers chiffrés, la rouvrira.</p>
       <div class="actions" style="margin-bottom:0">
-        <button class="btn" onclick={() => saveFile(nomDeLaCopie('ancien-format', app.nomDuJeu), app.refused!.bytes, 'application/x-sqlite3')}>Enregistrer ces données telles quelles</button>
+        <button class="btn" onclick={() => app.copierLeRefus()}>Enregistrer ces données telles quelles</button>
         <button class="btn primary" onclick={() => app.startOver(false)}>Repartir d'un fichier neuf</button>
         <button class="btn" onclick={() => app.startOver(true)}>Repartir de l'exemple</button>
       </div>
@@ -160,6 +174,7 @@
         </div>
       </div>
     {/if}
+    {#if app.fichierEnClair && app.view !== 'settings'}<FichierLisible />{/if}
     {#if app.abriIllisible}
       <!-- Une saisie mise à l'abri à la fermeture n'a pas pu être relue (#908) : dit une fois, sans rien bloquer. -->
       <div class="card warn" role="alert">
@@ -225,13 +240,14 @@
               {app.persistance === 'impossible'
                 ? 'Ce navigateur ne permet pas de les mettre à l’abri'
                 : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il
-              peut les effacer sans prévenir. Une copie du fichier, enregistrée sur votre appareil, vous
-              permet de tout retrouver.
+              peut les effacer sans prévenir. Une copie chiffrée, enregistrée sur votre appareil, vous
+              permet de tout retrouver, avec votre passkey ou votre code de secours.
             </p>
           {:else}
             <p>
               {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
-              appareils : si vous perdez celui-ci, une copie du fichier vous permet de tout retrouver.
+              appareils : si vous perdez celui-ci, une copie rangée ailleurs vous permet de tout retrouver, avec
+              votre passkey ou votre code de secours.
             </p>
           {/if}
           <div>Dernière sauvegarde : {texteSauvegarde(app.sauvegarde)}</div>

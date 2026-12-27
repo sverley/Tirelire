@@ -96,7 +96,7 @@ cœur reste indépendant.
 ### D08 · Stockage : tables SQLite, un état
 
 Les tables SQLite (sql.js en WebAssembly, persisté dans IndexedDB, chiffré quand l'appareil est
-protégé (D107), exportable en un fichier) sont la vérité, et le fichier n'est qu'un état : chaque
+protégé (D107), exportable en un fichier, chiffré aussi) sont la vérité, et le fichier n'est qu'un état : chaque
 ligne porte l'horloge de sa dernière écriture, et rien ne garde ce qu'elle a remplacé (D58).
 Suppressions logiques (`deletedAt`) ; ce qui se recalcule ne se stocke pas. Le journal
 d'événements comme stockage, les CRDT génériques et la blockchain ont été examinés et écartés
@@ -3595,12 +3595,12 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
 protéger ce qui est déjà là (#908) ; les écrans qui font protéger au premier lancement, et ouvrir ensuite à chaque chargement
 de la page, par la passkey ou par le code (#909). Protéger garde aussi, sous le profil, les clés tirées de ses secrets pour
 fermer les fichiers. Au cœur aussi, fermer et ouvrir un fichier enregistré, jeu ou budget, et la ligne de commande qui l'ouvre par
-la clé de son jeu (#940).
+la clé de son jeu (#940) ; dans la webapp, tout ce qui s'enregistre d'un jeu, budget compris, est chiffré, et les fichiers
+s'ouvrent dans les deux formes (#905).
 
-**Reste dû** : dans l'application, enregistrer et ouvrir ces fichiers (#905), en clair jusque-là ;
-reverrouiller après un délai que l'on règle, et refaire la protection (#906) ; autoriser et radier un LLM ou un appareil,
-et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair ou rejoint par
-une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
+**Reste dû** : reverrouiller après un délai que l'on règle, et refaire la protection (#906) ; autoriser et radier un LLM ou un appareil,
+et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair, que l'application
+n'enregistre plus, ou rejoint par une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
 
 ### D101 · Un rapport suit un modèle, qui est une donnée
 

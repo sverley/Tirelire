@@ -11,9 +11,9 @@ recopie rien : affiche-la avant de te servir des commandes. Elle dit aussi comme
 
 ## D'où viennent les données
 
-- Le fichier que l'application exporte (Réglages, « Exporter le fichier SQLite »).
-- Un fichier chiffré, `.tirelire`, un jeu de données ou un budget que l'application a enregistré : voir « Reprendre
-  un fichier chiffré ». Un fichier `.sqlite`, d'une version d'avant ou non, se lit tel quel.
+- Un fichier chiffré, `.tirelire`, un jeu de données ou un budget que l'application a enregistré (Réglages,
+  « Enregistrer une copie » ; l'assistant, « Enregistrer ce brouillon (JSON) ») : voir « Reprendre un fichier chiffré ».
+- Un fichier en clair, `.sqlite`, que la ligne de commande ou une version d'avant de l'application a enregistré : il se lit tel quel.
 - Ou l'exemple de l'application, inventé, qui se lit sans aucun fichier : pour essayer sans aucune
   donnée réelle.
 
@@ -243,14 +243,14 @@ Dis-le à l'utilisateur avant de faire le premier paquet :
   donne-le à l'utilisateur : il l'importe dans son application, Réglages, « Importer un paquet… ». Ce qu'il a
   fait dans l'application entre-temps est gardé.
 - Ne fais jamais revenir le fichier par « Importer un fichier… » : il remplace toutes les données, et
-  perdrait ce que l'application a fait depuis l'export.
+  perdrait ce que l'application a fait depuis la copie.
 - Les lignes modifiées des deux côtés, l'application les montre à l'import, écran Synchronisation.
 - Un paquet fait avec `--pour` suppose connu ce que l'autre avait au dernier échange. Si l'application le
   refuse parce qu'il lui manque des données, fais-en un de toutes les données, sans `--pour`.
 
-## L'aller : ce que l'application a fait depuis l'export
+## L'aller : ce que l'application a fait depuis la copie
 
-Ce que l'utilisateur a fait dans l'application depuis l'export arrive par un paquet : il l'exporte,
+Ce que l'utilisateur a fait dans l'application depuis la copie arrive par un paquet : il l'exporte,
 Réglages, « Exporter un paquet », et le pose à côté du fichier. Le recevoir est une écriture : il se
 propose, avec ce qui s'appliquerait et les lignes modifiées des deux côtés, avant de s'appliquer. S'il est
 refusé parce qu'il suppose connues des données que le fichier n'a pas, demande à l'utilisateur un paquet
