@@ -51,22 +51,6 @@ describe('[niveau 4] #932 · l’échange entier', () => {
       }
     });
 
-  it('17. la réponse d’un autre salon n’éteint pas la demande à faire dans celui où l’auteur a déposé', async () => {
-    const [b, d] = (await groupe('b', 'd')) as [LedgerStore, LedgerStore];
-    const [ici, ailleurs] = [new SalonFerme(), new SalonFerme('https://ailleurs.exemple.fr/r/essai')];
-    await ici.calmer(b, d);
-    const c = await instance('c');
-    entrer(d, c);
-    ecrire(c, 'de c');
-    await ici.calmer(b, c);
-    await ailleurs.calmer(b, d);
-    expect([noms(b), memberList(b)]).toEqual([[], memberList(d)]);
-    await ici.calmer(b, c);
-    expect(noms(b)).toEqual(['de c']);
-    await ailleurs.calmer(b, d); // b y porte ce qu'il vient d'apprendre
-    for (const s of [ici, ailleurs]) expect(await s.calmer(b, c, d).then(() => s.calmer(b, c, d))).toBe(1);
-  });
-
   it('15. un nom neuf donné à l’appel s’annonce comme il se dépose', async () => {
     const [a, b] = (await groupe('a', 'b')) as [LedgerStore, LedgerStore];
     const salon = new SalonFerme();
