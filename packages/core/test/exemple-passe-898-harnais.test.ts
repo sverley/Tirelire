@@ -6,6 +6,10 @@
  * Chaque test dit, dans son titre, le point du « Fait quand » qu'il tranche. Hors registre : ce sont les
  * décisions sur l'exemple (D43, D51, D53, D60), de niveau 2 ; la lisibilité et les aides, de niveau 3.
  * Les points 17 à 19 se vérifient à la relecture.
+ *
+ * #899 a changé ce que l'exemple montre, et ces points avec lui : 6 (le loyer du mois est à traiter aussi), 7
+ * (au plus 175 opérations), 9 (500 € de l'épargne de précaution dorment sur le compte courant), 12 (la reprise à
+ * confirmer, la correction du loyer et la série proposée). Le livret a désormais son relevé.
  */
 import { describe, expect, it } from 'vitest';
 import {
@@ -58,8 +62,12 @@ const categorie = (id?: string) => l.categories.find((c) => c.id === id);
 const nomDeTirelire = (id?: string) => l.tirelires.find((t) => t.id === id)?.name;
 const compte = (nom: string) => alive(l.accounts).find((a) => a.name === nom)!;
 const flux = (nom: string) => alive(l.plannedFlows).filter((f) => f.name === nom);
-const deCategorie = (liste: Operation[], nom: string) => liste.filter((o) => parts(o).some((s) => categorie(s.categoryId)?.name === nom));
-const retours = passees.filter((o) => o.transferAccountId === compte('Livret A').id && o.amount > 0);
+/** Les opérations d'une catégorie, celles de ses sous-catégories comprises. */
+const deCategorie = (liste: Operation[], nom: string) =>
+  liste.filter((o) => parts(o).some((s) => [categorie(s.categoryId), categorie(categorie(s.categoryId)?.parentId)].some((c) => c?.name === nom)));
+/** Le relevé du compte principal ; celui du livret porte l'autre côté de ses virements (#899). */
+const duPrincipal = passees.filter((o) => o.accountId === compte('Compte courant').id);
+const retours = duPrincipal.filter((o) => o.transferAccountId === compte('Livret A').id && o.amount > 0);
 const plan = (g: Ledger, asOf = JOUR) => computePlan(g, asOf, JOUR);
 const vers = (p: Plan, nom: string) => p.transfers.find((t) => t.accountName === nom)!;
 
@@ -68,7 +76,7 @@ describe('[niveau 2] #898 · 1 à 4 — sept périodes closes, importées et ten
 
   it('1. chaque période, du 28 janvier au 27 août, porte les revenus, les charges fixes, l’ordre vers le livret, les courses, le carburant, les sorties et la santé', () => {
     expect([periodes[0]!.start, periodes.at(-1)!.end]).toEqual([DEBUT, '2026-08-27']);
-    expect(passees.every((o) => o.accountId === compte('Compte courant').id && o.date >= DEBUT)).toBe(true);
+    expect(passees.every((o) => o.date >= DEBUT && (duPrincipal.includes(o) || (o.accountId === compte('Livret A').id && o.transferAccountId === compte('Compte courant').id)))).toBe(true);
     const attendus = ['Salaire', 'Loyer locatif', 'Allocations', 'Crédit immobilier', 'Assurance habitation', 'Internet et mobiles', 'Électricité', 'Virement Livret A'];
     for (const p of periodes) {
       const dedans = passees.filter((o) => o.date >= p.start && o.date <= p.end);
@@ -95,11 +103,13 @@ describe('[niveau 2] #898 · 1 à 4 — sept périodes closes, importées et ten
         expect(ops.filter((o) => o.plannedFlowId === f.id && o.plannedDate === jour), `${f.name} du ${jour}`).toHaveLength(1);
     for (const o of passees) {
       expect(['reconciled', 'locked'], `${o.date} ${o.label}`).toContain(o.state);
-      expect(parts(o).length, `${o.date} ${o.label}`).toBeGreaterThan(0);
+      // L'autre côté d'un virement ne porte rien : sa ligne du compte principal a la répartition (D19).
+      expect(parts(o).length > 0, `${o.date} ${o.label}`).toBe(duPrincipal.includes(o));
       if (o.amount < 0 && !o.transferAccountId) for (const s of parts(o)) expect(categorie(s.categoryId)?.nature, `${o.date} ${o.label}`).toBe('expense');
     }
-    const codes = readAlerts(l, { today: JOUR, count: 4 }).map((a) => a.code);
-    for (const c of ['missingFlow', 'matchProposal', 'transferPairProposal', 'transferAccountProposal']) expect(codes).not.toContain(c);
+    const lues = readAlerts(l, { today: JOUR, count: 4 });
+    for (const c of ['missingFlow', 'transferPairProposal', 'transferAccountProposal']) expect(lues.map((a) => a.code)).not.toContain(c);
+    expect(lues.filter((a) => a.code === 'matchProposal' && a.expectedDate <= VEILLE)).toEqual([]);
   });
 
   it('3. « Divers et sorties » est dotée de 300 € dans chacune des sept périodes, puis de 250 €', () => {
@@ -120,7 +130,7 @@ describe('[niveau 2] #898 · 5 à 8 — le mois en cours, et des lignes lisibles
     const de = (nom: string) => duMois.filter((o) => flux(nom).some((f) => f.id === o.plannedFlowId));
     expect(de('Salaire').map((o) => o.amount)).toEqual([euros(3400)]);
     expect(de('Virement Livret A').map((o) => [o.amount, o.state])).toEqual([[-euros(600), 'reconciled']]);
-    expect(de('Loyer locatif').map((o) => o.amount)).toEqual([euros(700)]);
+    expect(duMois.filter((o) => /LOYER/.test(o.label)).map((o) => [o.amount > euros(700), o.state])).toEqual([[true, 'untreated']]);
     expect(de('Crédit immobilier').map((o) => o.amount)).toEqual([-euros(950)]);
     expect(de('Allocations')).toEqual([]);
     expect(duMois.filter((o) => o.transferAccountId === compte('Carte enfants').id).map((o) => o.amount)).toEqual([-euros(200)]);
@@ -132,16 +142,16 @@ describe('[niveau 2] #898 · 5 à 8 — le mois en cours, et des lignes lisibles
     expect([accountBalance(compte('Carte enfants'), l, JOUR), accountBalance(compte('Compte de Marie'), l, JOUR)]).toEqual([-euros(36), euros(20)]);
   });
 
-  it('6. de deux à quatre dépenses du mois en cours sont à traiter, et elles seules', () => {
+  it('6. de trois à cinq opérations du mois en cours sont à traiter, des dépenses et le loyer, et elles seules', () => {
     const aTraiter = ops.filter((o) => o.state === 'untreated');
-    expect(aTraiter.length).toBeGreaterThanOrEqual(2);
-    expect(aTraiter.length).toBeLessThanOrEqual(4);
-    for (const o of aTraiter) expect([duMois.includes(o), o.amount < 0, parts(o).length], o.label).toEqual([true, true, 0]);
+    expect(aTraiter.length).toBeGreaterThanOrEqual(3);
+    expect(aTraiter.length).toBeLessThanOrEqual(5);
+    for (const o of aTraiter) expect([duMois.includes(o), o.amount < 0, parts(o).length], o.label).toEqual([true, !/LOYER/.test(o.label), 0]);
   });
 
-  it('[niveau 3] 7. de 130 à 150 opérations, sans référence ni code dans leurs libellés', () => {
+  it('[niveau 3] 7. de 130 à 175 opérations, sans référence ni code dans leurs libellés', () => {
     expect(ops.length).toBeGreaterThanOrEqual(130);
-    expect(ops.length).toBeLessThanOrEqual(150);
+    expect(ops.length).toBeLessThanOrEqual(175);
     for (const o of ops) expect(o.label).not.toMatch(/\d/);
   });
 
@@ -157,7 +167,7 @@ describe('[niveau 2] #898 · 5 à 8 — le mois en cours, et des lignes lisibles
 describe('[niveau 2] #898 · 9 à 13 — ce qui ne bouge pas', () => {
   it('9. les soldes des comptes au 27 août', () => {
     expect(Object.fromEntries(alive(l.accounts).map((a) => [a.name, accountBalance(a, l, VEILLE)]))).toEqual({
-      'Compte courant': euros(2340), 'Livret A': euros(4815), 'Carte enfants': 0, 'Compte de Marie': 0, 'Livret jeune': 0,
+      'Compte courant': euros(2840), 'Livret A': euros(4315), 'Carte enfants': 0, 'Compte de Marie': 0, 'Livret jeune': 0,
     });
   });
 
@@ -189,17 +199,20 @@ describe('[niveau 2] #898 · 9 à 13 — ce qui ne bouge pas', () => {
     expect(vers(plan(l), 'Livret A').net).toBe(euros(90));
   });
 
-  it('12. au 6 septembre, les alertes de la période en cours, le manque de la carte sur les trois suivantes, et rien d’autre — ni série, ni tirelire proposée', () => {
+  it('12. au 6 septembre, les alertes de la période en cours, le manque de la carte sur les trois suivantes, et rien d’autre — une seule série, une seule tirelire proposée, la sienne', () => {
     const lues = readAlerts(l, { today: JOUR, count: 4 });
     const autresPeriodes = lues.filter((a) => 'period' in a && a.period.start > EN_COURS.start);
     const enCours = lues.filter((a) => !autresPeriodes.includes(a));
-    expect(enCours.map((a) => a.code).sort()).toEqual(['bankOrderDrift', 'bankOrderPartDrift', 'dueDateShortfall', 'lifestyle', 'untreatedOperations']);
+    expect(enCours.map((a) => a.code).sort()).toEqual(['bankOrderDrift', 'bankOrderPartDrift', 'dueDateShortfall', 'flowAdjustment', 'lifestyle', 'matchProposal', 'untreatedOperations']);
     expect(enCours.find((a) => a.code === 'lifestyle')).toMatchObject({ tirelireName: 'Divers et sorties' });
     const manques = autresPeriodes.filter((a) => a.code === 'forecastShortfall');
     expect(manques).toHaveLength(3);
     for (const m of manques) expect(m).toMatchObject({ accountName: 'Carte enfants', amount: -euros(36) });
-    expect(readDetectedSeries(l, JOUR).series).toEqual([]);
-    expect(readTirelireProposals(l, JOUR).proposals).toEqual([]);
+    const [serie, ...autres] = readDetectedSeries(l, JOUR).series;
+    expect(autres).toEqual([]);
+    const [proposee, ...suivantes] = readTirelireProposals(l, JOUR).proposals;
+    expect(suivantes).toEqual([]);
+    expect(proposee!.operations.every((o) => serie!.operations.some((x) => x.id === o.operationId))).toBe(true);
   });
 
   it('13. rejouer les automatismes ne change aucune opération', () => {
@@ -260,8 +273,8 @@ describe('[niveau 2] #898 · 14 à 16 — l’assistant et la Saisie', () => {
   }
 
   it('14. les soldes proposés sont ceux du début de la période en cours, avant sa dotation', () => {
-    expect(s.mainAccount).toMatchObject({ name: 'Compte courant', balance: euros(2340) });
-    expect(Object.fromEntries(s.accounts.map((a) => [a.name, a.balance]))).toEqual({ 'Livret A': euros(4815), 'Carte enfants': 0, 'Compte de Marie': 0, 'Livret jeune': 0 });
+    expect(s.mainAccount).toMatchObject({ name: 'Compte courant', balance: euros(2840) });
+    expect(Object.fromEntries(s.accounts.map((a) => [a.name, a.balance]))).toEqual({ 'Livret A': euros(4315), 'Carte enfants': 0, 'Compte de Marie': 0, 'Livret jeune': 0 });
     expect(Object.fromEntries(s.tirelires.map((t) => [t.name, t.openingBalance]))).toEqual({
       'Taxe foncière': euros(900), 'Assurance auto': euros(300), Vacances: euros(400), 'Épargne de précaution': euros(3200), Alimentation: 0, Essence: 0, 'Divers et sorties': 0, 'Enfants et loisirs': 0, Santé: 0,
     });
@@ -276,8 +289,8 @@ describe('[niveau 2] #898 · 14 à 16 — l’assistant et la Saisie', () => {
       const depart = exampleBalancesAtPeriodStart(autre);
       return [depart.date, depart.accounts.get(compte('Compte courant').id), depart.tirelires.get(l.tirelires.find((t) => t.name === 'Vacances')!.id)!.reduce((x, c) => x + c.amount, 0)];
     };
-    expect(avecUneDepense('2026-08-10')).toEqual([VEILLE, euros(2328), euros(388)]);
-    expect(avecUneDepense(EN_COURS.start)).toEqual([VEILLE, euros(2340), euros(400)]);
+    expect(avecUneDepense('2026-08-10')).toEqual([VEILLE, euros(2828), euros(388)]);
+    expect(avecUneDepense(EN_COURS.start)).toEqual([VEILLE, euros(2840), euros(400)]);
   });
 
   it('15. accepté tel quel, il donne les soldes, le Plan et les alertes d’avant ; trois catégories s’ajoutent, liées à leur tirelire', () => {

@@ -122,7 +122,12 @@ describe('[niveau 0] #718 · 3 — retirer ne touche ni les opérations ni ce qu
       const s = await depot();
       const avant = s.load();
       const { b, refus } = brouillonSans(avant, key, id, undefined, 'supprimer');
-      if (refus) geste(cibleDuBrouillon(avant, b, LECTURE, compteur()), key, id);
+      if (refus) {
+        const cible = cibleDuBrouillon(avant, b, LECTURE, compteur());
+        // Une catégorie parente ne se retire qu'après ses sous-catégories.
+        if (key === 'categories') for (const fille of alive(avant.categories).filter((c) => c.parentId === id)) geste(cible, key, fille.id);
+        geste(cible, key, id);
+      }
       validerLeBrouillon(s, avant, b);
       const apres = s.load();
       expect(lignes(apres, key).find((x) => x.id === id)!.deletedAt, id).toBeTruthy();

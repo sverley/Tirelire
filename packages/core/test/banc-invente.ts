@@ -165,7 +165,7 @@ function decaler<T>(v: T): T {
 }
 
 /**
- * Le budget de l'exemple, sans ses opérations, ses dates décalées de `DECALAGE_MOIS` mois (points 1 et 2).
+ * Le budget de l'exemple, sans ses opérations ni les automatismes qui les classent, ses dates décalées de `DECALAGE_MOIS` mois (points 1 et 2).
  * Ses comptes et ses tirelires s'y ouvrent avec ce que l'exemple a au début de sa période en cours, avant
  * sa dotation : le passé qui y a mené (#898) reste à l'exemple.
  */
@@ -177,6 +177,7 @@ export function exempleDecale(): Ledger {
   l.operations = [];
   l.subOperations = [];
   l.shortfallAnswers = [];
+  l.automations = [];
   for (const k of CLES_TABLES_BUDGET) (l[k] as unknown[]) = decaler(l[k] as unknown[]);
   return l;
 }

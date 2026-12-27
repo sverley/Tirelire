@@ -296,14 +296,14 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "id": "acc-principal",
       "name": "Compte courant",
       "kind": "principal",
-      "opening_balance": 186936,
+      "opening_balance": 257236,
       "opening_date": "2026-01-27"
     },
     {
       "id": "acc-livret",
       "name": "Livret A",
       "kind": "epargne",
-      "opening_balance": 303000,
+      "opening_balance": 253000,
       "opening_date": "2026-01-27"
     },
     {
@@ -402,12 +402,23 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
           "share": {
             "kind": "variable"
           }
+        },
+        {
+          "accountId": "acc-principal",
+          "share": {
+            "kind": "fixed",
+            "amount": 50000
+          }
         }
       ],
       "opening_balances": [
         {
           "accountId": "acc-livret",
-          "amount": 110000
+          "amount": 60000
+        },
+        {
+          "accountId": "acc-principal",
+          "amount": 50000
         }
       ],
       "opening_date": "2026-01-28"
@@ -697,6 +708,20 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
     {
       "id": "cat-alim",
       "name": "Alimentation",
+      "tirelire_id": "env-alim",
+      "nature": "expense"
+    },
+    {
+      "id": "cat-courses",
+      "name": "Courses",
+      "parent_id": "cat-alim",
+      "tirelire_id": "env-alim",
+      "nature": "expense"
+    },
+    {
+      "id": "cat-marche",
+      "name": "Marché",
+      "parent_id": "cat-alim",
       "tirelire_id": "env-alim",
       "nature": "expense"
     },

@@ -61,7 +61,9 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
     it('les règles s’appliquent du rang le plus élevé au rang 1', () => {
       const l = withOps();
       l.automations.push(rule({ id: 'r-bas', rank: 'a' }), rule({ id: 'r-haut', rank: 'z' }));
-      expect(automationsByRank(l).map((r) => r.id)).toEqual(['r-haut', 'r-bas']);
+      // Parmi ceux de l'exemple, qui gardent leur place.
+      expect(automationsByRank(l).map((r) => r.id).filter((id) => id.startsWith('r-'))).toEqual(['r-haut', 'r-bas']);
+      expect(automationsByRank(l)[0]!.id).toBe('r-haut');
       expect(topRank(l) > 'z').toBe(true);
     });
   });
@@ -122,8 +124,8 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
 
     describe('[niveau 0] D22 · la vérité est ce qui est verrouillé', () => {
       it('une opération verrouillée est hors d’atteinte', () => {
-        const l = withOps(op('o1', 'SUPERMARCHE', euros(-40), { state: 'locked' }));
-        l.automations.push(rule({ id: 'r', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } }));
+        const l = withOps(op('o1', 'COMMERCE ESSAI', euros(-40), { state: 'locked' }));
+        l.automations.push(rule({ id: 'r', rank: 'm', selection: { labelPattern: 'COMMERCE ESSAI' }, action: { categoryId: 'cat-alim', state: 'reconcile' } }));
         expect(applyAutomations(l).operations.length).toBe(0);
         expect(previewAutomations(l).some((d) => d.operation.id === 'o1')).toBe(false);
       });
@@ -143,8 +145,8 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
     });
 
     it('l’aperçu montre l’avant et l’après sans rien écrire', () => {
-      const l = withOps(op('o1', 'SUPERMARCHE', euros(-40)));
-      const essai = rule({ id: 'essai', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } });
+      const l = withOps(op('o1', 'COMMERCE ESSAI', euros(-40)));
+      const essai = rule({ id: 'essai', rank: 'm', selection: { labelPattern: 'COMMERCE ESSAI' }, action: { categoryId: 'cat-alim', state: 'reconcile' } });
       const diffs = previewAutomations(l, essai).filter((d) => d.changed);
       expect(diffs.length).toBe(1);
       expect(diffs[0]!.before.allocation).toEqual([]);

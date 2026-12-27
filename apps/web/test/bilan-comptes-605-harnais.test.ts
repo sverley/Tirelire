@@ -7,17 +7,13 @@
  * `solde-inconnu-535-harnais.test.ts`. Hors registre : aucun test de niveau 0 ou 1.
  */
 import { describe, expect, it } from 'vitest';
-import { exampleLedger } from '@tirelire/core';
+import { exempleLivretAuSoldeInconnu } from '../../../packages/core/test/exemple-sans-releve';
 import { allerA, allerAuBilan, app, attendre, ecran, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 async function ouvrir(): Promise<void> {
-  const l = structuredClone(exampleLedger());
-  const livret = l.accounts.find((a) => a.id === 'acc-livret')!;
-  delete livret.openingBalance;
-  delete livret.openingDate;
   fixerLeJour('2026-09-06');
   await ouvrirLApplication();
-  await app.replaceWith(l);
+  await app.replaceWith(exempleLivretAuSoldeInconnu());
   await rendu();
 }
 

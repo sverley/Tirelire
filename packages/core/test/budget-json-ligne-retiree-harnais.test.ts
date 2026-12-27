@@ -46,9 +46,9 @@ const LECTURE = '2026-09-06';
 const RETIRE = '2026-09-02T10:00:00.000Z';
 const ORDRE = 'flow-vir-livret';
 
-/** L'exemple, sans ses opérations, `retirer` appliqué : des lignes retirées, avec leur date de suppression ; une tirelire retirée l'est avec ses besoins. */
+/** L'exemple, sans ses opérations ni ses automatismes, `retirer` appliqué : des lignes retirées, avec leur date de suppression ; une tirelire retirée l'est avec ses besoins. */
 function exemple(retirer: { tirelires?: string[]; comptes?: string[]; categories?: string[] } = {}): Ledger {
-  const l: Ledger = { ...exampleLedger(), operations: [], subOperations: [], shortfallAnswers: [] };
+  const l: Ledger = { ...exampleLedger(), operations: [], subOperations: [], shortfallAnswers: [], automations: [] };
   l.tirelires = l.tirelires.map((t) => (retirer.tirelires?.includes(t.id) ? { ...t, deletedAt: RETIRE } : t));
   l.needs = l.needs.map((n) => (retirer.tirelires?.includes(n.tirelireId) ? { ...n, deletedAt: RETIRE } : n));
   l.accounts = l.accounts.map((a) => (retirer.comptes?.includes(a.id) ? { ...a, deletedAt: RETIRE } : a));

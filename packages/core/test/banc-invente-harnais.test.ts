@@ -85,7 +85,8 @@ function lireExport(csv: string) {
 
 describe('[niveau 4] #515 · A. le foyer du banc est celui de l’exemple', () => {
   it('[niveau 4] point 2 : décalé, l’exemple ne change que ses soldes et ses dates d’ouverture, ceux de sa période en cours, et ses dates d’ancrage et de validité, toutes d’un même nombre de mois entiers', () => {
-    const avant = tables(ecrireBudgetJson(sansOperations(exampleLedger())));
+    // Ses automatismes, qui classent les libellés de l'exemple, lui restent (#899).
+    const avant = tables(ecrireBudgetJson({ ...sansOperations(exampleLedger()), automations: [] }));
     const apres = tables(ecrireBudgetJson(exempleDecale()));
     // Le foyer du banc commence où commence la période en cours de l'exemple, avec ses soldes de ce jour-là (#898).
     const depart = exampleBalancesAtPeriodStart();

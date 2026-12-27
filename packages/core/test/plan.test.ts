@@ -66,13 +66,13 @@ describe('[niveau 1] harnais du registre · I2', () => {
       for (const a of idx.accountsById.values()) {
         expect(componentsOnAccount(a, idx, asOf) + unallocated(a, ledger, idx, asOf)).toBe(accountBalance(a, ledger, asOf));
       }
-      // Principal, au 28 août : 2340 + 3400 (salaire) − dotations (150 + 55 + 200 + 300 + 900 + 200 + 250 + 200 + 100), puis ce que
-      // le relevé de la période apporte hors tirelires : le loyer perçu, le crédit, et ce qui reste à traiter. Un virement
+      // Principal, au 28 août : 2840 − 500 (l'épargne de précaution qui y dort) + 3400 (salaire) − dotations (150 + 55 + 200 + 300 +
+      // 900 + 200 + 250 + 200 + 100), puis ce que le relevé de la période apporte hors tirelires : le crédit, et ce qui reste à traiter, loyer perçu compris. Un virement
       // interne porte l'argent de ses tirelires : il ne change pas le non affecté.
       const aTraiter = ledger.operations.filter((o) => o.state === 'untreated' && o.accountId === 'acc-principal').reduce((s, o) => s + o.amount, 0);
-      expect(aTraiter).toBeLessThan(0);
+      expect(aTraiter).not.toBe(0);
       const principal = idx.accountsById.get('acc-principal')!;
-      expect(unallocated(principal, ledger, idx, asOf)).toBe(euros(2340 + 3400 - 2355 + 700 - 950) + aTraiter);
+      expect(unallocated(principal, ledger, idx, asOf)).toBe(euros(2840 - 500 + 3400 - 2355 - 950) + aTraiter);
       const livret = idx.accountsById.get('acc-livret')!;
       expect(unallocated(livret, ledger, idx, asOf)).toBe(euros(15));
     });

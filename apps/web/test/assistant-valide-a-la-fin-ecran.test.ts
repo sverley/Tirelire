@@ -359,7 +359,9 @@ describe('#418 · #210 point 4 — projet vierge : une ligne retirée ne revient
       const etape = lire().h2;
       const arrivee = noms();
       expect(arrivee.length, `l’étape « ${etape} » ne propose rien d’office à l’arrivée`).toBeGreaterThanOrEqual(1);
-      await presser(document.querySelector('main button.danger') as HTMLButtonElement);
+      // À l'étape des catégories, une ligne qui n'a pas de sous-catégorie : « Alimentation » en a depuis #899, et ne se retire pas.
+      const champ = /classer/i.test(etape) ? tous<HTMLInputElement>('main .ligne-categorie input.nom').find((c) => c.value === 'Santé') : undefined;
+      await presser((champ?.closest('.ligne-categorie') ?? document).querySelector(champ ? 'button.danger' : 'main button.danger') as HTMLButtonElement);
       const restantes = noms();
       expect(restantes, `« ${etape} » : le retrait n’a retiré qu’une ligne`).toHaveLength(arrivee.length - 1);
       apresRetrait.set(etape, restantes);
