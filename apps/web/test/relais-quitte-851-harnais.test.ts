@@ -5,11 +5,11 @@
  * #851 — Un relais qu'on vient de quitter ne reçoit plus rien et ne revient pas de lui-même. Le relais est en
  * mémoire et se fait attendre à la demande. Données inventées (D84).
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { currentEntryRequest, inviteThroughRelay, keyId, relayRoom } from '@tirelire/core';
 import { app, attendre, rendu } from './ecran';
 import { A, activer, B, bouton, changement, departs, enConflit, laisser, presser, quitterEtRevenir, reliee, retenir, saisir, vers } from './relaisQuitte';
-import { commencer, ecrire, faireEntrer, neuf } from './salonDEssai';
+import { faireEntrer, neuf } from './salonDEssai';
 
 /** « Arrêter le relais » pendant « Radier » : ensuite, rien ne part. `apres` : ce que ferait en plus une version cassée. */
 async function rienApresLArret(salons: number, repond: boolean, revient: boolean, apres?: () => Promise<unknown>) {
@@ -119,19 +119,22 @@ describe('[niveau 0] I7 · #851 · rien ne part vers un relais quitté, et il ne
 
   it('8. une demande d’entrer qui attend au relais de l’invitation ne le ramène pas après la mise en service d’un autre', async () => {
     await reliee(true);
-    const autre = commencer(await neuf('cccccccccccc'), 'Ordinateur');
-    ecrire(autre, 'chez-c');
+    // Un membre qui passe par A invite celui-ci de nouveau : la demande y attend. Puis B est mis en service.
+    const autre = await neuf('cccccccccccc');
+    await faireEntrer(app.store, autre);
     app.invitationRecue = await inviteThroughRelay(autre, A, { kind: 'appareil' });
-    app.store.setLocal('entry_request', undefined);
     await rendu();
-    await presser('Inviter un autre appareil');
-    await saisir(B);
-    await presser('Utiliser ce relais');
+    await presser('Rejoindre');
+    await attendre(() => !!currentEntryRequest(app.store)?.number, 'la demande');
+    await laisser();
+    await activer(B);
     await attendre(() => app.relais === B, 'B');
     const depuis = departs.length;
+    // La demande se relit encore à A : c'est cette lecture que l'on juge, et ce qui la suit.
+    await vi.waitFor(() => expect(vers(A, depuis).length).toBeGreaterThan(0), { timeout: 10_000 });
     await laisser();
     // A ne reçoit que ce qui concerne la demande, jamais rien du jeu d'ici.
-    expect([app.relais, vers(A, depuis).filter((d) => d.endsWith(relayRoom(app.store)))]).toEqual([B, []]);
+    expect([app.relais, !!currentEntryRequest(app.store), vers(A, depuis).filter((d) => d.includes(relayRoom(app.store)))]).toEqual([B, true, []]);
   });
 
   it.fails('témoin rouge · une requête partie vers un relais quitté', () => rienApresLArret(1, true, false, () => fetch(`${A}/r/salon?site=b&after=0`)));

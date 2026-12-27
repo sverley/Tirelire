@@ -1,7 +1,7 @@
 /**
- * Tests du codeur de #925, dans le navigateur (la ligne « Navigateur » de l'issue) : la mise en page à 375 px et sur ordinateur des points
- * 5, 6, 11, 17 et 20 ; la passkey du point 7, avec l'authentificateur simulé de Chromium ; la connexion directe jusqu'à l'approbation, point
- * 14 ; les requêtes et les secrets, point 28. Le relais est celui de Node, sur la machine. Données inventées (D84).
+ * Harnais d'audit de #925, dans le navigateur (la ligne « Navigateur » de l'issue), niveau 0, au registre — composé des tests du codeur : la mise en
+ * page à 375 px et sur ordinateur des points 5, 6, 11, 17 et 20 ; la passkey du point 7, avec l'authentificateur simulé de Chromium ; la connexion directe
+ * jusqu'à l'approbation, point 14 ; les requêtes et les secrets, point 28. Le relais est celui de Node, sur la machine. Données inventées (D84).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -42,7 +42,7 @@ function ecouter(page: Page, site: Site): string[] {
   return parties;
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #925 · entrer et radier, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 0] #925 · entrer et radier, dans le navigateur', () => {
   let site: Site;
   let relais: { port: number; arreter(): Promise<void> };
   let essai: string;
