@@ -92,7 +92,7 @@ describe('[niveau 2] #612 · ce que dit l’archive de la ligne de commande, et 
   test('8, 9, 11 et 14 · le format, les licences, une seule source de consigne, que le copilote ne reçoit pas en entier', () => {
     assert.equal(lire(archive, 'format-budget-json.md'), lire(RACINE, 'docs/format-budget-json.md'));
     const licences = lire(archive, 'LICENCES.txt');
-    for (const nom of ['sql.js', 'xlsx', '@noble/hashes']) assert.match(licences, new RegExp(`^${nom} [\\d.]+ — `, 'm'));
+    for (const nom of ['sql.js', '@e965/xlsx', '@noble/hashes']) assert.match(licences, new RegExp(`^${nom} [\\d.]+ — `, 'm'));
     assert.match(licences, /Apache License/);
 
     const [commune, seconde] = ['consigne-llm.txt', 'consigne-ligne-de-commande.txt'].map((f) => lire(COEUR, f));

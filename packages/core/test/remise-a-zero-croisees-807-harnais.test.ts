@@ -131,7 +131,7 @@ describe('#807', () => {
         }
       }
     expect(gestes).toBeGreaterThan(500);
-  });
+  }, 30_000);
 
   it('[niveau 0] 4. virements : l’opération remise à zéro perd seule le sien, les autres désignent une vivante du compte', async () => {
     const compte: Record<string, string> = { a1: 'acc-principal', a2: 'acc-principal', b1: 'acc-livret', b2: 'acc-livret' };

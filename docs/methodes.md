@@ -513,9 +513,12 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   visiblement ; ce qui vient de données réelles reste hors du dépôt. Cela vaut que le dépôt soit
   public ou privé. Les fichiers bancaires servent à vérifier l'import en local et ne se versionnent
   jamais (`*.csv`, `*.sqlite` ignorés).
-- **Signature des APK de test** : `apps/web/android/keystore/tirelire-test.jks` (mot de passe
-  `tirelire-test`) signe les APK de test, pour que les mises à jour s'installent par-dessus. Jamais
-  pour un magasin ; des secrets `ANDROID_KEYSTORE_*` la remplacent en CI.
+- **Signature des APK** (#914) : un APK n'est publié que signé par la clé du porteur, que portent les
+  quatre secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et
+  `ANDROID_KEY_PASSWORD` ; sans elle, la release sort sans APK. Cette clé ne passe ni par le dépôt, ni
+  par une session. La clé de test du dépôt, `apps/web/android/keystore/tirelire-test.jks` (mot de passe
+  `tirelire-test`), est publique : elle ne signe que les APK d'essai construits en local, jamais un APK
+  publié. Le mode d'emploi : `apps/web/android/keystore/README.md`.
 - Commits : un lot ou une décision par commit, corps explicatif ; leur langue suit D90.
 
 ### D86 · Des domaines, des issues de conception

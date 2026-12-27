@@ -1176,3 +1176,10 @@ Dans #894 :
 > Les tests doivent s'appuyer sur des donnees qui sont dans l'exemple, quitte à rajouter des opérations, pour permettre a la fois de créer une base de donnees représentatives des capacités et illustrarives pour l'utilisateur
 
 Ce qui en est tiré : D108 ; D43, D51, D53 et D60 amendées ; un passé importé dans l'exemple.
+
+## 27 décembre 2026 · un virement importé des deux relevés reste deux lignes
+
+À la question « Garder les deux lignes d'un virement importé des deux relevés, simplement reliées ? »,
+réponse choisie parmi deux : « Oui, deux lignes reliées ». L'autre voie en faisait une seule opération.
+
+Ce qui en est tiré : D88 amendée ; le glossaire (étiquette).

@@ -19,8 +19,8 @@ android {
         }
     }
     signingConfigs {
-        // Par défaut : la clé de test versionnée (voir keystore/README.md).
-        // En CI, des secrets peuvent la remplacer par une vraie clé via les variables TIRELIRE_KEYSTORE_*.
+        // Par défaut, en local : la clé de test versionnée, pour un APK d'essai (voir keystore/README.md).
+        // Un APK publié se signe en CI par la clé des secrets, via les variables TIRELIRE_KEYSTORE_* (#914).
         release {
             storeFile = file(System.getenv("TIRELIRE_KEYSTORE_FILE") ?: "$rootDir/keystore/tirelire-test.jks")
             storePassword = System.getenv("TIRELIRE_KEYSTORE_PASSWORD") ?: "tirelire-test"

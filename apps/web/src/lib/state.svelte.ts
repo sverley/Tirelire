@@ -29,6 +29,7 @@ import {
   hasDatasetKey,
   awaitingRest,
   declineRelay,
+  eraseRelayDeposits,
   joinThroughRelay,
   joinWithoutRelay,
   relayAddress,
@@ -135,6 +136,8 @@ export interface SuiteDeRejoindre {
   nom?: string | undefined;
   relais?: string | undefined;
   offre?: string | undefined;
+  /** Pour se relier en direct en passant par Internet (D106) : le temps de cette fois, jamais enregistré. */
+  parInternet?: boolean;
 }
 
 /** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
@@ -906,6 +909,18 @@ class AppState {
     this.lireDates();
   }
 
+  /** Fait effacer ce que le relais garde de ce jeu, avant de l'arrêter (#913) ; rien, si un autre geste l'a interrompu. */
+  async effacerAuRelais(): Promise<boolean | undefined> {
+    const { store, relais } = this;
+    const cours = this.signalDuRelais(this.arret);
+    try {
+      const abouti = await eraseRelayDeposits(store, { url: relais! }, nomDeLAppareil(), cours.signal);
+      return cours.signal.aborted || !this.tient(store) ? undefined : abouti;
+    } finally {
+      cours.fini();
+    }
+  }
+
   /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. `offer` relie en direct (#31). */
   inviter(offer?: string): string {
     const texte = createInvitation(this.store, { name: nomDeLAppareil(), appAddress: adresseDeLApplication(), offer });
@@ -1664,12 +1679,12 @@ class AppState {
    * s'ouvre s'il est déjà tenu, ou se crée vierge à côté, et prend la clé (D100). Tenu, mais ouvert dans une autre
    * page, il ne la prend qu'une fois utilisé ici. L'échange se poursuit dans son écran Synchronisation (`suite`).
    */
-  rejoindreACote(relais: string | false | undefined, noms: NomsDonnes): Promise<boolean> {
+  rejoindreACote(relais: string | false | undefined, noms: NomsDonnes, parInternet = false): Promise<boolean> {
     return this.changerDeJeu(async () => {
       const texte = this.invitationRecue;
       const invitation = readInvitation(texte);
       const par = relais === false ? undefined : (relais ?? invitation.relay);
-      const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer };
+      const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer, parInternet };
       let noter: (() => void) | undefined;
       const prendre = (store: LedgerStore) => void ({ noter } = this.prendreLInvitation(store, invitation, relais));
       await this.enBloc(async () => {

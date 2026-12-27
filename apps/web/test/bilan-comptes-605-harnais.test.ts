@@ -50,7 +50,7 @@ describe('[niveau 2] #605 · le panneau de solde et le Bilan', () => {
   it('[niveau 2] point 2 : toucher une ligne du Bilan ouvre son détail, la toucher encore le ferme', async () => {
     await ouvrir();
     await allerAuBilan('Ce qui a été dépensé');
-    const ligne = () => tous('main button.row')[0]!;
+    const ligne = () => tous('main .ligne-bilan button.row')[0]!;
     await attendre(() => !!ligne(), 'les lignes du Bilan');
     const avant = tous('main table').length;
     await presser(ligne());

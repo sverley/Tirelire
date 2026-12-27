@@ -36,6 +36,7 @@ import type { CushionCutAlert } from './alertes.js';
 import { readRealProposals, type RealProposal } from './ecran-bilan.js';
 import { writeAdjustment, writeWithdrawnAdjustment } from './ecran-plan.js';
 import type { LedgerStore } from './store.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Ce qui désigne une proposition, tant qu'elle se lit : son genre, et ce qu'elle concerne. */
 export function proposalKey(s: AdjustmentSubject | CorrectionSubject): string {
@@ -99,6 +100,10 @@ const choiceOption = (p: RealProposal): AdjustmentOption | undefined => (p.answe
 
 /** Les propositions qui se cochent, et celles qui se contredisent : deux qui portent sur le même besoin. La marge sous le coussin n'en est pas : elle se lit après les autres. */
 export function readAdjustmentChoices(ledger: Ledger, today: ISODate, proposals: readonly RealProposal[] = readRealProposals(ledger, today)): AdjustmentChoice[] {
+  return enLecture(ledger, () => lireLesChoix(ledger, today, proposals));
+}
+
+function lireLesChoix(ledger: Ledger, today: ISODate, proposals: readonly RealProposal[]): AdjustmentChoice[] {
   const known = new Map(ledger.needs.map((n) => [n.id, n]));
   const tirelires = new Map(ledger.tirelires.map((t) => [t.id, t]));
   const read = proposals.map((p) => ({ key: proposalKey(p.subject), option: choiceOption(p), needs: new Set<Id>() }));

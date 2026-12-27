@@ -140,7 +140,7 @@ const FLUX_DU_RELEVE: Array<{ flux: Id; cle: string; libelle: string; occurrence
 ];
 
 /** Les dépenses du relevé classées à la main, par catégorie ; la tirelire est celle de la catégorie (D32). */
-const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire: Id; cle: string; depenses: Depense[] }> = [
+const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire: Id; cle: string; ponctuelles?: true; depenses: Depense[] }> = [
   {
     categorie: 'cat-alim',
     tirelire: 'env-alim',
@@ -236,7 +236,10 @@ const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire: Id; cle: string; depe
     ],
   },
   {
-    // La provision des vacances paie celles de l'été ; le retour du livret couvre ce qu'il en portait.
+    // La provision des vacances paie celles de l'été ; le retour du livret couvre ce qu'il en portait. Une
+    // dépense de l'année, ponctuelle comme l'assurance de mars : hors des moyennes, le Bilan ne la prend
+    // pas pour une dépense de chaque période (`readTirelireProposals`).
+    ponctuelles: true,
     categorie: 'cat-vacances',
     tirelire: 'env-vac',
     cle: 'vacances',
@@ -250,6 +253,7 @@ const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire: Id; cle: string; depe
     categorie: 'cat-assurance',
     tirelire: 'env-auto',
     cle: 'assurance-auto',
+    ponctuelles: true,
     depenses: [['2026-03-05', 'PRELEVEMENT ASSURANCE AUTO ANNUELLE', 600]],
   },
 ];
@@ -299,9 +303,9 @@ function importerLeReleve(l: Ledger): void {
   }
   for (const { flux, cle, libelle, occurrences } of FLUX_DU_RELEVE)
     for (const [date, prevue, montant] of occurrences) rapprochee(flux, `op-${cle}-${prevue.slice(5, 7)}`, date, prevue, libelle, montant === undefined ? undefined : euros(montant));
-  for (const { categorie, tirelire, cle, depenses } of DEPENSES_DU_RELEVE)
+  for (const { categorie, tirelire, cle, ponctuelles, depenses } of DEPENSES_DU_RELEVE)
     for (const [date, libelle, montant] of depenses)
-      classee(`op-${cle}-${date.slice(5)}`, date, libelle, euros(-montant), [{ categoryId: categorie, tirelireId: tirelire, amount: euros(-montant) }]);
+      classee(`op-${cle}-${date.slice(5)}`, date, libelle, euros(-montant), [{ categoryId: categorie, tirelireId: tirelire, amount: euros(-montant) }], ponctuelles ? { oneOff: true } : {});
   for (const { date, libelle, cle, parts } of VIREMENTS_DU_LIVRET)
     classee(
       `op-${cle}`,

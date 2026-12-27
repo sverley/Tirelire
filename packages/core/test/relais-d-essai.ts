@@ -14,7 +14,9 @@ export interface Requete {
 }
 
 export class RelaisDEssai {
-  salons = new Map<string, { generation: string; latest: number; depots: Array<{ id: number; site: string; envelope: unknown }> }>();
+  salons = new Map<string, { generation: string; latest: number; depots: Array<{ id: number; site: string; envelope: unknown }>; ferme?: boolean }>();
+  /** Sait-il fermer un salon (#913) ? Sinon, il efface sans ranger l'annonce, que l'instance dépose alors. */
+  sachantFermer = true;
   requetes: Requete[] = [];
   /** Appelé avant chaque réponse ; ce qu'il rend remplace la réponse : un code, avec ses en-têtes. */
   avant?: (r: Requete, n: number) => void | Promise<void> | { code: number; entetes?: Record<string, string>; texte?: string };
@@ -42,11 +44,18 @@ export class RelaisDEssai {
     const voulu = await this.avant?.(requete, this.requetes.length);
     if (voulu) return rendre(voulu.code, voulu.texte ?? '{}', voulu.entetes);
     const salon = this.salons.get(url.pathname);
-    if (requete.corps) {
+    if (salon?.ferme && requete.methode !== 'GET') return rendre(409, { error: 'salon fermé' });
+    const fermer = requete.methode === 'DELETE' && this.sachantFermer;
+    if (requete.corps && (requete.methode === 'POST' || fermer)) {
       const s = salon ?? { generation: randomUUID(), latest: 0, depots: [] };
       this.salons.set(url.pathname, s);
+      if (fermer) [s.depots, s.ferme] = [[], true];
       s.depots.push({ id: ++s.latest, ...requete.corps });
-      return rendre(201, { id: s.latest, generation: s.generation });
+      return rendre(fermer ? 200 : 201, { id: s.latest, generation: s.generation });
+    }
+    if (requete.methode === 'DELETE') {
+      if (salon) salon.depots = [];
+      return rendre(200, salon ? { generation: salon.generation, latest: salon.latest } : { latest: 0 });
     }
     if (!salon) return rendre(200, { latest: 0, records: [] });
     const { generation, latest, depots } = salon;

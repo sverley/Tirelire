@@ -16,14 +16,14 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 
 | Fichier | Rôle |
 |---|---|
-| `serveur/relais.php` | le relais : `POST /r/<salon>` dépose une enveloppe, `GET /r/<salon>?site=&after=` rend celles des autres appareils ; son contrat est dans `docs/synchronisation.md` (« Le contrat du relais ») |
-| `serveur/.htaccess` | HTTPS forcé, réécriture `/r/<salon>` → `relais.php`, types MIME (`.wasm`, `.webmanifest`), cache, dossiers interdits |
+| `serveur/relais.php` | le relais : `POST /r/<salon>` dépose une enveloppe, `GET /r/<salon>?site=&after=` rend celles des autres appareils, `DELETE /r/<salon>` les efface toutes, et ferme le salon s'il porte une enveloppe ; son contrat est dans `docs/synchronisation.md` (« Le contrat du relais ») |
+| `serveur/.htaccess` | HTTPS forcé, réécriture `/r/<salon>` → `relais.php`, types MIME, ce que le serveur dit au navigateur (« Les règles données au navigateur »), cache, dossiers interdits |
 | `serveur/.ovhconfig` | PHP 8.3 sur conteneur `stable64` (à garder, ou à fusionner avec un `.ovhconfig` existant à la racine) |
 | `serveur/donnees/` | ce que garde le relais, jamais servi (`Require all denied`) : un fichier `<salon>.depots.jsonl` par salon, sa génération et son compteur en tête, et `relais.etat.jsonl`, la date du dernier passage d'effacement. Un `<salon>.jsonl` vient du relais d'avant ce contrat : il ne se lit plus et s'efface de même |
 | `serveur/relais.config.exemple.php` | pour déplacer `donnees` hors du dossier web (recommandé quand on a accès au dossier parent de `www`) |
 | `assembler.mjs` | construit la PWA avec le bon préfixe et produit `dist/` et `tirelire-hebergement.zip` |
 | `relais.test.mjs` | vérifie le relais PHP avec le serveur intégré de PHP (sauté si `php` est absent) |
-| `contrat-relais-673-harnais.test.mjs` | vérifie le contrat du relais, par le même test, sur le relais PHP et sur le relais Node |
+| `contrat-relais-673-harnais.test.mjs`, `effacer-limiter-913-harnais.test.mjs` | vérifient le contrat du relais, par le même test, sur le relais PHP et sur le relais Node |
 | `deposer.sh` | dépôt du site par FTPS ou SFTP (`lftp`), utilisé par la CI et à la main |
 | `deposer.test.mjs` | vérifie le dépôt contre un vrai serveur FTP local (sauté si `lftp` ou `pyftpdlib` manquent) |
 | `ftp-d-essai.mjs` | le serveur FTP local de ces tests, sur un port libre |
@@ -49,13 +49,29 @@ Le premier déploiement est le vrai test des règles `.htaccess` (réécriture e
 sont écrites pour Apache 2.4 tel que configuré chez OVHcloud, mais n'ont été vérifiées ici
 qu'avec le serveur intégré de PHP.
 
+## Les règles données au navigateur
+
+La page n'exécute que son code et ne joint personne sans un choix de l'utilisateur (D106).
+
+- **Dans la page** (`apps/web/index.html`, `Content-Security-Policy`) : elles valent sur tout serveur, et dans l'APK. Ne
+  s'exécutent que les scripts et le WebAssembly du site ; la page ne joint que sa propre adresse, une adresse en `https://`, et la
+  machine même en `http://` ; elle ne charge rien d'ailleurs et n'envoie aucun formulaire. Les styles écrits dans la
+  page restent permis : l'application s'en sert.
+- **En en-têtes** (`serveur/.htaccess`, module `mod_headers` d'Apache) : aucune autre page n'affiche le site dans la sienne ; le
+  type annoncé d'un fichier est le bon ; aucune adresse de provenance n'est transmise ; HTTPS toujours, un an, pour ce seul nom
+  d'hôte et sans préchargement ; les capacités du navigateur dont l'application ne se sert pas sont fermées, la caméra
+  restant permise à la page. Sans ce module, le site est servi sans ces en-têtes. Un aperçu `pr-<numéro>` porte les mêmes.
+
+Une adresse, une ressource ou une capacité nouvelle dont l'application aurait besoin s'ajoute à ces règles, sinon le navigateur la
+refuse, et le dit dans sa console.
+
 ## Mises à jour et dépôt automatique
 
 La production ne suit que les versions publiées (#233) : à un tag `v*`, après les tests au seuil 3,
 la CI assemble le site, le **dépose par FTP en production** si les secrets sont renseignés, et joint
 `tirelire-hebergement.zip` à la release, avec l'archive de la ligne de commande
 (`tirelire-ligne-de-commande.zip`, D105), sans laquelle la release ne sort pas, et l'APK s'il est
-construit : un échec de l'APK ne retient pas la release, qui sort alors avec les deux archives, et le résumé de l'exécution le dit. À chaque push
+construit et signé par la clé du porteur (D84) : sans lui, la release sort avec les deux archives, et le résumé de l'exécution dit pourquoi. À chaque push
 sur `main`, elle dépose `main` à
 la racine de la recette, la version de développement (plus bas) ; ni un push sur `main`, ni un
 lancement manuel ne touchent la production. Sans secrets, le job de dépôt le dit dans son résumé et
@@ -275,10 +291,16 @@ variable en cause. Il ne dépose ni ne supprime rien ailleurs que dans `<dossier
   s'en déduit pas ; il ne connaît que des blobs AES-GCM, l'heure de leur dépôt, et, pour chaque appareil, un pseudonyme propre
   au salon. Ne publier ni une invitation, ni l'adresse d'un
   salon.
-- Rien ne limite le nombre de salons ni la taille des fichiers : on
-  compte sur le fait que le salon reste secret.
-- Un dépôt est gardé 90 jours, puis effacé, à la requête suivante : rien à programmer ni à lancer. Il ne reste d'un
-  salon effacé que sa génération et son compteur.
+- La place est bornée, sans réglage : 100 Mio par salon, 2 Gio pour tout le relais, et plus aucun salon neuf
+  au-delà de 1 Gio. Un dépôt de trop est refusé (`507`) sans rien effacer ; lire et effacer restent possibles.
+  Le calcul ne regarde que la taille des fichiers, et ne retient ni adresse internet, ni autre trace de qui dépose.
+  Le nombre de salons n'est borné que par là.
+- Un dépôt est gardé 90 jours, puis effacé, à la requête suivante : rien à programmer ni à lancer. Un appareil du jeu
+  peut le faire effacer plus tôt, avec tout son salon : en arrêtant le relais, s'il le choisit, et en changeant la clé.
+  Changer la clé ferme en plus l'ancien salon : il ne garde que l'annonce, et refuse pour toujours tout dépôt et tout effacement
+  (`409`), même de qui a été écarté.
+  Il ne reste d'un salon effacé que sa génération, son compteur et, s'il l'est, qu'il est fermé. Qui connaît le salon peut l'effacer, ou le fermer : les appareils
+  gardent leurs données, et redemandent ce qu'ils n'avaient pas lu.
 - Écriture sous verrou `flock` : deux appareils qui poussent en même temps n'obtiennent
   jamais le même `id`. Un fichier réécrit prend la place de l'ancien d'un seul geste : un arrêt brutal ne
   perd aucun dépôt accepté.

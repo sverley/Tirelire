@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy, onMount } from 'svelte';
   import { app, LectureInterrompue, RELAIS_ARRETE } from '../lib/state.svelte';
-  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_STOPPED_TEXT, relayAddressProblem, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult, type DirectReceipt, type SyncResult } from '@tirelire/core';
+  import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_ERASE_OFFER, RELAY_STOPPED_TEXT, relayAddressProblem, relayStoppedText, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult, type DirectReceipt, type SyncResult } from '@tirelire/core';
   import { relire } from '../lib/attente';
   import ChoixRelais from '../lib/ChoixRelais.svelte';
   import { WebRtcPeer } from '../lib/webrtc';
@@ -249,6 +249,7 @@
   }
   /** Dépose tout ce que tient cet appareil, puis montre l'invitation : l'autre aura tout, même si celui-ci se ferme. */
   async function inviterParLeRelais(url: string) {
+    parInternet = false;
     adresse = url.trim();
     etape = 'envoi';
     try {
@@ -354,6 +355,8 @@
       return { possible: false, dit: texteDe(err) };
     }
   });
+  /** L'invitation reçue permet de se relier en direct : par « Rejoindre », ou « Rejoindre sans relais » si elle porte aussi un relais. */
+  const offreLue = $derived(!!lue?.possible && !!lue.i?.offer);
   /** Le dernier geste « Rejoindre », pour le refaire si le relais n'a pas répondu. */
   let arrivee = $state<{ nom: string; relais: string; echec: string } | undefined>(undefined);
   /** `relais` : celui à prendre à la place de celui de l'invitation ; faux, aucun. */
@@ -361,13 +364,14 @@
     const { i, effet: prevu } = lue ?? {};
     if (!i) return;
     app.arreterLesEchangesParLeRelais(); // celui qui attendait portait sur l'ancien relais, ou l'ancienne clé (#224)
+    const internet = choixDInternet();
     try {
       await repartir();
       if (prevu === 'other' || prevu === 'beside') {
         // Un autre jeu s'ouvre à côté (#299) : la suite se fait dans son écran, monté neuf.
         relayBusy = true;
         try {
-          await app.rejoindreACote(relais, noms);
+          await app.rejoindreACote(relais, noms, internet);
         } finally {
           relayBusy = false;
         }
@@ -378,7 +382,7 @@
       donnerUnRelais = false;
       const par = relais === false ? undefined : (relais ?? i.relay);
       if (par) return await arriver(nomDe(i.name), par);
-      if (i.offer) return await repondre(i.offer);
+      if (i.offer) return await repondre(i.offer, internet);
       msg = `${effet === 'join' ? 'Jeu de données rejoint.' : 'Clé enregistrée. Vos données n’ont pas changé.'} Rien n’a été envoyé.`;
     } catch (err) {
       msg = texteDe(err);
@@ -392,7 +396,7 @@
     const suite = app.suiteDeRejoindre;
     app.suiteDeRejoindre = undefined;
     if (suite?.relais) void arriver(nomDe(suite.nom), suite.relais);
-    else if (suite?.offre) void repondre(suite.offre);
+    else if (suite?.offre) void repondre(suite.offre, suite.parInternet);
     else if (suite) msg = 'Jeu de données rejoint. Rien n’a été envoyé.';
     void app.relireLesJeux().then(() => (noms = nomsProposes(app.jeux)));
   });
@@ -419,6 +423,18 @@
   let reponseRecue = $state('');
   let reponseRefusee = $state('');
   let peer: WebRtcPeer | undefined;
+  /** Passer par Internet pour se relier (D106) : décoché, proposé avant chaque connexion directe, et jamais enregistré. */
+  let parInternet = $state(false);
+  /** Le dernier essai a-t-il interrogé le serveur public ? */
+  let avecInternet = $state(false);
+  /** Les deux appareils ne se sont pas trouvés, au dernier essai. */
+  let introuvable = $state(false);
+  /** Le choix fait à l'écran ; il ne vaut que pour cette fois. */
+  function choixDInternet(): boolean {
+    const choix = parInternet;
+    parInternet = false;
+    return choix;
+  }
   /** Arrête l'échange direct en cours : ce qui attend encore d'être lu ne s'écrit pas (#224). */
   let arretDuDirect: AbortController | undefined;
 
@@ -432,11 +448,13 @@
     stopScan();
   }
   async function inviterEnDirect() {
+    avecInternet = choixDInternet();
+    introuvable = false;
     fermerLeDirect();
     await cesserDAttendre();
     etape = 'envoi';
     try {
-      const p = (peer = new WebRtcPeer('offer'));
+      const p = (peer = new WebRtcPeer('offer', avecInternet));
       const { code } = await p.createOffer();
       if (peer !== p || quitte) return;
       invitant = true;
@@ -457,11 +475,13 @@
     }
   }
   /** Rend la réponse à l'offre de l'invitation, puis attend que l'autre appareil la lise. */
-  async function repondre(offer: string) {
+  async function repondre(offer: string, internet = false) {
+    avecInternet = internet;
+    introuvable = false;
     let p: WebRtcPeer | undefined;
     try {
       invitant = false;
-      p = peer = new WebRtcPeer('answer');
+      p = peer = new WebRtcPeer('answer', internet);
       const { code } = await p.acceptOffer(offer).catch(() => {
         throw new Error('Cette invitation ne permet pas, ou plus, de se connecter à l’autre appareil.');
       });
@@ -498,7 +518,12 @@
     }
   }
   async function echangerEnDirect(p: WebRtcPeer) {
-    await p.connected;
+    try {
+      await p.connected;
+    } catch (err) {
+      if (peer === p) introuvable = true;
+      throw err;
+    }
     if (peer !== p) return;
     direct = 'echange';
     const { store } = app;
@@ -558,6 +583,22 @@
     arrivee = undefined;
     app.refuserLeRelais();
     msg = RELAY_STOPPED_TEXT;
+  }
+  /** Le même, en faisant d'abord effacer ce que le relais garde (#913) : il s'arrête, que cela ait abouti ou non. */
+  async function arreterEtEffacer() {
+    app.arreterLesEchangesParLeRelais(RELAIS_ARRETE);
+    relayBusy = true;
+    try {
+      await repartir();
+      arrivee = undefined;
+      const abouti = await app.effacerAuRelais();
+      if (abouti === undefined) return;
+      app.refuserLeRelais();
+      msg = relayStoppedText(abouti);
+      if (quitte) app.direLaFin(msg);
+    } finally {
+      relayBusy = false;
+    }
   }
 
   // --- Copier, scanner --------------------------------------------------------------------------
@@ -659,8 +700,11 @@
   {#if canScan}<div class="actions"><button class="btn" onclick={() => (scanning === pour ? stopScan() : startScan(pour))}>{scanning === pour ? 'Arrêter la caméra' : libelle}</button></div>{/if}
   {#if scanning === pour}<video bind:this={video} muted playsinline style="width:100%;max-height:320px;border-radius:8px"></video>{/if}
 {/snippet}
-{#snippet serveurPublic()}
-  <p class="small muted">Un serveur public (celui de Google) aide les deux appareils à se trouver ; il ne reçoit aucune de vos données.</p>
+{#snippet choixInternet()}
+  <label class="small" style="display:flex;gap:8px;align-items:flex-start;padding:10px 0">
+    <input type="checkbox" bind:checked={parInternet} />
+    <span>Passer par Internet, cette fois : pour relier sans relais deux appareils qui ne sont pas sur le même réseau. <span class="muted">Le serveur public de Google verra l'adresse internet de cet appareil, et aucune de vos données. À cocher sur les deux appareils.</span></span>
+  </label>
 {/snippet}
 
 <h2>Relier un appareil</h2>
@@ -688,7 +732,8 @@
 {/if}
 {#if direct === 'echec'}
   <div class="card warn" role="alert">
-    <p class="small" style="margin:0">{msg} Cet appareil garde la clé, et rien n'est perdu. {invitant ? '' : "Pour recommencer, demandez une nouvelle invitation à l'autre appareil. "}Vous pouvez aussi passer par un relais.</p>
+    <p class="small" style="margin:0">{msg} Cet appareil garde la clé, et rien n'est perdu. {invitant ? '' : "Pour recommencer, demandez une nouvelle invitation à l'autre appareil. "}{introuvable && !avecInternet ? "S'ils ne sont pas sur le même réseau, recommencez en passant par Internet : le choix se coche sur chacun des deux appareils avant de les relier. " : ''}Vous pouvez aussi passer par un relais, ou par un fichier (un paquet, dans Réglages).</p>
+    {#if invitant && !offreLue}{@render choixInternet()}{/if}
     <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={() => (invitant ? inviterEnDirect() : repartir())}>Recommencer</button>
       <button class="btn" onclick={async () => {
@@ -710,17 +755,18 @@
     {#snippet sansLeRelais()}
       <h3>Sans relais</h3>
       <p class="small">Les deux appareils se connectent l'un à l'autre, ouverts en même temps, à chaque synchronisation.</p>
-      {@render serveurPublic()}
+      {@render choixInternet()}
       <div class="actions"><button class="btn" class:primary={!proposee} onclick={inviterSansRelais}>Relier sans relais</button></div>
     {/snippet}
     <p style="margin-top:0"><strong>Comment garder vos appareils à jour ?</strong></p>
     {#if proposee}{@render parLeRelais()}{@render sansLeRelais()}{:else}{@render sansLeRelais()}{@render parLeRelais()}{/if}
-    <div class="actions" style="margin-bottom:0"><button class="btn" onclick={cacherLInvitation}>Annuler</button></div>
+    <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => { parInternet = false; cacherLInvitation(); }}>Annuler</button></div>
   {:else if etape === 'envoi'}
     <p class="muted" role="status">{relayBusy ? 'Vos données chiffrées partent au relais…' : 'Préparation de l’invitation…'}</p>
   {:else if etape === 'echec'}
     <p class="err" role="alert">{echec}</p>
     <p class="small">Rien n'est perdu, et l'invitation n'est pas encore faite.</p>
+    {@render choixInternet()}
     <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={() => inviterParLeRelais(adresse)}>Réessayer</button>
       <button class="btn" onclick={() => choisir(true)}>Changer d'adresse</button>
@@ -738,7 +784,6 @@
     {#if attente === 'inviter'}<p class="small" role="status">En attente de l'autre appareil…</p>{/if}
     {#if offre}
       <p class="small">2. Gardez Tirelire ouvert sur cet écran : l'autre appareil montre sa réponse, scannez-la ou collez-la ici.</p>
-      {@render serveurPublic()}
       {#if direct === 'non'}
         {@render scanner('reponse', 'Scanner la réponse')}
         <label class="f">Réponse de l'autre appareil <textarea bind:value={reponseRecue} rows="3" style="width:100%"></textarea></label>
@@ -753,7 +798,7 @@
       <p class="small"><strong>Montrez cette réponse à l'appareil qui invite.</strong> Il la scanne, ou vous collez ce texte dans son écran Synchronisation. Gardez les deux appareils ouverts : la connexion se fait d'elle-même.</p>
       {@render code(maReponseQr, 'QR code de la réponse', 'Réponse (texte)', maReponse)}
       <div class="actions"><button class="btn primary" onclick={() => copier(maReponse, 'Réponse copiée.')}>Copier la réponse</button></div>
-      <p class="small">Rien ne se passe ? L'invitation ne vaut que tant que l'écran de l'autre appareil reste ouvert. Demandez-en une nouvelle, ou passez par un relais.</p>
+      <p class="small">Rien ne se passe ? L'invitation ne vaut que tant que l'écran de l'autre appareil reste ouvert. Demandez-en une nouvelle{avecInternet ? '' : ", en passant par Internet si les deux appareils ne sont pas sur le même réseau"}, ou passez par un relais.</p>
       <div class="actions" style="margin-bottom:0"><button class="btn" onclick={repartir}>Recommencer</button><button class="btn" onclick={async () => { await repartir(); preparerLeRelais(); }}>Passer par le relais</button></div>
     {:else}
       <p class="muted" role="status">Échange des changements…</p>
@@ -765,6 +810,7 @@
         <button class="btn primary" onclick={inviter} disabled={relayBusy}>Inviter un autre appareil</button>
         {#if app.relais}<button class="btn" onclick={async () => { await repartir(); await inviterEnDirect(); }} disabled={relayBusy}>Synchroniser en direct, sans le relais</button>{/if}
       </div>
+      {#if !offreLue && (app.relais || app.sansRelais) && !(direct === 'echec' && invitant)}{@render choixInternet()}{/if}
     {/if}
     {@render scanner('invitation', "Scanner l'invitation")}
     <label class="f">Invitation reçue <textarea bind:value={app.invitationRecue} rows="3" style="width:100%" placeholder="Collez ici l'invitation de l'autre appareil"></textarea></label>
@@ -772,7 +818,6 @@
     {#if lue?.effet === 'beside'}<NomsDesJeux bind:noms bind:refuses={nomsRefuses} />{/if}
     {#if lue?.enDirect}
       <p class="small">Vous montrerez ensuite une réponse à l'appareil qui invite : gardez les deux ouverts.</p>
-      {@render serveurPublic()}
     {/if}
     {#if lue?.relais}
       <p class="small">L'autre appareil n'a pas besoin de rester ouvert : l'échange passe par un relais.</p>
@@ -783,6 +828,7 @@
         <div class="actions"><button class="btn small" onclick={() => (donnerUnRelais = true)}>Utiliser une autre adresse</button></div>
       {/if}
     {/if}
+    {#if offreLue}{@render choixInternet()}{/if}
     <div class="actions" style="margin-bottom:0">
       {#if lue?.ecarte}
         {#if donnerUnRelais}<button class="btn primary" onclick={() => rejoindre(autreRelais.trim())} disabled={relayBusy || !autreRelais.trim() || !!relayAddressProblem(autreRelais) || besoinDeNoms}>Rejoindre</button>{/if}
@@ -809,6 +855,10 @@
       <button class="btn" onclick={() => preparerLeRelais(true)} disabled={relayBusy}>Changer d'adresse</button>
       <button class="btn" onclick={arreterLeRelais} disabled={relayBusy}>Arrêter le relais</button>
     </div>
+    {#if app.aLaCle && !app.cleRemplacee}
+      <p class="small muted" style="margin-top:14px">{RELAY_ERASE_OFFER}</p>
+      <div class="actions" style="margin-bottom:0"><button class="btn" onclick={arreterEtEffacer} disabled={relayBusy || changement}>Arrêter et effacer</button></div>
+    {/if}
   {:else if !app.aLaCle}
     <p class="small">Reliez d'abord un appareil, ci-dessus : sans la clé, rien ne se synchronise et rien n'est envoyé.</p>
   {:else if activation}

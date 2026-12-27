@@ -427,6 +427,15 @@ qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; 
 à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742) ; le contrat du
 relais, le même sur les deux, qui efface ce qu'il garde et ne perd rien (#673) ; la mise en relation (#31).
 
+Amendé le 26 décembre 2026 (#913) : le relais efface aussi à la demande, et borne la place qu'il prend. Qui connaît
+le salon peut l'effacer : il tient la clé, et lit et modifie déjà tout le jeu (D100) ; rien ne s'y perd, puisque
+les appareils gardent les données. Arrêter le relais le propose, sans l'imposer. « Changer la clé »
+ferme l'ancien salon, d'un seul geste : il n'y reste que l'annonce, et il refuse pour toujours tout dépôt et tout effacement ;
+la personne écartée, qui le connaît encore, ne peut donc ni cacher l'annonce, ni recevoir ce qu'un appareil gardé y déposerait. Un salon garde 100 Mio au plus, le relais 2 Gio, et au-delà de 1 Gio il
+n'ouvre plus de salon neuf : un dépôt de trop se refuse, sans rien effacer. Écartés : effacer de soi-même
+le plus ancien dépôt à la limite, qui contredirait les 90 jours d'I8 ; limiter par adresse internet, qui ferait
+garder une trace des utilisateurs.
+
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
 passe par lui, et non par un direct mis en relation par le salon : qui rejoint a tout, même si l'autre s'est fermé.
 Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
@@ -2386,11 +2395,15 @@ avec lui.
 un flux). Un flux n'est pas une opération : sans date ni montant total, c'est un automatisme qui en
 génère. Un automatisme est une sélection et des actions (D23, D39) ; celui d'un flux a en plus une
 récurrence, qui produit les opérations prévues, une par occurrence, et sa sélection, la seule,
-reconnaît l'opération bancaire qui réalise chacune et la rapproche (D24). Un virement interne porte
-le compte de l'autre côté ; quand les deux côtés ont chacun leur opération — prévus, corrigés, ou
-importés des deux relevés —, ce sont deux opérations, une par compte, appariées (D58). Les
-opérations bancaires et saisies s'enregistrent, avec ce que l'utilisateur décide sur elles ; une
-opération prévue se calcule depuis
+reconnaît l'opération bancaire qui réalise chacune et la rapproche (D24). Un virement interne est une
+seule opération, qui porte le compte de l'autre côté, tant qu'un seul des deux côtés a la sienne — un
+seul des deux relevés est importé, par exemple ; quand les deux côtés ont chacun leur
+opération — prévus, corrigés, ou importés des deux relevés —, ce sont deux opérations, une par
+compte, appariées (D58). Importées, chacune garde le montant, la date et le libellé de son relevé, et
+les deux ne se fondent pas en une : le relevé de chaque compte se retrouve ligne à ligne, l'identité
+d'une ligne vient de son relevé (D09), et les deux côtés n'ont pas forcément la même date ni le même
+libellé. Les opérations bancaires et saisies s'enregistrent, avec ce que l'utilisateur décide sur
+elles ; une opération prévue se calcule depuis
 son flux à chaque lecture, ne s'enregistre jamais, et se désigne par son flux et sa date. C'est la
 règle de D57 : se fige ce que la banque a fait et ce que l'utilisateur a validé, jamais une photo de
 ce que le budget prévoit. Une opération prévue n'est pas une hypothèse : calculée depuis un flux
@@ -2457,19 +2470,18 @@ classement n'est à choisir, et aucune des deux n'en rapproche déjà une import
 Deux paires qui sont les deux côtés d'un même virement, quand accepter l'une réécrit une ligne de l'autre, ne s'y
 acceptent pas ensemble : le résultat dépendrait de l'ordre.
 
-**Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
-catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
-en porter plusieurs, c'est diviser le montant, et une somme par valeur ne compte jamais deux fois le
-même euro. Les étiquettes **libres** ne sont pas exclusives : autant qu'on veut, sans diviser le
+**Les étiquettes.** Une étiquette classe une opération ou une sous-opération. Le compte réel est
+l'étiquette de l'**opération** : elle en a un seul, et ses sous-opérations n'en portent pas d'autre.
+La tirelire, la catégorie et la personne sont les étiquettes **exclusives** des sous-opérations : une
+seule valeur par sous-opération ; en porter plusieurs, c'est diviser le montant, et une somme par
+valeur ne compte jamais deux fois le même euro. Les étiquettes **libres** ne sont pas exclusives : autant qu'on veut, sans diviser le
 montant ; chacune compte le montant entier. Une sous-opération à qui il manque une étiquette sur un
 axe prend celle de l'opération qui la contient, de proche en proche ; une ventilation posée à un
 niveau vaut, en proportion, pour tout ce qu'il contient, sauf là où un niveau plus bas pose la
 sienne. Dans un rapprochement, l'opération qui rapproche garde ce qui a été décidé sur elle (l'état
 verrouillé de D22) et prend, sinon, la ventilation de l'opération rapprochée ; leurs étiquettes
-libres s'ajoutent. Le compte réel et la personne, comme étiquettes des sous-opérations, sont le
-modèle visé, non le code : le compte réel n'est porté que par l'opération — un virement en est deux,
-appariées, quand ses deux côtés en ont une —, et la personne n'existe pas encore (dette : #298,
-#485).
+libres s'ajoutent. La personne, comme étiquette des sous-opérations, est le modèle visé, non le code :
+elle n'existe pas encore (dette : #298).
 
 **Le compte et la tirelire.** Une tirelire est un compte virtuel, placé sur des comptes réels (D19,
 D38) : son solde se lit comme celui d'un compte, somme de ce qui y est inscrit. « Compte virtuel » dit
@@ -3752,3 +3764,17 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
   copilote ne reçoit que la première.
 - **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie
   à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel.
+
+### D106 · La page n'exécute que son code, et ne joint personne sans un choix
+
+Le porteur, le 26 décembre 2026 (#912) : « Corrige ce qui doit l'être pour être private&secure by design ».
+
+- **Son code seul.** La page n'exécute que les scripts et le WebAssembly que le site ou l'APK portent, et ne charge rien
+  d'ailleurs. Cela réduit le risque d'un code qui s'introduirait dans la page ; non celui d'un code malveillant servi par le site.
+- **Les adresses de l'utilisateur seules.** Elle ne peut joindre que la sienne, une adresse en HTTPS — le relais et le
+  copilote qu'il renseigne — et la machine même (C3).
+- **La règle est dans la page**, pour valoir sur tout serveur et dans l'APK ; le serveur y ajoute ce que lui seul peut dire
+  (`docs/hebergement-web.md`, « Les règles données au navigateur »).
+- **Se relier sans relais ne joint aucun tiers.** Interroger le serveur public de Google, pour deux appareils qui ne sont pas sur le
+  même réseau, est un choix, décoché, dit avec ce que ce serveur verra, sur chaque appareil, et qui ne vaut que pour cette fois
+  (`docs/synchronisation.md`, « Se relier » ; principe 4).

@@ -62,6 +62,7 @@ import {
 } from './contredits.js';
 import { ATTENDUS_AVANT, flowAdjustments, type FlowAdjustmentProposal } from './flux-contredits.js';
 import { placementText } from './balances.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
 const JOURS_AVANT_RETARD = 15;
@@ -523,6 +524,10 @@ export function readPeriods(ledger: Ledger, reading: AlertReading): Period[] {
  * `only` restreint le calcul aux genres qu'on demande, dans le même ordre.
  */
 export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, reading: AlertReading, only?: readonly C[]): Array<Extract<Alert, { code: C }>> {
+  return enLecture(ledger, () => lireLesAlertes(ledger, reading, only));
+}
+
+function lireLesAlertes<C extends AlertCode = AlertCode>(ledger: Ledger, reading: AlertReading, only?: readonly C[]): Array<Extract<Alert, { code: C }>> {
   const voulu = (c: AlertCode) => !only || (only as readonly AlertCode[]).includes(c);
   const today = reading.today;
   const periods = readPeriods(ledger, reading);

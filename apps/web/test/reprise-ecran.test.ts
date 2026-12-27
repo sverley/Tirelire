@@ -188,7 +188,7 @@ describe('#420 · #306 points 2, 4 et 5 — la reprise à l’écran, sur l’ex
   it('[niveau 3] #306 point 4 (table #420, reprise 2) — l’écran des opérations dit ce qu’une opération reprend et l’écart de montant, et la reprise se défait', async () => {
     await ouvrirLExemple();
     await toutesLesOperations();
-    const reprise = /rapprochée de « Salaire » prévu le/;
+    const reprise = /VIR SALAIRE AOUT.*rapprochée de « Salaire » prévu le/;
     const ligne = ligneOperation(reprise);
     expect(ligne, 'aucune ligne ne dit que le salaire d’août reprend l’opération prévue du salaire').not.toBeNull();
     // L'exemple : 3 400 € reçus pour 3 400 € prévus.

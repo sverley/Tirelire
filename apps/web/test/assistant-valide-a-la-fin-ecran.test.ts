@@ -220,6 +220,8 @@ describe('#418 · #210 point 1 — rien de ce que l’assistant montre n’entre
     await saisir(tous<HTMLInputElement>('main input.nom').find((i) => i.value.trim() === corrigee)!, corrigeeEn);
     const ligne = tous<HTMLInputElement>('main input.nom').find((i) => i.value.trim() === retiree)!.closest('.ligne-flux, .row, .card')!;
     await presser(ligne.querySelector('button.danger') as HTMLButtonElement);
+    // La rentrée a déjà compté : le retrait demande s'il touche le passé (#721).
+    await presser(tous<HTMLButtonElement>('.question-passe button').find((b) => t(b) === 'Supprimer, passé compris')!);
     expect(noms()).toContain(corrigeeEn);
     expect(noms()).not.toContain(retiree);
 

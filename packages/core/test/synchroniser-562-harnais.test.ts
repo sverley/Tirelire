@@ -188,6 +188,8 @@ describe('[niveau 0] I8 · #562 · 6 à 8 et 13. rien ne se perd, rien ne s’é
     await sync(app);
     changeDatasetKey(app);
     retenir(app);
+    // Un relais d'avant, qui n'efface pas à la demande : l'ancien salon garde ce qui précède l'annonce (#913).
+    relais.avant = (r) => (r.methode === 'DELETE' ? { code: 405 } : undefined);
     expect(await announceKeyChange(app)).toBe(true);
     await t.regler(500);
     relais.requetes = [];
@@ -252,7 +254,7 @@ describe('[niveau 0] I8 · #562 · 6 à 8 et 13. rien ne se perd, rien ne s’é
   it('13 · l’annonce partie, le relais lâche : elle est retenue, et ne repart pas', async () => {
     const { t } = await paire();
     await t.valider('changer-cle', 'budget.sqlite');
-    relais.avant = (r) => (r.corps ? undefined : { code: 500 });
+    relais.avant = (r) => (r.methode === 'GET' ? { code: 500 } : undefined);
     const r = await t.valider('synchroniser', 'budget.sqlite');
     expect(r).toMatchObject({ code: 3 });
     expect(r.json()).toMatchObject({ keyNoticesLeft: [], pushed: 0, written: true });
