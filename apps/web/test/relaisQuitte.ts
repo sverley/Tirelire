@@ -107,7 +107,7 @@ export async function changement(salons = 2) {
   await reliee();
   await sync(app.store);
   if (salons === 2) await unDeDu();
-  const porte = retenir((u, m) => u.origin === A && m === 'POST');
+  const porte = retenir((u, m) => u.origin === A && m !== 'GET'); // fermer l'ancien salon (#913), ou y déposer l'annonce
   await presser('Changer la clé');
   await attendre(() => porte.retenus() === 1, 'l’annonce');
   expect(pendingKeyNotices(app.store)).toHaveLength(salons);
@@ -118,7 +118,7 @@ async function unDeDu() {
   const premier = `${A}/r/${relayRoom(app.store)}`;
   changeDatasetKey(app.store);
   const vrai = globalThis.fetch;
-  vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => (i?.method === 'POST' && u.startsWith(premier) ? Promise.reject(new TypeError('mort')) : vrai(u, i)));
+  vi.stubGlobal('fetch', async (u: string, i?: RequestInit) => (u.startsWith(premier) ? Promise.reject(new TypeError('mort')) : vrai(u, i)));
   await sync(app.store);
   vi.stubGlobal('fetch', vrai);
   app.lireDates();
