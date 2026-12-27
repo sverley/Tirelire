@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { alive, budgetSuggestions, euros, exampleLedger } from '../src/index.js';
+import { alive, budgetSuggestions, euros, exampleBalancesAtPeriodStart, exampleLedger } from '../src/index.js';
 
 /**
  * Tests du codeur de #211 — « L'assistant propose les comptes de l'exemple » : la lecture des
@@ -10,6 +10,8 @@ import { alive, budgetSuggestions, euros, exampleLedger } from '../src/index.js'
  * Chaque test dit, dans son titre, le point du « Fait quand » qu'il vérifie.
  */
 const exemple = exampleLedger();
+// Le solde proposé est celui du début de la période en cours de l'exemple, pas de son ouverture (#898).
+const soldes = exampleBalancesAtPeriodStart(exemple).accounts;
 const comptes = alive(exemple.accounts);
 const principal = comptes.find((a) => a.kind === 'principal')!;
 const autres = comptes.filter((a) => a.kind !== 'principal');
@@ -24,7 +26,7 @@ describe('[niveau 4] #211 · 1 — tous les comptes de l’exemple sont proposé
   it('chacun avec le type et le solde que l’exemple lui donne', () => {
     for (const p of s.accounts) {
       const dans = autres.find((a) => a.name === p.name)!;
-      expect({ nom: p.name, kind: p.kind, balance: p.balance }).toEqual({ nom: dans.name, kind: dans.kind, balance: dans.openingBalance });
+      expect({ nom: p.name, kind: p.kind, balance: p.balance }).toEqual({ nom: dans.name, kind: dans.kind, balance: soldes.get(dans.id) });
     }
     expect(s.accounts.find((a) => a.name === 'Livret A')).toMatchObject({ kind: 'epargne', balance: euros(4815) });
     expect(s.accounts.find((a) => a.name === 'Livret jeune')).toMatchObject({ kind: 'epargne', balance: 0 });
@@ -44,7 +46,7 @@ describe('[niveau 4] #211 · 1 — tous les comptes de l’exemple sont proposé
 describe('[niveau 4] #211 · 2 — le compte principal arrive avec ce que l’exemple en dit : le nom « Compte courant » et le solde 2 340,00 €', () => {
   it('le nom et le solde du compte principal sont ceux de l’exemple', () => {
     expect(s.mainAccount).toMatchObject({ name: 'Compte courant', balance: euros(2340) });
-    expect(s.mainAccount).toMatchObject({ name: principal.name, balance: principal.openingBalance });
+    expect(s.mainAccount).toMatchObject({ name: principal.name, balance: soldes.get(principal.id) });
   });
 });
 

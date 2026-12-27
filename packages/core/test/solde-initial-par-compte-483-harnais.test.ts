@@ -118,7 +118,7 @@ describe('[niveau 2] #483 · 5 — l’exemple embarqué et les propositions', (
   it('chaque tirelire de l’exemple porte son solde initial sur le compte par défaut de son placement', () => {
     const l = exampleLedger();
     for (const t of l.tirelires) for (const o of t.openingBalances) expect(o.accountId, t.name).toBe(defaultOpeningAccount(t.placement, P));
-    expect(l.tirelires.find((t) => t.id === 'env-vac')!.openingBalances).toEqual([{ accountId: L, amount: euros(400) }]);
+    expect(l.tirelires.find((t) => t.id === 'env-vac')!.openingBalances).toEqual([{ accountId: L, amount: euros(1200) }]);
   });
 
   it('une tirelire qu’une proposition crée : sur le livret si elle y est placée, sur le compte principal sinon', () => {

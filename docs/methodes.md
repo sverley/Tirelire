@@ -688,3 +688,26 @@ présentation des classeurs.
 
 L'hypothèse écartée, qu'un exemple inventé suffise, ne tient pas : il ne porte que les difficultés
 auxquelles on a pensé. Il reste ce que la CI joue, puisque les données réelles n'y entrent pas.
+
+### D108 · Les tests s'appuient sur l'exemple
+
+« Les tests doivent s'appuyer sur des donnees qui sont dans l'exemple, quitte à rajouter des
+opérations, pour permettre a la fois de créer une base de donnees représentatives des capacités et
+illustrarives pour l'utilisateur » (porteur, 26 décembre 2026 : description, « les tests s'appuient
+sur l'exemple »).
+
+- **Un test fonctionnel** — ce qu'un utilisateur fait ou lit dans l'application — part de l'exemple
+  embarqué. Une capacité qui y manque s'ajoute à l'exemple plutôt qu'au test, si un utilisateur qui le
+  découvre comprend la ligne ajoutée (D43).
+- **Gardent leurs propres données** : un cas limite ou fautif, qui n'illustre rien ; un parcours qui
+  part d'une base vide, comme I3 le demande ; le banc sur un historique inventé, qui prolonge
+  l'exemple.
+- **Un test désigne ce qu'il lit de l'exemple par ce que c'est** — cette opération, cette tirelire —,
+  jamais par le nombre ni par le rang des lignes : ajouter une opération ne le fait pas rougir.
+- **La règle vaut pour les tests nouveaux et pour ceux que l'on touche** ; aucune reprise d'ensemble
+  ne se fait pour elle seule.
+- **Elle se vérifie par relecture** : la garde n'en sait rien (D81).
+
+L'hypothèse écartée, que chaque test fabrique les données qui lui manquent, ne tenait pas : l'exemple
+restait pauvre, l'utilisateur ne voyait pas ce que l'application sait faire, et une capacité pouvait
+en disparaître sans qu'un test le dise.

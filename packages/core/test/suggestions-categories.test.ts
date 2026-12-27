@@ -17,8 +17,8 @@ const flux = alive(exemple.plannedFlows);
 const s = budgetSuggestions('2026-09-06');
 const propose = (nom: string) => s.categories.find((c) => c.name === nom)!;
 
-describe('[niveau 4] #212 · 1 — les dix catégories de l’exemple sont proposées, et elles seules, chacune avec sa nature', () => {
-  it('trois de revenu, « Salaire », « Loyer perçu » et « Allocations », puis sept de dépense, dans l’ordre de l’exemple', () => {
+describe('[niveau 4] #212 · 1 — les catégories de l’exemple sont proposées, et elles seules, chacune avec sa nature', () => {
+  it('trois de revenu, « Salaire », « Loyer perçu » et « Allocations », puis celles de dépense, dans l’ordre de l’exemple', () => {
     expect(s.categories.map((c) => [c.nature, c.name])).toEqual([
       ['income', 'Salaire'],
       ['income', 'Loyer perçu'],
@@ -26,6 +26,9 @@ describe('[niveau 4] #212 · 1 — les dix catégories de l’exemple sont propo
       ['expense', 'Alimentation'],
       ['expense', 'Santé'],
       ['expense', 'Enfants'],
+      ['expense', 'Carburant'],
+      ['expense', 'Sorties'],
+      ['expense', 'Vacances'],
       ['expense', 'Logement'],
       ['expense', 'Assurances'],
       ['expense', 'Abonnements'],
@@ -44,14 +47,17 @@ describe('[niveau 4] #212 · 1 — les dix catégories de l’exemple sont propo
 });
 
 describe('[niveau 4] #212 · 2 — chaque catégorie arrive avec ses liens de l’exemple : sa tirelire par défaut, et le flux qui la porte', () => {
-  it('« Alimentation », « Santé » et « Enfants » ont la tirelire par défaut que l’exemple leur donne, « Enfants » celle qui s’appelle « Enfants et loisirs »', () => {
+  it('« Alimentation », « Santé », « Enfants », « Carburant », « Sorties » et « Vacances » ont la tirelire par défaut que l’exemple leur donne, « Enfants » celle qui s’appelle « Enfants et loisirs »', () => {
     expect(propose('Alimentation').tirelireName).toBe('Alimentation');
     expect(propose('Santé').tirelireName).toBe('Santé');
     expect(propose('Enfants').tirelireName).toBe('Enfants et loisirs');
+    expect(propose('Carburant').tirelireName).toBe('Essence');
+    expect(propose('Sorties').tirelireName).toBe('Divers et sorties');
+    expect(propose('Vacances').tirelireName).toBe('Vacances');
   });
 
   it('aucune autre n’a de tirelire par défaut : l’exemple ne leur en donne pas', () => {
-    expect(s.categories.filter((c) => c.tirelireName !== undefined).map((c) => c.name)).toEqual(['Alimentation', 'Santé', 'Enfants']);
+    expect(s.categories.filter((c) => c.tirelireName !== undefined).map((c) => c.name)).toEqual(['Alimentation', 'Santé', 'Enfants', 'Carburant', 'Sorties', 'Vacances']);
   });
 
   it('chaque flux de l’exemple qui porte une catégorie est proposé avec elle : « Logement » porte « Crédit immobilier » et « Électricité »', () => {

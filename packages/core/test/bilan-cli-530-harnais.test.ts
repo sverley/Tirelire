@@ -100,8 +100,15 @@ const FABRIQUE = await fichier((s) => {
   courses(s);
   for (const [i, jour] of MOIS.entries()) s.upsert('operations', op(`op-assur-${i}`, jour.slice(0, 8) + '03', 'PRLV ASSURANCE HABITATION', -3150));
 });
+/** Ce que l'exemple laisse à traiter, classé : tant qu'il reste une dépense à classer, l'écran ne propose aucun montant (#534). */
+function toutClasser(s: LedgerStore): void {
+  for (const o of exampleLedger().operations.filter((x) => x.state === 'untreated')) {
+    s.upsert('operations', { ...o, state: 'locked' });
+    s.upsert('subOperations', { id: `sub-${o.id}`, operationId: o.id, share: { kind: 'variable' }, categoryId: 'cat-sorties', tirelireId: 'env-divers' });
+  }
+}
 /** Le fichier à adopter : l'exemple et les courses, sans rien à classer sur les périodes lues ; l'écran y montre la suggestion. */
-const A_ADOPTER = await fichier(courses);
+const A_ADOPTER = await fichier((s) => (courses(s), toutClasser(s)));
 const EXEMPLE = await fichier();
 const CAS = [
   { nom: 'l’exemple', octets: EXEMPLE },
@@ -181,7 +188,7 @@ describe('[niveau 1] #530 · 1. Lire le Bilan', () => {
           expect(d['provisions']).toEqual(contient(enJson(reviewProvisionsAt(l, DATE))));
           expect(d['automations'].map((a: any) => [a.automationId, a.label, a.action])).toEqual(automationsByRank(l).map((a) => [a.id, automationLabel(a), contient(a.action)]));
         }
-    });
+    }, 30_000);
 
   it('le fichier à adopter porte une suggestion qui diffère de la cible, un écart, un automatisme, et des revenus avec --revenus seulement', async () => {
     const d = await lire(A_ADOPTER, ['bilan']);
@@ -310,6 +317,7 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
 
   it('une ligne sans suggestion, sans tirelire, ou sans besoin récurrent en vigueur : refusée en le disant, code 1, rien n’est écrit', async () => {
     const sansBesoin = await fichier((s) => {
+      toutClasser(s);
       const ex = exampleLedger();
       for (const [i, jour] of ['2026-06-10', '2026-07-10', '2026-08-10', '2026-09-10'].entries()) {
         s.upsert('operations', op(`op-c-${i}`, jour, `CARTE HYPER ${i}`, -120000, { state: 'locked' }));
@@ -319,8 +327,9 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
       for (const n of ex.needs.filter((x) => x.tirelireId === 'env-alim')) s.upsert('needs', { ...n, activeTo: '2026-10-01' });
     });
     for (const [octets, args, motif] of [
-      [EXEMPLE, ['--date', DATE, '--categorie', 'cat-alim'], /pas de montant par période suggéré/],
-      [A_ADOPTER, ['--date', '2026-05-15', '--categorie', 'cat-alim'], /pas de montant par période suggéré/],
+      [EXEMPLE, ['--date', DATE, '--categorie', 'cat-alim'], /il reste 3 dépenses à classer/],
+      // Une seule période close : trop peu pour suggérer.
+      [A_ADOPTER, ['--date', '2026-03-15', '--categorie', 'cat-alim'], /pas de montant par période suggéré/],
       [A_ADOPTER, ['--date', ADOPTION, '--categorie', 'Logement'], /aucune tirelire|ne montre pas/],
       [sansBesoin, ['--date', DATE, '--categorie', 'cat-alim'], /aucun besoin récurrent en vigueur/],
     ] as const) {

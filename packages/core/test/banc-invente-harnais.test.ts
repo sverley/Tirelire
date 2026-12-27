@@ -18,6 +18,7 @@ import {
   amountWithinTolerance,
   CLES_TABLES_BUDGET,
   ecrireBudgetJson,
+  exampleBalancesAtPeriodStart,
   exampleLedger,
   labelMatcher,
   newProfileFromRows,
@@ -83,9 +84,15 @@ function lireExport(csv: string) {
 }
 
 describe('[niveau 4] #515 · A. le foyer du banc est celui de l’exemple', () => {
-  it('[niveau 4] point 2 : décalé, l’exemple ne change que ses dates d’ouverture et d’ancrage, toutes d’un même nombre de mois entiers', () => {
+  it('[niveau 4] point 2 : décalé, l’exemple ne change que ses soldes et ses dates d’ouverture, ceux de sa période en cours, et ses dates d’ancrage et de validité, toutes d’un même nombre de mois entiers', () => {
     const avant = tables(ecrireBudgetJson(sansOperations(exampleLedger())));
     const apres = tables(ecrireBudgetJson(exempleDecale()));
+    // Le foyer du banc commence où commence la période en cours de l'exemple, avec ses soldes de ce jour-là (#898).
+    const depart = exampleBalancesAtPeriodStart();
+    const soldeDe: Record<string, unknown> = {
+      ...Object.fromEntries([...depart.accounts].map(([id, v]) => [`${id}/opening_balance`, v])),
+      ...Object.fromEntries([...depart.tirelires].map(([id, v]) => [`${id}/opening_balances`, v])),
+    };
     expect(DECALAGE_MOIS % 1).toBe(0);
     for (const t of tablesJson(avant)) {
       expect(apres[t]!.map((r) => r.id), t).toEqual(avant[t]!.map((r) => r.id));
@@ -95,7 +102,11 @@ describe('[niveau 4] #515 · A. le foyer du banc est celui de l’exemple', () =
           if (k === 'periodicity') {
             const p = v as { anchorDate: string };
             expect(d[k], `${t}/${r.id}/${k}`).toEqual({ ...p, anchorDate: addMonths(p.anchorDate, DECALAGE_MOIS) });
-          } else if (/^(opening_date|active_from|active_to)$/.test(k) && typeof v === 'string' && v) {
+          } else if (`${r.id}/${k}` in soldeDe) {
+            expect(typeof d[k] === 'string' ? JSON.parse(d[k] as string) : d[k], `${t}/${r.id}/${k}`).toEqual(soldeDe[`${r.id}/${k}`]);
+          } else if (k === 'opening_date') {
+            expect(d[k], `${t}/${r.id}/${k}`).toBe(addMonths(depart.date, DECALAGE_MOIS));
+          } else if (/^(active_from|active_to)$/.test(k) && typeof v === 'string' && v) {
             expect(d[k], `${t}/${r.id}/${k}`).toBe(addMonths(v, DECALAGE_MOIS));
           } else expect(d[k], `${t}/${r.id}/${k}`).toEqual(v);
         }

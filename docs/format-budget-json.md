@@ -296,15 +296,15 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "id": "acc-principal",
       "name": "Compte courant",
       "kind": "principal",
-      "opening_balance": 234000,
-      "opening_date": "2026-08-27"
+      "opening_balance": 186936,
+      "opening_date": "2026-01-27"
     },
     {
       "id": "acc-livret",
       "name": "Livret A",
       "kind": "epargne",
-      "opening_balance": 481500,
-      "opening_date": "2026-08-27"
+      "opening_balance": 303000,
+      "opening_date": "2026-01-27"
     },
     {
       "id": "acc-enfants",
@@ -331,7 +331,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "name": "Livret jeune",
       "kind": "epargne",
       "opening_balance": 0,
-      "opening_date": "2026-08-27",
+      "opening_date": "2026-01-27",
       "active_to": "2026-06-30"
     }
   ],
@@ -350,10 +350,10 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "opening_balances": [
         {
           "accountId": "acc-livret",
-          "amount": 90000
+          "amount": 20000
         }
       ],
-      "opening_date": "2026-08-27"
+      "opening_date": "2026-01-28"
     },
     {
       "id": "env-auto",
@@ -369,10 +369,10 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "opening_balances": [
         {
           "accountId": "acc-livret",
-          "amount": 30000
+          "amount": 51500
         }
       ],
-      "opening_date": "2026-08-27"
+      "opening_date": "2026-01-28"
     },
     {
       "id": "env-vac",
@@ -388,10 +388,10 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "opening_balances": [
         {
           "accountId": "acc-livret",
-          "amount": 40000
+          "amount": 120000
         }
       ],
-      "opening_date": "2026-08-27"
+      "opening_date": "2026-01-28"
     },
     {
       "id": "env-precaution",
@@ -407,10 +407,10 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "opening_balances": [
         {
           "accountId": "acc-livret",
-          "amount": 320000
+          "amount": 110000
         }
       ],
-      "opening_date": "2026-08-27"
+      "opening_date": "2026-01-28"
     },
     {
       "id": "env-alim",
@@ -424,7 +424,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
         }
       ],
       "opening_balances": [],
-      "opening_date": "2026-08-28",
+      "opening_date": "2026-01-28",
       "rollover": [
         {
           "mode": "none"
@@ -443,7 +443,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
         }
       ],
       "opening_balances": [],
-      "opening_date": "2026-08-28",
+      "opening_date": "2026-01-28",
       "rollover": [
         {
           "mode": "none"
@@ -462,7 +462,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
         }
       ],
       "opening_balances": [],
-      "opening_date": "2026-08-28",
+      "opening_date": "2026-01-28",
       "rollover": [
         {
           "mode": "none"
@@ -500,7 +500,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
         }
       ],
       "opening_balances": [],
-      "opening_date": "2026-08-28",
+      "opening_date": "2026-01-28",
       "rollover": [
         {
           "mode": "none"
@@ -713,6 +713,24 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "nature": "expense"
     },
     {
+      "id": "cat-carburant",
+      "name": "Carburant",
+      "tirelire_id": "env-essence",
+      "nature": "expense"
+    },
+    {
+      "id": "cat-sorties",
+      "name": "Sorties",
+      "tirelire_id": "env-divers",
+      "nature": "expense"
+    },
+    {
+      "id": "cat-vacances",
+      "name": "Vacances",
+      "tirelire_id": "env-vac",
+      "nature": "expense"
+    },
+    {
       "id": "cat-logement",
       "name": "Logement",
       "nature": "expense"
@@ -744,7 +762,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-08-28"
+        "anchorDate": "2026-01-28"
       },
       "date_window_days": 3,
       "amount_tolerance": {
@@ -784,7 +802,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-09-05"
+        "anchorDate": "2026-02-05"
       },
       "date_window_days": 5,
       "label_pattern": "LOYER"
@@ -799,7 +817,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-09-05"
+        "anchorDate": "2026-02-05"
       },
       "date_window_days": 5,
       "label_pattern": "CAF"
@@ -814,7 +832,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-09-05"
+        "anchorDate": "2026-02-05"
       },
       "date_window_days": 3,
       "label_pattern": "ECHEANCE PRET",
@@ -830,7 +848,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-09-10"
+        "anchorDate": "2026-02-10"
       },
       "date_window_days": 3,
       "buffer_tirelire_id": "env-auto"
@@ -845,7 +863,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-09-12"
+        "anchorDate": "2026-02-12"
       },
       "date_window_days": 3
     },
@@ -859,7 +877,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-09-15"
+        "anchorDate": "2026-02-15"
       },
       "date_window_days": 4,
       "amount_tolerance": {
@@ -877,7 +895,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
       "periodicity": {
         "interval": 1,
         "unit": "month",
-        "anchorDate": "2026-08-28"
+        "anchorDate": "2026-01-28"
       },
       "date_window_days": 5,
       "amount_tolerance": {

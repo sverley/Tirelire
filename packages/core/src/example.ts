@@ -3,25 +3,335 @@
  * Sert aux tests, au bouton « charger l'exemple » de l'interface, et aux propositions de
  * l'assistant, qui n'ont pas d'autre source (D43).
  *
+ * Il a un **passé** (#898) : les comptes s'ouvrent au 27 janvier 2026, et le compte principal porte
+ * les opérations importées de sept périodes closes, classées et rapprochées du budget, puis celles du
+ * mois en cours, dont quelques-unes restent à traiter. Ce passé mène aux soldes de l'analyse : 2 340 €
+ * sur le compte principal et 4 815 € sur le livret au 27 août. Les opérations s'ajoutent librement :
+ * un test désigne celle qu'il lit par ce qu'elle est, jamais par son rang ni par leur nombre (D108).
+ *
  * Il porte aussi des **changements datés** (D51) : une révision déjà appliquée, deux à venir, un
  * besoin qui apparaît et une charge qui s'arrête. Tous sont placés hors de la période en cours,
  * si bien que le plan du 6 septembre est celui de l'analyse, au matelas près (D98 : 5 € de plus par
  * période) ; c'est en avançant de période en période qu'on les voit prendre effet.
  */
-import type { ISODate, Ledger } from './model.js';
+import type { Cents, Id, ISODate, Ledger, Operation } from './model.js';
 import { emptyLedger, shortfallAnswerId } from './model.js';
 import { euros } from './money.js';
-import { normalizeLabel } from './ids.js';
+import { normalizeLabel, partKey } from './ids.js';
+import { flowVentilation } from './matching.js';
+import { copiedVentilation } from './copies.js';
 
 /** La date de lecture à laquelle l'exemple se montre : celle que l'application prend après l'avoir chargé. */
 export const JOUR_DE_L_EXEMPLE: ISODate = '2026-09-06';
 
+/** La veille du passé : les comptes y portent leur solde de départ. */
+const OUVERTURE: ISODate = '2026-01-27';
+/** Le premier jour de la première période du passé : les tirelires y sont dotées pour la première fois. */
+const DEBUT_DU_PASSE: ISODate = '2026-01-28';
+
+type Occurrence = [date: ISODate, prevue: ISODate, montant?: number];
+type Depense = [date: ISODate, libelle: string, montant: number];
+
+/** Le 28 de chaque mois, de janvier à août, avec le nom du mois : la paie et l'ordre permanent. */
+const FINS_DE_MOIS: Array<[date: ISODate, mois: string]> = [
+  ['2026-01-28', 'JANVIER'],
+  ['2026-02-28', 'FEVRIER'],
+  ['2026-03-28', 'MARS'],
+  ['2026-04-28', 'AVRIL'],
+  ['2026-05-28', 'MAI'],
+  ['2026-06-28', 'JUIN'],
+  ['2026-07-28', 'JUILLET'],
+  ['2026-08-28', 'AOUT'],
+];
+
+/**
+ * Les revenus et les charges fixes du relevé, flux par flux : la date de l'opération, celle de
+ * l'occurrence qu'elle rapproche, et son montant quand il diffère de celui du flux.
+ */
+const FLUX_DU_RELEVE: Array<{ flux: Id; cle: string; libelle: string; occurrences: Occurrence[] }> = [
+  {
+    flux: 'flow-loyer',
+    cle: 'loyer',
+    libelle: 'VIR LOYER DU LOCATAIRE',
+    occurrences: [
+      ['2026-02-05', '2026-02-05'],
+      ['2026-03-06', '2026-03-05'],
+      ['2026-04-05', '2026-04-05'],
+      ['2026-05-07', '2026-05-05'],
+      ['2026-06-05', '2026-06-05'],
+      ['2026-07-04', '2026-07-05'],
+      ['2026-08-05', '2026-08-05'],
+      ['2026-09-04', '2026-09-05'],
+    ],
+  },
+  {
+    // Celles de septembre sont arrivées sur le compte de Marie : le relevé s'arrête en août.
+    flux: 'flow-caf',
+    cle: 'allocations',
+    libelle: 'VIR CAF ALLOCATIONS FAMILIALES',
+    occurrences: [
+      ['2026-02-05', '2026-02-05'],
+      ['2026-03-05', '2026-03-05'],
+      ['2026-04-07', '2026-04-05'],
+      ['2026-05-05', '2026-05-05'],
+      ['2026-06-05', '2026-06-05'],
+      ['2026-07-06', '2026-07-05'],
+      ['2026-08-05', '2026-08-05'],
+    ],
+  },
+  {
+    flux: 'flow-credit',
+    cle: 'credit',
+    libelle: 'ECHEANCE PRET IMMOBILIER',
+    occurrences: [
+      ['2026-02-05', '2026-02-05'],
+      ['2026-03-05', '2026-03-05'],
+      ['2026-04-05', '2026-04-05'],
+      ['2026-05-05', '2026-05-05'],
+      ['2026-06-05', '2026-06-05'],
+      ['2026-07-05', '2026-07-05'],
+      ['2026-08-05', '2026-08-05'],
+      ['2026-09-05', '2026-09-05'],
+    ],
+  },
+  {
+    flux: 'flow-assur-hab',
+    cle: 'assurance-habitation',
+    libelle: 'PRELEVEMENT ASSURANCE HABITATION',
+    occurrences: [
+      ['2026-02-10', '2026-02-10'],
+      ['2026-03-10', '2026-03-10'],
+      ['2026-04-10', '2026-04-10'],
+      ['2026-05-11', '2026-05-10'],
+      ['2026-06-10', '2026-06-10'],
+      ['2026-07-10', '2026-07-10'],
+      ['2026-08-10', '2026-08-10'],
+    ],
+  },
+  {
+    flux: 'flow-internet',
+    cle: 'internet',
+    libelle: 'PRELEVEMENT INTERNET ET MOBILES',
+    occurrences: [
+      ['2026-02-12', '2026-02-12'],
+      ['2026-03-12', '2026-03-12'],
+      ['2026-04-13', '2026-04-12'],
+      ['2026-05-12', '2026-05-12'],
+      ['2026-06-12', '2026-06-12'],
+      ['2026-07-13', '2026-07-12'],
+      ['2026-08-12', '2026-08-12'],
+    ],
+  },
+  {
+    // La facture suit la saison ; le budget en porte la moyenne.
+    flux: 'flow-electricite',
+    cle: 'electricite',
+    libelle: 'PRELEVEMENT ELECTRICITE',
+    occurrences: [
+      ['2026-02-16', '2026-02-15', -187.4],
+      ['2026-03-16', '2026-03-15', -176.25],
+      ['2026-04-15', '2026-04-15', -158.9],
+      ['2026-05-15', '2026-05-15', -141.6],
+      ['2026-06-15', '2026-06-15', -128.35],
+      ['2026-07-15', '2026-07-15', -124.7],
+      ['2026-08-17', '2026-08-15', -131.8],
+    ],
+  },
+];
+
+/** Les dépenses du relevé classées à la main, par catégorie ; la tirelire est celle de la catégorie (D32). */
+const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire: Id; cle: string; depenses: Depense[] }> = [
+  {
+    categorie: 'cat-alim',
+    tirelire: 'env-alim',
+    cle: 'courses',
+    depenses: [
+      ['2026-01-31', 'CARTE SUPERMARCHE COURSES', 262.18],
+      ['2026-02-07', 'CARTE MARCHE FRUITS ET LEGUMES', 118.4],
+      ['2026-02-14', 'CARTE DRIVE COURSES', 254.36],
+      ['2026-02-21', 'CARTE SUPERMARCHE COURSES', 247.92],
+      ['2026-03-02', 'CARTE SUPERMARCHE COURSES', 271.05],
+      ['2026-03-09', 'CARTE MARCHE FRUITS ET LEGUMES', 124.6],
+      ['2026-03-16', 'CARTE DRIVE COURSES', 249.73],
+      ['2026-03-23', 'CARTE SUPERMARCHE COURSES', 258.41],
+      ['2026-03-31', 'CARTE SUPERMARCHE COURSES', 256.8],
+      ['2026-04-04', 'CARTE BOUCHERIE REPAS DE PAQUES', 131.25],
+      ['2026-04-14', 'CARTE DRIVE COURSES', 243.17],
+      ['2026-04-22', 'CARTE SUPERMARCHE COURSES', 252.64],
+      ['2026-05-02', 'CARTE SUPERMARCHE COURSES', 268.32],
+      ['2026-05-09', 'CARTE MARCHE FRUITS ET LEGUMES', 127.9],
+      ['2026-05-16', 'CARTE DRIVE COURSES', 251.44],
+      ['2026-05-23', 'CARTE SUPERMARCHE COURSES', 245.19],
+      ['2026-05-30', 'CARTE SUPERMARCHE COURSES', 259.76],
+      ['2026-06-06', 'CARTE MARCHE FRUITS ET LEGUMES', 133.5],
+      ['2026-06-13', 'CARTE DRIVE COURSES', 248.08],
+      ['2026-06-20', 'CARTE SUPERMARCHE COURSES', 254.27],
+      ['2026-06-29', 'CARTE SUPERMARCHE COURSES', 264.91],
+      ['2026-07-06', 'CARTE SUPERETTE DU LIEU DE VACANCES', 139.85],
+      ['2026-07-18', 'CARTE DRIVE COURSES', 253.6],
+      ['2026-07-25', 'CARTE SUPERMARCHE COURSES', 250.33],
+      ['2026-08-01', 'CARTE SUPERMARCHE COURSES', 257.42],
+      ['2026-08-08', 'CARTE MARCHE FRUITS ET LEGUMES', 122.7],
+      ['2026-08-14', 'CARTE DRIVE COURSES', 246.95],
+      ['2026-08-22', 'CARTE SUPERMARCHE COURSES', 251.88],
+      ['2026-08-31', 'CARTE SUPERMARCHE COURSES', 243.6],
+    ],
+  },
+  {
+    categorie: 'cat-carburant',
+    tirelire: 'env-essence',
+    cle: 'carburant',
+    depenses: [
+      ['2026-02-03', 'CARTE STATION SERVICE CARBURANT', 98.2],
+      ['2026-02-18', 'CARTE STATION SERVICE CARBURANT', 101.35],
+      ['2026-03-04', 'CARTE STATION SERVICE CARBURANT', 96.7],
+      ['2026-03-19', 'CARTE STATION SERVICE CARBURANT', 99.85],
+      ['2026-04-02', 'CARTE STATION SERVICE CARBURANT', 102.4],
+      ['2026-04-20', 'CARTE STATION SERVICE CARBURANT', 100.15],
+      ['2026-05-04', 'CARTE STATION SERVICE CARBURANT', 97.6],
+      ['2026-05-20', 'CARTE STATION SERVICE CARBURANT', 95.45],
+      ['2026-06-03', 'CARTE STATION SERVICE CARBURANT', 99.3],
+      ['2026-06-18', 'CARTE STATION SERVICE CARBURANT', 103.1],
+      ['2026-07-03', 'CARTE STATION SERVICE CARBURANT', 104.25],
+      ['2026-07-21', 'CARTE STATION SERVICE CARBURANT', 98.65],
+      ['2026-08-04', 'CARTE STATION SERVICE CARBURANT', 94.8],
+      ['2026-08-20', 'CARTE STATION SERVICE CARBURANT', 97.9],
+      ['2026-09-02', 'CARTE STATION SERVICE CARBURANT', 96.35],
+    ],
+  },
+  {
+    // Près de 300 € par période, ce que le budget y mettait : à 250 €, il faut lever le pied (« Train de vie à tenir »).
+    categorie: 'cat-sorties',
+    tirelire: 'env-divers',
+    cle: 'sorties',
+    depenses: [
+      ['2026-02-08', 'CARTE RESTAURANT EN FAMILLE', 146.5],
+      ['2026-02-20', 'CARTE THEATRE PLACES POUR QUATRE', 152],
+      ['2026-03-13', 'CARTE RESTAURANT ENTRE AMIS', 138.4],
+      ['2026-03-22', 'CARTE CADEAU ANNIVERSAIRE', 154.9],
+      ['2026-04-11', 'CARTE PARC D ATTRACTIONS', 168],
+      ['2026-04-25', 'CARTE RESTAURANT EN FAMILLE', 129.7],
+      ['2026-05-10', 'CARTE CONCERT PLACES POUR DEUX', 136],
+      ['2026-05-24', 'CARTE RESTAURANT ENTRE AMIS', 157.2],
+      ['2026-06-07', 'CARTE ZOO ENTREES EN FAMILLE', 124],
+      ['2026-06-21', 'CARTE CADEAU ANNIVERSAIRE', 169.9],
+      ['2026-07-14', 'CARTE RESTAURANT EN FAMILLE', 151.8],
+      ['2026-07-24', 'CARTE SPORTS NAUTIQUES LOCATION', 145],
+      ['2026-08-09', 'CARTE AQUARIUM ENTREES EN FAMILLE', 132],
+      ['2026-08-23', 'CARTE RESTAURANT EN FAMILLE', 163.6],
+    ],
+  },
+  {
+    categorie: 'cat-sante',
+    tirelire: 'env-sante',
+    cle: 'sante',
+    depenses: [
+      ['2026-02-11', 'CARTE DENTISTE CONTROLE ANNUEL', 92],
+      ['2026-03-20', 'CARTE PHARMACIE', 104.3],
+      ['2026-04-16', 'CARTE OPTICIEN LENTILLES', 108],
+      ['2026-05-18', 'CARTE DERMATOLOGUE CONSULTATION', 95],
+      ['2026-06-24', 'CARTE PHARMACIE TROUSSE DE VACANCES', 103.75],
+      ['2026-07-22', 'CARTE KINESITHERAPEUTE', 96],
+      ['2026-08-19', 'CARTE PEDIATRE VISITE DE RENTREE', 101],
+    ],
+  },
+  {
+    // La provision des vacances paie celles de l'été ; le retour du livret couvre ce qu'il en portait.
+    categorie: 'cat-vacances',
+    tirelire: 'env-vac',
+    cle: 'vacances',
+    depenses: [
+      ['2026-07-01', 'CARTE LOCATION MAISON DE VACANCES', 1650],
+      ['2026-07-02', 'CARTE BILLETS DE TRAIN VACANCES', 550],
+    ],
+  },
+  {
+    // L'échéance de mars, que sa tirelire a payée : la prochaine est en mars 2027.
+    categorie: 'cat-assurance',
+    tirelire: 'env-auto',
+    cle: 'assurance-auto',
+    depenses: [['2026-03-05', 'PRELEVEMENT ASSURANCE AUTO ANNUELLE', 600]],
+  },
+];
+
+/** Les dépenses que personne n'a encore classées : leur libellé le permet. */
+const A_TRAITER: Depense[] = [
+  ['2026-09-03', 'CARTE DRIVE COURSES', 187.35],
+  ['2026-09-04', 'CARTE RESTAURANT EN FAMILLE', 84.5],
+  ['2026-09-05', 'CARTE PHARMACIE', 23.8],
+];
+
+/** Les virements du livret et vers lui que l'ordre permanent ne fait pas, chacun ventilé sur ses tirelires. */
+const VIREMENTS_DU_LIVRET: Array<{ date: ISODate; libelle: string; cle: string; parts: Array<[tirelire: Id, montant: number]> }> = [
+  { date: '2026-03-04', libelle: 'VIR DU LIVRET A POUR ASSURANCE AUTO', cle: 'retour-assurance-auto', parts: [['env-auto', 600]] },
+  { date: '2026-06-30', libelle: 'VIR DU LIVRET A POUR VACANCES', cle: 'retour-vacances', parts: [['env-vac', 1900]] },
+  // L'ordre vire 55 € de moins que ce que le budget demande au livret : ce complément rattrape l'écart.
+  { date: '2026-08-25', libelle: 'VIR VERS LIVRET A COMPLEMENT', cle: 'complement-livret', parts: [['env-vac', -50], ['env-auto', -35]] },
+];
+
+/** Le relevé du compte principal, du 28 janvier au 5 septembre 2026. Tout y est inventé (D84, D89). */
+function importerLeReleve(l: Ledger): void {
+  const importee = (id: Id, date: ISODate, label: string, amount: Cents, reste: Partial<Operation>): Operation => {
+    const o: Operation = { id, accountId: 'acc-principal', origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount, state: 'locked', ...reste };
+    l.operations.push(o);
+    return o;
+  };
+  /** L'opération rapproche l'occurrence, et prend la ventilation du flux, comme à l'import (D12, D24). */
+  const rapprochee = (fluxId: Id, id: Id, date: ISODate, prevue: ISODate, label: string, amount?: Cents): void => {
+    const f = l.plannedFlows.find((x) => x.id === fluxId)!;
+    const o = importee(id, date, label, amount ?? f.amount, {
+      state: 'reconciled',
+      plannedFlowId: f.id,
+      plannedDate: prevue,
+      ...(f.kind === 'transfer' ? { transferAccountId: f.counterpartAccountId! } : {}),
+    });
+    l.subOperations.push(...flowVentilation(l, f, id, { amount: o.amount, date, occurrence: prevue }));
+  };
+  /** L'opération est classée à la main, donc verrouillée (D22). */
+  const classee = (id: Id, date: ISODate, label: string, amount: Cents, parts: Array<{ categoryId?: Id; tirelireId?: Id; amount: Cents }>, reste: Partial<Operation> = {}): void => {
+    importee(id, date, label, amount, reste);
+    parts.forEach(({ amount: part, ...cible }, i) => l.subOperations.push({ id: partKey(id, i), operationId: id, ...cible, share: { kind: 'fixed', amount: part } }));
+  };
+
+  for (const [date, mois] of FINS_DE_MOIS) {
+    rapprochee('flow-salaire', `op-salaire-${date.slice(5, 7)}`, date, date, `VIR SALAIRE ${mois}`);
+    rapprochee('flow-vir-livret', `op-ordre-livret-${date.slice(5, 7)}`, date, date, 'VIR PERM TIRELIRE LIVRET A');
+  }
+  for (const { flux, cle, libelle, occurrences } of FLUX_DU_RELEVE)
+    for (const [date, prevue, montant] of occurrences) rapprochee(flux, `op-${cle}-${prevue.slice(5, 7)}`, date, prevue, libelle, montant === undefined ? undefined : euros(montant));
+  for (const { categorie, tirelire, cle, depenses } of DEPENSES_DU_RELEVE)
+    for (const [date, libelle, montant] of depenses)
+      classee(`op-${cle}-${date.slice(5)}`, date, libelle, euros(-montant), [{ categoryId: categorie, tirelireId: tirelire, amount: euros(-montant) }]);
+  for (const { date, libelle, cle, parts } of VIREMENTS_DU_LIVRET)
+    classee(
+      `op-${cle}`,
+      date,
+      libelle,
+      parts.reduce((s, [, montant]) => s + euros(montant), 0),
+      parts.map(([tirelireId, montant]) => ({ categoryId: 'cat-transfert', tirelireId, amount: euros(montant) })),
+      { transferAccountId: 'acc-livret' },
+    );
+  // La dépense exceptionnelle du passé : ce que le budget laissait de marge l'a payée. Ponctuelle, elle n'entre dans aucune moyenne (D22).
+  classee('op-chaudiere', '2026-06-12', 'VIR CHAUFFAGISTE REMPLACEMENT CHAUDIERE', euros(-5400), [{ categoryId: 'cat-logement', amount: euros(-5400) }], { oneOff: true });
+
+  // Le virement vers la carte des enfants : la saisie l'annonçait (`op-vir-enfants`), le relevé la rapproche, et en prend la ventilation une fois la saisie posée (D88).
+  classee('op-vir-enfants-releve', '2026-08-28', 'VIR PERM TIRELIRE CARTE ENFANTS', euros(-200), [], {
+    state: 'reconciled',
+    transferAccountId: 'acc-enfants',
+    resumedOperationId: 'op-vir-enfants',
+  });
+
+  for (const [date, libelle, montant] of A_TRAITER) importee(`op-a-traiter-${date.slice(5)}`, date, libelle, euros(-montant), { state: 'untreated' });
+}
+
 export function exampleLedger(): Ledger {
   const l = emptyLedger({ principalCushion: euros(600), periodStartDay: 28 });
 
+  // Les comptes et les tirelires s'ouvrent au début du passé ; la carte des enfants, sa tirelire et le
+  // compte de Marie, à la rentrée. Les soldes de l'analyse sont ceux du 27 août, au bout de ce passé.
   l.accounts.push(
-    { id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(2340), openingDate: '2026-08-27' },
-    { id: 'acc-livret', name: 'Livret A', kind: 'epargne', openingBalance: euros(4815), openingDate: '2026-08-27' },
+    { id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: euros(1869.36), openingDate: OUVERTURE },
+    { id: 'acc-livret', name: 'Livret A', kind: 'epargne', openingBalance: euros(3030), openingDate: OUVERTURE },
     {
       id: 'acc-enfants',
       name: 'Carte enfants',
@@ -49,21 +359,21 @@ export function exampleLedger(): Ledger {
       name: 'Livret jeune',
       kind: 'epargne',
       openingBalance: 0,
-      openingDate: '2026-08-27',
+      openingDate: OUVERTURE,
       activeTo: '2026-06-30',
     },
   );
 
   l.tirelires.push(
-    { id: 'env-tf', name: 'Taxe foncière', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(900) }], openingDate: '2026-08-27' },
-    { id: 'env-auto', name: 'Assurance auto', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(300) }], openingDate: '2026-08-27' },
-    { id: 'env-vac', name: 'Vacances', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(400) }], openingDate: '2026-08-27' },
-    { id: 'env-precaution', name: 'Épargne de précaution', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(3200) }], openingDate: '2026-08-27' },
-    { id: 'env-alim', name: 'Alimentation', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
-    { id: 'env-essence', name: 'Essence', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
-    { id: 'env-divers', name: 'Divers et sorties', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
+    { id: 'env-tf', name: 'Taxe foncière', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(200) }], openingDate: DEBUT_DU_PASSE },
+    { id: 'env-auto', name: 'Assurance auto', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(515) }], openingDate: DEBUT_DU_PASSE },
+    { id: 'env-vac', name: 'Vacances', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(1200) }], openingDate: DEBUT_DU_PASSE },
+    { id: 'env-precaution', name: 'Épargne de précaution', placement: [{ accountId: 'acc-livret', share: { kind: 'variable' } }], openingBalances: [{ accountId: 'acc-livret', amount: euros(1100) }], openingDate: DEBUT_DU_PASSE },
+    { id: 'env-alim', name: 'Alimentation', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT_DU_PASSE, rollover: [{ mode: 'none' }] },
+    { id: 'env-essence', name: 'Essence', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT_DU_PASSE, rollover: [{ mode: 'none' }] },
+    { id: 'env-divers', name: 'Divers et sorties', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT_DU_PASSE, rollover: [{ mode: 'none' }] },
     { id: 'env-enfants', name: 'Enfants et loisirs', placement: [{ accountId: 'acc-enfants', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'unlimited' }] },
-    { id: 'env-sante', name: 'Santé', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: '2026-08-28', rollover: [{ mode: 'none' }] },
+    { id: 'env-sante', name: 'Santé', placement: [{ accountId: 'acc-principal', share: { kind: 'variable' } }], openingBalances: [], openingDate: DEBUT_DU_PASSE, rollover: [{ mode: 'none' }] },
   );
 
   const monthlyNeed = (anchor: string) => ({ interval: 1, unit: 'month' as const, anchorDate: anchor });
@@ -88,7 +398,7 @@ export function exampleLedger(): Ledger {
   // ------------------------------------------------------------------------
 
   // Révision déjà faite : « Divers et sorties » était à 300 € et a été ramené à 250 € au 28 août.
-  // La version close reste lisible dans l'écran Tirelires et ne dote plus rien.
+  // La version close reste lisible dans l'écran Tirelires : elle a doté les sept périodes d'avant.
   l.needs.push(
     { id: 'need-divers-avant', tirelireId: 'env-divers', kind: 'recurring', amount: euros(300), periodicity: monthlyNeed('2026-01-28'), priority: 40, activeTo: '2026-08-27' },
     { id: 'need-divers', tirelireId: 'env-divers', kind: 'recurring', amount: euros(250), periodicity: monthlyNeed('2026-08-28'), priority: 40, activeFrom: '2026-08-28' },
@@ -128,6 +438,10 @@ export function exampleLedger(): Ledger {
     { id: 'cat-alim', name: 'Alimentation', nature: 'expense', tirelireId: 'env-alim' },
     { id: 'cat-sante', name: 'Santé', nature: 'expense', tirelireId: 'env-sante' },
     { id: 'cat-enfants', name: 'Enfants', nature: 'expense', tirelireId: 'env-enfants' },
+    // Celles que demande le classement du passé (#898), chacune liée à sa tirelire.
+    { id: 'cat-carburant', name: 'Carburant', nature: 'expense', tirelireId: 'env-essence' },
+    { id: 'cat-sorties', name: 'Sorties', nature: 'expense', tirelireId: 'env-divers' },
+    { id: 'cat-vacances', name: 'Vacances', nature: 'expense', tirelireId: 'env-vac' },
     { id: 'cat-logement', name: 'Logement', nature: 'expense' },
     { id: 'cat-assurance', name: 'Assurances', nature: 'expense' },
     { id: 'cat-abos', name: 'Abonnements', nature: 'expense' },
@@ -143,7 +457,7 @@ export function exampleLedger(): Ledger {
       amount: euros(3400),
       accountId: 'acc-principal',
       action: { categoryId: 'cat-salaire' },
-      periodicity: monthly('2026-08-28'),
+      periodicity: monthly('2026-01-28'),
       dateWindowDays: 3,
       amountTolerance: { pct: 10 },
       labelPattern: 'VIR(EMENT)? .*SALAIRE',
@@ -173,7 +487,7 @@ export function exampleLedger(): Ledger {
       amount: euros(700),
       accountId: 'acc-principal',
       action: { categoryId: 'cat-loyer' },
-      periodicity: monthly('2026-09-05'),
+      periodicity: monthly('2026-02-05'),
       dateWindowDays: 5,
       labelPattern: 'LOYER',
     },
@@ -184,7 +498,7 @@ export function exampleLedger(): Ledger {
       amount: euros(100),
       accountId: 'acc-principal',
       action: { categoryId: 'cat-alloc' },
-      periodicity: monthly('2026-09-05'),
+      periodicity: monthly('2026-02-05'),
       dateWindowDays: 5,
       labelPattern: 'CAF',
     },
@@ -195,7 +509,7 @@ export function exampleLedger(): Ledger {
       amount: euros(-950),
       accountId: 'acc-principal',
       action: { categoryId: 'cat-logement' },
-      periodicity: monthly('2026-09-05'),
+      periodicity: monthly('2026-02-05'),
       dateWindowDays: 3,
       labelPattern: 'ECHEANCE PRET',
       // Dernière échéance le 5 décembre : à partir de janvier, 950 € cessent de partir. C'est le
@@ -209,7 +523,7 @@ export function exampleLedger(): Ledger {
       amount: euros(-45),
       accountId: 'acc-principal',
       action: { categoryId: 'cat-assurance' },
-      periodicity: monthly('2026-09-10'),
+      periodicity: monthly('2026-02-10'),
       dateWindowDays: 3,
       bufferTirelireId: 'env-auto',
     },
@@ -220,7 +534,7 @@ export function exampleLedger(): Ledger {
       amount: euros(-75),
       accountId: 'acc-principal',
       action: { categoryId: 'cat-abos' },
-      periodicity: monthly('2026-09-12'),
+      periodicity: monthly('2026-02-12'),
       dateWindowDays: 3,
     },
     {
@@ -230,7 +544,7 @@ export function exampleLedger(): Ledger {
       amount: euros(-150),
       accountId: 'acc-principal',
       action: { categoryId: 'cat-logement' },
-      periodicity: monthly('2026-09-15'),
+      periodicity: monthly('2026-02-15'),
       dateWindowDays: 4,
       amountTolerance: { pct: 30 },
       variable: true,
@@ -249,10 +563,9 @@ export function exampleLedger(): Ledger {
        * cela ne se verrait pas sur un ordre déjà juste. L'écart grandit encore en janvier, quand
        * l'épargne de précaution reprend la mensualité du crédit (D51).
        *
-       * Rien n'est viré dans l'exemple : aucune opération ne lui correspond, comme aucun relevé
-       * n'y est importé. Le budget se lit et se construit sans banque (D57) ; en ajouter une
-       * exécution reviendrait à retrancher 600 € de ce que le plan demande, et le plan du
-       * 6 septembre ne serait plus celui de l'analyse.
+       * La banque l'exécute chaque mois depuis janvier, le 28 août compris : ses opérations le
+       * rapprochent. Ce que le budget demande n'en dépend pas (D96) ; seul ce qui reste à virer baisse,
+       * à 90 € en septembre, le lissage de la taxe foncière compris.
        */
       id: 'flow-vir-livret',
       name: 'Virement Livret A',
@@ -260,7 +573,7 @@ export function exampleLedger(): Ledger {
       amount: euros(-600),
       accountId: 'acc-principal',
       counterpartAccountId: 'acc-livret',
-      periodicity: monthly('2026-08-28'),
+      periodicity: monthly('2026-01-28'),
       dateWindowDays: 5,
       labelPattern: 'TIRELIRE LIVRET A',
       amountTolerance: { pct: 20 },
@@ -286,21 +599,11 @@ export function exampleLedger(): Ledger {
     },
   );
 
-  // Le salaire d'août est arrivé sur le compte principal ; puis les opérations manuelles des comptes tiers (§10).
+  importerLeReleve(l);
+
+  // Les opérations saisies : celles des comptes tiers (§10), et le virement vers la carte des enfants,
+  // saisi avant que le relevé l'apporte (`op-vir-enfants-releve` le rapproche).
   l.operations.push(
-    {
-      id: 'op-salaire-08',
-      accountId: 'acc-principal',
-      origin: 'manual',
-      date: '2026-08-28',
-      label: 'VIR SALAIRE AOUT',
-      normalizedLabel: 'VIR SALAIRE AOUT',
-      amount: euros(3400),
-      state: 'reconciled',
-      // Il reprend l'opération prévue du salaire au 28 août, désignée par son flux et sa date (D88).
-      plannedFlowId: 'flow-salaire',
-      plannedDate: '2026-08-28',
-    },
     {
       id: 'op-dentiste',
       accountId: 'acc-marie',
@@ -354,13 +657,13 @@ export function exampleLedger(): Ledger {
     },
   );
   l.subOperations.push(
-    { id: 'al-salaire-08', operationId: 'op-salaire-08', categoryId: 'cat-salaire', share: { kind: 'fixed', amount: euros(3400) } },
     { id: 'al-dentiste', operationId: 'op-dentiste', categoryId: 'cat-sante', tirelireId: 'env-sante', share: { kind: 'fixed', amount: euros(-80) } },
     { id: 'al-caf-marie', operationId: 'op-caf-marie', categoryId: 'cat-alloc', share: { kind: 'fixed', amount: euros(100) } },
     { id: 'al-vir-enfants', operationId: 'op-vir-enfants', categoryId: 'cat-transfert', tirelireId: 'env-enfants', share: { kind: 'fixed', amount: euros(-200) } },
     { id: 'al-enfants-1', operationId: 'op-enfants-1', categoryId: 'cat-enfants', tirelireId: 'env-enfants', share: { kind: 'fixed', amount: euros(-146) } },
     { id: 'al-enfants-2', operationId: 'op-enfants-2', categoryId: 'cat-enfants', tirelireId: 'env-enfants', share: { kind: 'fixed', amount: euros(-90) } },
   );
+  l.subOperations.push(...copiedVentilation(l.subOperations, 'op-vir-enfants', 'op-vir-enfants-releve'));
 
   /*
    * Le lissage décidé de la taxe foncière (principe 1.4, D88, #184). 900 € sont retenus pour 1 200 €

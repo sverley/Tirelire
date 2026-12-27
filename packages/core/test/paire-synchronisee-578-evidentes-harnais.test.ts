@@ -37,6 +37,7 @@ import {
   type Operation,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const [P, V, JOUR] = ['acc-principal', 'acc-livret', '2026-10-20'];
 const op = (l: Ledger, id: Id, date: string, label: string, amount: number, plus: Partial<Operation> = {}) =>
@@ -60,7 +61,7 @@ const permutations = <T>(x: T[]): T[][] => (x.length < 2 ? [x] : x.flatMap((v, i
 
 /** Une dépense, un revenu, et un virement interne dont chaque côté vient de deux sources. */
 function melange(verrous = 0, autre = 0): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
   op(l, 'dep-a', '2026-10-05', 'Epicerie Exemple', -5420);
   op(l, 'dep-b', '2026-10-06', 'CB EPICERIE EXEMPLE', -5420);
   op(l, 'rev-a', '2026-10-07', 'VIR EMPLOYEUR EXEMPLE', 200000);
@@ -119,7 +120,7 @@ describe('[niveau 1] #578 · 12. les paires évidentes ensemble', () => {
 
   it('[niveau 2] évidente : reconnue seule, sans classement à choisir, sans copie ; les autres s’acceptent seules', () => {
     const cas = (prepare: (l: Ledger) => void) => {
-      const l = exampleLedger();
+      const l = exempleSansReleve();
       op(l, 'a', '2026-10-05', 'Epicerie Exemple', -5420);
       op(l, 'b', '2026-10-06', 'CB EPICERIE EXEMPLE', -5420);
       prepare(l);

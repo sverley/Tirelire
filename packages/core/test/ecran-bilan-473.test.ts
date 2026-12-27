@@ -155,11 +155,11 @@ describe('[niveau 4] #473 · point 3 — À ajuster', () => {
     expect(a.warnings.every((w) => (BALANCE_WARNING_CODES as readonly string[]).includes(w.code))).toBe(true);
   });
 
-  it('le nombre : un point par échéance sans réponse, par manque, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement', () => {
+  it('le nombre : un point par échéance sans réponse, par manque, par train de vie, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement', () => {
     for (const l of [exampleLedger(), sansReponse()]) {
       const a = readToAdjust(l, LECTURE);
       const attendu =
-        a.dueDates.filter((d) => !d.answer).length + a.shortfalls.length + a.proposals.filter((p) => !p.answer).length + a.transfers.accounts.length + a.transfers.otherGaps.length + a.warnings.length;
+        a.dueDates.filter((d) => !d.answer).length + a.shortfalls.length + a.lifestyle.length + a.proposals.filter((p) => !p.answer).length + a.transfers.accounts.length + a.transfers.otherGaps.length + a.warnings.length;
       expect(a.count).toBe(attendu);
     }
     // Le lissage décidé de l'exemple n'est pas un point ; sans lui, l'échéance de la taxe foncière en est un.

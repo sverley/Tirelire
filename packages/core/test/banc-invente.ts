@@ -4,8 +4,9 @@
  *
  * Adossé, non étendu (point 1) : le budget est celui de l'exemple, tiré de lui et non recopié ; ses
  * dates se décalent toutes de `DECALAGE_MOIS` mois (point 2) ; ce que les difficultés demandent et que
- * l'exemple ne porte pas s'y ajoute ici, et se déclare dans `ECARTS` (point 3). L'exemple ne change pas
- * (point 4).
+ * l'exemple ne porte pas s'y ajoute ici, et se déclare dans `ECARTS` (point 3). Le banc prolonge
+ * l'exemple sans le changer : il part de ses soldes au début de sa période en cours, sans son passé
+ * importé (#898), et fabrique son propre historique.
  *
  * Déterministe : tout l'aléa vient de la graine (`bancInvente(graine)`), rien de la date du jour.
  * Aucun relevé n'est versionné (D84) : les exports se rendent en mémoire. Noms, libellés, numéros et
@@ -22,6 +23,7 @@ import {
   diffDays,
   ecrireBudgetJson,
   euros,
+  exampleBalancesAtPeriodStart,
   exampleLedger,
   MONTHS_FR,
   occurrencesBetween,
@@ -42,7 +44,7 @@ import {
 export const DECALAGE_MOIS = 12;
 /** La graine des tests du banc. */
 export const GRAINE = 515;
-/** Premier jour de l'historique : le début de la première période de paie (le 28), au lendemain de l'ouverture des comptes. */
+/** Premier jour de l'historique : le début de la période de paie (le 28) où l'exemple en est, au lendemain de l'ouverture des comptes du banc. */
 export const DEBUT: ISODate = '2027-08-28';
 /** Treize périodes d'apprentissage. */
 export const FIN_APPRENTISSAGE: ISODate = '2028-09-27';
@@ -162,9 +164,16 @@ function decaler<T>(v: T): T {
   return v;
 }
 
-/** Le budget de l'exemple, sans ses opérations, ses dates décalées de `DECALAGE_MOIS` mois (points 1 et 2). */
+/**
+ * Le budget de l'exemple, sans ses opérations, ses dates décalées de `DECALAGE_MOIS` mois (points 1 et 2).
+ * Ses comptes et ses tirelires s'y ouvrent avec ce que l'exemple a au début de sa période en cours, avant
+ * sa dotation : le passé qui y a mené (#898) reste à l'exemple.
+ */
 export function exempleDecale(): Ledger {
   const l = exampleLedger();
+  const soldes = exampleBalancesAtPeriodStart(l);
+  for (const a of l.accounts) Object.assign(a, { openingBalance: soldes.accounts.get(a.id)!, openingDate: soldes.date });
+  for (const t of l.tirelires) Object.assign(t, { openingBalances: soldes.tirelires.get(t.id)!, openingDate: soldes.date });
   l.operations = [];
   l.subOperations = [];
   l.shortfallAnswers = [];
