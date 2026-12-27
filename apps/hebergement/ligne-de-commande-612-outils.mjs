@@ -81,7 +81,7 @@ export function preparer() {
     ecrire('remplacer-donnees', 'budget.sqlite', '--par-exemple');
     writeFileSync(path.join(donnees, 'releve.csv'), RELEVE);
     writeFileSync(path.join(donnees, 'releve.ofx'), OFX);
-    const XLSX = requis('xlsx');
+    const XLSX = requis('@e965/xlsx');
     const feuille = XLSX.utils.aoa_to_sheet([['Date', 'Libellé', 'Montant'], ['', 'CARTE MERCERIE INVENTEE', -3.5]]);
     // Une date de type date, comme Excel l'écrit : le numéro de série du 15/10/2026 (#826).
     feuille.A2 = { t: 'n', v: 46310, z: 'm/d/yy' };

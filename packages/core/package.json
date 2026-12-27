@@ -14,6 +14,10 @@
       "tirelire-archive": "./src/lieu-archive.ts",
       "default": "./src/lieu.ts"
     },
+    "#tables-classeur": {
+      "browser": "./src/tables-classeur-page.ts",
+      "default": "./src/tables-classeur.ts"
+    },
     "#machine": {
       "tirelire-archive": "./bin/machine-archive.ts",
       "browser": "./bin/machine-page.ts",
@@ -27,10 +31,10 @@
     "tirelire": "node --experimental-transform-types --no-warnings --import ./bin/resolution-ts.mjs bin/tirelire.ts"
   },
   "dependencies": {
+    "@e965/xlsx": "0.20.3",
     "@noble/ciphers": "^1.3.0",
     "@noble/hashes": "^1.7.1",
-    "sql.js": "^1.13.0",
-    "xlsx": "^0.18.5"
+    "sql.js": "^1.13.0"
   },
   "devDependencies": {
     "@types/node": "^26.4.1",
