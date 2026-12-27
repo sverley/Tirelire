@@ -44,6 +44,9 @@ ne valent pas zéro font un champ illisible. L'ordre des clés et les espaces ne
 
 Le même code, ou la même passkey, donne la même clé dans tous les fichiers ; seul l'`iv` les distingue.
 
+**L'empreinte de la clé du jeu**, `kid` : 16 octets, HKDF-SHA-256 de cette clé, sans sel ; `info` est `tirelire/empreinte/v1`, en
+UTF-8. Elle s'écrit en base64url, 22 caractères.
+
 ## Les chiffrements
 
 Tous sont AES-256-GCM. L'`iv`, 12 octets, est tiré au sort à chaque fois. Le chiffré est suivi de sa marque d'authenticité,
