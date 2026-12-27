@@ -1,7 +1,6 @@
-/**
- * Test du codeur de #923, point 32 : un programme écrit d'après `docs/synchronisation.md` seul lit une annonce et en vérifie l'auteur, qu'il ne connaît pas. À part du
- * reste, parce qu'il n'emploie que `node:crypto` et `node:zlib`, et rien du cœur, sinon pour ceux qui la font. Données et clés inventées (D84).
- */
+// Harnais d'audit de #923 : niveau 1, cité en entier par le registre (I8, docs/gardes.md). Tests du codeur retenus et complétés par l'auditeur.
+// Point 32 du « Fait quand » : un programme écrit d'après `docs/synchronisation.md` seul lit une annonce et en vérifie l'auteur, qu'il ne connaît pas.
+// À part du reste, parce qu'il n'emploie que `node:crypto` et `node:zlib`, et rien du cœur, sinon pour ceux qui la font. Données et clés inventées (D84).
 import { createDecipheriv, createHash, createPrivateKey, createPublicKey, diffieHellman, hkdfSync, verify } from 'node:crypto';
 import { inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
@@ -44,7 +43,7 @@ interface Lecteur {
 const lecteur = (s: LedgerStore): Lecteur => JSON.parse(JSON.stringify({ id: id(s), secret: s.getLocal('identity_secret'), dataset: s.datasetId, ...memberList(s) })) as Lecteur;
 
 /** Lit l'annonce de cette enveloppe, avec la clé qui la ferme, en vérifiant son auteur. */
-function lire(moi: Lecteur, sous: string, e: Objet) {
+function lire(moi: Lecteur, sous: string, e: Objet, etiquette = 'tirelire-admission') {
   const kid = kidDe(sous);
   expect(e['kid']).toBe(kid);
   const { by, sig, message } = JSON.parse(inflateRawSync(dechiffrer(hkdf(oct(sous), 'tirelire/chiffrement/v1'), e, `tirelire-enveloppe\n2\n${kid}`)).toString()) as { by: string; sig: string; message: string };
@@ -62,7 +61,7 @@ function lire(moi: Lecteur, sous: string, e: Objet) {
   if (connu.kind !== 'appareil') throw new Error('auteur inconnu');
   let sign = connu.sign;
   for (const a of suite) {
-    if (!verify(null, Buffer.from(`tirelire-admission\n1\n${moi.dataset}\n${idDe(a)}\n${a.kind}\n${a.at}`), publique('ed25519', sign), oct(a.admission!))) throw new Error('admission fausse');
+    if (!verify(null, Buffer.from(`${etiquette}\n1\n${moi.dataset}\n${idDe(a)}\n${a.kind}\n${a.at}`), publique('ed25519', sign), oct(a.admission!))) throw new Error('admission fausse');
     sign = a.sign;
   }
   if (!verify(null, Buffer.from(`tirelire-enveloppe\n2\n${kid}\n${by}\n${message}`), publique('ed25519', sign), oct(sig))) throw new Error('signature fausse');
@@ -98,7 +97,7 @@ async function essai() {
   }
 }
 
-describe('[niveau 4] #923 · 32. un programme écrit d’après le document', () => {
+describe('[niveau 1] #923 · 32. un programme écrit d’après le document', () => {
   it('lit l’annonce au salon quitté, en vérifie l’auteur qu’il ne connaissait pas, et prend la clé et la liste', async () => {
     const { b, x, z, m, k, enveloppe } = await essai();
     const deB = lire(lecteur(b), k, enveloppe);
@@ -109,6 +108,11 @@ describe('[niveau 4] #923 · 32. un programme écrit d’après le document', ()
     expect(lire(lecteur(z), k, enveloppe).pour).toEqual({ key: cle(m) });
     const deX = lire(lecteur(x), k, enveloppe);
     expect([deX.m.removed, deX.pour, deX.porte]).toEqual([[expect.objectContaining({ id: id(x), by: id(m) })], { name: 'm' }, undefined]);
+  });
+
+  it.fails('témoin rouge · un programme qui écrit autrement ce que signe une admission', async () => {
+    const { b, k, enveloppe } = await essai();
+    lire(lecteur(b), k, enveloppe, 'tirelire-entree');
   });
 
   it('écarte celle d’un auteur dont l’admission n’est pas prouvée', async () => {
