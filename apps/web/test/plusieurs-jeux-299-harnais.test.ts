@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, relayRoom, setRelayAddress } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, saisir } from './ecran';
 import { contenu } from './baseEnMemoire';
-import { abrisGardes, poserLeJeu, poserLeJeuDeLaPage, remettreUnAbri } from './garde';
+import { abrisGardes, lieuGarde, poserLeJeu, poserLeJeuDeLaPage, remettreUnAbri } from './garde';
 import { aLaCategorie, bouton, categorie, champ, cleDe, deuxJeux, duPremier, garde, invite, ouvrir, page, presser, retenu } from './jeuxDEssai';
 import { ecrire, neuf, relais, RELAIS, sync } from './salonDEssai';
 
@@ -172,6 +172,8 @@ describe('[niveau 0] C4 · #299 · 2, 6, 8 · ce que le navigateur tenait s’ou
   });
 
   it('2 · les données d’une version d’avant : au premier lancement, tout est là, sous le verrou d’avant ; un second jeu ne les déplace pas', async () => {
+    // Avant toute protection : la version précédente n'en avait pas (D107).
+    await ouvrirLApplication('/', 'auVerrou');
     // Écrites comme elles l'étaient, aux noms qu'une version précédente connaît : ils sont donc en toutes lettres.
     const s = await neuf('site-d-avant');
     ecrire(s, 'foyer');
@@ -192,7 +194,7 @@ describe('[niveau 0] C4 · #299 · 2, 6, 8 · ce que le navigateur tenait s’ou
     expect([app.page, app.ready, app.jeux.length, aLaCategorie('foyer')]).toEqual(['active', true, 1, true]);
     expect(app.store.instanceState()).toEqual(instance);
     expect([cleDe(app.store), app.relais, app.sauvegarde?.date, app.synchronisation?.date]).toEqual([cleDe(s), RELAIS.url, '2026-01-02', '2026-01-03']);
-    expect(verrous).toEqual(['tirelire/ledger.sqlite']);
+    expect(verrous).toEqual(['tirelire/ledger.sqlite', lieuGarde().verrou]);
     await deuxJeux();
     const { 'ledger.sqlite': fichier, 'instance.json': etat } = await garde();
     expect([Buffer.from(fichier as string, 'base64').includes('Catégorie foyer'), JSON.parse(etat as string).siteId]).toEqual([true, 'site-d-avant']);
@@ -224,7 +226,7 @@ describe('[niveau 0] C4 · #299 · 2, 6, 8 · ce que le navigateur tenait s’ou
     const request = (nom: string, o: { ifAvailable?: boolean; steal?: boolean; signal?: AbortSignal }, tenir: (v: unknown) => unknown) => {
       if (o.steal) return Promise.resolve(tenir({}));
       if (o.ifAvailable) return tenir(null), new Promise(() => undefined);
-      if (nom !== 'tirelire/ledger.sqlite') return new Promise((r) => setTimeout(() => r(tenir({})), 300));
+      if (nom !== lieuGarde().verrou) return new Promise((r) => setTimeout(() => r(tenir({})), 300));
       return new Promise((_r, non) => o.signal?.addEventListener('abort', () => non(new DOMException('délai', 'AbortError'))));
     };
     Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });

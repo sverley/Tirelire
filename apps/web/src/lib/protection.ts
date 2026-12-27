@@ -1,5 +1,5 @@
 /**
- * Protéger ce que l'appareil garde en clair, ouvrir un profil et en effacer un (#908). Aucun écran ne l'appelle encore (#909).
+ * Protéger ce que l'appareil garde en clair, ouvrir un profil et en effacer un (#908). Les écrans sont ceux de `verrou.svelte.ts` (#909).
  *
  * Protéger se fait en une transaction, celle qui change le numéro de la base (`base.ts`) : tout ce qui est en clair en
  * ressort chiffré, sous un profil neuf, ou rien ne change. Le navigateur n'ouvre cette transaction qu'une fois la base
@@ -15,7 +15,7 @@ import { closeProfileKey, newProfileKey, uuidv7, type ProfileSecret, type Profil
 import { cles as clesLocales, fermer, lireEnClair, nomDeLaMarque, ouvrir, reprendre, stockage, type Abri } from './abri';
 import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, openIdb, ouvrirSous } from './base';
 import { JEUX_KEY, lieuDans, lireLeRegistre, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
-import { entrer, profilDe, profilOuvert, rangement, rangerSync, tenirLeProfil, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
+import { entrer, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, tenirLeProfil, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
 import { deplacerLesReperes, effacerLesReperes } from './rapport/reperes';
 import { UneSeulePage } from './uneSeulePage';
 
@@ -23,6 +23,22 @@ import { UneSeulePage } from './uneSeulePage';
 export const PATIENCE = 8000;
 /** Dont celui de rendre la main d'un jeu ; le reste, pour fermer la base. */
 const PATIENCE_DE_LA_MAIN = 4000;
+
+/** L'appareil garde déjà un profil : une autre page l'a protégé, et celle-ci n'en ajoute pas un second (#909). */
+export class DejaProtege extends Error {
+  override name = 'DejaProtege';
+  constructor() {
+    super('Tirelire vient d’être protégé depuis une autre page de ce navigateur.');
+  }
+}
+
+/** Plusieurs profils sont gardés ici, qu'une version plus récente a faits : celle-ci ne sait pas dire lequel effacer. */
+export class PlusieursProfils extends Error {
+  override name = 'PlusieursProfils';
+  constructor() {
+    super('Une version plus récente de Tirelire garde ici les données de plusieurs personnes. Mettez Tirelire à jour pour choisir lesquelles effacer. Rien n’a été effacé.');
+  }
+}
 
 const lieuEnClair = (id: string) => lieuDans(undefined, id);
 
@@ -174,10 +190,17 @@ async function reprendreLeClair(profil: Profil): Promise<void> {
 
 // ── Protéger ──────────────────────────────────────────────────────────────────────────────────
 
-/** Dans la transaction : chiffre tout ce qui est en clair, à la place que le profil lui donne, et l'ôte de l'ancienne. */
-function chiffrerTout(magasin: IDBObjectStore, profil: Profil, annuler: (err: unknown) => void): void {
+/** Dans la transaction : chiffre tout ce qui est en clair, à la place que le profil lui donne, et l'ôte de l'ancienne. `seul` : y renonce si l'appareil garde déjà un profil. */
+function chiffrerTout(magasin: IDBObjectStore, profil: Profil, seul: boolean, annuler: (err: unknown) => void): void {
+  if (!seul) return chiffrer(magasin, profil, annuler);
+  const cles = magasin.getAllKeys();
+  cles.onsuccess = () => (cles.result.some(profilDe) ? annuler(new DejaProtege()) : chiffrer(magasin, profil, annuler));
+}
+
+function chiffrer(magasin: IDBObjectStore, profil: Profil, annuler: (err: unknown) => void): void {
   const r = rangement(profil.id);
   magasin.put(profil.fermee, r.cle);
+  magasin.put(profil.fichiers, r.fichiers);
   lireCeQuiEstEnClair(magasin, (clair) => {
     try {
       if (!clair.entrees.size) return;
@@ -220,11 +243,12 @@ async function enTenantLesJeux<T>(verrous: string[], attente: number, faire: () 
  * qu'un octet en change ; rien n'est en clair, il naît vide. La page tient ensuite ce profil. Refusé — un secret impropre,
  * une autre page qui ne se ferme pas (`AutresPagesOuvertes`), le navigateur qui n'enregistre pas (`EnregistrementRefuse`) —,
  * rien n'a changé. `tenus` : les verrous des jeux que cette page tient déjà, tout enregistré. `fin` : l'instant où renoncer
- * (`performance.now`), si le geste a commencé avant cet appel.
+ * (`performance.now`), si le geste a commencé avant cet appel. `seul` : ce profil est le premier de l'appareil, ou ne naît pas (`DejaProtege`).
  */
-export async function proteger(secrets: ProfileSecrets, { tenus = [], fin = performance.now() + PATIENCE }: { tenus?: readonly string[]; fin?: number } = {}): Promise<Profil> {
+export async function proteger(secrets: ProfileSecrets, { tenus = [], fin = performance.now() + PATIENCE, seul = false }: { tenus?: readonly string[]; fin?: number; seul?: boolean } = {}): Promise<Profil> {
   const cle = newProfileKey();
-  const profil: Profil = { id: uuidv7(), cle, fermee: await closeProfileKey(cle, secrets) };
+  const neuf: Profil = { id: uuidv7(), cle, fermee: await closeProfileKey(cle, secrets) };
+  const profil: Profil = { ...neuf, fichiers: fermerLesClesDeFichier(neuf, secrets) };
   const reste = () => Math.max(0, fin - performance.now());
   const { version, jeux, rienEnClair } = await auPlus(ceQuilYA(reste()), reste());
   const verrous = [...new Set([PREMIER, ...jeux])].map((id) => lieuEnClair(id).verrou);
@@ -233,18 +257,24 @@ export async function proteger(secrets: ProfileSecrets, { tenus = [], fin = perf
     Math.min(PATIENCE_DE_LA_MAIN, reste()),
     async () => {
       let fait = version > 1 && rienEnClair;
+      /** Une autre page a changé le numéro au même moment. */
+      let devancee = false;
       try {
-        if (fait) await ajouterUnProfil(profil);
+        if (fait) await ajouterUnProfil(profil, seul);
         else
           (
             await ouvrirSous(version + 1, reste(), (magasin, annuler) => {
               fait = true;
-              chiffrerTout(magasin, profil, annuler);
+              chiffrerTout(magasin, profil, seul, annuler);
             })
           ).close();
-        if (!fait) throw new AutresPagesOuvertes(); // une autre page a changé le numéro au même moment
+        devancee = !fait;
+        if (devancee) throw new AutresPagesOuvertes();
       } catch (err) {
-        if (err instanceof AutresPagesOuvertes || (err instanceof DOMException && err.name === 'VersionError')) throw new AutresPagesOuvertes();
+        if (err instanceof DejaProtege) throw err;
+        devancee ||= err instanceof DOMException && err.name === 'VersionError';
+        if (seul && devancee && (await lireLesProfils().catch(() => [])).length) throw new DejaProtege();
+        if (devancee || err instanceof AutresPagesOuvertes) throw new AutresPagesOuvertes();
         throw new EnregistrementRefuse('vos données ne sont pas protégées, rien n’en a changé et rien n’a été effacé', err);
       }
     },
@@ -267,10 +297,10 @@ async function ceQuilYA(delai: number): Promise<{ version: number; jeux: string[
 }
 
 /** Sur un appareil déjà passé par là, et sans rien en clair, un profil naît sans que les autres pages se ferment. */
-async function ajouterUnProfil(profil: Profil): Promise<void> {
+async function ajouterUnProfil(profil: Profil, seul: boolean): Promise<void> {
   const db = await openIdb();
   try {
-    await transigerSur<void>(db, 'readwrite', (magasin, { annuler }) => chiffrerTout(magasin, profil, annuler));
+    await transigerSur<void>(db, 'readwrite', (magasin, { annuler }) => chiffrerTout(magasin, profil, seul, annuler));
   } finally {
     db.close();
   }
@@ -336,4 +366,11 @@ export async function effacerLeProfil(id: string): Promise<void> {
     for (const jeu of laisses.siens) if (!laisses.enClair.has(jeu)) effacerLesReperes(lieuEnClair(jeu).reperes);
   }
   if (profilOuvert()?.id === id) tenirLeProfil(undefined);
+}
+
+/** Efface tout ce que cet appareil garde, sans l'ouvrir, quand un seul profil y est (#909) ; refuse (`PlusieursProfils`) d'en choisir un parmi plusieurs. */
+export async function effacerLeSeulProfil(): Promise<void> {
+  const profils = await lireLesProfils();
+  if (profils.length > 1) throw new PlusieursProfils();
+  if (profils[0]) await effacerLeProfil(profils[0].profile);
 }

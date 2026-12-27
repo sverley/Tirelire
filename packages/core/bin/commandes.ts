@@ -7625,8 +7625,8 @@ export const COMMANDES: readonly Commande[] = [
 
 /**
  * Pourquoi une fonction exportée du cœur n'est faite par aucune commande : elle n'est qu'afficher ou
- * saisir, ou elle est dans la dette d'I12, au registre, ou dans son exception, la synchronisation directe,
- * que ses quatre fonctions seules portent (#564) — seules raisons pour une fonction qu'un écran appelle
+ * saisir, ou elle est dans la dette d'I12, au registre, ou dans son exception — la synchronisation directe (#564),
+ * protéger et ouvrir ce que l'appareil garde (#909) —, que leurs fonctions seules portent — seules raisons pour une fonction qu'un écran appelle
  * (#530, point 7) —, ou une autre raison, dite en clair.
  */
 export type RaisonInterne = 'afficher' | 'saisir' | 'dette' | 'exception' | 'autre';
@@ -7729,17 +7729,12 @@ export const INTERNES: readonly Interne[] = [
     fonctions: [coeur.RelayRoomClosed],
   },
   {
-    raison: 'dette',
-    dit: 'la clé d’un profil et ce qu’elle chiffre (#903) : l’application chiffre ce que le navigateur garde (#908), la ligne de commande n’ouvre pas encore ce qui est chiffré (#905)',
+    raison: 'exception',
+    dit: 'protéger et ouvrir ce que l’appareil garde (D107), l’exception d’I12 : la ligne de commande ne l’ouvre pas',
     fonctions: [
-      coeur.ProfileRefused, coeur.newProfileKey, coeur.closeProfileKey, coeur.openProfileKey,
-      coeur.sealProfileData, coeur.openProfileData, coeur.sealProfileDataSync, coeur.openProfileDataSync,
+      coeur.ProfileRefused, coeur.newRescueCode, coeur.newProfileKey, coeur.closeProfileKey, coeur.openProfileKey, coeur.profileOpeners,
+      coeur.sealProfileData, coeur.openProfileData, coeur.sealProfileDataSync, coeur.openProfileDataSync, coeur.fileKeyFromSecret,
     ],
-  },
-  {
-    raison: 'autre',
-    dit: 'le code de secours d’un profil et les façons d’ouvrir sa clé (#903) : aucun écran ne les appelle, et aucune commande n’ouvre encore ce qui est chiffré (#905)',
-    fonctions: [coeur.newRescueCode, coeur.profileOpeners],
   },
   {
     raison: 'autre',

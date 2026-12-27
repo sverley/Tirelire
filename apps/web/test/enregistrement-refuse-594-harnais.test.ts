@@ -7,6 +7,7 @@
  * de l'accueil (point 8), hors registre, dans les deux fichiers `enregistrement-refuse-594-ecran-harnais.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { surLesTransactions } from './baseEnMemoire';
 import { app, attendre, cliquer, ecran, allerA, ouvrirLApplication, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
 
 type Refus = 'erreur' | 'abandon' | 'exception';
@@ -26,21 +27,11 @@ interface Tx {
   abort(): void;
   objectStore(): { get(c: string): unknown; put(): void; delete(): void };
 }
-interface Base {
-  transaction(nom: string, mode?: string): Tx;
-}
-const vraie = (globalThis as unknown as { indexedDB: { open(n: string): { result?: Base; onsuccess: (() => void) | null } } }).indexedDB;
-const ouvrir = vraie.open.bind(vraie);
-vraie.open = (nom) => {
-  const r = ouvrir(nom);
-  let base: Base | undefined;
-  Object.defineProperty(r, 'result', { configurable: true, get: () => base, set: (b: Base) => void (base = { ...b, transaction: (n, mode) => {
-    if (mode !== 'readwrite') return lent ? lecture(() => b.transaction(n, mode)) : b.transaction(n, mode);
-    if (refus) return refusee(b.transaction(n, mode), refus);
-    return lent ? ralentie(() => b.transaction(n, mode)) : b.transaction(n, mode);
-  } }) });
-  return r;
-};
+surLesTransactions<Tx>((ouvrir, mode) => {
+  if (mode !== 'readwrite') return lent ? lecture(ouvrir) : ouvrir();
+  if (refus) return refusee(ouvrir(), refus);
+  return lent ? ralentie(ouvrir) : ouvrir();
+});
 /** Une lecture attend, comme dans le navigateur, l'écriture commencée avant elle. */
 let ecriture = Promise.resolve();
 function lecture(ouvrirReelle: () => Tx): Tx {

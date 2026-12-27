@@ -6,10 +6,13 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { MAIN_ACCOUNT_ID } from '@tirelire/core';
+import { profilSuivi } from './garde';
 import { app, attendre, ouvrirLApplication, pause, t, tous } from './ecran';
 
 async function page() {
   vi.resetModules();
+  // Le verrou ouvert, comme le fait l'application (D107).
+  (await import('../src/lib/profil')).tenirLeProfil(profilSuivi());
   return import('../src/lib/db');
 }
 const op = (id: string) => ({ id, accountId: MAIN_ACCOUNT_ID, origin: 'manual', date: '2026-09-01', label: id, normalizedLabel: id, amount: -100, state: 'untreated' }) as never;

@@ -99,6 +99,8 @@ let courant: Profil | undefined;
 export async function suivreLeProfil(secret?: ProfileSecret): Promise<Profil | undefined> {
   return (courant = secret && (await profilDuBrut({ base: contenu() }, secret)));
 }
+/** Le profil que `suivreLeProfil` a ouvert. */
+export const profilSuivi = () => courant;
 const lu = () => regarder({ base: contenu(), local: { ...localStorage } }, courant);
 
 export const jeuGarde = (id?: string) => lu().jeu(id);
