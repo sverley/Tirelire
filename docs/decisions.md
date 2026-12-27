@@ -974,8 +974,9 @@ tiers (D04), tant qu'il y reste une tirelire placée ou un retour à répartir ;
   dort encore y reste, à ramener (D20, D52), jusqu'à ce qu'il soit viré. Ni montant, ni dotation, ni besoin, ni
   catégorie ne change, et aucun solde de départ ne se déduit : sur un compte au solde inconnu, ce qui est à
   ramener se dit d'après les seuls virements.
-- **Le geste vaut refus** de remettre sur ce compte une tirelire qu'on vient d'en reprendre, puisque l'argent y
-  dort encore (D96, « corriger ce placement ») ; ce refus se retire comme les autres.
+- **Le geste vaut « je vais les virer »** pour l'argent d'une tirelire reprise qui dort encore sur ce compte (D96,
+  « À quoi sert l'argent », #930 ; hypothèse en attente du porteur) : la question ne se pose pas aussitôt, et se
+  repose seule si rien n'est viré.
 
 ### D39 · Une règle s'appelle un automatisme, et se crée depuis la recherche
 
@@ -1398,6 +1399,10 @@ la ventilation** (`SubOperation.replenishment`), qui distingue deux origines, pa
 pas la même chose : `internal`, l'argent était déjà chez nous et change de tirelire — la répartition
 était mauvaise, le patrimoine est inchangé ; `external`, un cadeau, un remboursement, une vente — le
 foyer a été sauvé du dehors, et le budget permanent ne peut pas compter dessus.
+
+Quand une saisie fait passer de l'argent d'une tirelire à une autre ou au non affecté (« à autre chose »,
+D96, #930), la part qui quitte la tirelire porte la même qualification, `internal`, que celle qui arrive :
+ni l'une ni l'autre n'est une dépense, un revenu ou une opération à classer.
 
 Deux usages en découlent.
 
@@ -3128,24 +3133,19 @@ elle est sous le nouveau budget, sinon la moyenne d'avant), de combien dépenser
 Il se lit au Bilan, n'écrit rien et ne se refuse pas : il disparaît seul. Tenir le budget ou le revoir reste le choix
 de l'utilisateur.
 
-**Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748). Les trois se refusent, et le refus se
+**Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748) ; amendé le 27 décembre 2026 (#930) :
+le placement ne se refuse plus, il demande à quoi sert l'argent (plus bas). Le besoin récurrent et l'échéance se
+refusent, et le refus se
 retire (« Revenir sur le refus »), comme les autres propositions ; l'accepter demande d'abord de revenir sur le
-refus. La réponse concerne la tirelire pour le besoin récurrent et le placement, le besoin pour l'échéance.
-L'ampleur gardée est le montant proposé moins la dotation, le montant payé moins le montant déclaré, ou l'écart de
-placement ; les deux premières gardent leur signe. Le refus tient tant que la proposition ne change pas de fond ;
+refus. La réponse concerne la tirelire pour le besoin récurrent, le besoin pour l'échéance.
+L'ampleur gardée est le montant proposé moins la dotation, ou le montant payé moins le montant déclaré, avec leur
+signe. Le refus tient tant que la proposition ne change pas de fond ;
 elle attend de nouveau une réponse :
 
-- quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres. Pour un
-  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas, une fois déduit ce
-  qui est sorti de la tirelire, depuis, sur le compte où elles arrivent (hypothèse, en attente de la réponse
-  du porteur : #748, « Question ouverte ») ;
-- quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
-  l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
-  le placement retire le refus. Limite entre deux instances : si l'une change le placement pendant que l'autre
-  refuse, sans s'être encore synchronisées, elles gardent toutes deux le nouveau placement et le refus, et la
-  proposition qui en naît se lit déjà refusée ; « Revenir sur le refus » la rouvre ;
+- quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres ;
+- quand elle change de sens : baisser au lieu de monter ;
 - quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
-  dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé. Corriger à la main le
+  dans la dotation, une échéance payée au montant déclaré. Corriger à la main le
   montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non. Limite : la
   réponse ne garde pas l'échéance refusée. Si le refus est donné après une échéance qui n'est pas encore au
   relevé, et le montant corrigé ensuite à la main, un nouvel écart sur cette échéance, ou sur la suivante si
@@ -3153,11 +3153,25 @@ elle attend de nouveau une réponse :
   et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
 
-Reprendre sur le compte principal les tirelires d'un compte (D38, #514) écrit ce refus pour leur placement.
 
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
 aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le
 refus ; seul un constat le fait. Accepter une proposition dont le refus ne tient plus le retire.
+
+**À quoi sert l'argent** — ajouté le 27 décembre 2026 (#930). Hypothèse retenue pour coder, en attente de la
+réponse du porteur. Le placement que l'argent ne suit pas pose une question, avec trois réponses et elles seules :
+
+1. « Je vais les virer » : seule la réponse s'enregistre (`refused`, l'écart pour ampleur) ; le virement reste à faire.
+2. « Ils restent sur ce compte » : l'acceptation, qui n'écrit que le placement.
+3. « À autre chose » — une autre tirelire ouverte et non close, ou le non affecté : une saisie verrouillée de
+   montant nul, à la date de lecture, sur le compte où l'argent est, avec deux parts fixes opposées en
+   renflouement interne (D49), et la même réponse qu'en 1. Elle se retire comme toute saisie.
+
+Une seule règle : la question ne se pose pas tant que la réponse date du premier jour de la période précédente ou
+d'après ; elle revient donc seule à la deuxième période qui suit, quel que soit le montant. Changer le placement,
+par tout geste, retire la réponse. Un refus gardé avant #930 se lit comme « je vais les virer » à sa date.
+Reprendre sur le compte principal les tirelires d'un compte (D38, #514) enregistre la réponse 1 à la date de
+lecture, pour l'argent qui dort encore sur ce compte.
 
 **Un flux gardé que sa dernière occurrence contredit** — ajouté le 24 décembre 2026 (#575 ; porteur, 20 décembre
 2026 : « l'absence ou l'évolution de montant ou date doit être relevée dès la première occurrence manquante ou

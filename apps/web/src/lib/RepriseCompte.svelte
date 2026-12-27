@@ -164,7 +164,7 @@
           <ul>{#each c.flows as f (f.flowId)}<li>{f.name} : <span class="num">{money(f.amount)}</span></li>{/each}</ul>
         </div>
       {/if}
-      {#if c.refused.length}<p class="small" data-reprise-refus>L’application ne proposera pas de remettre sur ce compte : {c.refused.map((x) => x.tirelireName).join(', ')}.</p>{/if}
+      {#if c.refused.length}<p class="small" data-reprise-refus>L’application note que vous allez virer l’argent encore sur ce compte, pour : {c.refused.map((x) => x.tirelireName).join(', ')}. Elle ne demandera pas aussitôt à quoi il sert ; si rien n’est viré, la question se reposera à la deuxième période qui suit.</p>{/if}
     {/if}
   {:else}
     <p class="small">Il n’y a plus rien à reprendre de ce compte.</p>

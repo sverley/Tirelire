@@ -267,7 +267,10 @@ les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce q
 besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
 la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
 Pour ce que le réel contredit durablement — la dotation ou le placement d'une tirelire, le montant d'une
-échéance —, seul le refus s'enregistre : l'accepter corrige le budget (#748).
+échéance —, seul le refus s'enregistre : l'accepter corrige le budget (#748). Pour le placement, la même
+ligne ne dit pas un refus mais « je vais les virer » ou « à autre chose » (#930, hypothèse en attente du
+porteur) ; la question peut alors revenir sans changer de fond, quand le virement annoncé n'est pas fait :
+à la deuxième période qui suit la réponse.
 
 ## Solde initial
 
