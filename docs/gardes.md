@@ -320,7 +320,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`, `apps/web/src/lib/Confirmer.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/views/Sync.svelte`, `packages/core/src/entree.ts`, `packages/core/src/radier.ts`, `packages/core/src/groupe.ts`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -422,7 +422,7 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`, `packages/core/src/groupe.ts`, `packages/core/src/membres.ts`, `packages/core/src/entree.ts`, `packages/core/src/relais-entree.ts`, `packages/core/src/radier.ts`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/lib/Confirmer.svelte`, `packages/core/bin/commandes.ts`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -585,11 +585,13 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   seul, sans rien du cœur, range une copie d'avant et propose le même retour en arrière (#924).
   Témoin rouge : « témoin rouge · un programme qui garderait trente jours ce qu’un assistant a remplacé »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
-  relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
-  des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
-  ensemble, et l'avertissement sur le dépôt de données chiffrées paraît à la première mise en lien.
-  Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire
-  dans le compte rendu du codeur pourquoi ni l'application ni le relais ne sont atteints.
+  faire entrer un second appareil par QR code, puis une session d'ordinateur sans appareil photo, en
+  comparant à chaque fois le nombre des deux écrans avant d'approuver ; modifier des deux côtés :
+  ils convergent en direct, puis par le relais quand ils ne sont pas ouverts ensemble, et
+  l'avertissement sur le dépôt de données chiffrées paraît à la première mise en lien ; radier l'un
+  des trois : il ne reçoit plus rien, et les deux autres continuent sans geste. Sinon, et notamment
+  si elle ne touche que des tests, de l'outillage ou de la documentation : dire dans le compte rendu
+  du codeur pourquoi ni l'application ni le relais ne sont atteints.
 - **Harnais** · `apps/web/test/relier-31-harnais.test.ts`, `apps/web/test/navigateur/relier-en-direct-31-harnais.test.ts` — une
   seule invitation relie deux instances, quels que soient leurs utilisateurs, et elles ont le même état : par le relais, d'un
   clic, même si celle qui invite s'est fermée, et celle-ci voit l'autre arriver sans geste, même si elle n'a rien à envoyer ; en

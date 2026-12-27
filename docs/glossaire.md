@@ -315,9 +315,25 @@ refuse ; un **échange**, une requête à son service et la réponse.
 
 ## Instance
 
-La copie d'un jeu de données sur un appareil ; les instances qui partagent les mêmes clés se
-synchronisent (I8). Un **profil** en tient plusieurs, de jeux différents, et une seule de chaque jeu (D88,
+La copie d'un jeu de données sur un appareil ; celles d'un même groupe, approuvées et qui partagent la même clé, se
+synchronisent (I8). Chacune a une identité, propre au jeu, dont le secret ne la quitte pas (D100). Un **profil** en tient plusieurs, de jeux différents, et une seule de chaque jeu (D88,
 D100, D107).
+
+## Appareil de confiance
+
+Une instance qu'un appareil du groupe a approuvée, ou celle qui a commencé le groupe : elle lit et modifie tout le jeu, approuve et radie comme les autres.
+Tous sont égaux (D100). Un **groupe** est la liste de ces appareils, que chacun tient à côté de son fichier ; l'écran
+les montre sous « Appareils ». Le même appareil, dans deux jeux, y est deux instances, à approuver dans chacun.
+
+## Approuver
+
+Faire entrer une instance dans le groupe d'un jeu : elle a demandé avec une **invitation**, les deux écrans montrent le même nombre, et un
+appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'application, il se confirme par la passkey ou le code de secours.
+
+## Radier
+
+Écarter une instance du groupe : elle ne reçoit ni n'envoie plus rien, la **clé** change, et ceux qui restent la reçoivent sans geste (D100).
+Cela ne lui reprend ni ce qu'elle a déjà reçu, ni ses copies. Approuvée de nouveau, elle revient.
 
 ## Profil
 
@@ -361,9 +377,9 @@ seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux 
 
 ## Clé
 
-Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a lit et modifie tout le jeu ; qui ne l'a
-pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, et se transmet par une
-invitation (D100, `docs/synchronisation.md`). Elle ouvre aussi les **fichiers chiffrés** enregistrés de ce jeu. À ne pas
+Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a ouvre tout ce qui s'échange du jeu, et n'y est lu que s'il est du groupe ; qui ne l'a
+pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, ne se donne qu'à une instance que l'on vient
+d'**approuver**, et change quand on en **radie** une (D100, `docs/synchronisation.md`). Elle ouvre aussi les **fichiers chiffrés** enregistrés de ce jeu. À ne pas
 confondre avec la **clé du profil**, qui ne se partage pas.
 
 ## Fichier chiffré
@@ -375,9 +391,9 @@ que seule la clé du jeu ouvre.
 
 ## Invitation
 
-Le texte, montré aussi en QR code, qui fait rejoindre un jeu de données à un autre appareil : l'identité
-du jeu, sa clé et, si on s'en sert, l'adresse du relais (D100). Elle vaut la clé : elle ne se donne qu'à
-qui l'on veut montrer les données.
+Le texte, montré aussi en QR code, avec lequel un autre appareil demande à entrer dans un jeu de données : l'identité
+du jeu, celle de qui invite, un secret qui ne sert qu'à elle et, si on s'en sert, l'adresse du relais (D100). Elle ne porte pas la clé, et ne donne accès à rien
+tant que celui qui invite n'a pas **approuvé** ; elle vaut dix minutes, pour un seul appareil.
 
 ## Compte lié
 

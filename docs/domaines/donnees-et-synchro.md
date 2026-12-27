@@ -7,7 +7,7 @@ l'essentiel.
 ## Intention
 
 Les principes 5, 5.1 et 5.2 de la description : les données restent chez l'utilisateur, en local ;
-elles se synchronisent entre sessions, plateformes et personnes qui partagent les clés ; un relais
+elles se synchronisent entre sessions, plateformes et personnes d'un même groupe, qui en partagent la clé ; un relais
 ne garde que des paquets chiffrés, temporairement. Le protocole vit dans `docs/synchronisation.md`,
 l'organisation du code dans `docs/architecture.md`.
 
@@ -17,6 +17,10 @@ La synchronisation n'est exigée par aucune version d'usage définie ; elle se c
 et se code dans la première version qui l'exerce (D87). Ce que le fichier doit garantir dès qu'il
 porte de vraies données, pour qu'elle vienne sans migration cassante, est dans D58 ; ce que plusieurs appareils, plusieurs personnes et un pot commun lui demanderont,
 dans D100.
+
+**Le groupe** (D100, #921). Un appareil entre dans un jeu parce qu'un appareil qui en est déjà l'approuve, en comparant un nombre ; il en sort radié, et la clé
+change pour les autres sans geste. Cela vise un appareil perdu, une personne qui s'en va, une invitation tombée en de mauvaises mains. Cela ne reprend
+rien de ce qui a été reçu, et ne protège pas de qui approuve sans comparer.
 
 **La protection de l'appareil** est dans D107. Elle se fait au premier lancement, et chaque
 chargement de la page demande la passkey ou le code, comme un délai sans geste ; les fichiers que l'application enregistre sont chiffrés.
@@ -30,13 +34,13 @@ qu'ils en tirent lirait aussi une copie faite après. Qui craint une telle copie
 et repart d'un appareil relié ou d'un fichier.
 
 **Contraintes.** I7 : rien ne sort sans relais ni copilote, et seulement chiffré
-avec un relais ; ce que le copilote fait partir est dans D103. I8 : les instances qui
-partagent les clés convergent sans perte, en direct comme par un relais. C2 : aucune voie ne dépend
+avec un relais ; ce que le copilote fait partir est dans D103. I8 : les instances d'un
+même groupe convergent sans perte, en direct comme par un relais. C2 : aucune voie ne dépend
 d'une capacité propre à une plateforme — lire un QR code se fait surtout sur Chrome Android, le
 copier-coller vaut partout. C3 : le relais se sert en HTTPS. C5 : un fichier exporté est aussi une
 sauvegarde, et se rouvre sur un autre appareil ; chiffré, il y faut la passkey, le code de l'appareil qui l'a
 enregistré, ou la clé de son jeu (D107). C2, pour la passkey : des ordinateurs courants, et l'APK d'aujourd'hui,
-n'en ont pas qui convienne ; le code de secours y ouvre seul. C6 : rien ne compte sur l'arrière-plan ; deux
+n'en ont pas qui convienne ; le code de secours y ouvre seul, et y confirme une approbation. C6 : rien ne compte sur l'arrière-plan ; deux
 instances ne s'échangent en direct qu'ouvertes ensemble. C8 : des instances de versions différentes
 se rencontrent.
 
@@ -44,7 +48,7 @@ se rencontrent.
 
 > Il faut chercher la bonne solution en comparant et en se projetant sur un usage de 2 modification du plan par ans, un import par mois des opérations avec les classifications et un calcul des écarts et virements à réaliser (sans écriture je pense). Et une synchronisation ou 2 par mois entre 2 ou 3 appareils
 
-Un foyer partage les clés ; ses appareils sont égaux, sans droits. Le 30 septembre 2026 (#291), des
+Un foyer partage la clé ; ses appareils sont égaux : chacun approuve et radie. Le 30 septembre 2026 (#291), des
 groupes différents — un couple, une colocation, des amis en vacances —, chacun avec ses clés, et un
 navigateur qui en tient plusieurs (D88) :
 
@@ -56,7 +60,7 @@ Le relais Node et les autres cibles viendront sans changer le fichier.
 **Usages.** Aucun n'exige la synchronisation ; tous la portent, par les mêmes lignes et les mêmes
 règles. U5 importe le même relevé sur deux appareils ; U1 et U2 construisent le budget sur l'un et le
 lisent sur l'autre ; U3 et U4 lient des opérations et des flux venus d'un autre appareil ; tous
-restaurent une sauvegarde, parfois sur un appareil neuf. Protéger ajoute à chacun un geste à l'ouverture, et deux
+restaurent une sauvegarde, parfois sur un appareil neuf. Relier un appareil demande une approbation, une fois. Protéger ajoute à chacun un geste à l'ouverture, et deux
 écrans au premier lancement, trois quand des données sont déjà là (D107). U6 à U8 partagent chacun un jeu de
-données entre les personnes qui en ont les clés ; sur un même appareil, celles qui se cachent des comptes auront chacune
+données entre les personnes dont les appareils y sont approuvés ; sur un même appareil, celles qui se cachent des comptes auront chacune
 leur profil (D107).
