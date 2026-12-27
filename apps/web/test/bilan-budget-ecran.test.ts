@@ -143,7 +143,7 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
     for (let i = 0; i < 12; i++) expect(b.periodes[i]!.texte).toContain(fmt(lecture.periods[i]!.totals.margin));
     await allerAuBilan('Ce qui a été dépensé');
     expect(await cliquer('3 périodes')).toBe(true);
-    const ligne = document.querySelector('main button.row') as HTMLButtonElement | null;
+    const ligne = document.querySelector('main .ligne-bilan button.row') as HTMLButtonElement | null;
     expect(ligne, 'la lecture du passé n’a aucune catégorie à ouvrir').toBeTruthy();
     await presser(ligne!);
     expect(lignesDuTableau()).toBe(3);

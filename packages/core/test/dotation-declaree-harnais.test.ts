@@ -16,6 +16,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { computePlan, euros, exampleLedger, readAlerts, type Ledger, type Plan } from '../src/index.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const SEPTEMBRE = '2026-09-06';
 const OCTOBRE = '2026-10-20';
@@ -28,14 +29,14 @@ function line(plan: Plan, needId: string) {
 
 /** L'exemple, les soldes d'ouverture de ses tirelires remplacés par `soldes`. */
 function avecSoldes(soldes: Record<string, number>): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
   for (const t of l.tirelires) if (t.id in soldes) t.openingBalances = [{ accountId: t.placement[0]?.accountId ?? 'acc-principal', amount: soldes[t.id]! }];
   return l;
 }
 
 /** L'exemple, plus une tirelire de saison qui verse 1 200 € par an (100 € par période), ouverte avec `solde`. */
 function avecSaison(solde: number): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
   l.tirelires.push({ id: 'env-saison', name: 'Saison', placement: [], openingBalances: [{ accountId: 'acc-principal', amount: solde }], openingDate: '2026-08-28' });
   l.needs.push({ id: 'need-saison', tirelireId: 'env-saison', kind: 'payout', amount: euros(1200), periodicity: { interval: 12, unit: 'month', anchorDate: '2026-08-28' }, priority: 5 });
   return l;

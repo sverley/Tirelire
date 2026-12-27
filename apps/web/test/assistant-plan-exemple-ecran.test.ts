@@ -18,8 +18,9 @@
  * autres. Le parcours accepté tel quel se fait une fois, avant ses tests, pour que chacun se joue seul à son seuil.
  */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { BALANCE_WARNING_CODES, computePlan, dueDateShortfalls, exampleLedger, periodReadingDate, periodsAround, shortfallsForPeriod, type Ledger } from '@tirelire/core';
+import { BALANCE_WARNING_CODES, computePlan, dueDateShortfalls, periodReadingDate, periodsAround, shortfallsForPeriod, type Ledger } from '@tirelire/core';
 import { allerA, allerAuBilan, app, arriverAuxComptes, avancer, cliquer, ecran, fixerLeJour, lire, ouvrirLApplication, presser, projet, saisir, t, tous } from './ecran';
+import { exempleSansReleve } from '../../../packages/core/test/exemple-sans-releve';
 
 const JOUR = '2026-09-06';
 fixerLeJour(JOUR);
@@ -64,9 +65,9 @@ async function coussinDeReglages(): Promise<string> {
   return (champ?.querySelector('input') as HTMLInputElement | null)?.value ?? '';
 }
 
-/** L'exemple privé de ses opérations : les opérations, leurs sous-opérations, et la réponse de lissage qu'elles portent. */
+/** L'exemple au début de sa période en cours, privé de ses opérations : les opérations, leurs sous-opérations, et la réponse de lissage qu'elles portent. */
 function exempleSansOperations(): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
   l.operations = [];
   l.subOperations = [];
   l.shortfallAnswers = [];

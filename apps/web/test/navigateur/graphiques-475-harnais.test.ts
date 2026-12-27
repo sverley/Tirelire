@@ -125,9 +125,9 @@ describe.skipIf(!navigateur)('[niveau 1] #475 · les graphiques sur un télépho
       const lignes = [...document.querySelectorAll('main .ligne-bilan')].filter((x) => x.querySelector('.barre-de-ligne'));
       lignes.sort((a, b) => Number(b.getAttribute('data-niveau')) - Number(a.getAttribute('data-niveau')))[0]?.querySelector<HTMLButtonElement>('button.row')!.click();
     });
-    await mesures('Ce qui a été dépensé', jour === JOUR ? 10 : 0);
+    await mesures('Ce qui a été dépensé', jour === JOUR ? 10 : 1);
     const pistes = await page.evaluate(() => [...document.querySelectorAll('main .barre-de-ligne .piste')].map((p) => { const r = p.getBoundingClientRect(); return `${Math.round(r.left)}-${Math.round(r.right)}`; }));
-    expect(new Set(pistes).size, 'une seule échelle').toBe(jour === JOUR ? 1 : 0);
+    expect(new Set(pistes).size, 'une seule échelle').toBe(1);
     await page.close();
   });
 });

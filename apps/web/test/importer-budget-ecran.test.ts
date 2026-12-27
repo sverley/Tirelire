@@ -33,7 +33,8 @@ const SANS_SALAIRE = (() => {
   j.planned_flows = j.planned_flows.filter((f) => f.name !== 'Salaire');
   return JSON.stringify(j);
 })();
-const FAUX = EXEMPLE.replace('"opening_balance": 234000', '"opening_balance": "deux"').replace('"opening_balance": 481500', '"opening_balance": "trois"');
+/** Le même budget, dont deux soldes d'ouverture — ceux du compte principal et du livret — ne sont pas des nombres. */
+const FAUX = ['deux', 'trois'].reduce((s, faux) => s.replace(/"opening_balance": [1-9]\d*/, `"opening_balance": "${faux}"`), EXEMPLE);
 
 const texte = () => t(document.querySelector('main'));
 const auResume = () => lire().primaires.includes('Valider mon budget');

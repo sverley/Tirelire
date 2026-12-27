@@ -4,14 +4,16 @@
  * compte changent, disparaît au retour à la valeur d'origine, et corriger un libellé garde le rapprochement.
  */
 import { describe, expect, it } from 'vitest';
-import { JOUR, app, attendre, champ, cliquer, cliquerExactement, ouvrirLApplication, presser, rendu, saisir, t, tous } from './ecran';
+import { exempleSansReleve } from '../../../packages/core/test/exemple-sans-releve';
+import { JOUR, app, attendre, champ, cliquerExactement, ouvrirLApplication, presser, rendu, saisir, t, tous } from './ecran';
 
 const salaire = () => app.ledger.operations.find((o) => o.label.startsWith('VIR SALAIRE') && o.origin === 'manual')!;
 
 describe('[niveau 0] #866 · l’écran Saisie dit ce qu’il va détacher', () => {
   it('[niveau 0] la phrase suit la nature et le compte ; un libellé corrigé garde l’occurrence', async () => {
+    // Le salaire d'août saisi, avant qu'un relevé ne l'apporte.
     await ouvrirLApplication();
-    expect(await cliquer('Charger l\'exemple')).toBe(true);
+    await app.replaceWith(exempleSansReleve());
     await attendre(() => !!salaire(), `l’exemple au ${JOUR}`);
     app.go('entries');
     await rendu();

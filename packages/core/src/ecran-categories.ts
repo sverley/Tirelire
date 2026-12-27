@@ -75,11 +75,14 @@ export class CategorySection {
   /** Les flux qu'une catégorie de l'exemple porterait ici : ceux du même nom et du même genre, qui n'en portent pas. */
   readonly fluxLies = (p: CategorySuggestion): PlannedFlow[] =>
     p.flows.flatMap((lie) => this.flows.filter((x) => x.name === lie.name && x.kind === lie.kind && x.action?.categoryId === undefined));
-  /** La catégorie de l'exemple, avec sa tirelire par défaut si une tirelire porte ce nom (D32), posée sur les flux liés. */
+  /** La parente qu'une sous-catégorie de l'exemple aurait ici (#899) : celle du même nom et de la même nature, si elle y est. */
+  readonly parenteIci = (p: CategorySuggestion): Category | undefined => (p.parentName === undefined ? undefined : findCategoryByName(this.categories, p.parentName, p.nature));
+  /** La catégorie de l'exemple, avec sa tirelire par défaut si une tirelire porte ce nom (D32) et sa parente si elle est ici (#899), posée sur les flux liés. */
   readonly appliquer = (p: CategorySuggestion) => {
     const id = this.#d.newId();
     const tirelire = p.tirelireName === undefined ? undefined : this.tirelires.find((t) => t.name === p.tirelireName);
-    this.#d.upsert('categories', suggestedCategory(p, { id, ...(tirelire ? { tirelireId: tirelire.id } : {}) }));
+    const parente = this.parenteIci(p);
+    this.#d.upsert('categories', suggestedCategory(p, { id, ...(tirelire ? { tirelireId: tirelire.id } : {}), ...(parente ? { parentId: parente.id } : {}) }));
     for (const lie of p.flows) {
       for (const f of this.flows.filter((x) => x.name === lie.name && x.kind === lie.kind && x.action?.categoryId === undefined)) {
         this.#d.upsert('plannedFlows', { ...f, action: { ...f.action, categoryId: id } });

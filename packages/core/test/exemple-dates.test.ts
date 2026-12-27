@@ -39,8 +39,10 @@ describe('[niveau 2] changements datés du jeu d’exemple (D51)', () => {
     expect(plan.lines.filter((x) => x.tirelireId === 'env-alim').length).toBe(1);
   });
 
-  it('une révision déjà faite ne dote plus rien, et n’a jamais rien doté ici', () => {
-    // « Divers et sorties » est passé de 300 à 250 € au 28 août, avant la première période dotée.
+  it('une révision déjà faite a doté les périodes d’avant, et ne dote plus rien depuis', () => {
+    // « Divers et sorties » est passé de 300 à 250 € au 28 août, après sept périodes dotées (#898).
+    expect(demande('2026-08-06', 'need-divers-avant')).toBe(euros(300));
+    expect(demande('2026-08-06', 'need-divers')).toBeUndefined();
     expect(activeAt(l.needs.find((n) => n.id === 'need-divers-avant')!, AU_MILIEU.septembre)).toBe(false);
     expect(demande(AU_MILIEU.septembre, 'need-divers-avant')).toBeUndefined();
     expect(demande(AU_MILIEU.septembre, 'need-divers')).toBe(euros(250));
