@@ -33,6 +33,8 @@ Tirelire/
 │   ├── src/relais.ts       le client du relais, le même pour l'application et la ligne de commande : les requêtes, leurs délais, l'enchaînement lire puis déposer
 │   ├── src/chiffrement.ts  le chiffrement, le même pour l'enveloppe et le profil : clés dérivées, AES-256-GCM par deux voies, base64url
 │   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
+│   ├── src/identite.ts     l'identité d'une instance dans un groupe : ce qui dérive de son secret, signer, vérifier
+│   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle ; rien ne s'en sert avant #925
 │   ├── src/cle-profil.ts   clé d'un profil, code de secours, ce qui se chiffre pour rester sur l'appareil
 │   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
 │   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
@@ -234,7 +236,8 @@ sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
 et pour la commande `synchroniser` ; sous l'enveloppe chiffrée
-d'`enveloppe.ts`, avec la clé que transmet une invitation ; fichier JSON, WebRTC,
+d'`enveloppe.ts`, avec la clé que transmet une invitation, et signée dans un groupe (`identite.ts`, `membres.ts`), dont rien ne
+se sert encore (#925) ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.
 

@@ -384,6 +384,10 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   code, rempli par le gestionnaire de mots de passe. Sinon, et notamment si elle ne touche que des tests, de
   l'outillage ou de la documentation : dire dans le compte rendu du codeur pourquoi ni la protection ni
   l'ouverture ne sont atteintes.
+- **Harnais** · `packages/core/test/membres-932-harnais.test.ts` — « [niveau 0] #932 · I7 · le secret de l’identité ne sort pas » :
+  sous aucune écriture, il ne paraît dans le fichier, le budget JSON, un message ouvert ou fermé, une erreur ni la sortie
+  d'une commande (#932).
+  Témoin rouge : « témoin rouge · un secret d’identité écrit dans le fichier »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -514,6 +518,12 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   lecture sans rien perdre ; le relais ne voit qu'un pseudonyme ; un serveur qui ne tient pas le contrat ne fait
   rien écrire ni déposer (#673, #601, #602).
   Témoin rouge : « témoin rouge · un salon vidé qui garde sa génération »
+- **Harnais** · `packages/core/test/membres-932-harnais.test.ts` — entre les membres d'un groupe, par les trois voies, ce qui ne
+  vient pas d'un membre qui écrit, ou a été changé, n'écrit rien et n'apprend rien, et aucune ligne ne part vers un
+  inconnu ; deux listes se fondent en la même dans n'importe quel ordre ; ce qu'un inconnu avait déposé arrive une fois
+  qu'il est connu, sans déposer sans fin ; restaurer garde l'identité ; trois instances, dont un assistant, convergent sans
+  perte et tiennent la même liste ; l'exemple du document se recalcule avec une autre bibliothèque (#932).
+  Témoin rouge : « témoin rouge · un inconnu pris pour un membre parce qu’il a la clé »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
@@ -854,6 +864,10 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   retouchée ou retirée, rougit en disant quoi faire ; un format plus récent est refusé avant toute écriture
   (D30, D91, #821).
   Témoin rouge : « témoin rouge · un format publié dont une opération ne se relit plus »
+- **Harnais** · `packages/core/test/membres-932-harnais.test.ts` — « [niveau 1] #932 · C8 · l’ancien et le nouveau protocole » : une
+  instance qui tient une liste n'échange qu'en `v: 2`, et refuse un message `v: 1` avant toute écriture en disant quoi faire ;
+  sans liste, elle échange en `v: 1`, et demande sa mise à jour devant `v: 2` (#932).
+  Témoin rouge : « [niveau 0] témoin rouge · un message v 1 lu par une instance qui tient une liste »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé

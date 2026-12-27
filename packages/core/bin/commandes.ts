@@ -7742,6 +7742,11 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
+    dit: 'l’identité d’une instance et les membres d’un groupe (#932) : aucun écran ne les appelle, et aucune commande ne commence de groupe avant que l’application et la ligne de commande n’en prennent l’échange ensemble (#925)',
+    fonctions: [coeur.instanceIdentity, coeur.memberList, coeur.mergeMemberLists, coeur.startGroup, coeur.addMember, coeur.enterGroup],
+  },
+  {
+    raison: 'autre',
     dit: 'un outil des calculs du cœur — dates, horloge, identifiants, montants — qui n’est ni une lecture ni un geste d’écran ; aucun écran ne l’appelle',
     fonctions: [
       coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,
