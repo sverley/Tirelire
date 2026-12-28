@@ -5,10 +5,11 @@
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  awaitingRest, changeDatasetKey, createInvitation, exportBundle, instanceApresRemplacement, joinWithInvitation, LedgerStore, openMessage, readInvitation, relayRoomAt, requestUnanswered, roomCursor,
+  awaitingRest, changeDatasetKey, exportBundle, instanceApresRemplacement, LedgerStore, openMessage, relayRoomAt, requestUnanswered, roomCursor,
   sealMessage, setRelayAddress, type InstanceState, type RowState,
 } from '@tirelire/core';
 import { relaySync } from '@tirelire/core';
+import { rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const UN = 'https://relais.exemple.invalid/un';
@@ -29,7 +30,7 @@ const noms = (s: LedgerStore) => lignes(s).map((r) => r.id).sort();
 const neuf = (siteId: string) => LedgerStore.create({ sqlJs, siteId });
 const invite = async (hote: LedgerStore, siteId: string) => {
   const s = await neuf(siteId);
-  joinWithInvitation(s, readInvitation(createInvitation(hote)));
+  rejoint(hote, s);
   return s;
 };
 const sync = async (url: string, ...stores: LedgerStore[]) => {
@@ -209,9 +210,9 @@ describe('[niveau 0] I8 · #673 · 10. des dépôts effacés avant d’être lus
     await sync(UN, b);
     vi.setSystemTime(Date.now() + 91 * JOUR);
     const b2 = await sync(UN, b);
-    expect([b2.pushed, salon(b).latest, requestUnanswered(b)]).toEqual([0, 2, true]);
+    expect([b2.pushed, salon(b).latest, requestUnanswered(b)]).toEqual([0, 3, true]); // la liste des membres, la demande, puis la demande encore
     await sync(UN, b);
-    expect(salon(b).latest).toBe(2);
+    expect(salon(b).latest).toBe(3);
     await sync(UN, a, b);
     memes(a, b);
     expect(requestUnanswered(b)).toBe(false);
@@ -224,8 +225,6 @@ describe('[niveau 0] I8 · #673 · 12. un dépôt qui ne sera jamais lisible', (
     const autreCle = await rouverte(a);
     changeDatasetKey(autreCle);
     const autreJeu = await neuf('dddddddddddd');
-    ecrire(autreJeu, 'etrangere');
-    autreJeu.setLocal('dataset_key', a.getLocal('dataset_key'));
     const url = relayRoomAt(a, UN).url;
     // Le dernier dépôt d'A, abîmé : lui seul portait « perdue ».
     ecrire(a, 'perdue');
@@ -233,8 +232,8 @@ describe('[niveau 0] I8 · #673 · 12. un dépôt qui ne sera jamais lisible', (
     salon(a).depots.at(-1)!.envelope['blob'] = 'AAAA';
     const p = exportBundle(a);
     for (const m of [
-      await sealMessage(autreCle, p), await sealMessage(autreJeu, exportBundle(autreJeu)), await sealMessage(a, { ...p, version: 3, min: 3 }), { n: 1 },
-      await sealMessage(a, { ...p, site: 'x', rows: [{ ...p.rows[0]!, id: 'refusee', v: { inconnue: 1 } }], knowledge: { x: '9999999999999:0001:x' } }),
+      await sealMessage(autreCle, p), await sealMessage(a, { ...p, dataset: autreJeu.datasetId }), await sealMessage(a, { ...p, version: 3, min: 3 }), { n: 1 },
+      await sealMessage(a, { ...p, rows: [{ ...p.rows[0]!, id: 'refusee', v: { inconnue: 1 } }], knowledge: { x: '9999999999999:0001:x' } }),
     ])
       relais.ranger(url, 'x', m);
     ecrire(a, 'suivante');
@@ -306,7 +305,7 @@ describe('[niveau 0] I8 · #673 · 13. un dépôt trop récent', () => {
   it('une enveloppe d’une version plus récente aussi', async () => {
     const [a, b] = await paire();
     const curseur = roomCursor(b, relayRoomAt(b, UN).url);
-    relais.ranger(relayRoomAt(a, UN).url, 'futur', { ...(await sealMessage(a, {})), v: 2, blob: 'AAAA' });
+    relais.ranger(relayRoomAt(a, UN).url, 'futur', { ...(await sealMessage(a, {})), v: 3, blob: 'AAAA' });
     expect(await sync(UN, b)).toMatchObject({ tooRecent: true });
     expect(roomCursor(b, relayRoomAt(b, UN).url)).toBe(curseur);
   });

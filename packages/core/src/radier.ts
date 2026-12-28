@@ -8,12 +8,13 @@
  * la même par toutes les voies : au salon quitté, qu'elle ferme (`relais.ts`), au salon de deux membres, en direct (`entree.ts`), par texte. Elle ne vaut que d'un `appareil` du groupe, au besoin prouvé
  * de proche en proche (`trustedSignKey`). Chacun la suit sans geste (`followAnnouncement`).
  *
- * L'écriture exacte est dans `docs/synchronisation.md`. Sans liste, `changer-cle.ts` reste ce qu'il était.
+ * L'écriture exacte est dans `docs/synchronisation.md`.
  */
+import { requireGroup } from './avant-groupe.js';
 import { auHasard, chiffrerSync, dechiffrerSync, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
-import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, noteReplacedFingerprints, openSigned, replacedKeys, roomAt, sealSigned, type Envelope } from './enveloppe.js';
+import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, needsNewInvitation, newDatasetKey, noteKeyReplaced, noteReplacedFingerprints, openSigned, replacedKeys, roomAt, sealSigned, type Envelope } from './enveloppe.js';
 import { askingIdentity, instanceIdentity, pairKey, sealingKeyFor, signatureTient, signer } from './identite.js';
-import { relayAddress } from './invitation.js';
+import { relayAddress } from './relais-choisi.js';
 import { admissionChain, admissionOf, enteredThrough, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, noteSeen, readMemberList, removalOf, removedAmong, replaceMembers, trustedSignKey, type Member, type MemberList, type RemovedMember, type SignedMessage } from './membres.js';
 import { roomCursor, roomGeneration } from './salons.js';
 import { CLE_CLES_GARDEES, CLE_IDENTITE_RADIEE, CLE_REMISES, CLE_SALONS_A_PREVENIR, CLE_SORT_DU_GROUPE } from './sauvegarde.js';
@@ -204,10 +205,10 @@ export interface KeyChange {
 const SANS_RELAIS = 'Ces données n’ont pas de relais : chacun l’apprendra à son prochain échange avec un appareil qui le sait.';
 
 function membreQuiRadie(store: LedgerStore): MemberList {
-  if (!datasetKey(store)) throw noKey();
+  requireGroup(store);
   refuseRemoved(store);
-  const list = memberList(store);
-  if (!list || !isTrustedDevice(store)) throw refus('inconnu', 'Seul un appareil de confiance de ce groupe peut radier un membre ou changer la clé.');
+  const list = memberList(store)!;
+  if (!isTrustedDevice(store)) throw refus('inconnu', 'Seul un appareil de confiance de ce groupe peut radier un membre ou changer la clé.');
   // Une annonce l'ignorait : elle n'est plus du groupe, et une clé d'elle seule l'en séparerait sans le dire.
   const sort = groupStanding(store);
   if (sort && sort.status !== 'closed') throw refus('cle-remplacee', sort.text);
@@ -247,7 +248,7 @@ export function removeMembers(store: LedgerStore, ids: readonly string[]): KeyCh
 }
 
 /** Change la clé du groupe, sans radier personne. */
-export function changeGroupKey(store: LedgerStore): KeyChange {
+export function changeDatasetKey(store: LedgerStore): KeyChange {
   membreQuiRadie(store);
   store.toutOuRien(() => renewKey(store));
   return bilan(store, []);
@@ -330,7 +331,7 @@ export async function sealAnnouncement(store: LedgerStore, under: string): Promi
   if (needsNewInvitation(store)) throw new FormatRefused('cle-remplacee', groupStanding(store)?.text ?? 'La clé d’ici a été remplacée ailleurs.');
   const { id: by } = instanceIdentity(store);
   const kid = keyFingerprint(under);
-  const list = membersField(store, undefined).appareils!;
+  const list = membersField(store, undefined).appareils;
   const key = datasetKey(store)!;
   const keys = formerKeys(store);
   const boxes: Objet = {};

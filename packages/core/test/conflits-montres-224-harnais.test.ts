@@ -7,7 +7,7 @@
 import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { editDivision, LedgerStore, makeBundleFile, memoryTransportPair, receiveBundleFile, relaySync, runSync, type Conflict, type ConflictsToSee, type DirectReceipt, type ShowConflicts, type SubOperationDraft, type Transport } from '../src/index.js';
-import { relie } from './jeu-d-essai.js';
+import { aCote, relie } from './jeu-d-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 import { ecrire, etat, lignes, nomDe } from './salon-d-essai.js';
 import { version } from './versions-simulees.js';
@@ -72,13 +72,14 @@ const interrompre: ShowConflicts = () => Promise.reject(new Error('interrompu'))
 async function rienSansAvoirVu(nom: string, voie: Voie): Promise<void> {
   const [a, b] = await enConflit();
   if (nom === 'par le relais') await relaySync(a, await auRelais());
-  const avant = { ...etat(b), instance: b.instanceState() };
+  const avant = { ...etat(b), instance: aCote(b) };
   const depots = relais?.requetes.filter((r) => r.methode === 'POST').length;
   const change = vi.fn();
   b.onChange(change);
   await expect(voie(a, b, interrompre)).rejects.toThrow('interrompu');
-  expect({ ...etat(b), instance: b.instanceState() }).toEqual(avant);
-  expect(change).not.toHaveBeenCalled();
+  expect({ ...etat(b), instance: aCote(b) }).toEqual(avant);
+  // En direct, seul s'est noté le passage de l'autre, à côté du fichier (#924).
+  expect(change).toHaveBeenCalledTimes(nom === 'en direct' ? 1 : 0);
   expect(relais?.requetes.filter((r) => r.methode === 'POST').length).toBe(depots);
 
   // Le même état et les mêmes conflits que sans rien montrer.
@@ -197,8 +198,8 @@ describe('[niveau 0] #224 · montrer avant d’écrire', () => {
       const garde = (s: LedgerStore) => [s.formatMin, s.query('SELECT "table", id, data FROM extra_rows'), s.query("SELECT extra FROM accounts WHERE id = 'livret'"), lignes(s)];
       const temoin = await vb.coeur.LedgerStore.create({ ...o, bytes: b.export(), instance: b.instanceState() });
       await vb.coeur.receiveBundleFile(temoin, contenu);
-      const avant = { ...etat(b), instance: b.instanceState() };
-      const rienDEcrit = () => expect({ ...etat(b), instance: b.instanceState() }).toEqual(avant);
+      const avant = { ...etat(b), instance: aCote(b) };
+      const rienDEcrit = () => expect({ ...etat(b), instance: aCote(b) }).toEqual(avant);
       expect(b.formatMin).toBe(17);
 
       await expect(recevoir(interrompre)).rejects.toThrow('interrompu');

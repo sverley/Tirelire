@@ -129,7 +129,7 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
       [expect.stringMatching(/protéger et ouvrir ce que l’appareil garde.*I12 : la ligne de commande ne l’ouvre pas/), PROTECTION_DE_L_APPAREIL],
       [expect.stringMatching(/enregistrer un fichier chiffré.*I12 : la ligne de commande enregistre en clair/), FICHIER_CHIFFRE],
     ]);
-    for (const cinquieme of [coeur.createInvitation, coeur.addDays]) {
+    for (const cinquieme of [coeur.enterGroup, coeur.addDays]) {
       const table = COMMANDES.map((c) => ({ ...c, fait: c.fait.filter((f) => f !== cinquieme) }));
       const internes = INTERNES.map((d) => ({ ...d, fonctions: d.fonctions.filter((f) => f !== cinquieme) }));
       expect(manques(coeur, table, [...internes, { raison: 'exception', dit: 'témoin', fonctions: [cinquieme] }], interface_)).toEqual([

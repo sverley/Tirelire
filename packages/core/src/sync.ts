@@ -19,15 +19,16 @@
  * message qu'on ne sait pas lire arrête l'échange en le disant, avant que rien ne soit écrit (C8).
  *
  * Il porte aussi l'identité du jeu de données de son émetteur (D100). Deux jeux ne se mélangent pas :
- * l'échange s'arrête de même. L'identité d'un jeu ne se prend que par une invitation (`invitation.ts`).
+ * l'échange s'arrête de même. L'identité d'un jeu ne se prend qu'en y entrant, approuvé (`entree.ts`).
  *
- * Par les trois voies, un message ne voyage que sous l'enveloppe chiffrée du jeu (`enveloppe.ts`) : qui
- * n'a pas sa clé n'envoie rien et ne lit rien (#740).
+ * Par les trois voies, on n'échange qu'entre membres d'un groupe (#942), et un message ne voyage que sous l'enveloppe
+ * chiffrée et signée du jeu (`enveloppe.ts`) : qui n'a pas sa clé, ou n'a pas de groupe, n'envoie rien et ne lit rien.
  */
 import { LIEU } from '#lieu';
 import { askForWaiting, assistantAuthor, knowledgeOf, noteWaiting, ownRows, rowsToSend, waitingField, type WaitingAssistant } from './assistants.js';
+import { requireGroup } from './avant-groupe.js';
 import { copyToSend, Reception, type AssistantReceipt, type KeptVersion } from './copie.js';
-import { hasDatasetKey, noKey, openEnvelope, readOpened, sealMessage, type Envelope, type Opened } from './enveloppe.js';
+import { openEnvelope, readOpened, sealMessage, type Envelope, type Opened } from './enveloppe.js';
 import { parseTimestamp } from './hlc.js';
 import { instanceIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
@@ -72,7 +73,7 @@ export interface ClockAhead {
 export interface RequestMessage extends Header {
   type: 'demande';
   knowledge: Knowledge;
-  /** La liste des membres du groupe, si l'émetteur en tient une (#932, `membres.ts`). */
+  /** La liste des membres du groupe (#932, `membres.ts`). */
   appareils?: MemberList;
 }
 
@@ -94,8 +95,8 @@ export interface StateBundle extends Header {
 export type DataMessage = RequestMessage | StateBundle;
 
 /**
- * « La clé de ce jeu a été remplacée » (#742), sous l'ancienne clé : le dernier message que lit son salon. Il ne
- * porte ni la nouvelle clé ni rien qui y mène.
+ * « La clé de ce jeu a été remplacée » (#742), sous l'ancienne clé : le dernier message que lit son salon. Dans un groupe, l'annonce
+ * y ajoute de quoi suivre la clé neuve (`radier.ts`) ; à l'ancien salon d'un jeu d'avant, rien (`avant-groupe.ts`).
  */
 export interface KeyReplacedMessage extends Header {
   type: 'cle_remplacee';
@@ -291,12 +292,13 @@ function header(store: LedgerStore, name?: string): Header {
   return { format: SYNC_FORMAT, version: FORMAT_VERSION, min: store.formatMin, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString(), ...(name ? { name } : {}) };
 }
 
-/** Ce que l'instance sait, avec la demande du reste. */
+/** Ce que l'instance sait, avec la demande du reste. Refuse hors d'un groupe. */
 export function exportRequest(store: LedgerStore, name?: string): RequestMessage {
+  requireGroup(store);
   return { ...header(store, name), type: 'demande', knowledge: store.getKnowledge(), ...membersField(store, name) };
 }
 
-/** L'annonce, à l'ancien salon, que la clé a été remplacée. */
+/** Ce que toute annonce d'une clé remplacée porte, et tout ce qu'en lit un appareil d'avant le groupe. */
 export function keyReplacedMessage(store: LedgerStore, name?: string): KeyReplacedMessage {
   return { ...header(store, name), type: 'cle_remplacee' };
 }
@@ -338,12 +340,12 @@ export function knownPeers(store: LedgerStore): Array<{ site: string; name?: str
  * Déroule un échange complet avec un pair sur un transport déjà connecté.
  * Les deux côtés appellent `runSync` ; le protocole est symétrique : chacun envoie sa `demande`, répond à
  * celle de l'autre par `lignes`, et dit `bye` quand il a reçu ce qu'il attendait. L'échange n'aboutit
- * qu'une fois les deux servis. Sans la clé du jeu, rien ne part.
+ * qu'une fois les deux servis. Hors d'un groupe, rien ne part.
  * `signal` l'interrompt : plus rien ne se reçoit ni ne s'écrit.
  */
 export function runSync(store: LedgerStore, transport: Transport, opts: SyncOptions = {}): Promise<SyncResult> {
-  if (!hasDatasetKey(store)) return Promise.reject(noKey());
   try {
+    requireGroup(store);
     refuseRemoved(store);
   } catch (err) {
     return Promise.reject(err);
@@ -436,7 +438,7 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
     const receive = async (opened: Opened) => {
       const { message, members } = readOpened(store, opened);
       const msg = message as SyncMessage;
-      const by = opened.signed?.by;
+      const { by } = opened.signed;
       if (isUnknownMessage(msg)) return;
       // L'autre ne sait pas lire ce que porte ce fichier (D100) : c'est lui qu'il faut mettre à jour.
       if (msg.version < store.formatMin)
@@ -535,9 +537,10 @@ class KeyRenewed extends Error {
 
 /**
  * Paquet des lignes qu'ignore une instance qui sait `since` (rien : tout l'état). `avant` : ce qu'il porte de la copie d'avant (#924) ;
- * sans lui, elle entière.
+ * sans lui, elle entière. Refuse hors d'un groupe.
  */
 export function exportBundle(store: LedgerStore, since?: Knowledge, name?: string, avant = copyToSend(store)): StateBundle {
+  requireGroup(store);
   const { base, rows } = rowsToSend(store, since ?? {});
   return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows, ...membersField(store, name), ...(avant.length ? { avant } : {}) };
 }
@@ -714,8 +717,9 @@ export function writeRequest(store: LedgerStore, { at, ...request }: PendingRequ
   if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
 }
 
-/** Reçoit un paquet par fichier ; celui qui suppose connu ce que l'instance n'a pas se refuse (#741). */
+/** Reçoit un paquet par fichier ; celui qui suppose connu ce que l'instance n'a pas se refuse (#741), comme tout paquet hors d'un groupe. */
 export function importBundle(store: LedgerStore, bundle: StateBundle): BundleResult {
+  requireGroup(store);
   checkBundle(bundle);
   if (assistantAuthor(store, bundle) && !bundleCovered(store, bundle)) throw new FormatRefused('incomplet', ASSISTANT_EN_AVANCE);
   return store.toutOuRien(() => {
@@ -739,9 +743,9 @@ export interface BundleFile {
   rows: number;
 }
 
-/** Le paquet par fichier pour un pair déjà rencontré, ou de toutes les données ; refuse sans la clé du jeu. */
+/** Le paquet par fichier pour un pair déjà rencontré, ou de toutes les données ; refuse hors d'un groupe. */
 export async function makeBundleFile(store: LedgerStore, peer?: string, name?: string): Promise<BundleFile> {
-  if (!hasDatasetKey(store)) throw noKey();
+  requireGroup(store);
   refuseRemoved(store);
   const bundle = exportBundleFor(store, peer, name);
   return { text: JSON.stringify(await sealMessage(store, bundle)), rows: bundle.rows.length };
@@ -759,7 +763,7 @@ export interface BundleFileResult extends BundleResult {
  * conflits avant qu'il n'écrive (#224).
  */
 export async function receiveBundleFile(store: LedgerStore, text: string, signal?: AbortSignal, show?: ShowConflicts): Promise<BundleFileResult> {
-  if (!hasDatasetKey(store)) throw noKey();
+  requireGroup(store);
   refuseRemoved(store);
   let recu: unknown;
   try {
@@ -786,7 +790,7 @@ export async function receiveBundleFile(store: LedgerStore, text: string, signal
     store.toutOuRien(() => {
       const compromised = learn();
       const r = importBundle(store, bundle);
-      noteSeen(store, opened.signed?.by, bundle);
+      noteSeen(store, opened.signed.by, bundle);
       if (compromised) renewKey(store);
       return r;
     }),

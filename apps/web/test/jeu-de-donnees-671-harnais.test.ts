@@ -19,7 +19,7 @@ import {
   type StateBundle,
 } from '@tirelire/core';
 import { relaySync } from '@tirelire/core';
-import { dansSonJeu, rejoint } from './jeuDEssai';
+import { dansSonJeu, membre, rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const SQL = await initSqlJs();
@@ -58,8 +58,15 @@ async function dejaReliee(siteId: string): Promise<LedgerStore> {
   return s;
 }
 
-async function refusParFichier(): Promise<void> {
+/** Deux instances du même groupe et de la même clé, chacune dans son jeu : seule l'identité du jeu les sépare. */
+async function deuxJeux(): Promise<[LedgerStore, LedgerStore]> {
   const [a, b] = [await dejaReliee('a'), await dejaReliee('b')];
+  membre(a, b);
+  return [a, b];
+}
+
+async function refusParFichier(): Promise<void> {
+  const [a, b] = await deuxJeux();
   const avant = tout(b);
   expect(() => parFichier(a, b)).toThrow(DEUX_JEUX);
   expect(tout(b)).toEqual(avant);
@@ -69,7 +76,7 @@ describe('[niveau 0] #671 · 6. un autre jeu est refusé sans rien écrire', () 
   it('par fichier : le fichier et ce que l’instance retient de ses échanges sont les mêmes', refusParFichier);
 
   it('en direct : les deux appareils le disent, et rien ne change d’un côté ni de l’autre', async () => {
-    const [a, b] = [await dejaReliee('a'), await dejaReliee('b')];
+    const [a, b] = await deuxJeux();
     const avant = [tout(a), tout(b)];
     for (const r of await enDirect(a, b)) {
       expect(r.status).toBe('rejected');
@@ -80,6 +87,7 @@ describe('[niveau 0] #671 · 6. un autre jeu est refusé sans rien écrire', () 
 
   it('par le relais : le dépôt se passe et se dit, rien n’en est écrit (#673)', async () => {
     const [a, b] = [dansSonJeu(await garni('a')), await dejaReliee('b')];
+    membre(a, b);
     await relaySync(a, RELAIS);
     b.upsert('categories', { id: 'a-deposer', name: 'À déposer', nature: 'expense' });
     const avant = tout(b);
@@ -92,7 +100,9 @@ describe('[niveau 0] #671 · 6. un autre jeu est refusé sans rien écrire', () 
     const [reglee, videe, a] = [await neuf('r'), await garni('v'), await garni('a')];
     reglee.setSetting('periodStartDay', 5);
     videe.remove('categories', 'cat-v');
+    dansSonJeu(a);
     for (const s of [reglee, videe]) {
+      membre(a, dansSonJeu(s));
       const avant = tout(s);
       expect(() => parFichier(a, s)).toThrow(DEUX_JEUX);
       expect(tout(s)).toEqual(avant);
@@ -151,7 +161,7 @@ describe('[niveau 1] #671 · 5, 7, 8 et 10. rejoindre un jeu, et continuer d’�
       rejoint(autre, s);
       if (s === rejointe) parFichier(autre, rejointe);
       await relaySync(s, RELAIS);
-      const v = rejoint(autre, await neuf('v'));
+      const v = rejoint(autre, await neuf(`v-${s.siteId}`));
       await relaySync(v, RELAIS);
       expect([v.datasetId, lignes(v)]).toEqual([autre.datasetId, lignes(autre)]);
     }

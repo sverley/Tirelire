@@ -11,14 +11,14 @@
  */
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
-import { replaceKey } from './changer-cle.js';
+import { drawGroupKey } from './avant-groupe.js';
 import { forgetQuittedGroup, groupStanding, inconnusDUnRadie, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement, without } from './radier.js';
 import { requestUnanswered } from './depots.js';
 import { deviceName } from './echange.js';
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, keyId, needsNewInvitation, noteReplacedFingerprints, openSigned, roomAt, sealSigned, type Envelope, type RelayRoom } from './enveloppe.js';
 import { askingIdentity, drawAskingIdentity, estUnId, hasIdentity, idOfKeys, instanceIdentity, sealingKeyFor, signatureTient, signer, takeAskingIdentity, type AskingIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
-import { datasetEffect, relayAddress, relayAddressProblem, setRelayAddress, type Invitation, type InvitationEffect } from './invitation.js';
+import { relayAddress, relayAddressProblem, setRelayAddress } from './relais-choisi.js';
 import { addMember, clockOwners, ecrivain, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, mayAdmit, memberList, membersField, mergeMemberLists, readMemberList, refuseAssistantWithData, removedAmong, replaceMembers, startGroup, type MemberList } from './membres.js';
 import { entryNumber } from './nombre.js';
 import { CLE_DEMANDE_ENTREE, CLE_IDENTITE_RADIEE, CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_SECRET_DEMANDE, CLE_SORT_DU_GROUPE, newSiteId } from './sauvegarde.js';
@@ -62,8 +62,18 @@ const garder = (store: LedgerStore, cle: string, v: unknown) => store.setLocal(c
 
 // ── L'invitation sans clé ─────────────────────────────────────────────────────────────────────
 
-/** Ce que dit une invitation `v: 2` lue. */
-export interface EntryInvitation extends Omit<Invitation, 'key'> {
+/** Ce que dit une invitation lue. */
+export interface EntryInvitation {
+  /** L'identité du jeu de données à rejoindre. */
+  dataset: string;
+  /** Le nom de l'appareil qui invite. */
+  name?: string;
+  /** L'adresse du relais dont le jeu se sert. */
+  relay?: string;
+  /** L'invitation portait une adresse de relais qui ne peut pas servir : elle est écartée, et voici pourquoi. */
+  relayRefused?: string;
+  /** De quoi se connecter en direct à l'appareil qui invite, tant qu'il reste ouvert. */
+  offer?: string;
   /** L'`id` de l'hôte : lui seul peut répondre. */
   by: string;
   /** Le secret de cette invitation : il donne le salon de rencontre, et ferme ce qui s'y échange. Pas la clé du jeu. */
@@ -87,6 +97,21 @@ export function readEntryInvitation(texte: string): EntryInvitation {
     ...(relayRefused ? { relayRefused } : typeof relay === 'string' ? { relay } : {}),
     ...(offer && typeof offer === 'string' ? { offer } : {}),
   };
+}
+
+/**
+ * Ce qu'entrer fera ici : `key`, l'instance tient déjà ce jeu ; `join`, elle est vierge et entre dans le jeu ; `refused`, elle tient un autre
+ * jeu. L'application qui peut tenir plusieurs jeux (#299) ne refuse pas : `other`, elle en tient déjà une instance, qui s'ouvre ; `beside`, elle
+ * ne le tient pas, et l'ouvre à côté.
+ */
+export type InvitationEffect = 'key' | 'join' | 'refused' | 'other' | 'beside';
+
+/** Ce qu'entrer dans ce jeu ferait ici. `others` : les identités des autres jeux que l'application tient ; sans lui, un fichier seul, qui ne peut rien ouvrir à côté de lui. */
+export function datasetEffect(store: LedgerStore, dataset: string, others?: readonly string[]): InvitationEffect {
+  if (dataset === store.datasetId) return 'key';
+  if (others?.includes(dataset)) return 'other';
+  if (store.isBlank()) return 'join';
+  return others ? 'beside' : 'refused';
 }
 
 /** Le refus d'un texte qui n'est pas celui qu'on attend : il dit ce qu'il est, s'il est de Tirelire, et lequel coller. */
@@ -163,7 +188,7 @@ export function beginGroup(store: LedgerStore, { name, closed = false }: { name?
   peutInviter(store);
   store.toutOuRien(() => {
     const old = datasetKey(store);
-    replaceKey(store, closed);
+    drawGroupKey(store, closed);
     startGroup(store, name);
     if (old) keepFormerKeys(store, [old]);
   });

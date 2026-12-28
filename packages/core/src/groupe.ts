@@ -4,36 +4,18 @@
  * geste dit avant et après. Les règles sont dans `membres.ts`, `entree.ts`, `relais-entree.ts` et `radier.ts` ; rien ne s'en décide ici.
  */
 import { todayISO } from './dates.js';
-import { pendingKeyNotices } from './changer-cle.js';
+import { pendingKeyNotices } from './avant-groupe.js';
 import { depositsDue } from './depots.js';
-import { currentEntryRequest, currentInvitation, repliesToHandOver, type EntryAsking, type EntryRequestView, type InvitationView } from './entree.js';
+import { currentEntryRequest, currentInvitation, repliesToHandOver, type EntryAsking, type EntryRequestView, type InvitationEffect, type InvitationView } from './entree.js';
 import { datasetKey, needsNewInvitation, relayRoomAt } from './enveloppe.js';
 import { hasIdentity, instanceIdentity } from './identite.js';
-import type { InvitationEffect } from './invitation.js';
 import { entre, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, lastSeen, memberList, type Member, type RemovedMember } from './membres.js';
 import type { ISODate } from './model.js';
 import { datasetKeys, groupStanding, handovers, pendingCuts, type GroupStanding, type PendingCut } from './radier.js';
 import { pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
 import { relaySync, type RelayResult } from './relais.js';
-import { FormatRefused, type LedgerStore } from './store.js';
+import type { LedgerStore } from './store.js';
 import type { DataMessage } from './sync.js';
-
-// ── Un jeu d'avant le groupe (#925) ───────────────────────────────────────────────────────────
-
-/** Un jeu d'avant : il a une clé, et pas de liste. Il n'échange plus rien tant que ses appareils ne sont pas approuvés. */
-export const needsGroup = (store: LedgerStore): boolean => !!datasetKey(store) && !holdsMemberList(store);
-
-const COMMENCER = 'Chaque appareil a maintenant son identité, ce qui permet d’en écarter un sans rien refaire sur les autres. Il faut pour cela approuver chacun une fois. Commencez sur un seul, et faites-y entrer les autres. Rien n’est perdu, ce que vous saisissez d’ici là non plus.';
-const DEJA_COMMENCE = 'Un autre de vos appareils a déjà commencé : faites-vous inviter par lui. Rien n’est perdu, ce que vous avez saisi ici non plus.';
-
-/** Pourquoi ce jeu n'échange plus, et le remède ; absent s'il n'est pas d'avant. */
-export const groupNeededText = (store: LedgerStore): string | undefined => (!needsGroup(store) ? undefined : needsNewInvitation(store) ? DEJA_COMMENCE : COMMENCER);
-
-/** Refuse (`FormatRefused`) d'échanger un jeu d'avant, par quelque voie que ce soit : ses appareils sont d'abord à approuver. À appeler avant d'écrire ou d'envoyer. */
-export function refuseBeforeGroup(store: LedgerStore): void {
-  const dit = groupNeededText(store);
-  if (dit) throw new FormatRefused('ancien', `Ces données ne s’échangent plus tant que vos appareils ne sont pas approuvés. ${dit} Rien n’a été écrit ni envoyé.`);
-}
 
 /** Ce que la première invitation d'un jeu d'avant entraîne, à dire avant elle. */
 export const FIRST_INVITATION_WARNING = 'Vos autres appareils ne se synchroniseront plus avec ces données tant que vous ne les aurez pas approuvés, un par un, même si personne ne répond à cette invitation. Ils gardent tout, et ce qu’ils ont écrit viendra avec eux.';

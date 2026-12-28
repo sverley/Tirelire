@@ -5,7 +5,7 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import {
-  createInvitation, currentEntryRequest, currentInvitation, enteredThroughMembers, groupStanding, INVITATION_LIFE_MS, inviteThroughRelay, joinWithInvitation, memberList, readInvitation, refuseEntry, serveEntryThroughRelay,
+  currentEntryRequest, currentInvitation, enteredThroughMembers, groupStanding, INVITATION_LIFE_MS, inviteThroughRelay, memberList, refuseEntry, serveEntryThroughRelay,
   setRelayAddress, type LedgerStore,
 } from '@tirelire/core';
 import { app, attendre, codeDeSecours, donnerLeCode, ecran, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
@@ -13,6 +13,7 @@ import { nommerLAppareil } from '../src/lib/nomDeLAppareil';
 import { bouton, champ, confirmer, lire, membres, montree, nombre, ouvrir, page, presser, remplir, vienne } from './groupeDEssai';
 import { deuxJeux, ouvrir as ouvrirLeJeu } from './jeuxDEssai';
 import { approuver, approuverQuandIlVient, commencer, demander, ecrire, faireEntrer, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
+import { apprendre, deposerDAvant, donnerLaCle } from './jeuDAvant';
 
 /** L'écran relit le relais souvent : ces tests ne jugent pas la cadence (`relier-31-ecran-harnais.test.ts`). */
 vi.doMock('../src/lib/attente', async (vrai) => ({ ...(await vrai<typeof import('../src/lib/attente')>()), CADENCE: 150 }));
@@ -194,11 +195,11 @@ describe('[niveau 2] #925 · ce qui se retrouve, et ce qui se dit', () => {
 
   it('3, 21 · un jeu d’avant, le relais muet : « Continuer sans relais » commence le groupe ; l’ancien salon est prévenu à la synchronisation suivante', async () => {
     await ouvrir();
-    createInvitation(app.store);
+    donnerLaCle(app.store, app.store.datasetId);
     setRelayAddress(app.store, RELAIS.url);
-    await sync(app.store);
-    const autreAppareil = await neuf('bbbbbbbbbbbb');
-    joinWithInvitation(autreAppareil, readInvitation(createInvitation(app.store)));
+    const autreAppareil = donnerLaCle(await neuf('bbbbbbbbbbbb'), app.store.datasetId);
+    setRelayAddress(autreAppareil, RELAIS.url);
+    await deposerDAvant(app.store, autreAppareil);
     app.reload();
     await rendu();
     relais.muet = true;
@@ -211,7 +212,7 @@ describe('[niveau 2] #925 · ce qui se retrouve, et ce qui se dit', () => {
     await presser('Annuler l’invitation');
     await presser('Synchroniser maintenant');
     await lire('lignes déposées');
-    expect((await sync(autreAppareil)).keyReplaced).toBe(true);
+    await apprendre(autreAppareil);
   }, 40_000);
 
   it('19 · plusieurs jeux : inviter, rejoindre et radier disent qu’ils ne valent que pour celui-ci, par son nom', async () => {

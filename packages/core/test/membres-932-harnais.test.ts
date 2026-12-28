@@ -6,12 +6,15 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  addMember, createAnswer, depositsDue, ecrireBudgetJson, enterGroup, exportBundle, instanceIdentity, LedgerStore, makeBundleFile, memberList, mergeMemberLists, openMessage, readAnswer,
-  receiveBundleFile, relaySync, setDeviceName, startGroup, type Envelope, type Member, type MemberList,
+  addMember, createEntryAnswer, depositsDue, ecrireBudgetJson, enterGroup, exportBundle, instanceIdentity, inviteToGroup, LedgerStore, makeBundleFile, memberList, memoryTransportPair, mergeMemberLists, openMessage, readEntryAnswer, readEntryInvitation,
+  receiveBundleFile, relaySync, requestEntry, runSync, setDeviceName, startGroup, type Envelope, type Member, type MemberList,
 } from '../src/index.js';
 import { chiffrer, dechiffrer, deriver, enc, fromBase64Url, toBase64Url } from '../src/chiffrement.js';
-import { keyFingerprint, sealMessage, sealWithKey } from '../src/enveloppe.js';
+import { openFormerDeposits } from '../src/avant-groupe.js';
+import { keyFingerprint, openFormer, sealMessage, sealSigned } from '../src/enveloppe.js';
+import { signer } from '../src/identite.js';
 import { ownerOf, readMemberList } from '../src/membres.js';
+import { depotDAvant } from './entree-933-essai.js';
 import { CLE, JEU } from './jeu-d-essai.js';
 import { direct, ecrire, entrer, groupe, instance, lignes, noms, restaurer, SalonFerme, SQL, tout } from './membres-932-essai.js';
 import { cheminInstance } from '../bin/commandes.js';
@@ -23,6 +26,8 @@ const pasDeConfiance = { reason: 'inconnu', message: expect.stringMatching(PAS_D
 const kid = keyFingerprint(CLE);
 const fichier = async (s: LedgerStore, pour?: string) => (await makeBundleFile(s, pour)).text;
 const deflater = async (o: Uint8Array, C: typeof CompressionStream | typeof DecompressionStream) => new Uint8Array(await new Response(new Blob([o as BlobPart]).stream().pipeThrough(new C('deflate-raw') as never)).arrayBuffer());
+/** Un message que `s` signe sous cette clé. */
+const scelle = (s: LedgerStore, cle: string, m: unknown) => sealSigned(cle, { by: instanceIdentity(s).id, sign: (o) => signer(s, o) }, JSON.stringify(m));
 const aad = (v: number) => enc.encode(`tirelire-enveloppe\n${v}\n${kid}`);
 const cleAes = deriver(fromBase64Url(CLE)!, 'tirelire/chiffrement/v1', 32);
 /** Ce que porte une enveloppe, pour qui tient la clé. */
@@ -45,18 +50,22 @@ const liste = (...members: Member[]): MemberList => readMemberList({ members, re
 
 async function ancienRefuse(casse = false) {
   const [a] = (await groupe('a')) as [LedgerStore];
-  if (casse) a.setLocal('members', undefined);
   const vieux = await instance('v');
   ecrire(vieux, 'intrus');
   const avant = tout(a);
-  await expect(receiveBundleFile(a, await fichier(vieux))).rejects.toMatchObject({ reason: 'ancien', message: expect.stringMatching(/Mettez à jour.*ou faites-le approuver/) });
+  const depot = await depotDAvant(vieux);
+  expect(depot).toMatchObject({ v: 1, kid });
+  await expect(receiveBundleFile(a, JSON.stringify(depot))).rejects.toMatchObject({ reason: 'ancien', message: expect.stringMatching(/Mettez à jour.*ou faites-le approuver/) });
   expect(tout(a)).toBe(avant);
-  const [x, y] = await direct(a, vieux);
-  expect([x.status, y.status]).toEqual(['rejected', 'rejected']);
+  const [ici, la] = memoryTransportPair();
+  const lue = runSync(a, ici);
+  la.send(depot);
+  await expect(lue).rejects.toMatchObject({ reason: 'ancien' });
   expect([noms(a), noms(vieux)]).toEqual([[], ['intrus']]);
   const salon = new SalonFerme();
-  await salon.deposer(vieux);
-  const lu = await salon.lire(a);
+  salon.poser('v', depot);
+  // La version cassée lit le salon du groupe comme la mise à jour lit l'ancien.
+  const lu = casse ? (await openFormerDeposits(a, salon.depots))({ room: salon.room, latest: 1, generation: 'g1' }) : await salon.lire(a);
   expect(lu).toMatchObject({ skipped: salon.latest, applied: 0 });
   expect(lu.unknownAuthors).toBeUndefined();
   expect(noms(a)).toEqual([]);
@@ -95,28 +104,31 @@ async function inconnuRefuse(casse = false) {
 afterEach(() => void vi.unstubAllGlobals());
 
 describe('[niveau 1] #932 · C8 · l’ancien et le nouveau protocole', () => {
-  it('1. une instance qui tient une liste échange en v 2 par le fichier, le relais, le direct et la réponse ; sans liste, en v 1, et demande sa mise à jour devant v 2', async () => {
+  it('1. une instance qui tient une liste échange en v 2 par le fichier, le relais, le direct et la réponse ; sans liste, elle n’échange plus rien, et n’ouvre pas un message v 2', async () => {
     const [a, b] = (await groupe('a', 'b')) as [LedgerStore, LedgerStore];
     const vieux = await instance('v');
     ecrire(a, 'un');
-    expect(JSON.parse(await fichier(vieux))).toMatchObject({ v: 1 });
-    expect(await openMessage(vieux, await sealMessage(vieux, { type: 'x' }))).toEqual({ type: 'x' });
     const paquet = await fichier(a);
     expect(JSON.parse(paquet)).toMatchObject({ v: 2, kid });
     const avant = tout(vieux);
-    await expect(receiveBundleFile(vieux, paquet)).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/version plus récente/) });
-    expect(tout(vieux)).toBe(avant);
-    const reponse = await createAnswer(b, 'offre', 'réponse');
+    const approuver = { reason: 'ancien', message: expect.stringMatching(/ne s’échangent plus tant que vos appareils ne sont pas approuvés/) };
+    for (const essai of [() => fichier(vieux), () => receiveBundleFile(vieux, paquet), () => sealMessage(vieux, { type: 'x' })]) await expect(essai()).rejects.toMatchObject(approuver);
+    await expect(openFormer(CLE, JSON.parse(paquet))).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/version plus récente/) });
+    // La réponse d'un nouveau à une invitation directe, signée elle aussi (#933).
+    const n = await LedgerStore.create({ sqlJs: SQL, siteId: 'n' });
+    requestEntry(n, readEntryInvitation(inviteToGroup(b, { kind: 'appareil', offer: 'offre' })));
+    const reponse = await createEntryAnswer(n, 'réponse');
     expect(JSON.parse(new TextDecoder().decode(fromBase64Url(reponse.slice('#reponse='.length))))).toMatchObject({ v: 2 });
-    expect(await readAnswer(a, 'offre', reponse)).toBe('réponse');
-    const inconnue = await instance('x');
-    startGroup(inconnue);
-    await expect(createAnswer(inconnue, 'offre', 'r').then((r) => readAnswer(a, 'offre', r))).rejects.toMatchObject(pasDeConfiance);
-    await expect(createAnswer(vieux, 'offre', 'r').then((r) => readAnswer(a, 'offre', r))).rejects.toMatchObject({ reason: 'ancien', message: expect.stringMatching(/faites-le approuver/) });
+    expect(await readEntryAnswer(b, reponse)).toBe('réponse');
+    const [ici, la] = memoryTransportPair();
+    const premier = new Promise((voir) => la.onMessage(voir));
+    void runSync(a, ici).catch(() => undefined);
+    expect(await premier).toMatchObject({ v: 2, kid });
     const salon = new SalonFerme();
     await salon.synchroniser(a);
     expect(new Set(salon.depots.map((d) => d.envelope.v))).toEqual(new Set([2]));
-    expect(await salon.synchroniser(vieux)).toMatchObject({ tooRecent: true, applied: 0 });
+    await expect(salon.synchroniser(vieux)).rejects.toMatchObject(approuver);
+    expect(tout(vieux)).toBe(avant);
   });
 
   it('[niveau 0] 2. un message v 1 fermé avec la clé du jeu : refusé en direct et par fichier avant toute écriture ; au relais, passé comme illisible', () => ancienRefuse());
@@ -158,7 +170,7 @@ describe('[niveau 0] #932 · I8 · ce qui ne vient pas d’un membre n’écrit 
     const e = JSON.parse(await fichier(a)) as Envelope;
     const bon = await contenu(e);
     const autre = await contenu(JSON.parse(await fichier(c)) as Envelope);
-    const autreCle = await sealWithKey(a, 'A'.repeat(42) + 'E', JSON.parse(bon.message));
+    const autreCle = await scelle(a, 'A'.repeat(42) + 'E', JSON.parse(bon.message));
     const retourne = (s: string) => (s[5] === 'A' ? s.slice(0, 5) + 'B' : s.slice(0, 5) + 'A') + s.slice(6);
     const sousAutreCle = await (async () => {
       const cle = deriver(fromBase64Url('A'.repeat(42) + 'E')!, 'tirelire/chiffrement/v1', 32);
@@ -279,7 +291,7 @@ describe('[niveau 1] #932 · I8 · la même liste chez tous', () => {
     expect([sign, seal]).toEqual([signNode, sealNode]);
     expect(id).toBe(createHash('sha256').update(Buffer.from(signNode, 'base64url')).update(Buffer.from(sealNode, 'base64url')).digest().subarray(0, 16).toString('base64url'));
     const message = '{"type":"bye"}';
-    const c = await contenu(await sealWithKey(s, CLE, JSON.parse(message)));
+    const c = await contenu(await scelle(s, CLE, JSON.parse(message)));
     expect(c).toMatchObject({ by: id, message });
     expect(verify(null, Buffer.from(`tirelire-enveloppe\n2\n${kid}\n${id}\n${message}`), createPublicKey({ key: { kty: 'OKP', crv: 'Ed25519', x: sign }, format: 'jwk' }), Buffer.from(c.sig, 'base64url'))).toBe(true);
     for (const v of [toBase64Url(secret), sign, seal, id, c.sig]) expect(doc, v).toContain(v);
@@ -293,7 +305,7 @@ describe('[niveau 1] #932 · I8 · la même liste chez tous', () => {
       subtle: { encrypt: webcrypto.subtle.encrypt.bind(webcrypto.subtle), decrypt: webcrypto.subtle.decrypt.bind(webcrypto.subtle), importKey: sans('importKey'), generateKey: sans('generateKey'), sign: sans('sign'), verify: sans('verify') },
     });
     expect(instanceIdentity(s)).toEqual({ id, sign, seal });
-    expect((await contenu(await sealWithKey(s, CLE, JSON.parse(message)))).sig).toBe(c.sig);
+    expect((await contenu(await scelle(s, CLE, JSON.parse(message)))).sig).toBe(c.sig);
   });
 
   it('8. commencer : seule, un appareil entré par elle-même ; ajouter ; une identité radiée ne s’ajoute pas ; un assistant n’ajoute personne', async () => {

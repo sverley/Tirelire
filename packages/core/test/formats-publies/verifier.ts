@@ -18,6 +18,7 @@ const GENRES = ['fichier', 'budget', 'enveloppe'] as const;
 /** Le code d'une version : son cœur et sa ligne de commande. */
 export interface Code extends CodeDuFormat {
   executer: Executer;
+  recevoirLePaquet: (typeof import('./paquet.js'))['recevoirLePaquet'];
 }
 /** Lit un fichier d'une référence, `fichier-17/projet.sql` ; absent, `undefined`. */
 export type Lecteur = (nom: string) => Uint8Array | undefined;
@@ -167,7 +168,7 @@ const refusDit = (e: unknown): e is Refus => e instanceof Error && (e as Refus).
 
 /** Chaque référence due se relit avec ce code, et rend ce qu'elle rendait (points 3, 4, 5, 8 et 9). */
 export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES, lecteur = surLeDisque, ecarts = ECARTS }: { publies?: Publies; lecteur?: Lecteur; ecarts?: readonly Ecart[] } = {}): Promise<string[]> {
-  const { coeur, executer } = code;
+  const { coeur, executer, recevoirLePaquet } = code;
   const problemes: string[] = [];
   const constates = new Set<Ecart>();
   /** Les références dont les chiffres ont été lus : un écart ne se constate, ou non, que sur elles. */
@@ -210,9 +211,9 @@ export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES
     }
 
     const vierge = await creer();
-    coeur.joinWithInvitation(vierge, { dataset: String((avant['meta']!['dataset_id'] as Record<string, unknown>)['value']), key: texte(lecteur(`fichier-${n}/cle.txt`), 'cle.txt').trim() });
+    const jeu = String((avant['meta']!['dataset_id'] as Record<string, unknown>)['value']);
     try {
-      await coeur.receiveBundleFile(vierge, texte(lecteur(`fichier-${n}/paquet.json`), 'paquet.json'));
+      await recevoirLePaquet(vierge, jeu, texte(lecteur(`fichier-${n}/cle.txt`), 'cle.txt').trim(), texte(lecteur(`fichier-${n}/paquet.json`), 'paquet.json'));
       comparer('fichier', n, 'le paquet', 'lignes', lignesDe(sqlJs, octets, true), lignesDe(sqlJs, vierge.export(), true));
       await chiffres('fichier', n, 'le paquet', vierge.export());
     } catch (e) {

@@ -42,6 +42,7 @@ import {
   type Category,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const NUMERO = '0007654321';
@@ -231,7 +232,7 @@ describe('[niveau 1] #487 · décochée, et ce qui dure', () => {
 
   it('deux instances, le même relevé, la case cochée : les mêmes parts, et aucun conflit sur elles', async () => {
     const depart = (await base()).export();
-    const [a, b] = await Promise.all(['ia', 'ib'].map((siteId) => LedgerStore.create({ sqlJs: SQL, bytes: depart, instance: { siteId } as never })));
+    const [a, b] = await Promise.all(['ia', 'ib'].map((siteId) => relie({ sqlJs: SQL, bytes: depart, instance: { siteId } as never })));
     await importer(a!, releve, true);
     await importer(b!, releve, true);
     expect(b!.load().subOperations).toEqual(a!.load().subOperations);

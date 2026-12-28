@@ -13,16 +13,17 @@ import * as commandes from '../bin/commandes.js';
 import * as formes from '../src/formes.js';
 import * as coeur from '../src/index.js';
 import * as schema from '../src/schema.js';
-import { dansSonJeu, relierLeFichier } from './jeu-d-essai.js';
+import { dansSonJeu, rejoint, relierLeFichier } from './jeu-d-essai.js';
 import { nonPortes, tables } from './formats-publies/decrire.js';
 import { ECARTS, type Ecart } from './formats-publies/ecarts.js';
 import { differences, type Lectures } from './formats-publies/lectures.js';
 import { PUBLIES, type Publies } from './formats-publies/publies.js';
 import { simuler } from './formats-publies/simuler.js';
+import { recevoirLePaquet } from './formats-publies/paquet.js';
 import { FICHIERS, fichierDe, jsonDe, relire, surLeDisque, verifierLesReferences, type Code, type Lecteur } from './formats-publies/verifier.js';
 
 const { FORMAT_VERSION, BUDGET_JSON_VERSION, LedgerStore } = coeur;
-const ICI: Code = { coeur, schema, formes, executer: commandes.executer };
+const ICI: Code = { coeur, schema, formes, executer: commandes.executer, recevoirLePaquet };
 let sqlJs: SqlJsStatic;
 beforeAll(async () => void (sqlJs = await initSqlJs()));
 
@@ -281,19 +282,11 @@ describe('[niveau 0] #821 · 10. Un format plus récent, que ce code ne sait pas
     }
   });
 
-  async function paquetRecent(): Promise<string> {
-    const cle = new TextDecoder().decode(surLeDisque(`fichier-${FORMAT_VERSION}/cle.txt`)).trim();
-    const store = await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) });
-    store.setLocal('dataset_key', cle);
-    return JSON.stringify(await coeur.sealMessage(store, { ...coeur.exportBundle(store), version: plus, min: plus }));
-  }
-
   it('le paquet, à la réception : une instance vierge le reste', async () => {
-    const store = await LedgerStore.create({ sqlJs });
-    const cle = new TextDecoder().decode(surLeDisque(`fichier-${FORMAT_VERSION}/cle.txt`)).trim();
-    const hote = await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) });
-    coeur.joinWithInvitation(store, { dataset: hote.datasetId, key: cle });
-    await expect(coeur.receiveBundleFile(store, await paquetRecent())).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/mettez (l’application )?à jour/i) });
+    const hote = dansSonJeu(await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) }));
+    const store = rejoint(hote, await LedgerStore.create({ sqlJs }));
+    const recent = JSON.stringify(await coeur.sealMessage(hote, { ...coeur.exportBundle(hote), version: plus, min: plus }));
+    await expect(coeur.receiveBundleFile(store, recent)).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/mettez (l’application )?à jour/i) });
     expect(store.isBlank()).toBe(true);
   });
 });

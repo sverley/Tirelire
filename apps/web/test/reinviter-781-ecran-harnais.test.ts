@@ -7,7 +7,7 @@
  * ne dit de réinviter les autres. Restent à dire ceux que le groupe a perdus de vue, par leurs noms, jusqu'à « J'ai vu ».
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { inviteThroughRelay, KEY_REPLACED_NOTICE, KEY_REPLACEMENT_WARNING, memberList, pendingKeyNotices, relayRoom, removeMembers, type LedgerStore } from '@tirelire/core';
+import { inviteThroughRelay, memberList, pendingKeyNotices, relayRoom, removeMembers, type LedgerStore } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, rendu, rouvrirLApplication } from './ecran';
 import { vienne } from './groupeDEssai';
 import { deuxJeux, ouvrir, page, presser } from './jeuxDEssai';
@@ -54,7 +54,7 @@ describe('[niveau 2] #781 · prendre une autre clé', () => {
   it('1, 2, 4 · aucun texte ne dit de réinviter les autres, ni avant ni après (#925, point 23)', async () => {
     const { a } = await radiee();
     const avant = await rejoindre(a);
-    for (const p of [avant, page()]) expect([p.includes(KEY_REPLACEMENT_WARNING), p.includes(KEY_REPLACED_NOTICE), /réinvite|Changer la clé/i.test(p)]).toEqual([false, false, false]);
+    for (const p of [avant, page()]) expect(p).not.toMatch(/réinvite|Changer la clé|clé qui la remplace|rejoignez avec la nouvelle/i);
     expect(app.aReapprouver).toEqual([]);
   }, 20_000);
 

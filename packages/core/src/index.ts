@@ -48,25 +48,25 @@ export type { CorrectionSubject, CorrectionWrite, DueDateAdjustmentProposal, Lif
 export type { FlowAdjustmentProposal } from './flux-contredits.js';
 export * from './alertes.js';
 export {
-  checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, noteArrival, receiveBundleFile, runSync, SYNC_FORMAT,
+  checkBundle, checkSyncFormat, exportBundle, exportBundleFor, importBundle, isKeyReplacedMessage, knownPeers, makeBundleFile, memoryTransportPair, receiveBundleFile, runSync, SYNC_FORMAT,
   type AssistantsField, type BundleFile, type BundleFileResult, type BundleResult, type ClockAhead, type ConflictsToSee, type DataMessage, type DirectReceipt, type KeyReplacedMessage, type RequestMessage, type ShowConflicts, type StateBundle, type SyncMessage, type SyncOptions, type SyncResult, type Transport,
 } from './sync.js';
-export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, RELAY_RETENTION_DAYS, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
+export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, receiveDeposits, requestRest, requestUnanswered, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type Deposit, type DepositsResult, type DepositToMake } from './depots.js';
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
-export { ENVELOPE_FORMAT, ENVELOPE_VERSION, SIGNED_ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
+export { ENVELOPE_FORMAT, SIGNED_ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export { instanceIdentity, type PublicIdentity } from './identite.js';
 export { addMember, enterGroup, memberList, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
-export * from './invitation.js';
-export { KEY_HASH } from './texte-code.js';
+export * from './relais-choisi.js';
+export { INVITATION_HASH, KEY_HASH } from './texte-code.js';
 export {
-  approveEntry, beginGroup, cancelEntryRequest, cancelInvitation, peutInviter, forgetExpiredInvitation, createEntryAnswer, currentEntryRequest, currentInvitation, currentInvitationText, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText,
+  approveEntry, beginGroup, cancelEntryRequest, cancelInvitation, peutInviter, forgetExpiredInvitation, createEntryAnswer, datasetEffect, currentEntryRequest, currentInvitation, currentInvitationText, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText,
   INVITATION_LIFE_MS, inviteToGroup, pendingEntryReplies, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, refuseEntry, requestEntry, welcomeDirect,
-  type DirectEntry, type DirectWelcome, type EntryAsking, type EntryInvitation, type EntryKind, type EntryRefusal, type EntryReply, type EntryReplyText, type EntryRequestView, type InvitationView, type InviteOptions,
+  type DirectEntry, type DirectWelcome, type EntryAsking, type EntryInvitation, type EntryKind, type EntryRefusal, type EntryReply, type EntryReplyText, type EntryRequestView, type InvitationEffect, type InvitationView, type InviteOptions,
 } from './entree.js';
 export { beginGroupThroughRelay, inviteThroughRelay, pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
 export {
-  cutNextText, dataSendings, entryAskingText, entryPending, entryRequestWarning, FIRST_INVITATION_WARNING, GROUP_KEY_CHANGE_TEXT, groupNeededText, groupSendings, groupView, INVITATION_HARMLESS_TEXT, joinEntryText, memberName,
-  needsGroup, numberInGroups, pendingReplies, refuseBeforeGroup, removalTexts, removalWarning, syncGroup,
+  cutNextText, dataSendings, entryAskingText, entryPending, entryRequestWarning, FIRST_INVITATION_WARNING, GROUP_KEY_CHANGE_TEXT, groupSendings, groupView, INVITATION_HARMLESS_TEXT, joinEntryText, memberName,
+  numberInGroups, pendingReplies, removalTexts, removalWarning, syncGroup,
   type GroupSending, type GroupSyncOptions, type GroupSyncResult, type GroupView, type MemberView, type ReplyDue,
 } from './groupe.js';
 export { entryNumber } from './nombre.js';
@@ -74,11 +74,11 @@ export * from './cle-profil.js';
 export * from './fichier-chiffre.js';
 export { announceKeyChange, delaiDuDepot, eraseRelayDeposits, RELAY_FULL_TEXT, RelayRoomClosed, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
-export { datasetKeys, enteredThroughMembers, groupStanding, keyAnnouncementText, pendingCuts, readKeyAnnouncement, removeMembers, type GroupStanding, type KeyAnnouncementResult, type KeyChange, type PendingCut } from './radier.js';
+export { changeDatasetKey, datasetKeys, enteredThroughMembers, groupStanding, keyAnnouncementText, pendingCuts, readKeyAnnouncement, removeMembers, type GroupStanding, type KeyAnnouncementResult, type KeyChange, type PendingCut } from './radier.js';
 export type { WaitingAssistant } from './assistants.js';
 export type { AssistantReceipt, KeptVersion, LineValue, PartValue } from './copie.js';
 export { assistantChanges, planRollback, rollBack, type AssistantChange, type AssistantChanges, type ChangedLine, type KeptReason, type RollbackChoice, type RollbackPlan } from './retour.js';
-export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
+export { groupNeededText, needsGroup, pendingKeyNotices, refuseBeforeGroup, type KeyNotice } from './avant-groupe.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
 export { direLaissees, MESSAGE_PROTEGEE } from './protection.js';

@@ -2,11 +2,11 @@
 // Tests du codeur retenus par l'auditeur. Données et clés inventées (D84).
 // Le nom de chaque test commence par les points du « Fait quand » qu'il tranche.
 import { describe, expect, it } from 'vitest';
-import { assistantChanges, planRollback, type LedgerStore } from '../src/index.js';
+import { assistantChanges, planRollback, startGroup, type LedgerStore } from '../src/index.js';
 import { sealMessage } from '../src/enveloppe.js';
 import { exportBundle, receiveBundleFile } from '../src/sync.js';
 import { bref, changees, copie, donner, groupe, idDe, now, passer } from './assistant-924-essai.js';
-import { ecrire, instance } from './membres-932-essai.js';
+import { ecrire, entrer, instance } from './membres-932-essai.js';
 
 type S = LedgerStore;
 const quatre = async (qui: S, ...a: S[]) => {
@@ -51,8 +51,10 @@ describe('[niveau 2] #924 · ce que la copie oublie', () => {
     expect(bref(planRollback(a, { assistant: idDe(x), since: jour2 })).restent).toEqual(['un lost']);
   });
 
-  it('29. sans liste, aucune copie, et rien de neuf dans un paquet', async () => {
+  it('29. sans assistant, aucune copie, et rien de neuf dans un paquet', async () => {
     const [a, b] = [await instance('a', now), await instance('b', now)];
+    startGroup(a, 'a');
+    entrer(a, b);
     ecrire(a, 'un');
     const m = exportBundle(a);
     expect(m).not.toHaveProperty('avant');

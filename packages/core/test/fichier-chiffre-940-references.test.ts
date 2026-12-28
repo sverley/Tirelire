@@ -5,9 +5,10 @@ import * as commandes from '../bin/commandes.js';
 import * as formes from '../src/formes.js';
 import * as coeur from '../src/index.js';
 import * as schema from '../src/schema.js';
+import { recevoirLePaquet } from './formats-publies/paquet.js';
 import { fichierDe, jsonDe, relireLesFichiersChiffres, surLeDisque, type ClesDeReference, type Code, type Lecteur } from './formats-publies/verifier.js';
 
-const ICI: Code = { coeur, schema, formes, executer: commandes.executer };
+const ICI: Code = { coeur, schema, formes, executer: commandes.executer, recevoirLePaquet };
 let sqlJs: SqlJsStatic;
 beforeAll(async () => void (sqlJs = await initSqlJs()));
 const avec = (changes: Record<string, Uint8Array | undefined>): Lecteur => (nom) => (nom in changes ? changes[nom] : surLeDisque(nom));

@@ -3,12 +3,13 @@
  * messages et ce que chacun retient sont dans `entree.ts` ; les requêtes, dans `relais.ts`. Le salon de rencontre, que donne le secret de l'invitation, ne porte
  * que la demande, puis la réponse, qui le ferme ; les données passent par le salon du jeu.
  */
-import { keyReplacedMessage, showingConflicts, type ShowConflicts } from './sync.js';
-import { openDeposits, TOO_RECENT_DEPOSIT_TEXT, type DepositsResult } from './depots.js';
+import { showingConflicts, type ShowConflicts } from './sync.js';
+import { announcedHere, openFormerDeposits, sealFormerNotice } from './avant-groupe.js';
+import { TOO_RECENT_DEPOSIT_TEXT, type DepositsResult } from './depots.js';
 import { applyReply, beginGroup, currentEntryRequest, currentInvitation, demandeEnCours, handedOver, identiteDe, invitationAuRelais, natureValable, noterDemande, nouvelleInvitation, openReply, peutInviter, receiveEntryRequest, repliesToHandOver, salonDeRencontre, sealEntryRequest, sealReply, type EntryReply, type EntryRequestView, type InvitationView, type InviteOptions } from './entree.js';
-import { datasetKey, needsNewInvitation, openSigned, relayRoomAt, sealWithKey, type RelayRoom } from './enveloppe.js';
+import { datasetKey, needsNewInvitation, openSigned, relayRoomAt, type RelayRoom } from './enveloppe.js';
 import { instanceIdentity } from './identite.js';
-import { relayAddress, relayAddressProblem } from './invitation.js';
+import { relayAddress, relayAddressProblem } from './relais-choisi.js';
 import { holdsMemberList } from './membres.js';
 import { deposer, fermerAvec, lire, reglage, relaySync, RelayRoomClosed, tirerDuSalon, type Reglage, type RelayConfig } from './relais.js';
 import { enterRoom } from './salons.js';
@@ -53,15 +54,15 @@ export async function beginGroupThroughRelay(store: LedgerStore, { redirect, bef
     if (datasetKey(store) !== key || holdsMemberList(store)) throw new Error(`La clé a changé pendant l’échange. ${RIEN_COMMENCE}`);
   };
   const tirer = async (tout: boolean) => {
-    const r = await tirerDuSalon(store, salon, tout, init, showingConflicts(store, show, signal), continuer);
+    const r = await tirerDuSalon(store, salon, tout, init, showingConflicts(store, show, signal), continuer, openFormerDeposits);
     received?.(r);
     if (r.keyReplaced) throw cleRemplacee();
     if (r.tooRecent) throw new FormatRefused('recent', `${TOO_RECENT_DEPOSIT_TEXT} ${RIEN_COMMENCE}`);
   };
   await tirer(false);
-  const annonce = await sealWithKey(store, key, keyReplacedMessage(store, name), false);
+  const annonce = await sealFormerNotice(store, key, name);
   continuer();
-  if ((await fermerAvec(salon, annonce, init, RIEN_COMMENCE)) === 'deja' && !(await annonceEstDIci(store, salon, init))) {
+  if ((await fermerAvec(salon, annonce, init, RIEN_COMMENCE)) === 'deja' && !(await annonceEstDIci(store, key, salon, init))) {
     // Une autre instance l'a fermé la première : la lire dit que la clé a été remplacée.
     await tirer(true);
     throw new RelayRoomClosed();
@@ -71,9 +72,9 @@ export async function beginGroupThroughRelay(store: LedgerStore, { redirect, bef
 }
 
 /** Ce salon fermé porte-t-il l'annonce de cette instance : une fois précédente, dont la réponse n'est pas arrivée ? Le relais ne rend pas ses propres dépôts : elle se lit sous un autre nom. */
-async function annonceEstDIci(store: LedgerStore, { url }: RelayRoom, init: Reglage): Promise<boolean> {
+async function annonceEstDIci(store: LedgerStore, key: string, { url }: RelayRoom, init: Reglage): Promise<boolean> {
   const { records } = await lire({ url, site: newSiteId() }, 0, init);
-  return (await openDeposits(store, records)).some(({ message: m }) => (m as { type?: unknown; site?: unknown } | undefined)?.type === 'cle_remplacee' && (m as { site?: unknown }).site === store.siteId);
+  return announcedHere(store, key, records);
 }
 
 /**

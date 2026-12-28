@@ -39,6 +39,7 @@ import {
 } from '../src/index.js';
 import { resumeCopy } from '../src/copies.js';
 import { executer } from '../bin/commandes.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
@@ -155,7 +156,7 @@ describe.each(sources)('[niveau 2] #802 · points 1, 2 et 5 — une opération q
     writeEcriture(s, applyAutomations(s.load()));
     expect(cats(s.load(), 'x')).toEqual(['cat-enfants']);
     const octets = s.export();
-    const [a, b] = await Promise.all(['a', 'b'].map((siteId) => LedgerStore.create({ sqlJs: SQL, bytes: octets, instance: { siteId } })));
+    const [a, b] = await Promise.all(['a', 'b'].map((siteId) => relie({ sqlJs: SQL, bytes: octets, instance: { siteId } })));
     for (const i of [a!, b!]) ecrire(i, 'r');
     const deA = exportBundle(a!);
     const deB = exportBundle(b!);

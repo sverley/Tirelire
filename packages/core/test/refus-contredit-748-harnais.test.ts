@@ -15,6 +15,7 @@ import {
   readRealProposals, readToAdjust, writeAdjustmentReply, type AdjustmentAnswer, type Ledger, type Need, type Operation, type RealProposal, type Tirelire,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { relier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const JOUR = '2026-07-10';
@@ -261,6 +262,7 @@ describe('[niveau 1] #748 · points 1 et 7. le format, deux instances, la ligne 
     expect((await LedgerStore.create({ sqlJs: SQL, bytes: s.export() })).load().adjustmentAnswers).toEqual([a]);
     expect(() => s.upsert('adjustmentAnswers', { ...a, id: 'ajustement:autre' })).toThrow(/adjustment_answers\.id/);
     expect(() => s.upsert('adjustmentAnswers', { ...a, tirelireId: undefined, needId: undefined } as never)).toThrow(/adjustment_answers\.id/);
+    [s, autre].forEach(relier);
     importBundle(autre, exportBundle(s));
     expect(autre.load().adjustmentAnswers).toEqual([a]);
   });

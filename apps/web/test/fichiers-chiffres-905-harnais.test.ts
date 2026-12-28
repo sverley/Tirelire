@@ -5,7 +5,8 @@
  * titre dit le point du « Fait quand » qu'il tranche. Les niveaux 2 et 3 sont dans `fichiers-chiffres-905-ecran-harnais.test.ts` ; ce qui
  * demande une vraie page, dans `navigateur/fichiers-chiffres-905-harnais.test.ts`. Données inventées (D84).
  */
-import { createInvitation, datasetFileKeys, FORMAT_VERSION, newRescueCode, readFileKind, sealFile, type FileKey } from '@tirelire/core';
+import { datasetFileKeys, FORMAT_VERSION, newRescueCode, readFileKind, sealFile, type FileKey } from '@tirelire/core';
+import { dansSonJeu } from './jeuDEssai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { executer } from '../../../packages/core/bin/commandes';
 import { differences, lire, type Lectures } from '../../../packages/core/test/formats-publies/lectures';
@@ -45,7 +46,7 @@ describe('[niveau 0] I7 · #905 · tout ce que l’application enregistre est ch
   it('1, 2, 5, 16 · Réglages : chiffré, par le code, la passkey et la clé du jeu, daté ; ouvert, les octets d’avant', async () => {
     const code = await avecPasskey();
     categorie('foyer');
-    createInvitation(app.store);
+    dansSonJeu(app.store);
     const appels = sansRequete();
     await ecran('Réglages');
     const attendu = app.store.export();
@@ -82,7 +83,7 @@ describe('[niveau 0] I7 · #905 · tout ce que l’application enregistre est ch
     await ditLaPage('Ce fichier ne s’enregistre pas');
     expect([remis.length, app.sauvegarde]).toEqual([0, undefined]);
     // Le jeu a une clé : elle suffit.
-    createInvitation(app.store);
+    dansSonJeu(app.store);
     expect(serruresDe(await remisApres(() => presser('Enregistrer une copie')))).toEqual(['jeu']);
     await rendu();
     expect(page()).not.toContain('Ce fichier ne s’enregistre pas');
@@ -94,7 +95,7 @@ describe('[niveau 0] I7 · #905 · tout ce que l’application enregistre est ch
       [fichierV04(), 'Enregistrer une copie', 's’ouvre avec cette version de Tirelire, pas avec l\'ancienne', /^tirelire-v0\.4-.*\.tirelire$/],
     ] as Array<[Uint8Array, string, string, RegExp]>) {
       const code = await avecPasskey();
-      createInvitation(app.store);
+      dansSonJeu(app.store);
       await app.ecrireMaintenant();
       await retenu();
       poserLeJeu({ fichier: clair, marque: 'autre' });
@@ -113,7 +114,7 @@ describe('[niveau 0] I7 · #905 · tout ce que l’application enregistre est ch
 
   it('2 · un jeu dont la clé ne se lit pas s’enregistre avec les autres clés', async () => {
     const code = await avecPasskey();
-    createInvitation(app.store);
+    dansSonJeu(app.store);
     await app.ecrireMaintenant();
     await retenu();
     poserLeJeu({ fichier: octets('ceci n’est pas une base'), instance: '{"local":', marque: 'autre' });
@@ -189,7 +190,7 @@ describe('[niveau 1] C5 · #905 · une copie se rouvre, et les écrans disent ce
 
   it('7, 9 · la clé d’un jeu tenu, qui n’est pas ouvert, suffit ; le jeu est dit déjà tenu', async () => {
     await avecLeCodeSeul();
-    createInvitation(app.store);
+    dansSonJeu(app.store);
     await app.ecrireMaintenant();
     const ferme = octets(await sealFile(app.store.export(), datasetFileKeys(app.store)));
     await deuxJeux();

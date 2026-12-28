@@ -47,8 +47,8 @@ Tirelire/
 │   ├── src/texte-code.ts   les textes copiés d'un appareil à l'autre : invitation, demande, réponses
 │   ├── src/cle-profil.ts   clé d'un profil, code de secours, ce qui se chiffre pour rester sur l'appareil
 │   ├── src/fichier-chiffre.ts  le fichier que l'on enregistre, chiffré : le reconnaître, le fermer, l'ouvrir (`docs/format-fichier-chiffre.md`)
-│   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
-│   ├── src/changer-cle.ts  l'annonce `v: 1` à l'ancien salon d'un jeu d'avant le groupe ; changer sa clé sans groupe, dont plus aucun geste ne se sert (#942)
+│   ├── src/relais-choisi.ts l'adresse du relais d'un jeu, ou le choix de s'en passer
+│   ├── src/avant-groupe.ts un jeu d'avant le groupe : pourquoi il n'échange pas, et ce que sa mise à jour lit et écrit encore en `v: 1`
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB

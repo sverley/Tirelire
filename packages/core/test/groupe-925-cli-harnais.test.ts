@@ -5,8 +5,10 @@
  */
 import { writeFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createInvitation, FIRST_INVITATION_WARNING, LedgerStore, makeBundleFile, relaySync, setRelayAddress } from '../src/index.js';
+import { FIRST_INVITATION_WARNING, LedgerStore, setRelayAddress } from '../src/index.js';
 import { nommer, Poste } from './groupe-941-essai.js';
+import { apprendre, deposerDAvant, depotDAvant, invitationDAvant } from './entree-933-essai.js';
+import { donnerLaCle } from './jeu-d-essai.js';
 import { ecrire, SQL } from './membres-932-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 
@@ -19,16 +21,16 @@ async function jeuDAvant(): Promise<{ p: Poste; autre: LedgerStore; paquet: stri
   const p = new Poste('Session');
   const autre = await LedgerStore.create({ sqlJs: SQL, siteId: 'aaaaaaaaaaaa' });
   ecrire(autre, 'saisi avant');
-  createInvitation(autre);
+  donnerLaCle(autre);
   setRelayAddress(autre, relais.adresse);
   await p.parLeCoeur((s) => {
     s.joinDataset(autre.datasetId, autre.getLocal('dataset_key')!);
     ecrire(s, 'saisi ici');
     setRelayAddress(s, relais.adresse);
   });
-  await relaySync(autre, { url: relais.adresse });
+  await deposerDAvant(relais, autre);
   relais.requetes = [];
-  return { p, autre, paquet: (await makeBundleFile(autre)).text };
+  return { p, autre, paquet: JSON.stringify(await depotDAvant(autre)) };
 }
 const APPROUVER = /ne s’échangent plus tant que vos appareils ne sont pas approuvés.*Commencez sur un seul.*Rien n’est perdu.*Rien n’a été écrit ni envoyé/s;
 
@@ -70,9 +72,9 @@ describe('[niveau 1] C8 · #925 · 2 à 4 et 26. un jeu d’avant, par la ligne 
     await p.fait('inviter');
     expect(p.membres()).toHaveLength(1);
     expect(await p.lignes()).toEqual(['saisi avant', 'saisi ici']);
-    writeFileSync(p.chemin('avant.txt'), createInvitation(autre));
-    // L'autre, à la version d'avant, l'apprend de l'ancien salon.
-    expect((await relaySync(autre, { url: relais.adresse })).keyReplaced).toBe(true);
+    writeFileSync(p.chemin('avant.txt'), invitationDAvant(autre));
+    // L'autre l'apprend de l'ancien salon.
+    await apprendre(autre);
     // Son invitation se refuse, sans rien changer.
     const garde = p.contenu();
     expect(await p.jouer('rejoindre', '--invitation', 'avant.txt')).toMatchObject({ code: 1, erreur: expect.stringMatching(/mettez à jour Tirelire sur l’appareil qui invite/) });

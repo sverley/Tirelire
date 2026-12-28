@@ -28,7 +28,7 @@ import {
 } from '../src/index.js';
 import { COMMANDES, aide, cheminInstance, ecriture, executer, type Commande } from '../bin/commandes.js';
 import { TEMOINS_ROUGES, lancerSansSortie, type Job } from './sans-sortie-cli.js';
-import { contenuDuPaquet, relie, relierLeFichier } from './jeu-d-essai.js';
+import { contenuDuPaquet, donnerLaCle, relierLeFichier } from './jeu-d-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 
 const SQL = await initSqlJs();
@@ -43,7 +43,7 @@ async function jouer(args: string[], cwd: string, commandes?: readonly Commande[
 
 /** Une instance de l'application, de données inventées (D84) : les comptes de l'exemple. */
 async function application(): Promise<LedgerStore> {
-  const app = await relie({ sqlJs: SQL });
+  const app = donnerLaCle(await LedgerStore.create({ sqlJs: SQL }));
   for (const a of exampleLedger().accounts) app.upsert('accounts', a);
   return app;
 }
@@ -55,7 +55,7 @@ async function dossierAvecExport({ relier = false, avecUnTiers = false } = {}) {
   const fichier = join(dossier, 'budget.sqlite');
   writeFileSync(fichier, a.export());
   // Un appareil de plus, qui part de cet export et entre dans le même groupe.
-  const tiers = avecUnTiers ? await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) }) : undefined;
+  const tiers = avecUnTiers ? donnerLaCle(await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) })) : undefined;
   if (relier) await relierLeFichier(fichier, [a, ...(tiers ? [tiers] : [])]);
   return { app: a, dossier, fichier, tiers };
 }
@@ -85,7 +85,7 @@ async function manquesEcriture(c: Commande, commandes: readonly Commande[]): Pro
   const e = await jouer([...args, '--valider', proposition['proposal']], dossier, commandes);
   if (e.code !== 0) return [...manques, `${c.nom} : validation, code ${e.code}`];
   if (JSON.stringify(e.json()['changes']) !== JSON.stringify(proposition['changes'])) manques.push(`${c.nom} : écrit autre chose que la proposition`);
-  const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+  const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
   const lignes = new Map(s.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r]));
   for (const ch of proposition['changes'] as Array<{ table: string; id: string; hlc: string; columns: Array<{ column: string; after: unknown }> }>) {
     const r = lignes.get(`${ch.table}/${ch.id}`);
@@ -203,7 +203,7 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     expect(p2['instance']).toBe(site);
     expect(p2['changes'][0]).toMatchObject({ change: 'modified', id: 'principalCushion' });
     expect(p2['changes'][0].hlc.endsWith(site)).toBe(true);
-    const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
     expect(s.readSettings().principalCushion).toBe(777);
     s.close();
   });
@@ -323,7 +323,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     expect(e.code, e.erreur).toBe(0);
     expect(proposition['conflicts']).toEqual([]);
     expect(proposition['applied']).toBeGreaterThan(0);
-    const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
     const lignes = (st: LedgerStore) => JSON.stringify(st.rowsNewerThan({}).sort((a, b) => (a.t + a.id < b.t + b.id ? -1 : 1)));
     expect(lignes(s)).toBe(lignes(app));
     s.close();
