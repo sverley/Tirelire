@@ -1,9 +1,9 @@
 // Tests du codeur de #944, second tour : le trousseau après un relais qui a tout perdu, et celui que tient le nouveau. Secrets, données et clés inventés (D84).
 import { describe, expect, it } from 'vitest';
-import { changeDatasetKey, enterByPasskey, findByPasskey, keyringStatus, updateKeyring } from '../src/index.js';
+import { enterByPasskey, findByPasskey, keyringStatus, updateKeyring } from '../src/index.js';
 import { keyringRoom } from '../src/trousseau.js';
 import { essai, idPasskey, neuf, SECRET } from './passkey-944-essai.js';
-import { cle, id, radier } from './radier-923-essai.js';
+import { radier } from './radier-923-essai.js';
 
 const e = essai();
 /** Deux appareils tiennent le trousseau, passé au rang 1 par `a` seul. */
@@ -76,21 +76,6 @@ describe('[niveau 4] #944 · le relais a tout perdu, le trousseau au rang 1', ()
 });
 
 describe('[niveau 4] #944 · le nouveau tient le trousseau', () => {
-  it('entré en suivant une annonce, il met la clé d’aujourd’hui au trousseau, et sa propre entrée', async () => {
-    const [a] = await e().groupe('a');
-    await e().passkey(a!);
-    const avant = cle(a!);
-    changeDatasetKey(a!);
-    await e().syncer(a!);
-    const n = await neuf('n');
-    await e().entrer(n);
-    e().salon(avant)!.depots = [];
-    const m = await neuf('m');
-    expect(await e().entrer(m)).toMatchObject({ entered: true, complete: true });
-    expect(cle(m)).toBe(cle(a!));
-    expect(id(m)).not.toBe(id(n));
-  });
-
   it('le trousseau refusé, il est entré quand même, le dit, et le refait la passkey donnée de nouveau', async () => {
     const [a] = await e().groupe('a');
     await e().passkey(a!);

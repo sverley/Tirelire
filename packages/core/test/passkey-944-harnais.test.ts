@@ -55,7 +55,11 @@ async function clesSuivies(casse = false) {
   }
   if (casse) e().salon(cles[0]!)!.depots = [];
   const n = await neuf('n');
+  // Le relais lui refuse le trousseau : sinon, il y mettrait la clé d'aujourd'hui, et `m` n'aurait plus d'annonce à suivre.
+  e().relais.avant = (r) => (r.methode === 'POST' && r.chemin.includes(keyringRoom(SECRET, 0)) ? { code: 503 } : undefined);
   expect(await e().entrer(n)).toMatchObject({ entered: true, complete: true });
+  delete e().relais.avant;
+  expect(e().statut(n)).toMatchObject({ member: true, upToDate: false, waiting: ['never'] });
   expect(cle(n)).toBe(cles[2]);
   await e().calmer(a!, b!, n);
   accordes(a!, b!, n);
@@ -209,6 +213,19 @@ describe('[niveau 0] #944 · I8 · entré par la passkey, un appareil a tout, et
 
   it('10. la clé changée sans la passkey, un nouveau suit les annonces ; expirées, il le dit et n’entre pas', () => clesSuivies());
   it.fails('témoin rouge · une annonce effacée avant que le nouveau la suive', () => clesSuivies(true));
+
+  it('7, 10. le nouveau, entré en suivant l’annonce, met la clé d’aujourd’hui au trousseau : l’annonce expirée, un autre entre encore', async () => {
+    const [a] = await e().groupe('a');
+    await e().passkey(a!);
+    const avant = cle(a!);
+    changeDatasetKey(a!);
+    await e().syncer(a!);
+    await e().entrer(await neuf('n'));
+    e().salon(avant)!.depots = [];
+    const m = await neuf('m');
+    expect(await e().entrer(m)).toMatchObject({ entered: true, complete: true });
+    expect(cle(m)).toBe(cle(a!));
+  });
 
   it('10. une annonce qui ignore la passkey : qui l’avait fait entrer lui remet la clé, et le nouveau la lit là', async () => {
     const [a, b] = await e().groupe('a', 'b');
