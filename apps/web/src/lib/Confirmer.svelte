@@ -1,7 +1,7 @@
 <script lang="ts">
   /**
    * Confirmer un geste par la passkey ou le code qui ouvre le profil de la page (#925, D107). La fenêtre de la passkey s'ouvre avec
-   * l'écran ; le code sert toujours. Rien ne part, et le secret donné ne se garde pas. Sans protection (#983), il n'y a rien à donner : un bouton confirme.
+   * l'écran ; le code sert toujours. Rien ne part, et le secret donné ne se garde pas. Sans chiffrement (#983), il n'y a rien à donner : un bouton confirme.
    */
   import { onMount } from 'svelte';
   import type { ProfileSecret } from '@tirelire/core';
@@ -25,7 +25,7 @@
         const secret = await donner();
         if (!secret || parti) return;
         await app.confirmer(secret);
-      } else if (!app.sansProtection) return; // protégé entre-temps : il faut la passkey ou le code
+      } else if (!app.sansChiffrement) return; // protégé entre-temps : il faut la passkey ou le code
       if (!parti) await faire();
     } catch (err) {
       refus = err instanceof Error ? err.message : String(err);
@@ -50,9 +50,9 @@
 </script>
 
 <section aria-label="Confirmer" class="confirmer">
-  <p style="margin-top:0"><strong>{quoi}</strong>{#if !app.sansProtection}{' '}Confirmez par {parPasskey ? 'votre passkey ou votre code de secours' : 'votre code de secours'}, ce qui ouvre Tirelire sur cet appareil.{/if}</p>
+  <p style="margin-top:0"><strong>{quoi}</strong>{#if !app.sansChiffrement}{' '}Confirmez par {parPasskey ? 'votre passkey ou votre code de secours' : 'votre code de secours'}, ce qui ouvre Tirelire sur cet appareil.{/if}</p>
   {#if refus}<p class="err" role="alert">{refus}</p>{/if}
-  {#if app.sansProtection}
+  {#if app.sansChiffrement}
     <div class="actions"><button class="btn primary" onclick={() => confirmer()} disabled={occupe}>Confirmer</button></div>
   {:else if parPasskey}
     <div class="actions"><button class="btn primary" onclick={passkey} disabled={occupe}>Confirmer avec la passkey</button></div>

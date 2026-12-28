@@ -30,7 +30,7 @@
     app.go('sync');
   }
 
-  // --- Retirer la protection (#983) ---
+  // --- Retirer le chiffrement (#983) ---
   let retrait = $state<'' | 'annonce' | 'confirmer'>('');
   /** Une passkey de cet appareil est membre du jeu ouvert : elle y reste, à radier à part. */
   const passkeyMembre = $derived(!!app.passkeys.statut?.member || app.passkeys.anciennes.length > 0);
@@ -69,8 +69,8 @@
 
     {#if retrait}
       {#key retrait}
-        <section aria-label="Retirer la protection" use:revealed>
-          <h3>Retirer la protection</h3>
+        <section aria-label="Retirer le chiffrement" use:revealed>
+          <h3>Retirer le chiffrement</h3>
           {#if retrait === 'annonce'}
             <ul>
               <CeQueVeutDireSans />
@@ -83,7 +83,7 @@
               <button class="btn" onclick={() => (retrait = '')}>Renoncer</button>
             </div>
           {:else}
-            <Confirmer quoi="Retirer la protection de cet appareil." faire={() => app.retirerLaProtection()} renoncer={() => (retrait = '')} />
+            <Confirmer quoi="Retirer le chiffrement de vos données sur cet appareil." faire={() => app.retirerLeChiffrement()} renoncer={() => (retrait = '')} />
           {/if}
         </section>
       {/key}
@@ -102,7 +102,7 @@
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.verrouillerPartout()}>Verrouiller maintenant</button>
         {#if app.protection.etat !== 'recente'}<button class="btn" onclick={() => r.commencer()} disabled={occupe}>Refaire la protection…</button>
-          <button class="btn" onclick={() => (retrait = 'annonce')} disabled={occupe}>Retirer la protection…</button>{/if}
+          <button class="btn" onclick={() => (retrait = 'annonce')} disabled={occupe}>Retirer le chiffrement…</button>{/if}
       </div>
       {#if r.avis}<p class="err" role="alert">{r.avis}</p>{/if}
     {:else}
@@ -162,17 +162,17 @@
       {/key}
     {/if}
   </div>
-{:else if app.sansProtection}
+{:else if app.sansChiffrement}
   <h2>Protection</h2>
   <div class="card" data-reglage="protection">
     {#if v.depuisReglages}
-      <section aria-label="Protéger cet appareil" use:revealed>
+      <section aria-label="Chiffrer mes données" use:revealed>
         <Protection />
         <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => v.renoncer()} disabled={v.occupe === 'protection'}>Renoncer</button></div>
       </section>
     {:else}
-      {#if app.protectionChangee === 'retiree'}<p role="status"><strong>La protection de cet appareil est retirée.</strong> Vos données sont là, telles que vous les aviez.</p>{/if}
-      <p><strong>Cet appareil est sans protection.</strong> Tirelire s’y ouvre sans rien demander : qui ouvre cet appareil, ou en copie le stockage, lit vos comptes. Les fichiers que vous enregistrez d’ici sont en clair.</p>
+      {#if app.protectionChangee === 'retiree'}<p role="status"><strong>Le chiffrement est retiré de cet appareil.</strong> Vos données sont là, telles que vous les aviez.</p>{/if}
+      <p><strong>Vos données ne sont pas chiffrées sur cet appareil</strong>, mais elles ne sont accessibles que depuis lui. Tirelire s’y ouvre sans rien demander, et les fichiers que vous enregistrez d’ici ne sont pas chiffrés non plus.</p>
       <p class="small muted">Ce qui s’échange entre vos appareils reste chiffré.</p>
       {#if app.passkeys.anciennes.length}
         <div class="card" data-reglage="ancienne-passkey">
@@ -181,7 +181,7 @@
         </div>
       {/if}
       {#if v.avis}<p class="err" role="alert">{v.avis}</p>{/if}
-      <div class="actions" style="margin-bottom:0"><button class="btn primary" onclick={() => v.protegerDepuisReglages()} disabled={v.occupe !== ''}>Protéger cet appareil…</button></div>
+      <div class="actions" style="margin-bottom:0"><button class="btn primary" onclick={() => v.protegerDepuisReglages()} disabled={v.occupe !== ''}>Chiffrer mes données…</button></div>
     {/if}
   </div>
 {/if}

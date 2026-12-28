@@ -22,7 +22,7 @@
  * récrire, alors qu'elle le remet si c'est le navigateur qui a tout effacé. Sa protection retirée (#983), la trace le dit :
  * ses données sont là, en clair.
  *
- * « Sans protection » : l'appareil ne garde aucun profil, et l'utilisateur l'a choisi ici (#983). Ce choix est une entrée de la
+ * « Sans chiffrement » : l'appareil ne garde aucun profil, et l'utilisateur l'a choisi ici (#983). Ce choix est une entrée de la
  * base, que protéger ôte ; des données en clair ne le valent pas.
  */
 import { fileKeyFromSecret, openProfileData, openProfileDataSync, openProfileKey, sealProfileData, sealProfileDataSync, type ProfileOpener, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
@@ -78,11 +78,11 @@ export class ProfilEfface extends JeuRetire {
 
 /** La protection de l'appareil a été retirée (#983) : ce que ce profil gardait y est, en clair, et rien ne s'écrit plus sous lui. */
 export class ProtectionRetiree extends JeuRetire {
-  override message = 'La protection de cet appareil vient d’être retirée depuis une autre page de Tirelire : rien ne s’enregistre plus d’ici. Rechargez cette page pour retrouver vos données.';
+  override message = 'Le chiffrement de cet appareil vient d’être retiré depuis une autre page de Tirelire : rien ne s’enregistre plus d’ici. Rechargez cette page pour retrouver vos données.';
 }
 
-/** Le choix de se servir de l'appareil sans protection, dans la base. */
-export const SANS_PROTECTION = 'sans-protection';
+/** Le choix de se servir de l'appareil sans chiffrement, dans la base. */
+export const SANS_PROTECTION = 'sans-chiffrement';
 /** Ce que dit la trace d'un profil dont la protection a été retirée ; toute autre dit qu'il a été effacé. */
 export const RETIREE = 'retiree';
 
@@ -92,8 +92,8 @@ let sans = false;
 /** Le profil que cette page a ouvert. */
 export const profilOuvert = (): Profil | undefined => ouvert;
 
-/** Cette page s'est ouverte sans protection, parce que l'utilisateur l'a choisi sur cet appareil. Faux si une clé manque ou ne se lit pas. */
-export const sansProtection = (): boolean => sans;
+/** Cette page s'est ouverte sans chiffrement, parce que l'utilisateur l'a choisi sur cet appareil. Faux si une clé manque ou ne se lit pas. */
+export const sansChiffrement = (): boolean => sans;
 
 /** Cette page se sert de ce profil, ou d'aucun. Ce qui a commencé sous le précédent finit sous lui. */
 export function tenirLeProfil(profil: Profil | undefined): void {
@@ -102,7 +102,7 @@ export function tenirLeProfil(profil: Profil | undefined): void {
 }
 
 /** Cette page se sert de ce que l'appareil garde en clair, par choix. */
-export function tenirSansProtection(): void {
+export function tenirSansChiffrement(): void {
   ouvert = undefined;
   sans = true;
 }

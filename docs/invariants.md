@@ -59,7 +59,7 @@ un message qu'il envoie, ou l'essai du réglage. Servir l'application par un ser
 serveur sert l'application, pas les données. Ce que l'application garde sur l'appareil ne se lit pas sans la
 passkey ou le code de secours de son profil (D107), hormis ce qui ne porte aucune donnée des comptes : le nom de
 l'appareil, les repères d'affichage et ce qu'il faut pour proposer l'ouverture ; sauf si l'utilisateur a choisi, sur cet
-appareil et une fois averti, de s'en servir sans protection : rien de plus n'en sort alors.
+appareil et une fois averti, de s'en servir sans chiffrement : rien de plus n'en sort alors.
 
 ## I8 · Synchroniser les instances qui partagent les clés
 

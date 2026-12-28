@@ -3678,7 +3678,7 @@ réseau (D35).
   dans le fichier, ni dans la synchronisation. L'appareil garde alors ses données en clair, sans profil, passkey ni code ; il
   ne se verrouille pas, un fichier s'y enregistre en clair, et une confirmation simple approuve ou radie. Ce qui part vers un
   relais ou un autre appareil reste chiffré (I7, D100). Sans ce choix, rien ne s'ouvre ; une clé qui manque ou ne se lit pas
-  n'en est jamais un. On protège, ou l'on retire la protection, dans Réglages : tout passe, ou rien ne change. Écarté : une clé
+  n'en est jamais un. On protège, ou l'on retire le chiffrement, dans Réglages : tout passe, ou rien ne change. Écarté : une clé
   gardée à côté de ce qu'elle chiffre, qui ferait dire chiffrées des données que l'appareil ouvre seul.
 
 - **Plusieurs profils.** Un appareil peut en tenir plusieurs, qui ne se voient pas ; tant qu'il n'y en a qu'un,
@@ -3710,7 +3710,7 @@ de la page, par la passkey ou par le code (#909). Protéger garde aussi, sous le
 fermer les fichiers. Au cœur aussi, fermer et ouvrir un fichier enregistré, jeu ou budget, et la ligne de commande qui l'ouvre par
 la clé de son jeu (#940) ; dans la webapp, tout ce qu'un appareil protégé enregistre d'un jeu, budget compris, est chiffré, et les fichiers
 s'ouvrent dans les deux formes (#905) ; la page se verrouille après le délai réglé ou sur demande, et la protection se
-refait dans Réglages (#906) ; se passer de protection au premier lancement, protéger plus tard, et retirer la protection en une
+refait dans Réglages (#906) ; se passer de protection au premier lancement, protéger plus tard, et retirer le chiffrement en une
 transaction (#983). Retirer se refuse, sans rien changer, tant que ce qu'il y a à rendre ne se lit pas en entier, ou qu'une
 autre page n'a pas rendu la main ; une passkey membre d'un jeu y reste, à radier à part.
 

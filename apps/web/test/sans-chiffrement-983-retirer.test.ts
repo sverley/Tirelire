@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Retirer la protection (#983) : tout redevient en clair, ou rien ne change. Sans navigateur ; chaque titre dit le point du « Fait
+ * Retirer le chiffrement (#983) : tout redevient en clair, ou rien ne change. Sans navigateur ; chaque titre dit le point du « Fait
  * quand ». Une « page » de plus est un autre exemplaire des modules, sur le même stockage. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -10,7 +10,7 @@ import { app, attendre, ecran, ouvrirLApplication, pause, rendu, rouvrirLApplica
 import { abrisGardes, poserUnRepere, repere, suivreLeProfil, toutGarde } from './garde';
 import { aLaCategorie, categorie, deuxJeux, page, retenu } from './jeuxDEssai';
 import { appuyer, chaqueTestSurUnAppareilNeuf, h1, ouverte, proteger, taper, VERROU } from './protectionDEssai';
-import { cles, demanderLeRetrait, duProfil, EN_CLAIR, installerLesVerrous, protegerDansReglages, retirer, secondePage, section, sansVerrous, stockage } from './sansProtectionDEssai';
+import { cles, demanderLeRetrait, duProfil, EN_CLAIR, installerLesVerrous, protegerDansReglages, retirer, secondePage, section, sansVerrous, stockage } from './sansChiffrementDEssai';
 import { protege, relie, leCodeDIci, nature } from './passkey927';
 
 chaqueTestSurUnAppareilNeuf();
@@ -28,7 +28,7 @@ async function mourir(): Promise<void> {
   (app as unknown as { page: string }).page = 'attente';
 }
 
-describe('[niveau 4] #983 · retirer la protection', () => {
+describe('[niveau 4] #983 · retirer le chiffrement', () => {
   it('10 · deux jeux, la liste, les repères, un abri d’un jeu fermé : tout est là, en clair, à l’octet près ; l’identité ne change pas ; rechargée, l’application s’ouvre', async () => {
     code = await proteger();
     const second = await deuxJeux();
@@ -54,7 +54,7 @@ describe('[niveau 4] #983 · retirer la protection', () => {
     const site = app.store.siteId;
     const avant = toutGarde();
     await retirer(code);
-    expect([app.jeu, app.sansProtection, app.protection, app.store.siteId]).toEqual(['premier', true, undefined, site]);
+    expect([app.jeu, app.sansChiffrement, app.protection, app.store.siteId]).toEqual(['premier', true, undefined, site]);
     expect(toutGarde()).toEqual(avant);
     expect(duProfil()).toEqual([]);
     expect([repere('dernierPatron'), repere('blocsVus.x', second)]).toEqual(['general', '[1]']);
@@ -117,13 +117,13 @@ describe('[niveau 4] #983 · retirer la protection', () => {
         ecritures = n;
         break;
       }
-      expect(refus).toContain('la protection n’est pas retirée, rien n’a changé');
+      expect(refus).toContain('le chiffrement n’est pas retiré, rien n’a changé');
       expect(stockage()).toEqual(brut);
-      expect([app.sansProtection, app.page]).toEqual([false, 'active']);
+      expect([app.sansChiffrement, app.page]).toEqual([false, 'active']);
     }
     expect(ecritures).toBeGreaterThan(12);
     await ouverte();
-    expect([app.sansProtection, duProfil()]).toEqual([true, []]);
+    expect([app.sansChiffrement, duProfil()]).toEqual([true, []]);
   });
 
   it('10 · une saisie faite pendant le retrait est gardée, que l’abri tienne ou non', async () => {
@@ -169,7 +169,7 @@ describe('[niveau 4] #983 · retirer la protection', () => {
     expect(await demanderLeRetrait(newRescueCode())).not.toBe('');
     expect(await demanderLeRetrait(code)).toContain('« Jeu 2 » est abîmé');
     expect(stockage()).toEqual(brut);
-    expect(app.sansProtection).toBe(false);
+    expect(app.sansChiffrement).toBe(false);
   });
 
   it('10 · des données en clair à côté, ou rangées par une version plus récente : refusé, rien n’est remplacé', async () => {
@@ -177,7 +177,7 @@ describe('[niveau 4] #983 · retirer la protection', () => {
     await app.ecrireMaintenant();
     await retenu();
     const id = cles().find((c) => c.endsWith('/cle'))!.split('/')[1]!;
-    for (const [cle, dit] of [['ledger.sqlite', 'aussi des données en clair'], [`profil/${id}/nouveau`, 'version plus récente'], ['profil/autre/cle', 'plusieurs personnes']] as const) {
+    for (const [cle, dit] of [['ledger.sqlite', 'aussi des données non chiffrées'], [`profil/${id}/nouveau`, 'version plus récente'], ['profil/autre/cle', 'plusieurs personnes']] as const) {
       contenu().set(cle, new Uint8Array([1, 2]));
       const brut = stockage();
       expect(await demanderLeRetrait(code)).toContain(dit);
@@ -242,11 +242,11 @@ describe('[niveau 4] #983 · une autre page ouverte', () => {
     await b.verrou.ouvrirParCode(code);
     await b.utiliserIci();
     await attendre(() => b.page === 'active' && b.ready, 'la seconde page');
-    await b.retirerLaProtection();
+    await b.retirerLeChiffrement();
     await attendre(() => app.retireeAilleurs, 'la page prévenue');
     await rendu();
     expect(app.verrouillee).toBe(false);
-    expect(page()).toContain('Cet appareil n’est plus protégé');
+    expect(page()).toContain('Vos données ne sont plus chiffrées sur cet appareil');
   });
 
   it('11 · une page figée, qui garde la main, fait refuser en moins de dix secondes, et rien ne change', async () => {
@@ -264,7 +264,7 @@ describe('[niveau 4] #983 · une autre page ouverte', () => {
     expect(await demanderLeRetrait(code)).toContain('Fermez ses autres pages');
     expect(performance.now() - debut).toBeLessThan(10_000);
     expect(stockage()).toEqual(brut);
-    expect(app.sansProtection).toBe(false);
+    expect(app.sansChiffrement).toBe(false);
   });
 
   it('11 · sans verrous, une page que rien n’a prévenue ne récrit rien, et garde de quoi faire une copie de sa saisie', async () => {
@@ -277,7 +277,7 @@ describe('[niveau 4] #983 · une autre page ouverte', () => {
     b.upsert('categories', { id: 'de-b', name: 'Catégorie de b', nature: 'expense' });
     await pause(500);
     pannes.ecriture = undefined;
-    await (await import('../src/lib/protection')).retirerLaProtection((await import('../src/lib/profil')).profilOuvert()!);
+    await (await import('../src/lib/protection')).retirerLeChiffrement((await import('../src/lib/profil')).profilOuvert()!);
     await b.ecrireMaintenant().catch(() => undefined);
     await attendre(() => b.page === 'attente' && !!b.copieGardee, 'la copie gardée');
     expect(cles().filter((c) => c.startsWith('profil/'))).toEqual([]);
@@ -290,7 +290,7 @@ describe('[niveau 4] #983 · une passkey membre du groupe', () => {
     await relie();
     expect(nature('passkey').length).toBe(1);
     await ecran('Réglages');
-    await appuyer('Retirer la protection…');
+    await appuyer('Retirer le chiffrement…');
     expect(page()).toContain('fera toujours entrer un appareil neuf');
     await appuyer('Renoncer');
     await retirer(leCodeDIci);

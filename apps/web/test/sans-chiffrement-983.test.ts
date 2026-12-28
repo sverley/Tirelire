@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
- * Se servir de Tirelire sans protection (#983) : le choisir, s'en servir, protéger plus tard. Sans navigateur ; chaque titre dit le
- * point du « Fait quand ». Retirer la protection est dans `sans-protection-983-retirer.test.ts`. Données inventées (D84).
+ * Se servir de Tirelire sans chiffrement (#983) : le choisir, s'en servir, protéger plus tard. Sans navigateur ; chaque titre dit le
+ * point du « Fait quand ». Retirer le chiffrement est dans `sans-chiffrement-983-retirer.test.ts`. Données inventées (D84).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FORMAT_VERSION, memberList, newRescueCode, syncGroup } from '@tirelire/core';
@@ -18,7 +18,7 @@ import type { View } from '../src/lib/state.svelte';
 import { aLaCategorie, categorie, deuxJeux, page, presser, retenu } from './jeuxDEssai';
 import { demandes } from './passkeyDEssai';
 import { appuyer, autrePage, avis, chaqueTestSurUnAppareilNeuf, CODE, deuxJeuxEnClair, h1, leCode, ouverte, PASSKEY, remis, VERROU } from './protectionDEssai';
-import { choisirSans, cles, duProfil, EN_CLAIR, protegerDansReglages, SANS, section, sansVerrous, stockage } from './sansProtectionDEssai';
+import { choisirSans, cles, duProfil, EN_CLAIR, protegerDansReglages, SANS, section, sansVerrous, stockage } from './sansChiffrementDEssai';
 import { remettreLHeure, secondePage as pageProtegee, ecouler } from './verrouillerDEssai';
 
 vi.mock('../../../packages/core/bin/machine-page', async () => ({
@@ -36,20 +36,20 @@ beforeEach(async () => {
 afterEach(remettreLHeure);
 
 describe('[niveau 4] #983 · choisir au premier lancement', () => {
-  it('1, 2 · après la passkey, « Continuer sans protection » ; ce que cela veut dire se lit avant ; on revient ; confirmé, l’application s’ouvre, et de même rechargée', async () => {
+  it('1, 2 · après la passkey, « Continuer sans chiffrement » ; ce que cela veut dire se lit avant ; on revient ; confirmé, l’application s’ouvre, et de même rechargée', async () => {
     await ouvrirLApplication('/', 'auVerrou');
-    expect(tous<HTMLButtonElement>('main button').map(t)).toEqual(['Créer ma passkey', 'J’ai déjà Tirelire ailleurs', 'Continuer sans protection…']);
-    await appuyer('Continuer sans protection…');
-    for (const dit of ['Qui ouvre cet appareil, ou en copie le stockage, lit vos comptes', 'seront en clair', 'Ce qui s’échange entre vos appareils reste chiffré', 'protéger cet appareil plus tard']) expect(page()).toContain(dit);
+    expect(tous<HTMLButtonElement>('main button').map(t)).toEqual(['Créer ma passkey', 'J’ai déjà Tirelire ailleurs', 'Continuer sans chiffrement…']);
+    await appuyer('Continuer sans chiffrement…');
+    for (const dit of ['Vos données ne sont pas chiffrées sur cet appareil, mais elles ne sont accessibles que depuis lui', 'ne seront pas chiffrés non plus', 'Ce qui s’échange entre vos appareils reste chiffré', 'chiffrer vos données plus tard']) expect(page()).toContain(dit);
     expect(cles()).toEqual([]);
     await appuyer('Revenir');
     expect(h1()).toBe(PASSKEY);
     await choisirSans();
-    expect([app.page, app.sansProtection, app.protection, demandes.length]).toEqual(['active', true, undefined, 0]);
+    expect([app.page, app.sansChiffrement, app.protection, demandes.length]).toEqual(['active', true, undefined, 0]);
     categorie('ici');
     await app.ecrireMaintenant();
     await rouvrirLApplication('/', 'auVerrou');
-    expect([app.page, app.sansProtection, aLaCategorie('ici')]).toEqual(['active', true, true]);
+    expect([app.page, app.sansChiffrement, aLaCategorie('ici')]).toEqual(['active', true, true]);
     expect(duProfil()).toEqual([]);
     await ecouler(600);
     expect(app.verrouillee).toBe(false);
@@ -60,15 +60,15 @@ describe('[niveau 4] #983 · choisir au premier lancement', () => {
     delete (window as { PublicKeyCredential?: unknown }).PublicKeyCredential;
     try {
       await ouvrirLApplication('/', 'auVerrou');
-      expect(tous('main button').map(t)).toEqual(['Continuer avec un code', 'Continuer sans protection…']);
+      expect(tous('main button').map(t)).toEqual(['Continuer avec un code', 'Continuer sans chiffrement…']);
       await appuyer('Continuer avec un code');
       const code = leCode();
-      await appuyer('Continuer sans protection…');
+      await appuyer('Continuer sans chiffrement…');
       expect(page()).toContain('Le code que vous venez de voir n’ouvrira rien');
       await appuyer('Revenir');
       expect([h1(), leCode()]).toEqual([CODE, code]);
       await choisirSans();
-      expect(app.sansProtection).toBe(true);
+      expect(app.sansChiffrement).toBe(true);
     } finally {
       Object.assign(window, { PublicKeyCredential });
     }
@@ -93,24 +93,24 @@ describe('[niveau 4] #983 · choisir au premier lancement', () => {
   it('3 · le navigateur refuse de retenir le choix : dit, rien ne s’ouvre ni ne change ; recommencer aboutit', async () => {
     await deuxJeuxEnClair();
     const brut = stockage();
-    await appuyer('Continuer sans protection…');
+    await appuyer('Continuer sans chiffrement…');
     pannes.ecriture = () => true;
-    await appuyer('Ouvrir sans protection');
+    await appuyer('Ouvrir sans chiffrement');
     expect([h1(), app.page]).toEqual([SANS, 'protection']);
     expect(avis()).toContain('votre choix n’est pas retenu');
     expect(stockage()).toEqual(brut);
     pannes.ecriture = undefined;
-    await appuyer('Ouvrir sans protection');
+    await appuyer('Ouvrir sans chiffrement');
     await ouverte();
-    expect(app.sansProtection).toBe(true);
+    expect(app.sansChiffrement).toBe(true);
   });
 
   it('3 · une autre page a protégé entre-temps : le choix ne passe pas, l’écran verrouillé paraît', async () => {
     await deuxJeuxEnClair();
-    await appuyer('Continuer sans protection…');
+    await appuyer('Continuer sans chiffrement…');
     await (await autrePage()).proteger({ code: newRescueCode() });
     const garde = stockage();
-    await appuyer('Ouvrir sans protection');
+    await appuyer('Ouvrir sans chiffrement');
     expect([h1(), app.page]).toEqual([VERROU, 'protection']);
     expect(avis()).toContain('vient d’être protégé depuis une autre page');
     expect(avis()).not.toContain('le code que vous venez de voir');
@@ -156,7 +156,7 @@ describe('[niveau 4] #983 · s’en servir', () => {
   it('6 · une copie sort en clair, à l’octet près, sous son nom ; l’écran le dit ; rouverte, tout revient', async () => {
     categorie('ici');
     await ecran('Réglages');
-    expect(page()).toContain('Elle est en clair');
+    expect(page()).toContain('Elle n’est pas chiffrée');
     expect(page()).not.toMatch(/passkey ou le code|passkey et code/);
     const octets = await remisApres(() => app.saveBackup());
     expect(remis.at(-1)!.nom).toMatch(/\.sqlite$/);
@@ -233,8 +233,9 @@ describe('[niveau 4] #983 · s’en servir', () => {
       await rendu();
       for (const e of tous('p, li, label, button, h1, h2, h3, summary')) if (/passkey|code de secours|verrouill|chiffr|protég/i.test(t(e))) vus.set(t(e), vue);
     }
-    // Vrai aussi sans protection : ce qui s'échange est chiffré, une opération classée à la main est verrouillée, et l'appareil peut se protéger.
-    const vrais = [/^Un relais est un site qui garde un temps vos données chiffrées/, /^Ce qui s’échange entre vos appareils reste chiffré\.$/, /Un paquet est chiffré/, /opérations non verrouillées/, /^Protéger cet appareil…$/];
+    // Vrai aussi sans chiffrement : ce qui s'échange est chiffré, une opération classée à la main est verrouillée, et l'appareil peut se protéger.
+    const vrais = [/^Un relais est un site qui garde un temps vos données chiffrées/, /^Ce qui s’échange entre vos appareils reste chiffré\.$/, /Un paquet est chiffré/, /opérations non verrouillées/, /^Chiffrer mes données…$/,
+      /Elle n’est pas chiffrée, comme vos données sur cet appareil/, /^Vos données ne sont pas chiffrées sur cet appareil, mais elles ne sont accessibles que depuis lui\./];
     expect([...vus].filter(([dit]) => !vrais.some((v) => v.test(dit)))).toEqual([]);
     expect([...vus.values()]).toContain('settings');
   });
@@ -254,7 +255,7 @@ describe('[niveau 4] #983 · s’en servir', () => {
 });
 
 describe('[niveau 4] #983 · protéger depuis Réglages', () => {
-  it('9 · la section dit l’appareil sans protection ; renoncer, ou quitter l’écran, ne change rien ; protégé, rien n’est en clair ni perdu, le brouillon de l’assistant compris', async () => {
+  it('9 · la section dit l’appareil sans chiffrement ; renoncer, ou quitter l’écran, ne change rien ; protégé, rien n’est en clair ni perdu, le brouillon de l’assistant compris', async () => {
     await ouvrirLApplication('/', 'auVerrou');
     await choisirSans();
     const second = await deuxJeux();
@@ -265,20 +266,20 @@ describe('[niveau 4] #983 · protéger depuis Réglages', () => {
     const brut = stockage();
     await ecran('Réglages');
     expect(section()).toContain(EN_CLAIR);
-    await appuyer('Protéger cet appareil…');
+    await appuyer('Chiffrer mes données…');
     expect(t(document.querySelector('[data-reglage="protection"] h3'))).toBe(PASSKEY);
-    expect(page()).not.toContain('Continuer sans protection');
+    expect(page()).not.toContain('Continuer sans chiffrement');
     await appuyer('Créer ma passkey');
     await appuyer('Renoncer');
     expect(section()).toContain(EN_CLAIR);
-    await appuyer('Protéger cet appareil…');
+    await appuyer('Chiffrer mes données…');
     app.go('sync');
     await rendu();
     expect(app.verrou.depuisReglages).toBe(false);
     expect(stockage()).toEqual(brut);
     app.assistant = { essai: 1 } as never;
     const code = await protegerDansReglages({ passkey: true });
-    expect([app.jeu, app.sansProtection, app.protection?.par.toSorted(), (app.assistant as unknown as { essai: number }).essai]).toEqual([second, false, ['code', 'passkey'], 1]);
+    expect([app.jeu, app.sansChiffrement, app.protection?.par.toSorted(), (app.assistant as unknown as { essai: number }).essai]).toEqual([second, false, ['code', 'passkey'], 1]);
     expect(toutGarde()).toEqual({ ...avant, 'jeux.json': toutGarde()['jeux.json'] });
     expect(cles().filter((c) => !c.startsWith('profil/'))).toEqual([]);
     app.assistant = undefined;
@@ -289,13 +290,13 @@ describe('[niveau 4] #983 · protéger depuis Réglages', () => {
     expect(aLaCategorie('vacances')).toBe(true);
   });
 
-  it('9 · le navigateur refuse : dit, l’appareil reste sans protection et s’enregistre ; recommencer aboutit avec le même code', async () => {
+  it('9 · le navigateur refuse : dit, l’appareil reste sans chiffrement et s’enregistre ; recommencer aboutit avec le même code', async () => {
     await ouvrirLApplication('/', 'auVerrou');
     await choisirSans();
     categorie('ici');
     await app.ecrireMaintenant();
     await ecran('Réglages');
-    await appuyer('Protéger cet appareil…');
+    await appuyer('Chiffrer mes données…');
     app.verrou.montrerLeCode();
     await rendu();
     const code = leCode();
@@ -311,7 +312,7 @@ describe('[niveau 4] #983 · protéger depuis Réglages', () => {
     pannes.ecriture = undefined;
     expect(section()).toContain('vos données ne sont pas protégées');
     expect(stockage()).toEqual(brut);
-    expect(app.sansProtection).toBe(true);
+    expect(app.sansChiffrement).toBe(true);
     categorie('après');
     expect(await app.ecrireMaintenant()).toBe(true);
     const octets = await remisApres(() => app.saveBackup());
@@ -322,7 +323,7 @@ describe('[niveau 4] #983 · protéger depuis Réglages', () => {
     expect([aLaCategorie('ici'), aLaCategorie('après'), !!jeuGarde().fichier]).toEqual([true, true, true]);
   });
 
-  it('11 · une autre page protège : celle qui était sans protection suit, et n’écrit plus en clair', async () => {
+  it('11 · une autre page protège : celle qui était sans chiffrement suit, et n’écrit plus en clair', async () => {
     await ouvrirLApplication('/', 'auVerrou');
     await choisirSans();
     categorie('ici');

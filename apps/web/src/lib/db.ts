@@ -206,7 +206,7 @@ export interface OpenedStore {
   /** Le navigateur n'a plus ce que ce dépôt avait enregistré : tout y est de nouveau à enregistrer. */
   oublierLEnregistre: () => void;
   /**
-   * Ce qui n'est pas enregistré passe à ce même jeu, là où protéger, ou en retirer la protection, vient de le mettre : mis à l'abri, son ouverture
+   * Ce qui n'est pas enregistré passe à ce même jeu, là où protéger, ou en retirer le chiffrement, vient de le mettre : mis à l'abri, son ouverture
    * le retrouvera. Si le navigateur ne le peut pas, rend cet état, à donner à l'ouverture (`legs`).
    */
   leguer: (lieu: Lieu) => Legs | undefined;

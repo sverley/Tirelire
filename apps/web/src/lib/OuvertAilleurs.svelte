@@ -23,7 +23,7 @@
     <p>
       <strong>Vos dernières modifications ici ne sont pas enregistrées</strong> : votre navigateur les a
       refusées avant que Tirelire ne serve ailleurs. Elles ne sont plus que dans cette page, et seront
-      perdues si vous la fermez. Pour les garder, enregistrez-en une copie{app.sansProtection ? ', qui sera en clair' : ''}.
+      perdues si vous la fermez. Pour les garder, enregistrez-en une copie{app.sansChiffrement ? ', qui ne sera pas chiffrée' : ''}.
     </p>
     <div class="actions">
       <button class="btn primary" onclick={() => app.saveBackup()}>Enregistrer une copie</button>
@@ -45,8 +45,8 @@
   </div>
 {:else if app.retireeAilleurs}
   <div class="card warn" role="alert">
-    <h2 style="margin-top:0">Cet appareil n’est plus protégé</h2>
-    <p>Une autre page de Tirelire vient d’en retirer la protection. Vos données sont toujours là, et s’ouvrent sans passkey ni code.</p>
+    <h2 style="margin-top:0">Vos données ne sont plus chiffrées sur cet appareil</h2>
+    <p>Une autre page de Tirelire vient d’en retirer le chiffrement. Elles sont toujours là, et s’ouvrent sans passkey ni code.</p>
     {@render ceQuiManque()}
     <div class="actions" style="margin-bottom:0"><button class="btn" class:primary={!app.copieGardee} onclick={() => window.location.reload()}>Ouvrir Tirelire</button></div>
   </div>

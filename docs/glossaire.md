@@ -329,7 +329,7 @@ deux instances, à approuver dans chacun.
 ## Approuver
 
 Faire entrer une instance dans le groupe d'un jeu : elle a demandé avec une **invitation**, les deux écrans montrent le même nombre, et un
-appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'application, il se confirme par la passkey ou le code de secours, et d'un simple geste sur un appareil **sans protection**.
+appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'application, il se confirme par la passkey ou le code de secours, et d'un simple geste sur un appareil **sans chiffrement**.
 
 ## Radier
 
@@ -360,10 +360,11 @@ deuxième, avec les versions d'U6 à U8, #300). À ne pas confondre
 avec le profil d'import, qui dit comment lire un relevé (D18), avec le profil d'un navigateur, ni avec une **personne**,
 qui est une donnée du jeu.
 
-## Sans protection
+## Sans chiffrement
 
 Se dit d'un appareil où l'utilisateur a choisi de se servir de Tirelire sans **passkey** ni **code de secours** (D107) : il n'y a pas de
-**profil**, les données s'y gardent en clair, et les fichiers s'enregistrent en clair. Le choix ne vaut que sur cet appareil. Un appareil
+**profil**, les données s'y gardent en clair, et les fichiers s'enregistrent en clair. À l'écran, c'est ce mot, et non « sans protection » (porteur, 28 décembre 2026) :
+ces données ne sont accessibles que depuis l'appareil. Le choix ne vaut que sur cet appareil. Un appareil
 dont les données sont en clair sans que ce choix ait été fait, celui d'une version précédente, n'est pas dit ainsi : rien ne s'y ouvre
 avant de protéger ou de choisir.
 

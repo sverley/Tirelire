@@ -1,6 +1,6 @@
 /**
  * Ce qui passe avant tout le reste (D107, #909) : protéger l'appareil au premier lancement, ou choisir de s'en passer (#983), et
- * l'ouvrir ensuite à chaque chargement de la page ; sans protection, il s'ouvre de lui-même. Les écrans sont dans `views/Protection.svelte` ; ce qui se garde, dans `protection.ts`.
+ * l'ouvrir ensuite à chaque chargement de la page ; sans chiffrement, il s'ouvre de lui-même. Les écrans sont dans `views/Protection.svelte` ; ce qui se garde, dans `protection.ts`.
  *
  * L'écran verrouillé sert aussi à la page qui s'est verrouillée après avoir ouvert un profil (#906) : elle garde ce qui était
  * en cours, sans rien en montrer, et l'ouvrir de nouveau le rend.
@@ -15,7 +15,7 @@ import { nomDeLaCopie, profileOpeners, ProfileRefused, todayISO, type ProfileOpe
 import { AutresPagesOuvertes, PATIENCE } from './base';
 import { demanderLaPasskey, passkeyPossible, proposerAuGestionnaire } from './passkey';
 import { AppareilProtege, lireLesProfils } from './profil';
-import { DejaProtege, lireLesCopies, sansProtectionChoisie } from './protection';
+import { DejaProtege, lireLesCopies, sansChiffrementChoisie } from './protection';
 import { clesDesSecrets, enregistrerChiffre } from './fichierChiffre';
 import { dire, SecretsNeufs } from './secretsNeufs.svelte';
 import type { Raison } from './veille.svelte';
@@ -37,8 +37,8 @@ interface Application {
   ouvertPar(moyen: ProfileOpener): void;
   /** Efface tout ce que l'appareil garde, et ce que la page tenait de lui. */
   effacerLAppareil(): Promise<void>;
-  /** Ouvre l'appareil sans protection ; `choisir` : en retient d'abord le choix. */
-  ouvrirSansProtection(choisir?: boolean): Promise<void>;
+  /** Ouvre l'appareil sans chiffrement ; `choisir` : en retient d'abord le choix. */
+  ouvrirSansChiffrement(choisir?: boolean): Promise<void>;
   /** Écrit aussitôt ce qui attendait de l'être ; faux si le navigateur le refuse. */
   ecrireMaintenant(): Promise<boolean>;
   montrerLaProtection(quoi: 'faite'): void;
@@ -67,7 +67,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
 
   /** Une copie est partie de cette page, que ce code et cette passkey ouvrent, même si elle ne protège rien (#905). */
   private copieFaite = false;
-  /** L'application est ouverte, sans protection, et l'on protège l'appareil depuis Réglages (#983). */
+  /** L'application est ouverte, sans chiffrement, et l'on protège l'appareil depuis Réglages (#983). */
   depuisReglages = $state(false);
   /** L'écran où revenir si l'on renonce à se passer de protection. */
   private avantSans: Ecran = 'passkey';
@@ -98,12 +98,12 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
     if (!ouvert) this.app.page = 'protection';
   }
 
-  /** L'appareil est-il protégé ? Tout ce que la page tenait d'une protection à faire s'en va. Sans protection par choix, l'application s'ouvre : rend vrai. */
+  /** L'appareil est-il protégé ? Tout ce que la page tenait d'une protection à faire s'en va. Sans chiffrement par choix, l'application s'ouvre : rend vrai. */
   private async situer(avis = ''): Promise<boolean> {
     const profils = await lireLesProfils();
-    if (!profils.length && (await sansProtectionChoisie())) {
+    if (!profils.length && (await sansChiffrementChoisie())) {
       this.oublier();
-      await this.app.ouvrirSansProtection();
+      await this.app.ouvrirSansChiffrement();
       return true;
     }
     const copies = profils.length ? [] : (await lireLesCopies()).map(({ id, nom }) => ({ id, nom }));
@@ -126,7 +126,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
     return this.faire('ouverture', async () => void (await this.situer()));
   }
 
-  // ── Sans protection (#983) ──────────────────────────────────────────────────────────────────
+  // ── Sans chiffrement (#983) ──────────────────────────────────────────────────────────────────
 
   /** Montre ce que se passer de protection veut dire ; rien n'est encore choisi. */
   versSans(): void {
@@ -146,13 +146,13 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   continuerSans(): Promise<void> {
     return this.faire('ouverture', () =>
       this.siEnClair(async () => {
-        await this.app.ouvrirSansProtection(true);
+        await this.app.ouvrirSansChiffrement(true);
         this.oublier();
       }),
     );
   }
 
-  /** Les écrans du premier lancement, dans Réglages : l'appareil est sans protection, et l'application reste ouverte derrière. */
+  /** Les écrans du premier lancement, dans Réglages : l'appareil est sans chiffrement, et l'application reste ouverte derrière. */
   protegerDepuisReglages(): Promise<void> {
     return this.faire('ouverture', async () => {
       const copies = (await lireLesCopies()).map(({ id, nom }) => ({ id, nom }));
@@ -163,7 +163,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
     });
   }
 
-  /** Renoncer, ou quitter Réglages : l'appareil reste sans protection. Ce qui est déjà en train de se protéger s'achève. */
+  /** Renoncer, ou quitter Réglages : l'appareil reste sans chiffrement. Ce qui est déjà en train de se protéger s'achève. */
   renoncer(): void {
     if (!this.depuisReglages || this.occupe === 'protection') return;
     this.oublier();

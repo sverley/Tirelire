@@ -37,7 +37,7 @@
 {#if protege}
   <p>Donnez la passkey qui ouvre Tirelire sur un autre appareil : les données qu’elle y fait retrouver arriveront ici par le relais, sans qu’un autre appareil ait à vous approuver.</p>
   <ul>
-    <li>{app.sansProtection ? 'Cet appareil reste sans protection : elle ne servira pas à l’ouvrir.' : 'Ce qui ouvre cet appareil ne change pas.'}</li>
+    <li>{app.sansChiffrement ? 'Vos données restent sans chiffrement sur cet appareil : elle ne servira pas à l’ouvrir.' : 'Ce qui ouvre cet appareil ne change pas.'}</li>
     <li>Vos données d’ici ne sont pas remplacées : ce que vous retrouvez se range à côté, ou les rejoint si ce sont les mêmes.</li>
   </ul>
 {:else}

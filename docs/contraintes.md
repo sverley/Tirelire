@@ -64,7 +64,7 @@ Rien ne garde de copie des données hors des appareils. Perdre un appareil, vide
 désinstaller l'application efface tout ce qui n'a été ni synchronisé avec un autre appareil ni
 exporté. Un appareil protégé (D107) dont la passkey et le code de secours sont perdus est perdu de
 même, et les fichiers chiffrés qu'il a enregistrés ne s'ouvrent plus que sur un autre appareil relié
-au même jeu ; sans protection, une copie enregistrée se rouvre partout, et qui la trouve la lit. Relier un
+au même jeu ; sans chiffrement, une copie enregistrée se rouvre partout, et qui la trouve la lit. Relier un
 second appareil est la sauvegarde la plus sûre. La sauvegarde doit donc être
 évidente, sans supposer que l'utilisateur y pense.
 

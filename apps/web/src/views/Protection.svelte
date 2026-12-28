@@ -18,7 +18,7 @@
 </script>
 
 {#snippet sEnPasser()}
-  {#if !v.depuisReglages}<div class="actions"><button class="btn" onclick={() => v.versSans()} disabled={occupe}>Continuer sans protection…</button></div>{/if}
+  {#if !v.depuisReglages}<div class="actions"><button class="btn" onclick={() => v.versSans()} disabled={occupe}>Continuer sans chiffrement…</button></div>{/if}
 {/snippet}
 
 {#if v.ecran === 'verrouille'}
@@ -44,9 +44,9 @@
   {#if v.sansPasskey?.raison === 'page' && !v.depuisReglages}<p class="small">Vous avez déjà Tirelire ailleurs ? Protégez d’abord cet appareil ; faites-le ensuite approuver par un autre, qui l’invite depuis son écran Synchronisation.</p>{/if}
   {@render sEnPasser()}
 {:else if v.ecran === 'sans'}
-  <h1>Sans protection sur cet appareil</h1>
-  {#if donnees}<div class="card accent"><p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, en clair, et vous les retrouverez telles quelles.</p></div>{/if}
-  <p>Tirelire s’ouvrira sans rien vous demander, et ne se verrouillera pas. Cela veut dire :</p>
+  <h1>Sans chiffrement sur cet appareil</h1>
+  {#if donnees}<div class="card accent"><p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles.</p></div>{/if}
+  <p>Tirelire s’ouvrira sans rien vous demander, et ne se verrouillera pas.</p>
   <ul>
     <CeQueVeutDireSans />
     <li>Ce choix ne vaut que pour cet appareil.</li>
@@ -54,7 +54,7 @@
   {#if v.avecPasskey}<p class="small">La passkey que vous venez de donner ne servira pas ici.</p>{/if}
   {#if v.code}<p class="small">Le code que vous venez de voir n’ouvrira rien : ne le gardez pas.</p>{/if}
   <div class="actions">
-    <button class="btn primary" onclick={() => v.continuerSans()} disabled={occupe}>Ouvrir sans protection</button>
+    <button class="btn primary" onclick={() => v.continuerSans()} disabled={occupe}>Ouvrir sans chiffrement</button>
     <button class="btn" onclick={() => v.quitterSans()} disabled={occupe}>Revenir</button>
   </div>
 {:else if v.ecran === 'ailleurs'}
@@ -134,7 +134,7 @@
     <ul>
       <li>un autre appareil relié : il a vos données, et peut inviter celui-ci de nouveau ;</li>
       <li>une copie chiffrée, enregistrée d’ici : sans passkey ni code, elle ne s’ouvre plus que sur un autre appareil relié au même jeu de données ;</li>
-      <li>une copie en clair (<span class="nom">.sqlite</span>), enregistrée d’une version d’avant ou d’un appareil sans protection : elle se rouvre toujours, ici aussi une fois cet appareil effacé.</li>
+      <li>une copie non chiffrée (<span class="nom">.sqlite</span>), enregistrée d’une version d’avant ou d’un appareil sans chiffrement : elle se rouvre toujours, ici aussi une fois cet appareil effacé.</li>
     </ul>
     <p>Pour vous resservir de Tirelire ici, effacez d’abord ce que cet appareil garde. C’est sans retour.</p>
     <div class="actions" style="margin-bottom:0"><button class="btn danger" onclick={() => v.effacer()} disabled={occupe}>Effacer ce que garde cet appareil…</button></div>

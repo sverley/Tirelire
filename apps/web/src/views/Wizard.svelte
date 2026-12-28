@@ -378,8 +378,8 @@
     try {
       const remis = await app.remettre(nom, new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n'), await app.clesPourFermer());
       enregistrement = remis
-        ? app.sansProtection
-          ? `Brouillon enregistré sur cet appareil : ${nom}. Il est en clair : qui l’a peut le lire. Rien n’est validé.`
+        ? app.sansChiffrement
+          ? `Brouillon enregistré sur cet appareil : ${nom}. Il n’est pas chiffré. Rien n’est validé.`
           : `Brouillon enregistré sur cet appareil : ${nomChiffre(nom)}. Il est chiffré : votre passkey ou votre code de secours l’ouvre. Rien n’est validé.`
         : 'Le brouillon n’a pas été enregistré.';
     } catch {

@@ -33,7 +33,7 @@ export interface Lieu {
   verrou: string;
   /** Ce qui précède le nom de ses abris (`abri.ts`). Une version d'avant #299 efface ceux du premier sans regarder : les autres n'y ressemblent pas. */
   abri: string;
-  /** Les abris recueillis dans la base en protégeant, ou en retirant la protection (`protection.ts`) ; le prochain enregistrement les ôte. */
+  /** Les abris recueillis dans la base en protégeant, ou en retirant le chiffrement (`protection.ts`) ; le prochain enregistrement les ôte. */
   recueillis: string;
   /** Ce qui précède les repères du Bilan de ce jeu, dans `localStorage`. */
   reperes: string;

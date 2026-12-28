@@ -22,7 +22,7 @@
         {:else}
           Ouvrez-le avec le code de secours de l’appareil qui l’a enregistré.{#if donne.demande.passkeyAilleurs}{' '}Sa passkey l’ouvre aussi, mais d’ici Tirelire ne peut pas la demander.{/if}
         {/if}
-        {#if !app.sansProtection}Ce n’est pas forcément {donne.demande.code ? 'le code' : 'la passkey'} d’ici.{/if}
+        {#if !app.sansChiffrement}Ce n’est pas forcément {donne.demande.code ? 'le code' : 'la passkey'} d’ici.{/if}
       </p>
       {#if donne.demande.passkey}
         <div class="actions"><button class="btn primary" onclick={() => donne.parPasskey()} disabled={donne.occupe}>Ouvrir avec la passkey</button></div>

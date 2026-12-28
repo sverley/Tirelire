@@ -145,7 +145,7 @@
     <div class="card accent" role="status">
       <h2 style="margin-top:0">Vos données sont {FORMAT_11_ORIGIN}</h2>
       <p>Elles vont être reprises au format {FORMAT_VERSION}, celui de cette version, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie. {app.sansProtection ? 'Elle est en clair, telle que ces données sont ici.' : 'Elle est chiffrée, et s’ouvre avec cette version de Tirelire, pas avec l\'ancienne : il y faut la passkey ou le code de secours de cet appareil.'}</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie. {app.sansChiffrement ? 'Elle n’est pas chiffrée, comme ces données ici.' : 'Elle est chiffrée, et s’ouvre avec cette version de Tirelire, pas avec l\'ancienne : il y faut la passkey ou le code de secours de cet appareil.'}</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
@@ -157,7 +157,7 @@
       <h2 style="margin-top:0">Ces données ne s'ouvrent pas ici</h2>
       <p>{app.refused.message}</p>
       <p class="small">Rien n'a été effacé. Enregistrez-les d'abord si vous voulez les garder, telles quelles, puis repartez d'un fichier neuf ou de l'exemple : c'est seulement à ce moment qu'elles seront remplacées.</p>
-      <p class="small">{app.sansProtection ? 'Cette copie est en clair : seule une version de Tirelire qui lit leur format la rouvrira.' : 'Cette copie est chiffrée : seule une version de Tirelire qui lit leur format, et les fichiers chiffrés, la rouvrira.'}</p>
+      <p class="small">{app.sansChiffrement ? 'Cette copie n’est pas chiffrée : seule une version de Tirelire qui lit leur format la rouvrira.' : 'Cette copie est chiffrée : seule une version de Tirelire qui lit leur format, et les fichiers chiffrés, la rouvrira.'}</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierLeRefus()}>Enregistrer ces données telles quelles</button>
         <button class="btn primary" onclick={() => app.startOver(false)}>Repartir d'un fichier neuf</button>
@@ -270,14 +270,14 @@
               {app.persistance === 'impossible'
                 ? 'Ce navigateur ne permet pas de les mettre à l’abri'
                 : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il
-              peut les effacer sans prévenir. Une copie{app.sansProtection ? ' en clair' : ' chiffrée'}, enregistrée sur votre appareil, vous
-              permet de tout retrouver{app.sansProtection ? '' : ', avec votre passkey ou votre code de secours'}.
+              peut les effacer sans prévenir. Une copie{app.sansChiffrement ? '' : ' chiffrée'}, enregistrée sur votre appareil, vous
+              permet de tout retrouver{app.sansChiffrement ? '' : ', avec votre passkey ou votre code de secours'}.
             </p>
           {:else}
             <p>
               {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
-              appareils : si vous perdez celui-ci, une copie rangée ailleurs vous permet de tout retrouver{app.sansProtection
-                ? ' ; elle est en clair, et qui l’a peut la lire'
+              appareils : si vous perdez celui-ci, une copie rangée ailleurs vous permet de tout retrouver{app.sansChiffrement
+                ? ' ; elle n’est pas chiffrée'
                 : ', avec votre passkey ou votre code de secours'}.
             </p>
           {/if}

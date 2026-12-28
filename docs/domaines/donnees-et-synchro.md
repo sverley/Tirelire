@@ -38,7 +38,7 @@ fichiers enregistrés en clair avant elle ; un navigateur ne garantit pas que d'
 disque. Entre deux profils d'un même appareil, elle vaut ce que vaut l'endroit où chacun garde sa passkey et son code :
 qui déverrouille le téléphone peut se servir des passkeys qu'il garde.
 Qui choisit de s'en passer (#983) garde ses données, et ses fichiers, à la portée de qui ouvre l'appareil ou en copie le stockage : l'écran
-le dit avant, et Réglages le redit. Retirer la protection rend en clair, d'un seul coup, ce que le profil gardait ; protéger de
+le dit avant, et Réglages le redit. Retirer le chiffrement rend en clair, d'un seul coup, ce que le profil gardait ; protéger de
 nouveau donne une clé neuve.
 Verrouillée après son délai, la page n'affiche rien, mais sa mémoire garde ce qui était ouvert ; seule la fermeture
 l'efface. Refaire la protection ne reprend pas une copie du stockage faite avant : les anciens l'ouvrent encore, et ce

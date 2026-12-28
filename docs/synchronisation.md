@@ -313,7 +313,7 @@ et s'en va si la demande est refusée ou annulée ; celui qu'elle tient déjà s
 rejoint sur un chemin où il n'y a pas encore de fichier.
 
 **Approuver se confirme** par la passkey ou le code du profil (D107), à chaque fois, sur l'appareil et sans aucune requête ; radier aussi.
-Sur un appareil sans protection, un bouton qui nomme le geste confirme, et aucune passkey n'entre dans le groupe.
+Sur un appareil sans chiffrement, un bouton qui nomme le geste confirme, et aucune passkey n'entre dans le groupe.
 « Refuser » ne se confirme pas. La ligne de commande, qui n'a ni l'un ni l'autre, ne le demande pas.
 
 **L'écran attend seul.** Tant que l'invitation est montrée, ou qu'une demande attend sa réponse, il relit le relais toutes les

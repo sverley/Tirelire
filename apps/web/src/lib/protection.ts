@@ -11,7 +11,7 @@
  * par la transaction ; ce qui reste en clair s'efface après elle, et sinon à l'ouverture suivante du profil. C'est
  * aussi ce qui reprend l'abri d'une page de la version précédente, restée ouverte sans tenir la base.
  *
- * Retirer la protection est le chemin inverse, en une transaction aussi : tout ce que le profil garde redevient en clair, avec
+ * Retirer le chiffrement est le chemin inverse, en une transaction aussi : tout ce que le profil garde redevient en clair, avec
  * le choix de s'en passer et la trace du profil, ou rien ne change. Le numéro de la base ne change pas : les autres pages rendent
  * d'abord la main de chaque jeu, tout enregistré, et celle qui ne la rend pas fait refuser. La trace empêche ensuite toute page
  * restée sous ce profil d'y récrire. Les saisies à l'abri sont recueillies dans la base ; les repères de `localStorage`
@@ -21,7 +21,7 @@ import { closeProfileKey, newProfileKey, openProfileKey, profileOpeners, Profile
 import { cles as clesLocales, depuisTexte, fermer, lireEnClair, nomDeLaMarque, ouvrir, reprendre, stockage, type Abri } from './abri';
 import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, EtatPlusRecent, openIdb, ouvrirSous } from './base';
 import { clesDeLInstance, JEUX_KEY, lieuDans, lireLeRegistre, lireLInstance, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
-import { adopter, AppareilProtege, clesRangees, EFFACE, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, relireLeTexte, relireSync, remettreLaCle, RETIREE, SANS_PROTECTION, tenirLeProfil, tenirSansProtection, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
+import { adopter, AppareilProtege, clesRangees, EFFACE, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, relireLeTexte, relireSync, remettreLaCle, RETIREE, SANS_PROTECTION, tenirLeProfil, tenirSansChiffrement, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
 import { deplacerLesReperes, effacerLesReperes } from './rapport/reperes';
 import { UneSeulePage } from './uneSeulePage';
 
@@ -328,17 +328,17 @@ async function ajouterUnProfil(profil: Profil, seul: boolean): Promise<void> {
 /** Les jeux que ces clés rangent sous ce profil. */
 const jeuxDuProfil = (cles: readonly IDBValidKey[], id: string): string[] => [...new Set(cles.flatMap((c) => (profilDe(c) === id && String(c).split('/').length > 3 ? [String(c).split('/')[2]!] : [])))];
 
-// ── Sans protection (#983) ────────────────────────────────────────────────────────────────────
+// ── Sans chiffrement (#983) ────────────────────────────────────────────────────────────────────
 
-/** L'utilisateur a-t-il choisi de se servir de cet appareil sans protection ? Refuse (`AppareilProtege`) s'il est protégé. */
-export const sansProtectionChoisie = (): Promise<boolean> =>
+/** L'utilisateur a-t-il choisi de se servir de cet appareil sans chiffrement ? Refuse (`AppareilProtege`) s'il est protégé. */
+export const sansChiffrementChoisie = (): Promise<boolean> =>
   transiger<boolean>('readonly', undefined, (magasin, { rendre }) => {
     const choix = magasin.get(SANS_PROTECTION);
     choix.onsuccess = () => rendre(choix.result !== undefined);
   });
 
 /** Retient ce choix, et rien d'autre ne change : ce qui est déjà là en clair y reste tel quel. Une autre page a protégé l'appareil : refusé (`DejaProtege`). La page s'en sert ensuite. */
-export async function choisirSansProtection(): Promise<void> {
+export async function choisirSansChiffrement(): Promise<void> {
   try {
     await transiger<void>('readwrite', undefined, (magasin) => void magasin.put(true, SANS_PROTECTION));
   } catch (err) {
@@ -346,20 +346,20 @@ export async function choisirSansProtection(): Promise<void> {
     if (err instanceof AutresPagesOuvertes) throw err;
     throw new EnregistrementRefuse('votre choix n’est pas retenu, et rien n’a changé', err);
   }
-  tenirSansProtection();
+  tenirSansChiffrement();
 }
 
 /** La page se sert de ce que l'appareil garde en clair, l'utilisateur l'ayant choisi avant. */
-export async function reprendreSansProtection(): Promise<void> {
+export async function reprendreSansChiffrement(): Promise<void> {
   await acheverLeRetrait().catch(() => undefined);
-  tenirSansProtection();
+  tenirSansChiffrement();
 }
 
-/** Retirer la protection ne se peut pas, et rien n'a changé : le message dit pourquoi, et quoi faire. */
+/** Retirer le chiffrement ne se peut pas, et rien n'a changé : le message dit pourquoi, et quoi faire. */
 export class RetraitImpossible extends Error {
   override name = 'RetraitImpossible';
   constructor(pourquoi: string) {
-    super(`${pourquoi} La protection reste en place, et rien n’a changé.`);
+    super(`${pourquoi} Vos données restent chiffrées, et rien n’a changé.`);
   }
 }
 
@@ -372,7 +372,7 @@ function siCelaSeLit<T>(lire: () => T, pourquoi: () => string): T {
   }
 }
 
-/** Dans la transaction : remet en clair tout ce que ce profil garde, ôte le profil, et retient que l'appareil est sans protection. `jeux` : ceux dont la page tient la main. */
+/** Dans la transaction : remet en clair tout ce que ce profil garde, ôte le profil, et retient que l'appareil est sans chiffrement. `jeux` : ceux dont la page tient la main. */
 function dechiffrerTout(magasin: IDBObjectStore, profil: Profil, jeux: ReadonlySet<string>, annuler: (err: unknown) => void): void {
   const r = rangement(profil.id);
   const toutes = magasin.getAllKeys();
@@ -380,7 +380,7 @@ function dechiffrerTout(magasin: IDBObjectStore, profil: Profil, jeux: ReadonlyS
     const cles = toutes.result.filter((c): c is string => typeof c === 'string');
     if (cles.some((c) => ![undefined, profil.id].includes(profilDe(c)))) return annuler(new RetraitImpossible('Une version plus récente de Tirelire garde ici les données de plusieurs personnes : mettez Tirelire à jour.'));
     if (cles.some((c) => c === JEUX_KEY || jeuEnClair(c) !== undefined))
-      return annuler(new RetraitImpossible('Ce navigateur garde aussi des données en clair, d’avant cette protection, que la retirer remplacerait. Enregistrez une copie de chacun de vos jeux de données, effacez les données de ce site dans votre navigateur, puis rouvrez vos copies.'));
+      return annuler(new RetraitImpossible('Ce navigateur garde aussi des données non chiffrées, d’avant, que retirer le chiffrement remplacerait. Enregistrez une copie de chacun de vos jeux de données, effacez les données de ce site dans votre navigateur, puis rouvrez vos copies.'));
     const siens = jeuxDuProfil(cles, profil.id);
     // Une autre page vient de l'ajouter, et peut s'en servir.
     if (siens.some((id) => !jeux.has(id))) return annuler(new AutresPagesOuvertes());
@@ -432,9 +432,9 @@ function abrisDuProfil(profil: Profil, id: string, recueillis: unknown): Array<A
  * Retire la protection de cet appareil (#983) : tout ce que ce profil garde redevient en clair, sans qu'un octet en change, et le
  * profil n'est plus. Refusé — une autre page qui ne rend pas la main (`AutresPagesOuvertes`), ce qui ne se lit pas ou ne se
  * comprend pas (`RetraitImpossible`), le navigateur qui n'enregistre pas (`EnregistrementRefuse`) —, rien n'a changé.
- * `tenus`, `fin` : comme pour `proteger`. La page se sert ensuite de l'appareil sans protection.
+ * `tenus`, `fin` : comme pour `proteger`. La page se sert ensuite de l'appareil sans chiffrement.
  */
-export async function retirerLaProtection(profil: Profil, { tenus = [], fin = performance.now() + PATIENCE }: { tenus?: readonly string[]; fin?: number } = {}): Promise<void> {
+export async function retirerLeChiffrement(profil: Profil, { tenus = [], fin = performance.now() + PATIENCE }: { tenus?: readonly string[]; fin?: number } = {}): Promise<void> {
   refuserUneProtectionPlusRecente(profil.fermee);
   const reste = () => Math.max(0, fin - performance.now());
   const cles = await auPlus(
@@ -472,13 +472,13 @@ export async function retirerLaProtection(profil: Profil, { tenus = [], fin = pe
       } catch (err) {
         faite.catch(() => undefined);
         if ([RetraitImpossible, ProfileRefused, EtatPlusRecent, AutresPagesOuvertes].some((c) => err instanceof c)) throw err;
-        throw new EnregistrementRefuse('la protection n’est pas retirée, rien n’a changé et rien n’a été effacé', err);
+        throw new EnregistrementRefuse('le chiffrement n’est pas retiré, rien n’a changé et rien n’a été effacé', err);
       } finally {
         clearTimeout(minuterie);
       }
     },
   );
-  tenirSansProtection();
+  tenirSansChiffrement();
   await acheverLeRetrait().catch(() => undefined);
 }
 

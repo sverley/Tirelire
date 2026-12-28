@@ -7,22 +7,22 @@ import { presser } from './jeuxDEssai';
 import { fenetre } from './passkeyDEssai';
 import { appuyer, h1, instantane, leCode, ouverte } from './protectionDEssai';
 
-export const SANS = 'Sans protection sur cet appareil';
-export const EN_CLAIR = 'Cet appareil est sans protection.';
+export const SANS = 'Sans chiffrement sur cet appareil';
+export const EN_CLAIR = 'Vos données ne sont pas chiffrées sur cet appareil';
 export const section = () => t(document.querySelector('[data-reglage="protection"]'));
 
-/** Du premier écran, ou de celui du code, jusqu'à l'application, sans protection. */
+/** Du premier écran, ou de celui du code, jusqu'à l'application, sans chiffrement. */
 export async function choisirSans(): Promise<void> {
-  await appuyer('Continuer sans protection…');
+  await appuyer('Continuer sans chiffrement…');
   expect(h1()).toBe(SANS);
-  await appuyer('Ouvrir sans protection');
+  await appuyer('Ouvrir sans chiffrement');
   await ouverte();
   await suivreLeProfil();
 }
 /** Protège depuis Réglages, par un code seul ou avec une passkey ; rend le code. */
 export async function protegerDansReglages({ passkey = false } = {}): Promise<string> {
   await ecran('Réglages');
-  await appuyer('Protéger cet appareil…');
+  await appuyer('Chiffrer mes données…');
   if (passkey) await appuyer('Créer ma passkey');
   else app.verrou.montrerLeCode();
   await rendu();
@@ -39,12 +39,12 @@ export const stockage = () => {
   const { base, ...reste } = instantane();
   return { ...reste, base: Object.fromEntries(base) as Record<string, unknown> };
 };
-/** Mène à la confirmation de « Retirer la protection », annule la fenêtre de la passkey et donne ce code ; rend ce qui est refusé, s'il l'est. */
+/** Mène à la confirmation de « Retirer le chiffrement », annule la fenêtre de la passkey et donne ce code ; rend ce qui est refusé, s'il l'est. */
 export async function demanderLeRetrait(code = codeDeSecours): Promise<string> {
   if (!section()) await ecran('Réglages');
   fenetre.donner = 'annule';
   if (!document.querySelector('[aria-label="Confirmer"]')) {
-    await presser('Retirer la protection…');
+    await presser('Retirer le chiffrement…');
     await presser('Continuer');
   }
   await attendre(() => !document.querySelector('[aria-label="Confirmer"] button:disabled'), 'la fenêtre annulée');
@@ -52,14 +52,14 @@ export async function demanderLeRetrait(code = codeDeSecours): Promise<string> {
   await presser('Confirmer avec le code');
   fenetre.donner = 'secret';
   const refus = () => t(document.querySelector('[aria-label="Confirmer"] [role="alert"]'));
-  await attendre(() => app.sansProtection || (!!refus() && !document.querySelector('[aria-label="Confirmer"] button:disabled')), 'le retrait ou son refus');
+  await attendre(() => app.sansChiffrement || (!!refus() && !document.querySelector('[aria-label="Confirmer"] button:disabled')), 'le retrait ou son refus');
   return refus();
 }
 export async function retirer(code = codeDeSecours): Promise<void> {
   expect(await demanderLeRetrait(code)).toBe('');
   await ouverte();
   await suivreLeProfil();
-  await attendre(() => section().includes('est retirée'), 'le compte rendu');
+  await attendre(() => section().includes('Le chiffrement est retiré'), 'le compte rendu');
 }
 export const cles = () => [...contenu().keys()].map(String);
 export const duProfil = () => [...cles(), ...Object.keys({ ...localStorage })].filter((c) => c.includes('profil/'));
