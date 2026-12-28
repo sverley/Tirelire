@@ -8,7 +8,6 @@
  *
  * Ici, ce que chacun retient, les messages, et les voies sans relais : le texte et le direct. Le relais est dans `relais-entree.ts`. L'état se garde à côté
  * du fichier (D58) : fermés puis rouverts, l'un et l'autre reprennent. L'écriture exacte est dans `docs/synchronisation.md`.
- * L'application ne s'en sert pas avant #925.
  */
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
@@ -200,13 +199,23 @@ export function natureValable(kind: unknown): asserts kind is EntryKind {
   if (kind !== KIND_DEVICE && kind !== KIND_ASSISTANT) throw new Error(`Qui entre est un appareil ou un assistant. ${RIEN}`);
 }
 
+const texteDInvitation = (store: LedgerStore, secret: string, { name, appAddress, offer, relay }: { name?: string | undefined; appAddress?: string; offer?: string | undefined; relay?: string | undefined }): string => {
+  const nom = name?.trim() || deviceName(store);
+  return enTexte(INVITATION_HASH, { v: VERSION, dataset: store.datasetId, ...(nom ? { name: nom } : {}), by: instanceIdentity(store).id, secret, ...(relay ? { relay } : offer ? { offer } : {}) }, appAddress);
+};
+
+/** Le texte de l'invitation en cours, tant qu'elle attend quelqu'un : pour la montrer de nouveau (#925). Une connexion directe ne se retrouve pas : l'invitation vaut alors par texte. */
+export function currentInvitationText(store: LedgerStore, { name, appAddress }: { name?: string | undefined; appAddress?: string } = {}): string | undefined {
+  const inv = enCours(store);
+  return inv && !inv.several && !inv.asking ? texteDInvitation(store, inv.secret, { name, ...(appAddress ? { appAddress } : {}), relay: inv.relay }) : undefined;
+}
+
 /** Le texte d'une invitation neuve ; `relay` : l'état de l'instance est déjà dans le salon du jeu à ce relais. */
 export function nouvelleInvitation(store: LedgerStore, { kind, name, appAddress, offer, relay }: InviteOptions & { relay?: string }): string {
   const secret = toBase64Url(auHasard(TAILLE_CLE));
   const at = store.now();
   garder(store, CLE_INVITATION, { current: { secret, kind, at, until: at + INVITATION_LIFE_MS, ...(relay ? { relay } : offer ? { offer: empreinteDe(offer) } : {}) } } satisfies Invitations);
-  const nom = name?.trim() || deviceName(store);
-  return enTexte(INVITATION_HASH, { v: VERSION, dataset: store.datasetId, ...(nom ? { name: nom } : {}), by: instanceIdentity(store).id, secret, ...(relay ? { relay } : offer ? { offer } : {}) }, appAddress);
+  return texteDInvitation(store, secret, { name, ...(appAddress ? { appAddress } : {}), offer, relay });
 }
 
 /** Oublie, à cette heure, le secret d'une invitation périmée, et un refus que personne n'a lu à temps (#941). */
@@ -242,6 +251,8 @@ export interface InvitationView {
   /** Jusqu'à quand elle vaut, en millisecondes. */
   until?: number;
   relay?: string;
+  /** Elle porte de quoi se relier en direct. */
+  direct?: boolean;
   asking?: EntryAsking;
 }
 
@@ -252,8 +263,8 @@ export function currentInvitation(store: LedgerStore): InvitationView | undefine
   const inv = enCours(store);
   const { past } = invitations(store);
   if (!inv) return past && { status: past.end, text: FINS[past.end] };
-  const { kind, until, relay, asking, several } = inv;
-  const commun = { kind, until, ...(relay ? { relay } : {}) };
+  const { kind, until, relay, offer, asking, several } = inv;
+  const commun = { kind, until, ...(relay ? { relay } : {}), ...(offer ? { direct: true } : {}) };
   if (several) return { status: 'several', text: PLUSIEURS, ...commun };
   if (!asking) return { status: 'waiting', ...commun };
   const { id, name, number, request } = asking;
@@ -267,6 +278,7 @@ function invitationDe(store: LedgerStore, recu: unknown): EnCours {
   const inv = enCours(store);
   const { past } = invitations(store);
   const kid = estUnObjet(recu) ? recu['kid'] : undefined;
+  if (estUnObjet(recu) && recu['v'] === 1) throw refus('ancien', 'Ce texte vient d’une version antérieure de Tirelire : mettez à jour Tirelire sur l’autre appareil, puis donnez-lui l’invitation d’ici.');
   if (inv && keyFingerprint(inv.secret) === kid) return inv;
   if (past && past.kid === kid) throw refus('etranger', FINS[past.end]);
   throw refus('etranger', inv ? AUTRE_INVITATION : 'Cette demande ne répond à aucune invitation en cours ici. Refaites une invitation, et donnez-la à l’autre appareil.');

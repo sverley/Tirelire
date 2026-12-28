@@ -4,10 +4,11 @@
 /** Ce que l'écran Synchronisation dit des points 8 à 10, 12, 13 et 15 (#673), sans navigateur. Données inventées (D84). */
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createInvitation, exportBundle, importBundle, LedgerStore, relayRoomAt, sealMessage, setRelayAddress } from '@tirelire/core';
+import { exportBundle, importBundle, LedgerStore, relayRoomAt, sealMessage, setRelayAddress } from '@tirelire/core';
 import { app, ouvrirLApplication, passerLeVerrou, rendu, t } from './ecran';
 import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
+import { commencer, faireEntrer } from './salonDEssai';
 
 const UN = 'https://relais.exemple.invalid/un';
 let relais: RelaisEnMemoire;
@@ -37,8 +38,9 @@ describe('[niveau 2] #673 · l’écran Synchronisation', () => {
     const a = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa' });
     a.upsert('categories', { id: 'un', name: 'un', nature: 'expense' });
     setRelayAddress(a, UN);
-    app.invitationRecue = createInvitation(a);
-    app.rejoindre();
+    commencer(a, 'Ordinateur');
+    await faireEntrer(a, app.store);
+    app.reload();
     app.go('sync');
     await rendu();
     await sync(a);
@@ -83,8 +85,9 @@ describe('[niveau 2] #673 · l’écran Synchronisation', () => {
       const ecrire = (id: string) => a.upsert('categories', { id, name: id, nature: 'expense' });
       ecrire('un');
       setRelayAddress(a, UN);
-      app.invitationRecue = createInvitation(a);
-      app.rejoindre();
+      commencer(a, 'Ordinateur');
+      await faireEntrer(a, app.store);
+      app.reload();
       app.go('sync');
       await rendu();
       await synchroniser();

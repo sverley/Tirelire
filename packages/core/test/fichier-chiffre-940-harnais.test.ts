@@ -18,6 +18,7 @@ import {
   aadDe, AUTRE_JEU, autreCode, b64, change, chiffre as chiffrer, CLAIR, CODE, code, dechiffre, derive, enClair, EXEMPLAIRE, jeu, JEU, KID, lire, octets, passkey, PASSKEY, raison, SECRETS, TOUTES,
 } from './fichier-chiffre-940-essai.js';
 import { fichierDe, jsonDe, relireLesFichiersChiffres, surLeDisque, type ClesDeReference, type Code, type Lecteur } from './formats-publies/verifier.js';
+import { CLE, relierLeFichier } from './jeu-d-essai.js';
 import { fichierV04 } from './version-precedente/projet.js';
 
 const { COMMANDES, executer } = commandes;
@@ -46,10 +47,10 @@ beforeAll(async () => {
   sqlJs = await initSqlJs();
   dossier = await mkdtemp(join(tmpdir(), 'chiffre-940-'));
   await writeFile(p('jeu.sqlite'), fichierDe(sqlJs, 17));
-  await json('inviter', 'jeu.sqlite', '--sortie', 'invitation.txt');
-  cle = (JSON.parse(await readFile(p('jeu.sqlite.instance.json'), 'utf8')) as { instance: { local: Record<string, string> } }).instance.local['dataset_key']!;
-  const { proposal } = await json('rejoindre', 'travail.sqlite', '--invitation', 'invitation.txt');
-  await json('rejoindre', 'travail.sqlite', '--invitation', 'invitation.txt', '--valider', proposal as string);
+  const vierge = await LedgerStore.create({ sqlJs });
+  await writeFile(p('travail.sqlite'), vierge.export());
+  await relierLeFichier([p('jeu.sqlite'), p('travail.sqlite')], [], (await LedgerStore.create({ sqlJs, bytes: new Uint8Array(await readFile(p('jeu.sqlite'))) })).datasetId);
+  cle = CLE;
   await writeFile(p('autre.sqlite'), await readFile(p('jeu.sqlite')));
   await json('inviter', 'autre.sqlite', '--sortie', 'autre.txt');
   await rm(p('autre.txt'));

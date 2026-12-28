@@ -7,7 +7,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { setRelayAddress } from '@tirelire/core';
 import { app, attendre, cliquer, ecran, ouvrirLApplication, pause, presser, t, tous } from './ecran';
-import { relier } from './jeuDEssai';
+import { commencer } from './salonDEssai';
 
 /** Une autre page tient la main et ne la rend pas : le verrou n'est jamais libre, sauf retiré. */
 function tenueAilleurs(): void {
@@ -65,7 +65,7 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
     });
     try {
       await ouvrirLApplication();
-      relier(app.store);
+      commencer(app.store);
       app.reload();
       setRelayAddress(app.store, 'https://relais.exemple.invalid');
       app.setSetting('periodStartDay', 5);
@@ -103,7 +103,7 @@ describe('[niveau 2] #593 · 3. la page qui perd la main n’envoie et ne reçoi
     );
     try {
       await ouvrirLApplication();
-      relier(app.store);
+      commencer(app.store);
       app.reload();
       await ecran('Synchronisation');
       const { WebRtcPeer } = await import('../src/lib/webrtc');

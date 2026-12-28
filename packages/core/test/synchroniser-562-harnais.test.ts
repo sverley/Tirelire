@@ -6,7 +6,7 @@
 import { readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { cheminInstance, COMMANDES, type Commande } from '../bin/commandes.js';
-import { announceKeyChange, changeDatasetKey, createInvitation, joinWithInvitation, readInvitation, relayRoom, relayWarning } from '../src/index.js';
+import { inviteToGroup, instanceIdentity, relayRoom, relayWarning, removeMembers } from '../src/index.js';
 import { contenu, ecrire, JOUR, lignes, memes, paire, relais, relais2, relaisNeufs, retenir, sync } from './synchroniser-562-essai.js';
 
 relaisNeufs();
@@ -79,7 +79,7 @@ describe('[niveau 0] I7 · #562 · 2, 3 et 14. rien ne part sans validation, ni 
   it('14 · la clé, le salon ni une invitation ne passent par aucun argument, et aucune erreur ne les redit', async () => {
     const { app, t } = await paire();
     const avant = contenu(t.cwd);
-    const invitation = createInvitation(app, { appAddress: 'https://tirelire.exemple.invalid/' });
+    const invitation = inviteToGroup(app, { kind: 'appareil', appAddress: 'https://tirelire.exemple.invalid/' });
     for (const adresse of [invitation, `${relais.adresse}/${invitation}`, `${relais.adresse}/r/${relayRoom(app)}`, `${relais.adresse}/r/${relayRoom(app)}?site=x`])
       expect(await t.jouer('synchroniser', 'budget.sqlite', '--relais', adresse)).toMatchObject({ code: 2, sortie: '' });
     // Le réseau peut mettre l'adresse entière dans son erreur : une adresse qui porte un mot de passe la fait dire.
@@ -182,28 +182,28 @@ describe('[niveau 0] I8 · #562 · 6 à 8 et 13. rien ne se perd, rien ne s’é
     await memes(t, app);
   });
 
-  it('7 · la clé remplacée : ce qui précède l’annonce s’écrit, rien n’est déposé, le message de l’écran est rendu ; ensuite, refusée sans requête', async () => {
+  it('7 · radiée : ce qui précède l’annonce s’écrit, rien n’est déposé, le message de l’écran est rendu ; ensuite, refusée sans requête', async () => {
     const { app, t } = await paire();
     ecrire(app, 'deux');
     await sync(app);
-    changeDatasetKey(app);
+    removeMembers(app, [instanceIdentity(await t.ouvrir()).id]);
     retenir(app);
     // Un relais d'avant, qui n'efface pas à la demande : l'ancien salon garde ce qui précède l'annonce (#913).
     relais.avant = (r) => (r.methode === 'DELETE' ? { code: 405 } : undefined);
-    expect(await announceKeyChange(app)).toBe(true);
+    await sync(app);
     await t.regler(500);
     relais.requetes = [];
     const r = await t.valider('synchroniser', 'budget.sqlite', '--relais', `${relais.adresse}/`);
-    expect(r).toMatchObject({ code: 3, erreur: expect.stringMatching(/La clé de ce jeu a été remplacée\. Demandez une nouvelle invitation/) });
+    expect(r).toMatchObject({ code: 3, erreur: expect.stringMatching(/a été radié du groupe/) });
     expect(r.erreur).not.toMatch(/Relancez/);
     expect(r.json()).toMatchObject({ written: true, completed: false, applied: 1, pushed: 0 });
     expect(relais.requetes.filter((q) => q.corps)).toEqual([]);
     expect(t.instance().local['relay_address']).toBe(relais.adresse);
     relais.requetes = [];
-    expect(await t.jouer('synchroniser', 'budget.sqlite')).toMatchObject({ code: 1, erreur: expect.stringMatching(/a été remplacée/) });
+    expect(await t.jouer('synchroniser', 'budget.sqlite')).toMatchObject({ code: 1, erreur: expect.stringMatching(/a été radié du groupe/) });
     expect(relais.requetes).toEqual([]);
     // Réinvitée, elle rapporte ce qu'elle n'avait pas envoyé.
-    await t.rejoindre(createInvitation(app));
+    await t.entrer(app);
     expect((await t.valider('synchroniser', 'budget.sqlite')).code).toBe(0);
     await sync(app);
     await memes(t, app);
@@ -233,30 +233,45 @@ describe('[niveau 0] I8 · #562 · 6 à 8 et 13. rien ne se perd, rien ne s’é
   it('13 · changer-cle n’envoie rien ; synchroniser prévient l’ancien salon, même à un relais précédent, puis dépose tout ; muet, l’annonce reste à faire', async () => {
     const { app, t } = await paire();
     const p = await t.jouer('changer-cle', 'budget.sqlite');
-    expect(p.json()['notice']).toMatch(/synchroniser, à lancer ensuite, qui prévient/);
+    expect(p.json()['next']).toMatch(/la prochaine synchronisation prévient les autres/);
     await t.jouer('changer-cle', 'budget.sqlite', '--valider', p.json()['proposal']);
     expect(relais.requetes).toEqual([]);
     const propose = (await t.jouer('synchroniser', 'budget.sqlite', '--relais', relais2.adresse)).json();
-    expect(propose['toDeposit']).toMatchObject({ rows: lignes(app).length, keyNotices: [relais.adresse], text: expect.stringContaining(relais.adresse) });
+    expect(propose['toDeposit']).toMatchObject({ rows: lignes(app).length, text: expect.stringContaining(`À ${relais.adresse} : L’annonce`) });
+    expect(propose['cuts']).toMatchObject([{ relay: relais.adresse }]);
     // L'ancien relais refuse : l'échange aboutit, et l'annonce reste à faire.
     relais.avant = () => ({ code: 503 });
-    expect((await t.valider('synchroniser', 'budget.sqlite', '--relais', relais2.adresse)).json()).toMatchObject({ completed: true, pushed: lignes(app).length, keyNoticesLeft: [relais.adresse] });
+    expect((await t.valider('synchroniser', 'budget.sqlite', '--relais', relais2.adresse)).json()).toMatchObject({ completed: true, pushed: lignes(app).length, cuts: [{ relay: relais.adresse }] });
     delete relais.avant;
-    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, keyNoticesLeft: [] });
-    expect((await sync(app)).keyReplaced).toBe(true);
-    await t.jouer('inviter', 'budget.sqlite');
-    joinWithInvitation(app, readInvitation(readFileSync(`${t.fichier}.invitation.txt`, 'utf8')));
+    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, cuts: [] });
+    await sync(app); // elle suit l’annonce, sans invitation
     retenir(app);
     await sync(app, relais2);
     await memes(t, app);
   });
 
-  it('13 · l’annonce partie, le relais lâche : elle est retenue, et ne repart pas', async () => {
-    const { t } = await paire();
+  it('13 · l’annonce part en dernier ; partie, le relais lâche : elle ne repart pas', async () => {
+    const { app, t } = await paire();
+    const ancien = `/r/${relayRoom(app)}`;
     await t.valider('changer-cle', 'budget.sqlite');
-    relais.avant = (r) => (r.methode === 'GET' ? { code: 500 } : undefined);
-    const r = await t.valider('synchroniser', 'budget.sqlite');
-    expect(r).toMatchObject({ code: 3 });
-    expect(r.json()).toMatchObject({ keyNoticesLeft: [], pushed: 0, written: true });
+    // Tant que les données ne sont pas au nouveau salon, l'ancien reste comme il était.
+    relais.avant = (r) => (r.chemin.startsWith(ancien) ? undefined : { code: 500 });
+    expect((await t.valider('synchroniser', 'budget.sqlite')).code).toBe(1);
+    expect(relais.requetes.filter((r) => r.methode !== 'GET' && r.chemin.startsWith(ancien))).toEqual([]);
+    // L'annonce arrive, et sa réponse se perd.
+    const annonces = () => relais.requetes.filter((r) => r.methode === 'DELETE' && r.corps);
+    relais.avant = (r) => {
+      if (r.methode !== 'DELETE') return undefined;
+      const salon = relais.salons.get(ancien)!;
+      Object.assign(salon, { ferme: true, depots: [{ id: ++salon.latest, ...r.corps }] });
+      return { code: 502 };
+    };
+    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, cuts: [{ relay: relais.adresse }] });
+    expect(annonces()).toHaveLength(1);
+    delete relais.avant;
+    expect((await t.valider('synchroniser', 'budget.sqlite')).json()).toMatchObject({ completed: true, cuts: [] });
+    expect(annonces()).toHaveLength(1);
+    await sync(app);
+    await memes(t, app);
   });
 });

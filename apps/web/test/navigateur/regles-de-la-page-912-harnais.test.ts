@@ -15,6 +15,7 @@ import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 // @ts-ignore — module JavaScript sans déclaration de types
 import { demarrerServeurNode } from '../../../../packages/gardes/serveur-d-essai.mjs';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, ouvrirParLeCode, RACINE, type Site, siteDuLancement } from '../harnais.js';
+import { approuver } from './groupe.js';
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
 const ENTETES = Object.fromEntries([...readFileSync(resolve(RACINE, '../hebergement/serveur/.htaccess'), 'utf8').matchAll(/^\s*Header always set (\S+) "(.*)"$/gm)].map((m) => [m[1]!, m[2]!]));
@@ -212,6 +213,7 @@ describe.skipIf(!navigateur)('[niveau 2] #912 · les règles de la page', () => 
     await remplir(b, 'Invitation reçue', await lire(a, 'Invitation (texte)'));
     expect(await a.$eval('img[alt^="QR code"]', (i) => (i as HTMLImageElement).naturalWidth)).toBeGreaterThan(50);
     await presser(b, 'Rejoindre');
+    await approuver(a, b);
     for (const p of [a, b]) await montre(p, 'Relié avec');
     expect(dits).toEqual([[], []]);
     await a.close();
@@ -251,6 +253,7 @@ describe.skipIf(!navigateur)('[niveau 2] #912 · les règles de la page', () => 
       await presser(b, premiere ? 'Rejoindre' : 'Accepter la synchronisation');
       await remplir(a, 'Réponse de l', await lire(b, 'Réponse (texte)'));
       await presser(a, 'Relier');
+      if (premiere) await approuver(a, b);
       for (const p of [a, b]) await montre(p, 'Relié avec');
     }
     expect([await serveurs(a), await serveurs(b)]).toEqual([[[], [{ urls: 'stun:stun.l.google.com:19302' }]], [[], []]]);

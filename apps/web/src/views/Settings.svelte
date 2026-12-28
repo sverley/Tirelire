@@ -11,7 +11,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, knownPeers, makeBundleFile, FORMAT_11_ORIGIN, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
+  import { bundleFileName, groupNeededText, knownPeers, makeBundleFile, FORMAT_11_ORIGIN, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -61,6 +61,8 @@
   }
 
   let msg = $state('');
+  /** Pourquoi aucun paquet ne s'échange d'ici : des appareils pas encore approuvés, ou cet appareil hors du groupe (#925). */
+  const sansPaquet = $derived(app.aApprouver ? groupNeededText(app.store) : app.groupe.standing?.text);
 
   // Chaque champ suit son réglage, et lui seul : une saisie pas encore enregistrée reste tant que ce
   // réglage-là ne change pas dans le projet (#643). Le projet se relit en entier à chaque écriture ;
@@ -277,8 +279,11 @@
 
 <h2>Synchronisation entre appareils</h2>
 <div class="card">
-  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque. Un paquet est chiffré : seuls les appareils qui ont la clé de ces données le lisent. Ce n'est pas une sauvegarde : enregistrez pour cela une copie.</p>
-  {#if !app.aLaCle}
+  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque. Un paquet est chiffré : seuls vos appareils reliés le lisent. Ce n'est pas une sauvegarde : enregistrez pour cela une copie.</p>
+  {#if sansPaquet}
+    <p class="small" role="status">{sansPaquet}</p>
+    <div class="actions"><button class="btn" onclick={() => app.go('sync')}>Ouvrir Synchronisation</button></div>
+  {:else if !app.aLaCle}
     <p class="small">Cet appareil n'est encore relié à aucun autre : invitez l'autre appareil, ou rejoignez-le avec son invitation, avant d'échanger un paquet.</p>
     <div class="actions"><button class="btn" onclick={() => app.go('sync')}>Relier un appareil</button></div>
   {/if}
@@ -286,7 +291,7 @@
     <label class="f">Nom de cet appareil <input bind:value={deviceName} placeholder="Téléphone" /></label>
     <button class="btn" onclick={saveDeviceName}>Enregistrer</button>
   </div>
-  <div class="actions">
+  {#if !sansPaquet}<div class="actions">
     <select class="btn" bind:value={peerFilter}>
       <option value="">Toutes les données</option>
       {#each peers as p (p.site)}<option value={p.site}>Depuis le dernier échange avec {p.name ?? p.site}</option>{/each}
@@ -294,6 +299,7 @@
     <button class="btn primary" onclick={exportChanges}>Exporter un paquet</button>
     <label class="btn">Importer un paquet… <input type="file" accept=".json,application/json" onchange={importChanges} hidden /></label>
   </div>
+  {/if}
 </div>
 
 {#if msg}<p class="small">{msg}</p>{/if}

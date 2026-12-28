@@ -264,14 +264,15 @@ describe('[niveau 2] #671 · la ligne de commande', () => {
     const f = join(d, 'budget.sqlite');
     const a = dansSonJeu(await garni('a'));
     const paquet = async (s: LedgerStore) => (await makeBundleFile(s, undefined, 'Téléphone')).text;
-    writeFileSync(join(d, 'p.json'), await paquet(a));
     await valider(['remplacer-donnees', f, '--par-rien'], d);
-    await relierLeFichier(f, a.datasetId);
+    const autre = dansSonJeu(await garni('b')); // du même groupe, mais dans un autre jeu
+    await relierLeFichier(f, [a, autre], a.datasetId);
+    writeFileSync(join(d, 'p.json'), await paquet(a));
     await valider(['recevoir-paquet', f, '--paquet', 'p.json'], d);
     expect((await lire(f)).datasetId).toBe(a.datasetId);
     expect(lignes(await lire(f))).toEqual(lignes(a));
 
-    writeFileSync(join(d, 'autre.json'), await paquet(dansSonJeu(await garni('b'))));
+    writeFileSync(join(d, 'autre.json'), await paquet(autre));
     const avant = contenu(d);
     const r = await jouer(['recevoir-paquet', f, '--paquet', 'autre.json'], d);
     expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(DEUX_JEUX)]);

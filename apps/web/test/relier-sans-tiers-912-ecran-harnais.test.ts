@@ -5,9 +5,9 @@
  * est remplacée par une connexion muette qui retient les serveurs qu'on lui a donnés. Données inventées (D84).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createAnswer, createInvitation, joinWithInvitation, readInvitation } from '@tirelire/core';
+import { createEntryAnswer, inviteToGroup, readEntryInvitation, requestEntry } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, saisir, t, tous } from './ecran';
-import { neuf, RELAIS } from './salonDEssai';
+import { commencer, neuf, RELAIS } from './salonDEssai';
 
 const GOOGLE = 'stun:stun.l.google.com:19302';
 /** Pour chaque connexion créée, les serveurs qu'elle interrogerait. */
@@ -68,9 +68,8 @@ async function ouvrir() {
 /** L'appareil qui invite lit une réponse, et les deux ne se trouvent pas. */
 async function echouer() {
   const b = await neuf('b');
-  const i = readInvitation(champ('Invitation (texte)')!.value);
-  joinWithInvitation(b, i);
-  await saisir(champ('Réponse de l')! as unknown as HTMLInputElement, await createAnswer(b, i.offer!, 'r'));
+  requestEntry(b, readEntryInvitation(champ('Invitation (texte)')!.value));
+  await saisir(champ('Réponse de l')! as unknown as HTMLInputElement, await createEntryAnswer(b, 'r'));
   await presser('Relier');
   refuser!(new Error('Les deux appareils n’ont pas pu se connecter.'));
   await attendre(() => !!bouton('Recommencer'), 'l’échec');
@@ -86,7 +85,7 @@ describe('[niveau 1] principe 4 · #912 · se relier sans relais ne joint aucun 
     await presser('Relier sans relais');
     await invitee();
     expect(connexions).toEqual([[]]);
-    await presser('Cacher');
+    await presser('Annuler l’invitation');
     // Le jeu n'a pas de relais : « Inviter » relie aussitôt, donc le choix se voit avant.
     await cocher();
     await presser('Inviter un autre appareil');
@@ -94,7 +93,7 @@ describe('[niveau 1] principe 4 · #912 · se relier sans relais ne joint aucun 
     expect(connexions.at(-1)).toEqual([GOOGLE]);
     const avant = JSON.stringify({ ...localStorage });
     expect(avant).not.toMatch(/internet/i);
-    await presser('Cacher');
+    await presser('Annuler l’invitation');
     expect(choix().map((c) => c.checked), 'il ne vaut que pour cette fois').toEqual([false]);
     await presser('Inviter un autre appareil');
     await invitee();
@@ -112,7 +111,7 @@ describe('[niveau 1] principe 4 · #912 · se relier sans relais ne joint aucun 
     await saisir(tous<HTMLLabelElement>('label').find((l) => t(l).startsWith('Adresse du relais'))!.querySelector('input')!, RELAIS.url);
     await presser('Utiliser ce relais');
     await invitee();
-    await presser('Cacher');
+    await presser('Annuler l’invitation');
     await cocher();
     await presser('Synchroniser en direct, sans le relais');
     await invitee();
@@ -126,8 +125,8 @@ describe('[niveau 1] principe 4 · #912 · se relier sans relais ne joint aucun 
         app.upsert('categories', { id: 'ici', name: 'Courses d’ici', nature: 'expense' });
         await rendu();
       }
-      const a = await neuf('a');
-      app.invitationRecue = createInvitation(a, { offer: 'offre' });
+      const a = commencer(await neuf('a'));
+      app.invitationRecue = inviteToGroup(a, { kind: 'appareil', offer: 'offre' });
       await rendu();
       expect(connexions, 'rien avant le geste').toEqual([]);
       if (coche) await cocher();
@@ -145,7 +144,7 @@ describe('[niveau 1] principe 4 · #912 · se relier sans relais ne joint aucun 
     await presser('Relier sans relais');
     await invitee();
     await echouer();
-    expect(page()).toMatch(/n’ont pas pu se connecter.*recommencez en passant par Internet.*un relais, ou par un fichier/);
+    expect(page()).toMatch(/n’ont pas pu se connecter.*recommencez en passant par Internet.*passer par un relais/);
     expect(!!bouton('Passer par le relais')).toBe(true);
     await cocher();
     await presser('Recommencer');
@@ -153,6 +152,6 @@ describe('[niveau 1] principe 4 · #912 · se relier sans relais ne joint aucun 
     expect(connexions).toEqual([[], [GOOGLE]]);
     await echouer();
     expect(page()).not.toContain('recommencez en passant par Internet');
-    expect(page()).toContain('par un fichier');
+    expect(page()).toContain('Vous pouvez aussi passer par un relais');
   });
 });

@@ -8,7 +8,7 @@
  * la même par toutes les voies : au salon quitté, qu'elle ferme (`relais.ts`), au salon de deux membres, en direct (`entree.ts`), par texte. Elle ne vaut que d'un `appareil` du groupe, au besoin prouvé
  * de proche en proche (`trustedSignKey`). Chacun la suit sans geste (`followAnnouncement`).
  *
- * L'écriture exacte est dans `docs/synchronisation.md`. L'application ne s'en sert pas avant #925 ; sans liste, `changer-cle.ts` reste ce qu'il était.
+ * L'écriture exacte est dans `docs/synchronisation.md`. Sans liste, `changer-cle.ts` reste ce qu'il était.
  */
 import { auHasard, chiffrerSync, dechiffrerSync, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, noteReplacedFingerprints, openSigned, replacedKeys, roomAt, sealSigned, type Envelope } from './enveloppe.js';

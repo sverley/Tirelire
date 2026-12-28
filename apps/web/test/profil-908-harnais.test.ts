@@ -6,7 +6,7 @@
  * mémoire est à elle, le stockage est commun. Ce qui demande de vraies pages est dans `navigateur/profil-908-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeProfileKey, newProfileKey, newRescueCode, openProfileKey, saveCopilot, type LedgerStore } from '@tirelire/core';
+import { closeProfileKey, inviteToGroup, newProfileKey, newRescueCode, openProfileKey, saveCopilot, type LedgerStore } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication } from './ecran';
 import { contenu, fermerLesConnexions, pannes, toutOublier, versionDe } from './baseEnMemoire';
 import { abrisGardes, jeuGarde, listeGardee, poserLaListe, poserLeJeu, poserUnAbri, poserUnRepere, repere, suivreLeProfil, toutGarde } from './garde';
@@ -451,7 +451,7 @@ describe('[niveau 0] C4 · #908 · sous un profil', () => {
     const second = await deuxJeux();
     saveCopilot(app.store, { address: 'https://llm.exemple.invalid/v1', key: 'cle-inventee-du-copilote' });
     await app.garderLeCopilote();
-    const invitation = app.inviter();
+    const invitation = inviteToGroup(app.store, { kind: 'appareil' });
     await app.ecrireMaintenant();
     categorie('vacances');
     await app.renommerJeu(second, 'Coloc de Bordeaux');

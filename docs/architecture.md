@@ -34,13 +34,13 @@ Tirelire/
 │   ├── src/chiffrement.ts  le chiffrement, le même pour l'enveloppe, le profil et les fichiers chiffrés : clés dérivées, AES-256-GCM par deux voies, compression, base64url
 │   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
 │   ├── src/identite.ts     l'identité d'une instance dans un groupe : ce qui dérive de son secret, signer, vérifier
-│   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle ; l'application ne s'en sert pas avant #925
-│   ├── src/entree.ts       entrer dans un groupe par approbation : inviter sans la clé, demander, approuver, refuser, commencer une liste, par texte et en direct ; l'application ne s'en sert pas avant #925
-│   ├── src/radier.ts       radier un membre ou changer la clé d'un groupe : l'annonce, la suivre, les clés gardées, par texte ; l'application ne s'en sert pas avant #925
+│   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle
+│   ├── src/entree.ts       entrer dans un groupe par approbation : inviter sans la clé, demander, approuver, refuser, commencer une liste, par texte et en direct
+│   ├── src/radier.ts       radier un membre ou changer la clé d'un groupe : l'annonce, la suivre, les clés gardées, par texte
 │   ├── src/groupe.ts       ce que l'écran et la ligne de commande ont en commun pour un groupe : ses membres et ce qui est en cours, les mots de chaque geste, la synchronisation entière
-│   ├── src/assistants.ts   ce qui se lit d'un assistant d'un groupe, et ce qui attend de lui ; rien ne s'en sert avant #925
-│   ├── src/copie.ts        la copie d'avant : ce qu'un assistant a remplacé, gardé à côté du fichier, et comment elle voyage ; rien ne s'en sert avant #925
-│   ├── src/retour.ts       dire ce qu'un assistant a changé, montrer un retour en arrière et l'écrire ; rien ne s'en sert avant #925
+│   ├── src/assistants.ts   ce qui se lit d'un assistant d'un groupe, et ce qui attend de lui ; aucun n'entre encore avant #926
+│   ├── src/copie.ts        la copie d'avant : ce qu'un assistant a remplacé, gardé à côté du fichier, et comment elle voyage
+│   ├── src/retour.ts       dire ce qu'un assistant a changé, montrer un retour en arrière et l'écrire ; aucun geste ne s'en sert avant #926
 │   ├── src/lignes.ts       ce qui se dit d'une ligne telle qu'elle voyage, pour la fusion et pour le retour
 │   ├── src/relais-entree.ts la même chose par le relais : le salon de rencontre, et la liste commencée en prévenant l'ancien salon
 │   ├── src/nombre.ts       les huit chiffres que l'on compare avant d'approuver
@@ -48,7 +48,7 @@ Tirelire/
 │   ├── src/cle-profil.ts   clé d'un profil, code de secours, ce qui se chiffre pour rester sur l'appareil
 │   ├── src/fichier-chiffre.ts  le fichier que l'on enregistre, chiffré : le reconnaître, le fermer, l'ouvrir (`docs/format-fichier-chiffre.md`)
 │   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
-│   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
+│   ├── src/changer-cle.ts  l'annonce `v: 1` à l'ancien salon d'un jeu d'avant le groupe ; changer sa clé sans groupe, dont plus aucun geste ne se sert (#942)
 │   └── src/example.ts      jeu de données de l'analyse
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
@@ -256,8 +256,9 @@ sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
 et pour la commande `synchroniser` ; sous l'enveloppe chiffrée
-d'`enveloppe.ts`, avec la clé que transmet une invitation, et signée dans un groupe (`identite.ts`, `membres.ts`), où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`) ; dans un jeu
-qui a une liste, seule la ligne de commande s'en sert, par `groupe.ts` (#941), et l'application attend #925 ; fichier JSON, WebRTC,
+d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`) ; l'application et la ligne de commande passent
+toutes deux par `groupe.ts` (#941, #925), qui refuse d'échanger un jeu relié avant le groupe ; `AppareilsDuGroupe.svelte` montre la liste et radie, `Confirmer.svelte`
+demande la passkey ou le code avant d'approuver ou de radier ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.
 

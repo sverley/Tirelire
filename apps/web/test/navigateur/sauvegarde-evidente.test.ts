@@ -91,10 +91,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { HTTPRequest, Page } from 'puppeteer-core';
-import { createInvitation, LEDGER_KEYS, LedgerStore, exampleLedger, makeBundleFile } from '@tirelire/core';
+import { LEDGER_KEYS, LedgerStore, exampleLedger, makeBundleFile } from '@tirelire/core';
 import { shortDate } from '../../src/lib/format';
 import { ouvrirLeFichierRemis } from '../fichierDEssai.js';
 import { allerÀ, cliquer, codeDe, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { approuver, entrerParTexte } from './groupe.js';
 import { RelaisEnMemoire } from '../relaisEnMemoire.js';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
@@ -311,7 +312,7 @@ function relais() {
     const { statut, reponse } = mémoire.traiter(méthode, url, corps);
     return { statut, réponse: reponse };
   };
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-allow-headers': 'content-type' };
   const pourLaPage = (req: HTTPRequest) => {
     if (req.isInterceptResolutionHandled()) return;
     if (!req.url().startsWith(RELAIS.url)) {
@@ -792,6 +793,7 @@ async function unEssaiDirect(a: Instance, b: Instance, premier: boolean): Promis
   expect(await coller(a, "Réponse de l'autre appareil", réponse), 'champ de la réponse introuvable').toBe(true);
   await pause(100);
   expect(await cliquer(a.page, 'Relier'), '« Relier » introuvable').toBe(true);
+  if (premier) await approuver(a.page, b.page);
   for (const [i, nom] of [[a, 'A'], [b, 'B']] as const) {
     const abouti = await i.page
       .waitForFunction(() => document.body.innerText.includes('Relié avec'), { timeout: 30_000 })
@@ -854,15 +856,16 @@ function fichierTemporaire(nom: string, octets: Uint8Array | string): { chemin: 
   return { chemin, effacer: () => rmSync(dossier, { recursive: true, force: true }) };
 }
 
-/** Un paquet de l'exemple, tel qu'une autre instance l'exporte, et l'invitation à rejoindre ses données. */
-async function paquetDeLExemple(): Promise<{ paquet: string; invitation: string }> {
+/** Un paquet de l'exemple, tel qu'une autre instance l'exporte, une fois cette page entrée dans son groupe (#925). */
+async function paquetDeLExemple(i: Instance): Promise<string> {
   const store = await LedgerStore.create({ sqlJs: SQL });
   const l = exampleLedger();
   for (const clé of LEDGER_KEYS) for (const r of l[clé]) store.upsert(clé, r as never);
-  const invitation = createInvitation(store);
+  await ouvrirLaSynchronisation(i);
+  await entrerParTexte(i.page, store);
   const paquet = (await makeBundleFile(store, undefined, 'Autre appareil')).text;
   store.close();
-  return { paquet, invitation };
+  return paquet;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────
@@ -947,12 +950,10 @@ describe('[niveau 1] C5 · #41 · 2. ce qui compte', () => {
     }, 180_000);
 
     it('paquet : un paquet importé date la synchronisation et dit « paquet » ; un paquet illisible ne change rien', async () => {
-      const { paquet, invitation } = await paquetDeLExemple();
-      const bon = fichierTemporaire('tirelire-paquet.json', paquet);
       const mauvais = fichierTemporaire('tirelire-paquet-illisible.json', '{ ceci n’est pas un paquet');
       const a = await instance(site, J);
+      const bon = fichierTemporaire('tirelire-paquet.json', await paquetDeLExemple(a));
       try {
-        await rejoindre(a, invitation);
         await importer(a, bon.chemin, 'paquet');
         await rouvrir(a);
         const importé = await lireLaCarte(a);
@@ -1181,6 +1182,7 @@ describe('[niveau 0] C5 · #41 · 6. des dates propres à l’instance', () => {
         b = await instance(site, '2026-09-23');
         await brancher(b, r);
         await rejoindre(b, invitation);
+        await approuver(a.page, b.page);
         await b.page.waitForFunction(() => document.body.innerText.includes('Relié avec'), { timeout: 20_000 });
         await pause(800);
         await rouvrir(b);

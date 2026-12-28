@@ -1,12 +1,13 @@
-// Harnais d'audit de #742, hors registre : la ligne de commande (point 8). Test du codeur retenu.
+// Harnais d'audit de #742, hors registre : la ligne de commande (point 8). Test du codeur retenu ; dans un groupe depuis #925.
 /** `changer-cle`, sur un fichier d'essai (D84). */
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { cheminInstance, executer } from '../bin/commandes.js';
-import { LedgerStore, readInvitation } from '../src/index.js';
+import { LedgerStore, relayRoom } from '../src/index.js';
+import { CLE, relierLeFichier } from './jeu-d-essai.js';
 
 const sqlJs = await initSqlJs();
 async function dossier() {
@@ -22,49 +23,38 @@ async function dossier() {
   };
   return { cwd, fichier, jouer, instance: () => readFileSync(cheminInstance(fichier), 'utf8') };
 }
-const cle = (chemin: string) => readInvitation(readFileSync(chemin, 'utf8')).key;
+const cle = (instance: string) => (JSON.parse(instance) as { instance: { local: Record<string, string> } }).instance.local['dataset_key']!;
 
 describe('[niveau 1] I12 · #742 · 8. changer-cle', () => {
-  it('[niveau 0] sans clé, refuse ; propose sans rien écrire ; validée, écrit l’invitation et l’instance, jamais le fichier, et ne montre aucune clé', async () => {
+  it('[niveau 0] sans groupe, refuse ; propose sans rien écrire ; validée, écrit l’instance, jamais le fichier, et ne montre aucune clé', async () => {
     const { cwd, fichier, jouer, instance } = await dossier();
-    expect(await jouer('changer-cle', fichier)).toMatchObject({ code: 1, texte: expect.stringMatching(/pas de clé/) });
-    const invitation = `${fichier}.invitation.txt`;
-    await jouer('inviter', fichier);
-    const ancienne = cle(invitation);
-    const [octets, avant] = [readFileSync(fichier), instance()];
-    const sortie = join(cwd, 'nouvelle.txt');
-    const p = await jouer('changer-cle', fichier, '--sortie', sortie);
+    expect(await jouer('changer-cle', fichier)).toMatchObject({ code: 1, texte: expect.stringMatching(/pas encore de groupe.*Aucune clé n’est à changer, et rien n’a été écrit/) });
+    await relierLeFichier(fichier);
+    const [octets, avant, noms] = [readFileSync(fichier), instance(), readdirSync(cwd)];
+    const p = await jouer('changer-cle', fichier);
     expect(p.code, p.texte).toBe(0);
-    expect(p.json()).toMatchObject({ written: false, changes: [], invitation: sortie, text: expect.stringMatching(/ne se synchroniseront plus/) });
-    expect(p.json()).not.toHaveProperty('notice');
-    expect([existsSync(sortie), instance()]).toEqual([false, avant]);
-    const e = await jouer('changer-cle', fichier, '--sortie', sortie, '--valider', p.json()['proposal']);
+    expect(p.json()).toMatchObject({ written: false, changes: [], cuts: [], text: expect.stringMatching(/sans radier personne.*aucune invitation, aucune approbation/) });
+    expect(instance()).toBe(avant);
+    const e = await jouer('changer-cle', fichier, '--valider', p.json()['proposal']);
     expect(e.code, e.texte).toBe(0);
-    const nouvelle = cle(sortie);
-    expect(nouvelle).not.toBe(ancienne);
-    expect(JSON.parse(instance()).instance.local.dataset_key).toBe(nouvelle);
+    const nouvelle = cle(instance());
+    expect(nouvelle).not.toBe(CLE);
     expect(readFileSync(fichier).equals(octets)).toBe(true);
-    for (const c of [ancienne, nouvelle]) expect(p.texte + e.texte).not.toContain(c);
-    // Ni l'invitation, qui porte la clé sous un autre codage.
-    for (const t of [p.texte, e.texte]) expect(t).not.toContain('rejoindre=');
-    expect((await jouer('changer-cle', fichier, '--sortie', sortie, '--valider', p.json()['proposal'])).code).toBe(1);
-    await jouer('inviter', fichier);
-    expect(cle(invitation)).toBe(nouvelle);
+    // Aucune clé montrée, et aucune invitation écrite.
+    for (const c of [CLE, nouvelle, 'rejoindre=']) expect(p.texte + e.texte).not.toContain(c);
+    expect(readdirSync(cwd)).toEqual(noms);
+    expect((await jouer('changer-cle', fichier, '--valider', p.json()['proposal'])).code).toBe(1);
   });
 
-  it('avec une adresse de relais, dit que synchroniser prévient les autres, à réinviter (#562) ; hors du dépôt et du fichier ; une invitation qui ne s’écrit pas se dit', async () => {
-    const { cwd, fichier, jouer, instance } = await dossier();
-    await jouer('inviter', fichier);
-    const i = JSON.parse(instance());
-    i.instance.local.relay_address = 'https://relais.exemple.invalid';
+  it('avec une adresse de relais, dit que la prochaine synchronisation prévient les autres (#562), et ce qui reste à couper ; ni salon ni option d’avant', async () => {
+    const { fichier, jouer, instance } = await dossier();
+    await relierLeFichier(fichier);
+    const i = JSON.parse(instance()) as { instance: { local: Record<string, string> } };
+    i.instance.local['relay_address'] = 'https://relais.exemple.invalid';
+    i.instance.local['relay_room'] = `https://relais.exemple.invalid/r/${relayRoom({ getLocal: (c: string) => i.instance.local[c] } as unknown as LedgerStore)}`;
     writeFileSync(cheminInstance(fichier), JSON.stringify(i));
     const p = await jouer('changer-cle', fichier);
-    expect(p.json()).toMatchObject({ relay: 'https://relais.exemple.invalid', notice: expect.stringMatching(/C’est la commande synchroniser, à lancer ensuite, qui prévient les autres appareils.*Réinvitez/) });
-    for (const mauvais of [fichier, cheminInstance(fichier), join(import.meta.dirname, 'x.txt')]) expect((await jouer('changer-cle', fichier, '--sortie', mauvais)).code).toBe(2);
-    const absent = join(cwd, 'un-dossier');
-    mkdirSync(absent);
-    const q = await jouer('changer-cle', fichier, '--sortie', absent);
-    const e = await jouer('changer-cle', fichier, '--sortie', absent, '--valider', q.json()['proposal']);
-    expect(e).toMatchObject({ code: 2, texte: expect.stringMatching(/La clé est changée, mais.*inviter/s) });
+    expect(p.json()).toMatchObject({ cuts: [{ relay: 'https://relais.exemple.invalid', removed: [] }], next: expect.stringMatching(/Rien n’est encore parti : la prochaine synchronisation prévient les autres/) });
+    expect((await jouer('changer-cle', fichier, '--sortie', 'x.txt')).code).toBe(2);
   });
 });

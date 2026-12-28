@@ -353,7 +353,7 @@ describe('[niveau 1] #855 · 2 — par la ligne de commande, échangé par paque
       writeFileSync(join(d, 'f.sqlite'), octets);
       return d;
     }) as [string, string];
-    for (const d of [a, b]) await relierLeFichier(join(d, 'f.sqlite'));
+    await relierLeFichier([a, b].map((d) => join(d, 'f.sqlite')));
     await commande(a, ['reviser-besoin', 'f.sqlite', '--date', LE_20, '--besoin', EAU, '--montant', '7000']);
     await commande(b, [geste, 'f.sqlite', '--date', LE_20, '--besoin', EAU, ...options]);
     let sortie = '';

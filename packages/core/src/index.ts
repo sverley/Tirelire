@@ -57,14 +57,16 @@ export { ENVELOPE_FORMAT, ENVELOPE_VERSION, SIGNED_ENVELOPE_VERSION, hasDatasetK
 export { instanceIdentity, type PublicIdentity } from './identite.js';
 export { addMember, enterGroup, memberList, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
 export * from './invitation.js';
+export { KEY_HASH } from './texte-code.js';
 export {
-  approveEntry, beginGroup, cancelEntryRequest, cancelInvitation, peutInviter, forgetExpiredInvitation, createEntryAnswer, currentEntryRequest, currentInvitation, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText,
+  approveEntry, beginGroup, cancelEntryRequest, cancelInvitation, peutInviter, forgetExpiredInvitation, createEntryAnswer, currentEntryRequest, currentInvitation, currentInvitationText, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText,
   INVITATION_LIFE_MS, inviteToGroup, pendingEntryReplies, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, refuseEntry, requestEntry, welcomeDirect,
   type DirectEntry, type DirectWelcome, type EntryAsking, type EntryInvitation, type EntryKind, type EntryRefusal, type EntryReply, type EntryReplyText, type EntryRequestView, type InvitationView, type InviteOptions,
 } from './entree.js';
 export { beginGroupThroughRelay, inviteThroughRelay, pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
 export {
-  cutNextText, dataSendings, entryAskingText, entryPending, entryRequestWarning, GROUP_KEY_CHANGE_TEXT, groupSendings, groupView, INVITATION_HARMLESS_TEXT, isEntryText, memberName, pendingReplies, removalWarning, syncGroup,
+  cutNextText, dataSendings, entryAskingText, entryPending, entryRequestWarning, FIRST_INVITATION_WARNING, GROUP_KEY_CHANGE_TEXT, groupNeededText, groupSendings, groupView, INVITATION_HARMLESS_TEXT, joinEntryText, memberName,
+  needsGroup, numberInGroups, pendingReplies, refuseBeforeGroup, removalTexts, removalWarning, syncGroup,
   type GroupSending, type GroupSyncOptions, type GroupSyncResult, type GroupView, type MemberView, type ReplyDue,
 } from './groupe.js';
 export { entryNumber } from './nombre.js';

@@ -320,7 +320,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`, `apps/web/src/lib/Confirmer.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/views/Sync.svelte`, `packages/core/src/entree.ts`, `packages/core/src/radier.ts`, `packages/core/src/groupe.ts`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -369,8 +369,8 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   Témoin rouge : « témoin rouge · une synchronisation qui interroge le relais avant d’être validée »
 - **Harnais** · `apps/web/test/relais-quitte-851-harnais.test.ts` — un relais qu'on vient de quitter ne
   reçoit plus rien et ne revient pas de lui-même : adresse changée pendant un échange, qu'il réponde ou
-  échoue, avant ou après le nouveau ; relais arrêté ou autre geste pendant « Changer la clé » ;
-  « Réessayer » après la mise en service d'un autre. L'annonce d'une clé remplacée restée due (#742) n'est
+  échoue, avant ou après le nouveau ; relais arrêté ou autre geste pendant « Radier » ;
+  demande d'entrer en attente au relais quitté. La coupure restée due après une radiation (#923) n'est
   pas visée (#851).
   Témoin rouge : « témoin rouge · une requête partie vers un relais quitté »
 - **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — un appareil protégé, l'écran
@@ -403,6 +403,11 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   erreur, une requête ou un fichier non demandé, et aucune requête sans validation ; un relais quitté ou arrêté où une réponse attendait ne
   redevient pas celui des données, même si la commande est tuée (#941).
   Témoin rouge : « témoin rouge · une commande qui pose la clé dans un fichier non demandé »
+- **Harnais** · `apps/web/test/groupe-925-harnais.test.ts`, `apps/web/test/navigateur/groupe-925-harnais.test.ts` — « [niveau 0] I7 · #925 · rien ne s’approuve ni ne se radie sans confirmer, et rien ne sort » :
+  à l'écran, approuver et radier demandent à chaque fois la passkey ou le code du profil ; fenêtre annulée, mauvais code, autre profil ou autre
+  demandeur entre-temps, rien ne s'approuve ; confirmer ne fait rien partir et ne garde rien ; ni la clé ni le secret d'une identité ne se voient ni ne
+  partent, et celui d'une invitation s'oublie à son heure, sur tout écran ou à la réouverture ; dans le navigateur, de même (#925).
+  Témoin rouge : « témoin rouge · un secret d’invitation gardé après son heure »
 - **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce que la ligne de commande ne redit pas » :
   un fichier chiffré ne laisse lire que son format, sa version, ses sortes de serrures et l'empreinte de la clé du jeu ; sans clé,
   rien n'est rendu ; aucune clé ni aucun `iv` ne se répète ; un code de secours donné à la ligne de commande se refuse sans être
@@ -422,7 +427,7 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`, `packages/core/src/groupe.ts`, `packages/core/src/membres.ts`, `packages/core/src/entree.ts`, `packages/core/src/relais-entree.ts`, `packages/core/src/radier.ts`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/lib/Confirmer.svelte`, `packages/core/bin/commandes.ts`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -517,7 +522,7 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   aucun faux conflit ; un seul appareil perdu, sa sauvegarde ouverte sur un neuf, en relie un second (D58,
   #741).
   Témoin rouge : « témoin rouge · une sauvegarde restaurée sous l’identité d’avant »
-- **Harnais** · `apps/web/test/changer-la-cle-742-harnais.test.ts` — après un changement de clé, une
+- **Harnais** · `apps/web/test/changer-la-cle-742-harnais.test.ts` — au cœur, dans l'échange d'avant le groupe, que plus aucun geste ne fait (#942) : après un changement de clé, une
   instance absente applique ce qui précède l'annonce, rien de ce qui la suit, et apprend qu'il lui faut une
   invitation ; réinvitée, elle retrouve tout, ce qu'elle n'avait pas envoyé compris, et deux changements à la
   fois se remettent ensemble sans perte ; l'ancienne clé n'ouvre plus rien, et rien de ce qu'elle ferme ne
@@ -539,7 +544,7 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
 - **Harnais** · `apps/web/test/relais-effacer-913-harnais.test.ts` — un salon effacé à la demande, même pendant un
   échange, ne perd aucune ligne : les autres instances et un nouvel arrivant finissent dans le même état sans
   geste ; « Arrêter et effacer » efface puis arrête, et arrête quand même si le relais ne répond pas ou ne sait pas
-  effacer ; « Changer la clé » ferme l'ancien salon : il ne garde que l'annonce, que la
+  effacer ; « Radier » ferme l'ancien salon : il ne garde que l'annonce, que la
   personne écartée ne peut ni effacer ni remplacer, et un appareil gardé l'y apprend ; un relais plein se dit, et ce qui
   restait part ensuite (#913).
   Témoin rouge : « témoin rouge · un ancien salon prévenu, mais pas effacé »
@@ -572,6 +577,14 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   chacune de son côté ; tuée à chaque requête, ou entre le fichier et ce qui décrit l'instance, ou devant un fichier changé, une commande
   reprend sans ligne perdue ni appareil coupé (#941).
   Témoin rouge : « témoin rouge · un fichier réécrit sans ce qui décrit son instance »
+- **Harnais** · `apps/web/test/groupe-925-harnais.test.ts` — « [niveau 0] I8 · #925 · par l’écran : entrer, échanger, radier, sans perte » :
+  par le relais, en direct et par texte, qui est approuvé a tout, page rechargée ou hôte fermé compris ; refusé, rien n'est parti et tout est comme
+  avant ; un membre radié, les autres convergent sans geste, relais muet ou absent compris ; le radié garde ses données, et les
+  apporte s'il est approuvé de nouveau (#925).
+  Témoin rouge : « témoin rouge · une radiation dont l’ancien salon reste ouvert »
+- **Harnais** · `apps/web/test/groupe-925-harnais.test.ts` — « [niveau 0] I8 · #925 · l’application et la ligne de commande » : elles se font
+  entrer l'une l'autre, par le relais et par fichier, au même nombre, convergent, et une radiation faite à l'écran se suit sans geste (#925).
+  Témoin rouge : « témoin rouge · une session dont l’écriture n’arrive pas à l’écran »
 - **Harnais** · `packages/core/test/radier-923-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, lit une annonce et en vérifie l'auteur, qu'il ne connaissait pas (#923).
   Témoin rouge : « témoin rouge · un programme qui écrit autrement ce que signe une admission »
@@ -585,20 +598,21 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   seul, sans rien du cœur, range une copie d'avant et propose le même retour en arrière (#924).
   Témoin rouge : « témoin rouge · un programme qui garderait trente jours ce qu’un assistant a remplacé »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
-  relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
-  des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
-  ensemble, et l'avertissement sur le dépôt de données chiffrées paraît à la première mise en lien.
-  Sinon, et notamment si elle ne touche que des tests, de l'outillage ou de la documentation : dire
-  dans le compte rendu du codeur pourquoi ni l'application ni le relais ne sont atteints.
+  faire entrer un second appareil par QR code, puis une session d'ordinateur sans appareil photo, en
+  comparant à chaque fois le nombre des deux écrans avant d'approuver ; modifier des deux côtés :
+  ils convergent en direct, puis par le relais quand ils ne sont pas ouverts ensemble, et
+  l'avertissement sur le dépôt de données chiffrées paraît à la première mise en lien ; radier l'un
+  des trois : il ne reçoit plus rien, et les deux autres continuent sans geste. Sinon, et notamment
+  si elle ne touche que des tests, de l'outillage ou de la documentation : dire dans le compte rendu
+  du codeur pourquoi ni l'application ni le relais ne sont atteints.
 - **Harnais** · `apps/web/test/relier-31-harnais.test.ts`, `apps/web/test/navigateur/relier-en-direct-31-harnais.test.ts` — une
-  seule invitation relie deux instances, quels que soient leurs utilisateurs, et elles ont le même état : par le relais, d'un
-  clic, même si celle qui invite s'est fermée, et celle-ci voit l'autre arriver sans geste, même si elle n'a rien à envoyer ; en
+  seule invitation, et une approbation, relient deux instances, quels que soient leurs utilisateurs, et elles ont le même état : par le relais, même si celle qui invite s'est fermée, et celle-ci voit l'autre arriver sans geste, même si elle n'a rien à envoyer ; en
   direct, dans le navigateur, par deux textes, même quand la réponse tarde (#31).
   Témoin rouge : « témoin rouge · une invitation montrée avant que les données soient au relais »
 - **Harnais** · `apps/web/test/plusieurs-jeux-299-harnais.test.ts` — deux jeux de données tenus par le même
   navigateur ne se mélangent par aucun geste : modifier, relier, synchroniser, changer la clé, sauvegarder,
   restaurer, charger l'exemple, tout effacer ou retirer l'un laisse à l'autre le même fichier et le même état
-  gardé à côté ; une invitation pour un autre jeu l'ouvre à côté, ou lui donne la clé s'il est déjà tenu, sans
+  gardé à côté ; une invitation pour un autre jeu l'ouvre à côté, ou lui donne la clé, une fois approuvé, s'il est déjà tenu, sans
   toucher à celui que l'on quitte, dont rien ne part (D88, D100, #299).
   Témoin rouge : « témoin rouge · un autre jeu qui prend la place du premier »
 - **Harnais** · `packages/core/test/synchroniser-562-harnais.test.ts`, `apps/hebergement/synchroniser-562-harnais.test.mjs` — une
@@ -757,6 +771,10 @@ Chemins : `apps/web/src/**/*.svelte`, `apps/web/src/**/*.ts`
   appel à la caméra ou au QR code, hors Sync.svelte et webrtc.ts » : la caméra et le QR code ne
   servent qu'à la mise en relation directe (I8), jamais dans un usage.
   Témoin rouge : « témoin rouge · un écran essentiel qui dépend de BarcodeDetector »
+- **Harnais** · `apps/web/test/groupe-925-harnais.test.ts` — « [niveau 1] C2 · #925 · sans relais, sans direct, sans appareil photo et sans passkey » :
+  l'application invite comme elle rejoint par des textes copiés, approuve par le code de secours, et mène aux paquets ; un texte collé au mauvais
+  endroit se dit, avec celui qu'il faut (#925).
+  Témoin rouge : « témoin rouge · un texte au mauvais endroit que rien ne dit »
 - **Vérification manuelle** · `VM-C2-equivalent` — Pour chaque capacité propre à une plateforme
   que la PR utilise (caméra, QR code, installation, partage, fichiers) : suivre le même parcours
   sans elle, sur un ordinateur sans caméra ou un navigateur qui ne l'offre pas, et constater qu'il
@@ -798,8 +816,8 @@ Chemins : `packages/core/src/relais.ts`, `packages/core/src/copilote.ts`, `packa
   `<dossier>/pr-<numéro>` (#155) ; après la fusion, constater que `main` s'est déposé à la racine de
   la recette, vérifié en ligne, et que la production n'a pas été redéposée (#233).
 - **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — un relais en `http://` hors de `localhost`, `127.0.0.1` et `[::1]`
-  est refusé avant toute requête, en disant quoi corriger : saisi, déjà retenu, ou reçu dans une invitation, dont la clé se
-  prend quand même (#31, #67).
+  est refusé avant toute requête, en disant quoi corriger : saisi, déjà retenu, ou reçu dans une invitation, à laquelle on
+  peut répondre sans lui (#31, #67).
   Témoin rouge : « témoin rouge · un relais en http:// pris tel quel »
 
 ## C4 · Les données d'un navigateur tiennent à son adresse, et peuvent s'effacer
@@ -958,6 +976,13 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   ce que cette version ne comprend pas d'une ligne qu'un assistant a changée se garde, voyage et se remet tel quel ; ce qu'elle ne sait pas défaire
   reste, et se dit (#924).
   Témoin rouge : « témoin rouge · une copie qui ne porte que ce que cette version comprend »
+- **Harnais** · `apps/web/test/groupe-925-harnais.test.ts` — « [niveau 0] C8 · #925 · un appareil d’avant le groupe, relié à deux autres » :
+  mis à jour le premier ou le dernier, il ne s'échange plus rien, l'écran dit pourquoi, et chacun, approuvé, apporte tout ce qu'il avait
+  écrit ; l'invitation, la réponse et le paquet d'avant se refusent en demandant la mise à jour (#925).
+  Témoin rouge : « témoin rouge · un appareil mis à jour qui n’apporte pas ce qu’il avait écrit »
+- **Harnais** · `packages/core/test/groupe-925-cli-harnais.test.ts` — « [niveau 1] C8 · #925 · 2 à 4 et 26. un jeu d’avant, par la ligne de commande » :
+  de même par les commandes : elles se refusent sans rien écrire ni envoyer, et la première invitation, validée, lit d'abord ce qui attendait (#925).
+  Témoin rouge : « témoin rouge · une commande qui sert encore sur un jeu d’avant »
 - **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 1] #940 · C8 · ce qui a été fermé se rouvre, et une enveloppe plus récente se refuse » :
   un jeu et un budget chiffrés de référence, et un exemplaire figé, s'ouvrent par chacune des serrures, avec les lignes et les
   chiffres des références en clair ; un champ ou une sorte de serrure inconnus s'ignorent ; une enveloppe plus récente se refuse

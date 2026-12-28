@@ -437,8 +437,14 @@ n'ouvre plus de salon neuf : un dépôt de trop se refuse, sans rien effacer. É
 le plus ancien dépôt à la limite, qui contredirait les 90 jours d'I8 ; limiter par adresse internet, qui ferait
 garder une trace des utilisateurs.
 
+Amendé le 27 décembre 2026 (#921, #925) : inviter, approuver et radier remplacent l'invitation qui portait la clé et « Changer la clé ». L'invitation
+ne donne que de quoi demander à entrer ; la clé part, fermée pour le nouveau seul, quand un appareil du groupe l'approuve.
+Radier change la clé et ferme l'ancien salon comme ci-dessus, et l'annonce porte la clé neuve à ceux qui restent : ils continuent sans
+nouvelle invitation. Chaque message est signé, et ne se lit que d'un membre. Un jeu relié avant n'échange plus tant que ses appareils ne
+sont pas approuvés, une fois chacun : garder l'ancien échange laisserait deux protocoles côte à côte, et des appareils qu'on ne pourrait pas radier.
+
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
-passe par lui, et non par un direct mis en relation par le salon : qui rejoint a tout, même si l'autre s'est fermé.
+passe par lui, et non par un direct mis en relation par le salon : une fois approuvé, qui rejoint a tout, même si l'autre s'est fermé.
 Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
 `http://` hors de la machine est refusé, puisqu'un navigateur ne l'appellerait pas (C3, #67).
 
@@ -2036,7 +2042,9 @@ usage (I3) :
 - **Ce qui décrit une instance reste à l'instance.** Son identité, son horloge, ce qu'elle sait des
   autres, les secrets et curseurs du relais, le réglage du copilote et sa clé (D103), et ce qui ne
   concerne qu'elle ne voyagent ni par la synchronisation ni dans un fichier : l'application les garde à
-  côté du fichier, chiffrés comme lui quand l'appareil est protégé (D107). Deux instances ouvertes
+  côté du fichier, chiffrés comme lui quand l'appareil est protégé (D107). Une exception, entre les membres d'un
+  groupe (D100, #921) : l'identité publique d'une instance et son nom voyagent dans leurs messages, hors du jeu et du fichier ; le secret de
+  cette identité, jamais. Deux instances ouvertes
   depuis le même fichier sont deux instances, qui convergent sans perte. Ouvrir un fichier sans l'état que l'on gardait de lui, une
   restauration comprise, donne une nouvelle instance, qui sait ce que disent les lignes du fichier (#741) :
   sous l'ancienne identité, sa première écriture ferait croire qu'elle a tout ce qu'elle avait écrit après la
@@ -3434,8 +3442,18 @@ une invitation.
 | Vacances, pot commun sans banque | un jeu par groupe | des **comptes hors banque** : un par personne qui avance de l'argent, et le pot |
 
 **La personne** (D88) est une donnée du jeu, pas un utilisateur identifié. Quelle personne tient
-l'appareil est un choix de l'instance, gardé à côté du fichier : il ne sert qu'à préremplir. Aucune
-liste d'appareils (#484).
+l'appareil est un choix de l'instance, gardé à côté du fichier : il ne sert qu'à préremplir.
+
+**Un groupe est fait d'appareils de confiance** (#921). Chaque instance a une identité, propre au jeu, dont le secret ne la
+quitte pas. Elle entre dans le groupe parce qu'un appareil de confiance l'approuve ; elle en sort quand un appareil de confiance
+la radie : la clé du jeu change, et ceux qui restent la reçoivent sans geste. Tous les appareils de confiance sont égaux. La liste du
+groupe se tient à côté du fichier, chez chacun, jamais dans le jeu ni dans une copie ; elle ne sait pas si un appareil sert encore, elle
+dit son dernier passage connu. Approuver et radier se font dans l'application (#925) et par la ligne de commande (#941).
+
+- **Dette, la passkey** (#927) : entrer aussi par la passkey d'un membre du groupe, sans qu'un autre appareil approuve.
+- **Dette, les LLM** (#926) : un LLM sera du groupe, mais n'y fera entrer ni n'en radiera personne ; ce qu'il écrira entrera dans le jeu, et
+  chaque appareil de confiance gardera 90 jours ce qu'il a remplacé, pour revenir en arrière (porteur, 27 décembre 2026). Le cœur en porte les
+  règles (#924) ; ni l'application, ni la ligne de commande n'en font encore entrer.
 
 **Qui doit quoi** se calcule et ne se stocke pas (D89). Ce qui est dû à une personne : ce que ses
 comptes ont payé pour le groupe ou versé aux autres comptes du jeu, moins ce qu'ils en ont reçu,
@@ -3493,11 +3511,11 @@ ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte 
 - Une instance est **vierge** quand aucune ligne ni aucun réglage n'y a jamais été écrit : elle ne porte
   que le compte principal né à son défaut, sans horloge (D40). Une instance dont tout a été supprimé ligne par ligne n'est pas
   vierge ; une instance qui repart de « Tout effacer » l'est.
-- L'identité d'un jeu ne se prend que par une invitation (#740) : une instance vierge qui rejoint un jeu
-  en prend l'identité et la clé, et ses lignes viennent à la première synchronisation. Recevoir ne la
-  change jamais. Une invitation pour un jeu que
-  le profil ouvert tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
-  l'ouvre **à côté** (#299), sans toucher à celui qui était ouvert : deux jeux ne se fusionnent pas. Par la
+- L'identité d'un jeu ne se prend qu'en y entrant : une invitation donne de quoi le demander, sans la clé, et une instance vierge, une fois
+  approuvée, en prend l'identité et la clé (#925) ; ses lignes viennent à la première synchronisation. Recevoir ne la
+  change jamais. Entrer dans un jeu que
+  le profil ouvert tient déjà lui en donne la clé, sans toucher aux données ; une invitation pour un autre jeu
+  l'ouvre **à côté** (#299), sans toucher à celui qui était ouvert, et il s'en va si la demande est refusée ou annulée : deux jeux ne se fusionnent pas. Par la
   ligne de commande, un jeu est un fichier : rejoindre à côté, c'est donner un nouveau chemin. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
 - Exporté puis ouvert ailleurs, un fichier garde l'identité du jeu ; l'instance, elle, est nouvelle
@@ -3638,9 +3656,11 @@ la clé de son jeu (#940) ; dans la webapp, tout ce qui s'enregistre d'un jeu, b
 s'ouvrent dans les deux formes (#905) ; la page se verrouille après le délai réglé ou sur demande, et la protection se
 refait dans Réglages (#906).
 
-**Reste dû** : autoriser et radier un LLM ou un appareil,
-et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair, que l'application
-n'enregistre plus, ou rejoint par une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
+Un appareil s'approuve et se radie (#925), et chacun de ces deux gestes se confirme par la passkey ou le code
+du profil, à chaque fois et sur l'appareil : cela protège d'un appareil laissé ouvert.
+
+**Reste dû** : autoriser et radier un LLM comme tel, et revenir en arrière (#926) : jusque-là, un LLM lit un fichier en clair, que l'application
+n'enregistre plus, ou entre approuvé comme un appareil, avec un fichier de la ligne de commande ; entrer par la passkey d'un membre, et la radier (#927). Le deuxième profil vient avec les versions d'U6 à U8 (#300).
 
 ### D101 · Un rapport suit un modèle, qui est une donnée
 
@@ -3853,7 +3873,7 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
   LLM (D103), puis ce qui vaut pour qui travaille par la ligne de commande sur une machine. L'archive porte les
   deux ; la skill `lire-ecrire-fichier` y renvoie, et ne garde que ce qui est propre à une session du dépôt ; le
   copilote ne reçoit que la première.
-- **Un fichier chiffré** (D107, #940) ne s'ouvre que par la clé du jeu, à côté d'un fichier de travail relié comme un appareil :
+- **Un fichier chiffré** (D107, #940) ne s'ouvre que par la clé du jeu, à côté d'un fichier de travail relié comme un appareil, donc approuvé par un appareil du groupe (D100, #925) :
   jamais par un code ni par une passkey, qui se refusent. Chaque fichier reste tel qu'il est : le fichier chiffré n'est que lu, et
   ce que la commande écrit reste en clair, ce qu'elle dit (« Garder chaque fichier tel quel », porteur, 26 décembre 2026, #902).
 - **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie

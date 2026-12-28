@@ -49,13 +49,15 @@ async function application(): Promise<LedgerStore> {
 }
 
 /** Un dossier hors du clone, où l'application a posé son export. */
-async function dossierAvecExport({ relier = false } = {}) {
+async function dossierAvecExport({ relier = false, avecUnTiers = false } = {}) {
   const a = await application();
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-526-'));
   const fichier = join(dossier, 'budget.sqlite');
   writeFileSync(fichier, a.export());
-  if (relier) await relierLeFichier(fichier);
-  return { app: a, dossier, fichier };
+  // Un appareil de plus, qui part de cet export et entre dans le même groupe.
+  const tiers = avecUnTiers ? await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) }) : undefined;
+  if (relier) await relierLeFichier(fichier, [a, ...(tiers ? [tiers] : [])]);
+  return { app: a, dossier, fichier, tiers };
 }
 
 const contenu = (dossier: string) => Object.fromEntries(readdirSync(dossier).sort().map((f) => [f, readFileSync(join(dossier, f)).toString('base64')]));
@@ -233,10 +235,10 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
   });
 
   it('le fichier remplacé : ce qu’elle sait se redéduit de ses lignes, sans rien croire savoir de plus (ajouté par l’auditeur)', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
+    const { app, dossier, fichier, tiers: t } = await dossierAvecExport({ relier: true, avecUnTiers: true });
     const original = readFileSync(fichier);
     // La session reçoit le paquet d'une autre instance : elle la connaît.
-    const tiers = await relie({ sqlJs: SQL, bytes: new Uint8Array(original) });
+    const tiers = t!;
     tiers.setSetting('principalCushion', 4242);
     const chemin = join(dossier, 'tiers.json');
     await writeFile(chemin, (await makeBundleFile(tiers, undefined, 'Tiers')).text);
@@ -333,10 +335,10 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 
   it('les conflits : la plus récente retenue des deux côtés, rendus avec le nom et ce qui les distingue, de la fonction du cœur', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
+    const { app, dossier, fichier, tiers: t } = await dossierAvecExport({ relier: true, avecUnTiers: true });
     const compte = alive(app.load().accounts).at(-1)!;
     // Une troisième instance renomme, et la session reçoit son paquet ; l'application, qui ne l'a pas vu, supprime.
-    const tiers = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+    const tiers = t!;
     tiers.upsert('accounts', { ...compte, name: 'Renommé ailleurs' });
     const cheminTiers = join(dossier, 'tiers.json');
     await writeFile(cheminTiers, (await makeBundleFile(tiers, undefined, 'Tiers')).text);

@@ -9,6 +9,7 @@ import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran'
 import { relaySync } from '@tirelire/core';
 import { dansSonJeu, rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
+import { commencer, faireEntrer } from './salonDEssai';
 
 const RELAIS = { url: 'https://relais.exemple.invalid' };
 const relaisEnMemoire = () => void new RelaisEnMemoire().brancher();
@@ -89,8 +90,8 @@ describe('[niveau 2] #671 · 6, 7, 12 et 13. à l’écran', () => {
   it('l’application qui vient de s’ouvrir est vierge et, reliée, reçoit un jeu ; ensuite elle refuse un autre paquet, sans dater de synchronisation', async () => {
     await ouvrirLApplication();
     expect(app.store.isBlank()).toBe(true);
-    const [a, b] = [dansSonJeu(await garni('a')), dansSonJeu(await garni('b'))];
-    rejoint(a, app.store);
+    const [a, b] = [commencer(await garni('a'), 'Ordinateur'), commencer(await garni('b'))];
+    await faireEntrer(a, app.store);
     app.reload();
     await importer((await makeBundleFile(a, undefined, 'Ordinateur')).text);
     expect(app.store.datasetId).toBe(a.datasetId);
@@ -102,7 +103,7 @@ describe('[niveau 2] #671 · 6, 7, 12 et 13. à l’écran', () => {
     await rendu();
     expect(page()).toContain('Depuis le dernier échange avec Ordinateur');
     await importer((await makeBundleFile(b)).text);
-    expect(page()).toMatch(/Import impossible : Ce sont deux jeux de données différents/);
+    expect(page().match(/Import impossible.{0,200}/)?.[0]).toMatch(/Import impossible : Les deux appareils n’ont pas la même clé/);
     expect(tout(app.store)).toEqual(avant);
   });
 

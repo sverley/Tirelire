@@ -1,14 +1,29 @@
 # Synchronisation entre appareils
 
 Quatre transports, un seul protocole (`packages/core/src/sync.ts`), et la même enveloppe chiffrée
-partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du jeu de données :
+partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du jeu de données et ne se lit que d'un membre de son groupe :
 
 | Transport | Où | Serveur | État |
 |---|---|---|---|
 | Paquet (fichier JSON, chiffré) | Réglages, et la ligne de commande | aucun | sur `main` |
 | Relais (`apps/hebergement`), en PHP, servi avec la PWA par un hébergement mutualisé ; messages chiffrés côté client | Plus → Synchronisation, « Inviter un autre appareil » (adresse proposée d'office), et la ligne de commande | hébergement web Apache + PHP, sans VPS | sur `main`, testé avec le serveur intégré de PHP (voir `docs/hebergement-web.md`) |
 | Le même relais, seul (`apps/relay`) | Plus → Synchronisation, « Utiliser une autre adresse », et la ligne de commande | Node sans dépendance | sur `main`, testé de bout en bout |
-| Direct WebRTC, messages chiffrés, mise en relation par l'invitation et une réponse, en QR code ou en texte | Plus → Synchronisation, « Relier sans relais » | aucun ; un STUN public, sans donnée, si l'utilisateur choisit de passer par Internet (« Se relier ») | sur `main`, testé entre deux navigateurs |
+| Direct WebRTC, messages chiffrés, mise en relation par l'invitation et une réponse, en QR code ou en texte | Plus → Synchronisation, « Relier sans relais », puis « Synchroniser en direct, sans le relais » | aucun ; un STUN public, sans donnée, si l'utilisateur choisit de passer par Internet (« Se relier ») | sur `main`, testé entre deux navigateurs |
+
+## L'échange, en bref
+
+**Un jeu de données s'échange dans un groupe, et seulement là** (#921, #925), dans l'application comme par la ligne de commande.
+
+1. **Un groupe est la liste de ses membres**, que chacun tient à côté de son fichier (« Les membres d'un groupe »). Chaque instance y a une
+   identité, dont le secret ne la quitte pas, et signe ce qu'elle envoie. Tous ont la même clé, qui ferme les messages (« La clé »).
+2. **On y entre approuvé** par un appareil qui en est déjà : il invite, l'autre demande, les deux montrent un même nombre, et la clé ne
+   part qu'après « Approuver » (« Entrer dans un groupe »). La première invitation commence le groupe.
+3. **On s'y synchronise** par le relais, en direct ou par fichier, avec les deux mêmes messages (« Protocole »), dans l'enveloppe signée.
+4. **On en sort radié** : la clé change, ceux qui restent la reçoivent sans geste, et le radié n'a plus rien (« Radier un membre, changer la
+   clé d'un groupe »).
+
+Un jeu qui n'a jamais été relié n'a ni clé ni groupe, et n'échange rien. Un jeu **d'avant le groupe** a une clé, et pas de liste : il n'échange plus
+rien tant que ses appareils ne sont pas approuvés (« L'échange d'avant le groupe »).
 
 ## Protocole
 
@@ -43,8 +58,8 @@ contrat et n'en font qu'un. Chaque message porte l'en-tête :
 - **`lignes`** `{ base, knowledge, rows }` : voici les lignes au-delà de `base`, et ce que je sais.
 - **`bye`**, en direct seulement et sans donnée : j'ai reçu ce que j'attendais ; ou, avec `refused`,
   pourquoi j'arrête l'échange.
-- **`cle_remplacee`**, au relais seulement et sans donnée : la clé de ce jeu a été remplacée (« Changer la
-  clé »).
+- **`cle_remplacee`**, sans donnée : la clé de ce jeu a été remplacée. Dans un groupe, c'est l'annonce,
+  qui porte de quoi suivre la clé neuve (« L'annonce »), et que le direct et un texte portent aussi.
 
 Un champ inconnu s'ignore, et un message d'un type inconnu se passe. Une version plus grande que celle de
 l'application ne refuse rien à elle seule. Un `min` au-delà de la version de l'application demande la mise à jour de cet
@@ -129,7 +144,7 @@ même par une troisième instance si la première n'est jamais rouverte.
 **Par la ligne de commande** (#562), `synchroniser` fait le même échange, depuis un fichier de la machine ; un
 appareil du groupe peut donc être une ligne de commande. Avec `arreter-relais --effacer` et `inviter` dans un groupe qui a un
 relais, c'est sa seule commande qui sort de la machine (I7). `arreter-relais --effacer` ne porte aucune donnée du fichier, mais
-dépose, s'il en reste, l'annonce chiffrée d'une clé remplacée (« Changer la clé »), avec le nom de l'appareil, et le dit avant
+dépose, s'il en reste, l'annonce chiffrée d'une clé remplacée (« Couper, au relais »), et le dit avant
 d'être validée. `inviter` dépose d'abord les données (« Par la ligne de commande », à « Entrer dans un groupe »).
 
 - Elle propose d'abord, sans aucune requête : l'adresse, l'avertissement de l'écran, ce que l'instance a à déposer
@@ -208,12 +223,12 @@ compte ses propres dépôts ; ceux qu'elle fait ensuite l'avancent tant qu'aucun
 - **Un dépôt trop récent** (son `min`, ou le `v` de son enveloppe, dépasse ce que l'application sait lire)
   arrête la lecture juste avant lui : ce qui précède s'applique, ni lui ni la suite. L'écran demande de mettre à
   jour cet appareil, qui dépose quand même ses changements.
-- **Un salon fermé** (`409` à un dépôt, #913) : elle le relit depuis le début, y trouve l'annonce et dit qu'il lui faut une
-  nouvelle invitation (« Changer la clé »). L'annonce expirée ou illisible, elle dit que ce salon est fermé et qu'il lui en faut
+- **Un salon fermé** (`409` à un dépôt, #913) : elle le relit depuis le début, y trouve l'annonce et la suit
+  (« La suivre »). L'annonce expirée ou illisible, elle dit que ce salon est fermé et qu'il lui en faut
   une, et le redit à chaque dépôt refusé. Ce qu'elle n'a pas pu déposer reste chez elle, et part dans le nouveau salon.
 
 **Faire effacer le relais** (#913) se propose à qui l'arrête (« Arrêter et effacer », ou `arreter-relais --effacer`) :
-l'instance ferme d'abord les anciens salons qui restaient à prévenir (« Changer la clé »), fait effacer le sien, puis oublie
+l'instance ferme d'abord les anciens salons qui restaient à couper (« Couper, au relais »), fait effacer le sien, puis oublie
 l'adresse. Sans réponse, ou d'un relais qui ne sait pas effacer, il s'arrête quand même, et ses dépôts expirent. Cela ne se propose pas à qui
 sait sa clé remplacée : l'annonce doit rester. **Un relais plein** (`507`) se dit, avec quoi faire ; ce qui restait à
 déposer part à une synchronisation suivante.
@@ -229,15 +244,16 @@ sans signal. Elle ne se garde pas.
 
 ### La clé
 
-Un jeu de données a une clé : 32 octets aléatoires, que tire « Inviter un autre appareil »
-(Synchronisation) ou la commande `inviter`, quand le jeu n'en a pas. Seul « Changer la clé » en tire une autre ;
-inviter de nouveau garde la même. Sans elle, aucun des transports ne synchronise : rien ne part, rien ne
+Un jeu de données a une clé : 32 octets aléatoires. La première invitation du jeu la tire, en commençant le groupe
+(« Commencer une liste, et la mise à jour ») ; radier un membre, ou la commande `changer-cle`, en tire une autre ; inviter de
+nouveau garde la même. Aucun écran n'en parle, et aucune invitation ne la porte : seul l'accueil d'un nouveau, fermé pour lui, la donne.
+Sans elle, aucun des transports ne synchronise : rien ne part, rien ne
 s'écrit, et l'application dit d'inviter ou de rejoindre.
 
 Elle reste à côté du fichier, jamais dedans (D58), et ne vaut que pour son jeu : l'instance l'oublie
 quand le jeu du fichier change. L'instance garde de même les empreintes (`kid`) des clés dont elle sait qu'elles
-ont été remplacées, et une ancienne clé, le temps de prévenir son salon. Perdue partout, une nouvelle invitation en tire une autre, que chaque appareil
-prend en rejoignant.
+ont été remplacées, et les clés d'avant (« Les clés gardées »). Perdue partout, avec la liste, une invitation commence un autre groupe, où chaque appareil
+se fait approuver.
 
 Elle ouvre aussi les fichiers chiffrés que l'on a enregistrés de ce jeu (`docs/format-fichier-chiffre.md`) : ils n'en portent
 que l'empreinte, jamais la clé.
@@ -259,46 +275,6 @@ Partout ici, **base64url** est celui de la RFC 4648 (§ 5) : `A`–`Z`, `a`–`z
 `AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8` : le salon est
 `AbfoNeId2tTm1pqy0aAXj5LZ4UXSSqsTOQDg0ln49yA`, et le `kid`, `yXg5hrdg2NB4lGBIC9Yq6w`.
 
-### L'invitation
-
-Un texte, montré en QR code ou copié : `<adresse de l'application>#rejoindre=<base64url>`, qui code en
-JSON (UTF-8) :
-
-| Champ | Sens |
-|---|---|
-| `v` | `1`. Un `v` plus grand demande la mise à jour de l'appareil qui rejoint. |
-| `dataset` | l'identité du jeu de données |
-| `name` | facultatif : le nom de l'appareil qui invite |
-| `key` | la clé : 32 octets en base64url, 43 caractères |
-| `relay` | facultatif : l'adresse du relais choisi pour ce jeu, par qui se relier |
-| `offer` | facultatif : l'offre, pour se relier en direct (« Se relier ») |
-
-L'application n'écrit jamais `relay` et `offer` ensemble ; qui les lit ensemble passe par le relais, et
-en direct si l'utilisateur choisit « Rejoindre sans relais ». Un champ inconnu s'ignore, un `offer` qui n'est pas un texte
-aussi. Un `relay` qui ne peut pas servir (« L'adresse d'un relais ») s'écarte, et le reste se lit. Collée, l'invitation se lit sans l'adresse qui précède `#`, et les espaces et
-les retours à la ligne n'y comptent pas. Tronquée, abîmée ou étrangère, elle se refuse, sans rien changer.
-
-Ce qui suit `#` n'est pas envoyé au serveur ; ouverte comme adresse, l'invitation remplit l'écran
-Synchronisation, quitte l'adresse et l'historique de la page, et attend « Rejoindre ». **Qui a
-l'invitation lit et modifie toutes les données du jeu** : l'écran le dit.
-
-Rien ne part et rien ne change avant ce geste. Il prend la clé, puis synchronise aussitôt, par le relais ou en
-direct ; « Rejoindre sans relais » prend la clé et n'envoie rien. La commande `rejoindre` n'envoie rien non plus : quand
-l'invitation porte un relais, c'est la première `synchroniser` qui dépose la demande par laquelle l'autre voit
-l'appareil arriver ; `--sans-relais` fait « Rejoindre sans relais ». Selon ce que tient l'instance :
-
-- l'instance qui tient déjà ce jeu en prend la clé, et l'adresse du relais si l'invitation en porte une ; ses
-  données ne sont pas remplacées ;
-- une instance vierge prend aussi l'identité du jeu, et reçoit les données par cette synchronisation ;
-- pour un autre jeu que celui qui est ouvert, l'application l'ouvre à côté (D100, #299) : celui qu'elle tient
-  déjà prend la clé, et l'adresse du relais si l'invitation en porte une ; celui qu'elle ne tient pas se crée
-  vierge et rejoint. Le jeu que l'on quitte ne change pas. La ligne de commande refuse sur le fichier d'un autre
-  jeu, et rejoint sur un chemin où il n'y a pas encore de fichier ;
-- une instance qui sait que cette clé a été remplacée refuse de même : cette invitation ne mène plus à personne.
-
-Une clé différente nomme un autre salon : ce que l'instance retient du relais repart de zéro, et elle y
-dépose tout son état, puis sa demande.
-
 ### L'adresse d'un relais
 
 Une page servie en HTTPS ne peut pas appeler un relais en HTTP (C3). Une adresse de relais est donc en
@@ -311,6 +287,8 @@ Les règles de la page (D106) la laissent joindre ces adresses et la sienne, auc
 
 ### Se relier
 
+Ce que fait l'écran Synchronisation, et ce qu'il demande avant. Le détail de chaque message est dans « Entrer dans un groupe ».
+
 **Le choix du relais.** La première invitation d'un jeu demande d'abord par où garder les appareils à jour : par un
 relais, dont l'adresse est proposée — celle du site qui sert l'application —, ou sans relais. Avec ce choix, avant
 le bouton, l'écran dit ce qui sera déposé, à quelle adresse et pour combien de temps, ce que le serveur voit et ce
@@ -318,34 +296,36 @@ qu'il ne voit jamais. Choisir le relais vaut l'acceptation (I7) ; rien ne part a
 du fichier, pour ce jeu, et s'oublie avec la clé quand le jeu change ; il se change dans la section « Relais ».
 Arrêter le relais ne prévient personne et n'efface rien : ce qui y est déposé s'efface après sa durée de garde.
 
-**Par le relais, une seule invitation.**
+**Inviter.** L'invitation ne se montre, par un relais, qu'une fois tout l'état déposé ; sinon l'écran propose de réessayer, de changer
+d'adresse ou de continuer sans relais. Un relais qui se tait dix secondes pendant une lecture n'a pas répondu ; un dépôt a trente
+secondes, et une de plus par 4 Ko, pour qu'une connexion lente aboutisse. L'écran la montre en QR code et en texte, dit jusqu'à
+quelle heure elle vaut, et la retrouve, dans ses dix minutes, si la page est rechargée ou verrouillée.
 
-1. L'instance qui invite synchronise : tout son état est au relais. Puis elle montre l'invitation, qui porte `relay`. Si
-   le relais ne répond pas, le choix n'est pas retenu, et l'écran propose de réessayer, de changer d'adresse ou de
-   continuer sans relais. Un relais qui se tait dix secondes pendant une lecture n'a pas répondu ; un dépôt a trente
-   secondes, et une de plus par 4 Ko, pour qu'une connexion lente aboutisse.
-2. Celle qui rejoint lit le même avertissement ; « Rejoindre » vaut son acceptation. Elle prend la clé, lit le
-   salon, y dépose ce qu'elle a, puis sa `demande`. Elle a tout, même si l'autre s'est fermée. Quand elle a lu tous
-   les dépôts du salon depuis le premier, dont un `lignes` de `base` vide, rien ne lui manque, et l'application ne le dit pas.
-3. Tant que l'invitation est affichée, l'instance qui invite relit le salon toutes les 4 secondes. La
-   `demande` qu'elle y lit, la dernière si une lecture en rend plusieurs, est tenue pour celle de l'arrivante, que
-   cette lecture soit l'une de celles-ci ou celle d'une synchronisation demandée : elle y répond, et l'écran dit « Relié avec » et le `name` du message. S'il manque des données à l'arrivante,
-   elle relit de même jusqu'à la réponse.
-4. Ces lectures s'arrêtent une fois l'autre arrivée, l'écran quitté, la page cachée ou la main passée à une autre
-   page, et au bout de dix minutes ; l'écran propose de les reprendre. Elles ne déposent rien quand il n'y a rien à dire
-   ni à répondre.
+**Rejoindre.** Ouverte comme adresse, l'invitation remplit l'écran, quitte l'adresse et l'historique de la page, et attend
+« Rejoindre » ; ce qui suit `#` n'est pas envoyé au serveur. L'écran dit qui invite, ce qui se passera, et, si elle porte un relais, le même
+avertissement : « Rejoindre » vaut l'acceptation, et rien ne part avant. Un jeu que l'application ne tient pas s'ouvre **à côté** (D100, #299),
+et s'en va si la demande est refusée ou annulée ; celui qu'elle tient déjà s'ouvre. La ligne de commande refuse sur le fichier d'un autre jeu, et
+rejoint sur un chemin où il n'y a pas encore de fichier.
+
+**Approuver se confirme** par la passkey ou le code du profil (D107), à chaque fois, sur l'appareil et sans aucune requête ; radier aussi.
+« Refuser » ne se confirme pas. La ligne de commande, qui n'a ni l'un ni l'autre, ne le demande pas.
+
+**L'écran attend seul.** Tant que l'invitation est montrée, ou qu'une demande attend sa réponse, il relit le relais toutes les
+4 secondes. Ces lectures s'arrêtent avec l'invitation, l'écran quitté, la page cachée ou la main passée à une autre
+page ; elles ne déposent rien quand il n'y a rien à dire ni à répondre. L'hôte dit « Relié avec » et le nom du nouveau quand il lit sa `demande` au salon du jeu ;
+s'il manque des données au nouveau, il relit de même, dix minutes au plus, jusqu'à la réponse.
 
 **Sans relais, une invitation et une réponse.** Les deux applications restent ouvertes.
 
-1. L'instance qui invite crée une connexion WebRTC et son canal de données `tirelire`, ordonné, attend ses candidats 2,5 secondes au plus,
+1. L'hôte crée une connexion WebRTC et son canal de données `tirelire`, ordonné, attend ses candidats 2,5 secondes au plus,
    et met l'offre dans `offer`.
-2. Celle qui rejoint prend la clé, crée la réponse, et la montre en QR code et en texte : `#reponse=<base64url>`,
-   qui code en JSON (UTF-8) une enveloppe (« L'enveloppe ») fermée avec la clé du jeu. Son message est
+2. Le nouveau crée la réponse, et la montre en QR code et en texte : `#reponse=<base64url>`,
+   qui code en JSON (UTF-8) une enveloppe signée, fermée avec le secret de l'invitation. Son message porte
    `{ "type": "reponse", "offer": …, "answer": … }` : `offer` est l'empreinte de l'offre, les 16 premiers octets du SHA-256 de
    son texte (UTF-8), en base64url ; `answer`, la réponse.
-3. La première la lit, et l'échange se fait (« En direct »). Tronquée, abîmée, d'une autre clé ou faite pour une
+3. L'hôte la lit, et le canal s'ouvre : l'approbation s'y fait, puis l'échange (« Les voies », « En direct »). Tronquée, abîmée, d'une autre invitation ou faite pour une
    autre offre, la réponse se refuse en le disant, et l'invitation affichée reste valable. L'offre ne vaut que
-   tant que l'écran de l'instance qui invite reste ouvert.
+   tant que l'écran de l'hôte reste ouvert ; l'invitation, elle, vaut encore par texte.
 
 L'offre et la réponse s'écrivent de même : le SDP, sans ses lignes vides ni celles qui commencent par `a=extmap`, `a=rtcp-fb`,
 `a=fmtp`, `a=rtpmap`, `a=ssrc`, `a=msid`, `a=ice-options` et `a=end-of-candidates`, une ligne par U+000A, compressé en
@@ -359,51 +339,21 @@ voit son adresse internet et aucune donnée. Le choix vaut pour cette fois et ne
 réponse ne le portent. Si les deux appareils ne se trouvent pas, l'écran le dit, et propose de recommencer avec ce choix, ou par
 un relais ou un fichier (D106).
 
-Le même parcours sert à chaque synchronisation directe : qui tient déjà ce jeu et cette clé ne voit
-qu'une synchronisation à accepter. Un jeu qui a un relais garde cette voie, par un bouton.
+Le même parcours sert à chaque synchronisation directe : deux membres du groupe n'y voient ni nombre ni confirmation. Un jeu qui a un relais
+garde cette voie, par un bouton.
 
-### Changer la clé
+### Une demande sans réponse
 
-Qui a la clé lit et modifie tout. Exclure quelqu'un, ou un appareil perdu, c'est donc changer la clé
-(Synchronisation, « Changer la clé », ou la commande `changer-cle`) et réinviter les autres. Le jeu garde ses
-données et son identité. Ce que la personne exclue a déjà reçu, elle le garde ; avec l'ancienne clé, elle
-n'ouvre rien de ce qui s'échange ensuite, et rien de ce qu'elle dépose ne parvient à qui tient la nouvelle.
-
-**L'ancien salon se ferme.** L'instance y range un `cle_remplacee`, dans une enveloppe fermée avec l'ancienne clé, et le
-ferme d'un seul geste du relais (« Le contrat du relais », #913) : tout le reste s'y efface. L'annonce ne porte ni la nouvelle
-clé ni rien qui y mène. Qui est écarté connaît encore ce salon, mais n'y lit plus rien d'autre, et ne peut ni effacer ni
-remplacer l'annonce, ni recevoir ce qu'un appareil gardé y déposerait encore. Un salon qu'une autre instance a déjà fermé
-(`409`) n'est plus à prévenir. Un relais qui ne sait pas fermer, ou qui efface sans ranger l'annonce, la reçoit comme un
-dépôt ordinaire : la personne écartée peut alors la cacher en effaçant. Sans relais enregistré, rien ne part. Si le relais ne répond
-pas, la clé change quand même, et tout se fait à une synchronisation suivante, à la même adresse ; l'instance oublie alors
-l'ancienne clé. La commande `changer-cle` n'envoie rien : c'est `synchroniser`, à lancer ensuite, qui ferme l'ancien salon,
-puis dépose tout l'état dans le nouveau.
-
-**Qui le lit** applique ce qui le précède, rien de ce qui le suit, et ne dépose rien. Elle dit qu'il faut une
-nouvelle invitation, le redit à chaque synchronisation sans plus rien lire ni déposer dans ce salon, et
-n'invite plus elle-même avec cette clé. Ce que la personne exclue écrirait dans l'ancien salon après l'annonce
-ne revient donc pas dans le jeu ; seul le peut ce qu'elle a déposé avant. En direct et par fichier, une
-ancienne clé se refuse comme toute autre.
-
-La nouvelle invitation se montre par le même parcours, sans redemander le relais (« Se relier »).
-
-**Réinvitée**, l'instance garde ses données, repart de curseurs neufs, dépose tout son état, ce qu'elle n'avait
-pas envoyé compris, et demande le reste. Quand deux instances ont changé la clé chacune de son côté, inviter
-l'une depuis l'autre les remet ensemble.
-
-**Qui prend une autre clé** en rejoignant, pour un jeu qui en avait une, prévient son utilisateur, avant puis
-après : un appareil qui garde l'ancienne ne se synchronisera plus avec lui, ne le saura pas toujours, et se
-réinvite. Elle ne l'annonce pas au salon qu'elle quitte : rejoindre n'est pas changer la clé, et une vieille
-invitation reprise par erreur fermerait le bon salon. Rien ne s'ajoute si l'instance sait déjà sa clé remplacée.
-
-**Une demande sans réponse.** L'annonce peut être effacée du relais avant qu'une instance absente la lise. Quand
+Une instance absente trop longtemps peut avoir manqué une annonce, effacée du relais avant qu'elle la lise. Quand
 la demande d'une instance reste sans réponse plus longtemps que la durée de garde du relais, 90 jours
 (`RELAY_RETENTION_DAYS`), l'écran Synchronisation propose de demander une nouvelle invitation, jusqu'à la
-première réponse ou à une nouvelle invitation. Si celle-ci porte la même clé, la demande se dépose de nouveau.
+première réponse ou à une nouvelle entrée. Si elle garde la même clé, la demande se dépose de nouveau.
 
 ### L'enveloppe
 
-Tout message direct, tout paquet par fichier et tout dépôt au relais voyage dans une enveloppe :
+Tout message direct, tout paquet par fichier et tout dépôt au relais voyage dans une enveloppe. Celles d'un groupe sont signées, et ne
+diffèrent de celle-ci que par ce que dit « L'enveloppe signée » ; la forme `v: 1`, sans signature, ne sert plus qu'à prévenir un ancien salon
+(« Commencer une liste, et la mise à jour ») :
 
 `{ "format": "tirelire-enveloppe", "v": 1, "kid": …, "iv": …, "blob": … }`
 
@@ -419,7 +369,7 @@ En direct, l'enveloppe est le message que porte le canal ; par fichier, elle est
 fichier, en JSON ; au relais, elle est entière dans le dépôt.
 
 Ce qui ne s'ouvre pas se refuse avant toute écriture, en disant quoi faire : pas de clé ici (inviter, ou
-rejoindre avec une invitation) ; une autre clé (inviter l'un depuis l'autre) ; un paquet abîmé, dès
+rejoindre avec une invitation) ; une autre clé (se faire approuver de nouveau) ; un paquet abîmé, dès
 qu'un de ses champs ou de ses octets a changé ; une enveloppe d'un `v` plus grand (mettre à jour cet
 appareil) ; un paquet ou un message en clair, d'avant l'enveloppe (mettre à jour l'autre). En direct,
 l'instance qui refuse le dit à l'autre.
@@ -429,23 +379,21 @@ l'instance qui refuse le dit à l'autre.
 Chaque message et chaque paquet porte `dataset`, l'identité du jeu de son émetteur (D100), sous
 l'enveloppe ; sans elle, il est refusé comme illisible.
 
-- **Une instance ne prend l'identité d'un jeu que par une invitation**, et seulement si elle est vierge :
+- **Une instance ne prend l'identité d'un jeu qu'en y entrant, approuvée**, et seulement si elle est vierge :
   rien n'y a jamais été écrit. Recevoir ne la change jamais.
 - **Un autre jeu est refusé** avant toute écriture, par les trois voies, même par une instance vierge :
   rien ne change dans le fichier ni dans ce que l'instance sait des autres. Au relais, où il ne peut venir que
   d'une erreur, c'est le dépôt seul qui se passe (« Retrouver ce qui manque »). Sinon, le message le dit, avec la façon de rejoindre l'autre jeu : par une
   invitation, qui l'ouvre à côté. En direct, les deux appareils le disent.
-- **Quand l'identité du fichier change** — un jeu rejoint, une restauration d'un autre jeu, l'exemple,
+- **Quand l'identité du fichier change** — un jeu où l'on est entré, une restauration d'un autre jeu, l'exemple,
   « Tout effacer » —, l'instance oublie ce qu'elle retenait de l'ancien : la clé, les instances
   connues, l'adresse du relais et ce qu'elle en a lu. Relié de nouveau, son premier dépôt porte alors toutes les lignes du nouveau jeu.
 
 ## Les membres d'un groupe
 
-**Seule la ligne de commande s'en sert, sur un jeu qui a déjà une liste** (#941) : ni l'application, ni elle ne commencent de groupe
-avant #925. Le cœur en porte les règles (#932, conception #921). Une instance sans liste échange comme il est dit plus haut ; devant une enveloppe
-`v: 2`, elle demande sa mise à jour. Comment on entre par approbation est dans « Entrer dans un groupe » (#933) ; comment on radie, et
-comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; ce qui se lit d'un assistant, et comment on revient sur ce
-qu'il a changé, dans « Un assistant » (#924).
+Le cœur en porte les règles (`packages/core/src/membres.ts`, #932, conception #921). Comment on entre par approbation est dans « Entrer dans un
+groupe » (#933) ; comment on radie, et comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; ce qui se lit d'un
+assistant, et comment on revient sur ce qu'il a changé, dans « Un assistant » (#924).
 
 ### L'identité d'une instance
 
@@ -588,9 +536,8 @@ pas : restauré, il est un auteur inconnu jusqu'à ce qu'un `appareil` l'ajoute 
 
 ## Entrer dans un groupe
 
-**L'application ne s'en sert pas avant #925** : elle garde l'invitation d'aujourd'hui (« L'invitation »), et demande sa mise à jour
-devant celle-ci. La ligne de commande s'en sert dans un jeu qui a une liste (« Par la ligne de commande », plus bas). Le cœur en porte
-les règles (`packages/core/src/entree.ts` ; au relais, `relais-entree.ts`).
+L'application le fait dans l'écran Synchronisation (« Se relier »), et la ligne de commande par ses commandes (« Par la ligne de commande », plus bas).
+Le cœur en porte les règles (`packages/core/src/entree.ts` ; au relais, `relais-entree.ts`).
 
 L'**hôte** est l'instance qui invite, et le **nouveau**, celle qui demande à entrer, même si elle tient déjà le jeu. L'hôte
 invite ; le nouveau demande ; les deux montrent un même nombre ; l'hôte approuve ou refuse, et répond. La clé et la liste ne
@@ -598,8 +545,9 @@ partent qu'alors, fermées pour ce nouveau seul.
 
 ### L'invitation sans clé
 
-Le même texte que « L'invitation », `<adresse de l'application>#rejoindre=<base64url>`, qui se lit de même, et code en JSON
-(UTF-8) :
+Un texte, montré en QR code ou copié : `<adresse de l'application>#rejoindre=<base64url>`. Collé, il se lit sans l'adresse qui précède
+`#`, et les espaces et les retours à la ligne n'y comptent pas. Tronqué, abîmé ou étranger, il se refuse, sans rien changer. Un champ inconnu
+s'ignore, et un `relay` qui ne peut pas servir (« L'adresse d'un relais ») s'écarte. Il code en JSON (UTF-8) :
 
 | Champ | Sens |
 |---|---|
@@ -619,8 +567,8 @@ Le même texte que « L'invitation », `<adresse de l'application>#rejoindre=<ba
   (« Hors du groupe »). Il choisit la nature : `appareil` ou `assistant`.
 - **Elle vaut dix minutes** à l'heure de l'hôte, et pour une seule entrée. Une seule est en cours : en refaire une, l'annuler,
   restaurer une copie ou changer de jeu la périme. Une fois finie, son secret s'oublie, sauf s'il reste un accueil à remettre.
-- Une instance qui tient une liste ne fait plus d'invitation `v: 1`, et n'en accepte plus pour elle. Qui lit une `v: 1` par ce
-  parcours demande la mise à jour de l'hôte ; une `v` plus grande que `2`, celle d'ici.
+- Une invitation `v: 1`, d'une version antérieure, se refuse sans rien changer, en demandant la mise à jour de l'hôte ; une `v` plus grande que `2`, en
+  demandant celle d'ici.
 
 ### La demande et la réponse
 
@@ -755,7 +703,7 @@ une invitation qui porte un relais ; le nouveau ne prend alors pas ce relais, et
 ou non. Ses données et son identité ne changent pas. Les suivantes gardent la liste et la clé.
 
 **Avec une clé et un relais**, dans cet ordre : l'hôte lit ce qui attend dans l'ancien salon, en montrant les conflits avant de
-les écrire ; il le ferme avec l'annonce `cle_remplacee` (« Changer la clé ») ; il prend la clé neuve et la liste. **Cette annonce
+les écrire ; il le ferme avec l'annonce `cle_remplacee` (« L'échange d'avant le groupe ») ; il prend la clé neuve et la liste. **Cette annonce
 est une enveloppe `v: 1`, sous l'ancienne clé**, la seule exception à « L'enveloppe signée » : cet ancien salon n'est lu que par
 des appareils d'avant, qui ne lisent qu'elle.
 
@@ -763,7 +711,7 @@ des appareils d'avant, qui ne lisent qu'elle.
   remplacée, rien ne commence ; ce qui a été lu reste acquis. On peut réessayer. Si le salon se trouve fermé, l'hôte relit
   l'annonce : elle est de lui si elle porte son `site`, et il continue ; sinon une autre instance l'a fermé la première, et il se
   fait approuver par elle.
-- **Sans joindre le relais**, l'hôte peut commencer quand même : l'ancien salon reste à prévenir, à la première synchronisation
+- **Sans joindre le relais**, l'hôte peut commencer quand même, en le disant (« Continuer sans relais », `--sans-relais`) : l'ancien salon reste à prévenir, à la première synchronisation
   suivante par un relais, par la même annonce `v: 1`.
 
 **Les autres appareils** l'apprennent comme d'une clé changée : il leur faut une nouvelle invitation. Chacun garde ses données et
@@ -775,10 +723,10 @@ refuser »). Une fois approuvés de nouveau ceux qu'il avait fait entrer, tous c
 
 ### Par la ligne de commande
 
-Dans un jeu qui a une liste (#941) ; sans liste, `inviter`, `rejoindre`, `changer-cle` et `synchroniser` font ce qui est dit plus haut.
-Ce que ces commandes ont en commun avec l'écran est dans `packages/core/src/groupe.ts`.
+La même entrée, par des commandes (#941, #925). Sans groupe, un jeu ne connaît qu'`inviter`, qui en commence un, et `rejoindre` ; sur un jeu d'avant, `changer-cle`,
+`synchroniser` et les paquets se refusent en le disant. Ce que ces commandes ont en commun avec l'écran est dans `packages/core/src/groupe.ts`.
 
-- **`inviter`** écrit dans un fichier une invitation sans clé. Avec un relais, elle propose, puis, validée, dépose d'abord l'état. Sans
+- **`inviter`** écrit dans un fichier une invitation sans clé. Avec un relais, celui du jeu ou celui que donne `--relais`, elle propose, puis, validée, dépose d'abord l'état. Sans
   relais, ou avec `--sans-relais`, rien ne sort. `--annuler` retire l'invitation.
 - **`rejoindre`** prend l'invitation et montre le nombre à comparer. L'invitation porte un relais : `synchroniser` y dépose la demande,
   puis y lit la réponse. Sinon la demande s'écrit dans un fichier (`--sortie`), et la réponse se lit dans un fichier (`--reponse`).
@@ -800,9 +748,8 @@ même nombre.
 
 ## Radier un membre, changer la clé d'un groupe
 
-**L'application ne s'en sert pas avant #925** ; la ligne de commande, dans un jeu qui a une liste (« Par la ligne de commande », plus haut).
-Sans liste, « Changer la clé » reste ce qui est décrit plus haut. Le cœur en porte les règles
-(`packages/core/src/radier.ts` ; au relais, `relais.ts` ; en direct, `entree.ts`).
+L'application radie depuis la liste des appareils ; changer la clé sans radier personne n'est qu'à la ligne de commande (« Par la ligne de
+commande », plus haut). Le cœur en porte les règles (`packages/core/src/radier.ts` ; au relais, `relais.ts` ; en direct, `entree.ts`).
 
 **Radier et changer la clé sont un même geste**, qu'un `appareil` du groupe fait, sans réseau et d'un trait : la liste dit les
 radiés, s'il y en a, la clé est neuve, l'ancienne se garde, et le salon qu'elle donnait reste à **couper**. Il radie plusieurs
@@ -972,8 +919,8 @@ l'annonce par texte ; aucune ne ferme ni n'ouvre un échange de données. Un ass
 
 ## Un assistant
 
-**Rien ne s'en sert avant #925** : ni l'application, ni la ligne de commande ne commencent de groupe, et sans liste rien de ce qui suit n'a lieu. Le
-cœur en porte les règles (#924, conception #921) ; ses commandes et ses écrans viennent avec #926.
+**On n'en fait pas encore entrer** : l'application et la ligne de commande n'invitent que des appareils ; ses commandes et ses écrans viennent avec
+#926. Le cœur en porte les règles (#924, conception #921). Les écrans et les autres documents disent « LLM » ; « assistant » est le mot du protocole (`kind`).
 
 Un assistant modifie le jeu sans accord sur un appareil. Trois choses le bornent : on ne le croit que de ce qu'il a écrit lui-même ; chaque
 `appareil` garde ce qu'il remplace ; un `appareil` peut y revenir. Dans ce qui suit, une horloge est **d'un assistant** si son `site` est à lui
@@ -1097,8 +1044,8 @@ gagne, le conflit se montre, et l'on peut y revenir aussi. Un relevé qu'il avai
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
 inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), les deux messages (#741), le
-changement de clé (#742), le contrat du relais (#673), la mise en relation (#31) et la tolérance
-entre versions (#43, D100) sont en place.
+changement de clé (#742), le contrat du relais (#673), la mise en relation (#31), la tolérance
+entre versions (#43, D100) et le groupe (#921, #925) sont en place.
 
 ## Conflits
 
@@ -1175,11 +1122,33 @@ après la sauvegarde.
 
 ## Multi-utilisateur
 
-Aucune liste d'appareils n'est tenue, ni dans le fichier ni ailleurs (D58, D100, #484). Le nom d'un
-appareil reste à l'appareil ; il accompagne ses messages et ses paquets (`name`), pour que l'autre dise
-avec qui il a échangé, et sans nom l'autre montre l'identité de l'instance. Chaque instance retient, à
-côté du fichier, celles qu'elle a rencontrées. Chaque ligne porte l'instance de sa dernière écriture. Il
-n'y a pas de droits : toutes les instances d'un jeu sont égales.
+Un groupe est fait d'appareils de confiance, tous égaux : il n'y a pas de droits entre eux, chacun approuve et radie (D100). Leur liste se tient
+à côté du fichier, chez chacun, jamais dans le jeu ni dans une copie (« La liste »). Elle dit de chacun son nom, qui l'a fait entrer et quand ; elle ne sait pas
+s'il sert encore, et l'écran dit son dernier passage connu d'ici. Rien n'y dit à quelle personne est un appareil. Sans nom, il se montre comme « un appareil sans
+nom ». Chaque ligne du fichier porte l'instance de sa dernière écriture.
+
+## L'échange d'avant le groupe
+
+Jusqu'à la `v0.5`, l'invitation portait la clé, et qui l'avait était relié. **L'application et la ligne de commande ne s'en servent plus** (#925) ; le
+cœur en garde les fonctions jusqu'à #942. Un **jeu d'avant** a une clé, et pas de liste.
+
+- **Il n'échange plus** : synchroniser, faire ou recevoir un paquet se refusent, sans rien écrire ni envoyer, en disant pourquoi et quoi
+  faire. Ses données restent et se modifient.
+- **Une première invitation le reprend** : elle commence le groupe (« Commencer une liste, et la mise à jour »), et chaque appareil s'y fait
+  approuver une fois. Rien n'est perdu, ce qui a été écrit entre-temps non plus.
+- **Une application d'avant** demande sa mise à jour devant une invitation `v: 2`, et apprend de l'ancien salon qu'il lui faut une nouvelle
+  invitation. Son invitation, sa réponse et son paquet se refusent ici, en demandant de la mettre à jour.
+
+Ce qui suit dit ce que cet appareil peut encore rencontrer.
+
+**L'invitation `v: 1`** est le même texte `#rejoindre=`, qui code `{ "v": 1, "dataset", "name", "key", "relay", "offer" }` ; `key` est la clé
+du jeu : 32 octets en base64url. **Qui l'a encore lit ce que garde l'ancien salon, tant qu'il n'est pas fermé** ; il n'entre dans aucun
+groupe avec elle, et la première invitation tire une clé neuve.
+
+**L'ancien salon** est celui que donne la clé d'avant. L'annonce qui le ferme est un `cle_remplacee` sans autre donnée que son en-tête, dans une enveloppe `v: 1`
+fermée avec cette clé. Qui la lit applique ce qui la précède, rien de ce qui la suit, ne dépose rien, et dit qu'il lui faut une nouvelle invitation.
+Un relais qui ne sait pas fermer la reçoit comme un dépôt ordinaire. Un appareil dont la clé a ainsi été remplacée ne commence pas de groupe : il se fait
+inviter par celui qui l'a commencé.
 
 ## Limites connues
 

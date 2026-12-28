@@ -43,7 +43,8 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 4. Ouvrir l'adresse, puis « Plus → Synchronisation → Inviter un autre appareil » : l'adresse du
    relais est proposée d'office (le site lui-même), avec ce que le serveur verra et ne verra pas. « Utiliser ce
    relais » y dépose les données chiffrées, puis montre l'invitation. Sur l'autre appareil, à la même personne ou à
-   une autre, la scanner ou la coller, puis « Rejoindre » : il n'y a rien d'autre à saisir.
+   une autre, la scanner ou la coller, puis « Rejoindre ». Les deux écrans montrent un même nombre : « Approuver », sur le premier, et tout
+   arrive. Il n'y a rien d'autre à saisir.
 
 Le premier déploiement est le vrai test des règles `.htaccess` (réécriture et HTTPS) : elles
 sont écrites pour Apache 2.4 tel que configuré chez OVHcloud, mais n'ont été vérifiées ici
@@ -296,8 +297,8 @@ variable en cause. Il ne dépose ni ne supprime rien ailleurs que dans `<dossier
   Le calcul ne regarde que la taille des fichiers, et ne retient ni adresse internet, ni autre trace de qui dépose.
   Le nombre de salons n'est borné que par là.
 - Un dépôt est gardé 90 jours, puis effacé, à la requête suivante : rien à programmer ni à lancer. Un appareil du jeu
-  peut le faire effacer plus tôt, avec tout son salon : en arrêtant le relais, s'il le choisit, et en changeant la clé.
-  Changer la clé ferme en plus l'ancien salon : il ne garde que l'annonce, et refuse pour toujours tout dépôt et tout effacement
+  peut le faire effacer plus tôt, avec tout son salon : en arrêtant le relais, s'il le choisit, et en radiant un appareil.
+  Radier ferme en plus l'ancien salon : il ne garde que l'annonce, et refuse pour toujours tout dépôt et tout effacement
   (`409`), même de qui a été écarté.
   Il ne reste d'un salon effacé que sa génération, son compteur et, s'il l'est, qu'il est fermé. Qui connaît le salon peut l'effacer, ou le fermer : les appareils
   gardent leurs données, et redemandent ce qu'ils n'avaient pas lu.

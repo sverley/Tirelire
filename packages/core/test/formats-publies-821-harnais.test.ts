@@ -13,6 +13,7 @@ import * as commandes from '../bin/commandes.js';
 import * as formes from '../src/formes.js';
 import * as coeur from '../src/index.js';
 import * as schema from '../src/schema.js';
+import { dansSonJeu, relierLeFichier } from './jeu-d-essai.js';
 import { nonPortes, tables } from './formats-publies/decrire.js';
 import { ECARTS, type Ecart } from './formats-publies/ecarts.js';
 import { differences, type Lectures } from './formats-publies/lectures.js';
@@ -248,12 +249,14 @@ describe('[niveau 0] #821 · 10. Un format plus récent, que ce code ne sait pas
     for (const verifier of [true, false]) await expect(LedgerStore.create({ sqlJs, bytes: octets, verifier })).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/mettez (l’application )?à jour/i) });
     const dossier = await mkdtemp(join(tmpdir(), 'formats-821-'));
     try {
-      const paquet = await paquetRecent();
       await writeFile(join(dossier, 'recent.sqlite'), octets);
-      await writeFile(join(dossier, 'paquet.json'), paquet);
       await writeFile(join(dossier, 'budget.json'), JSON.stringify({ ...jsonDe<object>(surLeDisque, `budget-${BUDGET_JSON_VERSION}/budget.json`), version: budgetPlus }));
       await writeFile(join(dossier, 'ici.sqlite'), fichierDe(sqlJs, FORMAT_VERSION));
       await writeFile(join(dossier, 'ici.sqlite.instance.json'), JSON.stringify({ format: 'tirelire-instance', version: FORMAT_VERSION, fichier: 'autre', instance: jsonDe(surLeDisque, `fichier-${FORMAT_VERSION}/instance.json`) }));
+      // Un membre du même groupe, dont la version est plus récente (#925).
+      const autre = dansSonJeu(await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) }));
+      await relierLeFichier(join(dossier, 'ici.sqlite'), [autre]);
+      await writeFile(join(dossier, 'paquet.json'), JSON.stringify(await coeur.sealMessage(autre, { ...coeur.exportBundle(autre), version: plus, min: plus })));
       const contenu = async () => Object.fromEntries(await Promise.all((await readdir(dossier)).sort().map(async (n) => [n, (await readFile(join(dossier, n))).toString('base64')])));
       const avant = await contenu();
       const lancer = async (...args: string[]) => {
