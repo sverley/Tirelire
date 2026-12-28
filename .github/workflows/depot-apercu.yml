@@ -20,8 +20,11 @@ name: Dépôt de l'aperçu
 # les scripts de dépôt qu'il lance. Les identifiants FTP (`OVH_FTP_*`) : au niveau du dépôt,
 # qu'il soit public ou privé ; l'environnement `depot-ftp`, déclaré ici, ne les protège pas (#176,
 # `docs/hebergement-web.md`). Rien de la PR ne s'exécute ici : son site, assemblé par
-# `ci.yml` sans identifiants, arrive en artefact ; ne viennent de `main` que `case-apercu.sh`,
-# `apercu.sh`, `deposer.sh` et `verifier.sh`, donc le bornage à `<dossier>/pr-<numéro>`. Ce que font
+# `ci.yml` sans identifiants, arrive en artefact, et `trier-apercu.sh` n'en garde que les fichiers
+# statiques (#945). Viennent de `main` les scripts de dépôt (`case-apercu.sh`, `trier-apercu.sh`,
+# `apercu.sh`, `deposer.sh`, `verifier.sh`), donc le bornage à `<dossier>/pr-<numéro>`, et tout ce que
+# le serveur exécute ou lit comme réglage (`apps/hebergement/serveur`) : une PR qui modifie le relais
+# ou ces réglages ne les voit pas dans son aperçu ; ses tests les exercent. Ce que font
 # les jetons des jobs (description, commentaire) ne déclenche aucun workflow. Cocher ou décocher la
 # case n'est pas un changement de la PR (`suivi.yml`, #168).
 #
@@ -188,27 +191,14 @@ jobs:
           run-id: ${{ needs.demande.outputs.run }}
           github-token: ${{ github.token }}
           path: ${{ runner.temp }}/archive
-      # Ce qui vient de la PR n'est que des données : on le vérifie avant de le confier au dépôt.
-      - name: Ouvrir l'archive
+      # De la PR, seulement des fichiers statiques ; le relais et les réglages du serveur sont ceux de
+      # `main`. Tout autre fichier arrête le job ici, avant tout transfert, en le nommant (#945).
+      - name: Ouvrir et trier l'archive
         id: archive
         run: |
           set -euo pipefail
           site="$RUNNER_TEMP/site"
-          mkdir -p "$site"
-          unzip -q "$RUNNER_TEMP/archive/tirelire-hebergement.zip" -d "$site"
-          # Rien que des fichiers et des dossiers : un lien symbolique ferait téléverser ce qu'il
-          # désigne sur cette machine, identifiants compris.
-          intrus="$(find "$site" ! -type f ! -type d -print -quit)"
-          if [ -n "$intrus" ]; then
-            echo "Pas d'aperçu : l'archive contient autre chose qu'un fichier ou un dossier (${intrus#"$site"/})." >&2
-            exit 1
-          fi
-          # Garde-fou, comme en production : ni configuration locale du relais ni paquets.
-          rm -f "$site/relais.config.php"
-          rm -f "$site/donnees/"*.jsonl
-          test -f "$site/index.html"
-          test -f "$site/relais.php"
-          test -f "$site/.htaccess"
+          bash apps/hebergement/trier-apercu.sh "$RUNNER_TEMP/archive/tirelire-hebergement.zip" "$site"
           # Le commit que porte la page assemblée (#141) : celui que l'aperçu en ligne doit servir.
           commit="$(sed -n 's/.*<meta name="tirelire-commit" content="\([0-9a-f]\{7,64\}\)".*/\1/p' "$site/index.html" | head -n 1)"
           if [ -z "$commit" ]; then
@@ -246,7 +236,7 @@ jobs:
             echo "### Aperçu de la PR #$NUMERO"
             echo
             if [ "${{ job.status }}" = success ]; then
-              echo "Déposé dans le sous-dossier \`pr-$NUMERO\` de la recette avec les scripts de \`main\`, et vérifié en ligne : il sert le commit \`${COMMIT::7}\`."
+              echo "Déposé dans le sous-dossier \`pr-$NUMERO\` de la recette avec les scripts, le relais et les réglages du serveur de \`main\`, et vérifié en ligne : il sert le commit \`${COMMIT::7}\`."
             else
               echo "Pas d'aperçu à jour : le diagnostic est dans le journal de ce job."
             fi
