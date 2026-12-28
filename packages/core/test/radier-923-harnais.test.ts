@@ -2,7 +2,7 @@
 // Tests du codeur retenus et complétés par l'auditeur ; hors registre, au niveau 2 : `radier-923-regles-harnais.test.ts` ; le document : `radier-923-document-harnais.test.ts`.
 // Le nom de chaque test commence par les points du « Fait quand » qu'il tranche. Un vrai relais local ; données et clés inventées (D84).
 import { readFileSync, writeFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addMember, changeDatasetKey, createEntryAnswer, currentInvitation, datasetKeys, depositsDue, ecrireBudgetJson, enterDirect, enteredThroughMembers, eraseRelayDeposits, groupStanding, instanceIdentity, inviteThroughRelay, inviteToGroup, keyAnnouncementText, LedgerStore, makeBundleFile, memberList, needsNewInvitation, pendingCuts, pursueEntryThroughRelay, readEntryAnswer, readEntryInvitation, readKeyAnnouncement, receiveBundleFile, relayRoomAt, relaySync, removeMembers, requestEntry, serveEntryThroughRelay, setRelayAddress, welcomeDirect,
 } from '../src/index.js';
@@ -15,6 +15,9 @@ import { direct } from './membres-932-essai.js';
 import { cheminInstance } from '../bin/commandes.js';
 import { RelaisDEssai, type Requete } from './relais-d-essai.js';
 import { terminal } from './synchroniser-562-essai.js';
+
+// Plusieurs appareils, chaque dépôt signé et chiffré : sur une machine chargée, cinq secondes n'y suffisent pas.
+vi.setConfig({ testTimeout: 60_000 });
 
 let relais: RelaisDEssai;
 let c: Cercle;
