@@ -865,8 +865,8 @@ Chemins : `packages/core/src/relais.ts`, `packages/core/src/copilote.ts`, `packa
   sur l'aperçu de la PR, constater que le dépôt a tourné avec les scripts de `main` et reste dans
   `<dossier>/pr-<numéro>` (#155) ; après la fusion, constater que `main` s'est déposé à la racine de
   la recette, vérifié en ligne, et que la production n'a pas été redéposée (#233).
-- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — un relais en `http://` hors de `localhost`, `127.0.0.1` et `[::1]`
-  est refusé avant toute requête, en disant quoi corriger : saisi, déjà retenu, ou reçu dans une invitation, à laquelle on
+- **Harnais** · `apps/web/test/relier-31-harnais.test.ts` — un relais en `http://` hors de `localhost` et `127.0.0.1`,
+  `[::1]` comprise (#948), est refusé avant toute requête, en disant quoi corriger : saisi, déjà retenu, ou reçu dans une invitation, à laquelle on
   peut répondre sans lui (#31, #67).
   Témoin rouge : « témoin rouge · un relais en http:// pris tel quel »
 

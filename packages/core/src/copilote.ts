@@ -5,7 +5,7 @@
  * Le réglage décrit l'instance (D58) : il se garde avec son état, à côté du fichier, jamais dedans. Rien ne
  * part sans accord pour l'adresse appelée (I7) : `sendToCopilot` le vérifie, et tout envoi passe par elle.
  */
-import { addressProblem, isThisMachine } from './adresse.js';
+import { addressProblem, isThisMachine, REFUS_IPV6 } from './adresse.js';
 import type { InstanceState, LedgerStore } from './store.js';
 
 /** Clé, dans l'état de l'instance, du réglage du copilote. */
@@ -39,6 +39,7 @@ export function copilotAddressProblem(address: string): string | undefined {
   const probleme = addressProblem(a);
   if (probleme === 'invalid') return 'Ce n’est pas l’adresse d’un service : elle commence par https://, ou par http:// pour un LLM qui tourne sur cet appareil. Copiez-la en entier, sans espace.';
   if (probleme === 'insecure') return 'Cette adresse commence par http:// : vos échanges y passeraient sans protection. Utilisez l’adresse en https:// de ce service ; http:// ne sert que pour un LLM qui tourne sur cet appareil même (localhost ou 127.0.0.1).';
+  if (probleme === 'ipv6') return REFUS_IPV6;
   if (/[?#]/.test(a)) return 'Cette adresse porte un « ? » ou un « # » : retirez-le, avec ce qui le suit. Une clé se donne dans son propre champ.';
   const { username, password } = new URL(a);
   if (username || password) return 'Cette adresse porte un identifiant ou un mot de passe : retirez ce qui précède « @ ». Une clé se donne dans son propre champ.';

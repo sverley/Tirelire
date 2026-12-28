@@ -8554,6 +8554,20 @@ export const INTERNES: readonly Interne[] = [
     ],
   },
   {
+    raison: 'afficher',
+    dit: 'le texte de l’offre et de la réponse du canal direct (#31, #948), que l’écran montre à copier ou en QR code',
+    fonctions: [
+      coeur.toBase64Url,
+    ],
+  },
+  {
+    raison: 'saisir',
+    dit: 'la lecture de l’offre ou de la réponse du canal direct que l’on colle ou scanne (#31, #948), qui refuse une écriture inexacte',
+    fonctions: [
+      coeur.fromBase64Url,
+    ],
+  },
+  {
     raison: 'exception',
     dit: 'la synchronisation directe, l’exception d’I12',
     fonctions: [
