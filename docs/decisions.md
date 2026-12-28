@@ -409,6 +409,26 @@ proposition (fenêtre close, compte connu au-delà) se signale avec elle : le me
 j'en suis » la montre, « à confirmer », avec les opérations proposées et « Confirmer », sauf ce que le Bilan dit déjà
 (occurrence d'ordre permanent, correction du flux qui nomme la même opération). Ni l'état ni les soldes ne changent.
 
+Amendé le 28 décembre 2026 (#951) : une opération arrivée hors de la fenêtre ne laisse pas dire « non reçue » l'occurrence
+qu'elle paie. Elle y **répond** quand, ensemble : elle est importée, du compte et du sens du flux ; elle peut encore
+reprendre une occurrence — ni verrouillée, ni « ponctuelle », ni déjà rapprochée — ; le motif du flux la reconnaît ; elle est
+datée au plus tard à la date de lecture, hors de la fenêtre, à quinze jours au plus de la date prévue ; aucune autre occurrence
+non reçue du flux n'est plus proche d'elle ; elle ne se propose à aucune autre occurrence. Son montant ne compte pas : un écart
+hors de la tolérance se dit avec elle. L'occurrence, la dernière du flux ou une plus ancienne, ne se dit plus « non
+reçue » : un seul message la nomme, avec chaque opération qui y répond, la plus proche d'abord, et offre de la reprendre cette
+fois seulement (D96). Quand la correction du flux la nomme et offre ce geste, elle parle seule. Son état ne change pas : l'opération n'est ni
+pointée ni proposée, l'occurrence n'est pas « à confirmer », et ni les soldes ni le rapport ne changent. Cela remplace,
+ci-dessus, « les deux se disent “non reçues” » : l'opération paie l'occurrence dont elle est la plus proche, et l'autre seule se dit
+« non reçue ». Quinze jours sont la demi-période d'un flux mensuel : au-delà, l'opération est plus près d'une autre
+occurrence, ou d'un autre fait. Ce qu'écarte l'hypothèse d'avant : seule la dernière occurrence échappait au « non reçu » à
+tort, qui revenait le mois suivant, et un montant hors de la tolérance le laissait dire aussitôt.
+
+Amendé le même jour (#951, sur #952) : quand plusieurs opérations se proposent pour une occurrence d'un flux sans motif, celles
+que le motif d'un autre flux vivant, du même compte et du même sens, reconnaît viennent après les autres, quelle que soit leur
+note, dans ce que les calculs retiennent comme dans l'ordre des options. Un libellé que l'utilisateur a donné à un autre flux dit
+plus sûrement d'où vient l'opération qu'une date ou un montant proches. Chacune reste proposée, aucune n'est rapprochée d'office ;
+une opération seule à se proposer se propose comme avant.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -3263,6 +3283,11 @@ et un flux « une seule fois » n'en font pas naître.
   reconnue est à une autre date, la proposition offre aussi de reprendre cette opération — elle est rapprochée de
   l'occurrence et marquée « ponctuelle » —, sans changer le flux. C'est le seul cas où une seconde réponse s'offre. Elle ne s'offre pas quand l'opération date d'avant la fenêtre
   et qu'une occurrence antérieure du flux n'est pas reçue (D12).
+  Amendé le 28 décembre 2026 (#951) : elle s'offre alors quand l'opération répond à la dernière occurrence, dont elle est la plus
+  proche (D12). La même réponse s'offre hors d'une proposition, à toute occurrence non reçue à laquelle une opération répond hors de
+  la fenêtre — plus ancienne que la dernière, à un montant hors de la tolérance, ou quand plusieurs opérations y répondent — : le
+  flux n'y est pas contredit de façon à le corriger, mais l'occurrence est payée. Et l'arrêt du flux ne se propose pas quand une
+  opération répond à sa dernière occurrence : elle est arrivée.
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.

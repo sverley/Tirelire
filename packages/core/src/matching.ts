@@ -967,7 +967,40 @@ export function proposeMatches(ledger: Ledger, from: ISODate, to: ISODate): Matc
     const { meilleur, distingue } = seDistingue(ceux);
     horsProposes.push(...(distingue ? [meilleur!] : ceux));
   }
-  const out = [...pris.sort(parNote), ...proposes.sort(parNote), ...horsProposes.sort(parNote), ...desSaisons];
+  const apres = reconnuesParUnAutreFlux(ledger, proposes);
+  proposes.sort((a, b) => Number(apres.has(a)) - Number(apres.has(b)) || parNote(a, b));
+  const out = [...pris.sort(parNote), ...proposes, ...horsProposes.sort(parNote), ...desSaisons];
+  return out;
+}
+
+/**
+ * Celles qui viennent après les autres quand plusieurs opérations se proposent pour une occurrence d'un flux sans
+ * motif (#951, D12) : l'opération que le motif d'un autre flux vivant, du même compte et du même sens, reconnaît est
+ * moins probable, quelle que soit sa note. Seule, ou quand toutes le sont, rien ne change.
+ */
+function reconnuesParUnAutreFlux<T extends MatchProposal>(ledger: Ledger, propositions: T[]): Set<T> {
+  const out = new Set<T>();
+  const flows = new Map(alive(ledger.plannedFlows).map((f) => [f.id, f]));
+  const parOccurrence = new Map<string, T[]>();
+  for (const p of propositions) {
+    if (readLabelPattern(flows.get(p.flowId)?.labelPattern)) continue;
+    const key = occurrenceKey(p.flowId, p.expectedDate);
+    parOccurrence.set(key, [...(parOccurrence.get(key) ?? []), p]);
+  }
+  const disputees = [...parOccurrence.values()].filter((ps) => ps.length > 1);
+  if (!disputees.length) return out;
+  const ops = new Map(ledger.operations.map((o) => [o.id, o]));
+  const lecteurs = [...flows.values()].flatMap((f) => {
+    const motif = readLabelPattern(f.labelPattern);
+    return motif ? [{ f, reconnait: labelMatcher(motif) }] : [];
+  });
+  for (const ps of disputees) {
+    const ailleurs = ps.filter((p) => {
+      const op = ops.get(p.operationId)!;
+      return lecteurs.some(({ f, reconnait }) => f.accountId === op.accountId && Math.sign(f.amount) === Math.sign(op.amount) && reconnait(op));
+    });
+    if (ailleurs.length < ps.length) for (const p of ailleurs) out.add(p);
+  }
   return out;
 }
 
@@ -1646,14 +1679,15 @@ export interface OccurrenceProposal extends MatchProposal {
  * opération par occurrence et au plus une occurrence par opération (D12, D88). Une reprise d'office est
  * retenue d'abord ; puis, de la mieux notée à la moins bien notée, une proposition l'est si ni son
  * opération ni son occurrence ne le sont déjà ; à note égale, l'opération la plus ancienne d'abord, puis
- * l'occurrence la plus ancienne. Rien ne se lie (principe 4.4, I10) : cela ne fait qu'éviter de compter
+ * l'occurrence la plus ancienne ; celles d'`apres` ne le sont qu'après toutes les autres (#951). Rien ne se lie (principe 4.4, I10) : cela ne fait qu'éviter de compter
  * deux fois, ou pas du tout, une opération dans le solde prévu. Rend les propositions retenues, par leur
  * opération et leur occurrence (`occurrenceKey`).
  */
-function propositionsRetenues(propositions: OccurrenceProposal[]): Set<OccurrenceProposal> {
+function propositionsRetenues(propositions: OccurrenceProposal[], apres: ReadonlySet<OccurrenceProposal>): Set<OccurrenceProposal> {
   const ordre = [...propositions].sort(
     (a, b) =>
       Number(b.auto) - Number(a.auto) ||
+      Number(apres.has(a)) - Number(apres.has(b)) ||
       parNote(a, b) ||
       a.operationDate.localeCompare(b.operationDate) ||
       a.expectedDate.localeCompare(b.expectedDate) ||
@@ -1674,7 +1708,7 @@ function propositionsRetenues(propositions: OccurrenceProposal[]): Set<Occurrenc
   return retenues;
 }
 
-/** L'ordre des options d'un doute (#539, point 6) : de la mieux notée à la moins bien notée, à note égale par date. */
+/** L'ordre des options d'un doute (#539, point 6) : de la mieux notée à la moins bien notée, à note égale par date. Celles que le motif d'un autre flux reconnaît suivent, dans le même ordre (`reconnuesParUnAutreFlux`, #951). */
 function parNoteDecroissante(a: { score: number; operationDate: ISODate; operationId: Id }, b: { score: number; operationDate: ISODate; operationId: Id }): number {
   return parNote(a, b) || a.operationDate.localeCompare(b.operationDate) || a.operationId.localeCompare(b.operationId);
 }
@@ -1703,7 +1737,7 @@ function empreinteDesPropositions(ledger: Ledger): unknown[] {
  * Les opérations qui se proposent pour chaque occurrence (#512, point 5), quelle que soit la raison de
  * la proposition — hors tolérance, flux sans motif, flux variable, doute de D12 —, quelle que soit leur
  * date : `proposeMatches` sur tout le grand livre, rangé par occurrence (`occurrenceKey`), de la mieux
- * notée à la moins bien notée, à note égale par date (#539, point 6), chacune disant si les calculs la
+ * notée à la moins bien notée, à note égale par date (#539, point 6 ; #951), chacune disant si les calculs la
  * retiennent (`propositionsRetenues`, #539, point 4). Une proposition qui reprendrait la saisie corrigeant
  * l'occurrence n'en dit rien : l'occurrence est déjà reprise par la saisie. Lu une fois par état du grand
  * livre.
@@ -1721,8 +1755,11 @@ function lirePropositionsDesOccurrences(ledger: Ledger): Map<string, OccurrenceP
     const empreinte = empreinteDesPropositions(ledger);
     if (c.empreinte.length === empreinte.length && c.empreinte.every((x, i) => x === empreinte[i])) return c.byKey;
   }
-  return proposalsByOccurrence(ledger, proposeMatches(ledger, toutesDates.from, toutesDates.to));
+  return proposalsByOccurrence(ledger, toutesLesPropositions(ledger));
 }
+
+/** Tout ce qui se propose, y compris par une saisie qui corrige l'occurrence. */
+const toutesLesPropositions = gardeParEtat((ledger: Ledger): MatchProposal[] => proposeMatches(ledger, toutesDates.from, toutesDates.to));
 
 /** `partie`, une partie d'un grand livre, se lira avec ce qui s'y propose, `byKey`, plutôt que de le relire (#823, point 15). */
 export function withProposalsOf(partie: Ledger, byKey: Map<string, OccurrenceProposal[]>): Ledger {
@@ -1739,13 +1776,15 @@ export function proposalsByOccurrence(ledger: Ledger, matches: MatchProposal[]):
     const op = ops.get(m.operationId)!;
     toutes.push({ ...m, operationDate: op.date, operationAmount: op.amount, retained: false });
   }
-  const retenues = propositionsRetenues(toutes);
+  const apres = reconnuesParUnAutreFlux(ledger, toutes);
+  const retenues = propositionsRetenues(toutes, apres);
   const byKey = new Map<string, OccurrenceProposal[]>();
   for (const p of toutes) {
+    p.retained = retenues.has(p);
     const key = occurrenceKey(p.flowId, p.expectedDate);
-    byKey.set(key, [...(byKey.get(key) ?? []), { ...p, retained: retenues.has(p) }]);
+    byKey.set(key, [...(byKey.get(key) ?? []), p]);
   }
-  for (const l of byKey.values()) l.sort(parNoteDecroissante);
+  for (const l of byKey.values()) l.sort((a, b) => Number(apres.has(a)) - Number(apres.has(b)) || parNoteDecroissante(a, b));
   return byKey;
 }
 
@@ -1774,6 +1813,8 @@ export interface FlowOccurrence {
   proposals?: OccurrenceProposal[];
   /** Ce qui reste attendu d'une saison à cette date (#626), à la place du montant du flux. */
   amount?: Cents;
+  /** Sur une occurrence `nonRecue`, là où elle se montre (`withOutsideWindow`) : les opérations qui y répondent hors de la fenêtre (#951). */
+  outsideWindow?: OutsideWindowOperation[];
 }
 
 /**
@@ -1859,7 +1900,7 @@ export function flowOccurrences(ledger: Ledger, flow: PlannedFlow, from: ISODate
 
 /**
  * Ce qui compte, parmi les occurrences d'un flux (D12, D88) — un seul calcul, pour le solde prévu
- * (`withPlannedOperations`) comme pour le bloc « Attendus, non reçus » (`missingFlows`) :
+ * (`withPlannedOperations`) comme pour ce qui n'est pas reçu (`notReceivedFlows`, `missingFlows`) :
  * - une occurrence reprise par une opération (son flux et sa date, `Operation.plannedFlowId` et
  *   `plannedDate`) ne compte plus, l'opération compte à sa place ;
  * - une occurrence à confirmer, pour laquelle les calculs retiennent une opération qui se propose
@@ -1891,8 +1932,111 @@ export function flowOccurrencesThatCount(
   return { counted, notReceived };
 }
 
-/** Occurrences de flux attendues, non reçues entre `from` et `asOf` (`flowOccurrencesThatCount`). */
+// ---------------------------------------------------------------------------
+// Arrivées hors de la fenêtre (#951)
+// ---------------------------------------------------------------------------
+
+/** Une opération répond à une occurrence non reçue à ce nombre de jours au plus de sa date : la demi-période d'un flux mensuel (#951, D12). */
+export const OUTSIDE_WINDOW_DAYS = 15;
+
+/** Une opération qui répond à une occurrence non reçue, hors de sa fenêtre (#951). */
+export interface OutsideWindowOperation {
+  operationId: Id;
+  operationLabel: string;
+  operationDate: ISODate;
+  operationAmount: Cents;
+  /** L'écart en jours, en valeur absolue, avec l'occurrence. */
+  days: number;
+  /** Le montant de l'opération moins celui du flux, quand il sort de sa tolérance. */
+  gap?: Cents;
+}
+
+/** Une occurrence non reçue à laquelle une opération répond, la plus proche en jours d'abord (#951). */
+export interface OutsideWindowFlow extends Omit<MissingFlow, 'proposals'> {
+  operations: OutsideWindowOperation[];
+}
+
+/**
+ * Les opérations qui répondent aux occurrences non reçues d'un flux entre `from` et `to`, lues à `asOf`, par date
+ * d'occurrence (#951, D12) : importée, du compte et du sens du flux, qui peut encore reprendre une occurrence, que le
+ * motif du flux reconnaît, datée au plus tard à `asOf`, hors de la fenêtre, à `OUTSIDE_WINDOW_DAYS` jours au plus,
+ * sans autre occurrence non reçue du flux plus proche d'elle, et qui ne se propose à aucune autre occurrence. Son
+ * montant ne compte pas. Rien ne se propose ni ne se lie : l'état de l'occurrence ne change pas.
+ */
+export function outsideWindowOperations(
+  ledger: Ledger,
+  flow: PlannedFlow,
+  from: ISODate,
+  to: ISODate,
+  asOf: ISODate,
+  proposals: Map<string, OccurrenceProposal[]> = occurrenceProposals(ledger),
+): Map<ISODate, OutsideWindowOperation[]> {
+  const out = new Map<ISODate, OutsideWindowOperation[]>();
+  const motif = readLabelPattern(flow.labelPattern);
+  if (!motif || !tracksOperations(ledger, flow.accountId)) return out;
+  // Une occurrence plus proche de l'opération est au plus à deux fois cette distance de celle qu'on lit.
+  const autour = 2 * OUTSIDE_WINDOW_DAYS;
+  const nonRecues = flowOccurrences(ledger, flow, addDays(from, -autour), addDays(to, autour), asOf, proposals).flatMap((o) => (o.status === 'nonRecue' ? [o.date] : []));
+  if (!nonRecues.some((d) => d >= from && d <= to)) return out;
+  const lu = lectureUnie(ledger);
+  const reconnait = labelMatcher(motif);
+  const { resumed } = occurrenceIndex(lu);
+  let propositions: MatchProposal[] | undefined;
+  for (const op of alive(lu.operations)) {
+    if (op.origin !== 'imported' || op.accountId !== flow.accountId || Math.sign(op.amount) !== Math.sign(flow.amount) || op.date > asOf) continue;
+    if (isLocked(op) || op.oneOff || resumesSomething(op) || resumed.has(op.id)) continue;
+    const jours = (d: ISODate) => Math.abs(diffDays(d, op.date));
+    const plusPres = Math.min(...nonRecues.map(jours));
+    if (plusPres > OUTSIDE_WINDOW_DAYS || plusPres <= flow.dateWindowDays || !reconnait(op)) continue;
+    for (const d of nonRecues) {
+      if (d < from || d > to || jours(d) !== plusPres) continue;
+      const cle = occurrenceKey(flow.id, d);
+      if ((propositions ??= toutesLesPropositions(ledger)).some((p) => p.operationId === op.id && occurrenceKey(p.flowId, p.expectedDate) !== cle)) continue;
+      const lue: OutsideWindowOperation = {
+        operationId: op.id,
+        operationLabel: op.label,
+        operationDate: op.date,
+        operationAmount: op.amount,
+        days: plusPres,
+        ...(amountWithinTolerance(flow, op.amount).ok ? {} : { gap: op.amount - flow.amount }),
+      };
+      out.set(d, [...(out.get(d) ?? []), lue]);
+    }
+  }
+  for (const l of out.values()) l.sort((a, b) => a.days - b.days || a.operationDate.localeCompare(b.operationDate) || a.operationId.localeCompare(b.operationId));
+  return out;
+}
+
+/** Ces occurrences d'un flux, celles qui ne sont pas reçues avec les opérations qui y répondent hors de la fenêtre (#951) : leur état ne change pas. */
+export function withOutsideWindow(ledger: Ledger, flow: PlannedFlow, occurrences: FlowOccurrence[], asOf: ISODate): FlowOccurrence[] {
+  const dates = occurrences.flatMap((o) => (o.status === 'nonRecue' ? [o.date] : []));
+  if (!dates.length) return occurrences;
+  const reponses = outsideWindowOperations(ledger, flow, dates[0]!, dates.at(-1)!, asOf);
+  return occurrences.map((o) => (o.status === 'nonRecue' && reponses.has(o.date) ? { ...o, outsideWindow: reponses.get(o.date)! } : o));
+}
+
+/** Les occurrences attendues, non reçues entre `from` et `asOf` auxquelles une opération répond hors de la fenêtre (#951) : elles se disent autrement que « non reçues ». */
+export function outsideWindowFlows(ledger: Ledger, from: ISODate, asOf: ISODate): OutsideWindowFlow[] {
+  return selonReponse(ledger, from, asOf).flatMap(({ m: { proposals: _, ...m }, operations }) => (operations ? [{ ...m, operations }] : []));
+}
+
+/** Occurrences de flux attendues, non reçues entre `from` et `asOf`, sauf celles auxquelles une opération répond hors de la fenêtre (`outsideWindowFlows`, #951). */
 export function missingFlows(ledger: Ledger, from: ISODate, asOf: ISODate): MissingFlow[] {
+  return selonReponse(ledger, from, asOf).flatMap(({ m, operations }) => (operations ? [] : [m]));
+}
+
+function selonReponse(ledger: Ledger, from: ISODate, asOf: ISODate): Array<{ m: MissingFlow; operations?: OutsideWindowOperation[] }> {
+  const toutes = notReceivedFlows(ledger, from, asOf);
+  const flows = new Map(ledger.plannedFlows.map((f) => [f.id, f]));
+  const parFlux = new Map([...new Set(toutes.map((m) => m.flowId))].map((id) => [id, outsideWindowOperations(ledger, flows.get(id)!, from, asOf, asOf)]));
+  return toutes.map((m) => {
+    const operations = parFlux.get(m.flowId)!.get(m.expectedDate);
+    return { m, ...(operations ? { operations } : {}) };
+  });
+}
+
+/** Toutes les occurrences de flux dont l'état est « attendue, non reçue » entre `from` et `asOf` (`flowOccurrencesThatCount`), qu'une opération y réponde hors de la fenêtre ou non. */
+export function notReceivedFlows(ledger: Ledger, from: ISODate, asOf: ISODate): MissingFlow[] {
   const out: MissingFlow[] = [];
   const accounts = new Set(alive(ledger.accounts).map((a) => a.id));
   const proposals = occurrenceProposals(ledger);

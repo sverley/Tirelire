@@ -223,6 +223,12 @@ export function resumeOccurrence(ledger: Ledger, operationId: Id, flowId: Id, da
   return surLectureUnie(ledger, (l) => resumeWith(l, occurrenceIndex(l), operationId, flowId, date));
 }
 
+/** « Reprendre cette fois seulement » (#836, #951) : la même reprise, et l'opération marquée « ponctuelle » (D22) ; le flux ne change pas. */
+export function resumeOccurrenceOnce(ledger: Ledger, operationId: Id, flowId: Id, date: ISODate): Patch {
+  const patch = resumeOccurrence(ledger, operationId, flowId, date);
+  return { ...patch, operations: patch.operations.map((o) => (o.id === operationId ? { ...o, oneOff: true } : o)) };
+}
+
 function resumeWith(ledger: Ledger, index: OccurrenceIndex, operationId: Id, flowId: Id, date: ISODate): Patch {
   const op = alive(ledger.operations).find((o) => o.id === operationId);
   const f = alive(ledger.plannedFlows).find((x) => x.id === flowId);

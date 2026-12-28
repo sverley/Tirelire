@@ -57,9 +57,9 @@ function base(flows: PlannedFlow[], operations: Operation[]): Ledger {
   l.operations.push(...operations);
   return l;
 }
-/** L'exemple du point 3 : une paie du 19/12, un flux du 25, une dépense du 28 par laquelle le relevé dépasse la fenêtre. */
+/** L'exemple du point 3, sous un libellé que le motif du flux ne reconnaît pas (sinon, elle répondrait hors de la fenêtre, #951) : une paie du 19/12, un flux du 25, une dépense du 28 par laquelle le relevé dépasse la fenêtre. */
 const paie = (plus: Operation[] = []) =>
-  base([salaire()], [op('paie-nov', '2026-11-25', euros(2500), { state: 'reconciled', plannedFlowId: 'f-salaire', plannedDate: '2026-11-25' }), op('paie', '2026-12-19', euros(2480)), op('courses', LECTURE, -euros(30)), ...plus]);
+  base([salaire({ labelPattern: 'SALAIRE' })], [op('paie-nov', '2026-11-25', euros(2500), { state: 'reconciled', plannedFlowId: 'f-salaire', plannedDate: '2026-11-25' }), op('paie', '2026-12-19', euros(2480)), op('courses', LECTURE, -euros(30)), ...plus]);
 
 /** L'exemple de #539, point 5, ramené au 15/12 : −140,00 se propose pour deux flux, un seul la retient. */
 function doute(): Ledger {

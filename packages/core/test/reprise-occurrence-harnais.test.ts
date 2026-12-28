@@ -30,6 +30,7 @@ import {
   emptyLedger,
   euros,
   missingFlows,
+  notReceivedFlows,
   occurrencesBetween,
   offeredFlows,
   operationsOfferedAFlow,
@@ -296,11 +297,11 @@ describe('[niveau 2] #445 · 7. ce que fait la reprise', () => {
     expect(proposeMatches(après, '2026-12-01', '2026-12-31').some((p) => p.flowId === 'f-paie' && p.expectedDate === '2026-12-25')).toBe(false);
     expect(dates(après, 'salaire-25', 'f-paie')).not.toContain('2026-12-25');
     expect(proposeMatches(après, '2026-12-01', '2026-12-31').some((p) => p.operationId === 'salaire-dec')).toBe(false);
-    // Sans opération, le 25 décembre serait attendu, non reçu au 31 ; repris, il ne l'est plus.
+    // Avant la reprise, le 25 décembre est attendu, non reçu au 31, et la paie du 19 y répond hors de la fenêtre (#951) ; repris, il ne l'est plus.
     const sans = budget();
-    expect(missingFlows(avecRelevé(sans), '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie' && m.expectedDate === '2026-12-25')).toBe(true);
+    expect(notReceivedFlows(avecRelevé(sans), '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie' && m.expectedDate === '2026-12-25')).toBe(true);
     const repris = applyPatchToLedger(sans, resumeOccurrence(sans, 'salaire-dec', 'f-paie', '2026-12-25'));
-    expect(missingFlows(avecRelevé(repris), '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie')).toBe(false);
+    expect(notReceivedFlows(avecRelevé(repris), '2026-12-01', '2026-12-31').some((m) => m.flowId === 'f-paie')).toBe(false);
   });
 
   it('l’opération compte à sa place dans le solde prévu (D88)', () => {

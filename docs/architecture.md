@@ -139,7 +139,8 @@ Dans le fichier, chaque table et chaque colonne porte le nom du domaine, la prop
    fenêtre (D12) se ferme sans être rapprochée avant la dernière opération importée de son compte (ou
    la date de lecture, si elle est antérieure ; `knownUntil`) non plus ; sur un compte sans suivi,
    chaque occurrence compte à sa date. Le même calcul fait le bloc « Attendus, non reçus » (`missingFlows`), seul
-   endroit où une occurrence non reçue se signale. Un virement proposé mais non enregistré n'a pas
+   endroit où une occurrence non reçue se signale, sauf celle à laquelle une opération répond hors de la
+   fenêtre, dite à part (`outsideWindowFlows`, D12, #951). Un virement proposé mais non enregistré n'a pas
    de flux et ne compte pas. Les lignes d'une période à venir et leurs écarts de placement (étapes
    2 à 4) se calculent sur ce même grand livre prévu : la dotation qu'une tirelire reçoit dans son
    solde prévu est celle que sa ligne demande. Les occurrences de l'ordre permanent (étape 5) et le
