@@ -37,11 +37,11 @@
   <svelte:element this={titre}>Protégez Tirelire sur cet appareil</svelte:element>
   {#if donnees}
     <div class="card accent">
-      <p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles.{#if !v.depuisReglages}{' '}Cet écran paraît parce que cette version de Tirelire les protège sur l’appareil, ce que les précédentes ne faisaient pas.{/if}</p>
+      <p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles.{#if !v.depuisReglages}{' '}Cet écran paraît parce que cette version de Tirelire peut les chiffrer sur l’appareil, ce que les précédentes ne faisaient pas.{/if}</p>
     </div>
   {/if}
   <ChoixDeLaPasskey {v} ailleurs={v.depuisReglages ? undefined : () => v.versAilleurs()}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
-  {#if v.sansPasskey?.raison === 'page' && !v.depuisReglages}<p class="small">Vous avez déjà Tirelire ailleurs ? Protégez d’abord cet appareil ; faites-le ensuite approuver par un autre, qui l’invite depuis son écran Synchronisation.</p>{/if}
+  {#if v.sansPasskey?.raison === 'page' && !v.depuisReglages}<p class="small">Vous avez déjà Tirelire ailleurs ? Ouvrez-le d’abord ici, protégé ou sans chiffrement ; faites-le ensuite approuver par un autre, qui l’invite depuis son écran Synchronisation.</p>{/if}
   {@render sEnPasser()}
 {:else if v.ecran === 'sans'}
   <h1>Sans chiffrement sur cet appareil</h1>
