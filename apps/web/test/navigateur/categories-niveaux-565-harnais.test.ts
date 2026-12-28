@@ -153,7 +153,8 @@ describe.skipIf(!navigateur)('[niveau 1] #565 · les niveaux de catégories à 3
     await choisirEtMesurer(page, 'Bilan, flux d’une série repérée');
 
     await allerÀ(page, 'Opérations');
-    await presser(page, 'main .actions button.primary');
+    // Par son nom : la carte d'un fichier ouvert en clair (#905) porte un bouton de plus au-dessus de l'écran.
+    expect(await cliquer(page, 'Actions sur ')).toBe(true);
     await choisirEtMesurer(page, 'Opérations, action groupée');
     await cliquer(page, 'Fermer');
     expect(await cliquer(page, SERIE)).toBe(true);

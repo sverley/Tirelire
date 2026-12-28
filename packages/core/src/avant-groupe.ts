@@ -18,7 +18,13 @@ import { keyReplacedMessage, readRequest, writeRequest } from './sync.js';
 export const needsGroup = (store: LedgerStore): boolean => !!datasetKey(store) && !holdsMemberList(store);
 
 const COMMENCER = 'Chaque appareil a maintenant son identité, ce qui permet d’en écarter un sans rien refaire sur les autres. Il faut pour cela approuver chacun une fois. Commencez sur un seul, et faites-y entrer les autres. Rien n’est perdu, ce que vous saisissez d’ici là non plus.';
-const DEJA_COMMENCE = 'Un autre de vos appareils a déjà commencé : faites-vous inviter par lui. Rien n’est perdu, ce que vous avez saisi ici non plus.';
+const DEJA_COMMENCE = 'Un autre de vos appareils a déjà commencé, ou changé la clé : faites-vous inviter par lui. Rien n’est perdu, ce que vous avez saisi ici non plus.';
+
+/**
+ * Un jeu d'avant dont la clé a été remplacée ailleurs (#965). Une instance ne sait pas si l'autre appareil est perdu : seul l'utilisateur le dit, et le groupe
+ * commence alors d'ici (`deviceLost`). L'ancien salon n'est ni à lire ni à prévenir : l'instance en a lu tout ce qui précédait l'annonce, qui l'a fermé.
+ */
+export const replacedElsewhere = (store: LedgerStore): boolean => needsGroup(store) && needsNewInvitation(store);
 
 /** Pourquoi ce jeu n'échange plus, et le remède ; absent s'il n'est pas d'avant. */
 export const groupNeededText = (store: LedgerStore): string | undefined => (!needsGroup(store) ? undefined : needsNewInvitation(store) ? DEJA_COMMENCE : COMMENCER);

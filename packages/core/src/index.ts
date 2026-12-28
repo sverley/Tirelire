@@ -55,17 +55,18 @@ export { awaitingRest, depositsDue, lastDepositRead, nextDeposit, openDeposits, 
 export { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 export { ENVELOPE_FORMAT, SIGNED_ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvitation, openMessage, relayRoom, relayRoomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
 export { instanceIdentity, type PublicIdentity } from './identite.js';
-export { addMember, enterGroup, memberList, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
+export { addMember, enterGroup, memberList, memberName, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
 export * from './relais-choisi.js';
 export { INVITATION_HASH, KEY_HASH } from './texte-code.js';
+export { fromBase64Url, toBase64Url } from './chiffrement.js';
 export {
   approveEntry, beginGroup, cancelEntryRequest, cancelInvitation, peutInviter, forgetExpiredInvitation, createEntryAnswer, datasetEffect, currentEntryRequest, currentInvitation, currentInvitationText, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText,
-  INVITATION_LIFE_MS, inviteToGroup, pendingEntryReplies, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, refuseEntry, requestEntry, welcomeDirect,
-  type DirectEntry, type DirectWelcome, type EntryAsking, type EntryInvitation, type EntryKind, type EntryRefusal, type EntryReply, type EntryReplyText, type EntryRequestView, type InvitationEffect, type InvitationView, type InviteOptions,
+  INVITATION_LIFE_MS, inviteToGroup, pendingEntryReplies, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, refuseEntry, requestedDataset, requestEntry, DEVICE_LOST_USELESS_TEXT, welcomeDirect,
+  type DirectEntry, type DirectWelcome, type EntryAsking, type EntryInvitation, type EntryKind, type EntryRefusal, type EntryReply, type EntryReplyText, type EntryRequestView, type HeldElsewhere, type InvitationEffect, type InvitationView, type InviteOptions,
 } from './entree.js';
 export { beginGroupThroughRelay, inviteThroughRelay, pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
 export {
-  cutNextText, dataSendings, entryAskingText, entryPending, entryRequestWarning, FIRST_INVITATION_WARNING, GROUP_KEY_CHANGE_TEXT, groupSendings, groupView, INVITATION_HARMLESS_TEXT, joinEntryText, memberName,
+  cutNextText, dataSendings, DEVICE_LOST_WARNINGS, entryAskingText, entryPending, entryRequestWarning, FIRST_INVITATION_WARNING, GROUP_KEY_CHANGE_TEXT, groupSendings, groupView, INVITATION_HARMLESS_TEXT, joinEntryText,
   numberInGroups, pendingReplies, removalTexts, removalWarning, syncGroup,
   type GroupSending, type GroupSyncOptions, type GroupSyncResult, type GroupView, type MemberView, type ReplyDue,
 } from './groupe.js';
@@ -79,9 +80,13 @@ export { dismissPasskeyArrivals, passkeyArrivals, type PasskeyArrival } from './
 export { enterByPasskey, findByPasskey, type EnterOptions, type FoundDataset, type HeldDataset, type PasskeyEffect, type PasskeyEntry, type PasskeyFinding, type PasskeyRefusal } from './entree-passkey.js';
 export { changeDatasetKey, datasetKeys, enteredThroughMembers, groupStanding, keyAnnouncementText, pendingCuts, readKeyAnnouncement, removeMembers, type GroupStanding, type KeyAnnouncementResult, type KeyChange, type PendingCut } from './radier.js';
 export type { WaitingAssistant } from './assistants.js';
-export type { AssistantReceipt, KeptVersion, LineValue, PartValue } from './copie.js';
-export { assistantChanges, planRollback, rollBack, type AssistantChange, type AssistantChanges, type ChangedLine, type KeptReason, type RollbackChoice, type RollbackPlan } from './retour.js';
-export { groupNeededText, needsGroup, pendingKeyNotices, refuseBeforeGroup, type KeyNotice } from './avant-groupe.js';
+export { addReceipts, KEPT_DAYS, type AssistantReceipt, type KeptVersion, type LineValue, type PartValue } from './copie.js';
+export { assistantChanges, planRollback, refuseRollback, rollBack, type AssistantChange, type AssistantChanges, type ChangedLine, type KeptReason, type RollbackChoice, type RollbackPlan } from './retour.js';
+export {
+  COMMAND_LINE_ADDRESS, LLM_AS_DEVICE_WARNING, LLM_ASKING_TEXT, LLM_INVITATION_TEXT, LLM_WARNINGS, llmChangeSummary, llmReceiptText, llmSetAsideText, llmWaitingText, readChange,
+  ROLLBACK_LIMITS, ROLLBACK_NEXT, ROLLBACK_STILL_THERE, ROLLBACK_SYNC_FIRST, rollbackEmptyText, rollbackIsEmpty, type ChangedColumn, type ChangeKind, type ChangeReading,
+} from './llm.js';
+export { groupNeededText, needsGroup, pendingKeyNotices, refuseBeforeGroup, replacedElsewhere, type KeyNotice } from './avant-groupe.js';
 export * from './echange.js';
 export * from './sauvegarde.js';
 export { direLaissees, MESSAGE_PROTEGEE } from './protection.js';

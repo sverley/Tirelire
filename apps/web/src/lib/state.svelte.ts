@@ -3,6 +3,7 @@
  * la date de calcul, et le plan dérivé.
  */
 import {
+  addReceipts,
   computePlan,
   datasetFileKeys,
   datasetOpeningKeys,
@@ -43,6 +44,8 @@ import {
   cancelEntryRequest,
   CLE_JEU_D_AVANT,
   currentEntryRequest,
+  requestedDataset,
+  type InvitationEffect,
   datasetEffect,
   groupView,
   memberList,
@@ -97,7 +100,7 @@ import {
   writeEcriture,
   reportPatterns,
 } from '@tirelire/core';
-import type { LedgerKey } from '@tirelire/core';
+import type { AssistantReceipt, LedgerKey } from '@tirelire/core';
 import { flushSync, tick } from 'svelte';
 import {
   brouillonDeLEcran,
@@ -138,6 +141,13 @@ import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
 import { perimerLesAdresses } from './retourNavigateur';
 import { nomDeLAppareil } from './nomDeLAppareil';
+
+/** Ce que des réceptions ont apporté de LLM, et que l'utilisateur n'a pas encore vu (#926). */
+export interface LlmRecu {
+  receipts: AssistantReceipt[];
+  setAside: number;
+}
+const RIEN_D_UN_LLM: LlmRecu = { receipts: [], setAside: 0 };
 import { Conversation } from './conversation.svelte';
 import { propositionsEcartees } from './propositionsEcartees.svelte';
 import { seriesEcartees } from './seriesEcartees.svelte';
@@ -150,6 +160,9 @@ export interface NomsDonnes {
   nom: string;
   nomDuSeul?: string | undefined;
 }
+
+/** Ce qui se dit d'une approbation qui ferait tenir deux fois le même jeu (#965). */
+export const dejaTenuDit = (nom: string): string => `Votre demande est approuvée, mais ces données sont déjà sur cet appareil : c’est votre jeu « ${nom} ». Rien n’y change.`;
 
 /** Ce que l'écran Synchronisation a encore à faire ou à dire, une fois ouvert un autre jeu pour une demande d'entrer (#299, #925). */
 export interface SuiteDeRejoindre {
@@ -240,6 +253,10 @@ class AppState {
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /** Ce que chaque LLM a changé dans ce qui a été reçu, et combien de lignes en ont été écartées (#926) : comme les conflits, le temps de la session. */
+  llmRecu = $state.raw<LlmRecu>(RIEN_D_UN_LLM);
+  /** Le LLM dont on demande ce qu'il a changé, d'un signal : Synchronisation l'ouvre dans la liste. */
+  llmAMontrer = $state<string | undefined>(undefined);
   /**
    * Les lignes modifiées des deux côtés qu'un échange a reçues, et n'écrit pas avant « Continuer » (#224). Elles ne
    * sont gardées nulle part : l'échange interrompu, le suivant les retrouve.
@@ -1313,11 +1330,12 @@ class AppState {
     this.lireDates();
   }
 
-  /** La demande a reçu sa réponse : ce qui se voit ici suit. Refusé, le jeu qu'elle avait ajouté s'en va. */
+  /** La demande a reçu sa réponse : ce qui se voit ici suit. Refusé, le jeu qu'elle avait ajouté s'en va ; de même si un autre tient ces données depuis, et c'est lui qui s'ouvre (#965). */
   async apresLaReponse(reponse: EntryReply): Promise<void> {
     if (!reponse.accepted) {
       this.lireDates();
-      return void (await this.quitterLeJeuAjoute(reponse.text));
+      const tenu = reponse.reason === 'held' ? this.jeuTenu(reponse.dataset) : undefined;
+      return void (await this.quitterLeJeuAjoute(tenu ? dejaTenuDit(tenu.nom) : reponse.text, tenu));
     }
     this.store.setLocal(CLE_JEU_D_AVANT, undefined);
     this.aReapprouver = reponse.toApproveAgain.map((n) => n || 'un appareil sans nom');
@@ -1334,12 +1352,12 @@ class AppState {
     return this.quitterLeJeuAjoute(dit);
   }
 
-  /** Le jeu ouvert est celui qu'une demande avait ajouté, elle ne vaut plus, et rien n'y est : il s'en va, et celui d'avant se rouvre (#925). */
-  private async quitterLeJeuAjoute(dit: string): Promise<boolean> {
+  /** Le jeu ouvert est celui qu'une demande avait ajouté, elle ne vaut plus, et rien n'y est : il s'en va, et celui d'avant se rouvre (#925), ou `vers`. */
+  private async quitterLeJeuAjoute(dit: string, vers?: Jeu): Promise<boolean> {
     const { store, jeu } = this;
     const avant = store.getLocal(CLE_JEU_D_AVANT);
     if (!avant || currentEntryRequest(store)) return false;
-    const autre = this.jeux.find((j) => j.id === avant) ?? this.jeux.find((j) => j.id !== jeu && !j.abime);
+    const autre = vers ?? this.jeux.find((j) => j.id === avant) ?? this.jeux.find((j) => j.id !== jeu && !j.abime);
     if (!store.isBlank() || memberList(store) || !autre) {
       store.setLocal(CLE_JEU_D_AVANT, undefined);
       return false;
@@ -1433,6 +1451,7 @@ class AppState {
     if (!this.tient(store)) return;
     this.reload();
     this.showConflicts(lu.conflicts);
+    this.noteLlm(lu);
     for (const h of lu.heard) this.noteClock(h.site, h.clockAhead);
   }
 
@@ -1449,6 +1468,16 @@ class AppState {
   /** Montre les conflits qu'une synchronisation vient de rendre. */
   showConflicts(conflicts: Conflict[]): void {
     if (conflicts.length) this.conflicts = [...this.conflicts, ...conflicts];
+  }
+
+  /** Une réception vient d'apporter ce que des LLM ont changé, ou d'en écarter des lignes : cela s'ajoute à ce qui n'est pas encore vu. */
+  noteLlm({ assistants = [], setAside = 0 }: { assistants?: AssistantReceipt[]; setAside?: number }): void {
+    if (assistants.length || setAside) this.llmRecu = { receipts: addReceipts(this.llmRecu.receipts, assistants), setAside: this.llmRecu.setAside + setAside };
+  }
+
+  /** L'utilisateur l'a vu. */
+  dismissLlm(): void {
+    this.llmRecu = RIEN_D_UN_LLM;
   }
 
   /**
@@ -1909,7 +1938,7 @@ class AppState {
     const store = this.opened?.store;
     try {
       // Ouvert, il n'est pas abîmé : ce qui le disait est remplacé, ou le sera dès que le navigateur l'enregistre.
-      return store ? { abime: undefined, dataset: store.datasetId, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store), cles: datasetFileKeys(store), clesDOuverture: datasetOpeningKeys(store) } : {};
+      return store ? { abime: undefined, dataset: store.datasetId, attend: store.isBlank() ? requestedDataset(store) : undefined, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store), cles: datasetFileKeys(store), clesDOuverture: datasetOpeningKeys(store) } : {};
     } catch {
       return {};
     }
@@ -1942,6 +1971,22 @@ class AppState {
       previous: !!f.takeover,
     }));
   }
+
+  /** Un autre jeu, encore vierge, qui demande déjà à entrer dans celui-là (#965). */
+  jeuQuiAttend(dataset: string): Jeu | undefined {
+    return this.jeux.find((j) => j.id !== this.jeu && j.attend === dataset);
+  }
+
+  /** Ce qu'une invitation pour ce jeu fera ici. */
+  effetDInvitation(dataset: string): InvitationEffect {
+    return datasetEffect(this.store, dataset, this.autresIdentites, this.jeuQuiAttend(dataset) ? [dataset] : []);
+  }
+
+  /** Un autre jeu de la page tient-il celui-là, à cet instant ? Il a pu arriver depuis que l'on a demandé à y entrer (#965). */
+  tenuAilleurs = async (dataset: string): Promise<boolean> => {
+    await this.relireLesJeux();
+    return this.autresIdentites.includes(dataset);
+  };
 
   /** L'assistant a des changements non validés : quitter ce jeu les abandonne, avec l'accord de l'utilisateur. */
   private accordPourPartir(): boolean {
@@ -2069,6 +2114,8 @@ class AppState {
     this.asOf = todayISO();
     this.switchTab('plan');
     this.conflicts = [];
+    this.llmRecu = RIEN_D_UN_LLM;
+    this.llmAMontrer = undefined;
     this.aLire?.abandonner();
     this.finDeLEchange = '';
     this.clocksAhead = [];
@@ -2210,7 +2257,7 @@ class AppState {
 
   /**
    * « Rejoindre » pour un autre jeu que celui qui est ouvert : celui-ci s'enregistre et ne change pas ; l'autre
-   * s'ouvre s'il est déjà tenu, ou se crée vierge à côté, et demande à entrer (D100, #925). Tenu, mais ouvert dans une autre
+   * s'ouvre s'il est déjà tenu, ou s'il attend déjà d'y entrer (#965), ou se crée vierge à côté, et demande à entrer (D100, #925). Tenu, mais ouvert dans une autre
    * page, il ne demande qu'une fois utilisé ici. La demande se poursuit dans son écran Synchronisation (`suite`).
    */
   rejoindreACote(parRelais: boolean, noms: NomsDonnes, parInternet = false): Promise<boolean> {
@@ -2222,9 +2269,9 @@ class AppState {
       const demander = (store: LedgerStore) => void requestEntry(store, invitation, { name: nomDeLAppareil(), relay: parRelais });
       await this.enBloc(async () => {
         await this.relireLesJeux();
-        const effet = datasetEffect(this.store, invitation.dataset, this.autresIdentites);
-        const tenu = this.jeuTenu(invitation.dataset);
-        if (effet === 'other' && tenu) await this.passerA(tenu.id, { preparer: demander, suite, invitation: texte });
+        const effet = this.effetDInvitation(invitation.dataset);
+        const tenu = effet === 'other' ? this.jeuTenu(invitation.dataset) : effet === 'waiting' ? this.jeuQuiAttend(invitation.dataset) : undefined;
+        if (tenu) await this.passerA(tenu.id, { preparer: demander, suite, invitation: texte });
         else if (effet === 'beside')
           await this.creerPuisOuvrir(noms, undefined, (store) => {
             demander(store);

@@ -20,11 +20,11 @@ import { closeNeed, firstPeriodFrom, isOnce } from './depense-unique.js';
 import { uuidv7 } from './ids.js';
 import {
   amountWithinTolerance, applyMatch, correctPlannedOperation, flowOccurrences, labelMatcher, occurrenceKey, occurrenceProposals, proposeInternalTransfers, proposeMatches,
-  readLabelPattern, tracksOperations, type FlowOccurrence, type Patch,
+  outsideWindowOperations, readLabelPattern, tracksOperations, type FlowOccurrence, type Patch,
 } from './matching.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, type Period } from './periods.js';
 import { resumeStandingOrderProposal } from './plan.js';
-import { offeredOperations, resumeOccurrence } from './reprise-occurrence.js';
+import { offeredOperations, resumeOccurrence, resumeOccurrenceOnce } from './reprise-occurrence.js';
 import { transferDoubts } from './retours-virement.js';
 import { carryOccurrences, openFlowVersion, stopSpread, writeIncome, writtenIncome, type SpreadTarget } from './revenu-reparti.js';
 import { isSeasonal } from './saison.js';
@@ -249,15 +249,16 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
     const recognizes = pattern ? labelMatcher(pattern) : () => false;
     const offered = offeredOperations(ledger, f.id, o.date).map((x) => x.operation);
     const recognized = offered.filter(recognizes);
+    const answers = outsideWindowOperations(ledger, f, o.date, o.date, today, proposals).get(o.date);
     if (recognized.length === 1) {
       const operation = recognized[0]!;
       if (operation.oneOff || operation.date > today || !outsideWindow(f, o, operation) || !amountWithinTolerance(f, operation.amount).ok || elsewhere(operation.id, occurrenceKey(f.id, o.date))) return undefined;
       const cut = cutAt(f, o, operation, need);
       const found = cut && corrected(f, base, operation, true, undefined, cut, need);
-      // Arrivée avant la fenêtre quand un manque plus ancien reste : elle paie plus probablement celui-là, « non reçu » se dit (#836).
-      return found && (earlierMissing && operation.date < o.date ? found : { ...found, x: { ...found.x, once: true } });
+      // Arrivée avant la fenêtre quand un manque plus ancien reste : elle paie plus probablement celui-là, « non reçu » se dit (#836), sauf si elle répond à celle-ci (#951).
+      return found && (earlierMissing && operation.date < o.date && !answers?.some((x) => x.operationId === operation.id) ? found : { ...found, x: { ...found.x, once: true } });
     }
-    if (recognized.length || offered.some((x) => amountWithinTolerance(f, x.amount).ok)) return undefined;
+    if (recognized.length || answers || offered.some((x) => amountWithinTolerance(f, x.amount).ok)) return undefined;
     return { x: { ...base, stopsOn: current.end, ...(need ? { needId: need.id } : {}) }, flow: f, ...(need ? { need } : {}) };
   }
 
@@ -375,9 +376,8 @@ export function acceptFlowAdjustment(ledger: Ledger, today: ISODate, flowId: Id)
 export function takeFlowOnce(ledger: Ledger, today: ISODate, flowId: Id): FlowAdjustmentWrite | undefined {
   const found = findAdjustments(ledger, today).find(({ x }) => x.flowId === flowId && x.once);
   if (!found) return undefined;
-  const { d, patch, written } = draft(ledger, today);
-  patch(match(ledger, found.x, found.operation!));
-  d.upsert('operations', { ...d.ledger.operations.find((o) => o.id === found.x.operationId)!, oneOff: true });
+  const { patch, written } = draft(ledger, today);
+  patch(resumeOccurrenceOnce(ledger, found.x.operationId!, flowId, found.x.occurrenceDate));
   return written();
 }
 

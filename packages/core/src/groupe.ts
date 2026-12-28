@@ -5,11 +5,13 @@
  */
 import { todayISO } from './dates.js';
 import { pendingKeyNotices } from './avant-groupe.js';
+import { waitingField, type WaitingAssistant } from './assistants.js';
 import { depositsDue } from './depots.js';
 import { currentEntryRequest, currentInvitation, repliesToHandOver, type EntryAsking, type EntryRequestView, type InvitationEffect, type InvitationView } from './entree.js';
 import { datasetKey, needsNewInvitation, relayRoomAt } from './enveloppe.js';
 import { hasIdentity, instanceIdentity } from './identite.js';
-import { entre, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, KIND_PASSKEY, lastSeen, memberList, type Member, type RemovedMember } from './membres.js';
+import { entre, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, KIND_PASSKEY, lastSeen, memberList, memberName, type Member, type RemovedMember } from './membres.js';
+import { LLM_AS_DEVICE_WARNING, LLM_ASKING_TEXT, llmRemovalText } from './llm.js';
 import type { ISODate } from './model.js';
 import { datasetKeys, groupStanding, handovers, pendingCuts, type GroupStanding, type PendingCut } from './radier.js';
 import { pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
@@ -20,10 +22,16 @@ import type { DataMessage } from './sync.js';
 /** Ce que la première invitation d'un jeu d'avant entraîne, à dire avant elle. */
 export const FIRST_INVITATION_WARNING = 'Vos autres appareils ne se synchroniseront plus avec ces données tant que vous ne les aurez pas approuvés, un par un, même si personne ne répond à cette invitation. Ils gardent tout, et ce qu’ils ont écrit viendra avec eux.';
 
+/** Ce que commencer sans l'appareil perdu fait, et ce qu'il ne rend pas, à dire avant (#965). */
+export const DEVICE_LOST_WARNINGS: readonly string[] = [
+  'À ne faire que si plus aucun appareil qui a la nouvelle clé ne peut inviter. Si l’un d’eux marche encore, c’est à lui de vous inviter.',
+  'Le groupe commence d’ici, avec ce que cet appareil tient. Ce que l’autre avait seul n’y est pas.',
+  'S’il revient, il se fait inviter d’ici, et ce qu’il avait écrit vient avec lui.',
+  'Vos autres appareils se font inviter d’ici aussi, un par un.',
+];
+
 // ── La liste ──────────────────────────────────────────────────────────────────────────────────
 
-/** Le nom d'un membre ou d'un demandeur, ou ce qui en tient lieu. */
-export const memberName = (name: string | undefined, kind: string = KIND_DEVICE): string => name || (kind === KIND_ASSISTANT ? 'un assistant sans nom' : kind === KIND_PASSKEY ? 'une passkey sans nom' : 'un appareil sans nom');
 
 /** Un membre du groupe, tel que la liste le montre. */
 export interface MemberView {
@@ -48,6 +56,8 @@ export interface MemberView {
 export interface ReplyDue {
   id: string;
   name: string;
+  /** Ce que l'invitation faisait de lui : `appareil`, ou `assistant`. */
+  kind: string;
   accepted: boolean;
   relay?: string;
 }
@@ -61,6 +71,8 @@ export interface GroupView {
   request?: EntryRequestView;
   replies: ReplyDue[];
   cuts: PendingCut[];
+  /** Les LLM dont des écritures attendent ici des données qui manquent (#924). */
+  waiting?: WaitingAssistant[];
   /** Ce qui tient l'instance hors du groupe, et ce qu'elle attend. */
   standing?: GroupStanding;
   /** Un membre a été radié et la clé a changé : l'annonce peut se donner à qui ne passe pas par le relais (`keyAnnouncementText`). */
@@ -91,13 +103,14 @@ export function groupView(store: LedgerStore): GroupView {
     ...(request ? { request } : {}),
     replies: pendingReplies(store),
     cuts: pendingCuts(store),
+    ...(list ? waitingField(store) : {}),
     ...(standing ? { standing } : {}),
     announceable: !!list && !standing && list.removed.length > 0 && isTrustedDevice(store) && datasetKeys(store).length > 1,
   };
 }
 
 /** Les réponses qui restent à remettre, chacune avec sa voie. */
-export const pendingReplies = (store: LedgerStore): ReplyDue[] => repliesToHandOver(store).map(({ to, name, accepted, relay }) => ({ id: to, name: memberName(name), accepted, ...(relay ? { relay } : {}) }));
+export const pendingReplies = (store: LedgerStore): ReplyDue[] => repliesToHandOver(store).map(({ to, name, kind = KIND_DEVICE, accepted, relay }) => ({ id: to, name: memberName(name, kind), kind, accepted, ...(relay ? { relay } : {}) }));
 
 // ── Ce que chaque geste dit ───────────────────────────────────────────────────────────────────
 
@@ -111,7 +124,9 @@ export const numberInGroups = (number: string): string => number.replace(/^(\d{4
 export function entryAskingText({ name, number, member, removed }: EntryAsking, kind: string = KIND_DEVICE): string {
   const qui = `« ${memberName(name, kind)} »`;
   if (removed) return `${qui} demande à entrer, mais il a été radié de ce groupe : il ne peut qu’être refusé. Il pourra ensuite demander de nouveau, avec une identité neuve.`;
-  return `${qui} demande à entrer ${kind === KIND_ASSISTANT ? 'comme assistant' : 'comme appareil : il lira et modifiera toutes les données, et pourra faire entrer et radier d’autres membres'}${member ? `. Il est déjà membre (${member})` : ''}. N’approuvez que si l’autre appareil montre le même nombre : ${number}. Sinon, refusez : rien ne lui est donné.`;
+  const deja = member ? ` Il est déjà membre${member === KIND_ASSISTANT ? ', comme LLM, et le reste' : ''}.` : '';
+  if (kind === KIND_ASSISTANT) return `${qui} demande à entrer comme LLM. ${LLM_ASKING_TEXT}${deja} N’approuvez que s’il donne le même nombre : ${number}. Sinon, refusez : rien ne lui est donné.`;
+  return `${qui} demande à entrer comme appareil : il lira et modifiera toutes les données, et pourra faire entrer et radier d’autres membres.${deja} N’approuvez que si l’autre appareil montre le même nombre : ${number}. Sinon, refusez : rien ne lui est donné. ${member === KIND_ASSISTANT ? '' : LLM_AS_DEVICE_WARNING}`.trim();
 }
 
 /** Ce que demander à entrer fait et ne fait pas, avant de le faire. `held` : l'instance tient déjà ce jeu. */
@@ -119,14 +134,14 @@ export function entryRequestWarning({ host, relay, held }: { host?: string | und
   const hote = host ? `« ${host} »` : 'l’appareil qui invite';
   return [
     `Cet appareil demandera à entrer dans le groupe ${host ? `de ${hote}` : 'de l’appareil qui invite'}. Il devra être approuvé là-bas : d’ici là, rien ne change ici, ni les données, ni la clé, ni le relais.`,
-    held ? 'Il tient déjà ces données : approuvé, il en gardera tout, et les deux appareils échangeront leurs changements.' : 'Il n’a encore aucune donnée : approuvé, il recevra toutes celles du groupe.',
+    held ? 'Il tient déjà ces données : approuvé, il en gardera tout, et les deux appareils échangeront leurs changements. Un LLM, lui, y serait refusé : il entre par un chemin neuf, où il n’y a pas encore de fichier.' : 'Il n’a encore aucune donnée : approuvé, il recevra toutes celles du groupe.',
     relay ? `Rien ne part encore : la demande partira par le relais ${relay}, à la synchronisation que vous validerez.` : `Rien ne part : la demande s’écrira dans un fichier, à donner à ${hote}.`,
   ].join(' ');
 }
 
 /**
  * Ce que « Rejoindre » fera, dans l'application, avant de le faire (#925) : qui invite, qu'il faudra être approuvé, et ce que deviennent les données.
- * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu ; `memberHere` : l'instance est déjà de ce groupe, et en direct il n'y a rien à approuver.
+ * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu, ou qui attend d'y entrer ; `memberHere` : l'instance est déjà de ce groupe, et en direct il n'y a rien à approuver.
  */
 export function joinEntryText(effect: InvitationEffect, { host, heldName, memberHere = false }: { host?: string | undefined; heldName?: string | undefined; memberHere?: boolean }): string {
   const qui = host ? `« ${host} »` : 'L’autre appareil';
@@ -135,6 +150,7 @@ export function joinEntryText(effect: InvitationEffect, { host, heldName, member
     key: 'Cet appareil tient déjà ces données : une fois approuvé, les deux échangeront leurs changements, et rien de ce que vous avez saisi ici n’est remplacé.',
     join: 'Cet appareil n’a encore aucune donnée : une fois approuvé, il recevra toutes celles de l’autre.',
     other: `C’est un autre jeu de données que celui qui est ouvert, et cet appareil le tient déjà${heldName ? ` : « ${heldName} »` : ''}. Il s’ouvrira, et une fois approuvé échangera ses changements avec l’autre appareil. Le jeu ouvert maintenant ne change pas.`,
+    waiting: `${heldName ? `Votre jeu « ${heldName} »` : 'Un de vos jeux'} attend déjà d’avoir ces données : il s’ouvrira, et la demande s’y fera avec cette invitation. Une fois approuvé, il recevra toutes les données de l’autre appareil. Le jeu ouvert maintenant ne change pas.`,
     beside: 'C’est un autre jeu de données : il s’ouvrira à côté de celui-ci, qui ne change pas. Une fois approuvé, il recevra toutes les données de l’autre appareil. Refusé ou annulé, il s’en ira.',
     refused: '',
   }[effect];
@@ -156,6 +172,7 @@ export function removalTexts({ name, kind }: { name: string; kind: string }): st
     `${nom} ne recevra plus rien, et plus rien n’en sera reçu, par aucune voie. S’il se synchronise encore, il apprendra qu’il est radié.`,
     'Vos autres appareils continuent : il n’y a rien à y refaire.',
     `Radier ne reprend pas ce qu’il a déjà : les données qu’il a reçues, les fichiers et les copies qui s’y trouvent. Ce qu’il a écrit et qui est déjà dans vos données y reste ; ce qu’il n’avait pas encore envoyé n’y entrera plus.`,
+    ...(kind === KIND_ASSISTANT ? [llmRemovalText([nom])] : []),
   ];
 }
 
@@ -172,6 +189,7 @@ const liste = (noms: readonly string[]) => noms.map((n) => `« ${n} »`).join(',
  */
 export function removalWarning(removed: ReadonlyArray<Nomme>, through: ReadonlyArray<Nomme>, passkeys: ReadonlyArray<Nomme & { id: string }> = []): string {
   const noms = (l: ReadonlyArray<Nomme>) => liste(l.map((m) => memberName(m.name, m.kind)));
+  const llm = removed.filter((m) => m.kind === KIND_ASSISTANT);
   const restent = passkeys.filter((p) => !removed.some((m) => m.id === p.id));
   if (removed.length && removed.every((m) => m.kind === KIND_PASSKEY)) {
     const s = removed.length > 1;
@@ -185,7 +203,8 @@ export function removalWarning(removed: ReadonlyArray<Nomme>, through: ReadonlyA
   }
   return [
     `Radier ${noms(removed)} : plus rien n’en sera reçu, et plus rien ne lui sera envoyé, par aucune voie. La clé change, et ceux qui restent reçoivent la nouvelle sans rien faire. Ce qu’il a déposé au relais est lu, puis effacé ; ce qu’il n’avait pas envoyé n’entre plus. S’il se synchronise encore, il apprend qu’il est radié, et par qui.`,
-    'Radier ne reprend pas les données qu’il a déjà reçues, ni les fichiers et les copies qu’il a, ni ce qu’un assistant, son fournisseur ou la conversation en ont gardé ; ce qu’il a écrit et qui est entré dans les données y reste.',
+    'Radier ne reprend pas les données qu’il a déjà reçues, ni les fichiers et les copies qu’il a ; ce qu’il a écrit et qui est entré dans les données y reste.',
+    ...(llm.length ? [llmRemovalText(llm.map((m) => `« ${memberName(m.name, m.kind)} »`))] : []),
     through.length ? `Il a fait entrer ${noms(through)}, qui ${through.length > 1 ? 'restent' : 'reste'} dans le groupe : ${through.length > 1 ? 'ils ne sont' : 'il n’est'} pas radié${through.length > 1 ? 's' : ''} avec lui, sauf si vous le demandez aussi.` : 'Il n’a fait entrer personne d’autre qui soit encore dans le groupe.',
     ...(restent.length && removed.some((m) => m.kind === KIND_DEVICE) ? [`S’il porte une passkey du groupe, il peut rentrer par elle : ${noms(restent)}. Pour l’en empêcher, radiez-la aussi.`] : []),
     ...(removed.some((m) => m.kind === KIND_PASSKEY) ? ['Par une passkey radiée, plus aucun appareil n’entrera.'] : []),
@@ -226,7 +245,7 @@ export function dataSendings(store: LedgerStore, relay: string, name?: string): 
       rows ? `${rows} ligne${rows > 1 ? 's' : ''}` : 'aucune ligne',
       ...(request ? ['une demande aux autres appareils'] : []),
       ...(members ? ['la liste des membres'] : []),
-      ...(copies ? ['ce que des assistants ont remplacé'] : []),
+      ...(copies ? ['ce que des LLM ont remplacé'] : []),
     ];
     envois.push({ relay, text: `À déposer aujourd’hui, chiffré : ${quoi.join(', ')}. Des réponses aux demandes des autres appareils, et ce qui aura été reçu d’eux, peuvent s’y ajouter.` });
   } else if (groupStanding(store)?.status === 'waiting') envois.push({ relay, text: `Rien n’y est déposé : la nouvelle clé s’y cherche. ${groupStanding(store)!.text}` });

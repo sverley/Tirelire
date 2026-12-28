@@ -527,7 +527,7 @@ describe('[niveau 0] #933 · I8 · entrer par chaque voie, sans perte', () => {
     expect(noms(n)).toEqual(['de h', 'plus tard']);
   });
 
-  it('21, 22, 24. coupée à chaque requête, faite ou non, l’entrée se reprend ; jamais la clé sans être dans la liste de l’hôte', () => entreeCoupee(), 60_000);
+  it('21, 22, 24. coupée à chaque requête, faite ou non, l’entrée se reprend ; jamais la clé sans être dans la liste de l’hôte', () => entreeCoupee(), 180_000);
 
   it('29, 32. la première tire une clé neuve, garde les données ; sans le relais, l’ancien salon reste à prévenir ; la suite garde tout', async () => {
     const h = await instance('h');

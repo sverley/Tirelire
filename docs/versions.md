@@ -142,13 +142,17 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      (`apps/web/test/groupe-925-harnais.test.ts`, au registre sous I7, I8, C2 et C8,
      `apps/web/test/navigateur/groupe-925-harnais.test.ts`, sous I7, et
      `packages/core/test/groupe-925-cli-harnais.test.ts`, sous C8), mettre à jour des appareils reliés par la `v0.5`
-     (`packages/core/test/avant-groupe-942-harnais.test.ts`, au registre sous I7, I8 et C8),
+     (`packages/core/test/avant-groupe-942-harnais.test.ts`, au registre sous I7, I8 et C8), même quand celui qui
+     en a changé la clé est perdu (`packages/core/test/appareil-perdu-965-harnais.test.ts`, au registre sous I8), ne
+     tenir de chaque jeu qu'une instance (`apps/web/test/une-instance-965-harnais.test.ts`, au registre sous I8),
      entrer par une passkey, au cœur (`packages/core/test/passkey-944-harnais.test.ts`, au registre sous I7 et I8, et
      `packages/core/test/passkey-944-document-harnais.test.ts`, sous I8),
      et par l'application (`apps/web/test/passkey-927-harnais.test.ts`, au registre sous I7, I8 et C5, et
      `apps/web/test/navigateur/passkey-927-harnais.test.ts`, sous I7),
      revenir en arrière sur ce qu'un LLM a changé (`packages/core/test/assistant-924-harnais.test.ts` et
-     `packages/core/test/assistant-924-document-harnais.test.ts`, au registre sous I8, I10 et C8 ; #921) ;
+     `packages/core/test/assistant-924-document-harnais.test.ts`, au registre sous I8, I10 et C8), l'autoriser,
+     lire ce qu'il a changé et le défaire, par l'écran et par la ligne de commande (`apps/web/test/llm-926-harnais.test.ts` et
+     `packages/core/test/llm-926-harnais.test.ts`, au registre sous I7, I8 et I10 ; #921) ;
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
      y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des
      modifications faites des deux côtés ; les chiffres sont les mêmes avant et après avoir protégé

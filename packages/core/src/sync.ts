@@ -732,7 +732,7 @@ export function importBundle(store: LedgerStore, bundle: StateBundle): BundleRes
 }
 
 const ASSISTANT_EN_AVANCE =
-  'Ce paquet vient d’un assistant, qui a écrit d’après des données que cet appareil n’a pas. Synchronisez d’abord avec un autre appareil, ou demandez-lui un paquet. Rien n’a été écrit.';
+  'Ce paquet vient d’un LLM, qui a écrit d’après des données que cet appareil n’a pas. Synchronisez d’abord avec un autre appareil, ou demandez-lui un paquet. Rien n’a été écrit.';
 
 // ── Le paquet par fichier : une enveloppe ─────────────────────────────────────────────────────
 

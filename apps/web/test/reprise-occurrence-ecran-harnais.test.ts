@@ -88,6 +88,13 @@ async function attendusNonRecus(): Promise<string[]> {
   await allerA('Opérations');
   return lignes;
 }
+/** Ce qui se dit de l'occurrence du 25 décembre quand une opération y répond hors de la fenêtre (#951) ; vide sinon. */
+async function horsDeLaFenetre(): Promise<string> {
+  await allerAuBilan('Où j’en suis');
+  const dit = tous('[data-hors-fenetre="f-paie|2026-12-25"]').map(t).join();
+  await allerA('Opérations');
+  return dit;
+}
 /** La première occurrence offerte dans ce conteneur. */
 const premiereOccurrence = (dans: Element) => dans.querySelector('.occurrence-offerte') as HTMLElement | null;
 /** Le choix du flux dans la section ou le panneau : la liste qui offre la paie. */
@@ -201,13 +208,16 @@ describe('[niveau 2] #445 · 4. depuis l’opération ouverte', () => {
 describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite', () => {
   it('la ligne dit ce qu’elle reprend, avec l’écart ; l’occurrence n’est plus attendue, non reçue ; défaite, l’opération reste verrouillée avec sa ventilation, l’occurrence se signale de nouveau et s’offre de nouveau', async () => {
     await ouvrirSur(budget());
-    expect(await attendusNonRecus(), 'le décor ne montre pas l’occurrence du 25 décembre attendue, non reçue').toContain(ATTENDU);
+    // Les paies du 19 et du 2 y répondent hors de la fenêtre : l'occurrence se dit avec elles, pas « non reçue » (#951).
+    expect(await attendusNonRecus()).not.toContain(ATTENDU);
+    expect(await horsDeLaFenetre(), 'le décor ne montre pas l’occurrence du 25 décembre').toContain('2 opérations sont arrivées hors de la fenêtre');
     await ouvrirLOperation('SALAIRE-DEC');
     await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.edit')!)!);
     // Aussitôt : la ligne, restée à l'écran malgré le filtre « Non traitées », dit ce qu'elle reprend.
     expect(t(ligne('SALAIRE-DEC'))).toContain(`rapprochée de « Paie » prévu le 25 déc. 2026 · écart ${fmt(-euros(20))}`);
     expect(geste('SALAIRE-DEC'), 'une opération qui reprend ne porte plus le geste').toBeUndefined();
     expect(await attendusNonRecus()).not.toContain(ATTENDU);
+    expect(await horsDeLaFenetre()).toBe('');
 
     await toutes();
     await ouvrirLOperation('SALAIRE-DEC');
@@ -216,8 +226,8 @@ describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite',
     expect(lu('salaire-dec').state).toBe('locked');
     expect(partsDe('salaire-dec')).toEqual(['cat-salaire']);
     expect(geste('SALAIRE-DEC'), 'défaite, l’occurrence s’offre de nouveau').toBeDefined();
-    // Sa fenêtre est passée au 5 janvier, sur un compte suivi : attendue, non reçue de nouveau.
-    expect(await attendusNonRecus()).toContain(ATTENDU);
+    // Sa fenêtre est passée au 5 janvier, sur un compte suivi : elle se signale de nouveau, avec la seule paie du 2 — celle du 19 est verrouillée (#951).
+    expect(await horsDeLaFenetre()).toContain('une opération est arrivée hors de la fenêtre, « SALAIRE-JAN »');
   });
 });
 

@@ -1,23 +1,19 @@
-/** #912, point 2 : une page appelle le relais de la machine même par `localhost`, quand l'adresse est `[::1]`, que ses règles ne savent pas nommer. */
+/** #912, point 2, repris par #948 : `http://[::1]`, qu'une règle de page ne sait pas nommer, ne s'appelle pas. */
 import { afterEach, expect, it, vi } from 'vitest';
-import { LedgerStore, relayAddress, relayRoomAt, relaySync } from '../src/index.js';
+import { LedgerStore, relayAddress, relaySync, setRelayAddress } from '../src/index.js';
 import { relier } from './jeu-d-essai.js';
 import initSqlJs from 'sql.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
-it.each([true, false])('[niveau 4] dans une page : %s ; l’adresse retenue ne change pas', async (page) => {
+it.each([true, false])('[niveau 4] dans une page : %s ; un relais retenu en [::1] se refuse sans requête, et reste retenu', async (page) => {
   const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'a' });
   relier(store);
-  const appels: string[] = [];
-  let depots = 0;
+  const appels = vi.fn();
   if (page) vi.stubGlobal('document', {});
-  vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-    appels.push(new URL(url).origin);
-    return Response.json(init?.method === 'POST' ? { id: ++depots, generation: 'g' } : { latest: depots, ...(depots ? { generation: 'g', oldest: 1 } : {}), records: [] }, { status: init?.method === 'POST' ? 201 : 200 });
-  });
+  vi.stubGlobal('fetch', appels);
   const url = 'http://[::1]:8787';
-  await relaySync(store, { url });
-  expect(new Set(appels)).toEqual(new Set([page ? 'http://localhost:8787' : url]));
-  expect([relayAddress(store), relayRoomAt(store, url).url.startsWith(url)]).toEqual([url, true]);
+  setRelayAddress(store, url);
+  await expect(relaySync(store, { url })).rejects.toThrow('écrivez http://localhost à la place');
+  expect([appels.mock.calls.length, relayAddress(store)]).toEqual([0, url]);
 });

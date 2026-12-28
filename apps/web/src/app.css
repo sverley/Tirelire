@@ -116,6 +116,11 @@ html:has(.ouvrir-copilote) { --copilote-hauteur: 60px; }
   .signal-titre { gap: 4px; }
   .signal-gestes .btn.small { padding-inline: 6px; }
 }
+/* À 375 px et moins, chacun des deux gestes d'un même signal prend la largeur de son mot le plus long : « Saisie manuelle »
+   s'écrit sur deux lignes, et le titre garde les deux siennes, même en caractères larges (#279, #971). */
+@media (max-width: 375px) {
+  .signal-gestes .btn.small:not(:only-child) { width: min-content; line-height: 1.3; overflow-wrap: normal; }
+}
 .signal-detail { border-top: 1px dashed var(--line); margin-top: 4px; padding: 8px 0 4px; font-size: 13px; }
 .signal-detail p { margin: 0 0 6px; }
 .signal-detail .actions { margin: 8px 0 0; }

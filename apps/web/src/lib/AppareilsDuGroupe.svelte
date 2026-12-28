@@ -1,13 +1,20 @@
 <script lang="ts">
-  /** Les appareils du groupe (#925) et ses passkeys (#927) : la liste, ce que la passkey d'ici y fait, radier l'un d'eux, et ce qui reste à couper ou à annoncer. */
-  import { untrack } from 'svelte';
-  import { enteredThroughMembers, FormatRefused, keyAnnouncementText, memberList, memberName, removalTexts, removeMembers, type MemberView } from '@tirelire/core';
+  /**
+   * Les appareils du groupe (#925), ses passkeys (#927) et ses LLM (#926) : la liste, ce que la passkey d'ici y fait, ce qu'un LLM a changé et comment y
+   * revenir, radier l'un d'eux, et ce qui reste à couper ou à annoncer.
+   */
+  import { tick, untrack } from 'svelte';
+  import { assistantChanges, enteredThroughMembers, FormatRefused, llmChangeSummary, keyAnnouncementText, memberList, memberName, removalTexts, removeMembers, type AssistantChanges, type MemberView } from '@tirelire/core';
   import { demanderLaPasskey } from './passkey';
   import { app } from './state.svelte';
   import Confirmer from './Confirmer.svelte';
+  import LignesChangees from './LignesChangees.svelte';
+  import RetourEnArriere from './RetourEnArriere.svelte';
+  import { nomsDuProjet } from './enMots';
+  import { shortDate } from './format';
 
-  /** `couper` fait partir ce qui attend au relais ; `copier` met un texte dans le presse-papiers et le dit. */
-  let { couper, copier }: { couper: () => Promise<void>; copier: (texte: string, fait: string) => Promise<void> } = $props();
+  /** `couper` fait partir ce qui attend au relais ; `copier` met un texte dans le presse-papiers et le dit ; `synchroniser` : par le relais, s'il y en a un. */
+  let { couper, copier, synchroniser }: { couper: () => Promise<void>; copier: (texte: string, fait: string) => Promise<void>; synchroniser?: (() => Promise<void>) | undefined } = $props();
 
   const jour = (d: number | Date) => new Date(d).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
   const heure = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
@@ -28,7 +35,10 @@
   const ici = $derived(membres.find((m) => m.here)?.id);
   const estPasskey = (m: { kind: string }) => m.kind === 'passkey';
   const passkeys = $derived(membres.filter(estPasskey));
-  const peutRadier = $derived(!app.groupe.standing || app.groupe.standing.status === 'closed');
+  const estLlm = (m: { kind: string }) => m.kind === 'assistant';
+  /** Un LLM ne radie personne et ne revient sur rien : si cet appareil en est un, la liste ne fait que se lire. */
+  const jeSuisUnLlm = $derived(membres.some((m) => m.here && estLlm(m)));
+  const peutRadier = $derived(!jeSuisUnLlm && (!app.groupe.standing || app.groupe.standing.status === 'closed'));
   const visee = $derived(membres.find((m) => m.id === cible));
   /** Ceux qu'ont fait entrer celui que l'on radie et les passkeys cochées. D'un appareil, les passkeys se demandent à part. */
   const venusParLui = $derived.by(() => {
@@ -40,7 +50,7 @@
   const avec = $derived(venusParLui.filter((m) => avecLui.includes(m.id)));
   /** Un appareil radié rentrerait sans approbation par une passkey qui reste : celles qu'il a fait entrer se montrent d'abord. */
   const aDemander = $derived.by(() => {
-    if (!visee || (estPasskey(visee) && !avec.length)) return [];
+    if (!visee || ((estPasskey(visee) || estLlm(visee)) && !avec.length)) return [];
     const parEux = new Set([visee.id, ...avec.map((m) => m.id)]);
     const reste = passkeys.filter((p) => p.id !== visee.id);
     const siennes = (p: MemberView) => !!p.enteredBy && parEux.has(p.enteredBy.id);
@@ -68,7 +78,46 @@
     return m.enteredBy ? `Approuvé par ${qui}` : 'Approuvé par un appareil qui n’est plus là';
   }
 
+  // --- Ce que les LLM ont changé (#926) ---------------------------------------------------------
+  const ids = $derived(membres.map((m) => m.id).join());
+  /** Ce qui n'a pas été récrit depuis, de chaque LLM encore là ou non : relu quand les données ou le groupe changent. */
+  const changements = $derived.by(() => {
+    void app.ledger;
+    void ids;
+    return new Map(assistantChanges(app.store).map((c) => [c.id, c]));
+  });
+  /** Ceux qui ne sont plus du groupe, et sur qui il reste de quoi revenir. */
+  const partis = $derived([...changements.values()].filter((c) => c.gone && c.oldest !== undefined));
+  const nommer = $derived(nomsDuProjet(app.ledger));
+  /** Le LLM dont le détail est ouvert, et celui sur qui l'on revient. */
+  let detail = $state<string | undefined>(undefined);
+  let retour = $state.raw<AssistantChanges | undefined>(undefined);
+  /** Demandé d'un signal : son détail s'ouvre, et se montre. */
+  $effect(() => {
+    const id = app.llmAMontrer;
+    if (id === undefined) return;
+    untrack(() => {
+      app.llmAMontrer = undefined;
+      detail = id;
+      void tick().then(() => document.getElementById(`change-${id}`)?.scrollIntoView({ block: 'start' }));
+    });
+  });
+  const combienDit = (c: AssistantChanges) => {
+    const { lines, lastDay } = llmChangeSummary(c);
+    return lines ? `${lines} ligne${lines > 1 ? 's' : ''} changée${lines > 1 ? 's' : ''} par lui et pas récrite${lines > 1 ? 's' : ''} depuis, la dernière le ${shortDate(lastDay!)}.` : 'Aucune ligne changée par lui qui n’ait été récrite depuis.';
+  };
+  function revenir(c: AssistantChanges) {
+    renoncer();
+    detail = undefined;
+    retour = c;
+  }
+  function radierLeLlm(id: string) {
+    const m = membres.find((x) => x.id === id);
+    if (m) viser(m);
+  }
+
   function viser(m: MemberView) {
+    retour = undefined;
     [cible, avecLui, passkeysCochees, porte, aConfirmer, dit, ailleurs] = [m.id, [], [], '', false, '', []];
   }
   function renoncer() {
@@ -77,16 +126,17 @@
   async function radier() {
     const elles = passkeysRadiees.map(({ id, name }) => ({ id, name }));
     const ids = [...new Set([cible!, ...avec.map((m) => m.id), ...elles.map((p) => p.id)])];
+    const natures = new Map(membres.map((m) => [m.id, m.kind]));
     const { removed } = removeMembers(app.store, ids);
     app.lireDates();
     const feminin = elles.length === ids.length;
-    const noms = removed.map((m) => `« ${memberName(m.name, feminin ? 'passkey' : undefined)} »`).join(', ');
+    const noms = removed.map((m) => `« ${memberName(m.name, natures.get(m.id))} »`).join(', ');
     renoncer();
     dit = `${noms} : radié${feminin ? 'e' : ''}${removed.length > 1 ? 's' : ''}. Vos autres appareils n’ont rien à refaire.`;
     if (elles.length) ailleurs = await app.jeuxOuElleEntre(elles).catch(() => []);
     if (!app.relais) return;
     await couper();
-    if (!app.groupe.cuts.length && !feminin) dit += ' La coupure est finie : plus rien de ces données ne lui est accessible au relais.';
+    if (!app.groupe.cuts.length && !feminin) dit += ` La coupure est finie : plus rien de ces données ne ${removed.length > 1 ? 'leur' : 'lui'} est accessible au relais.`;
     // La passkey en mémoire met aussitôt le trousseau hors de portée ; ouvert par le code, cela attend qu'elle soit donnée.
     await app.suivreLaPasskey();
     if (app.passkeys.statut?.waiting.length) dit += ' Ce que le relais garde pour votre passkey changera quand vous la donnerez : voyez ce qui en est dit plus haut.';
@@ -126,23 +176,61 @@
   }
 </script>
 
+{#snippet ceQuIlAChange(c: AssistantChanges)}
+  {@const nom = memberName(c.name, 'assistant')}
+  <div class="actions gestes" id={`change-${c.id}`}>
+    {#if c.lines.length}<button class="btn small" aria-expanded={detail === c.id} aria-label={`Ce que ${nom} a changé`} onclick={() => (detail = detail === c.id ? undefined : c.id)}>Ce qu’il a changé</button>{/if}
+    {#if peutRadier || c.gone}<button class="btn small" aria-label={`Revenir en arrière sur ${nom}`} onclick={() => revenir(c)}>Revenir en arrière</button>{/if}
+    {#if !c.gone && peutRadier}<button class="btn small" aria-label={`Radier ${nom}`} onclick={() => radierLeLlm(c.id)}>Radier</button>{/if}
+  </div>
+  {#if detail === c.id}
+    {#if c.lines.length}
+      <LignesChangees lignes={c.lines.map(({ before, now, day, ...l }) => ({ ...l, avant: before, apres: now, jour: day }))} {nommer} />
+    {:else}<p class="small" role="status">Rien de ce qu’il a changé n’est resté tel quel : tout a été récrit depuis, ou défait.</p>{/if}
+  {/if}
+{/snippet}
+
 <div class="card">
+  {#if jeSuisUnLlm}<p class="small" style="margin-top:0" role="status"><strong>Cet appareil est entré ici comme un LLM</strong> : il lit et modifie ces données, mais n’invite ni ne radie personne. S’il est à vous, radiez-le depuis un autre appareil, puis invitez-le par « Inviter un autre appareil ».</p>{/if}
   <ul class="liste">
     {#each app.groupe.members ?? [] as m (m.id)}
       <li>
         <div class="qui">
-          <strong>{m.name}</strong>{m.here ? ' · cet appareil' : ''}{estPasskey(m) ? ' · une passkey' : m.kind === 'appareil' ? '' : ' · autre chose qu’un appareil'}{m.id === app.passkeys.ici ? ' · celle de cet appareil' : app.passkeys.anciennes.includes(m.id) ? ' · d’une protection d’avant de cet appareil' : ''}
+          <strong>{m.name}</strong>{m.here ? ' · cet appareil' : ''}{estPasskey(m) ? ' · une passkey' : estLlm(m) ? ' · un LLM' : m.kind === 'appareil' ? '' : ' · autre chose qu’un appareil'}{m.id === app.passkeys.ici ? ' · celle de cet appareil' : app.passkeys.anciennes.includes(m.id) ? ' · d’une protection d’avant de cet appareil' : ''}
           <div class="small muted">
             {origine(m)}, le {jour(new Date(`${m.enteredOn}T12:00:00`))}.
             {#if !m.here && !estPasskey(m)}{m.lastSeen === undefined ? 'Pas encore vu d’ici.' : `Vu d’ici le ${jour(m.lastSeen)} à ${heure(m.lastSeen)}.`}{/if}
+            {#if changements.has(m.id)}<div>{combienDit(changements.get(m.id)!)}</div>{/if}
           </div>
+          {#if changements.has(m.id)}{@render ceQuIlAChange(changements.get(m.id)!)}{/if}
         </div>
-        {#if !m.here && peutRadier}<button class="btn small" aria-label={`Radier ${m.name}`} onclick={() => viser(m)}>Radier</button>{/if}
+        {#if !m.here && peutRadier && !estLlm(m)}<button class="btn small" aria-label={`Radier ${m.name}`} onclick={() => viser(m)}>Radier</button>{/if}
       </li>
     {/each}
   </ul>
-  <p class="small muted" style="margin-bottom:0">« Vu d’ici » ne dit que ce que cet appareil a vu : un autre peut s’être synchronisé sans lui. Un appareil qui ne sert plus reste dans la liste jusqu’à ce que vous le radiiez.</p>
+  <p class="small muted" style="margin-bottom:0">« Vu d’ici » ne dit que ce que cet appareil a vu : un autre peut s’être synchronisé sans lui. Un appareil{membres.some(estLlm) ? ' ou un LLM' : ''} qui ne sert plus reste dans la liste jusqu’à ce que vous le radiiez.</p>
 </div>
+
+{#if partis.length}
+  <section class="card" aria-label="LLM qui ne sont plus du groupe">
+    <p class="small" style="margin-top:0"><strong>Ils ne sont plus du groupe, et l’on peut encore revenir sur ce qu’ils ont changé.</strong></p>
+    <ul class="liste">
+      {#each partis as c (c.id)}
+        <li>
+          <div class="qui">
+            <strong>{memberName(c.name, 'assistant')}</strong> · un LLM, plus dans le groupe
+            <div class="small muted">{combienDit(c)}</div>
+            {@render ceQuIlAChange(c)}
+          </div>
+        </li>
+      {/each}
+    </ul>
+  </section>
+{/if}
+{#if retour}
+  {@const r = retour}
+  {#key r.id}<RetourEnArriere de={r} radier={peutRadier && membres.some((m) => m.id === r.id) ? () => radierLeLlm(r.id) : undefined} {synchroniser} fermer={() => (retour = undefined)} />{/key}
+{/if}
 
 {#if !app.groupe.standing && app.parPasskey}
   {@const p = app.passkeys}
@@ -205,7 +293,7 @@
       <Confirmer quoi={`Radier « ${visee.name} »${combien ? ` et ${combien} autre${combien > 1 ? 's' : ''}` : ''}.`} faire={radier} {renoncer} />
     {:else}
       <div class="actions" style="margin-bottom:0">
-        <button class="btn primary" onclick={() => (aConfirmer = true)} disabled={!repondu}>{estPasskey(visee) && !combien ? 'Radier cette passkey' : combien ? (avec.length && !passkeysRadiees.length ? 'Radier ces appareils' : 'Tout radier') : 'Radier cet appareil'}</button>
+        <button class="btn primary" onclick={() => (aConfirmer = true)} disabled={!repondu}>{estPasskey(visee) && !combien ? 'Radier cette passkey' : estLlm(visee) && !combien ? 'Radier ce LLM' : combien ? (avec.length && !passkeysRadiees.length ? 'Radier ces appareils' : 'Tout radier') : 'Radier cet appareil'}</button>
         <button class="btn" onclick={renoncer}>Renoncer</button>
       </div>
       {#if !repondu}<p class="small muted" style="margin-bottom:0">{porte === 'oui' ? 'Cochez au moins une passkey, ou répondez « Non ».' : 'Répondez d’abord à la question.'}</p>{/if}
@@ -235,9 +323,12 @@
 <style>
   .liste { list-style: none; margin: 0; padding: 0; }
   .liste li { display: flex; gap: 10px; align-items: flex-start; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid var(--line, #ddd); }
-  .qui { min-width: 0; overflow-wrap: anywhere; }
-  .liste .btn { flex: none; }
+  .qui { min-width: 0; flex: 1 1 auto; overflow-wrap: anywhere; }
+  .liste li > .btn { flex: none; }
+  .gestes { margin: 8px 0 0; scroll-margin-top: 80px; }
   summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  summary::before { content: '▸'; margin-right: 8px; }
+  details[open] > summary::before { content: '▾'; }
   fieldset { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
   .case { display: flex; align-items: center; gap: 8px; min-height: 44px; overflow-wrap: anywhere; }
 </style>

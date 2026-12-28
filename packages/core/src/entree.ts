@@ -11,8 +11,8 @@
  */
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
-import { drawGroupKey } from './avant-groupe.js';
-import { forgetQuittedGroup, groupStanding, inconnusDUnRadie, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement, without } from './radier.js';
+import { drawGroupKey, replacedElsewhere } from './avant-groupe.js';
+import { forgetQuittedGroup, groupStanding, inconnusDUnRadie, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, nomOuLLM, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement, without } from './radier.js';
 import { requestUnanswered } from './depots.js';
 import { deviceName } from './echange.js';
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, keyId, needsNewInvitation, noteReplacedFingerprints, openSigned, roomAt, sealSigned, type Envelope, type RelayRoom } from './enveloppe.js';
@@ -51,7 +51,7 @@ export const ENTRY_ROOM_CLOSED_TEXT = 'Cette invitation ne mène plus à rien : 
 type Objet = Record<string, unknown>;
 const estUnObjet = (v: unknown): v is Objet => !!v && typeof v === 'object' && !Array.isArray(v);
 
-function lire<T>(store: LedgerStore, cle: string): T | undefined {
+function lire<T>(store: Pick<LedgerStore, 'getLocal'>, cle: string): T | undefined {
   try {
     return (JSON.parse(store.getLocal(cle) ?? '') as T | null) ?? undefined;
   } catch {
@@ -101,15 +101,19 @@ export function readEntryInvitation(texte: string): EntryInvitation {
 
 /**
  * Ce qu'entrer fera ici : `key`, l'instance tient déjà ce jeu ; `join`, elle est vierge et entre dans le jeu ; `refused`, elle tient un autre
- * jeu. L'application qui peut tenir plusieurs jeux (#299) ne refuse pas : `other`, elle en tient déjà une instance, qui s'ouvre ; `beside`, elle
- * ne le tient pas, et l'ouvre à côté.
+ * jeu. L'application qui peut tenir plusieurs jeux (#299) ne refuse pas : `other`, elle en tient déjà une instance, qui s'ouvre ; `waiting`, un de ses
+ * jeux, encore vierge, attend déjà d'y entrer, et s'ouvre (#965) ; `beside`, elle ne le tient pas, et l'ouvre à côté.
  */
-export type InvitationEffect = 'key' | 'join' | 'refused' | 'other' | 'beside';
+export type InvitationEffect = 'key' | 'join' | 'refused' | 'other' | 'waiting' | 'beside';
 
-/** Ce qu'entrer dans ce jeu ferait ici. `others` : les identités des autres jeux que l'application tient ; sans lui, un fichier seul, qui ne peut rien ouvrir à côté de lui. */
-export function datasetEffect(store: LedgerStore, dataset: string, others?: readonly string[]): InvitationEffect {
+/** Le jeu où cette instance demande à entrer, sans réponse lue ni annulation, même passé les dix minutes. */
+export const requestedDataset = (store: Pick<LedgerStore, 'getLocal'>): string | undefined => lire<Demande>(store, CLE_DEMANDE_ENTREE)?.dataset;
+
+/** Ce qu'entrer dans ce jeu ferait ici. `others` : les identités des autres jeux que l'application tient ; sans lui, un fichier seul, qui ne peut rien ouvrir à côté de lui. `awaited` : ceux où ses autres jeux encore vierges demandent à entrer. */
+export function datasetEffect(store: LedgerStore, dataset: string, others?: readonly string[], awaited: readonly string[] = []): InvitationEffect {
   if (dataset === store.datasetId) return 'key';
   if (others?.includes(dataset)) return 'other';
+  if (awaited.includes(dataset) && !(store.isBlank() && requestedDataset(store) === dataset)) return 'waiting';
   if (store.isBlank()) return 'join';
   return others ? 'beside' : 'refused';
 }
@@ -150,7 +154,7 @@ type Fin = 'served' | 'expired' | 'cancelled';
 /** L'invitation en cours ; et, de la dernière qui ne l'est plus, l'empreinte de son secret, oublié, et pourquoi. */
 interface Invitations {
   current?: EnCours;
-  past?: { kid: string; end: Fin };
+  past?: { kid: string; end: Fin; kind?: EntryKind };
 }
 
 const invitations = (store: LedgerStore) => lire<Invitations>(store, CLE_INVITATION) ?? {};
@@ -158,7 +162,7 @@ const invitations = (store: LedgerStore) => lire<Invitations>(store, CLE_INVITAT
 /** L'invitation cesse de valoir : son secret s'oublie. */
 function finir(store: LedgerStore, end: Fin): void {
   const { current } = invitations(store);
-  if (current) garder(store, CLE_INVITATION, { past: { kid: keyFingerprint(current.secret), end } } satisfies Invitations);
+  if (current) garder(store, CLE_INVITATION, { past: { kid: keyFingerprint(current.secret), end, kind: current.kind } } satisfies Invitations);
 }
 
 /** L'invitation en cours, une fois oubliée celle qui est périmée. Une heure qui recule la périme aussi : on ne saurait plus la mesurer. */
@@ -182,10 +186,18 @@ export function peutInviter(store: LedgerStore): void {
   if (holdsMemberList(store) && !isTrustedDevice(store)) throw refus('inconnu', PAS_DE_CONFIANCE);
 }
 
-/** Commence le groupe d'un jeu, sans rien envoyer : une clé neuve, et l'instance seule dans la liste. `closed` : l'ancien salon porte déjà l'annonce ; sinon il reste à prévenir. Sans effet si elle tient une liste. */
-export function beginGroup(store: LedgerStore, { name, closed = false }: { name?: string | undefined; closed?: boolean } = {}): void {
+/** Refuse à qui ne peut pas inviter ; avec `deviceLost`, à tout jeu qui n'est pas d'avant et dont la clé n'a pas été remplacée ailleurs. */
+export function peutCommencerOuInviter(store: LedgerStore, deviceLost: boolean | undefined): void {
+  if (!deviceLost) return peutInviter(store);
+  if (!replacedElsewhere(store)) throw new Error(DEVICE_LOST_USELESS_TEXT);
+}
+/** Ce qui se dit quand on dit perdu un appareil dont ce jeu n'attend rien. */
+export const DEVICE_LOST_USELESS_TEXT = 'Commencer sans l’appareil perdu ne vaut que pour des données reliées avant que les appareils s’approuvent, et dont un autre appareil a changé la clé. Ce n’est pas le cas de celles-ci. Rien n’a changé.';
+
+/** Commence le groupe d'un jeu, sans rien envoyer : une clé neuve, et l'instance seule dans la liste. `closed` : l'ancien salon porte déjà l'annonce ; sinon il reste à prévenir. `deviceLost` : voir `InviteOptions`. Sans effet si elle tient une liste. */
+export function beginGroup(store: LedgerStore, { name, closed = false, deviceLost }: { name?: string | undefined; closed?: boolean; deviceLost?: boolean | undefined } = {}): void {
   if (holdsMemberList(store)) return;
-  peutInviter(store);
+  peutCommencerOuInviter(store, deviceLost);
   store.toutOuRien(() => {
     const old = datasetKey(store);
     drawGroupKey(store, closed);
@@ -203,6 +215,8 @@ export interface InviteOptions {
   offer?: string | undefined;
   /** Commencer le groupe sans joindre le relais du jeu : son ancien salon restera à prévenir. */
   withoutRelay?: boolean;
+  /** L'utilisateur le dit : plus aucun appareil qui a la clé neuve de ce jeu d'avant ne peut inviter. Le groupe commence d'ici (#965). */
+  deviceLost?: boolean;
 }
 
 /**
@@ -210,18 +224,18 @@ export interface InviteOptions {
  * première commence le groupe ; si le jeu a une clé et un relais, il faut d'abord passer par lui (`beginGroupThroughRelay`), ou y renoncer (`withoutRelay`).
  */
 export function inviteToGroup(store: LedgerStore, options: InviteOptions): string {
-  peutInviter(store);
+  peutCommencerOuInviter(store, options.deviceLost);
   natureValable(options.kind);
-  if (!holdsMemberList(store) && datasetKey(store) && relayAddress(store) && !options.withoutRelay)
+  if (!holdsMemberList(store) && datasetKey(store) && relayAddress(store) && !options.withoutRelay && !options.deviceLost)
     throw new Error(`Ce jeu a un relais : ses autres appareils y attendent peut-être. Prévenez-les d’abord par lui, ou choisissez de continuer sans relais. ${RIEN}`);
   return store.toutOuRien(() => {
-    beginGroup(store, { name: options.name });
+    beginGroup(store, { name: options.name, deviceLost: options.deviceLost });
     return nouvelleInvitation(store, options);
   });
 }
 
 export function natureValable(kind: unknown): asserts kind is EntryKind {
-  if (kind !== KIND_DEVICE && kind !== KIND_ASSISTANT) throw new Error(`Qui entre est un appareil ou un assistant. ${RIEN}`);
+  if (kind !== KIND_DEVICE && kind !== KIND_ASSISTANT) throw new Error(`Qui entre est un appareil ou un LLM. ${RIEN}`);
 }
 
 const texteDInvitation = (store: LedgerStore, secret: string, { name, appAddress, offer, relay }: { name?: string | undefined; appAddress?: string; offer?: string | undefined; relay?: string | undefined }): string => {
@@ -287,7 +301,7 @@ const FINS: Record<Fin, string> = { served: SERVIE, expired: PERIMEE, cancelled:
 export function currentInvitation(store: LedgerStore): InvitationView | undefined {
   const inv = enCours(store);
   const { past } = invitations(store);
-  if (!inv) return past && { status: past.end, text: FINS[past.end] };
+  if (!inv) return past && { status: past.end, text: FINS[past.end], ...(past.kind ? { kind: past.kind } : {}) };
   const { kind, until, relay, offer, asking, several } = inv;
   const commun = { kind, until, ...(relay ? { relay } : {}), ...(offer ? { direct: true } : {}) };
   if (several) return { status: 'several', text: PLUSIEURS, ...commun };
@@ -375,6 +389,8 @@ interface ARemettre {
   name: string;
   request: string;
   accepted: boolean;
+  /** La nature que donnait l'invitation ; absente d'une réponse gardée par une version d'avant (#926). */
+  kind?: EntryKind;
   /** D'un refus : `radie` si cette identité a été radiée, `refuse` sinon. */
   reason?: EntryRefusal;
 }
@@ -409,8 +425,8 @@ function demandeurVu(store: LedgerStore, vu: Pick<EntryAsking, 'id' | 'request'>
 }
 
 function repondre(store: LedgerStore, inv: EnCours, { id, seal, name, request, relayed }: Asking, reponse: Pick<ARemettre, 'accepted' | 'reason'>): void {
-  const { secret, until, relay } = inv;
-  garder(store, CLE_REPONSES_A_REMETTRE, [...aRemettre(store).filter((r) => r.to !== id), { secret, until, ...(relay && relayed ? { relay } : {}), to: id, seal, name, request, ...reponse }]);
+  const { secret, until, relay, kind } = inv;
+  garder(store, CLE_REPONSES_A_REMETTRE, [...aRemettre(store).filter((r) => r.to !== id), { secret, until, ...(relay && relayed ? { relay } : {}), to: id, seal, name, request, kind, ...reponse }]);
   finir(store, 'served');
 }
 
@@ -590,7 +606,7 @@ export function requestEntry(store: LedgerStore, invitation: EntryInvitation, { 
   return currentEntryRequest(store)!;
 }
 
-const HOTE_ASSISTANT = 'Seul un appareil de confiance fait entrer quelqu’un, et celui qui a répondu est un assistant. Demandez une invitation à un appareil. Rien n’a changé.';
+const HOTE_ASSISTANT = 'Seul un appareil de confiance fait entrer quelqu’un, et celui qui a répondu est un LLM. Demandez une invitation à un appareil. Rien n’a changé.';
 const HOTE_RADIE = 'L’appareil qui invite a été radié du groupe : il ne peut plus y faire entrer personne. Demandez une invitation à un autre.';
 
 /** La demande, sous l'enveloppe de l'invitation. */
@@ -625,7 +641,14 @@ export type EntryReply =
       /** Ceux que la liste d'ici tenait et que celle de l'hôte ne porte pas, et ceux de l'hôte qu'un radié d'ici avait fait entrer, par leurs noms : ils sont à approuver de nouveau. */
       toApproveAgain: string[];
     }
-  | { accepted: false; host?: string; reason: EntryRefusal; text: string };
+  | { accepted: false; host?: string; reason: EntryRefusal; text: string }
+  /** Approuvée, mais l'application tient depuis ce jeu ailleurs : la demande s'arrête, et rien d'autre ne change (#965). */
+  | { accepted: false; host?: string; reason: 'held'; dataset: string; text: string };
+
+/** Un autre jeu de l'application tient-il celui-là ? Se demande au moment d'entrer : il a pu arriver depuis la demande. */
+export type HeldElsewhere = (dataset: string) => boolean | Promise<boolean>;
+/** Cet accueil ferait-il tenir deux fois le même jeu ? */
+export const dejaTenuAilleurs = async (store: LedgerStore, { d, key }: ReponseLue, held: HeldElsewhere | undefined): Promise<boolean> => !!key && d.dataset !== store.datasetId && !!(await held?.(d.dataset));
 
 const REFUS_DITS: Record<EntryRefusal, string> = {
   refuse: 'L’autre appareil a refusé votre demande. Vos données ne changent pas.',
@@ -729,7 +752,7 @@ export function takeGroup(store: LedgerStore, { dataset, key, list, keys, replac
   // Un radié d'ici, ou un inconnu qu'il a fait entrer, tient cette clé : elle change dans le même trait, sans cet inconnu (#923).
   const change = !!tenue && isTrustedDevice(store) && (ecartes.length > 0 || removedAmong(list, tenue));
   if (change) renewKey(store, without(memberList(store)!, ecartes));
-  return [...oublies, ...(change ? ecartes : [])].map((m) => m.name);
+  return [...oublies, ...(change ? ecartes : [])].map(nomOuLLM);
 }
 
 /**
@@ -738,8 +761,10 @@ export function takeGroup(store: LedgerStore, { dataset, key, list, keys, replac
  *
  * Sous une autre clé que la sienne, la liste de l'hôte remplace celle d'ici : ceux qu'elle ne porte pas n'ont pas la clé, et
  * passeraient pour approuvés. Sous la même, ils l'ont : les deux se fondent. Les radiés que l'instance connaissait le restent.
+ *
+ * `held` : l'application tient ce jeu ailleurs (`dejaTenuAilleurs`) ; l'instance n'y entre pas.
  */
-export function applyReply(store: LedgerStore, { d, reason, key, list, keys = [], replaced = [] }: ReponseLue): EntryReply {
+export function applyReply(store: LedgerStore, { d, reason, key, list, keys = [], replaced = [] }: ReponseLue, held = false): EntryReply {
   if (demandeEnCours(store)?.secret !== d.secret) throw refus('etranger', SANS_DEMANDE);
   const nom = d.host ? { host: d.host } : {};
   if (!key || !list) {
@@ -749,6 +774,10 @@ export function applyReply(store: LedgerStore, { d, reason, key, list, keys = []
       cancelEntryRequest(store);
     });
     return { accepted: false, ...nom, reason: raison, text: REFUS_DITS[raison] };
+  }
+  if (held) {
+    cancelEntryRequest(store);
+    return { accepted: false, ...nom, reason: 'held', dataset: d.dataset, text: 'Ces données sont déjà sur cet appareil, dans un autre jeu : la demande s’arrête là, et rien n’y change.' };
   }
   return store.toutOuRien(() => {
     const effect = datasetEffect(store, d.dataset);
@@ -767,11 +796,12 @@ export function applyReply(store: LedgerStore, { d, reason, key, list, keys = []
 }
 
 /** Lit la réponse de l'hôte, reçue par texte ou par fichier. Reste ensuite à échanger un paquet de toutes les données, dans chaque sens. */
-export async function readEntryReply(store: LedgerStore, texte: string): Promise<EntryReply> {
+export async function readEntryReply(store: LedgerStore, texte: string, { held }: { held?: HeldElsewhere } = {}): Promise<EntryReply> {
   const code = decoder(WELCOME_HASH, texte);
   if (!code) throw autreTexte(texte, 'la réponse que donne l’appareil qui invite, une fois votre demande approuvée ou refusée');
   if (code.lu === undefined) throw refus('abime', ABIMEE_ICI);
-  return applyReply(store, await openReply(store, code.lu));
+  const lue = await openReply(store, code.lu);
+  return applyReply(store, lue, await dejaTenuAilleurs(store, lue, held));
 }
 
 // ── Le salon de rencontre ─────────────────────────────────────────────────────────────────────
@@ -922,7 +952,7 @@ function membreSous(store: LedgerStore, kid: unknown): { id: string; name: strin
 }
 
 const radieLa = (name: string) => refus('inconnu', `${name ? `« ${name} »` : 'L’autre appareil'} a été radié du groupe : aucune donnée n’est partie vers lui, ni venue de lui. S’il doit y revenir, invitez-le de nouveau : il s’y présentera sous une identité neuve.`);
-const CLE_D_UN_ASSISTANT = 'L’assistant a la nouvelle clé de ces données, et ne peut pas la donner : synchronisez d’abord l’appareil qui ne l’a pas avec un appareil de confiance.';
+const CLE_D_UN_ASSISTANT = 'Le LLM a la nouvelle clé de ces données, et ne peut pas la donner : synchronisez d’abord l’appareil qui ne l’a pas avec un appareil de confiance.';
 
 /** L'hôte face à un membre : si leurs clés diffèrent, celui à qui la neuve manque la reçoit ; changées des deux côtés, elles se réunissent. Aboutit sous la même clé. */
 async function accorder(store: LedgerStore, canal: ReturnType<typeof aLaFile>, premier: unknown, { id, name, paire }: { id: string; name: string; paire: string }, attente: () => Promise<unknown>): Promise<void> {
@@ -1026,7 +1056,7 @@ export interface DirectEntry {
  * Le nouveau, une fois relié en direct à l'hôte. `asked` : il y a un nombre à montrer, et l'on attend la réponse ; `entered` : l'accueil
  * est lu, et cela reste, même si l'échange qui suit échoue.
  */
-export async function enterDirect(store: LedgerStore, transport: Transport, { asked, entered, ...opts }: SyncOptions & { asked?: (view: EntryRequestView) => void; entered?: (reply: EntryReply) => void } = {}): Promise<DirectEntry> {
+export async function enterDirect(store: LedgerStore, transport: Transport, { asked, entered, held, ...opts }: SyncOptions & { held?: HeldElsewhere | undefined; asked?: (view: EntryRequestView) => void; entered?: (reply: EntryReply) => void } = {}): Promise<DirectEntry> {
   const d = demandeOuRefus(store);
   const canal = aLaFile(transport);
   const reste = () => d.at + INVITATION_LIFE_MS - store.now();
@@ -1051,7 +1081,8 @@ export async function enterDirect(store: LedgerStore, transport: Transport, { as
     await transport.send(await sealEntryRequest(store, d));
     recu = await canal.prochain(reste(), opts.signal);
   }
-  const entry = applyReply(store, await openReply(store, recu));
+  const lue = await openReply(store, recu);
+  const entry = applyReply(store, lue, await dejaTenuAilleurs(store, lue, held));
   entered?.(entry);
   if (!entry.accepted) return { entry };
   return { entry, sync: await runSync(store, canal.transport, opts) };

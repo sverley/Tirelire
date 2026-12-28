@@ -409,6 +409,26 @@ proposition (fenêtre close, compte connu au-delà) se signale avec elle : le me
 j'en suis » la montre, « à confirmer », avec les opérations proposées et « Confirmer », sauf ce que le Bilan dit déjà
 (occurrence d'ordre permanent, correction du flux qui nomme la même opération). Ni l'état ni les soldes ne changent.
 
+Amendé le 28 décembre 2026 (#951) : une opération arrivée hors de la fenêtre ne laisse pas dire « non reçue » l'occurrence
+qu'elle paie. Elle y **répond** quand, ensemble : elle est importée, du compte et du sens du flux ; elle peut encore
+reprendre une occurrence — ni verrouillée, ni « ponctuelle », ni déjà rapprochée — ; le motif du flux la reconnaît ; elle est
+datée au plus tard à la date de lecture, hors de la fenêtre, à quinze jours au plus de la date prévue ; aucune autre occurrence
+non reçue du flux n'est plus proche d'elle ; elle ne se propose à aucune autre occurrence. Son montant ne compte pas : un écart
+hors de la tolérance se dit avec elle. L'occurrence, la dernière du flux ou une plus ancienne, ne se dit plus « non
+reçue » : un seul message la nomme, avec chaque opération qui y répond, la plus proche d'abord, et offre de la reprendre cette
+fois seulement (D96). Quand la correction du flux la nomme et offre ce geste, elle parle seule. Son état ne change pas : l'opération n'est ni
+pointée ni proposée, l'occurrence n'est pas « à confirmer », et ni les soldes ni le rapport ne changent. Cela remplace,
+ci-dessus, « les deux se disent “non reçues” » : l'opération paie l'occurrence dont elle est la plus proche, et l'autre seule se dit
+« non reçue ». Quinze jours sont la demi-période d'un flux mensuel : au-delà, l'opération est plus près d'une autre
+occurrence, ou d'un autre fait. Ce qu'écarte l'hypothèse d'avant : seule la dernière occurrence échappait au « non reçu » à
+tort, qui revenait le mois suivant, et un montant hors de la tolérance le laissait dire aussitôt.
+
+Amendé le même jour (#951, sur #952) : quand plusieurs opérations se proposent pour une occurrence d'un flux sans motif, celles
+que le motif d'un autre flux vivant, du même compte et du même sens, reconnaît viennent après les autres, quelle que soit leur
+note, dans ce que les calculs retiennent comme dans l'ordre des options. Un libellé que l'utilisateur a donné à un autre flux dit
+plus sûrement d'où vient l'opération qu'une date ou un montant proches. Chacune reste proposée, aucune n'est rapprochée d'office ;
+une opération seule à se proposer se propose comme avant.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -450,6 +470,10 @@ application d'avant, pour dire de la mettre à jour (`docs/synchronisation.md`, 
 Amendé le 28 décembre 2026 (#927) : fait aussi, un appareil neuf entre par une passkey du groupe. Ce qui le lui permet, le trousseau, est déposé
 dans un salon à part, que seule la passkey fait retrouver, par le même contrat du relais, qui l'efface comme le reste (`docs/synchronisation.md`,
 « Entrer par une passkey »).
+
+Amendé le 28 décembre 2026 (#965) : un jeu relié avant le groupe, dont un autre appareil a changé la clé, attend toujours que celui-ci l'invite. S'il
+est perdu, l'utilisateur le dit, par un geste à part, et le groupe commence d'ici, avec ce que cet appareil tient ; l'appareil retrouvé se fait
+approuver ici, et rapporte ce qu'il avait écrit. L'application ne le devine jamais : elle ne sait pas si l'autre appareil est perdu.
 
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
 passe par lui, et non par un direct mis en relation par le salon : une fois approuvé, qui rejoint a tout, même si l'autre s'est fermé.
@@ -2031,10 +2055,9 @@ des paquets change.
 Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre est un **conflit** :
 les deux instances retiennent la même version, la plus récente, et la synchronisation qui le
 détecte montre à l'utilisateur la ligne, la version retenue et l'écartée (I10, principe 4). Une
-suppression contre une modification en est un. Le conflit est résolu sans être gardé, ni dans le
-fichier ni à côté : c'est au protocole de ne pas en laisser passer un sans le montrer. Ce qu'on abandonne : l'historique des valeurs
-remplacées — un « annuler » futur passera par un journal séparé, régénérable pour le présent, qui
-ne touchera pas à ce format — et la preuve de chaîne, superflue pour un foyer sur relais chiffré.
+suppression contre une modification en est un. Le conflit est résolu sans être gardé dans le
+fichier, ni à côté, sauf avec un LLM : c'est au protocole de ne pas en laisser passer un sans le montrer. Ce qu'on abandonne : l'historique des valeurs
+remplacées, hors ce qu'un LLM remplace, et la preuve de chaîne, superflue pour un foyer sur relais chiffré.
 La granularité par cellule a été chiffrée et écartée : elle alourdit chaque ligne pour des
 conflits que l'usage ne produit pas.
 
@@ -2116,6 +2139,13 @@ Amendé le 25 décembre 2026 (#224) : l'application montre un conflit avant d'é
 contient un, rien ne s'écrit ni ne s'apprend tant que l'utilisateur n'a pas vu la version retenue et l'écartée ;
 interrompue avant, la synchronisation suivante le retrouve d'elle-même, sans que rien ait été gardé. L'utilisateur ne
 choisit pas : la plus récente reste retenue. La ligne de commande rend les conflits avec le résultat de la commande.
+
+Amendé le 28 décembre 2026 (#924, #926) : **ce qu'un LLM d'un groupe remplace se garde 90 jours** (D100), sur chaque appareil de confiance,
+à côté du fichier et jamais dedans, conflit compris : la version que le LLM a écartée, ou celle de lui qui l'a été. C'est l'« annuler »
+borné à ce qu'un LLM écrit, sans toucher à ce format ; perdu, il ne fait perdre que le retour. **Revenir en arrière** se calcule sur l'appareil, se
+montre — ce qui sera remis, retiré, laissé, et pourquoi —, puis s'écrit exactement ou pas du tout. C'est une écriture ordinaire, avec son
+horloge, qui voyage comme les autres et ne s'annule pas : elle ne demande ni passkey ni code, comme une correction à la main. Ce que l'utilisateur
+a modifié après le LLM reste entier. Le détail est dans `docs/synchronisation.md`, « Un assistant ».
 
 Amendé le 22 décembre 2026 (#568) : une ventilation — les parts d'un même niveau d'une opération (D27, D88) —
 se fusionne entière. Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente,
@@ -3257,6 +3287,11 @@ et un flux « une seule fois » n'en font pas naître.
   reconnue est à une autre date, la proposition offre aussi de reprendre cette opération — elle est rapprochée de
   l'occurrence et marquée « ponctuelle » —, sans changer le flux. C'est le seul cas où une seconde réponse s'offre. Elle ne s'offre pas quand l'opération date d'avant la fenêtre
   et qu'une occurrence antérieure du flux n'est pas reçue (D12).
+  Amendé le 28 décembre 2026 (#951) : elle s'offre alors quand l'opération répond à la dernière occurrence, dont elle est la plus
+  proche (D12). La même réponse s'offre hors d'une proposition, à toute occurrence non reçue à laquelle une opération répond hors de
+  la fenêtre — plus ancienne que la dernière, à un montant hors de la tolérance, ou quand plusieurs opérations y répondent — : le
+  flux n'y est pas contredit de façon à le corriger, mais l'occurrence est payée. Et l'arrêt du flux ne se propose pas quand une
+  opération répond à sa dernière occurrence : elle est arrivée.
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
@@ -3437,7 +3472,9 @@ tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). 
 par la séparation des jeux, jamais par des lignes cachées dans un jeu : la synchronisation résume ce
 qu'une instance sait par une horloge par instance (D58), et retenir une ligne ferait croire à
 l'autre qu'il l'a reçue. Un profil (D107) tient plusieurs jeux (#299), et de chacun une seule instance : un
-fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Deux profils d'un même
+fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Un jeu encore vierge
+qui attend d'y entrer compte pour ce jeu-là (#965) : une autre invitation y revient, au lieu d'en ajouter un ; et si un autre jeu du profil a reçu ces
+données depuis, l'approbation n'y fait pas entrer, et mène à lui. Deux profils d'un même
 appareil qui tiennent le même jeu en ont chacun une, avec son identité et son horloge (D58). Tant que `datasetName`
 n'existe pas, le nom donné à un jeu reste à l'appareil : ni dans le fichier, ni dans un échange, ni dans
 une invitation.
@@ -3455,13 +3492,11 @@ l'appareil est un choix de l'instance, gardé à côté du fichier : il ne sert 
 **Un groupe est fait d'appareils de confiance** (#921). Chaque instance a une identité, propre au jeu, dont le secret ne la
 quitte pas. Elle entre dans le groupe parce qu'un appareil de confiance l'approuve ; elle en sort quand un appareil de confiance
 la radie : la clé du jeu change, et ceux qui restent la reçoivent sans geste. Elle entre aussi, sans qu'un autre appareil approuve, par une
-passkey que le groupe a pour membre (#927), et qui se radie de même. Tous les appareils de confiance sont égaux. La liste du
+passkey que le groupe a pour membre (#927), et qui se radie de même. Tous les appareils de confiance sont égaux. Un LLM est du groupe, mais n'y fait
+entrer ni n'en radie personne ; ce qu'il écrit entre dans le jeu, et chaque appareil de confiance garde 90 jours ce qu'il a remplacé, pour revenir en
+arrière (porteur, 27 décembre 2026, #926). La liste du
 groupe se tient à côté du fichier, chez chacun, jamais dans le jeu ni dans une copie ; elle ne sait pas si un appareil sert encore, elle
-dit son dernier passage connu. Approuver et radier se font dans l'application (#925) et par la ligne de commande (#941).
-
-- **Dette, les LLM** (#926) : un LLM sera du groupe, mais n'y fera entrer ni n'en radiera personne ; ce qu'il écrira entrera dans le jeu, et
-  chaque appareil de confiance gardera 90 jours ce qu'il a remplacé, pour revenir en arrière (porteur, 27 décembre 2026). Le cœur en porte les
-  règles (#924) ; ni l'application, ni la ligne de commande n'en font encore entrer.
+dit son dernier passage connu. Approuver, radier et revenir en arrière se font dans l'application (#925, #926) et par la ligne de commande (#941, #926).
 
 **Qui doit quoi** se calcule et ne se stocke pas (D89). Ce qui est dû à une personne : ce que ses
 comptes ont payé pour le groupe ou versé aux autres comptes du jeu, moins ce qu'ils en ont reçu,
@@ -3656,9 +3691,9 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
   Les anciens n'ouvrent plus l'appareil ; ils ouvrent toujours les fichiers enregistrés avant. La clé du profil et les
   données ne changent pas, et ni appareil ni LLM n'est radié.
 - **Un LLM lit ce qui est déchiffré, jamais avec le code** : par le copilote, dans l'application ouverte (D103) ; par la
-  ligne de commande (D105), quand un appareil du jeu l'y a autorisé. « Je ne veux pas te fournir de code. A la limite, je
-  suis ok pour te fournir une cle qui pourra être radiée » (porteur, 26 décembre 2026, #921). Un LLM ainsi autorisé peut
-  modifier ; on peut revenir à ce qui était avant lui, et on peut le radier.
+  ligne de commande (D105), approuvé par un appareil du jeu (#926). « Je ne veux pas te fournir de code. A la limite, je
+  suis ok pour te fournir une cle qui pourra être radiée » (porteur, 26 décembre 2026, #921). Un LLM ainsi autorisé
+  modifie ; un appareil revient sur ce qu'il a changé, et le radie.
 
 **Fait** : au cœur, la clé du profil, le code de secours et ce qui s'en chiffre (#903) ; dans la webapp, garder par profil et
 protéger ce qui est déjà là (#908) ; les écrans qui font protéger au premier lancement, et ouvrir ensuite à chaque chargement
@@ -3674,8 +3709,9 @@ du profil, à chaque fois et sur l'appareil : cela protège d'un appareil laiss�
 La passkey qui protège l'appareil devient membre de chaque jeu relié à un relais, et fait entrer un appareil neuf sans approbation ; elle se
 radie comme un appareil, et radier un appareil demande s'il peut encore en donner une (#927).
 
-**Reste dû** : autoriser et radier un LLM comme tel, et revenir en arrière (#926) : jusque-là, un LLM lit un fichier en clair, que l'application
-n'enregistre plus, ou entre approuvé comme un appareil, avec un fichier de la ligne de commande. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
+Un LLM s'autorise et se radie comme tel, par les mêmes gestes, confirmés de même ; revenir sur ce qu'il a changé, une écriture, ne demande ni passkey ni code (#926).
+
+**Reste dû** : le deuxième profil vient avec les versions d'U6 à U8 (#300).
 
 ### D101 · Un rapport suit un modèle, qui est une donnée
 
@@ -3888,7 +3924,11 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
   LLM (D103), puis ce qui vaut pour qui travaille par la ligne de commande sur une machine. L'archive porte les
   deux ; la skill `lire-ecrire-fichier` y renvoie, et ne garde que ce qui est propre à une session du dépôt ; le
   copilote ne reçoit que la première.
-- **Un fichier chiffré** (D107, #940) ne s'ouvre que par la clé du jeu, à côté d'un fichier de travail relié comme un appareil, donc approuvé par un appareil du groupe (D100, #925) :
+- **Un LLM entre dans un jeu par approbation** (#926), comme un membre du groupe d'une autre nature qu'un appareil (D100) : l'utilisateur
+  choisit « Autoriser un LLM », colle l'invitation dans la conversation et compare un nombre. Il n'y faut ni code, ni passkey, ni clé, et le LLM n'en demande
+  jamais. La validation reste dans la conversation, écriture par écriture ; ce qu'il écrit entre ensuite sans accord sur un appareil. Un appareil dit
+  ce qu'il a changé, et peut y revenir pendant 90 jours (D58) ; il se radie à tout moment. Sa copie de travail est en clair, sur la machine où il tourne.
+- **Un fichier chiffré** (D107, #940) ne s'ouvre que par la clé du jeu, à côté d'un fichier de travail entré dans le groupe :
   jamais par un code ni par une passkey, qui se refusent. Chaque fichier reste tel qu'il est : le fichier chiffré n'est que lu, et
   ce que la commande écrit reste en clair, ce qu'elle dit (« Garder chaque fichier tel quel », porteur, 26 décembre 2026, #902).
 - **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie

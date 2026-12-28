@@ -67,13 +67,23 @@ installerLaBase();
 /** Attend que ce que l'application a lancé de façon asynchrone — une écriture, une ouverture — soit fini. */
 export const pause = (ms = 30) => new Promise<void>((fin) => setTimeout(fin, ms));
 
-/** Attend que la condition soit vraie, en laissant l'application rendre ; échoue au bout d'un moment. */
+/**
+ * Ce qu'`attendre` laisse à une condition : bien plus que ce qu'elle prend sur une machine libre, et moins que le délai d'un
+ * test de l'interface (`vitest.config.ts`), pour que l'échec nomme ce qui n'est pas venu. Dériver une clé ou ouvrir un
+ * fichier passe deux secondes sur une machine chargée (#971).
+ */
+const PATIENCE = 30_000;
+/** Le temps qui passe vraiment : un test fixe `Date`, et peut remplacer `performance` avec ses horloges. */
+const chrono = performance.now.bind(performance);
+
+/** Attend que la condition soit vraie, en laissant l'application rendre ; échoue passé `PATIENCE`. */
 export async function attendre(condition: () => boolean, quoi = 'la condition'): Promise<void> {
-  for (let i = 0; i < 200; i++) {
+  const debut = chrono();
+  do {
     await rendu();
     if (condition()) return;
     await pause(10);
-  }
+  } while (chrono() - debut < PATIENCE);
   throw new Error(`${quoi} n’est pas venue`);
 }
 

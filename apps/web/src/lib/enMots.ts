@@ -7,8 +7,8 @@
  * l'application ne sait pas dire se montre tel quel plutôt que de se taire.
  */
 import {
-  automationLabel, blockInWords, DEFAULT_SETTINGS, longDate, placementText, REPORT_PATTERNS, rolloversOf, rolloverText, SCOPE_KINDS, TABLES as SCHEMA,
-  type AllocationLine, type AutomationAction, type AutomationSelection, type ColumnDef, type DatedRollover, type Ledger, type OpeningPart, type Periodicity,
+  automationLabel, blockInWords, DEFAULT_SETTINGS, longDate, placementText, readChange, REPORT_PATTERNS, rolloversOf, rolloverText, SCOPE_KINDS, TABLES as SCHEMA,
+  type AllocationLine, type AutomationAction, type AutomationSelection, type ChangedColumn, type ChangedLine, type ChangeKind, type ColumnDef, type DatedRollover, type Ledger, type LineValue, type OpeningPart, type Periodicity,
   type PlacementPart, type ScopeKind, type Settings, type Share, type SqlValue,
 } from '@tirelire/core';
 import { ACCOUNT_KINDS, FLOW_KINDS, money, NEED_KINDS, periodicityLabel, shortDate } from './format';
@@ -395,4 +395,67 @@ export function direLaProposition(lignes: readonly LigneProposee[], ledger: Ledg
         .map((c) => ({ nom: nomDeLaColonne(l.table, c.column), avant: valeurEnMots(l.table, c.column, c.before, nommer, l.id), apres: valeurEnMots(l.table, c.column, c.after, nommer, l.id) })),
     };
   });
+}
+
+// ── Une ligne qu'un LLM a changée (#926) ──────────────────────────────────────────────────────
+
+/** Une colonne qui a changé ; `avant` absent : la version d'avant n'est plus là. */
+export interface ColonneDite {
+  nom: string;
+  avant?: string;
+  apres: string;
+}
+export interface ChangementDit {
+  /** Ce qu'elle est : « Compte », « Ventilation »… */
+  quoi: string;
+  nom: string;
+  sort: ChangeKind;
+  colonnes: ColonneDite[];
+  /** D'une ventilation : chacune de ses parts. */
+  parts?: Array<{ id: string; nom: string; sort: ChangeKind; colonnes: ColonneDite[] }>;
+  /** La version d'avant n'est plus gardée, ou n'est jamais arrivée ici. */
+  perdue: boolean;
+}
+
+/** Ce que la ventilation dit déjà d'une part : l'opération dont elle est. */
+const DITES_PAR_LA_VENTILATION = new Set(['operation_id', 'parent_id']);
+
+/** Une ligne changée, de `avant` à `apres`, dans les mots de l'application : rien n'en est tu. `avant` absent : la version d'avant n'est plus là. */
+export function direLeChangement(l: ChangedLine, avant: LineValue | undefined, apres: LineValue, nommer: Nommer): ChangementDit {
+  const lu = readChange(l.table, avant, apres);
+  const colonnes = (cols: readonly ChangedColumn[]): ColonneDite[] =>
+    cols.map((c) => {
+      const dire = (v: SqlValue) => valeurEnMots(l.table, c.column, v, nommer, l.id);
+      const [a, b] = ['before' in c ? dire(c.before!) : undefined, dire(c.after)];
+      // Elles ne diffèrent que par ce que cette version ne comprend pas (D100) : telles quelles, on les distingue.
+      const tellesQuelles = lu.change !== 'added' && a === b && c.before !== c.after;
+      return { nom: nomDeLaColonne(l.table, c.column), ...(a === undefined ? {} : { avant: tellesQuelles ? String(c.before ?? '') : a }), apres: tellesQuelles ? String(c.after ?? '') : b };
+    });
+  const vise = (cols: readonly ChangedColumn[], quand: 'after' | 'before') => {
+    const de = (colonne: string, table: string) => {
+      const v = cols.find((c) => c.column === colonne)?.[quand];
+      return typeof v === 'string' ? (nommer(table, v) ?? v) : undefined;
+    };
+    return [de('category_id', 'categories'), de('tirelire_id', 'tirelires')].filter(Boolean).join(', ');
+  };
+  const parts = lu.parts?.map((p) => ({
+    id: p.id,
+    nom: nommer(l.table, p.id)?.split(' : ').slice(1).join(' : ') || vise(p.columns, 'after') || vise(p.columns, 'before') || 'sans catégorie ni tirelire',
+    sort: p.change,
+    colonnes: colonnes(p.columns.filter((c) => !DITES_PAR_LA_VENTILATION.has(c.column))),
+  }));
+  const dans = parts && l.level ? nommer(l.table, l.level) : undefined;
+  return {
+    quoi: parts ? 'Ventilation' : (NOMS_DES_TABLES[l.table] ?? l.table),
+    nom: parts ? `${nommer('operations', l.id) ?? l.id}${dans ? `, dans la ${dans}` : ''}` : (nommer(l.table, l.id) ?? nomGarde(apres) ?? nomGarde(avant) ?? l.id),
+    sort: lu.change,
+    colonnes: colonnes(lu.columns),
+    ...(parts ? { parts } : {}),
+    perdue: avant === undefined,
+  };
+}
+/** Le nom que porte une version, pour une ligne d'une table que cette version ne connaît pas. */
+function nomGarde(v: LineValue | undefined): string | undefined {
+  const nom = v && !Array.isArray(v) ? (v['name'] ?? v['label']) : undefined;
+  return typeof nom === 'string' && nom ? nom : undefined;
 }

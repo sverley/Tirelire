@@ -7,6 +7,7 @@
  * arrête l'échange avant que rien n'en soit écrit.
  */
 import { waitingField } from './assistants.js';
+import { addReceipts } from './copie.js';
 import { pendingKeyNotices, requireGroup } from './avant-groupe.js';
 import { nextDeposit, openDeposits, openQuittedDeposits, receiveDeposits, receiveQuittedDeposits, type DepositsResult, type QuittedResult } from './depots.js';
 import { hasDatasetKey, keyFingerprint, keyId, needsNewInvitation, openSigned, relayRoomAt, roomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
@@ -64,12 +65,6 @@ export const delaiDuDepot = (taille: number) => 30_000 + taille / 4;
 /** Le relais s'est tu trop longtemps. */
 class SansReponse extends Error {}
 
-/**
- * L'adresse que l'on appelle. Les règles d'une page (D106) ne savent pas nommer `[::1]` : le navigateur y joint la
- * machine même par `localhost`, qui le comprend. L'adresse retenue, et le salon qui en dépend, ne changent pas.
- */
-const adresseAppelee = (url: string) => (typeof document === 'undefined' ? url : url.replace(/^http:\/\/\[::1\](?=[:/]|$)/i, 'http://localhost'));
-
 /** Ce que toutes les requêtes d'un échange ont en commun, avec ce qui précède chacune de celles qui envoient. */
 export type Reglage = RequestInit & Pick<RelayConfig, 'beforeSending'>;
 
@@ -87,11 +82,14 @@ async function appeler(url: string, init: Reglage, delai: number): Promise<{ res
   const coupure = new Promise<never>((_, non) => coupe.signal.addEventListener('abort', () => non(coupe.signal.reason)));
   coupure.catch(() => undefined);
   const { beforeSending, ...requete } = init;
+  // Un salon retenu avec une adresse que la page ne joint pas — une annonce, un salon quitté — ne s'appelle pas.
+  const refus = relayAddressProblem(url);
+  if (refus) throw new Error(refus);
   if (requete.method) await beforeSending?.();
   init.signal?.addEventListener('abort', arreter);
   if (init.signal?.aborted) arreter();
   try {
-    const res = await attendre(fetch(adresseAppelee(url), { ...requete, signal: coupe.signal }), delai);
+    const res = await attendre(fetch(url, { ...requete, signal: coupe.signal }), delai);
     if (!res.ok || !res.body) return { res, texte: '' };
     // Une longue réponse sur une connexion lente se lit jusqu'au bout : seul un silence l'arrête.
     const lecteur = res.body.getReader();
@@ -348,11 +346,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     total.asking.push(...r.asking);
     total.skipped += r.skipped;
     if (r.setAside) total.setAside = (total.setAside ?? 0) + r.setAside;
-    for (const a of r.assistants ?? []) {
-      const deja = (total.assistants ??= []).find((x) => x.id === a.id);
-      if (!deja) total.assistants.push({ ...a });
-      else for (const k of ['added', 'modified', 'deleted'] as const) deja[k] += a[k];
-    }
+    if (r.assistants) total.assistants = addReceipts(total.assistants ?? [], r.assistants);
     if (r.unknownAuthors) total.unknownAuthors = (total.unknownAuthors ?? 0) + r.unknownAuthors;
     total.keyReplaced = r.keyReplaced;
     total.tooRecent = r.tooRecent;

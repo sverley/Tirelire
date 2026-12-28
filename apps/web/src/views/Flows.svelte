@@ -508,7 +508,7 @@
               {@const occurrences = recentOrderOccurrences(app.ledger, f, principalId, app.asOf)}
               {#if occurrences.length}
                 <span class="sub">{occurrences
-                  .map((o) => `${shortDate(o.date)} : ${o.status === 'pointee' ? 'rapproché' : o.status === 'aConfirmer' ? 'à confirmer' : o.status === 'attendue' ? 'attendu' : 'attendu, non reçu'}`)
+                  .map((o) => `${shortDate(o.date)} : ${o.status === 'pointee' ? 'rapproché' : o.status === 'aConfirmer' ? 'à confirmer' : o.status === 'attendue' ? 'attendu' : o.outsideWindow ? 'arrivé hors de la fenêtre' : 'attendu, non reçu'}`)
                   .join(' · ')}</span>
               {/if}
             {/if}

@@ -12,7 +12,7 @@
  *
  * Rien ne s'écrit ici (I10).
  */
-import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type MissingFlowOption, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert, type LifestyleAlert } from './alertes.js';
+import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type MissingFlowOption, type OutsideWindowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert, type LifestyleAlert } from './alertes.js';
 import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
@@ -43,6 +43,8 @@ export interface Situation {
   forecast: Forecast;
   /** Les attendus non reçus, comme le Plan les lisait pour cette période. */
   missing: MissingFlowAlert[];
+  /** Les attendus auxquels une opération répond hors de la fenêtre (#951), avec le geste qui la reprend cette fois seulement. */
+  outsideWindow: OutsideWindowAlert[];
   /**
    * Les attendus « à confirmer » qui seraient non reçus sans leur proposition (#836), avec les opérations
    * proposées ; sans ceux que le Bilan dit déjà : une occurrence d'ordre permanent de la période, ou une
@@ -200,6 +202,7 @@ function lireLaSituation(ledger: Ledger, period: Period, today: ISODate): Situat
     }),
     paths: balancePaths(forecast, period, today),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
+    outsideWindow: readAlerts(ledger, { today, from: period.start }, ['outsideWindow']),
     toConfirm: readToConfirm(ledger, plan, period, today),
     principalUnallocated: enCours.totals.principalUnallocated,
     principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),

@@ -43,7 +43,7 @@ import { requireGroup } from './avant-groupe.js';
 import { bearsCopy, copyDue, copyToSend, noteRoomCopy, Reception } from './copie.js';
 import { datasetKey, keyFingerprint, needsNewInvitation, noteKeyReplaced, openEnvelope, openSigned } from './enveloppe.js';
 import { clockOwners, enteredByPasskey, enteredThrough, entre, estRadie, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, noteSeen, onlyDevice, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
-import { followAnnouncement, groupStanding, judgeAnnouncement, noteStanding, quittedRooms, relayOfRoom, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
+import { followAnnouncement, groupStanding, judgeAnnouncement, nomOuLLM, noteStanding, quittedRooms, relayOfRoom, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
 import { RELAY_RETENTION_DAYS } from './relais-choisi.js';
 import { enterRoom, forgetRoom, noteReading, roomCopies, roomDeposited, roomMembers, roomRequest, type RoomReading } from './salons.js';
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_COPIES, CLE_RELAIS_DEPOSE, CLE_RELAIS_MEMBRES, CLE_RELAIS_RETIRE } from './sauvegarde.js';
@@ -529,7 +529,7 @@ export function receiveQuittedDeposits(store: LedgerStore, room: QuittedRoom, de
     if (entresParPasskey.length) learnMembers(store, { members: entresParPasskey, removed: [] });
     result.toApproveAgain = vues.members
       .filter((m) => !entre(tenue, m.id) && !entresParPasskey.includes(m) && !radies.has(m.id) && enteredThrough(vues, m.id, radies, (id) => entre(tenue, id) !== undefined))
-      .map((m) => m.name);
+      .map(nomOuLLM);
     if (announcement) result.outcome = followAnnouncement(store, announcement, room);
     const standing = groupStanding(store);
     if (standing) Object.assign(result, { standing, keyReplaced: needsNewInvitation(store) });

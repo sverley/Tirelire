@@ -8,7 +8,7 @@
 import { setFlagsFromString } from 'node:v8';
 import { runInNewContext } from 'node:vm';
 import initSqlJs from 'sql.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import {
   LEDGER_KEYS,
   LedgerStore,
@@ -77,6 +77,10 @@ const lire = (l: Ledger, t: ISODate) => {
     propositions: occurrenceProposals(l),
   };
 };
+
+// Rend la main à Vitest entre deux tests : sans elle, le fichier calcule d'une traite, et au-delà de 60 s Vitest
+// croit son processus perdu (« Timeout calling "onTaskUpdate" »), tous les tests étant verts.
+afterEach(() => new Promise<void>((r) => void setImmediate(r)));
 
 describe('#878 · point 4, jamais un chiffre d’avant', () => {
   it('les lectures rendent ce que rend un grand livre neuf, dans tout ordre et à toute date, sans rien modifier [niveau 2]', () => {
@@ -159,7 +163,7 @@ describe('#878 · point 4, jamais un chiffre d’avant', () => {
     }
     a.close();
     b.close();
-  }, 20_000);
+  });
 
   it('des suites de changements sur place, de simulations et de lectures, tirées au hasard, rendent toujours ce que rend un grand livre neuf [niveau 2]', () => {
     let graine = 878;
@@ -207,7 +211,7 @@ describe('#878 · point 4, jamais un chiffre d’avant', () => {
         }
       }
     }
-  }, 20_000);
+  });
 });
 
 describe('#878 · point 6, la mémoire gardée est bornée', () => {

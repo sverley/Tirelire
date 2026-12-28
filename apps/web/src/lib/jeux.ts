@@ -12,7 +12,7 @@
  * Sous un profil ouvert (`profil.ts`, #908), les mêmes gestes valent, par le même chemin : ses jeux ont leurs propres
  * clés, sa liste aussi, et leur contenu est chiffré. Rien n'y voit ni n'y compte ce qui est à un autre profil.
  */
-import { datasetFileKeys, datasetOpeningKeys, lireSauvegarde, lireSynchronisation, ProfileRefused, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type FileKey, type InstanceState } from '@tirelire/core';
+import { datasetFileKeys, datasetOpeningKeys, lireSauvegarde, lireSynchronisation, ProfileRefused, requestedDataset, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type FileKey, type InstanceState } from '@tirelire/core';
 import { DB_NAME } from './base';
 import { profilOuvert, rangement, ranger, rangerSync, relire, relireLeTexte, remettreLaCle, transiger, type Profil } from './profil';
 
@@ -81,6 +81,8 @@ export interface Jeu {
   nom: string;
   /** Son identité (D100), si elle est connue sans l'ouvrir. */
   dataset?: string | undefined;
+  /** Encore vierge, il demande à entrer dans ce jeu-là (#965) : pour une invitation, il compte pour lui. */
+  attend?: string | undefined;
   sauvegarde?: DerniereSauvegarde | undefined;
   synchronisation?: DerniereSynchronisation | undefined;
   /** Sa clé d'aujourd'hui, qui ferme ses fichiers enregistrés (#905). Absente s'il n'en a pas, ou si son état ne se lit pas. */
@@ -113,6 +115,10 @@ export function lireLInstance(json: unknown): InstanceState | undefined {
     return undefined;
   }
 }
+
+/** Le jeu où demande à entrer cette instance, si rien n'y est encore écrit : elle ne sait alors rien, pas même d'elle. */
+const attenduPar = (instance: InstanceState | undefined): string | undefined =>
+  instance?.knowledge && !Object.keys(instance.knowledge).length ? requestedDataset({ getLocal: (c) => instance.local?.[c] }) : undefined;
 
 /** Ce qui ferme un fichier du jeu de cette instance, tel que la liste le porte. */
 export function clesDeLInstance(instance: InstanceState | undefined): FileKey[] {
@@ -204,7 +210,7 @@ function lireDans(magasin: IDBObjectStore, profil: Profil | undefined, suite: (t
           }
           const local = { getLocal: (c: string) => instance?.local?.[c] };
           const [cles, clesDOuverture] = [clesDeLInstance(instance), clesDOuvertureDeLInstance(instance)];
-          return { id: j.id, nom: j.nom, dataset: instance?.dataset, sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local), ...(cles.length ? { cles } : {}), ...(clesDOuverture.length ? { clesDOuverture } : {}), ...(abime ? { abime } : {}) };
+          return { id: j.id, nom: j.nom, dataset: instance?.dataset, attend: attenduPar(instance), sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local), ...(cles.length ? { cles } : {}), ...(clesDOuverture.length ? { clesDOuverture } : {}), ...(abime ? { abime } : {}) };
         }),
         dernier: registre?.dernier,
       });
