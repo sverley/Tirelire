@@ -22,6 +22,14 @@ import type { DataMessage } from './sync.js';
 /** Ce que la première invitation d'un jeu d'avant entraîne, à dire avant elle. */
 export const FIRST_INVITATION_WARNING = 'Vos autres appareils ne se synchroniseront plus avec ces données tant que vous ne les aurez pas approuvés, un par un, même si personne ne répond à cette invitation. Ils gardent tout, et ce qu’ils ont écrit viendra avec eux.';
 
+/** Ce que commencer sans l'appareil perdu fait, et ce qu'il ne rend pas, à dire avant (#965). */
+export const DEVICE_LOST_WARNINGS: readonly string[] = [
+  'À ne faire que si plus aucun appareil qui a la nouvelle clé ne peut inviter. Si l’un d’eux marche encore, c’est à lui de vous inviter.',
+  'Le groupe commence d’ici, avec ce que cet appareil tient. Ce que l’autre avait seul n’y est pas.',
+  'S’il revient, il se fait inviter d’ici, et ce qu’il avait écrit vient avec lui.',
+  'Vos autres appareils se font inviter d’ici aussi, un par un.',
+];
+
 // ── La liste ──────────────────────────────────────────────────────────────────────────────────
 
 
@@ -133,7 +141,7 @@ export function entryRequestWarning({ host, relay, held }: { host?: string | und
 
 /**
  * Ce que « Rejoindre » fera, dans l'application, avant de le faire (#925) : qui invite, qu'il faudra être approuvé, et ce que deviennent les données.
- * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu ; `memberHere` : l'instance est déjà de ce groupe, et en direct il n'y a rien à approuver.
+ * `heldName` : le nom, sur cet appareil, de l'autre jeu tenu, ou qui attend d'y entrer ; `memberHere` : l'instance est déjà de ce groupe, et en direct il n'y a rien à approuver.
  */
 export function joinEntryText(effect: InvitationEffect, { host, heldName, memberHere = false }: { host?: string | undefined; heldName?: string | undefined; memberHere?: boolean }): string {
   const qui = host ? `« ${host} »` : 'L’autre appareil';
@@ -142,6 +150,7 @@ export function joinEntryText(effect: InvitationEffect, { host, heldName, member
     key: 'Cet appareil tient déjà ces données : une fois approuvé, les deux échangeront leurs changements, et rien de ce que vous avez saisi ici n’est remplacé.',
     join: 'Cet appareil n’a encore aucune donnée : une fois approuvé, il recevra toutes celles de l’autre.',
     other: `C’est un autre jeu de données que celui qui est ouvert, et cet appareil le tient déjà${heldName ? ` : « ${heldName} »` : ''}. Il s’ouvrira, et une fois approuvé échangera ses changements avec l’autre appareil. Le jeu ouvert maintenant ne change pas.`,
+    waiting: `${heldName ? `Votre jeu « ${heldName} »` : 'Un de vos jeux'} attend déjà d’avoir ces données : il s’ouvrira, et la demande s’y fera avec cette invitation. Une fois approuvé, il recevra toutes les données de l’autre appareil. Le jeu ouvert maintenant ne change pas.`,
     beside: 'C’est un autre jeu de données : il s’ouvrira à côté de celui-ci, qui ne change pas. Une fois approuvé, il recevra toutes les données de l’autre appareil. Refusé ou annulé, il s’en ira.',
     refused: '',
   }[effect];

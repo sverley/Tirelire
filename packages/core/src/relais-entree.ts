@@ -6,7 +6,7 @@
 import { showingConflicts, type ShowConflicts } from './sync.js';
 import { announcedHere, openFormerDeposits, sealFormerNotice } from './avant-groupe.js';
 import { TOO_RECENT_DEPOSIT_TEXT, type DepositsResult } from './depots.js';
-import { applyReply, beginGroup, currentEntryRequest, currentInvitation, demandeEnCours, handedOver, identiteDe, invitationAuRelais, natureValable, noterDemande, nouvelleInvitation, openReply, peutInviter, receiveEntryRequest, repliesToHandOver, salonDeRencontre, sealEntryRequest, sealReply, type EntryReply, type EntryRequestView, type InvitationView, type InviteOptions } from './entree.js';
+import { applyReply, beginGroup, currentEntryRequest, currentInvitation, dejaTenuAilleurs, demandeEnCours, handedOver, identiteDe, invitationAuRelais, natureValable, noterDemande, nouvelleInvitation, openReply, peutCommencerOuInviter, peutInviter, receiveEntryRequest, repliesToHandOver, salonDeRencontre, sealEntryRequest, sealReply, type EntryReply, type EntryRequestView, type HeldElsewhere, type InvitationView, type InviteOptions } from './entree.js';
 import { datasetKey, needsNewInvitation, openSigned, relayRoomAt, type RelayRoom } from './enveloppe.js';
 import { instanceIdentity } from './identite.js';
 import { relayAddress, relayAddressProblem } from './relais-choisi.js';
@@ -26,6 +26,8 @@ export interface EntryRelayOptions {
   show?: ShowConflicts | undefined;
   /** Reçoit ce que chaque lecture du salon du jeu a écrit, conflits compris : cela reste, même si la suite échoue (I10). */
   received?: ((reading: DepositsResult) => void) | undefined;
+  /** De qui demande à entrer : l'application tient-elle déjà ce jeu ailleurs (#965) ? */
+  held?: HeldElsewhere | undefined;
 }
 
 const RIEN_COMMENCE = 'Rien n’a commencé : ni clé neuve, ni invitation. Réessayez, ou continuez sans relais.';
@@ -81,10 +83,11 @@ async function annonceEstDIci(store: LedgerStore, key: string, { url }: RelayRoo
  * Invite par ce relais. La première invitation commence le groupe. Tout l'état de l'instance est au salon du jeu avant que
  * l'invitation ne se rende : le nouveau aura tout, même si l'hôte s'est fermé.
  */
-export async function inviteThroughRelay(store: LedgerStore, url: string, options: Pick<InviteOptions, 'kind' | 'appAddress'> & EntryRelayOptions): Promise<string> {
+export async function inviteThroughRelay(store: LedgerStore, url: string, options: Pick<InviteOptions, 'kind' | 'appAddress' | 'deviceLost'> & EntryRelayOptions): Promise<string> {
   adresseValable(url);
   natureValable(options.kind);
-  if (holdsMemberList(store)) peutInviter(store);
+  if (options.deviceLost) await commencerSansLAutre(store, url, options);
+  else if (holdsMemberList(store)) peutInviter(store);
   await beginGroupThroughRelay(store, options);
   peutInviter(store);
   const salon = relayRoomAt(store, url);
@@ -97,6 +100,14 @@ export async function inviteThroughRelay(store: LedgerStore, url: string, option
     });
   await synchroniserLeJeu(store, url, options);
   return nouvelleInvitation(store, { kind: options.kind, name: options.name, ...(options.appAddress ? { appAddress: options.appAddress } : {}), relay: url });
+}
+
+/** Commence le groupe d'un jeu d'avant dont l'autre appareil est perdu (#965), une fois sûr que ce relais répond : sinon rien ne commence, et l'on peut réessayer. */
+async function commencerSansLAutre(store: LedgerStore, url: string, { name, signal, redirect, beforeSending }: EntryRelayOptions): Promise<void> {
+  peutCommencerOuInviter(store, true);
+  await lire(relayRoomAt(store, url), Number.MAX_SAFE_INTEGER, reglage(signal, redirect, beforeSending));
+  signal?.throwIfAborted();
+  beginGroup(store, { name, deviceLost: true });
 }
 
 async function synchroniserLeJeu(store: LedgerStore, url: string, { redirect, beforeSending, name, signal, show, received }: EntryRelayOptions, passing = false): Promise<void> {
@@ -171,7 +182,7 @@ export interface EntryProgress {
  * Un passage du nouveau au relais : lit la réponse, et sinon dépose sa demande, si elle n'y est pas. À refaire jusqu'à la réponse. Accueilli, il
  * lui reste à synchroniser (`relaySync`) : toutes les données sont au salon du jeu, et l'hôte l'y verra arriver.
  */
-export async function pursueEntryThroughRelay(store: LedgerStore, { redirect, beforeSending, signal }: Pick<EntryRelayOptions, 'redirect' | 'beforeSending' | 'signal'> = {}): Promise<EntryProgress> {
+export async function pursueEntryThroughRelay(store: LedgerStore, { redirect, beforeSending, signal, held }: Pick<EntryRelayOptions, 'redirect' | 'beforeSending' | 'signal' | 'held'> = {}): Promise<EntryProgress> {
   const d = demandeEnCours(store);
   if (!d?.relay) throw new FormatRefused('etranger', 'Aucune demande d’entrer par un relais n’est en cours sur cet appareil. Rien n’a changé.');
   const init = reglage(signal, redirect, beforeSending);
@@ -191,8 +202,9 @@ export async function pursueEntryThroughRelay(store: LedgerStore, { redirect, be
         if (!(err instanceof FormatRefused)) throw err;
         continue;
       }
+      const tenu = await dejaTenuAilleurs(store, lue, held);
       continuer();
-      return { reply: applyReply(store, lue) };
+      return { reply: applyReply(store, lue, tenu) };
     }
     return { ...(oldest !== undefined ? { oldest } : {}), ...(generation !== undefined ? { generation } : {}) };
   };

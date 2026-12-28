@@ -136,7 +136,7 @@
     if (elles.length) ailleurs = await app.jeuxOuElleEntre(elles).catch(() => []);
     if (!app.relais) return;
     await couper();
-    if (!app.groupe.cuts.length && !feminin) dit += ' La coupure est finie : plus rien de ces données ne lui est accessible au relais.';
+    if (!app.groupe.cuts.length && !feminin) dit += ` La coupure est finie : plus rien de ces données ne ${removed.length > 1 ? 'leur' : 'lui'} est accessible au relais.`;
     // La passkey en mémoire met aussitôt le trousseau hors de portée ; ouvert par le code, cela attend qu'elle soit donnée.
     await app.suivreLaPasskey();
     if (app.passkeys.statut?.waiting.length) dit += ' Ce que le relais garde pour votre passkey changera quand vous la donnerez : voyez ce qui en est dit plus haut.';
@@ -327,6 +327,8 @@
   .liste li > .btn { flex: none; }
   .gestes { margin: 8px 0 0; scroll-margin-top: 80px; }
   summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  summary::before { content: '▸'; margin-right: 8px; }
+  details[open] > summary::before { content: '▾'; }
   fieldset { border: 0; margin: 0 0 12px; padding: 0; min-width: 0; }
   .case { display: flex; align-items: center; gap: 8px; min-height: 44px; overflow-wrap: anywhere; }
 </style>

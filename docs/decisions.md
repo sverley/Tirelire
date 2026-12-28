@@ -451,6 +451,10 @@ Amendé le 28 décembre 2026 (#927) : fait aussi, un appareil neuf entre par une
 dans un salon à part, que seule la passkey fait retrouver, par le même contrat du relais, qui l'efface comme le reste (`docs/synchronisation.md`,
 « Entrer par une passkey »).
 
+Amendé le 28 décembre 2026 (#965) : un jeu relié avant le groupe, dont un autre appareil a changé la clé, attend toujours que celui-ci l'invite. S'il
+est perdu, l'utilisateur le dit, par un geste à part, et le groupe commence d'ici, avec ce que cet appareil tient ; l'appareil retrouvé se fait
+approuver ici, et rapporte ce qu'il avait écrit. L'application ne le devine jamais : elle ne sait pas si l'autre appareil est perdu.
+
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
 passe par lui, et non par un direct mis en relation par le salon : une fois approuvé, qui rejoint a tout, même si l'autre s'est fermé.
 Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
@@ -3443,7 +3447,9 @@ tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). 
 par la séparation des jeux, jamais par des lignes cachées dans un jeu : la synchronisation résume ce
 qu'une instance sait par une horloge par instance (D58), et retenir une ligne ferait croire à
 l'autre qu'il l'a reçue. Un profil (D107) tient plusieurs jeux (#299), et de chacun une seule instance : un
-fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Deux profils d'un même
+fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Un jeu encore vierge
+qui attend d'y entrer compte pour ce jeu-là (#965) : une autre invitation y revient, au lieu d'en ajouter un ; et si un autre jeu du profil a reçu ces
+données depuis, l'approbation n'y fait pas entrer, et mène à lui. Deux profils d'un même
 appareil qui tiennent le même jeu en ont chacun une, avec son identité et son horloge (D58). Tant que `datasetName`
 n'existe pas, le nom donné à un jeu reste à l'appareil : ni dans le fichier, ni dans un échange, ni dans
 une invitation.

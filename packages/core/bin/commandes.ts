@@ -1886,8 +1886,10 @@ const demandeurRendu = ({ asking, kind }: coeur.InvitationView) =>
 /** Les réponses qui restent à remettre, telles que les commandes les rendent. */
 const reponsesRendues = (store: LedgerStore) => coeur.pendingReplies(store).map(({ id, name, accepted, relay }) => ({ id, name, accepted, relay: relay ?? null, text: relay ? `La réponse à « ${name} » partira par le relais à la prochaine synchronisation.` : `La réponse à « ${name} » reste à remettre par un fichier (remettre-reponse).` }));
 
+const SI_PERDU = 'Si l’utilisateur dit que plus aucun appareil ayant la nouvelle clé ne peut inviter, inviter --appareil-perdu commence le groupe d’ici.';
+
 /** `inviter` (#941, #925) : une invitation sans clé. Sur un jeu sans groupe, elle le commence. */
-const inviter = gesteDuGroupe('inviter', 'Donnez le chemin du fichier du jeu où inviter.', ['--application', '--relais', '--sortie'], ['--llm', '--sans-relais', '--annuler'], async ({ store, lu, io, session }) => {
+const inviter = gesteDuGroupe('inviter', 'Donnez le chemin du fichier du jeu où inviter.', ['--application', '--relais', '--sortie'], ['--llm', '--sans-relais', '--appareil-perdu', '--annuler'], async ({ store, lu, io, session }) => {
   if (lu.options.has('--annuler')) {
     if (lu.options.size > 1) throw new MalAppelee('--annuler va seul : la commande annule l’invitation en cours, et n’en fait pas d’autre.');
     return {
@@ -1911,17 +1913,20 @@ const inviter = gesteDuGroupe('inviter', 'Donnez le chemin du fichier du jeu où
   const retenu = relayAddress(store);
   // Un jeu d'avant : ses autres appareils sont à approuver, et cela se dit avant de commencer.
   const davant = coeur.needsGroup(store);
-  if (davant && needsNewInvitation(store)) throw new Arret(1, `${coeur.groupNeededText(store)} Sa nouvelle invitation se donne à rejoindre. Aucune invitation n’est faite, et rien n’est envoyé.`);
-  coeur.peutInviter(store);
+  // La clé en a été remplacée ailleurs : seul l'utilisateur sait si plus aucun appareil ne peut l'inviter (#965).
+  const perdu = lu.options.has('--appareil-perdu');
+  if (perdu && !coeur.replacedElsewhere(store)) throw new Arret(1, `${coeur.DEVICE_LOST_USELESS_TEXT} Relancez inviter sans --appareil-perdu.`);
+  if (!perdu && coeur.replacedElsewhere(store)) throw new Arret(1, `${coeur.groupNeededText(store)} Sa nouvelle invitation se donne à rejoindre. Aucune invitation n’est faite, et rien n’est envoyé. ${SI_PERDU}`);
+  if (!perdu) coeur.peutInviter(store);
   const commence = !tientUnGroupe(store);
   const kind = llm ? ('assistant' as const) : ('appareil' as const);
   // Rien n'invite un LLM avant que ce qu'il pourra faire n'ait été montré (#926).
-  const avertissement = { ...(llm ? { kind, llmWarnings: coeur.LLM_WARNINGS, commandLine: coeur.COMMAND_LINE_ADDRESS } : {}), ...(davant ? { firstInvitation: coeur.FIRST_INVITATION_WARNING } : {}) };
+  const avertissement = { ...(llm ? { kind, llmWarnings: coeur.LLM_WARNINGS, commandLine: coeur.COMMAND_LINE_ADDRESS } : {}), ...(perdu ? { deviceLost: coeur.DEVICE_LOST_WARNINGS } : davant ? { firstInvitation: coeur.FIRST_INVITATION_WARNING } : {}) };
   const ditDeLInvitation = `${coeur.INVITATION_HARMLESS_TEXT}${llm ? ` ${coeur.LLM_INVITATION_TEXT}` : ''}`;
   const chemin = await cheminDuTexte(lu, io, session, 'invitation', 'l’invitation', 'une invitation fait demander à entrer dans le groupe');
   const nom = deviceName(store);
   const relais = lu.options.has('--sans-relais') ? undefined : (donne ?? retenu);
-  const options = { kind, ...(nom ? { name: nom } : {}), ...adresse };
+  const options = { kind, ...(nom ? { name: nom } : {}), ...adresse, ...(perdu ? { deviceLost: true } : {}) };
   const rendre = async (texte: string): Promise<Record<string, unknown>> => {
     const { until } = coeur.currentInvitation(store)!;
     await ecrireLeTexte(chemin, texte, 'L’invitation n’est donnée nulle part : relancez inviter avec un autre chemin, une nouvelle la remplacera.');
@@ -1945,7 +1950,7 @@ const inviter = gesteDuGroupe('inviter', 'Donnez le chemin du fichier du jeu où
       return {
         montre: {
           ...avertissement, invitation: chemin,
-          text: `Le groupe de ces données commence, et rien ne part.${retenu ? ` Ce qui attend au relais ${retenu} n’est pas lu, et vos autres appareils n’y sont prévenus qu’à la prochaine synchronisation : sans --sans-relais, la commande passe d’abord par lui.` : ''} ${ditDeLInvitation}`,
+          text: `Le groupe de ces données commence, et rien ne part.${retenu && !perdu ? ` Ce qui attend au relais ${retenu} n’est pas lu, et vos autres appareils n’y sont prévenus qu’à la prochaine synchronisation : sans --sans-relais, la commande passe d’abord par lui.` : ''} ${ditDeLInvitation}`,
         },
         faire,
       };
@@ -1956,7 +1961,7 @@ const inviter = gesteDuGroupe('inviter', 'Donnez le chemin du fichier du jeu où
   if (refus) throw new Arret(1, `Le relais retenu ne peut pas servir. ${refus} Invitez sans relais (--sans-relais), ou changez d’adresse (synchroniser --relais <adresse>). Aucune invitation n’est faite, et rien n’est envoyé.`);
   const envois = commence
     ? [
-        ...(davant && retenu ? [{ relay: retenu, text: 'Ce que vos autres appareils y ont déposé se lit d’abord ; puis l’annonce, chiffrée, que la clé a été remplacée : l’ancien salon s’efface et se ferme avec elle.' }] : []),
+        ...(davant && retenu && !perdu ? [{ relay: retenu, text: 'Ce que vos autres appareils y ont déposé se lit d’abord ; puis l’annonce, chiffrée, que la clé a été remplacée : l’ancien salon s’efface et se ferme avec elle.' }] : []),
         { relay: relais, text: 'Toutes ces données et la liste des membres, chiffrées avec une clé neuve.' },
       ]
     : coeur.dataSendings(store, relais, nom);
@@ -1976,11 +1981,11 @@ const inviter = gesteDuGroupe('inviter', 'Donnez le chemin du fichier du jeu où
       try {
         texte = await coeur.inviteThroughRelay(store, relais, { ...options, ...relai.options });
       } catch (err) {
-        const devance = coeur.needsGroup(store) && needsNewInvitation(store);
+        const devance = !perdu && coeur.replacedElsewhere(store);
         const dit = `${relai.refus()?.message ?? (devance ? coeur.groupNeededText(store)! : manqueDit(err))} Aucune invitation n’est faite.`;
         if (!relai.garde.ecrit() && !relai.garde.change()) throw new Arret(1, `${dit} Rien n’a été écrit.`);
         if (!relai.refus()) await relai.garde.garder(() => exigerInchange(session));
-        throw new Arret(3, `${dit} Ce qui avait été reçu et déposé avant est gardé ; ${devance ? 'donnez l’invitation de l’autre appareil à rejoindre' : 'relancez inviter, ou invitez avec --sans-relais'}.`);
+        throw new Arret(3, `${dit} Ce qui avait été reçu et déposé avant est gardé ; ${devance ? `donnez l’invitation de l’autre appareil à rejoindre. ${SI_PERDU}` : `relancez inviter, ou invitez avec --sans-relais${perdu ? ' ; le groupe est commencé, et --appareil-perdu ne sert plus' : ''}.`}`);
       }
       noterSynchronisation(store, { date: todayISO(), moyen: 'relais' });
       await relai.garde.garder(() => exigerInchange(session));
@@ -5597,7 +5602,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'inviter',
     portee: { hors: 'elle fait une invitation ; inviter un appareil ou autoriser un LLM se fait à l’écran Synchronisation' },
     rend:
-      'le geste « Inviter un autre appareil » de l’écran Synchronisation : l’invitation qui fait demander à entrer dans ce jeu de données, écrite dans un fichier. Elle ne porte pas la clé et ne donne accès à rien : qui l’a peut seulement demander à entrer, comme appareil, et rien ne lui est donné avant d’être approuvé ici (approuver). L’autre appareil colle le contenu dans Synchronisation, « Rejoindre », ou le donne à la commande rejoindre. « invitation » : le chemin du fichier ; « until » : jusqu’à quand elle vaut, dix minutes ; « text » : ce qu’elle vaut ; « groupStarted » : si elle vient de commencer le groupe de ces données ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un (commande appareil) ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une ; « next » : ce qui reste à faire ; « instance » : l’identité de l’instance. Une nouvelle remplace la précédente ; --annuler y renonce. La première commence le groupe : elle tire une clé et une identité, gardées dans ce qui décrit l’instance, à côté du fichier ; rien ne s’écrit dans le fichier. Des données reliées avant que les appareils s’approuvent ont déjà une clé : la première invitation se propose toujours, et « firstInvitation » dit ce qu’elle entraîne pour les autres appareils, à montrer avant de valider ; par le relais, elle lit d’abord ce qui y attend ; si un autre appareil a commencé le premier, la commande le dit, et c’est à lui d’inviter. Avec un relais, l’invitation le porte, et ne se fait qu’une fois toutes ces données déposées là, chiffrées : cela sort de la machine, donc se propose, sans qu’aucune requête parte (« toSend », ce qui partira et à quelle adresse ; « warning », ce que le serveur voit), puis se valide par --valider ; si le relais ne répond pas, il n’y a pas d’invitation. Avec --sans-relais, rien ne part. Le résultat rend aussi, comme synchroniser, ce qui a été reçu. Avec --llm, c’est le geste « Autoriser un LLM » : qui entre est un LLM, qui lit et modifie tout, et ne fait entrer ni ne radie personne. Elle se propose alors toujours, même sans relais : « llmWarnings », ce qu’il pourra faire et ce que son fournisseur en recevra, est à montrer à l’utilisateur avant de valider, et « commandLine » dit où se trouve la ligne de commande qu’il lui faut ; le texte de l’invitation se colle dans la conversation avec lui. « kind » : appareil, ou assistant pour un LLM.',
+      'le geste « Inviter un autre appareil » de l’écran Synchronisation : l’invitation qui fait demander à entrer dans ce jeu de données, écrite dans un fichier. Elle ne porte pas la clé et ne donne accès à rien : qui l’a peut seulement demander à entrer, comme appareil, et rien ne lui est donné avant d’être approuvé ici (approuver). L’autre appareil colle le contenu dans Synchronisation, « Rejoindre », ou le donne à la commande rejoindre. « invitation » : le chemin du fichier ; « until » : jusqu’à quand elle vaut, dix minutes ; « text » : ce qu’elle vaut ; « groupStarted » : si elle vient de commencer le groupe de ces données ; « name » : le nom de l’appareil que porte l’invitation, s’il en a un (commande appareil) ; « relay » : l’adresse du relais qu’elle porte, si ce jeu en a une ; « next » : ce qui reste à faire ; « instance » : l’identité de l’instance. Une nouvelle remplace la précédente ; --annuler y renonce. La première commence le groupe : elle tire une clé et une identité, gardées dans ce qui décrit l’instance, à côté du fichier ; rien ne s’écrit dans le fichier. Des données reliées avant que les appareils s’approuvent ont déjà une clé : la première invitation se propose toujours, et « firstInvitation » dit ce qu’elle entraîne pour les autres appareils, à montrer avant de valider ; par le relais, elle lit d’abord ce qui y attend ; si un autre appareil a commencé le premier, la commande le dit, et c’est à lui d’inviter ; s’il est perdu, et c’est à l’utilisateur seul de le dire, --appareil-perdu commence le groupe d’ici, et se propose toujours : « deviceLost », ce que cela fait et ce qui n’en revient pas, est à montrer à l’utilisateur avant de valider. Avec un relais, l’invitation le porte, et ne se fait qu’une fois toutes ces données déposées là, chiffrées : cela sort de la machine, donc se propose, sans qu’aucune requête parte (« toSend », ce qui partira et à quelle adresse ; « warning », ce que le serveur voit), puis se valide par --valider ; si le relais ne répond pas, il n’y a pas d’invitation. Avec --sans-relais, rien ne part. Le résultat rend aussi, comme synchroniser, ce qui a été reçu. Avec --llm, c’est le geste « Autoriser un LLM » : qui entre est un LLM, qui lit et modifie tout, et ne fait entrer ni ne radie personne. Elle se propose alors toujours, même sans relais : « llmWarnings », ce qu’il pourra faire et ce que son fournisseur en recevra, est à montrer à l’utilisateur avant de valider, et « commandLine » dit où se trouve la ligne de commande qu’il lui faut ; le texte de l’invitation se colle dans la conversation avec lui. « kind » : appareil, ou assistant pour un LLM.',
     arguments: [
       { forme: '<fichier.sqlite>', dit: 'le fichier du jeu où inviter ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' },
       { forme: '--llm', dit: 'autoriser un LLM, et non un appareil ; sans elle, l’invitation fait entrer un appareil, et ce qu’il change ne se défait pas' },
@@ -5605,17 +5610,18 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--sortie <chemin>', dit: `où écrire l’invitation, ${LIEU.hors}, et ni sur le fichier ni sur ce qui décrit l’instance à côté ; sans lui, <fichier.sqlite>.invitation.txt` },
       { forme: '--relais <adresse>', dit: 'l’adresse du relais par lequel relier les appareils, en https://, ou en http:// sur cette machine ; sans elle, celle que l’instance retient, si elle en a une' },
       { forme: '--sans-relais', dit: 'inviter sans le relais, par des fichiers ; rien ne part' },
+      { forme: '--appareil-perdu', dit: 'commencer d’ici le groupe de données dont un autre appareil avait changé la clé, quand l’utilisateur dit que plus aucun appareil ayant la nouvelle ne peut inviter ; refusé sur toutes les autres' },
       { forme: '--annuler', dit: 'renoncer à l’invitation en cours, sans en faire d’autre' },
       { forme: '--valider <proposition>', dit: 'fait l’invitation que la commande a proposée sans lui (« proposal »), à relancer avec les mêmes arguments' },
     ],
     sorties: {
       0: 'l’invitation est écrite ; par un relais, pour un LLM, ou pour la première de données déjà reliées, sans --valider : elle est proposée, rien n’est parti ni écrit ; avec --annuler : elle ne vaut plus',
-      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données, l’instance est sortie du groupe ou n’y est qu’un LLM, un autre appareil a commencé le groupe, la proposition ne correspond plus, ou le relais ne répond pas : rien n’est écrit, et aucune invitation n’est faite',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé, ou le fichier ne porte pas l’identité de son jeu de données, l’instance est sortie du groupe ou n’y est qu’un LLM, un autre appareil a commencé le groupe, --appareil-perdu ne vaut pas pour ces données, la proposition ne correspond plus, ou le relais ne répond pas : rien n’est écrit, et aucune invitation n’est faite',
       2: `la commande est mal appelée, le chemin de l’invitation est ${LIEU.dans} ou désigne le fichier ou ce qui décrit l’instance, ou un fichier ne se lit pas ou ne s’écrit pas`,
       3: 'le relais a lâché, ou a dit qu’un autre appareil a commencé le groupe, après avoir reçu ou donné quelque chose, qui est gardé ; ou le fichier a changé pendant l’échange. Aucune invitation n’est faite ; le message dit s’il faut relancer',
     },
     fait: [
-      verifierFichier, LedgerStore, relayAddress, deviceName, coeur.memberList, coeur.needsGroup, coeur.groupNeededText, coeur.beginGroup, coeur.beginGroupThroughRelay, coeur.inviteToGroup, coeur.inviteThroughRelay, coeur.currentInvitation, coeur.cancelInvitation, coeur.peutInviter, coeur.addReceipts, coeur.llmReceiptText, coeur.llmSetAsideText, coeur.llmWaitingText,
+      verifierFichier, LedgerStore, relayAddress, deviceName, coeur.memberList, coeur.needsGroup, coeur.replacedElsewhere, coeur.groupNeededText, coeur.beginGroup, coeur.beginGroupThroughRelay, coeur.inviteToGroup, coeur.inviteThroughRelay, coeur.currentInvitation, coeur.cancelInvitation, coeur.peutInviter, coeur.addReceipts, coeur.llmReceiptText, coeur.llmSetAsideText, coeur.llmWaitingText,
       coeur.dataSendings, coeur.groupStanding, coeur.forgetExpiredInvitation,
     ],
     sort: 'non — par un relais, propose sans --valider ; avec, passe par lui, hors de la machine, y dépose ces données, chiffrées, et écrit ce qu’elle a reçu ; sans relais, et avec --sans-relais, rien ne sort',
@@ -8608,6 +8614,11 @@ export const INTERNES: readonly Interne[] = [
     raison: 'afficher',
     dit: 'ce que l’écran Synchronisation dit d’une invitation et d’une radiation, en mots courants, le nombre en deux groupes, et l’invitation en cours montrée de nouveau (#925) ; inviter, rejoindre et radier disent la leur (« text »)',
     fonctions: [coeur.joinEntryText, coeur.removalTexts, coeur.numberInGroups, coeur.currentInvitationText],
+  },
+  {
+    raison: 'afficher',
+    dit: 'lequel des jeux de données du navigateur demande déjà à entrer dans celui d’une invitation (#965), pour y revenir ; en ligne de commande, un jeu est un fichier, que l’utilisateur nomme, et rejoindre dit si la demande était déjà faite, « alreadyAsked »',
+    fonctions: [coeur.requestedDataset],
   },
   {
     raison: 'afficher',
