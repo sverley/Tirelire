@@ -12,6 +12,8 @@ const inconnu = (l: Ledger): Ledger => ({ ...l, accounts: l.accounts.map(({ open
 const clos = (l: Ledger): Ledger => ({ ...l, accounts: l.accounts.map((a) => (a.id === 'livret' ? { ...a, activeTo: '2026-10-31' } : a)) });
 
 describe('[niveau 4] #817 · tour 3', () => {
+  // Délai (#946) : 300 tirages, chacun rejouant l’import, les alertes et les parts ; près de 4 s au
+  // codage, et plus de 5 s dans la suite entière à l’audit du 27/12. 60 s couvrent une machine quatre fois plus lente.
   it('aucun ordre enregistré ne fait lever d’erreur, et les parts tiennent dans le virement', () => {
     let graine = 819;
     const h = (n: number) => (graine = (graine * 48271) % 2147483647) % n;
@@ -62,5 +64,5 @@ describe('[niveau 4] #817 · tour 3', () => {
       }
     }
     expect(vues).toBeGreaterThan(50);
-  });
+  }, 60_000);
 });

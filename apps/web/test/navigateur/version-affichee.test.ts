@@ -976,7 +976,16 @@ async function scénario(mode: Mode): Promise<Observation> {
       }
       if (rechargé) await attendrePrête(p).catch(() => {});
       obs.après.rechargé = rechargé;
-      const l = await (chemin ? suivre(p, chemin) : lire(p));
+      // Sur une machine lente, la page se lit avant d'être prête, ou pendant qu'elle se recharge : on relit, trente
+      // secondes au plus (#946). Une page qui garde l'ancienne version, ou n'en dit aucune, rougit toujours.
+      const lisible = async () => (chemin ? suivre(p, chemin) : lire(p));
+      const limite = Date.now() + 30_000;
+      let l = await lisible().catch(() => undefined);
+      while ((!l || !dit.main(B)(l)) && Date.now() < limite) {
+        await pause(500);
+        l = await lisible().catch(() => undefined);
+      }
+      l ??= await lisible();
       obs.après.ancienne = dit.main(A)(l);
       obs.après.nouvelle = dit.main(B)(l);
       await pause(3_000);

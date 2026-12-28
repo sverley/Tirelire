@@ -291,5 +291,5 @@ describe('[niveau 0] #561 · 14. Rien ne sort (I7)', () => {
     expect(rejeu.etapes.map((e) => [e.nom, e.code, e.erreur, Object.keys(e.dossier).length])).toEqual([["point d'entrée", 0, '', 1], ['sauvegarder', 0, '', 3]]);
     // Témoins : une connexion tentée fait rougir en nommant la commande, erreur interceptée ou non.
     expect(rejeu.temoins, rejeu.stderr).toEqual(TEMOINS_ROUGES);
-  });
+  }, 60_000);
 });
