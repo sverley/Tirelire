@@ -1,5 +1,5 @@
 /**
- * Autoriser un LLM et revenir sur ce qu'il a changé, dans un vrai navigateur (#926, la ligne « Navigateur » de l'issue) : la mise en page à 375 px et sur
+ * Harnais d'audit de #926, dans un vrai navigateur : la ligne « Navigateur » de l'issue, niveau 3 — le test du codeur. La mise en page à 375 px et sur
  * ordinateur des points 2, 5, 9 et 11, longue liste comprise. Le LLM est une instance de Node ; le relais, celui de Node, sur la machine. Données inventées (D84).
  */
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -17,7 +17,7 @@ import { mesurer, mesurerLesCibles, mesurerLeTexte } from './mesures.js';
 
 const CLICHES = process.env['CLICHES_926'];
 
-describe.skipIf(!navigateur)('[niveau 4] #926 · autoriser un LLM et revenir en arrière, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 3] #926 · autoriser un LLM et revenir en arrière, dans le navigateur', () => {
   let site: Site;
   let relais: { port: number; arreter(): Promise<void> };
   let essai: string;

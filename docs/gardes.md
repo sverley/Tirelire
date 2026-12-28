@@ -408,6 +408,10 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   erreur, une requête ou un fichier non demandé, et aucune requête sans validation ; un relais quitté ou arrêté où une réponse attendait ne
   redevient pas celui des données, même si la commande est tuée (#941).
   Témoin rouge : « témoin rouge · une commande qui pose la clé dans un fichier non demandé »
+- **Harnais** · `packages/core/test/llm-926-harnais.test.ts`, `apps/web/test/llm-926-harnais.test.ts` — « [niveau 0] #926 · I7 · rien d’une clé, d’un secret ni d’une donnée dans la conversation, et rien avant l’avertissement » : par la commande et à l'écran, aucune invitation de LLM
+  sans que l'avertissement — ce qu'il lira, son fournisseur, la copie en clair — ait été montré ; l'invitation, la demande et la réponse qui passent par la conversation ne portent ni clé, ni secret
+  d'identité, ni donnée ; un LLM, un radié et un fichier sans groupe n'invitent ni ne défont (#926).
+  Témoin rouge : « témoin rouge · une invitation qui porte la clé des données »
 - **Harnais** · `packages/core/test/passkey-944-harnais.test.ts` — « [niveau 0] #944 · I7 · le trousseau ne se lit ni ne se fait sans le secret, et aucun secret ne sort » :
   le relais n'en voit qu'un salon et une enveloppe, que rien ne relie au jeu ; ni le secret de la passkey ni une clé privée qui en vient n'est dans ce
   que garde l'instance, une requête, un paquet, une erreur ou le fichier ; un trousseau fait sans lui, ou déplacé d'un rang, s'écarte ; aucune preuve fausse, abîmée, d'un autre
@@ -612,6 +616,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `pac
 - **Harnais** · `packages/core/test/assistant-924-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, range une copie d'avant et propose le même retour en arrière (#924).
   Témoin rouge : « témoin rouge · un programme qui garderait trente jours ce qu’un assistant a remplacé »
+- **Harnais** · `packages/core/test/llm-926-harnais.test.ts`, `apps/web/test/llm-926-harnais.test.ts` — « [niveau 0] #926 · I8 · un LLM entre, écrit, se défait et se radie » (U9),
+  par les commandes seules, puis par l'écran et la ligne de commande : il entre par le relais ou par des textes, sous la nature que l'invitation a fixée ; un appareil qui ne l'a pas approuvé dit
+  ce qu'il a changé et revient en arrière, comme la commande sur les mêmes données ; tous convergent ; radié, rien de lui n'entre plus, et l'on peut encore le défaire ; de deux LLM, un seul se défait ;
+  ce qu'il a écrit d'après des données qui manquent attend, et se dit (#926).
+  Témoin rouge : « témoin rouge · un retour qui rend à l’appareil son fichier d’avant, au lieu de l’écrire »
 - **Harnais** · `packages/core/test/passkey-944-harnais.test.ts` — « [niveau 0] #944 · I8 · entré par la passkey, un appareil a tout, et tous le reconnaissent » :
   par le relais, en direct et par fichier, sans geste ; la clé changée une ou plusieurs fois, même par qui ignorait la passkey, il suit les annonces, et n'entre pas si l'une a
   expiré ; coupée à n'importe quelle requête, l'entrée se reprend sans doublon ; le radié et la copie restaurée rentrent avec ce qu'ils ont écrit ; la passkey radiée
@@ -706,6 +715,10 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/we
   ce qu'un assistant a changé se dit ; un retour en arrière se montre sans rien écrire, avec ce qu'il remet, retire et laisse, et pourquoi ; il écrit
   exactement cela, d'un trait, ou rien si les données ont changé ; ce que l'utilisateur a refait ou emploie reste (#924).
   Témoin rouge : « témoin rouge · un retour montré, puis écrit sans le recalculer »
+- **Harnais** · `apps/web/test/llm-926-harnais.test.ts`, `packages/core/test/llm-926-harnais.test.ts` — « [niveau 0] #926 · I10 · l’écran dit ce qu’un LLM a changé, montre le retour, et n’écrit que lui » :
+  à la réception, sur tout écran, et depuis la liste, chaque ligne avant et après ; un retour montre ce qu'il remet, retire et laisse, et « Confirmer » écrit cela, ou rien si les données ont
+  changé, et montre le nouveau ; par la commande, de même (#926).
+  Témoin rouge : « témoin rouge · un autre retour que celui qui est montré, écrit sans le dire »
 - **Vérification manuelle** · `VM-I10-propositions` — Faire évoluer le budget (monter, baisser,
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
