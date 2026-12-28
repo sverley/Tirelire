@@ -261,9 +261,29 @@
   );
 
   // --- Placement des réserves ---
-  /** Placement voulu d'une tirelire (D38) : tout sur un compte, ou rien de déclaré. */
-  function setPlacement(e: Tirelire, accountId: string) {
-    app.assistantUpsert('tirelires', tirelirePlaceeSur(e, accountId, tirelireEnregistree(app.ledger, e.id) ? undefined : { principalId: mainAccountId() }));
+  /** La valeur de l'option qui nomme plusieurs comptes : aucun identifiant de compte ne la prend. */
+  const PLUSIEURS = '*';
+  const surPlusieursComptes = (placement: Tirelire['placement']): boolean => new Set(placement.map((p) => p.accountId)).size > 1;
+  const nomsDuPlacement = (placement: Tirelire['placement']): string[] =>
+    [...new Set(placement.map((p) => p.accountId))].flatMap((id) => accounts.find((a) => a.id === id)?.name ?? []);
+  /**
+   * L'option qui nomme les comptes d'un placement sur plusieurs (#955), dans son ordre : le placement
+   * montré, ou celui qu'une réponse a remplacé, tant que tous ses comptes sont encore là.
+   */
+  function optionPlusieurs(e: Tirelire): string | undefined {
+    const origine = brouillon.placementsDorigine?.[e.id]?.placement;
+    const placement = surPlusieursComptes(e.placement) ? e.placement : origine?.every((p) => accounts.some((a) => a.id === p.accountId)) ? origine : undefined;
+    if (!placement) return undefined;
+    const noms = nomsDuPlacement(placement);
+    return noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms.at(-1)}` : noms[0];
+  }
+  /** Placement voulu d'une tirelire (D38) : tout sur un compte, rien de déclaré, ou le retour à plusieurs comptes. */
+  function setPlacement(e: Tirelire, valeur: string) {
+    if (surPlusieursComptes(e.placement))
+      brouillon.placementsDorigine = { ...brouillon.placementsDorigine, [e.id]: $state.snapshot({ placement: e.placement, openingBalances: e.openingBalances }) };
+    const choix = valeur === PLUSIEURS ? brouillon.placementsDorigine?.[e.id] : valeur;
+    if (choix === undefined) return;
+    app.assistantUpsert('tirelires', tirelirePlaceeSur(e, $state.snapshot(choix), tirelireEnregistree(app.ledger, e.id) ? undefined : { principalId: mainAccountId() }));
   }
   // --- Ordres permanents déjà posés chez la banque (D60) : ce qu'ils exécutent est un fait, le seul montant qui s'enregistre ---
   const ordres = $derived(ordresMontres(app.assistantLedger, mainAccountId(), app.asOf));
@@ -683,8 +703,9 @@
         <select style="max-width:55%;min-width:0" onchange={(ev) => setPlacement(e, (ev.currentTarget as HTMLSelectElement).value)}>
           <option value="" selected={e.placement.length === 0}>Peu importe</option>
           {#each comptesOuDort(app.assistantLedger, e, app.asOf) as a}
-            <option value={a.id} selected={e.placement[0]?.accountId === a.id}>{a.name}</option>
+            <option value={a.id} selected={!surPlusieursComptes(e.placement) && e.placement[0]?.accountId === a.id}>{a.name}</option>
           {/each}
+          {#if optionPlusieurs(e)}<option value={PLUSIEURS} selected={surPlusieursComptes(e.placement)}>{optionPlusieurs(e)}</option>{/if}
         </select>
       </div>
     </div>
