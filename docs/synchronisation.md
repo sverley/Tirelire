@@ -442,14 +442,14 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 
 **Rien ne s'en sert encore** : ni l'application, ni la ligne de commande ne commencent de groupe avant #925. Le cœur en porte
 les règles (#932, conception #921). Une instance sans liste échange comme il est dit plus haut ; devant une enveloppe
-`v: 2`, elle demande sa mise à jour. Comment on entre par approbation (#933), comment on radie (#923) et les autres limites d'un
+`v: 2`, elle demande sa mise à jour. Comment on entre par approbation est dans « Entrer dans un groupe » (#933) ; comment on radie (#923) et les autres limites d'un
 assistant (#924) viennent ensuite.
 
 ### L'identité d'une instance
 
 Chaque instance en a une, propre au jeu : un secret de 32 octets tirés au sort, gardé à côté du fichier et nulle part
 ailleurs (D58). Elle survit à la fermeture de l'application et à une restauration du même jeu ; elle s'oublie avec la clé quand
-le jeu change. Deux valeurs en dérivent par HKDF-SHA-256, comme pour la clé du jeu (« La clé ») : matière de départ, les
+le jeu change, et une neuve la remplace quand l'instance, radiée, est approuvée de nouveau (« Demander »). Deux valeurs en dérivent par HKDF-SHA-256, comme pour la clé du jeu (« La clé ») : matière de départ, les
 32 octets du secret ; sans sel ; `info`, l'étiquette en UTF-8 ; longueur, 32 octets.
 
 | Valeur | Étiquette (`info`) | Usage |
@@ -490,7 +490,7 @@ l'exemple de « La clé », dont le `kid` est `yXg5hrdg2NB4lGBIC9Yq6w` :
   `Pej3Pghhn_ICoG_U-JGbbjKgvdCnoiTpxpvzHuJG38xKNLIlVnqyGyP6ZF5DEusqMqaMl_EJdf-hdj0ZZoj2AA`
 
 **Une instance qui tient une liste échange ainsi, et seulement ainsi**, en direct, par le relais et par fichier, réponse d'une
-mise en relation directe et annonce d'une clé remplacée comprises. Un message `v: 1`, même fermé avec la clé du jeu, se refuse
+mise en relation directe et annonce d'une clé remplacée comprises ; une exception, pour l'ancien salon d'un jeu d'avant le groupe, est dans « Commencer une liste ». Un message `v: 1`, même fermé avec la clé du jeu, se refuse
 avant toute écriture, en disant que l'autre appareil doit se mettre à jour ou se faire approuver ; au relais, il se
 passe comme un dépôt illisible.
 
@@ -574,6 +574,185 @@ déposé sous l'ancien se lit encore, même par un membre entré depuis, puisque
 pas : restauré, il est un auteur inconnu jusqu'à ce qu'un `appareil` l'ajoute de nouveau, avec la même identité et son
 `site` neuf. Le même fichier ouvert ailleurs, sans l'état de l'instance, n'a ni identité ni liste.
 
+## Entrer dans un groupe
+
+**Rien ne s'en sert avant #925** : l'application et la ligne de commande gardent l'invitation d'aujourd'hui (« L'invitation »), et
+demandent leur mise à jour devant celle-ci. Le cœur en porte les règles (`packages/core/src/entree.ts` ; au relais,
+`relais-entree.ts`).
+
+L'**hôte** est l'instance qui invite, et le **nouveau**, celle qui demande à entrer, même si elle tient déjà le jeu. L'hôte
+invite ; le nouveau demande ; les deux montrent un même nombre ; l'hôte approuve ou refuse, et répond. La clé et la liste ne
+partent qu'alors, fermées pour ce nouveau seul.
+
+### L'invitation sans clé
+
+Le même texte que « L'invitation », `<adresse de l'application>#rejoindre=<base64url>`, qui se lit de même, et code en JSON
+(UTF-8) :
+
+| Champ | Sens |
+|---|---|
+| `v` | `2` |
+| `dataset` | l'identité du jeu de données |
+| `name` | facultatif : le nom de l'hôte |
+| `by` | l'`id` de l'hôte : lui seul peut répondre |
+| `secret` | 32 octets tirés au sort pour cette invitation, en base64url, 43 caractères |
+| `relay` ou `offer` | facultatif, jamais les deux : l'adresse du relais, ou l'offre du direct. Lus ensemble, c'est au nouveau de choisir |
+
+- Elle ne donne accès à rien. Elle ne porte ni la clé, ni son `kid`, ni le salon du jeu, ni la nature sous laquelle le nouveau
+  entrera.
+- **Du `secret`** dérivent, comme d'une clé du jeu (« La clé », mêmes étiquettes), le **salon de rencontre**, la clé de
+  chiffrement et le `kid` de ce qui s'échange avant l'accueil. Dans ce salon, le pseudonyme se tire de l'`id` de qui dépose, et
+  non de son `site`.
+- **Seul un `appareil` invite**, dont la clé n'a pas été remplacée ailleurs. Il choisit la nature : `appareil` ou `assistant`.
+- **Elle vaut dix minutes** à l'heure de l'hôte, et pour une seule entrée. Une seule est en cours : en refaire une, l'annuler,
+  restaurer une copie ou changer de jeu la périme. Une fois finie, son secret s'oublie, sauf s'il reste un accueil à remettre.
+- Une instance qui tient une liste ne fait plus d'invitation `v: 1`, et n'en accepte plus pour elle. Qui lit une `v: 1` par ce
+  parcours demande la mise à jour de l'hôte ; une `v` plus grande que `2`, celle d'ici.
+
+### La demande et la réponse
+
+Chaque message est une enveloppe signée (« L'enveloppe signée ») dont la clé est le `secret` de l'invitation : le `kid` qui y est
+signé est donc le sien, et un message ne vaut que pour cette invitation. Le `message` porte les clés publiques de son auteur,
+`sign` et `seal` : elles doivent donner son `by`, et `sign` vérifie la signature. Il porte aussi `type` et :
+
+| `type` | De qui | Champs |
+|---|---|---|
+| `entree` | le nouveau | `site`, l'instance qu'il sera, et `name`, son nom, vide s'il n'en a pas |
+| `accueil` | l'hôte | `to`, `request`, `epk`, `iv`, `blob` |
+| `refus` | l'hôte | `to`, `request`, et `reason` : `radie` si l'hôte sait cette identité radiée, sinon `refuse` |
+
+`to` est l'`id` du nouveau. `request` est l'empreinte de sa demande : les 16 premiers octets du SHA-256 du texte `message` de
+l'`entree`, en base64url. Le nouveau écarte, sans rien changer, une réponse dont le `by` n'est pas celui de l'invitation, ou dont
+`to` ou `request` n'est pas le sien. Il ne lit de réponse que pour sa demande en cours.
+
+**L'accueil se ferme pour le nouveau seul.** L'hôte tire au sort une clé X25519 qui ne sert qu'une fois ; `epk` en est la partie
+publique, en base64url. La clé AES-256 dérive par HKDF-SHA-256, sans sel, sur 32 octets, de ce que cette clé partage (X25519) avec
+le `seal` du nouveau ; `info` est, en UTF-8, `kid` étant celui de l'invitation :
+
+`tirelire/accueil/v1\n<kid>\n<epk>\n<seal du nouveau>`
+
+`blob`, en base64url, est chiffré en AES-256-GCM avec elle et l'`iv` (12 octets, 16 caractères), l'étiquette de 16 octets à la
+fin ; les données authentifiées sont `tirelire-accueil\n1\n<kid>\n<by>\n<to>`. En clair, c'est, en JSON (UTF-8), sans
+compression : `{ "dataset", "key", "appareils" }`, l'identité du jeu, la même que celle de l'invitation, sa clé, et la liste (« La
+liste »), où sont l'hôte et le nouveau.
+
+**Qui tient l'invitation et tous ces messages** lit l'identité du jeu, le nom, l'`id` et les clés publiques de l'hôte, l'adresse
+du relais, la demande, et si la réponse est un refus, avec sa raison. Il ne lit ni la clé, ni la liste, ni une donnée.
+
+### Demander
+
+- **Rien n'est au nouveau avant l'accueil.** Sa demande se garde à côté du fichier, et reprend après une fermeture, avec le même
+  nombre. Refusé, annulé ou sans réponse, il est comme avant, et ses échanges d'avant continuent. Au bout de dix minutes, il dit
+  de demander une nouvelle invitation, et lit encore une réponse qui viendrait.
+- **L'identité qui a demandé est celle qui entre.** Le nouveau qui en a une pour ce jeu la garde, avec son `site`. Il en tire une
+  neuve s'il n'en a pas, s'il est vierge, ou s'il se sait radié, par sa liste ou par un `refus` `radie` ; elle ne remplace
+  l'ancienne qu'à l'accueil. **Une identité neuve prend un `site` neuf** : l'ancien a pu être donné à une identité que l'instance
+  n'a plus, et ce `site` resterait au plus ancien des deux (« La liste »). Ce que l'instance avait écrit garde l'ancien, qu'elle
+  sait en entier ; ses écritures à venir le suivent.
+- Un fichier d'un autre jeu refuse l'invitation avant toute requête. Qui sait l'hôte radié ne lui demande rien.
+
+### Le nombre
+
+Huit chiffres, que les deux montrent. Il se tire de scrypt (RFC 7914) :
+
+| Entrée | Valeur |
+|---|---|
+| le mot de passe | les 32 octets de `sign`, puis les 32 octets de `seal`, du nouveau |
+| le sel | les 32 octets du `secret` de l'invitation |
+| `N`, `r`, `p` | 65 536, 8, 1 : 64 Mio de mémoire |
+| la longueur | 8 octets |
+
+Les 8 octets se lisent comme un entier, le plus fort d'abord ; le nombre est son reste par 100 000 000, sur huit chiffres, zéros
+de tête compris. Exemple, avec le `sign` et le `seal` de l'exemple de « L'enveloppe signée », et pour secret la clé de l'exemple
+de « La clé » : `dfce3e3c9ea57abf`, donc `40929727`.
+
+**Ce que coûte la recherche.** Qui tient l'invitation peut chercher une identité qui donne le même nombre que le nouveau : il lui
+faut en moyenne 100 millions de calculs, et il ne peut pas commencer avant l'invitation, dont le secret est le sel. Un calcul
+prend 0,18 seconde sur un cœur d'une machine à 2,3 GHz : quatre cœurs en font 13 000 en dix minutes, soit une chance sur 7 500.
+Une carte graphique n'y gagne que par la vitesse de sa mémoire : chaque calcul écrit 64 Mio et en relit autant, soit, à 1 To par
+seconde, 7 500 calculs par seconde au plus, et moins d'une chance sur vingt en dix minutes. **La limite** : plusieurs de ces
+cartes ensemble, chez quelqu'un qui aurait lu l'invitation, verrait la demande et empêcherait la vraie d'arriver ; deux demandes
+différentes, elles, ne s'approuvent jamais. Le nombre ne protège pas non plus de qui l'approuve sans le comparer.
+
+### Approuver ou refuser
+
+- L'hôte voit le nom du nouveau, la nature qu'il a choisie, le nombre, et si cette identité est déjà membre ou radiée. Il approuve
+  **la demande qu'il a vue** : si l'hôte en a reçu une autre depuis, rien ne s'approuve. Une demande arrivée à temps ne s'approuve
+  plus après les dix minutes.
+- **Deux identités différentes pour une même invitation**, par quelque voie que ce soit : aucune ne s'approuve, et il faut refaire
+  l'invitation. La même demande reçue deux fois n'en fait qu'une.
+- **Approuver** met le nouveau dans la liste de l'hôte, d'un trait avec l'accueil à remettre. Déjà membre, il garde son entrée, et
+  sa nature suit « Fondre deux listes ». Une identité radiée ne peut qu'être refusée.
+- **Interrompue, l'approbation se reprend.** L'accueil se fait au moment de le remettre, avec la clé et la liste d'alors, même
+  après les dix minutes. Radié entre-temps, le nouveau reçoit un refus. Personne n'a donc la clé sans être dans la liste de
+  l'hôte. Un refus qui n'a pas pu être remis s'oublie avec l'invitation.
+
+**L'accueil s'applique d'un trait ou pas du tout** : l'identité du jeu si l'instance est vierge, l'identité et le `site` qui ont
+demandé, la clé, la liste, et le relais de l'invitation si le nouveau est passé par lui. Ses données ne sont pas remplacées. Il se
+refuse, sans rien changer, si l'instance n'est plus vierge et tient un autre jeu, ou si elle sait que cette clé a été remplacée.
+
+- **Sous une autre clé que la sienne, la liste de l'hôte remplace celle du nouveau** : ceux que le nouveau avait fait entrer n'ont
+  pas cette clé. Ceux que la liste de l'hôte ne porte pas sont rendus par leurs noms : ils sont à approuver de nouveau. Les radiés
+  que le nouveau connaissait le restent. Il ne ferme pas le salon qu'il quitte (« Changer la clé »).
+- **Sous la même clé**, c'est le même groupe : les deux listes se fondent.
+
+### Les voies
+
+**Par le relais.**
+
+1. L'hôte dépose tout son état au salon du jeu, de nouveau si une partie de ce qu'il y avait déposé est effacée, puis montre
+   l'invitation, qui porte `relay`.
+2. Le nouveau dépose sa demande au salon de rencontre. Si elle en disparaît sans réponse, il la redépose.
+3. L'hôte relit ce salon. Une fois le nouveau approuvé, il synchronise d'abord : la liste est au salon du jeu. Puis il **ferme**
+   le salon de rencontre avec sa réponse (« Le contrat du relais ») : elle seule y reste. Un relais qui ne sait pas fermer la
+   reçoit comme un dépôt.
+4. Le nouveau lit l'accueil, puis synchronise : il a tout, même si l'hôte s'est fermé, et sa `demande` dit à l'hôte qu'il est
+   arrivé (« Se relier »).
+
+Un salon de rencontre fermé par un autre, sans réponse de l'hôte, se dit des deux côtés ; une nouvelle invitation le répare. Le
+relais voit deux salons sans rapport entre eux, où ni un `kid`, ni un pseudonyme ne se retrouvent. Un relais qui ne répond pas se
+dit ; la même demande ou la même réponse part à l'essai suivant.
+
+**En direct.** L'invitation porte `offer`. La réponse du nouveau à l'offre est un texte `#reponse=` (« Se relier »), dont
+l'enveloppe est ici celle de l'invitation, avec `type` `reponse`, `offer`, l'empreinte de l'offre, et `answer`. Sur le canal :
+
+- **Le nouveau qui se croit membre**, comme l'hôte, sous la clé qu'il tient, envoie d'abord une `demande` de synchronisation
+  ordinaire, sous l'enveloppe du jeu. L'hôte répond par un message de l'invitation : `reconnu`, si l'enveloppe s'ouvre et que son
+  auteur est un membre ; l'échange de tous les jours se fait alors (« En direct »), sans nombre à comparer. Sinon `a-approuver`.
+- **Sinon**, ou après `a-approuver`, le nouveau envoie son `entree`. Le canal attend la réponse jusqu'à la fin de l'invitation.
+  Après l'`accueil`, l'échange de tous les jours se fait ; refusé, ou coupé avant, aucune donnée n'est partie, ni de l'un ni de
+  l'autre.
+
+**Par texte ou par fichier**, sans aucune requête : l'invitation ; la demande, `#entree=<base64url>` ; la réponse,
+`#accueil=<base64url>`, un accueil ou un refus ; puis un paquet de toutes les données dans chaque sens (« Par fichier »). La
+demande et la réponse codent en JSON (UTF-8) l'enveloppe du message, et se lisent comme une invitation. La demande par texte vaut aussi pour
+une invitation qui porte un relais ; le nouveau ne prend alors pas ce relais, et la réponse se remet par texte. Un texte tronqué,
+étranger, pris pour un autre, ou fait pour une autre invitation ou un autre appareil se refuse, en disant lequel coller.
+
+### Commencer une liste, et la mise à jour
+
+**La première invitation d'un jeu sans liste** en commence une, avec l'hôte seul, et tire une clé neuve, que le jeu en ait eu une
+ou non. Ses données et son identité ne changent pas. Les suivantes gardent la liste et la clé.
+
+**Avec une clé et un relais**, dans cet ordre : l'hôte lit ce qui attend dans l'ancien salon, en montrant les conflits avant de
+les écrire ; il le ferme avec l'annonce `cle_remplacee` (« Changer la clé ») ; il prend la clé neuve et la liste. **Cette annonce
+est une enveloppe `v: 1`, sous l'ancienne clé**, la seule exception à « L'enveloppe signée » : cet ancien salon n'est lu que par
+des appareils d'avant, qui ne lisent qu'elle.
+
+- Si le relais ne répond pas, si un dépôt demande la mise à jour de cet appareil, ou si le salon dit que la clé a déjà été
+  remplacée, rien ne commence ; ce qui a été lu reste acquis. On peut réessayer. Si le salon se trouve fermé, l'hôte relit
+  l'annonce : elle est de lui si elle porte son `site`, et il continue ; sinon une autre instance l'a fermé la première, et il se
+  fait approuver par elle.
+- **Sans joindre le relais**, l'hôte peut commencer quand même : l'ancien salon reste à prévenir, à la première synchronisation
+  suivante par un relais, par la même annonce `v: 1`.
+
+**Les autres appareils** l'apprennent comme d'une clé changée : il leur faut une nouvelle invitation. Chacun garde ses données et
+se fait approuver une fois, par l'une des voies. Tout ce qu'il avait écrit, déposé ou non dans l'ancien salon, entre alors dans le
+jeu, et il reçoit le reste.
+
+**Deux appareils ont chacun commencé une liste** : l'un se fait approuver par l'autre, et prend sa clé et sa liste (« Approuver ou
+refuser »). Une fois approuvés de nouveau ceux qu'il avait fait entrer, tous convergent.
+
 ## Le protocole visé
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
@@ -630,7 +809,8 @@ réception d'un paquet (#604) et après `synchroniser` (#562).
 
 Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, la clé du jeu, l'adresse et les curseurs du relais ou le choix de s'en passer, les dates
 de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans le fichier :
-l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. Ce qu'il lui reste à demander et à
+l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. L'invitation et la demande d'entrer en cours (« Entrer dans un
+groupe ») s'y gardent de même, et une restauration les oublie. Ce qu'il lui reste à demander et à
 répondre s'y garde aussi. Rouvrir l'application n'y change rien.
 
 **Un navigateur tient plusieurs jeux de données** (#299), et garde tout cela pour chacun : son instance, sa clé,

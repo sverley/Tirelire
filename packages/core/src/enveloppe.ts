@@ -161,16 +161,30 @@ export async function sealMessage(store: LedgerStore, message: unknown): Promise
   return sealWithKey(store, requireKey(store), message);
 }
 
-/** Met un message sous enveloppe, avec cette clé ; signé par l'instance si elle tient une liste de membres. L'`iv` est neuf à chaque fois. */
-export async function sealWithKey(store: LedgerStore, cle: string, message: unknown): Promise<Envelope> {
+/**
+ * Met un message sous enveloppe, avec cette clé ; signé par l'instance si elle tient une liste de membres, ou si `signed` le
+ * dit : l'ancien salon d'un jeu d'avant le groupe n'est lu que par des appareils qui ne lisent que `v: 1` (#933).
+ */
+export async function sealWithKey(store: LedgerStore, cle: string, message: unknown, signed = holdsMemberList(store)): Promise<Envelope> {
+  const contenu = JSON.stringify(message);
+  if (!signed) return fermerContenu(cle, ENVELOPE_VERSION, contenu);
+  return sealSigned(cle, { by: instanceIdentity(store).id, sign: (octets) => signer(store, octets) }, contenu);
+}
+
+/** Qui signe : son `id`, et sa signature d'octets. */
+export interface Author {
+  by: string;
+  sign(octets: Uint8Array): string;
+}
+
+/** Met sous enveloppe `v: 2`, avec cette clé, un message déjà en JSON, signé par cet auteur. */
+export function sealSigned(cle: string, { by, sign }: Author, message: string): Promise<Envelope> {
+  return fermerContenu(cle, SIGNED_ENVELOPE_VERSION, JSON.stringify({ by, sig: sign(signe(keyFingerprint(cle), by, message)), message }));
+}
+
+/** Ferme un contenu dans cette version de l'enveloppe. L'`iv` est neuf à chaque fois. */
+async function fermerContenu(cle: string, v: Envelope['v'], contenu: string): Promise<Envelope> {
   const kid = keyFingerprint(cle);
-  let v: Envelope['v'] = ENVELOPE_VERSION;
-  let contenu = JSON.stringify(message);
-  if (holdsMemberList(store)) {
-    const by = instanceIdentity(store).id;
-    v = SIGNED_ENVELOPE_VERSION;
-    contenu = JSON.stringify({ by, sig: signer(store, signe(kid, by, contenu)), message: contenu });
-  }
   const clair = await compresser(enc.encode(contenu));
   const { iv, blob } = await chiffrer(cleDeChiffrement(cle), authentifie(v, kid), clair);
   return { format: ENVELOPE_FORMAT, v, kid, iv: toBase64Url(iv), blob: toBase64Url(blob) };
@@ -211,6 +225,21 @@ export function readOpened(store: LedgerStore, opened: Opened): { message: unkno
   if (t.status === 'damaged') throw abimee();
   if (t.status !== 'known') throw new FormatRefused('inconnu', REFUSAL_MESSAGES.inconnu);
   return t;
+}
+
+/**
+ * Ce qu'un auteur, à juger, a signé dans une enveloppe `v: 2` fermée avec cette clé ; pour ce qui n'est pas sous la clé du jeu (#933).
+ * Refuse (`FormatRefused`) le reste : `etranger`, `recent`, `autre-cle` ou `abime`.
+ */
+export async function openSigned(cle: string, recu: unknown): Promise<SignedMessage> {
+  const e = (recu ?? {}) as Record<string, unknown>;
+  if (e['format'] !== ENVELOPE_FORMAT) throw new FormatRefused('etranger', ETRANGER);
+  if (typeof e['v'] === 'number' && e['v'] > SIGNED_ENVELOPE_VERSION) throw new FormatRefused('recent', PLUS_RECENTE);
+  const kid = keyFingerprint(cle);
+  if (e['kid'] !== kid) throw new FormatRefused('autre-cle', REFUSAL_MESSAGES['autre-cle']);
+  const ouvert = e['v'] === SIGNED_ENVELOPE_VERSION ? await lireMessage(cle, SIGNED_ENVELOPE_VERSION, e['iv'], e['blob']) : undefined;
+  if (!ouvert) throw abimee();
+  return lireSigne(kid, ouvert.message);
 }
 
 const abimee = () => new FormatRefused('abime', REFUSAL_MESSAGES.abime);

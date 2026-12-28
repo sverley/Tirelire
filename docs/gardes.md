@@ -388,6 +388,11 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   sous aucune écriture, il ne paraît dans le fichier, le budget JSON, un message ouvert ou fermé, une erreur ni la sortie
   d'une commande (#932).
   Témoin rouge : « témoin rouge · un secret d’identité écrit dans le fichier »
+- **Harnais** · `packages/core/test/entree-933-harnais.test.ts` — « [niveau 0] #933 · I7 · ce que l’invitation et l’entrée laissent lire » :
+  l'invitation ne porte pas la clé, et son secret, gardé à côté du fichier, n'en sort pas et s'oublie ; l'accueil ne se lit que par
+  l'identité que l'hôte a vue et approuvée, seule à demander ; le relais ne voit rien qui nomme ou qui relie ; rien ne part
+  avant l'accord (#933).
+  Témoin rouge : « témoin rouge · un secret d’invitation écrit dans le fichier »
 - **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce que la ligne de commande ne redit pas » :
   un fichier chiffré ne laisse lire que son format, sa version, ses sortes de serrures et l'empreinte de la clé du jeu ; sans clé,
   rien n'est rendu ; aucune clé ni aucun `iv` ne se répète ; un code de secours donné à la ligne de commande se refuse sans être
@@ -540,6 +545,13 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   qu'il est connu, sans déposer sans fin ; restaurer garde l'identité ; trois instances, dont un assistant, convergent sans
   perte et tiennent la même liste ; l'exemple du document se recalcule avec une autre bibliothèque (#932).
   Témoin rouge : « témoin rouge · un inconnu pris pour un membre parce qu’il a la clé »
+- **Harnais** · `packages/core/test/entree-933-harnais.test.ts` — « [niveau 0] #933 · I8 · entrer par chaque voie, sans perte » : par
+  le relais, en direct et par texte, qui est approuvé a tout et l'hôte reçoit le sien ; coupée à n'importe quelle requête, l'entrée
+  se reprend ; commencer une liste ne laisse rien à moitié ; les appareils d'avant, et deux listes commencées, convergent (#933).
+  Témoin rouge : « témoin rouge · un accueil oublié quand l’hôte se ferme avant de l’avoir remis »
+- **Harnais** · `packages/core/test/entree-933-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
+  seul, sans rien du cœur, entre dans un groupe et en ouvre les données (#933).
+  Témoin rouge : « [niveau 1] témoin rouge · un programme qui dérive autrement la clé de l’accueil »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   relier deux instances par QR code, puis deux sessions d'ordinateur sans appareil photo ; modifier
   des deux côtés : elles convergent en direct, puis par le relais quand elles ne sont pas ouvertes
@@ -902,6 +914,10 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   instance qui tient une liste n'échange qu'en `v: 2`, et refuse un message `v: 1` avant toute écriture en disant quoi faire ;
   sans liste, elle échange en `v: 1`, et demande sa mise à jour devant `v: 2` (#932).
   Témoin rouge : « [niveau 0] témoin rouge · un message v 1 lu par une instance qui tient une liste »
+- **Harnais** · `packages/core/test/entree-933-harnais.test.ts` — « [niveau 1] #933 · C8 · les deux versions de l’invitation, et l’annonce que lit un appareil d’avant » :
+  chacun des deux parcours demande la bonne mise à jour devant l'invitation de l'autre ; dans un groupe, plus d'invitation qui
+  porte la clé ; l'annonce qui ferme l'ancien salon reste en `v: 1` (#933).
+  Témoin rouge : « [niveau 0] témoin rouge · une annonce signée, qu’un appareil d’avant ne lit pas »
 - **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 1] #940 · C8 · ce qui a été fermé se rouvre, et une enveloppe plus récente se refuse » :
   un jeu et un budget chiffrés de référence, et un exemplaire figé, s'ouvrent par chacune des serrures, avec les lignes et les
   chiffres des références en clair ; un champ ou une sorte de serrure inconnus s'ignorent ; une enveloppe plus récente se refuse

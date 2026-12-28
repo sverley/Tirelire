@@ -8,7 +8,8 @@
  */
 import { datasetKey, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, roomAt, sealWithKey, type Envelope, type RelayRoom } from './enveloppe.js';
 import { relayAddress } from './invitation.js';
-import { CLE_SALONS_A_PREVENIR } from './sauvegarde.js';
+import { holdsMemberList } from './membres.js';
+import { CLE_DU_JEU, CLE_SALONS_A_PREVENIR } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 import { keyReplacedMessage, readRequest, writeRequest } from './sync.js';
 
@@ -20,6 +21,8 @@ export const KEY_CHANGE_WARNING =
 interface RoomToNotify {
   key: string;
   relay: string;
+  /** Qui le lit parle `v: 2` : la clé a changé dans un groupe. Sinon l'annonce reste en `v: 1`, que les appareils d'avant lisent (#933). */
+  signed?: true;
 }
 
 function roomsToNotify(store: LedgerStore): RoomToNotify[] {
@@ -33,8 +36,17 @@ function roomsToNotify(store: LedgerStore): RoomToNotify[] {
  * et que l'ancien salon ne l'a pas déjà reçue d'une autre instance.
  */
 export function changeDatasetKey(store: LedgerStore): void {
+  if (!datasetKey(store)) throw noKey();
+  replaceKey(store);
+}
+
+/**
+ * Donne au jeu une clé neuve, qu'il en ait une ou non. `closed` : son ancien salon porte déjà l'annonce (#933). Ni commande ni
+ * écran ne l'appelle : `changeDatasetKey`, et le début d'un groupe.
+ */
+export function replaceKey(store: LedgerStore, closed = false): void {
   const old = datasetKey(store);
-  if (!old) throw noKey();
+  if (!old) return store.setLocal(CLE_DU_JEU, newDatasetKey());
   const relay = relayAddress(store);
   const told = needsNewInvitation(store);
   const { wanted, missing } = readRequest(store);
@@ -42,7 +54,7 @@ export function changeDatasetKey(store: LedgerStore): void {
     store.joinDataset(store.datasetId, newDatasetKey());
     writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
     noteKeyReplaced(store, old);
-    if (relay && !told) store.setLocal(CLE_SALONS_A_PREVENIR, JSON.stringify([...roomsToNotify(store), { key: old, relay }]));
+    if (relay && !told && !closed) store.setLocal(CLE_SALONS_A_PREVENIR, JSON.stringify([...roomsToNotify(store), { key: old, relay, ...(holdsMemberList(store) ? { signed: true } : {}) }]));
   });
 }
 
@@ -59,10 +71,10 @@ export interface KeyNotice {
 
 /** Les annonces qui restent à déposer : une par ancienne clé, la plus ancienne d'abord. */
 export function pendingKeyNotices(store: LedgerStore, name?: string): KeyNotice[] {
-  return roomsToNotify(store).map(({ key, relay }) => ({
+  return roomsToNotify(store).map(({ key, relay, signed }) => ({
     relay,
     room: roomAt(relay, key, store.siteId),
-    seal: () => sealWithKey(store, key, keyReplacedMessage(store, name)),
+    seal: () => sealWithKey(store, key, keyReplacedMessage(store, name), signed === true),
     accepted: () => {
       const left = roomsToNotify(store).filter((r) => r.key !== key);
       store.setLocal(CLE_SALONS_A_PREVENIR, left.length ? JSON.stringify(left) : undefined);

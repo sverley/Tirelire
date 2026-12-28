@@ -57,6 +57,13 @@ export { ENVELOPE_FORMAT, ENVELOPE_VERSION, hasDatasetKey, keyId, needsNewInvita
 export { instanceIdentity, type PublicIdentity } from './identite.js';
 export { addMember, enterGroup, memberList, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
 export * from './invitation.js';
+export {
+  approveEntry, beginGroup, cancelEntryRequest, cancelInvitation, createEntryAnswer, currentEntryRequest, currentInvitation, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText,
+  INVITATION_LIFE_MS, inviteToGroup, pendingEntryReplies, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, refuseEntry, requestEntry, welcomeDirect,
+  type DirectEntry, type DirectWelcome, type EntryAsking, type EntryInvitation, type EntryKind, type EntryRefusal, type EntryReply, type EntryReplyText, type EntryRequestView, type InvitationView, type InviteOptions,
+} from './entree.js';
+export { beginGroupThroughRelay, inviteThroughRelay, pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
+export { entryNumber } from './nombre.js';
 export * from './cle-profil.js';
 export * from './fichier-chiffre.js';
 export { announceKeyChange, delaiDuDepot, eraseRelayDeposits, RELAY_FULL_TEXT, RelayRoomClosed, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';

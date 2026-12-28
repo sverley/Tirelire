@@ -120,7 +120,7 @@ const estUneGeneration = (v: unknown): v is string => typeof v === 'string' && v
 type Lecture = RoomReading & { records: Array<{ id: number; envelope: unknown }> };
 
 /** Les dépôts des autres au-delà de `after`. Une réponse qui ne tient pas le contrat se refuse en entier. */
-async function lire({ url, site }: RelayRoom, after: number, init: RequestInit): Promise<Lecture> {
+export async function lire({ url, site }: RelayRoom, after: number, init: RequestInit): Promise<Lecture> {
   const suite = 'Rien n’a été écrit ni déposé.';
   const { generation, oldest, latest, records } = await demander(`${url}?site=${encodeURIComponent(site)}&after=${after}`, init, suite);
   const vide = latest === 0 && generation === undefined && oldest === undefined;
@@ -141,7 +141,7 @@ async function lire({ url, site }: RelayRoom, after: number, init: RequestInit):
 const corpsDuDepot = ({ site }: RelayRoom, envelope: Envelope) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site, envelope }) });
 
 /** Dépose une enveloppe ; rend le numéro et la génération qu'elle a reçus. */
-async function deposer(room: RelayRoom, envelope: Envelope, init: RequestInit): Promise<{ id: number; generation: string }> {
+export async function deposer(room: RelayRoom, envelope: Envelope, init: RequestInit): Promise<{ id: number; generation: string }> {
   const suite = 'Ce qui restait à déposer partira à la prochaine synchronisation.';
   const corps = corpsDuDepot(room, envelope);
   const { id, generation } = await demander(room.url, { ...init, ...corps, method: 'POST' }, suite, delaiDuDepot(corps.body.length));
@@ -188,16 +188,36 @@ async function effacer(room: RelayRoom, init: RequestInit): Promise<boolean> {
 }
 
 /**
- * Ferme un salon : tout s'y efface, `envelope` y reste seule, et plus rien ne s'y dépose. Rend vrai aussi s'il l'était
+ * Ferme un salon : tout s'y efface, `envelope` y reste seule, et plus rien ne s'y dépose. Rend `deja` s'il l'était
  * déjà ; faux si le relais répond, mais ne sait pas le faire, ou a effacé sans ranger l'enveloppe.
  */
-async function fermer(room: RelayRoom, envelope: Envelope, init: RequestInit, poursuivre: () => void): Promise<boolean> {
+async function fermer(room: RelayRoom, envelope: Envelope, init: RequestInit, poursuivre: () => void): Promise<boolean | 'deja'> {
   const r = await supprimer(room, init, corpsDuDepot(room, envelope), poursuivre);
-  return r === 'ferme' || (r !== undefined && estUnNumero(r['id']) && estUneGeneration(r['generation']));
+  return r === 'ferme' ? 'deja' : r !== undefined && estUnNumero(r['id']) && estUneGeneration(r['generation']);
+}
+
+/**
+ * Laisse cette enveloppe pour dernier dépôt d'un salon : il se ferme avec elle ; un relais qui ne sait pas fermer la reçoit
+ * comme un dépôt. Rend `deja`, sans rien y laisser, si le salon était déjà fermé. Lève, en le disant, si le relais ne répond pas (#933).
+ */
+export async function fermerAvec(room: RelayRoom, envelope: Envelope, init: RequestInit, suite: string): Promise<'fait' | 'deja'> {
+  const poursuivre = () => init.signal?.throwIfAborted();
+  try {
+    const r = await fermer(room, envelope, init, poursuivre);
+    poursuivre();
+    if (r) return r === 'deja' ? r : 'fait';
+    await deposer(room, envelope, init);
+    return 'fait';
+  } catch (err) {
+    if (err instanceof RelayRoomClosed) return 'deja';
+    if (init.signal?.aborted) throw err;
+    const plein = err instanceof Error && err.message.startsWith(RELAY_FULL_TEXT);
+    throw new Error(`${plein ? RELAY_FULL_TEXT : 'Le relais n’a pas répondu comme il faut : vérifiez son adresse et la connexion, ou réessayez plus tard.'} ${suite}`);
+  }
 }
 
 /** Ce que toutes les requêtes d'un échange ont en commun. */
-const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirect']): RequestInit => ({ signal: signal ?? null, ...(redirect ? { redirect } : {}) });
+export const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirect']): RequestInit => ({ signal: signal ?? null, ...(redirect ? { redirect } : {}) });
 
 /**
  * Ferme les anciens salons qui restent à prévenir que la clé a été remplacée (#742, #913) : tout s'y efface, l'annonce
@@ -247,6 +267,20 @@ export async function eraseRelayDeposits(store: LedgerStore, { url, redirect }: 
   }
 }
 
+/** Lit ce que les autres ont déposé dans un salon du jeu, depuis le début si `change`, et écrit ce qu'il apporte. `continuer` lève s'il ne faut plus rien écrire. */
+export async function tirerDuSalon(store: LedgerStore, salon: RelayRoom, change: boolean, init: RequestInit, recevoir: ReturnType<typeof showingConflicts>, continuer: () => void): Promise<DepositsResult> {
+  const curseur = change ? 0 : roomCursor(store, salon.url);
+  let lu = await lire(salon, curseur, init);
+  continuer();
+  const restart = change || roomRestarted(store, lu);
+  if (restart && curseur > 0) lu = await lire(salon, 0, init);
+  const deposits = await openDeposits(store, lu.records);
+  return recevoir(() => {
+    continuer();
+    return receiveDeposits(store, deposits, { ...lu, restart });
+  });
+}
+
 /** Au-delà, un salon qui change à chaque échange n'est pas un relais sur qui compter. */
 const TOURS = 3;
 
@@ -282,16 +316,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   const recevoir = showingConflicts(store, montrer, arret);
   /** Lit le salon, et écrit ce qu'il apporte. */
   const tirer = async (change: boolean) => {
-    const curseur = change ? 0 : roomCursor(store, salon.url);
-    let lu = await lire(salon, curseur, init);
-    continuer();
-    const restart = change || roomRestarted(store, lu);
-    if (restart && curseur > 0) lu = await lire(salon, 0, init);
-    const deposits = await openDeposits(store, lu.records);
-    const r = await recevoir(() => {
-      continuer();
-      return receiveDeposits(store, deposits, { ...lu, restart });
-    });
+    const r = await tirerDuSalon(store, salon, change, init, recevoir, continuer);
     total.pulledBundles += r.bundles;
     total.applied += r.applied;
     total.conflicts.push(...r.conflicts);
