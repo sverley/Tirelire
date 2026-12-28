@@ -1,20 +1,22 @@
-// Tests du codeur de #965, points 5 à 9 : un jeu d'avant dont la clé a été remplacée ailleurs commence son groupe quand l'utilisateur dit l'autre
-// appareil perdu. L'état est celui qu'écrit la v0.5 (`version-precedente/groupe-v0.5.json`). Données et clés inventées (D84).
+// Harnais d'audit de #965, second fichier au cœur, hors registre : niveau 2, tests du codeur retenus et complétés par l'auditeur.
+// Point 9 : sans dire l'autre appareil perdu, inviter refuse, au cœur comme par la ligne de commande, où `--appareil-perdu` fait ce geste ; point 6 : le
+// relais muet, ou coupé en route. L'état est celui qu'a laissé la v0.5 (`version-precedente/groupe-v0.5.json`). Données et clés inventées (D84).
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inflateRawSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  beginGroup, DEVICE_LOST_USELESS_TEXT, DEVICE_LOST_WARNINGS, groupStanding, inviteThroughRelay, inviteToGroup, LedgerStore, memberList, needsNewInvitation, pendingKeyNotices, relayAddress, removeMembers, setRelayAddress, type InstanceState,
+  beginGroup, DEVICE_LOST_USELESS_TEXT, DEVICE_LOST_WARNINGS, inviteThroughRelay, inviteToGroup, LedgerStore, replacedElsewhere, setRelayAddress, type InstanceState,
 } from '../src/index.js';
-import { calmer, ecrire, instance, parRelais, parTexte, paquets, vierge } from './entree-933-essai.js';
+import { calmer, instance, parRelais, parTexte, paquets, vierge } from './entree-933-essai.js';
 import { Poste } from './groupe-941-essai.js';
-import { lignes, noms, SQL, tout } from './membres-932-essai.js';
+import { lignes, SQL, tout } from './membres-932-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 
 type Etat = { octets: string; instance: InstanceState };
 const { a: A, b: B } = (JSON.parse(readFileSync(join(import.meta.dirname, 'version-precedente/groupe-v0.5.json'), 'utf8')) as Record<'remplacee', { a: Etat; b: Etat }>).remplacee;
 const RELAIS = 'https://relais.exemple.invalid';
+vi.setConfig({ testTimeout: 60_000 });
 let relais: RelaisDEssai;
 let muet = false;
 beforeEach(async () => {
@@ -28,46 +30,9 @@ afterEach(async () => {
   await relais.arreter();
 });
 const ouvrir = ({ octets, instance: i }: Etat) => LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(inflateRawSync(Buffer.from(octets, 'base64'))), instance: structuredClone(i), verifier: true });
-const auCalme = (...s: LedgerStore[]) => calmer({ adresse: RELAIS } as RelaisDEssai, ...s);
 const perdu = { kind: 'appareil', deviceLost: true } as const;
-const entrer = async (h: LedgerStore, n: LedgerStore, options: object = { kind: 'appareil' }) => parRelais(h, n, await inviteThroughRelay(h, RELAIS, options as typeof perdu));
 
-describe('[niveau 4] #965 · commencer sans l’appareil perdu, au cœur', () => {
-  it('6, 7 · par le relais : l’ancien salon n’est ni lu ni prévenu, toutes les données y sont, un invité a tout, et se radie', async () => {
-    const b = await ouvrir(B);
-    const avant = noms(b);
-    const n = await vierge('nnnnnnnnnnnn');
-    expect(await entrer(b, n, perdu)).toMatchObject({ accepted: true, effect: 'join' });
-    await auCalme(b, n);
-    expect([noms(b), noms(n), needsNewInvitation(b), pendingKeyNotices(b), relayAddress(b)]).toEqual([avant, avant, false, [], RELAIS]);
-    removeMembers(b, [memberList(b)!.members.find((m) => m.id !== memberList(b)!.members[0]!.id)!.id]);
-    ecrire(b, 'après');
-    await auCalme(b, n);
-    expect([noms(n), groupStanding(n)?.status]).toEqual([avant, 'removed']);
-  });
-
-  for (const groupe of [false, true])
-    it(`8 · l’appareil retrouvé, ${groupe ? 'son propre groupe commencé' : 'sa clé seulement changée'}, garde ce qu’il avait écrit, et tout converge`, async () => {
-      const [a, b] = [await ouvrir(A), await ouvrir(B)];
-      const n = await vierge('nnnnnnnnnnnn');
-      await entrer(b, n, perdu);
-      ecrire(b, 'écrit chez b');
-      ecrire(a, 'écrit chez a');
-      let tiers: LedgerStore | undefined;
-      if (groupe) {
-        tiers = await vierge('tttttttttttt');
-        await parTexte(a, tiers, {}, 'Tablette');
-        await paquets(a, tiers);
-        ecrire(tiers, 'écrit chez le tiers');
-      }
-      expect(await entrer(b, a)).toMatchObject({ accepted: true, effect: 'key', toApproveAgain: groupe ? ['Tablette'] : [] });
-      if (tiers) expect(await entrer(b, tiers)).toMatchObject({ accepted: true, effect: 'key' });
-      const tous = [b, n, a, ...(tiers ? [tiers] : [])];
-      await auCalme(...tous);
-      expect(noms(b)).toEqual(expect.arrayContaining(['a gardé', 'b gardé', 'commune', 'écrit chez a', 'écrit chez b', ...(tiers ? ['écrit chez le tiers'] : [])]));
-      for (const s of tous) expect(lignes(s)).toEqual(lignes(b));
-    });
-
+describe('[niveau 2] #965 · commencer sans l’appareil perdu, au cœur', () => {
   it('6 · le relais muet : rien ne commence, et l’on peut réessayer, ou s’en passer', async () => {
     const b = await ouvrir(B);
     const avant = tout(b);
@@ -78,6 +43,23 @@ describe('[niveau 4] #965 · commencer sans l’appareil perdu, au cœur', () =>
     expect(await parTexte(b, n, perdu)).toMatchObject({ accepted: true });
     await paquets(b, n);
     expect([lignes(n), relais.requetes]).toEqual([lignes(b), []]);
+  });
+
+  it('6 · le relais coupé à n’importe quelle requête : on recommence, et un invité a tout', async () => {
+    for (let rang = 1, coupee = true; coupee; rang++) {
+      relais.salons.clear();
+      const b = await ouvrir(B);
+      let k = 0;
+      coupee = false;
+      relais.avant = () => (++k === rang ? ((coupee = true), { code: 503 }) : undefined);
+      const texte = await inviteThroughRelay(b, RELAIS, perdu).catch(() => undefined);
+      expect(texte === undefined).toBe(coupee);
+      delete relais.avant;
+      const n = await vierge('nnnnnnnnnnnn');
+      expect(await parRelais(b, n, texte ?? (await inviteThroughRelay(b, RELAIS, { kind: 'appareil', deviceLost: replacedElsewhere(b) })))).toMatchObject({ accepted: true });
+      await calmer({ adresse: RELAIS }, b, n);
+      expect(lignes(n)).toEqual(lignes(b));
+    }
   });
 
   it('9 · sans ce geste, inviter refuse, sans rien écrire ni envoyer ; et le geste se refuse sur tout autre jeu', async () => {
@@ -98,7 +80,7 @@ describe('[niveau 4] #965 · commencer sans l’appareil perdu, au cœur', () =>
   });
 });
 
-describe('[niveau 4] #965 · 9 · la ligne de commande', () => {
+describe('[niveau 2] #965 · 9 · la ligne de commande', () => {
   const poste = async (e: Etat, adresse?: string) => {
     const p = new Poste('Session');
     const s = await ouvrir(e);

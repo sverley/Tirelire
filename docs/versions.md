@@ -142,7 +142,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      (`apps/web/test/groupe-925-harnais.test.ts`, au registre sous I7, I8, C2 et C8,
      `apps/web/test/navigateur/groupe-925-harnais.test.ts`, sous I7, et
      `packages/core/test/groupe-925-cli-harnais.test.ts`, sous C8), mettre à jour des appareils reliés par la `v0.5`
-     (`packages/core/test/avant-groupe-942-harnais.test.ts`, au registre sous I7, I8 et C8),
+     (`packages/core/test/avant-groupe-942-harnais.test.ts`, au registre sous I7, I8 et C8), même quand celui qui
+     en a changé la clé est perdu (`packages/core/test/appareil-perdu-965-harnais.test.ts`, au registre sous I8), ne
+     tenir de chaque jeu qu'une instance (`apps/web/test/une-instance-965-harnais.test.ts`, au registre sous I8),
      entrer par une passkey, au cœur (`packages/core/test/passkey-944-harnais.test.ts`, au registre sous I7 et I8, et
      `packages/core/test/passkey-944-document-harnais.test.ts`, sous I8),
      et par l'application (`apps/web/test/passkey-927-harnais.test.ts`, au registre sous I7, I8 et C5, et
