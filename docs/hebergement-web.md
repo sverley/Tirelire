@@ -29,6 +29,8 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 | `ftp-d-essai.mjs` | le serveur FTP local de ces tests, sur un port libre |
 | `verifier.sh` | vérifie un site en ligne (accueil, relais, protections, commit servi) ; la CI de production publie son diagnostic |
 | `apercu.sh` | l'instance de recette : aperçu d'une PR, déposé dans `<dossier>/pr-<numéro>` et retiré à la fermeture ; à sa racine, la version de développement |
+| `trier-apercu.sh` | ce qu'un aperçu dépose de l'archive de sa PR : ses fichiers statiques, avec le relais et les réglages du serveur de `main` (#945) |
+| `trier-apercu-945-harnais.test.mjs` | vérifie ce tri, sur des archives inventées et sur le site réellement assemblé |
 | `case-apercu.sh` | la case de l'aperçu dans la description d'une PR : son état, et ce qu'elle dit du commit en ligne (#175) |
 
 ## Installer
@@ -216,17 +218,27 @@ donne le lien du journal). Cocher ou décocher la case n'est pas un changement d
 Aucun réglage du dépôt n'est à ajouter pour la case : les identifiants restent ceux de la production,
 et les réglages de recette ceux décrits plus bas.
 
-Un aperçu dépose le PHP de sa PR (`relais.php`, `.htaccess`, `.ovhconfig`) : les scripts de dépôt
-sont ceux de `main`, mais ce qu'ils déposent est le site de la PR, et son PHP s'exécute sur
-l'hébergement **sous le même compte que la production**. Un PHP modifié par une PR peut donc lire ou
-écrire tout ce que ce compte atteint, site et paquets du relais de production compris. Risque accepté
-par le porteur (#165, 23/09) :
+Un aperçu ne dépose de sa PR que des fichiers statiques (#945). Tout ce que le serveur exécute ou lit
+comme réglage — `relais.php`, `relais.config.exemple.php`, chaque `.htaccess`, `.ovhconfig` — est celui
+de `main` au moment du dépôt. Avant tout transfert, `trier-apercu.sh` ouvre l'archive de la PR et
+n'en admet que les extensions que l'application construite contient (`html`, `js`, `css`, `svg`, `wasm`,
+`webmanifest`) : un autre fichier — PHP, `.user.ini`, fichier caché, extension inconnue, ou double
+extension dont une partie s'exécute, comme `x.php.js` — arrête le dépôt, qui le nomme. Une extension
+nouvelle s'ajoute dans ce script, et ne vaut qu'une fois sur `main`.
 
-> ok, on prend le risque pour le moment. D'ailleurs, il ne doit pas y avoir de données sur le serveur qu'on n'a pas sur la session client, non ?
+La raison : le PHP d'un aperçu s'exécute sur l'hébergement **sous le même compte que la production**, et
+peut lire ou écrire tout ce que ce compte atteint, le site de production compris. Le porteur en avait
+accepté le risque « pour le moment » (#165, 23/09), le serveur ne gardant pas de données. Depuis la
+`v0.5`, la production sert une application qui tient de vraies données : un site modifié servirait un code
+qui les lit une fois ouvertes, ce que ni les règles données au navigateur (D106) ni la protection de
+l'appareil (D107) n'empêchent.
 
-Les données de Tirelire restent sur les appareils (voir « Sécurité et limites ») : le serveur ne garde
-que des paquets chiffrés, dont seuls ceux pas encore tirés par un autre appareil manquent ailleurs.
-Ce qui reste exposé est le site de production lui-même, qu'un PHP d'aperçu pourrait modifier.
+Une PR qui modifie le relais ou les réglages du serveur ne les voit donc pas dans son aperçu, et une PR
+qui y ajoute un fichier n'a pas d'aperçu avant sa fusion. Leurs tests les exercent :
+`relais.test.mjs`, `contrat-relais-673-harnais.test.mjs` et `effacer-limiter-913-harnais.test.mjs` pour le
+relais ; `regles-du-navigateur-912-harnais.test.mjs`, sur un vrai Apache, pour les en-têtes de `.htaccess`,
+sa redirection vers HTTPS et son refus des paquets. La réécriture `/r/<salon>` et `.ovhconfig` ne se
+constatent qu'en ligne, par `verifier.sh`, à la racine de la recette, une fois sur `main`.
 
 Les workflows de la PR et ceux de `main` ne se mélangent pas (#155) — mais, les identifiants étant au
 niveau du dépôt, un workflow ajouté par la branche peut les lire (#176, ci-dessus). `ci.yml`, lu dans la branche,
