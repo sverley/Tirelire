@@ -122,7 +122,7 @@ describe('#417 · #211 — l’étape Comptes sur un projet vierge, sans navigat
     const autres = arrivee.filter((l) => !l.principal);
     expect(autres.map((l) => l.nom)).toEqual(['Livret A', 'Carte enfants', 'Compte de Marie', 'Livret jeune']);
     expect(autres.map((l) => l.type)).toEqual(['epargne', 'courant', 'courant', 'epargne']);
-    expect(autres.map((l) => centimes(l.solde))).toEqual([euros(4815), 0, 0, 0]);
+    expect(autres.map((l) => centimes(l.solde))).toEqual([euros(4315), 0, 0, 0]);
   });
 
   it('[niveau 2] #211 point 1 (table #417, comptes 2) — les raccourcis sont tous consommés d’entrée : la rangée des raccourcis est vide, et le bouton primaire de l’étape est « Suivant » (D46)', () => {
@@ -134,7 +134,7 @@ describe('#417 · #211 — l’étape Comptes sur un projet vierge, sans navigat
     const principal = arrivee.filter((l) => l.principal);
     expect(principal).toHaveLength(1);
     expect(principal[0]!.nom).toBe('Compte courant');
-    expect(centimes(principal[0]!.solde)).toBe(euros(2340));
+    expect(centimes(principal[0]!.solde)).toBe(euros(2840));
   });
 
   it('[niveau 2] #211 point 3 (table #417, comptes 4) — l’étape dit qu’un compte est tiers, avec le suivi de son solde à régler tel que l’exemple le dit, et qu’un compte est clos', () => {
@@ -172,8 +172,8 @@ describe('#417 · #211 — l’étape Comptes sur un projet vierge, sans navigat
     const comptes = comptesDuProjet();
     expect([...comptes.keys()].sort()).toEqual(['Carte enfants', 'Compte courant', 'Compte de Marie', 'Livret A', 'Livret jeune']);
     expect(comptes.get('Compte courant')!.id).toBe(MAIN_ACCOUNT_ID);
-    expect(comptes.get('Compte courant')!.openingBalance).toBe(euros(2340));
-    expect(comptes.get('Livret A')!.openingBalance).toBe(euros(4815));
+    expect(comptes.get('Compte courant')!.openingBalance).toBe(euros(2840));
+    expect(comptes.get('Livret A')!.openingBalance).toBe(euros(4315));
     for (const nom of ['Carte enfants', 'Compte de Marie']) {
       expect(comptes.get(nom)!.tracksSettlement, nom).toBe(true);
       expect(comptes.get(nom)!.settlementThreshold, nom).toBe(euros(10));
@@ -187,7 +187,7 @@ describe('#417 · #211 — l’étape Comptes sur un projet vierge, sans navigat
     const avantLeClos = cartes();
     expect(avantLeClos.map((c) => c.nom).sort()).toEqual(['Carte enfants', 'Compte courant', 'Compte de Marie', 'Livret A']);
     expect(avantLeClos.find((c) => c.nom === 'Compte courant')!.pastilles).toContain('principal');
-    expect(avantLeClos.find((c) => c.nom === 'Livret A')!.texte).toMatch(/solde initial 4\s?815,00/);
+    expect(avantLeClos.find((c) => c.nom === 'Livret A')!.texte).toMatch(/solde initial 4\s?315,00/);
     await modifier('Carte enfants');
     expect(champQuiCommence('Suivre un solde à régler')).toBe(true);
     expect(champQuiCommence('Seuil de règlement')).toBe('10,00');

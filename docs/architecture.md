@@ -5,43 +5,23 @@
 ```
 Tirelire/
 ├── packages/core/          cœur TypeScript pur (aucune dépendance à l'interface)
-│   ├── src/model.ts        types du modèle, Ledger en mémoire, alive(), états de validité (D56)
-│   ├── src/dates.ts        dates civiles AAAA-MM-JJ sans fuseau
-│   ├── src/periods.ts      périodes de paie, périodicités
-│   ├── src/money.ts        centimes : parsing et formatage français
-│   ├── src/ids.ts          uuidv7, uuidv4 (identité d'un jeu de données), normalizeLabel, operationKey (`op_` + 16 hexadécimaux)
-│   ├── src/balances.ts     positions reconstruites (composantes par compte, besoins, dotations, demande d'une période répartie par placement, non affecté, solde à régler, état d'une tirelire)
-│   ├── src/plan.ts         plan de période : dotation déclarée, lissage décidé, priorités, virements
-│   ├── src/forecast.ts     solde prévu d'une période à venir : opérations prévues en mémoire, mouvements et origines, manque
-│   ├── src/shortfall.ts    manque d'une échéance, proposition de lissage, réponse (lissage retenu ou refus)
-│   ├── src/csv.ts          décodage et parseur CSV
-│   ├── src/importer.ts     profils d'import, lecture des lignes, clés, doublons
-│   ├── src/matching.ts     virements internes, virements par compte, rapprochement (sélection des flux, saisies rapprochées, corrections), pipeline
-│   ├── src/automations.ts  moteur d'automatismes, aperçu, actions groupées
-│   ├── src/suboperations.ts  sous-opérations à tous les niveaux : parts par division, lignes comptées avec ce qui vaut pour elles, sous-opérations vivantes
-│   ├── src/edit.ts         édition manuelle : verrouillage, division à parts d'un niveau, à tout niveau
-│   ├── src/review.ts       bilan par catégorie, calibrage, provisions prévu vs payé
-│   ├── src/charge-variable.ts  charge à montant variable : total de l'année, facture moyenne, l'année payée face au total
-│   ├── src/revenu-reparti.ts  revenu réparti sur l'année : sa réserve, son versement et l'action du revenu, créés, suivis, arrêtés
-│   ├── src/hlc.ts          horloge logique hybride
-│   ├── src/schema.ts       définition des tables aux noms du domaine, colonnes obligatoires et énumérées (une source pour SQL, lecture, écriture, échange), format du fichier, décrit pour qui le fabrique dans `docs/format-depot-sqlite.md`
-│   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format et d'un autre jeu de données (D100)
-│   ├── src/adresse.ts      l'adresse d'un service que l'application appelle : HTTPS, ou la machine même (C3)
-│   ├── src/copilote.ts     le copilote (D103) : son réglage et son accord, gardés avec l'état de l'instance ; `sendToCopilot`, la seule fonction qui parle au service, à la seule adresse acceptée ; l'essai, un échange de la conversation, et leurs textes
-│   ├── src/sync.ts         synchronisation par delta d'état : les messages, le direct, les paquets par fichier
-│   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
-│   ├── src/relais.ts       le client du relais, le même pour l'application et la ligne de commande : les requêtes, leurs délais, l'enchaînement lire puis déposer
-│   ├── src/chiffrement.ts  le chiffrement, le même pour l'enveloppe et le profil : clés dérivées, AES-256-GCM par deux voies, base64url
-│   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
-│   ├── src/cle-profil.ts   clé d'un profil, code de secours, ce qui se chiffre pour rester sur l'appareil
-│   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
-│   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
-│   └── src/example.ts      jeu de données de l'analyse
+│   ├── bin/                la ligne de commande (D89)
+│   └── src/                les familles de modules, ci-dessous
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
 │   ├── src/lib/base.ts     la base IndexedDB : l'ouvrir, en changer le numéro, et ce qu'elle refuse
 │   ├── src/lib/profil.ts   le profil ouvert dans la page : où se range ce qui est à lui, chiffré par le cœur, et ce qu'une transaction vérifie avant tout
-│   ├── src/lib/protection.ts  protéger ce qui est en clair, ouvrir un profil, en effacer un
+│   ├── src/lib/protection.ts  protéger ce qui est en clair, ouvrir un profil, en refaire la protection, en effacer un
+│   ├── src/lib/fichierChiffre.ts  enregistrer un fichier, toujours chiffré : ce qui le ferme, et son nom
+│   ├── src/lib/fichierDonne.svelte.ts  un fichier que l'utilisateur donne, chiffré ou en clair : ce qui l'ouvre, sinon le demander ; son écran est `FichierAOuvrir.svelte`
+│   ├── src/lib/passkey.ts  la passkey de Tirelire : la créer, la demander, et le secret qu'elle rend ; le nom sous lequel la retrouver
+│   ├── src/lib/verrou.svelte.ts  ce qui passe avant tout le reste : protéger au premier lancement, ouvrir ensuite, et de nouveau quand la page s'est verrouillée ; ses écrans sont dans `views/Protection.svelte`
+│   ├── src/lib/veille.svelte.ts  quand la page se verrouille : les gestes, le temps passé, et ce qui attend qu'on l'ouvre
+│   ├── src/lib/entrePages.ts  ce que se disent les pages qui tiennent le même profil : se verrouiller, relire sa protection et son délai
+│   ├── src/lib/secretsNeufs.svelte.ts  se donner une passkey et un code neufs, au premier lancement ou pour refaire la protection
+│   ├── src/lib/refaire.svelte.ts  refaire la protection ; ses écrans sont dans `SectionProtection.svelte`, la section « Protection » de Réglages
+│   ├── src/lib/passkeyDIci.svelte.ts  la passkey de cet appareil dans ses jeux reliés : la faire entrer, tenir le trousseau à jour, et où il en est ; son secret, en mémoire seulement
+│   ├── src/lib/arrivee.svelte.ts  retrouver ses jeux par la passkey : chercher au relais, entrer dans chacun, reprendre ; ses écrans sont `AilleursParPasskey.svelte` et `Arrivee.svelte`
 │   ├── src/lib/state.svelte.ts  état réactif (ledger, asOf, plan dérivé, vue)
 │   ├── src/lib/accesMachine.ts  la permission du navigateur d'accéder à la machine même (copilote)
 │   ├── src/lib/copilote.ts  ce que l'application offre au copilote : la consigne, la liste, l'aide, les commandes et la validation ; se charge à son premier message
@@ -49,14 +29,52 @@ Tirelire/
 │   ├── src/lib/enMots.ts  une ligne du fichier dite dans les mots de l'application : conflits de synchronisation, propositions du copilote
 │   ├── src/lib/platform.ts     navigateur vs Android (enregistrer / partager un fichier)
 │   ├── src/lib/FiltreEtat.svelte  interrupteurs de visibilité par état des écrans de cartes (D56)
-│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings, Copilote (le réglage du copilote), Conversation (lui parler)
+│   ├── src/views/*.svelte  Plan, Operations, Import, Review, More, Accounts, Tirelires, Flows, Entries, Settings, Copilote (le réglage du copilote), Conversation (lui parler), Protection (protéger et ouvrir)
 │   └── android/            projet Capacitor (icônes, signature, versions par variables d'environnement)
 ├── apps/relay/             relais HTTP minimal (Node), paquets chiffrés
 ├── apps/hebergement/       site pour hébergement mutualisé : PWA + relais PHP, .htaccess, .ovhconfig, assembleur, dépôt FTP
 ├── apps/ligne-de-commande/  l'archive livrée à un LLM extérieur (D105) : la ligne de commande en un programme, sa consigne, son assembleur
-├── docs/                   analyse, décisions, formats d'import, format du fichier SQLite (`format-depot-sqlite.md`), synchronisation, hébergement web, reprise
+├── docs/                   analyse, décisions, formats d'import, format du fichier SQLite (`format-depot-sqlite.md`) et du fichier chiffré (`format-fichier-chiffre.md`), synchronisation, hébergement web, reprise
 └── .github/workflows/ci.yml  tests, build web, archive de la ligne de commande, APK, releases
 ```
+
+### Le cœur, par familles
+
+Chaque famille est nommée avec ses modules d'entrée ; la liste n'est pas complète. Ce que fait un fichier se lit dans
+son en-tête, et là seulement (D78).
+
+- **Le modèle** · `model.ts`, `dates.ts`, `periods.ts`, `money.ts`, `ids.ts`, `hlc.ts` : les types et les
+  états de validité (D56), les dates civiles, les périodes, les centimes, les identifiants, l'horloge.
+- **Le fichier** · `schema.ts`, `store.ts`, `sauvegarde.ts`, `rangement.ts`, `format-11.ts` : les tables
+  (une source pour le SQL, la lecture, l'écriture et l'échange), le dépôt sql.js, sa reprise
+  (`docs/format-depot-sqlite.md`).
+- **Le budget** · `balances.ts`, `plan.ts`, `forecast.ts`, `matelas.ts`, `reserves.ts`, `saison.ts`,
+  `shortfall.ts` : les soldes, toujours recalculés, le plan d'une période, le solde prévu, les manques.
+- **Les virements** · `ordre-depuis-virement.ts`, `division-ordres.ts`, `virement-cumule.ts`,
+  `comptes-clos.ts` : les ordres permanents et ce qu'un virement importé répartit.
+- **Les relevés** · `csv.ts`, `ofx.ts`, `importer.ts`, `classement-fichier.ts`, `copies.ts` : lire un
+  export, reconnaître les doublons.
+- **Les opérations** · `matching.ts`, `automations.ts`, `suboperations.ts`, `edit.ts`,
+  `reprise-occurrence.ts` : rapprocher, classer, ventiler.
+- **Ce que le réel dit du budget** · `alertes.ts`, `propositions.ts`, `ajustements.ts`, `contredits.ts`,
+  `flux-contredits.ts`, `series-reperees.ts`, `tirelires-proposees.ts` : signaler et proposer, sans rien
+  écrire (I10).
+- **Le bilan et le rapport** · `review.ts`, `bilan-duree.ts`, `annee-tirelires.ts`, `rapport.ts`,
+  `perimetre.ts`, `patrons-rapport.ts`.
+- **Le budget JSON et l'assistant** · `budget-json.ts`, `assistant-brouillon.ts`, `assistant-resume.ts`,
+  `arbitrage.ts` (`docs/format-budget-json.md`).
+- **Les écrans** · `ecran-*.ts`, `aides.ts` : ce que chaque écran lit et écrit, le même pour la ligne de
+  commande (D89).
+- **L'échange** · `sync.ts`, `depots.ts`, `relais.ts`, `relais-choisi.ts`, `adresse.ts`, `enveloppe.ts`,
+  `chiffrement.ts` : les messages, les dépôts au relais, l'enveloppe chiffrée (`docs/synchronisation.md`).
+- **Le groupe** · `identite.ts`, `membres.ts`, `entree.ts`, `entree-passkey.ts`, `trousseau.ts`,
+  `radier.ts`, `groupe.ts`, `avant-groupe.ts` : qui en est, y entrer, en sortir.
+- **Les LLM d'un groupe** · `assistants.ts`, `copie.ts`, `retour.ts`, `llm.ts` : en autoriser un, ce qu'il a
+  changé, et le retour en arrière.
+- **La protection** · `cle-profil.ts`, `fichier-chiffre.ts` : la clé d'un profil, le code de secours, les
+  fichiers enregistrés (`docs/format-fichier-chiffre.md`).
+- **Le copilote** · `copilote.ts` (D103) : la seule fonction qui parle au service que l'utilisateur
+  renseigne.
 
 ## Modèle (résumé)
 
@@ -112,7 +130,8 @@ Dans le fichier, chaque table et chaque colonne porte le nom du domaine, la prop
    fenêtre (D12) se ferme sans être rapprochée avant la dernière opération importée de son compte (ou
    la date de lecture, si elle est antérieure ; `knownUntil`) non plus ; sur un compte sans suivi,
    chaque occurrence compte à sa date. Le même calcul fait le bloc « Attendus, non reçus » (`missingFlows`), seul
-   endroit où une occurrence non reçue se signale. Un virement proposé mais non enregistré n'a pas
+   endroit où une occurrence non reçue se signale, sauf celle à laquelle une opération répond hors de la
+   fenêtre, dite à part (`outsideWindowFlows`, D12, #951). Un virement proposé mais non enregistré n'a pas
    de flux et ne compte pas. Les lignes d'une période à venir et leurs écarts de placement (étapes
    2 à 4) se calculent sur ce même grand livre prévu : la dotation qu'une tirelire reçoit dans son
    solde prévu est celle que sa ligne demande. Les occurrences de l'ordre permanent (étape 5) et le
@@ -226,12 +245,19 @@ des jeux, avec leurs noms, s'écrit dans la transaction qui en crée, en renomme
 l'installation sont communs à tous. Un appareil protégé (#908) garde tout cela par profil, chiffré avec sa clé :
 `profil.ts` dit où, et `db.ts`, `jeux.ts` et `abri.ts` suivent le même chemin avec ou sans profil ; `protection.ts` chiffre
 ce qui est en clair en une transaction, celle qui change le numéro de la base (`base.ts`), que la version précédente
-n'ouvre plus. Aucun écran ne fait protéger encore. Un fichier ouvert
+n'ouvre plus. `verrou.svelte.ts` le fait faire au premier lancement, et ouvrir ensuite, avant que la page ne lise un jeu
+(#909) ; la passkey est demandée par `passkey.ts`. Le délai écoulé (`veille.svelte.ts`) ou sur demande, la page se
+verrouille : ses écrans restent montés, cachés en entier, et l'ouvrir les rend tels quels (#906). Une protection refaite
+referme la même clé de profil : chaque page relit donc ce que l'appareil en garde à l'entrée de chaque transaction. Ce que l'application enregistre d'un jeu ou d'un budget sort chiffré par
+`fichierChiffre.ts`, et ce qu'on lui donne s'ouvre par `fichierDonne.svelte.ts` (#905). Un fichier ouvert
 sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`).
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
 et pour la commande `synchroniser` ; sous l'enveloppe chiffrée
-d'`enveloppe.ts`, avec la clé que transmet une invitation ; fichier JSON, WebRTC,
+d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) ou par une passkey (`trousseau.ts`, `entree-passkey.ts`), et que l'on quitte radié (`radier.ts`), où un LLM n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`, et `llm.ts` pour les mots) ; l'application et la ligne de commande passent
+toutes deux par `groupe.ts` (#941, #925), qui refuse d'échanger un jeu relié avant le groupe ; `AppareilsDuGroupe.svelte` montre la liste et radie, `Confirmer.svelte`
+demande la passkey ou le code avant d'approuver ou de radier ; `RecuDUnLlm.svelte` dit ce qu'une réception apporte d'un LLM, `LignesChangees.svelte` le détail,
+`RetourEnArriere.svelte` le retour (#926) ; `passkeyDIci.svelte.ts` fait entrer la passkey de l'appareil dans ses jeux reliés, et `arrivee.svelte.ts` les fait retrouver par elle (#927) ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.
 

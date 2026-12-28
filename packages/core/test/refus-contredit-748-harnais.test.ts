@@ -15,6 +15,7 @@ import {
   readRealProposals, readToAdjust, writeAdjustmentReply, type AdjustmentAnswer, type Ledger, type Need, type Operation, type RealProposal, type Tirelire,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { relier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const JOUR = '2026-07-10';
@@ -66,7 +67,6 @@ function reserve(t: Partial<Tirelire> = {}): Ledger {
   releve(l, '2026-07-08');
   return l;
 }
-const virer = (l: Ledger, date: string, montant: number, vers = 'l') => op(l, date, -montant, { transferAccountId: vers }, { tirelireId: 'Vac' });
 
 const GENRES = ['recurringAdjustment', 'dueDateAdjustment', 'placementAdjustment'] as const;
 const lire = (l: Ledger, today = JOUR): RealProposal | undefined => readRealProposals(l, today, GENRES)[0];
@@ -91,7 +91,6 @@ const CAS: Array<[string, () => Ledger, number, string]> = [
   ['une dotation à arrêter', () => courses(60, 0), -60, 'Adopter ce montant'],
   ['une échéance', () => abonnement(130), 30, 'Adopter le montant payé'],
   ['une échéance payée moins', () => abonnement(70), -30, 'Adopter le montant payé'],
-  ['un placement', () => reserve(), 700, 'Corriger le placement'],
 ];
 
 describe('[niveau 2] #748 · points 1, 2, 5 et 6. les gestes', () => {
@@ -132,13 +131,13 @@ describe('[niveau 2] #748 · points 1, 2, 5 et 6. les gestes', () => {
 describe('[niveau 2] #748 · point 4. refusée, elle l’est encore quand le réel continue, et ne pas savoir n’est pas cesser', () => {
   const refusee = (l: Ledger, today: string) => expect(lire(l, today)?.answer?.response, today).toBe('refused');
   it('au milieu des deux périodes suivantes, le relevé sans opération au premier du mois', () => {
-    const c = courses(400, 500), a = abonnement(130), r = reserve();
-    for (const l of [c, a, r]) refuser(l);
+    const c = courses(400, 500), a = abonnement(130);
+    for (const l of [c, a]) refuser(l);
     for (const m of ['2026-07', '2026-08']) {
       const suivant = m === '2026-07' ? '2026-08' : '2026-09';
       depense(c, m, 500);
       payer(a, m, 130);
-      for (const l of [c, a, r]) {
+      for (const l of [c, a]) {
         releve(l, `${suivant}-14`);
         refusee(l, `${suivant}-14`);
       }
@@ -239,29 +238,12 @@ describe('[niveau 2] #748 · point 3. elle attend de nouveau une réponse', () =
     expect(lire(l, '2026-08-28')!.subject).toEqual({ kind: 'dueDateAdjustment', needId: 'n2' });
     attend(l, '2026-08-28');
   });
-  it('placement : comblé par un virement, puis le même écart ; un virement partiel ne le comble pas', () => {
-    for (const [montant, tient] of [[700, false], [100, true]] as const) {
-      const l = reserve();
-      refuser(l);
-      virer(l, '2026-07-20', montant);
-      // L'argent revient aussitôt : aucun début de période ne voit l'écart comblé.
-      op(l, '2026-07-25', -montant, { accountId: 'l', transferAccountId: 'acc-principal' }, { tirelireId: 'Vac' });
-      releve(l, '2026-09-14');
-      expect(lire(l, '2026-09-14')!.answer !== undefined, String(montant)).toBe(tient);
-    }
-  });
-  it('placement : un écart vers un autre compte, ou dans l’autre sens', () => {
-    // Refusé : du compte principal vers le livret. Puis l'argent va sur le second livret.
-    const l = reserve();
-    refuser(l);
-    virer(l, '2026-07-20', 700, 'm');
-    op(l, '2026-09-14', 5, { accountId: 'm' }, { categoryId: 'salaire' });
-    expect(lire(l, '2026-09-14')).toMatchObject({ fromAccountId: 'm', toAccountId: 'l' });
-    attend(l, '2026-09-14');
-  });
   it('placement : changer le placement retire le refus, par tout geste qui l’écrit ; changer le reste, non', async () => {
+    // #930 : le placement ne se refuse plus ; « je vais les virer » écrit la même ligne.
     const l = reserve();
-    refuser(l);
+    const w = answerAdjustment(l, JOUR, proposalKey(lire(l)!.subject), 'transfer').write!;
+    if (!('answer' in w)) throw new Error('la réponse s’enregistre');
+    l.adjustmentAnswers.push(w.answer);
     const s = await depot(l);
     const t = s.load().tirelires.find((x) => x.id === 'Vac')!;
     s.upsert('tirelires', { ...t, name: 'Vacances' });
@@ -280,6 +262,7 @@ describe('[niveau 1] #748 · points 1 et 7. le format, deux instances, la ligne 
     expect((await LedgerStore.create({ sqlJs: SQL, bytes: s.export() })).load().adjustmentAnswers).toEqual([a]);
     expect(() => s.upsert('adjustmentAnswers', { ...a, id: 'ajustement:autre' })).toThrow(/adjustment_answers\.id/);
     expect(() => s.upsert('adjustmentAnswers', { ...a, tirelireId: undefined, needId: undefined } as never)).toThrow(/adjustment_answers\.id/);
+    [s, autre].forEach(relier);
     importBundle(autre, exportBundle(s));
     expect(autre.load().adjustmentAnswers).toEqual([a]);
   });

@@ -26,7 +26,9 @@ describe('[niveau 4] #214 · 3 — la Saisie lit ses aides dans les opérations 
   });
 
   it('une opération à zéro, comme le lissage de la taxe foncière, et une opération dérivée ne sont pas lues : aucune saisie ne les porte', () => {
-    const exclues = alive(exemple.operations).filter((o) => o.origin !== 'manual' || o.amount === 0);
+    // Le relevé apporte aussi l'opération qu'une saisie annonçait, sous le même libellé : celle-là est lue, comme saisie.
+    const saisis = new Set(saisies.map((o) => o.label));
+    const exclues = alive(exemple.operations).filter((o) => (o.origin !== 'manual' || o.amount === 0) && !saisis.has(o.label));
     expect(exclues.length).toBeGreaterThan(0);
     for (const o of exclues) expect(lues.map((l) => l.label), o.label).not.toContain(o.label);
   });
@@ -42,7 +44,7 @@ describe('[niveau 4] #214 · 3 — la Saisie lit ses aides dans les opérations 
 
   it('la catégorie lue est celle de la seule part de l’opération, par son nom : « Dentiste (payé par Marie) » est en « Santé »', () => {
     expect(lues.find((l) => l.label === 'Dentiste (payé par Marie)')).toMatchObject({ amount: 8000, nature: 'expense', categoryName: 'Santé' });
-    expect(lues.find((l) => l.label === 'VIR SALAIRE AOUT')).toMatchObject({ amount: 340000, nature: 'income', categoryName: 'Salaire' });
+    expect(lues.find((l) => l.label === 'Allocations reçues sur le compte de Marie')).toMatchObject({ amount: 10000, nature: 'income', categoryName: 'Allocations' });
   });
 
   it('un virement porte sa catégorie « Virement interne » : « VIR PERM TIRELIRE CARTE ENFANTS » est lu comme un virement', () => {

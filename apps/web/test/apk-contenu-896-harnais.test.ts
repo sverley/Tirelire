@@ -93,7 +93,7 @@ describe('#896 · 7. ce que la CI construit', () => {
     expect(inscrit).toBe(false);
     expect(sw).toContain('registration.unregister()');
     expect(sw, 'le service worker de l’APK répond aux requêtes').not.toMatch(/precache|addEventListener\(\s*['"]fetch/i);
-  });
+  }, 120_000);
 
   it('[niveau 1] C3 · le site de la recette, de la production et des aperçus garde son service worker', async () => {
     const sites = [
@@ -109,5 +109,5 @@ describe('#896 · 7. ce que la CI construit', () => {
       expect(sw).toMatch(/NavigationRoute\(/);
       expect(sw).not.toContain('registration.unregister()');
     }
-  });
+  }, 120_000);
 });

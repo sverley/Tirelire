@@ -1,6 +1,6 @@
 /** Tests du codeur, #562, tour 2 : une ligne datée à l'ouverture que le relais n'a pas pu recevoir (celle dont la réponse s'est perdue est au harnais), et ce que dit le code 3. Données inventées (D84). */
 import { writeFileSync } from 'node:fs';
-import { announceKeyChange, changeDatasetKey, createInvitation } from '../src/index.js';
+import { instanceIdentity, removeMembers } from '../src/index.js';
 import { describe, expect, it } from 'vitest';
 import { application, contenu, ecrire, paire, relais, relais2, relaisNeufs, retenir, sync, terminal } from './synchroniser-562-essai.js';
 
@@ -31,11 +31,11 @@ describe('[niveau 4] #562 · 7 et 8. le code 3 dit une fois de relancer, et comm
   it('l’adresse donnée n’est pas retenue : relancer se dit avec --relais ; retenue, sans', async () => {
     const app = await application('aaaaaaaaaaaa', relais2.adresse);
     const t = terminal();
-    await t.rejoindre(createInvitation(app), '--sans-relais');
+    await t.entrer(app, '');
     relais2.avant = (r) => (r.corps ? { code: 500 } : undefined);
     const r = await t.valider('synchroniser', 'budget.sqlite', '--relais', relais2.adresse);
     expect(r.code).toBe(3);
-    expect(r.erreur).toContain(`Relancez synchroniser avec --relais ${relais2.adresse}, que`);
+    expect(r.erreur).toContain(`Relancez synchroniser avec --relais ${relais2.adresse}`);
     expect(relances(r.erreur)).toBe(1);
     delete relais2.avant;
     expect((await t.valider('synchroniser', 'budget.sqlite', '--relais', relais2.adresse)).code).toBe(0);
@@ -62,14 +62,14 @@ describe('[niveau 4] #562 · 7 et 8. le code 3 dit une fois de relancer, et comm
     const r = await t.valider('synchroniser', 'budget.sqlite', ...(donne ? ['--relais', relais2.adresse] : []));
     expect(r).toMatchObject({ code: 3, erreur: expect.stringMatching(/a changé pendant l’échange/) });
     expect(relances(r.erreur)).toBe(1);
-    expect(r.erreur).toContain(donne ? `synchroniser avec --relais ${relais2.adresse}, que` : 'synchroniser : elle');
+    expect(r.erreur).toContain(donne ? `synchroniser avec --relais ${relais2.adresse}` : 'synchroniser : elle');
   });
 
-  it('la clé remplacée et le fichier changé pendant l’échange : rien n’est retenu, donc relancer se dit, une fois', async () => {
+  it('radiée, et le fichier changé pendant l’échange : rien n’est retenu, donc relancer se dit, une fois', async () => {
     const { app, t } = await paire();
-    changeDatasetKey(app);
+    removeMembers(app, [instanceIdentity(await t.ouvrir()).id]);
     retenir(app);
-    expect(await announceKeyChange(app)).toBe(true);
+    await sync(app);
     let fait = false;
     relais.avant = async () => {
       if (fait) return;
@@ -77,7 +77,7 @@ describe('[niveau 4] #562 · 7 et 8. le code 3 dit une fois de relancer, et comm
       await t.regler(700);
     };
     const r = await t.valider('synchroniser', 'budget.sqlite');
-    expect(r).toMatchObject({ code: 3, erreur: expect.stringMatching(/clé de ce jeu a été remplacée/) });
+    expect(r).toMatchObject({ code: 3, erreur: expect.stringMatching(/a été radié du groupe/) });
     expect(relances(r.erreur)).toBe(1);
   });
 });

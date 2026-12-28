@@ -1,10 +1,13 @@
 /**
  * Transport WebRTC pair-à-pair avec signalisation manuelle : l'offre voyage dans
  * l'invitation, et la réponse revient par QR code ou copier-coller (#31), sans serveur.
- * Sur le même réseau local, les candidats « host » suffisent ; un STUN public
- * est ajouté pour tenter la traversée d'Internet.
+ * Sur le même réseau local, les candidats « host » suffisent, et aucun serveur n'est joint. Pour deux
+ * appareils qui n'y sont pas, l'utilisateur peut choisir d'interroger un STUN public (D106).
  */
-import type { Envelope, Transport } from '@tirelire/core';
+import { fromBase64Url, toBase64Url, type Envelope, type Transport } from '@tirelire/core';
+
+/** Le serveur public de Google, qui dit à l'appareil son adresse internet ; interrogé seulement si l'utilisateur le choisit (D106). */
+const STUN = 'stun:stun.l.google.com:19302';
 
 /** Une fois la réponse reçue, au-delà, la connexion ne s'établira plus ; en millisecondes. */
 const CONNEXION = 30_000;
@@ -20,19 +23,9 @@ async function deflate(text: string): Promise<string> {
 
 async function inflate(b64: string): Promise<string> {
   const bytes = fromBase64Url(b64);
+  if (!bytes) throw new Error('Ce code est illisible.');
   const stream = new Blob([bytes as BlobPart]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
   return new Response(stream).text();
-}
-
-function toBase64Url(bytes: Uint8Array): string {
-  let s = '';
-  for (const b of bytes) s += String.fromCharCode(b);
-  return btoa(s).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
-}
-
-function fromBase64Url(s: string): Uint8Array {
-  const b = atob(s.replace(/-/g, '+').replace(/_/g, '/').padEnd(Math.ceil(s.length / 4) * 4, '='));
-  return Uint8Array.from(b, (c) => c.charCodeAt(0));
 }
 
 /** Réduit une SDP à l'essentiel pour tenir dans un QR code. */
@@ -73,9 +66,10 @@ export class WebRtcPeer {
   private resolveConnected!: () => void;
   private rejectConnected!: (e: Error) => void;
 
-  constructor(private readonly role: 'offer' | 'answer') {
+  /** `parInternet` : l'utilisateur a choisi d'interroger le serveur public. */
+  constructor(private readonly role: 'offer' | 'answer', parInternet = false) {
     if (typeof RTCPeerConnection === 'undefined') throw new Error('La connexion directe n’est pas possible sur cet appareil.');
-    this.pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
+    this.pc = new RTCPeerConnection({ iceServers: parInternet ? [{ urls: STUN }] : [] });
     this.connected = new Promise((res, rej) => {
       this.resolveConnected = res;
       this.rejectConnected = rej;

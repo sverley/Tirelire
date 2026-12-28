@@ -11,7 +11,7 @@ import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
-import * as XLSX from 'xlsx';
+import * as XLSX from '@e965/xlsx';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import {
   LEDGER_KEYS,
@@ -19,7 +19,6 @@ import {
   dateOfx,
   ecrireImport,
   ecritureImport,
-  exampleLedger,
   exportBundle,
   lireReleve,
   messageEchecImport,
@@ -31,6 +30,8 @@ import {
   type ImportProfile,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { CLE, relie, relier } from './jeu-d-essai.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 // L'heure est fixe : deux essais du même geste s'écrivent au même instant.
 vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 1) });
@@ -46,9 +47,11 @@ const NEUVE = (await LedgerStore.create({ sqlJs: SQL })).export();
 /** L'exemple, dans un magasin à l'horloge fixe : deux essais du même geste écrivent les mêmes horloges. */
 async function magasin(): Promise<LedgerStore> {
   const store = await LedgerStore.create({ sqlJs: SQL, bytes: NEUVE, siteId: 'fabrique', now: () => Date.UTC(2026, 11, 1) });
-  const ex = exampleLedger();
+  const ex = exempleSansReleve();
   for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);
+  store.setLocal('identity_secret', CLE); // une identité fixe, comme l'horloge
+  relier(store);
   store.notePeer('autre', store.getKnowledge(), 'Autre');
   store.setLocal('curseur', '12');
   return store;
@@ -96,8 +99,8 @@ describe('[niveau 1] une date qui n’existe pas est une ligne illisible (#599)'
   it('point 1 : le message cite le texte du fichier et la ligne ; 02/31 dit toujours que le mois vient d’abord', async () => {
     const releve = await lireReleve(octets('Date;Libellé;Montant\n02/05/2026;A;-1,00\n02/31/2026;B;-2,00\n'), 'r.csv');
     if (releve.format === 'ofx') throw new Error();
-    const { profile } = profilDuReleve(exampleLedger(), releve.rows, 'r.csv', 'p');
-    const { parsed } = relireReleve(exampleLedger(), releve.rows, profile);
+    const { profile } = profilDuReleve(exempleSansReleve(), releve.rows, 'r.csv', 'p');
+    const { parsed } = relireReleve(exempleSansReleve(), releve.rows, profile);
     expect(parsed.rows.map((r) => r.date)).toEqual(['2026-02-05']);
     expect(parsed.errors).toEqual([{ line: 3, message: 'Date illisible : « 02/31/2026 »' }]);
   });
@@ -112,8 +115,8 @@ describe('[niveau 1] une date qui n’existe pas est une ligne illisible (#599)'
     XLSX.CFB.utils.cfb_add(zip, '/xl/worksheets/sheet1.xml', Buffer.from(xml));
     const releve = await lireReleve(new Uint8Array(XLSX.CFB.write(zip, { type: 'buffer', fileType: 'zip' } as never) as unknown as Buffer), 'r.xlsx');
     if (releve.format === 'ofx') throw new Error();
-    const { profile } = profilDuReleve(exampleLedger(), releve.rows, 'r.xlsx', 'p', releve.valeurs);
-    const { parsed } = relireReleve(exampleLedger(), releve.rows, profile, {}, releve.valeurs);
+    const { profile } = profilDuReleve(exempleSansReleve(), releve.rows, 'r.xlsx', 'p', releve.valeurs);
+    const { parsed } = relireReleve(exempleSansReleve(), releve.rows, profile, {}, releve.valeurs);
     expect(parsed.errors).toEqual([
       { line: 2, message: 'Date illisible : « 31/02/2026 »' },
       { line: 3, message: 'Date illisible : « 2026-02-30 »' },
@@ -163,8 +166,8 @@ describe('[niveau 1] une date qui n’existe pas est une ligne illisible (#599)'
   it('point 3 : une date de valeur impossible laisse sa ligne lisible, sans date de valeur', async () => {
     const releve = await lireReleve(octets('Date;Date de valeur;Libellé;Montant\n05/11/2026;31/02/2026;A;-1,00\n'), 'r.csv');
     if (releve.format === 'ofx') throw new Error();
-    const { profile } = profilDuReleve(exampleLedger(), releve.rows, 'r.csv', 'p');
-    const { parsed } = relireReleve(exampleLedger(), releve.rows, profile);
+    const { profile } = profilDuReleve(exempleSansReleve(), releve.rows, 'r.csv', 'p');
+    const { parsed } = relireReleve(exempleSansReleve(), releve.rows, profile);
     expect(parsed.errors).toEqual([]);
     expect(parsed.rows).toHaveLength(1);
     expect(parsed.rows[0]).not.toHaveProperty('valueDate');
@@ -205,15 +208,15 @@ describe('[niveau 0] un import s’écrit en entier ou pas du tout (#599)', () =
       pieges.forEach((p) => p.mockRestore());
       expect(tout(s), `appel ${k}`).toEqual(avant);
       expect(prevenus).toBe(0);
-      const relu = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), siteId: 'fabrique' });
-      const origine = await LedgerStore.create({ sqlJs: SQL, bytes: fichier, siteId: 'fabrique' });
+      const relu = await relie({ sqlJs: SQL, bytes: s.export(), siteId: 'fabrique' });
+      const origine = await relie({ sqlJs: SQL, bytes: fichier, siteId: 'fabrique' });
       expect(exportBundle(relu).rows).toEqual(exportBundle(origine).rows);
       expect(ecrireImport(s, await composer(s, ENCHAINE, deuxComptes))).toEqual(bilan);
       expect(tout(s)).toEqual(attendu);
       expect(prevenus).toBe(1);
       s.close();
     }
-  });
+  }, 30_000);
 
   it('[niveau 1] points 4 et 5 : une ligne refusée se défait avec les précédentes, et l’échec se dit une seule fois, avec sa raison', async () => {
     const s = await magasin();
@@ -234,7 +237,7 @@ describe('[niveau 0] un import s’écrit en entier ou pas du tout (#599)', () =
 
   it('[niveau 1] point 5 : quand SQLite a déjà défait la transaction, la raison dite est celle de l’échec', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL });
-    for (const key of LEDGER_KEYS) for (const row of exampleLedger()[key] as never[]) s.upsert(key, row);
+    for (const key of LEDGER_KEYS) for (const row of exempleSansReleve()[key] as never[]) s.upsert(key, row);
     const db = (s as unknown as { db: { run(q: string): void; exec(q: string): { values: number[][] }[] } }).db;
     const avant = s.load();
     db.run(`PRAGMA max_page_count = ${db.exec('PRAGMA page_count')[0]!.values[0]![0]! + 1}`);

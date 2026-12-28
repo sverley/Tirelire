@@ -11,7 +11,7 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { FORMAT_VERSION, LedgerStore, TirelireSection, appliquerBudget, ecrireBudgetJson, exportBundle, importBundle, importerBudgetJson, lireBudgetJson, readBuffers, saveFlowPanel, flowPanelFields, needPanelFields, saveNeedPanel, type Need, type PlannedFlow, type TirelireTarget } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
-import { relie } from './jeu-d-essai.js';
+import { relie, relier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
@@ -70,7 +70,7 @@ describe('[niveau 1] #756 · 1 — le format', () => {
   it('deux instances qui en créent un chacune gardent les deux, et le suivi ne compte pas deux fois le solde (ajouté par l’auditeur)', async () => {
     const a = await depot();
     a.upsert('needs', { ...MATELAS, amount: 60000 });
-    const b = await rouvrir(a.export());
+    const b = relier(await rouvrir(a.export()));
     b.upsert('needs', { ...MATELAS, id: 'mat-b', amount: 60000 });
     importBundle(a, exportBundle(b));
     const lu = readBuffers(a.load(), '2026-01-15');

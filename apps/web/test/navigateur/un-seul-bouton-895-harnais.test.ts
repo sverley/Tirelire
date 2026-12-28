@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { build, preview, type Plugin, type PreviewServer } from 'vite';
 import puppeteer, { type Browser } from 'puppeteer-core';
 import { exampleLedger, type ReportPattern } from '@tirelire/core';
-import { RACINE, allerÀ, choisirLecture, navigateur } from '../harnais.js';
+import { allerÀ, choisirLecture, navigateur, ouvrirParLeCode, RACINE } from '../harnais.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
 const TRENTE: ReportPattern[] = Array.from({ length: 30 }, (_, i) => ({
@@ -38,7 +38,7 @@ describe.skipIf(!navigateur)('[niveau 1] #895 · point 12 — se lire partout', 
     sortie = mkdtempSync(join(tmpdir(), 'tirelire-895-'));
     await build({ root: RACINE, logLevel: 'error', plugins: [ATTEINDRE], build: { outDir: sortie, emptyOutDir: true } });
     serveur = await preview({ root: RACINE, logLevel: 'error', build: { outDir: sortie }, preview: { port: 0 } });
-    chrome = await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    chrome = ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] }));
   }, 120_000);
   afterAll(async () => {
     await chrome?.close();

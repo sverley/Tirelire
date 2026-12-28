@@ -7,6 +7,7 @@
 import { indexLedger, tirelireTimeline, type LedgerIndex } from './balances.js';
 import { alive, needActive, needName, openingTotal, type Cents, type Id, type ISODate, type Ledger, type Need, type Tirelire } from './model.js';
 import type { Period } from './periods.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Ce qui fait un reçu, un payé ou un rendu : une dotation, une part d'un lissage décidé, une part d'opération, ce qui est rendu. */
 export interface TirelireYearLine {
@@ -55,6 +56,10 @@ export interface TirelireYear {
  * une tirelire qui n'en a aucune ne paraît pas.
  */
 export function readTirelireYears(ledger: Ledger, periods: Period[], asOf: ISODate): TirelireYear[] {
+  return enLecture(ledger, () => lireLesAnnees(ledger, periods, asOf));
+}
+
+function lireLesAnnees(ledger: Ledger, periods: Period[], asOf: ISODate): TirelireYear[] {
   const idx = indexLedger(ledger);
   return alive(ledger.tirelires)
     .sort((a, b) => a.name.localeCompare(b.name, 'fr'))

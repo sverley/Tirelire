@@ -19,7 +19,7 @@ import { describe, expect, it } from 'vitest';
 import { DEFAULT_SETTINGS, MAIN_ACCOUNT_ID, alive, euros, type Category } from '@tirelire/core';
 import { app, champ, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
-const DIX = ['Abonnements', 'Alimentation', 'Allocations', 'Assurances', 'Enfants', 'Logement', 'Loyer perçu', 'Salaire', 'Santé', 'Virement interne'];
+const TOUTES = ['Abonnements', 'Alimentation', 'Allocations', 'Assurances', 'Carburant', 'Courses', 'Enfants', 'Logement', 'Loyer perçu', 'Marché', 'Salaire', 'Santé', 'Sorties', 'Vacances', 'Virement interne'];
 
 async function ouvrir(): Promise<void> {
   expect(await ecran('Catégories'), 'l’écran Catégories est introuvable').toBe(true);
@@ -56,12 +56,12 @@ async function completerAvecLAssistant() {
 }
 
 describe('[niveau 1] #365 · 5, I5 — sur une base vide, l’écran porte les raccourcis, et rien n’est créé d’office', () => {
-  it('aucune catégorie à l’écran ni dans le projet ; les dix raccourcis sous « Ajouter en un geste » ; l’assistant est offert', async () => {
+  it('aucune catégorie à l’écran ni dans le projet ; les raccourcis sous « Ajouter en un geste » ; l’assistant est offert', async () => {
     await ouvrirLApplication();
     await ouvrir();
     expect(lignes()).toEqual([]);
     expect(enregistrees()).toEqual([]);
-    expect(raccourcis().sort()).toEqual(DIX);
+    expect(raccourcis().sort()).toEqual(TOUTES);
     expect(tous('main a').map(t)).toContain('Compléter avec l’assistant');
   });
 
@@ -200,9 +200,9 @@ describe('[niveau 2] #365 · 3 à 6 — l’écran Catégories emploie la sectio
     await presser(d.querySelector('summary') as HTMLElement);
     expect(d.open).toBe(true);
     const texte = t(d);
-    expect(texte).toContain('sans demander de tirelire');
+    expect(texte).toContain('Elle s’utilise seule, sans tirelire');
     expect(texte).toContain('tirelire par défaut');
-    expect(texte).toContain('pas un lien comptable');
+    expect(texte).toContain('Le Bilan compare ce que vous dépensez au montant par période de la tirelire');
     expect(t(document.querySelector('main'))).not.toMatch(/alimente/);
   });
 });
@@ -230,13 +230,13 @@ describe('[niveau 0] #365 · 3 — supprimer une catégorie dans l’écran ne t
 });
 
 describe('[niveau 0] #365 · 7 — l’assistant ouvert sur la section Catégories', () => {
-  it('sur une base vide, ouvert depuis l’écran et validé sans rien toucher : les dix catégories, sans tirelire par défaut ; ni tirelire, ni flux, ni compte, ni jour de début de période', async () => {
+  it('sur une base vide, ouvert depuis l’écran et validé sans rien toucher : les catégories de l’exemple, sans tirelire par défaut ; ni tirelire, ni flux, ni compte, ni jour de début de période', async () => {
     await ouvrirLApplication();
     await ouvrir();
     await completerAvecLAssistant();
     expect(t(document.querySelector('main h1'))).toBe('Compléter mes catégories');
     expect(tous('main .wizard-steps .wstep').map(t)).toEqual(['Catégories', 'Résumé']);
-    expect(t(document.querySelector('main h2'))).toBe('Comment classer vos dépenses et vos rentrées ?');
+    expect(t(document.querySelector('main h2'))).toBe('Comment classer vos dépenses et vos revenus ?');
     // L'explication est affichée, comme dans l'assistant complet.
     expect(document.querySelector('main details.explication')).toBeNull();
     expect(enregistrees(), 'rien ne s’écrit avant la validation').toEqual([]);
@@ -244,7 +244,7 @@ describe('[niveau 0] #365 · 7 — l’assistant ouvert sur la section Catégori
     expect(t(document.querySelector('main')).includes('Où dort chaque tirelire')).toBe(false);
     expect(await cliquerExactement('Valider')).toBe(true);
     const p = projet();
-    expect(alive(p.categories).map((c) => c.name).sort()).toEqual(DIX);
+    expect(alive(p.categories).map((c) => c.name).sort()).toEqual(TOUTES);
     expect(alive(p.categories).filter((c) => c.tirelireId)).toEqual([]);
     expect(alive(p.tirelires)).toEqual([]);
     expect(alive(p.plannedFlows)).toEqual([]);
@@ -254,7 +254,7 @@ describe('[niveau 0] #365 · 7 — l’assistant ouvert sur la section Catégori
     // « Revenir aux catégories » ramène à l'écran, qui montre les lignes validées.
     expect(await cliquerExactement('Revenir aux catégories')).toBe(true);
     expect(t(document.querySelector('main h1'))).toBe('Catégories');
-    expect(lignes().map((l) => l.nom).sort()).toEqual(DIX);
+    expect(lignes().map((l) => l.nom).sort()).toEqual(TOUTES);
   });
 
   it('sur un projet qui a des flux, rien ne se garnit ; la validation n’écrit que les catégories et le flux dont l’étape a donné la catégorie', async () => {
@@ -283,16 +283,16 @@ describe('[niveau 0] #365 · 7 — l’assistant ouvert sur la section Catégori
 });
 
 describe('[niveau 2] #365 · 7 — sur un projet vierge qui porte déjà des catégories, le garnissage n’ajoute que celles de l’exemple qui manquent (D43, D46)', () => {
-  it('« Alimentation », déjà là, n’est ni doublée ni remplacée ; les neuf autres entrent', async () => {
+  it('« Alimentation », déjà là, n’est ni doublée ni remplacée ; les autres entrent', async () => {
     await ouvrirLApplication();
     app.upsert('categories', { id: 'c-ali', name: 'alimentation', nature: 'expense' });
     await ouvrir();
     await completerAvecLAssistant();
-    expect(lignes().map((l) => l.nom).sort((a, b) => a.localeCompare(b, 'fr'))).toEqual(['alimentation', ...DIX.filter((n) => n !== 'Alimentation')].sort((a, b) => a.localeCompare(b, 'fr')));
+    expect(lignes().map((l) => l.nom).sort((a, b) => a.localeCompare(b, 'fr'))).toEqual(['alimentation', ...TOUTES.filter((n) => n !== 'Alimentation')].sort((a, b) => a.localeCompare(b, 'fr')));
     expect(await cliquer('Suivant')).toBe(true);
     expect(await cliquerExactement('Valider')).toBe(true);
     const p = projet();
     expect(alive(p.categories).filter((c) => c.name.toLowerCase() === 'alimentation').map((c) => c.id)).toEqual(['c-ali']);
-    expect(alive(p.categories)).toHaveLength(10);
+    expect(alive(p.categories)).toHaveLength(TOUTES.length);
   });
 });

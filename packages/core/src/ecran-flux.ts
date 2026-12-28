@@ -35,7 +35,7 @@ import { withActionCategory, withoutKeptTirelire } from './lien-categorie.js';
 import { closedOccurrences, flowHasPast, occurrencesText, samePast } from './passe-flux.js';
 import { closeFlow, newFlowVersionId } from './version-flux.js';
 import { isSeasonal, seasonMonths, seasonMonthsLabel, seasonReserve } from './saison.js';
-import { flowOccurrences, tracksOperations, type FlowOccurrence } from './matching.js';
+import { flowOccurrences, tracksOperations, withOutsideWindow, type FlowOccurrence } from './matching.js';
 import {
   alive,
   flowTirelire,
@@ -66,7 +66,7 @@ export type IncomeChargeKind = 'income' | 'fixedCharge';
 
 /** Le refus d'un ajout sans nom, et le jour qu'un formulaire propose sans ligne d'aide, par genre. */
 export const INCOME_CHARGE_RULES: Record<IncomeChargeKind, { sansNom: string; jourParDefaut: number }> = {
-  income: { sansNom: 'Donnez un nom à cette rentrée d’argent.', jourParDefaut: 1 },
+  income: { sansNom: 'Donnez un nom à ce revenu.', jourParDefaut: 1 },
   fixedCharge: { sansNom: 'Donnez un nom à cette charge.', jourParDefaut: 5 },
 };
 
@@ -759,7 +759,7 @@ export function flowGroups(flows: PlannedFlow[]): Array<{ kind: PlannedFlowKind;
 /** Les occurrences des trois derniers mois d'un ordre permanent dont le compte suit ses opérations, au pointage (D12, #183) ; rien sinon. */
 export function recentOrderOccurrences(ledger: Ledger, f: PlannedFlow, principalId: Id, asOf: ISODate): FlowOccurrence[] {
   if (standingOrderTarget(f, principalId) === undefined || !tracksOperations(ledger, f.accountId)) return [];
-  return flowOccurrences(ledger, f, addMonths(asOf, -3), asOf, asOf).slice(-3);
+  return withOutsideWindow(ledger, f, flowOccurrences(ledger, f, addMonths(asOf, -3), asOf, asOf).slice(-3), asOf);
 }
 
 /** Ce qui provisionne une échéance : sa tirelire, si elle porte un besoin d'échéance ; sinon, ce qui manque. Rien pour un autre flux. */

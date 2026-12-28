@@ -179,7 +179,7 @@ describe('#421 · #369 — l’écran Tirelires emploie la section Tirelires, su
     // Le panneau de la tirelire : placement en parts, solde initial et sa date, plafond du report.
     expect(await auPied('Modifier'), 'la carte n’a pas de « Modifier »').toBe(true);
     const panneau = t(document.querySelector('main form.edit'));
-    for (const mot of ['Placement voulu', 'Solde initial', 'Date du solde initial', 'Excédent en fin de période']) expect(panneau).toContain(mot);
+    for (const mot of ['Placement voulu', 'Déjà de côté', 'Date du solde initial', 'Report : ce qui n’a pas été dépensé en fin de période']) expect(panneau).toContain(mot);
     expect(await cliquer('Annuler')).toBe(true);
     // Le panneau d'un besoin : priorité et dates de validité.
     const modifier = tous<HTMLButtonElement>('main .par-besoin button').find((x) => t(x) === 'Modifier');

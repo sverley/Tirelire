@@ -28,7 +28,7 @@ import {
 } from '../src/index.js';
 import { COMMANDES, aide, cheminInstance, ecriture, executer, type Commande } from '../bin/commandes.js';
 import { TEMOINS_ROUGES, lancerSansSortie, type Job } from './sans-sortie-cli.js';
-import { contenuDuPaquet, relie, relierLeFichier } from './jeu-d-essai.js';
+import { contenuDuPaquet, donnerLaCle, relierLeFichier } from './jeu-d-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 import { ServiceDEssai } from './service-d-essai.js';
 
@@ -44,19 +44,21 @@ async function jouer(args: string[], cwd: string, commandes?: readonly Commande[
 
 /** Une instance de l'application, de données inventées (D84) : les comptes de l'exemple. */
 async function application(): Promise<LedgerStore> {
-  const app = await relie({ sqlJs: SQL });
+  const app = donnerLaCle(await LedgerStore.create({ sqlJs: SQL }));
   for (const a of exampleLedger().accounts) app.upsert('accounts', a);
   return app;
 }
 
 /** Un dossier hors du clone, où l'application a posé son export. */
-async function dossierAvecExport({ relier = false } = {}) {
+async function dossierAvecExport({ relier = false, avecUnTiers = false } = {}) {
   const a = await application();
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-526-'));
   const fichier = join(dossier, 'budget.sqlite');
   writeFileSync(fichier, a.export());
-  if (relier) await relierLeFichier(fichier);
-  return { app: a, dossier, fichier };
+  // Un appareil de plus, qui part de cet export et entre dans le même groupe.
+  const tiers = avecUnTiers ? donnerLaCle(await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) })) : undefined;
+  if (relier) await relierLeFichier(fichier, [a, ...(tiers ? [tiers] : [])]);
+  return { app: a, dossier, fichier, tiers };
 }
 
 const contenu = (dossier: string) => Object.fromEntries(readdirSync(dossier).sort().map((f) => [f, readFileSync(join(dossier, f)).toString('base64')]));
@@ -84,7 +86,7 @@ async function manquesEcriture(c: Commande, commandes: readonly Commande[]): Pro
   const e = await jouer([...args, '--valider', proposition['proposal']], dossier, commandes);
   if (e.code !== 0) return [...manques, `${c.nom} : validation, code ${e.code}`];
   if (JSON.stringify(e.json()['changes']) !== JSON.stringify(proposition['changes'])) manques.push(`${c.nom} : écrit autre chose que la proposition`);
-  const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+  const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
   const lignes = new Map(s.rowsNewerThan({}).map((r) => [`${r.t}/${r.id}`, r]));
   for (const ch of proposition['changes'] as Array<{ table: string; id: string; hlc: string; columns: Array<{ column: string; after: unknown }> }>) {
     const r = lignes.get(`${ch.table}/${ch.id}`);
@@ -107,11 +109,13 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
     for (const c of COMMANDES) expect(texte).toContain(`${c.nom} `);
     // `synchroniser` écrit aussi, mais ne peut pas montrer d'avance ce qu'elle écrira (#562) ; `essayer-copilote` sort, sans jamais écrire dans le fichier (#790).
     const sortent = COMMANDES.filter((c) => c.sort).map((c) => c.nom);
-    expect(sortent).toEqual(['synchroniser', 'essayer-copilote']);
+    // `arreter-relais` sort aussi, avec --effacer, sans rien écrire dans le fichier (#913).
+    // `inviter` aussi, dans un groupe qui a un relais (#941).
+    expect(sortent).toEqual(['inviter', 'synchroniser', 'arreter-relais', 'essayer-copilote']);
     for (const n of sortent) expect(ecrivent).not.toContain(n);
     expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length + 1);
     expect(texte.match(/  Écrit dans le fichier : jamais/g)?.length).toBe(1);
-    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - sortent.length);
+    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - 2);
     expect(texte).toContain('--valider <proposition>');
   });
 
@@ -201,7 +205,7 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
     expect(p2['instance']).toBe(site);
     expect(p2['changes'][0]).toMatchObject({ change: 'modified', id: 'principalCushion' });
     expect(p2['changes'][0].hlc.endsWith(site)).toBe(true);
-    const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
     expect(s.readSettings().principalCushion).toBe(777);
     s.close();
   });
@@ -233,10 +237,10 @@ describe('[niveau 1] #526 · 5 à 7. L’instance de la ligne de commande', () =
   });
 
   it('le fichier remplacé : ce qu’elle sait se redéduit de ses lignes, sans rien croire savoir de plus (ajouté par l’auditeur)', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
+    const { app, dossier, fichier, tiers: t } = await dossierAvecExport({ relier: true, avecUnTiers: true });
     const original = readFileSync(fichier);
     // La session reçoit le paquet d'une autre instance : elle la connaît.
-    const tiers = await relie({ sqlJs: SQL, bytes: new Uint8Array(original) });
+    const tiers = t!;
     tiers.setSetting('principalCushion', 4242);
     const chemin = join(dossier, 'tiers.json');
     await writeFile(chemin, (await makeBundleFile(tiers, undefined, 'Tiers')).text);
@@ -321,7 +325,7 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
     expect(e.code, e.erreur).toBe(0);
     expect(proposition['conflicts']).toEqual([]);
     expect(proposition['applied']).toBeGreaterThan(0);
-    const s = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)), verifier: true });
     const lignes = (st: LedgerStore) => JSON.stringify(st.rowsNewerThan({}).sort((a, b) => (a.t + a.id < b.t + b.id ? -1 : 1)));
     expect(lignes(s)).toBe(lignes(app));
     s.close();
@@ -333,10 +337,10 @@ describe('[niveau 1] #526 · 8 à 12. Le retour à l’application, par le paque
   });
 
   it('les conflits : la plus récente retenue des deux côtés, rendus avec le nom et ce qui les distingue, de la fonction du cœur', async () => {
-    const { app, dossier, fichier } = await dossierAvecExport({ relier: true });
+    const { app, dossier, fichier, tiers: t } = await dossierAvecExport({ relier: true, avecUnTiers: true });
     const compte = alive(app.load().accounts).at(-1)!;
     // Une troisième instance renomme, et la session reçoit son paquet ; l'application, qui ne l'a pas vu, supprime.
-    const tiers = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+    const tiers = t!;
     tiers.upsert('accounts', { ...compte, name: 'Renommé ailleurs' });
     const cheminTiers = join(dossier, 'tiers.json');
     await writeFile(cheminTiers, (await makeBundleFile(tiers, undefined, 'Tiers')).text);

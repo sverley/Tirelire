@@ -2,44 +2,43 @@
 // Harnais d'audit de #742, hors registre : l'écran Synchronisation (points 1, 2, 3, 7 et 11), la demande sans réponse (7), et
 // les cas limites de l'annonce. Le reste : `changer-la-cle-742-harnais.test.ts`, et le cœur pour la ligne de commande.
 /** Tests du codeur retenus. */
-import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  changeDatasetKey, createInvitation, instanceApresRemplacement, joinWithInvitation, keyId, LedgerStore, pendingKeyNotices, readInvitation, relayRoom, requestUnanswered, setRelayAddress,
+  changeDatasetKey, instanceApresRemplacement, keyId, LedgerStore, memberList, pendingCuts, relayRoom, removeMembers, requestUnanswered, setRelayAddress,
 } from '@tirelire/core';
-import { announceKeyChange, relaySync } from '@tirelire/core';
+import { relaySync } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran';
-import { copie, deposes, ecrire, groupe, invite, lignes, neuf, relais, RELAIS, sqlJs, sync } from './salonDEssai';
+import { bouton, confirmer, presser } from './groupeDEssai';
+import { commencer, copie, deposes, ecrire, enGroupe, faireEntrer, lignes, neuf, relais, RELAIS, sqlJs, sync } from './salonDEssai';
 
-const REMPLACEE = 'La clé de ce jeu a été remplacée. Demandez une nouvelle invitation. Vos données sont toujours là.';
 const SILENCE = 'Aucun autre appareil n’a répondu depuis 90 jours. Si les autres se synchronisent encore, demandez-leur une nouvelle invitation.';
 const MANQUE = 'Il manque des données à cet appareil.';
 
 describe('[niveau 2] #742 · 1 et 2. l’annonce et la clé', () => {
   it('l’annonce part à l’adresse d’alors, et un ancien relais mort n’empêche pas la synchronisation', async () => {
-    const [a] = await groupe('b');
+    const [a] = await enGroupe('b');
     changeDatasetKey(a!);
     const vrai = globalThis.fetch;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.startsWith(RELAIS.url) ? Promise.reject(new TypeError('mort')) : vrai(url, init)));
     expect((await relaySync(a!, { url: 'https://autre.exemple.invalid/' })).pushed).toBeGreaterThan(0);
-    expect(pendingKeyNotices(a!)).toHaveLength(1);
+    expect(pendingCuts(a!)).toHaveLength(1);
   });
 
   it('la clé remplacée et l’annonce due s’oublient avec un autre jeu, et suivent une restauration du même', async () => {
-    const [a] = await groupe('b');
+    const [a] = await enGroupe('b');
     changeDatasetKey(a!);
     const restaure = await LedgerStore.create({ sqlJs, bytes: a!.export(), verifier: true, instance: instanceApresRemplacement(a!.instanceState()) });
-    expect(pendingKeyNotices(restaure)).toHaveLength(1);
+    expect(pendingCuts(restaure)).toHaveLength(1);
     const autre = await neuf('z');
     ecrire(autre, 'autre');
     const efface = await LedgerStore.create({ sqlJs, bytes: autre.export(), verifier: true, instance: instanceApresRemplacement(a!.instanceState()) });
-    expect(pendingKeyNotices(efface)).toEqual([]);
+    expect(pendingCuts(efface)).toEqual([]);
     expect(Object.keys(efface.instanceState().local ?? {}).filter((k) => /key|room|relay/.test(k))).toEqual([]);
   });
 
   it('la clé neuve n’est pas dérivée de l’ancienne', async () => {
     const s = await neuf('a');
-    joinWithInvitation(s, { dataset: s.datasetId, key: randomBytes(32).toString('base64url') });
+    commencer(s);
     const c = await copie(s);
     changeDatasetKey(s);
     changeDatasetKey(c);
@@ -54,9 +53,9 @@ describe('[niveau 2] · #742 · 7. une demande sans réponse', () => {
     const now = () => maintenant;
     const a = await neuf('a', { now });
     ecrire(a, 'un');
-    createInvitation(a);
+    commencer(a);
     const b = await neuf('b', { now });
-    invite(a, b);
+    await faireEntrer(a, b);
     expect(requestUnanswered(b)).toBe(false);
     await sync(b);
     maintenant += 90 * JOUR;
@@ -67,7 +66,7 @@ describe('[niveau 2] · #742 · 7. une demande sans réponse', () => {
     expect(requestUnanswered(await LedgerStore.create({ sqlJs, bytes: b.export(), instance: b.instanceState(), now }))).toBe(true);
     // Une nouvelle invitation, même avec la même clé.
     const depots = deposes(relayRoom(b)).length;
-    invite(a, b);
+    await faireEntrer(a, b);
     expect(requestUnanswered(b)).toBe(false);
     await sync(b);
     expect(deposes(relayRoom(b))).toHaveLength(depots + 1);
@@ -80,58 +79,55 @@ describe('[niveau 2] · #742 · 7. une demande sans réponse', () => {
 });
 
 const page = () => t(document.body);
-const bouton = (nom: string) => [...document.querySelectorAll('button')].find((x) => x.textContent?.trim() === nom);
-async function presser(nom: string) {
-  bouton(nom)!.click();
+const groupeAvecB = async () => {
+  await ouvrirLApplication();
+  const a = commencer(await neuf('aaaaaaaaaaaa'), 'Ordinateur');
+  ecrire(a, 'un');
+  setRelayAddress(a, RELAIS.url);
+  await faireEntrer(a, app.store, 'Téléphone');
+  app.reload();
+  app.go('sync');
   await rendu();
-  await vi.waitFor(() => expect(bouton('Changer la clé')?.disabled ?? false).toBe(false));
+  return a;
+};
+async function synchroniser() {
+  await presser('Synchroniser maintenant');
+  await vi.waitFor(() => expect(page()).not.toContain('Échange…'));
   await rendu();
 }
-const invitationMontree = () => [...document.querySelectorAll('textarea')].find((x) => x.readOnly)?.value;
 
+// « Changer la clé » a quitté l'écran (#925, point 23) : une clé s'y change en radiant.
 describe('[niveau 2] #742 · l’écran Synchronisation', () => {
-  it('1 et 2. dit ce que cela entraîne, attend la confirmation, montre la nouvelle invitation, même relais muet', async () => {
-    await ouvrirLApplication();
-    app.go('sync');
-    await rendu();
-    expect(bouton('Changer la clé')).toBeUndefined();
-    app.store.setSetting('periodStartDay', 5);
-    setRelayAddress(app.store, RELAIS.url);
-    app.reload();
-    await presser('Inviter un autre appareil');
-    await vi.waitFor(() => expect(invitationMontree()).toBeDefined());
-    const ancienne = invitationMontree()!;
+  it('1 et 2. radier dit ce que cela entraîne, attend la confirmation, et change la clé, même relais muet', async () => {
+    await groupeAvecB();
+    await synchroniser();
     const [salon, kid] = [relayRoom(app.store), keyId(app.store)];
-    const demande = vi.spyOn(window, 'confirm').mockReturnValue(false);
-    await presser('Changer la clé');
-    expect(demande.mock.calls[0]![0]).toMatch(/ne se synchroniseront plus tant qu’ils n’auront pas la nouvelle invitation.*déjà reçu, elle le garde/);
-    // Avant l'accord, le salon n'a que l'état déposé pour inviter (#31).
-    expect([keyId(app.store), invitationMontree(), deposes(salon).length]).toEqual([kid, ancienne, 1]);
-    demande.mockReturnValue(true);
+    expect(bouton('Changer la clé')).toBeUndefined();
+    await presser('Radier Ordinateur');
+    expect(page()).toMatch(/Vos autres appareils continuent.*Radier ne reprend pas ce qu’il a déjà/);
+    await presser('Renoncer');
+    expect(keyId(app.store)).toBe(kid);
     relais.muet = true;
-    await presser('Changer la clé');
-    expect(readInvitation(invitationMontree()!).key).not.toBe(readInvitation(ancienne).key);
-    expect(page()).toContain('il le sera à une prochaine synchronisation');
+    await presser('Radier Ordinateur');
+    await presser('Radier cet appareil');
+    expect(keyId(app.store)).toBe(kid);
+    await confirmer();
+    await vi.waitFor(() => expect(keyId(app.store)).not.toBe(kid));
+    await vi.waitFor(() => expect(page()).toContain('La coupure n’est pas finie'));
     relais.muet = false;
+    await app.ecrireMaintenant();
     await rouvrirLApplication();
     app.go('sync');
     await rendu();
-    await presser('Synchroniser maintenant');
-    await vi.waitFor(() => expect(deposes(salon)).toHaveLength(2));
-    demande.mockRestore();
+    await synchroniser();
+    await vi.waitFor(() => expect(deposes(salon)).toHaveLength(1)); // l'annonce seule (#913)
+    expect(relais.salon(salon)!.ferme).toBe(true);
   });
 
-  it('3 et 7. dit la clé remplacée jusqu’à une nouvelle invitation, et la demande restée sans réponse', async () => {
-    await ouvrirLApplication();
-    const a = await neuf('a');
-    ecrire(a, 'un');
-    setRelayAddress(a, RELAIS.url);
-    app.invitationRecue = createInvitation(a);
-    app.rejoindre();
-    app.go('sync');
-    await rendu();
-    await presser('Synchroniser maintenant');
-    await vi.waitFor(() => expect(page()).toContain(MANQUE));
+  it('3 et 7. dit que cet appareil est radié jusqu’à une nouvelle invitation, et la demande restée sans réponse', async () => {
+    const a = await groupeAvecB();
+    await synchroniser();
+    expect(page()).toContain(MANQUE);
     expect(page()).not.toContain(SILENCE);
     const jour = Date.now();
     vi.setSystemTime(jour + 91 * JOUR);
@@ -139,57 +135,40 @@ describe('[niveau 2] #742 · l’écran Synchronisation', () => {
     await rendu();
     expect(page()).toContain(SILENCE);
     vi.setSystemTime(jour);
-    changeDatasetKey(a);
-    await announceKeyChange(a);
+    removeMembers(a, [memberList(a)!.members.find((m) => m.name === 'Téléphone')!.id]);
+    await sync(a);
     await presser('Synchroniser maintenant');
-    await vi.waitFor(() => expect(page()).toContain(`rien n’a été déposé. ${REMPLACEE}`));
-    expect([page().includes(MANQUE), bouton('Inviter un autre appareil'), app.synchronisation?.moyen]).toEqual([false, undefined, 'relais']);
+    await vi.waitFor(() => expect(page()).toContain('Cet appareil a été radié du groupe par « Ordinateur »'));
+    expect([page().includes(MANQUE), bouton('Inviter un autre appareil'), bouton('Synchroniser maintenant')]).toEqual([false, undefined, undefined]);
+    await app.ecrireMaintenant();
     await rouvrirLApplication();
     app.go('sync');
     await rendu();
-    expect(page()).toContain(REMPLACEE);
-    app.invitationRecue = createInvitation(a);
-    app.rejoindre();
+    expect(page()).toContain('Cet appareil a été radié du groupe');
+    await faireEntrer(a, app.store, 'Téléphone');
+    app.reload();
     await rendu();
-    expect(page()).not.toContain(REMPLACEE);
+    expect(page()).not.toContain('radié du groupe');
   });
 
-  it('11. la clé déjà remplacée ailleurs, la confirmation dit de réinviter, et rien ne part ; ensuite, l’annonce se promet et part', async () => {
-    await ouvrirLApplication();
-    const a = await neuf('a');
-    ecrire(a, 'un');
-    setRelayAddress(a, RELAIS.url);
-    app.invitationRecue = createInvitation(a);
-    app.rejoindre();
-    app.go('sync');
-    await rendu();
-    changeDatasetKey(a);
-    await announceKeyChange(a);
-    bouton('Synchroniser maintenant')!.click();
-    await vi.waitFor(() => expect(app.cleRemplacee).toBe(true));
-    await rendu();
-    relais.requetes.length = 0;
-
-    // Depuis #31, l'écran synchronise aussitôt le nouveau salon ; l'ancien ne reçoit ni ne rend plus rien.
-    const ancien = relayRoom(app.store);
-    const vers = (salon: string) => relais.requetes.map((r) => `${r.methode} ${r.url.pathname.split('/').at(-1)}`).filter((r) => r.endsWith(salon));
-    const demande = vi.spyOn(window, 'confirm').mockReturnValue(true);
-    await presser('Changer la clé');
-    const dit = String(demande.mock.calls[0]![0]);
-    expect(dit).toMatch(/n’apprendront pas d’eux-mêmes.*il faut les réinviter/);
-    expect(dit).not.toMatch(/message chiffré|Aucun relais/);
-    expect([vers(ancien), pendingKeyNotices(app.store)]).toEqual([[], []]);
-    expect(page()).not.toContain('L’ancien relais');
-    expect(readInvitation(invitationMontree()!).key).not.toBe(readInvitation(createInvitation(a)).key);
-
-    // La clé qu'elle vient de poser est la sienne : la changer encore s'annonce.
+  it('11. la clé déjà remplacée ailleurs par un appareil du groupe : elle se suit sans geste, et radier ensuite s’annonce et part', async () => {
+    const a = await groupeAvecB();
+    const c = await neuf('cccccccccccc');
+    await faireEntrer(a, c, 'Tablette');
+    for (let i = 0; i < 2; i++) for (const s of [a, c, app.store]) await sync(s);
+    removeMembers(a, [memberList(a)!.members.find((m) => m.name === 'Tablette')!.id]);
+    await sync(a);
+    app.reload();
+    await synchroniser();
+    expect([keyId(app.store), app.cleRemplacee, app.groupe.standing]).toEqual([keyId(a), false, undefined]);
+    // La clé qu'elle tient est celle du groupe : radier la change encore, et s'annonce.
     const salon = relayRoom(app.store);
-    await vi.waitFor(() => expect(deposes(salon).length).toBeGreaterThan(0));
-    const avant = deposes(salon).length;
     relais.requetes.length = 0;
-    await presser('Changer la clé');
-    expect(String(demande.mock.calls[1]![0])).toMatch(/Un message chiffré le dira aux autres appareils/);
-    expect([vers(salon).filter((r) => r.startsWith('POST')), deposes(salon).length]).toEqual([[`POST ${salon}`], avant + 1]);
-    demande.mockRestore();
+    await presser('Radier Ordinateur');
+    await presser('Radier cet appareil');
+    await confirmer();
+    await vi.waitFor(() => expect(page()).toContain('La coupure est finie'));
+    const vers = relais.requetes.map((r) => `${r.methode} ${r.url.pathname.split('/').at(-1)}`).filter((r) => r.endsWith(salon) && !r.startsWith('GET'));
+    expect([vers, deposes(salon).length]).toEqual([[`DELETE ${salon}`], 1]);
   });
 });

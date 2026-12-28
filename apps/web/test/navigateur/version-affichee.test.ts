@@ -55,7 +55,7 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { dirname, extname, join, normalize, resolve } from 'node:path';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, RACINE, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, ouvrirParLeCode, RACINE, type Site } from '../harnais.js';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 
@@ -768,7 +768,7 @@ const bacPrêt = () => {
 beforeAll(async () => {
   if (!navigateur) return;
   bac = créerLeBac();
-  chrome = await puppeteer.launch({ executablePath: navigateur, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-features=BackForwardCache'] });
+  chrome = ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage', '--disable-features=BackForwardCache'] }));
   // L'un après l'autre : ils partagent le dossier d'essai.
   for (const sorte of ['main', 'main-suivant', 'pr'] as const) dossiers[sorte] = await jouerLaCI(bac, sorte);
 }, 1_200_000);
@@ -976,7 +976,16 @@ async function scénario(mode: Mode): Promise<Observation> {
       }
       if (rechargé) await attendrePrête(p).catch(() => {});
       obs.après.rechargé = rechargé;
-      const l = await (chemin ? suivre(p, chemin) : lire(p));
+      // Sur une machine lente, la page se lit avant d'être prête, ou pendant qu'elle se recharge : on relit, trente
+      // secondes au plus (#946). Une page qui garde l'ancienne version, ou n'en dit aucune, rougit toujours.
+      const lisible = async () => (chemin ? suivre(p, chemin) : lire(p));
+      const limite = Date.now() + 30_000;
+      let l = await lisible().catch(() => undefined);
+      while ((!l || !dit.main(B)(l)) && Date.now() < limite) {
+        await pause(500);
+        l = await lisible().catch(() => undefined);
+      }
+      l ??= await lisible();
       obs.après.ancienne = dit.main(A)(l);
       obs.après.nouvelle = dit.main(B)(l);
       await pause(3_000);

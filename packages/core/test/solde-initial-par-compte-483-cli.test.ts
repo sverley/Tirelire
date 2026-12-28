@@ -93,8 +93,8 @@ describe('[niveau 4] #483 · la ligne de commande et le solde initial par compte
     const t = app.load().tirelires[0]!;
     app.upsert('tirelires', { ...t, openingBalances: [{ accountId: L, amount: 40_000 }, { accountId: P, amount: 5_000 }] });
     const paquet = join(dossier, 'app.json');
+    await relierLeFichier(fichier, [app]);
     writeFileSync(paquet, (await makeBundleFile(app, undefined, 'Téléphone')).text);
-    await relierLeFichier(fichier);
     const args = ['recevoir-paquet', fichier, '--paquet', paquet];
     const p = await jouer(args, dossier);
     expect(p.code, p.erreur).toBe(0);

@@ -121,14 +121,24 @@ export function newTirelire(id: Id, name: string, openingDate: ISODate, keep: bo
   return { id, name, placement: [], openingBalances: [], openingDate, rollover: [{ mode: keep ? 'unlimited' : 'none' }] };
 }
 
+/** Le placement et le solde initial qu'avait une tirelire avant qu'une réponse de « Où dort chaque tirelire ? » ne les remplace. */
+export type PlacementDOrigine = Pick<Tirelire, 'placement' | 'openingBalances'>;
+
 /**
- * La ligne qu'écrit « Où dort chaque tirelire ? » : son placement voulu (D38), tout sur un compte, ou
- * rien de déclaré. Le montant « Déjà de côté » d'une tirelire que l'assistant crée (`nouvelle`, avec le
+ * La ligne qu'écrit « Où dort chaque tirelire ? » : son placement voulu (D38), tout sur un compte, rien
+ * de déclaré, ou le placement d'origine sur plusieurs comptes rendu parts comprises (#955). Le montant « Déjà de côté » d'une tirelire que l'assistant crée (`nouvelle`, avec le
  * compte principal) suit le compte par défaut du placement préparé (#483, point 5) ; celui d'une
  * tirelire enregistrée reste sur ses comptes, l'écart se lit au suivi (D38).
  */
-export function tirelirePlaceeSur(e: Tirelire, accountId: string, nouvelle?: { principalId: Id }): Tirelire {
-  const placement = accountId ? [{ accountId, share: { kind: 'variable' as const } }] : [];
+export function tirelirePlaceeSur(e: Tirelire, choix: Id | '' | PlacementDOrigine, nouvelle?: { principalId: Id }): Tirelire {
+  if (typeof choix !== 'string') {
+    // Le montant d'une tirelire nouvelle avait suivi le compte choisi : il revient sur celui d'origine.
+    const [avant, ...autresAvant] = choix.openingBalances;
+    const [actuel, ...autres] = e.openingBalances;
+    const rendu = nouvelle && avant && actuel && !autresAvant.length && !autres.length;
+    return { ...e, placement: choix.placement, openingBalances: rendu ? [{ accountId: avant.accountId, amount: actuel.amount }] : e.openingBalances };
+  }
+  const placement = choix ? [{ accountId: choix, share: { kind: 'variable' as const } }] : [];
   const openingBalances = nouvelle ? openingFollowingPlacement(e, placement, nouvelle.principalId) : e.openingBalances;
   return { ...e, placement, openingBalances };
 }
@@ -1192,7 +1202,7 @@ export function saveNeedPanel(base: { id: Id; tirelireId: Id }, form: NeedPanel,
   if (form.activeTo) row.activeTo = form.activeTo;
   if (row.activeFrom && row.activeTo && row.activeFrom > row.activeTo) return non('La fin de validité est avant le début.');
   if (form.kind === 'goal') {
-    if (form.monthlyAmount === undefined) return non('Mensualité invalide.');
+    if (form.monthlyAmount === undefined) return non('Montant par période invalide.');
     row.monthlyAmount = form.monthlyAmount;
     if (form.amount !== undefined) row.amount = form.amount;
     return { ok: true, row };

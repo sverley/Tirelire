@@ -54,7 +54,7 @@
     <div class="grid">
       <label class="f">Quoi ? <input bind:value={s.day.name} placeholder={s.aideBudget?.name} /></label>
       <label class="f">Combien par période ? <input bind:value={s.day.amount} inputmode="decimal" placeholder={s.aideBudget ? montantAide(s.aideBudget.amount) : undefined} /></label>
-      <label class="f check"><input type="checkbox" checked={s.gardeBudget} onchange={(e) => (s.day.keep = e.currentTarget.checked)} /> Garder ce qui n'a pas été dépensé</label>
+      <label class="f check"><input type="checkbox" checked={s.gardeBudget} onchange={(e) => (s.day.keep = e.currentTarget.checked)} /> Garder ce qui n’a pas été dépensé en fin de période</label>
     </div>
     {#if s.dayError}<div class="err">{s.dayError}</div>{/if}
     <div class="actions" style="margin:0">

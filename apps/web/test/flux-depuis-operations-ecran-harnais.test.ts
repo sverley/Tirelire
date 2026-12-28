@@ -82,7 +82,7 @@ describe('#457 · 1, 4, 5, 8, 9 — l’opération ouverte offre « En faire un 
     await presser(cases()[1]!);
     await presser(cases()[2]!);
     expect(t(panneau())).toContain('3 cochée(s) sur 6');
-    expect(t(panneau())).toContain(`Le flux commencera le ${shortDate('2026-06-05')} : les 3 occurrences décochées plus anciennes ne seront pas reprises`);
+    expect(t(panneau())).toContain(`Le flux commencera le ${shortDate('2026-06-05')} : les 3 occurrences décochées plus anciennes ne seront pas rapprochées`);
     expect(await cliquer('Enregistrer ce flux prévu')).toBe(true);
 
     const l = projet();
@@ -93,9 +93,9 @@ describe('#457 · 1, 4, 5, 8, 9 — l’opération ouverte offre « En faire un 
     expect(l.operations.filter((o) => o.plannedFlowId === f.id).map((o) => o.date).sort()).toEqual(['2026-06-05', '2026-07-05', '2026-08-05']);
     expect(l.automations).toHaveLength(0);
     expect(panneau()).toBeNull();
-    expect(t(document.querySelector('.card.ok'))).toContain('il reprend 3 opération(s)');
+    expect(t(document.querySelector('.card.ok'))).toContain('il rapproche 3 opérations');
     // Les reprises restent à l'écran, et leur ligne dit ce qu'elles reprennent.
-    expect(tous('button.label').filter((b) => t(b).includes(`reprend l’opération prévue « ${f.name} »`))).toHaveLength(3);
+    expect(tous('button.label').filter((b) => t(b).includes(`rapprochée de « ${f.name} »`))).toHaveLength(3);
   });
 
   it('[niveau 2] 1 — une saisie n’offre rien et ne dit rien', async () => {

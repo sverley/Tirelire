@@ -128,9 +128,13 @@ export const CLE_RELAIS_GENERATION = 'relay_generation';
 export const CLE_RELAIS_DERNIER = 'relay_latest';
 /** Clé, dans l'état de l'instance, de ce qu'elle retient des autres salons où elle est allée (#673). */
 export const CLE_RELAIS_AUTRES = 'relay_other_rooms';
+/** Clé, dans l'état de l'instance, de la liste des membres que porte ce salon : ce qui y a été lu et déposé (#932). */
+export const CLE_RELAIS_MEMBRES = 'relay_members';
+/** Clé, dans l'état de l'instance, de ce que ce salon porte déjà des copies d'avant (#924) : ce qui y a été lu et déposé. */
+export const CLE_RELAIS_COPIES = 'relay_copies';
 /** Tout ce que l'instance retient de ses échanges par le relais. */
 export const CLES_DU_RELAIS: readonly string[] = [
-  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES,
+  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES, CLE_RELAIS_MEMBRES, CLE_RELAIS_COPIES,
 ];
 /** La valeur de `CLE_RELAIS_DEMANDE` d'une instance qui doit demander et ne l'a pas encore fait. */
 export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
@@ -144,6 +148,54 @@ export const CLE_DU_JEU = 'dataset_key';
 export const CLE_CLES_REMPLACEES = 'replaced_keys';
 /** Clé, dans l'état de l'instance, des anciens salons à qui elle doit encore dire que la clé a été remplacée (#742). */
 export const CLE_SALONS_A_PREVENIR = 'rooms_to_notify';
+
+/** Clé, dans l'état de l'instance, des clés que le jeu a eues avant celle d'aujourd'hui (#923, `radier.ts`) : un appareil d'un groupe les garde. */
+export const CLE_CLES_GARDEES = 'former_keys';
+/** Clé, dans l'état de l'instance, de ce qui la tient hors du groupe : radiée, ignorée d'une annonce, ou devant un salon fermé sans rien dire (#923). */
+export const CLE_SORT_DU_GROUPE = 'group_standing';
+/** Clé, dans l'état de l'instance, des membres qu'elle a fait entrer, qu'une annonce ignorait, et à qui elle doit remettre la clé (#923). */
+export const CLE_REMISES = 'key_handovers';
+
+/** Clé, dans l'état de l'instance, du secret d'où dérive son identité pour ce jeu (#932, `identite.ts`) : il ne la quitte pas. */
+export const CLE_SECRET_IDENTITE = 'identity_secret';
+/** Clé, dans l'état de l'instance, de la liste des membres du groupe (#932, `membres.ts`). */
+export const CLE_MEMBRES = 'members';
+/** Clé, dans l'état de l'instance, des auteurs inconnus dont un dépôt au relais a été passé (#932). */
+export const CLE_AUTEURS_INCONNUS = 'unknown_authors';
+/** Clé, dans l'état de l'instance, du dernier passage connu de chaque membre (#941). */
+export const CLE_PASSAGES = 'last_seen';
+
+/** Clé, dans l'état de l'instance, des versions qu'un assistant a remplacées (#924, `retour.ts`) : un appareil les garde 90 jours. */
+export const CLE_COPIE = 'replaced_versions';
+/** Clé, dans l'état de l'instance, de ce qui manque ici pour lire ce que des assistants ont écrit (#924). */
+export const CLE_ASSISTANTS_EN_ATTENTE = 'waiting_assistants';
+
+/** Clé, dans l'état de l'instance, de l'invitation en cours qu'elle a faite, et de la précédente (#933, `entree.ts`). */
+export const CLE_INVITATION = 'entry_invitation';
+/** Clé, dans l'état de l'instance, des réponses données à qui demandait à entrer, et pas encore remises (#933). */
+export const CLE_REPONSES_A_REMETTRE = 'entry_replies';
+/** Clé, dans l'état de l'instance, de la demande par laquelle elle attend d'entrer dans un groupe (#933). */
+export const CLE_DEMANDE_ENTREE = 'entry_request';
+/** Clé, dans l'état de l'instance, du secret de l'identité neuve avec laquelle elle demande à entrer : la sienne à l'accueil, pas avant (#933). */
+export const CLE_SECRET_DEMANDE = 'requested_identity_secret';
+/** Clé, dans l'état de l'instance, de l'`id` sous lequel elle se sait radiée, par un refus (#933). */
+export const CLE_IDENTITE_RADIEE = 'removed_identity';
+/** Clé, dans l'état de l'instance, du jeu qui était ouvert quand une demande d'entrer a ajouté celui-ci à l'application : refusée ou annulée, il se rouvre, et celui-ci s'en va (#925). */
+export const CLE_JEU_D_AVANT = 'dataset_before_entry';
+/** Clé, dans l'état de l'instance, de l'entrée par une passkey qu'elle a commencée (#944, `entree-passkey.ts`) : interrompue, elle se reprend sous la même identité. */
+export const CLE_ENTREE_PASSKEY = 'passkey_entry';
+/** Clé, dans l'état de l'instance, du secret de l'identité neuve avec laquelle elle entre par une passkey : pas celui de la passkey (#944). */
+export const CLE_SECRET_ENTREE_PASSKEY = 'passkey_entry_identity_secret';
+/** Ce qui ne vaut que pour cette instance et cette fois : une invitation, une demande d'entrée, leurs réponses (#933), une entrée par une passkey (#944). */
+export const CLES_DE_L_ENTREE: readonly string[] = [CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_DEMANDE_ENTREE, CLE_SECRET_DEMANDE, CLE_JEU_D_AVANT, CLE_ENTREE_PASSKEY, CLE_SECRET_ENTREE_PASSKEY];
+
+/** Clé, dans l'état de l'instance, du trousseau de chaque passkey tel qu'elle le garde (#944, `trousseau.ts`) : fermé, avec le salon où le redéposer. */
+export const CLE_TROUSSEAU = 'passkey_keyrings';
+
+/** Clé, dans l'état de l'instance, des `id` qu'ont dans ce jeu les passkeys qui ont ouvert l'application ici, chacun sous la marque de sa protection (#927). */
+export const CLE_PASSKEYS_D_ICI = 'own_passkeys';
+/** Clé, dans l'état de l'instance, des membres du groupe dont l'arrivée n'est plus à dire ici (#927, `annonces.ts`). */
+export const CLE_ARRIVEES_VUES = 'seen_arrivals';
 
 /** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `format-11.ts`). */
 export const CLE_REPRISE = 'taken_over';
@@ -208,15 +260,15 @@ export function newSiteId(): string {
  * des lignes à l'ouverture ; ses écritures suivent toutes celles que cet appareil a faites (`lastHlc`).
  *
  * De l'ancienne, elle garde ce qui vaut encore : le nom de l'appareil, sa dernière synchronisation, la clé
- * du jeu (#740), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
+ * du jeu (#740), l'identité et la liste du groupe (#932), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
  * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
- * l'état qu'elle a copié : elle redevient « jamais » ; ce qu'une reprise avait à dire (#818), que pour les données
+ * l'état qu'elle a copié : elle redevient « jamais » ; l'invitation et la demande d'entrée en cours s'oublient (#933) ; ce qu'une reprise avait à dire (#818), que pour les données
  * remplacées. L'état nomme encore son jeu de données : ouvert sur un
  * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
 export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
   const { [CLE_SAUVEGARDE]: _copie, [CLE_REPRISE]: _reprise, ...local } = instance.local ?? {};
-  for (const cle of CLES_DU_RELAIS) delete local[cle];
+  for (const cle of [...CLES_DU_RELAIS, ...CLES_DE_L_ENTREE]) delete local[cle];
   if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
   return {
     siteId,

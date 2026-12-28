@@ -84,6 +84,7 @@ import {
   type Ledger,
   type Plan,
 } from '@tirelire/core';
+import { exempleSansReleve } from '../../../packages/core/test/exemple-sans-releve';
 import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 import { relie } from './jeuDEssai';
@@ -107,15 +108,16 @@ function lignes(store: LedgerStore, cle: Cle): Ligne[] {
 
 /** Charge l'exemple comme l'application (`replaceWith`) : toutes les tables, puis les réglages. */
 /**
- * L'exemple tel que l'instantané l'a lu : sans la ventilation que #395 a ajoutée à son ordre vers le
- * Livret A, que l'instantané ne connaissait pas. Ce test vérifie le stockage, non l'exemple.
+ * L'exemple tel que l'instantané l'a lu : avant tout relevé, son ordre daté de sa première période en cours (#898), et sans la ventilation que #395 a ajoutée à son ordre vers le
+ * Livret A, ni les automatismes que #899 y a mis, que l'instantané ne connaissait pas. Ce test vérifie le stockage, non l'exemple.
  */
 function exempleDeLInstantane(): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
+  l.automations = [];
   l.plannedFlows = l.plannedFlows.map((f) => {
     if (f.id !== 'flow-vir-livret') return f;
     const { action: _ventilation, ...sans } = f;
-    return sans;
+    return { ...sans, periodicity: { ...f.periodicity, anchorDate: '2026-08-28' } };
   });
   return l;
 }
@@ -292,8 +294,8 @@ async function direct(a: LedgerStore, b: LedgerStore): Promise<void> {
 async function lecture(bytes: Uint8Array): Promise<string> {
   try {
     const s = await instance(bytes, 'sonde197');
-    // L'heure d'envoi (#604) est celle du moment, pas du fichier : elle différerait d'une lecture à l'autre.
-    const { sentAt: _heure, ...paquet } = exportBundle(s);
+    // L'heure d'envoi (#604) est celle du moment, et la liste du groupe (#921) est à l'instance, pas au fichier : elles différeraient d'une lecture à l'autre.
+    const { sentAt: _heure, appareils: _liste, ...paquet } = exportBundle(s);
     const lu = JSON.stringify({ etat: etat(s), paquet });
     s.close();
     return lu;
@@ -749,7 +751,9 @@ describe('#197 · 6. le format précédent est refusé comme #196 le prévoit', 
     const relais = new RelaisEnMemoire().brancher();
     const salon = relayRoomAt(a, RELAIS.url).url;
     relais.ranger(salon, 'avant197000', await depotAvant(JSON.stringify(paquetAvant())));
-    relais.ranger(salon, 'avant197000', await sealMessage(a, paquetAvant()));
+    // Fermé et signé par un membre du groupe, sous son `site` : seul son format est d'avant.
+    const autre = await instance();
+    relais.ranger(salon, 'avant197000', await sealMessage(autre, { ...(paquetAvant() as object), site: autre.siteId }));
     const avant = JSON.stringify(etat(a));
     expect(await relaySync(a, RELAIS)).toMatchObject({ skipped: 2, pulledBundles: 0, applied: 0, conflicts: [], heard: [] });
     verifierRienEcrit(avant, JSON.stringify(etat(a)));

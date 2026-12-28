@@ -65,6 +65,7 @@ import {
   type Patch,
   type SubOperation,
 } from '../src/index.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
@@ -549,7 +550,7 @@ describe('[niveau 1] #577 · 10. deux instances importent le même relevé', () 
   it('mêmes lignes, aucun conflit, fichiers acceptés', async () => {
     const origine = await decor('un');
     const octets = origine.export();
-    const [un, deux] = [await LedgerStore.create({ sqlJs: SQL, bytes: octets, instance: { siteId: 'aaaa' } }), await LedgerStore.create({ sqlJs: SQL, bytes: octets, instance: { siteId: 'bbbb' } })];
+    const [un, deux] = [await relie({ sqlJs: SQL, bytes: octets, instance: { siteId: 'aaaa' } }), await relie({ sqlJs: SQL, bytes: octets, instance: { siteId: 'bbbb' } })];
     for (const s of [un, deux]) expect((await importer(s, 'ofx', B)).bilan.resumed).toBe(5);
     const vers = (de: LedgerStore, a: LedgerStore) => importBundle(a, JSON.parse(JSON.stringify(exportBundleFor(de, undefined, 'X'))));
     expect([vers(un, deux).conflicts, vers(deux, un).conflicts]).toEqual([[], []]);

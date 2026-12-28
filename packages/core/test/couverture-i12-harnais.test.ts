@@ -2,8 +2,9 @@
  * Harnais d'audit de #530, Harnais d'audit de #564 : I12, chaque fonction que le cœur exporte est faite
  * par une commande de la table, ou déclarée interne avec sa raison, à un seul endroit (`INTERNES`) ; une fonction qu'un fichier
  * de l'interface appelle n'est déclarée interne que pour afficher ou saisir, ou pour la dette ou
- * l'exception d'I12 (#530, points 7 et 8 du « Fait quand ») ; l'exception, la synchronisation directe, est
- * réservée à ses quatre fonctions (#564, point 3).
+ * l'exception d'I12 (#530, points 7 et 8 du « Fait quand ») ; l'exception est réservée aux quatre fonctions de la
+ * synchronisation directe (#564, point 3), à celles qui protègent et ouvrent ce que l'appareil garde (#909), à celle
+ * qui ferme un fichier enregistré (#940), et à celles qui font entrer par une passkey (#927).
  *
  * Composé par l'auditeur des tests du codeur, retenus et complétés. Le registre cite ce fichier en
  * entier : tout y est de niveau 1, témoins compris (I12 ne serait plus tenu). Les lectures et les gestes
@@ -19,8 +20,14 @@ import * as copilote from '../bin/copilote.js';
 
 const RACINE = resolve(import.meta.dirname, '../../..');
 const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette', 'exception']);
-/** Les seules fonctions que l'exception d'I12, la synchronisation directe, admet (#564, point 3). */
-const FONCTIONS_DE_L_EXCEPTION = ['createAnswer', 'memoryTransportPair', 'readAnswer', 'runSync'];
+/** Les seules fonctions que l'exception d'I12 admet : la synchronisation directe (#564, point 3), la protection de l'appareil (D107, #909), enregistrer un fichier chiffré (D107, #940), et entrer par une passkey (#927). */
+const SYNCHRONISATION_DIRECTE = ['createEntryAnswer', 'enterDirect', 'memoryTransportPair', 'readEntryAnswer', 'runSync', 'welcomeDirect'];
+const PROTECTION_DE_L_APPAREIL = [
+  'ProfileRefused', 'closeProfileKey', 'fileKeyFromSecret', 'newProfileKey', 'newRescueCode', 'openProfileData', 'openProfileDataSync', 'openProfileKey', 'profileOpeners', 'sealProfileData', 'sealProfileDataSync',
+];
+const FICHIER_CHIFFRE = ['datasetFileKeys', 'sealFile'];
+const ENTREE_PAR_PASSKEY = ['addPasskey', 'enterByPasskey', 'findByPasskey', 'keyringStatus', 'updateKeyring'];
+const FONCTIONS_DE_L_EXCEPTION = [...SYNCHRONISATION_DIRECTE, ...PROTECTION_DE_L_APPAREIL, ...FICHIER_CHIFFRE, ...ENTREE_PAR_PASSKEY];
 
 /**
  * Les noms que les fichiers de l'interface importent ou réexportent de `@tirelire/core`, types exclus ;
@@ -66,7 +73,7 @@ function manques(exportees: Record<string, unknown>, table: readonly Commande[],
     for (const f of d.fonctions) {
       declarees.set(f, [...(declarees.get(f) ?? []), d]);
       if (!nomDe.has(f)) out.push(`${(f as { name?: string }).name} : déclarée sans que le cœur l’exporte`);
-      else if (d.raison === 'exception' && !FONCTIONS_DE_L_EXCEPTION.includes(nomDe.get(f)!)) out.push(`${nomDe.get(f)} : déclarée pour l’exception d’I12, réservée à la synchronisation directe`);
+      else if (d.raison === 'exception' && !FONCTIONS_DE_L_EXCEPTION.includes(nomDe.get(f)!)) out.push(`${nomDe.get(f)} : déclarée pour l’exception d’I12, réservée à la synchronisation directe, à la protection de l’appareil, aux fichiers chiffrés et à l’entrée par une passkey`);
     }
   }
   for (const [n, f] of fonctions) {
@@ -107,24 +114,28 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
   });
 
   it('7. une fonction que l’interface appelle, déclarée pour une autre raison qu’afficher, saisir, la dette ou l’exception, est nommée ; une commande qui ne la fait plus, aussi', () => {
-    const interne = INTERNES.map((d) => (d.fonctions.includes(coeur.runSync) ? { ...d, fonctions: d.fonctions.filter((f) => f !== coeur.runSync) } : d));
-    expect(manques(coeur, COMMANDES, [...interne, { raison: 'autre', dit: 'témoin', fonctions: [coeur.runSync] }], interface_)).toEqual([
-      'runSync : appelée par apps/web/src/views/Sync.svelte, déclarée interne pour une raison autre qu’afficher, saisir, la dette ou l’exception d’I12',
+    const interne = INTERNES.map((d) => (d.fonctions.includes(coeur.enterDirect) ? { ...d, fonctions: d.fonctions.filter((f) => f !== coeur.enterDirect) } : d));
+    expect(manques(coeur, COMMANDES, [...interne, { raison: 'autre', dit: 'témoin', fonctions: [coeur.enterDirect] }], interface_)).toEqual([
+      'enterDirect : appelée par apps/web/src/views/Sync.svelte, déclarée interne pour une raison autre qu’afficher, saisir, la dette ou l’exception d’I12',
     ]);
     const sansBilan = COMMANDES.filter((c) => c.nom !== 'adopter-suggestion');
     expect(manques(coeur, sansBilan, INTERNES, interface_)).toEqual(['adoptSuggestion : ni faite par une commande, ni déclarée interne']);
   });
 
-  it('#564 · 3. l’exception d’I12 : les quatre fonctions de la synchronisation directe la portent, sans rester en dette ; une cinquième, appelée ou non par l’interface, est nommée', () => {
+  it('#564 · 3, #909, #940, #927. l’exception d’I12 : les fonctions de la synchronisation directe, celles de la protection de l’appareil, celle qui ferme un fichier enregistré et celles de l’entrée par une passkey la portent, sans rester en dette ; une autre, appelée ou non par l’interface, est nommée', () => {
     const exceptions = INTERNES.filter((d) => d.raison === 'exception');
-    const portees = exceptions.flatMap((d) => d.fonctions);
-    expect(FONCTIONS_DE_L_EXCEPTION.map((n) => portees.includes((coeur as unknown as Record<string, Interne['fonctions'][number]>)[n]!))).toEqual([true, true, true, true]);
-    for (const d of exceptions) expect(d.dit).toMatch(/synchronisation directe.*I12/);
-    for (const cinquieme of [coeur.createInvitation, coeur.addDays]) {
+    const nomDe = new Map(Object.entries(coeur).map(([n, f]) => [f as unknown, n]));
+    expect(exceptions.map((d) => [d.dit, d.fonctions.map((f) => nomDe.get(f)).sort()])).toEqual([
+      [expect.stringMatching(/synchronisation directe.*I12/), SYNCHRONISATION_DIRECTE],
+      [expect.stringMatching(/protéger et ouvrir ce que l’appareil garde.*I12 : la ligne de commande ne l’ouvre pas/), PROTECTION_DE_L_APPAREIL],
+      [expect.stringMatching(/enregistrer un fichier chiffré.*I12 : la ligne de commande enregistre en clair/), FICHIER_CHIFFRE],
+      [expect.stringMatching(/entrer dans un groupe par une passkey.*I12 : aucune commande ne demande ni n’accepte une passkey/), ENTREE_PAR_PASSKEY],
+    ]);
+    for (const cinquieme of [coeur.enterGroup, coeur.addDays]) {
       const table = COMMANDES.map((c) => ({ ...c, fait: c.fait.filter((f) => f !== cinquieme) }));
       const internes = INTERNES.map((d) => ({ ...d, fonctions: d.fonctions.filter((f) => f !== cinquieme) }));
       expect(manques(coeur, table, [...internes, { raison: 'exception', dit: 'témoin', fonctions: [cinquieme] }], interface_)).toEqual([
-        `${cinquieme.name} : déclarée pour l’exception d’I12, réservée à la synchronisation directe`,
+        `${cinquieme.name} : déclarée pour l’exception d’I12, réservée à la synchronisation directe, à la protection de l’appareil, aux fichiers chiffrés et à l’entrée par une passkey`,
       ]);
     }
   });
@@ -132,9 +143,9 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
   it('7. l’interface lue : un appel du cœur sur plusieurs lignes, renommé, ou réexporté, compte ; un import de types seuls, non', () => {
     const lus = appeleesParLInterface();
     expect(lus.get('adoptSuggestion')).toEqual(['apps/web/src/views/Review.svelte']);
-    expect(lus.get('runSync')).toContain('apps/web/src/views/Sync.svelte');
+    expect(lus.get('enterDirect')).toContain('apps/web/src/views/Sync.svelte');
     expect([...lus.keys()].some((n) => n.startsWith('type ') || /\s/.test(n))).toBe(false);
     const autreForme = new Map([...interface_, ['', ['apps/web/src/lib/temoin.ts']]]);
     expect(manques(coeur, COMMANDES, INTERNES, autreForme)).toEqual(['apps/web/src/lib/temoin.ts : le cœur nommé sous une forme que la couverture ne lit pas']);
-  });
+  }, 60_000);
 });

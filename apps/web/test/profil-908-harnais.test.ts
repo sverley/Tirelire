@@ -6,7 +6,7 @@
  * mémoire est à elle, le stockage est commun. Ce qui demande de vraies pages est dans `navigateur/profil-908-harnais.test.ts`. Données inventées (D84).
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { closeProfileKey, newProfileKey, newRescueCode, openProfileKey, saveCopilot, type LedgerStore } from '@tirelire/core';
+import { closeProfileKey, inviteToGroup, newProfileKey, newRescueCode, openProfileKey, saveCopilot, type LedgerStore } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication } from './ecran';
 import { contenu, fermerLesConnexions, pannes, toutOublier, versionDe } from './baseEnMemoire';
 import { abrisGardes, jeuGarde, listeGardee, poserLaListe, poserLeJeu, poserUnAbri, poserUnRepere, repere, suivreLeProfil, toutGarde } from './garde';
@@ -56,7 +56,7 @@ async function mourirPuisRouvrir(): Promise<void> {
   fermer();
   await pause(60);
   (app as unknown as { page: string }).page = 'attente';
-  const suite = rouvrirLApplication();
+  const suite = rouvrirLApplication('/', 'sansEcrans');
   await pause(35);
   pannes.ecriture = undefined;
   await suite;
@@ -112,7 +112,7 @@ beforeEach(async () => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await suivreLeProfil();
-  await ouvrirLApplication();
+  await ouvrirLApplication('/', 'sansEcrans');
 });
 
 describe('[niveau 1] C8 · #908 · sans profil', () => {
@@ -161,7 +161,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     expect([repere('dernierPatron'), repere('blocsVus.x', second)]).toEqual(['general', '[1]']);
     expect(Object.keys(localStorage).filter((c) => c.startsWith('tirelire.') || /^tirelire\/(jeu|abri)/.test(c))).toEqual([]);
     expect(versionDe()).toBe(2);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect([app.jeu, app.jeux.map((j) => j.nom), jour(), aLaCategorie('vacances')]).toEqual([second, ['Jeu 1', 'Jeu 2'], 17, true]);
   });
@@ -172,7 +172,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     expect([app.page, app.ready, jour(), app.jeux.length, app.jeux[0]!.nom, listeGardee()]).toEqual(['active', true, 8, 1, '', undefined]);
     app.setSetting('periodStartDay', 9);
     await app.ecrireMaintenant();
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     expect(app.error).toMatch(/sont protégées/);
     await deverrouiller();
     expect([jour(), app.error]).toEqual([9, undefined]);
@@ -182,7 +182,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     const v04 = fichierV04();
     await app.ecrireMaintenant();
     poserLeJeu({ fichier: v04 });
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     expect(app.aReprendre).toBeDefined();
     await proteger();
     expect(jeuGarde().fichier).toEqual(v04);
@@ -190,11 +190,11 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     await app.ouvrirMesDonnees();
     expect(projet().operations.length).toBeGreaterThan(20);
 
-    await ouvrirLApplication();
+    await ouvrirLApplication('/', 'sansEcrans');
     await suivreLeProfil();
     await app.ecrireMaintenant();
     poserLeJeu({ fichier: new Uint8Array(200).fill(7), instance: '{abîmé \ufeff' });
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await proteger();
     expect(jeuGarde()).toMatchObject({ fichier: new Uint8Array(200).fill(7), instance: '{abîmé \ufeff' });
     expect(app.refused).toBeDefined();
@@ -207,7 +207,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     poserLaListe('{"jeux":');
     await (await autrePage()).proteger(secret).catch(() => undefined); // la page ouverte rend la main
     await suivreLeProfil(secret);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect(app.jeux.map((j) => [j.id, j.nom])).toEqual([['premier', 'Jeu 1'], [second, 'Jeu 2']]);
     await ouvrir(second);
@@ -263,7 +263,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     await (await autrePage()).proteger(secret);
     oter.mockRestore();
     expect(localStorage.getItem(abri!.cle)).toBe(abri!.brut);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect(localStorage.getItem(abri!.cle)).toBeNull();
     expect(jour()).toBe(17);
@@ -276,12 +276,12 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     await suivreLeProfil(secret);
     expect(app.page).toBe('attente');
     expect(app.saisiesNonEnregistrees).toBe(false);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect(jour()).toBe(17);
 
     await suivreLeProfil();
-    await ouvrirLApplication();
+    await ouvrirLApplication('/', 'sansEcrans');
     await app.ecrireMaintenant();
     const figee = await new Promise<IDBDatabase>((fin) => {
       const r = indexedDB.open('tirelire');
@@ -310,7 +310,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     emporterLaPage();
     for (const [c, v] of garde) contenu().set(c, v);
     localStorage.setItem(abri!.cle, abri!.brut);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     expect(jour()).toBe(18);
     await proteger();
     expect([app.ready, jour()]).toEqual([true, 18]);
@@ -320,7 +320,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     for (const plein of [false, true]) {
       await suivreLeProfil();
       sessionStorage.clear();
-      await ouvrirLApplication();
+      await ouvrirLApplication('/', 'sansEcrans');
       await app.ecrireMaintenant();
       const panne = plein ? sansPlaceLocale() : undefined;
       const champ = document.body.appendChild(document.createElement('input'));
@@ -335,7 +335,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
       expect(app.enregistrementRefuse).toBe(false);
       await app.ecrireMaintenant();
       panne?.mockRestore();
-      await rouvrirLApplication();
+      await rouvrirLApplication('/', 'sansEcrans');
       await deverrouiller();
       expect(jour()).toBe(17);
     }
@@ -355,7 +355,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
     pannes.ecriture = undefined;
     panne.mockRestore();
     expect(await app.ecrireMaintenant()).toBe(true);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect(jour()).toBe(17);
   });
@@ -388,7 +388,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
       expect(!!refus).toBe(attendu === 16);
       expect(jour()).toBe(attendu === 16 ? 16 : 1);
     }
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect(jour()).toBe(17);
   });
@@ -403,7 +403,7 @@ describe('[niveau 0] C4 · #908 · protéger', () => {
       return tenue.finally(() => tenus.delete(nom));
     };
     Object.defineProperty(navigator, 'locks', { configurable: true, value: { request } });
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     expect(tenus.size).toBe(1);
     app.setSetting('periodStartDay', 17);
     const p = await autrePage();
@@ -451,7 +451,7 @@ describe('[niveau 0] C4 · #908 · sous un profil', () => {
     const second = await deuxJeux();
     saveCopilot(app.store, { address: 'https://llm.exemple.invalid/v1', key: 'cle-inventee-du-copilote' });
     await app.garderLeCopilote();
-    const invitation = app.inviter();
+    const invitation = inviteToGroup(app.store, { kind: 'appareil' });
     await app.ecrireMaintenant();
     categorie('vacances');
     await app.renommerJeu(second, 'Coloc de Bordeaux');
@@ -466,7 +466,7 @@ describe('[niveau 0] C4 · #908 · sous un profil', () => {
     verifierRienEnClair([JSON.parse(instance!).local.dataset_key as string]);
     await app.ecrireMaintenant();
     const fichier = await app.exportBytes();
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect([app.jeu, app.nomDuJeu, jour(), aLaCategorie('vacances')]).toEqual([second, 'Coloc de Bordeaux', 8, true]);
     await app.loadExample();
@@ -535,7 +535,7 @@ describe('[niveau 0] C4 · #908 · sous un profil', () => {
     await app.ecrireMaintenant();
     expect([versionDe(), [...contenu().keys()].every((c) => String(c).startsWith('profil/'))]).toEqual([2, true]);
     verifierRienEnClair(['Catégorie vacances', 'SQLite format 3']);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect([jour(), aLaCategorie('vacances')]).toEqual([8, true]);
   });
@@ -566,7 +566,7 @@ describe('[niveau 0] C4 · #908 · sous un profil', () => {
   });
 
   it('8 · une page en clair que rien n’a prévenue ne naît pas à côté : elle se refuse et le dit', async () => {
-    await ouvrirLApplication();
+    await ouvrirLApplication('/', 'sansEcrans');
     await suivreLeProfil();
     await app.ecrireMaintenant();
     const cle = newProfileKey();
@@ -607,7 +607,7 @@ describe('[niveau 0] C4 · #908 · plusieurs profils', () => {
       poserUnRepere('dernierPatron', 'du-voisin');
       const avant = duProfil(intact);
       expect(Object.keys(avant.local).filter((c) => /abri\/voisin$|dernierPatron$/.test(c))).toHaveLength(2);
-      await rouvrirLApplication();
+      await rouvrirLApplication('/', 'sansEcrans');
       await suivreLeProfil(s);
       await deverrouiller(s);
       expect(app.jeux.length).toBe(1);
@@ -655,7 +655,7 @@ describe('[niveau 0] C4 · #908 · plusieurs profils', () => {
     expect(duProfil(a)).toEqual({ base: {}, local: {} });
     await p.effacerLeProfil(b.id);
     await suivreLeProfil();
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     expect([app.ready, app.error, app.jeux.length, app.store.isBlank()]).toEqual([true, undefined, 1, true]);
     app.setSetting('periodStartDay', 4);
     await proteger();
@@ -738,7 +738,7 @@ describe('[niveau 0] C4 · #908 · des données abîmées', () => {
     // Dans la page restée ouverte, puis rouverte avec et sans le souvenir de son jeu.
     for (const oublier of [false, true]) {
       if (oublier) sessionStorage.clear();
-      await rouvrirLApplication();
+      await rouvrirLApplication('/', 'sansEcrans');
       await deverrouiller();
       expect(app.ready).toBe(false);
       expect(app.jeux).toEqual([]);

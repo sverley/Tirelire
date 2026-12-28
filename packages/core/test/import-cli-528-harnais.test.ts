@@ -18,7 +18,7 @@ import { mkdtempSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import initSqlJs from 'sql.js';
-import * as XLSX from 'xlsx';
+import * as XLSX from '@e965/xlsx';
 import { describe, expect, it } from 'vitest';
 import * as coeur from '../src/index.js';
 import {
@@ -409,7 +409,7 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
     expect(p.code, p.erreur).toBe(0);
     expect((await jouer([...args, '--valider', p.json()['proposal']], dossier)).code).toBe(0);
     // Les paquets, dans les deux sens.
-    await relierLeFichier(chemin);
+    await relierLeFichier(chemin, [app]);
     writeFileSync(join(dossier, 'app.json'), (await makeBundleFile(app, undefined, 'Téléphone')).text);
     expect((await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json', '--valider', (await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier)).json()['proposal']], dossier)).code).toBe(0);
     const recu = await jouer(['recevoir-paquet', 'budget.sqlite', '--paquet', 'app.json'], dossier);
@@ -419,7 +419,12 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
     const pq = fait.json();
     await receiveBundleFile(app, readFileSync(pq['bundle'], 'utf8'));
     const session = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true });
-    const ventilees = (s: LedgerStore) => coeur.liveSubOperations(s.load().subOperations).filter((x) => /LOYER|PRET/.test(coeur.alive(s.load().operations).find((o) => o.id === x.operationId)?.label ?? ''));
+    // Ceux du relevé importé, de novembre : l'exemple porte aussi ceux des mois d'avant.
+    const ventilees = (s: LedgerStore) => {
+      const l = s.load();
+      const lues = new Set(coeur.alive(l.operations).filter((o) => o.date >= '2026-11-05' && /LOYER|PRET/.test(o.label)).map((o) => o.id));
+      return coeur.liveSubOperations(l.subOperations).filter((x) => lues.has(x.operationId));
+    };
     for (const s of [app, session]) {
       const ops = coeur.alive(s.load().operations).filter((o) => o.date >= '2026-11-05' && o.origin === 'imported' && !o.id.startsWith('op-connue'));
       const ids = ops.map((o) => o.id);
@@ -459,9 +464,9 @@ describe('[niveau 1] #528 · 8 et 9. l’écran prend du cœur ; chaque fonction
   });
   it('l’application ne lit plus elle-même un fichier Excel', () => {
     const ecran = readFileSync(join(RACINE, ECRAN), 'utf8');
-    expect(ecran).not.toMatch(/import\('xlsx'\)|XLSX|parseCsv|decodeBytes|prepareImport|runPipeline|matchAccountByNumber|newProfileFromRows/);
+    expect(ecran).not.toMatch(/import\('@e965\/xlsx'\)|XLSX|parseCsv|decodeBytes|prepareImport|runPipeline|matchAccountByNumber|newProfileFromRows/);
     const web = JSON.parse(readFileSync(join(RACINE, 'apps/web/package.json'), 'utf8')) as { dependencies: Record<string, string> };
-    expect(web.dependencies['xlsx']).toBeUndefined();
+    expect(web.dependencies['@e965/xlsx']).toBeUndefined();
   });
 });
 

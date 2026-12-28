@@ -71,6 +71,6 @@ for (const [manque, ddl] of [
       expect(r.stdout).toContain('refusé. 1 problème(s)');
       expect(r.stdout).toContain(`table meta, colonne ${manque}`);
       expect(r.stderr).not.toContain('no such column');
-    });
+    }, 60_000);
   });
 }

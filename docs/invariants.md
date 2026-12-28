@@ -56,16 +56,20 @@ vers un relais renseigné, seuls des paquets chiffrés sortent, et seulement apr
 de l'utilisateur ; vers l'adresse d'un copilote renseigné, et vers elle seule, seuls sortent ses échanges
 (D103), seulement après l'acceptation explicite de l'utilisateur pour cette adresse, et sur son geste :
 un message qu'il envoie, ou l'essai du réglage. Servir l'application par un serveur web n'y déroge pas : le
-serveur sert l'application, pas les données.
+serveur sert l'application, pas les données. Ce que l'application garde sur l'appareil ne se lit pas sans la
+passkey ou le code de secours de son profil (D107), hormis ce qui ne porte aucune donnée des comptes : le nom de
+l'appareil, les repères d'affichage et ce qu'il faut pour proposer l'ouverture.
 
 ## I8 · Synchroniser les instances qui partagent les clés
 
 Décline les principes 5.1 et 5.2.
 
-**Valeur** : deux ou trois instances qui partagent les clés de chiffrement convergent vers le même
-état, sans perte, en direct comme par un relais ; le relais ne rend à un appareil que ce que les
-autres ont déposé. Le relais garde un dépôt 90 jours, puis l'efface ; ce qu'il efface avant
-lecture se retrouve sans geste technique.
+**Valeur** : deux ou trois instances d'un même groupe, qui en partagent la clé, convergent vers le même
+état, sans perte, en direct comme par un relais. La première commence le groupe ; chaque autre y entre
+approuvée par un appareil qui en est déjà, ou par une passkey du groupe. Radiée, une instance ne reçoit
+plus rien. Le relais ne rend à un appareil que ce que les autres ont déposé. Le relais garde un dépôt 90
+jours, puis l'efface, ou plus tôt si un appareil du jeu le lui demande ; ce qu'il efface avant lecture se
+retrouve sans geste technique.
 
 ## I9 · Plusieurs distributions
 
@@ -95,4 +99,8 @@ assistant.
 Décline D89 et le principe 13.
 
 **Valeur** : tout ce qu'un écran fait se fait aussi par la ligne de commande ; la synchronisation
-directe y est remplacée par l'échange par le relais (`synchroniser`) ou par paquets.
+directe y est remplacée par l'échange par le relais (`synchroniser`) ou par paquets ; entrer par une passkey
+s'y remplace par l'approbation ; protéger ce que
+l'appareil garde, refaire sa protection, le verrouiller et l'ouvrir (D107) n'ont pas d'équivalent dans la ligne de
+commande, qui ne l'ouvre pas ; un fichier s'y enregistre en clair, et ne s'y ouvre, chiffré, que par la clé de son
+jeu (D107).

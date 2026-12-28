@@ -36,7 +36,7 @@ const garage = () => base(GARAGE, [VIREMENT, ['2026-01-31', -1, 'ACHAT']]);
 
 /** Les messages qui portent sur une occurrence : son genre et sa date. */
 const dits = (l: Ledger, today = LU) =>
-  (readAlerts(l, { today }, ['missingFlow', 'flowAdjustment', 'matchProposal']) as any[]).map((a) => `${a.code} ${a.occurrenceDate ?? a.expectedDate}`).sort();
+  (readAlerts(l, { today }, ['missingFlow', 'outsideWindow', 'flowAdjustment', 'matchProposal']) as any[]).map((a) => `${a.code} ${a.occurrenceDate ?? a.expectedDate}`).sort();
 const situation = (l: Ledger, today = LU) => readSituation(l, budgetPeriodContaining(today, 1), today);
 const soldes = (l: Ledger, today = LU) => accountBalance(l.accounts[0]!, l, today);
 const proposition = (l: Ledger, today = LU) => readAlerts(l, { today }, ['matchProposal']) as MatchProposalAlert[];
@@ -56,9 +56,9 @@ describe('[niveau 2] #836 · A, le paiement en retard', () => {
     expect(dits(l)).toEqual(['flowAdjustment 2026-01-05']);
     const [a] = readAlerts(l, { today: LU }, ['flowAdjustment']) as any[];
     expect(a.message).toMatch(/a été constaté à 60,00\s€ le 15 janv\. 2026/);
-    expect(a.message).toContain('reprenez cette opération cette fois seulement');
+    expect(a.message).toContain('rapprochez cette opération cette fois seulement');
     expect(a.options.map((o: any) => o.gesture)).toEqual(['accept', 'once']);
-    expect(a.options[1].label).toBe('Reprendre cette fois seulement');
+    expect(a.options[1].label).toBe('Rapprocher cette fois seulement');
     expect(situation(l).missing).toEqual([]);
     expect(statut(l)).toBe('nonRecue');
     expect(rapport(l)).toContain('"expectedDate":"2026-01-05"');
@@ -88,8 +88,6 @@ describe('[niveau 2] #836 · A, le paiement en retard', () => {
   });
 
   it.each([
-    ['deux opérations possibles', () => base({}, [['2026-01-15', -60, 'PRLV CANTINE'], ['2026-01-20', -60, 'PRLV CANTINE BIS']])],
-    ['un autre montant', () => base({}, [['2026-01-15', -90, 'PRLV CANTINE']])],
     ['une opération déjà « ponctuelle »', () => { const l = cantine(); l.operations[0]!.oneOff = true; return l; }],
     ['un flux à arrêter, où rien n’est arrivé', () => base({}, [['2026-01-20', -12, 'ACHAT']])],
   ])('3. %s : « non reçu » se dit comme avant, et une seule fois', (_, faire) => {
@@ -98,14 +96,23 @@ describe('[niveau 2] #836 · A, le paiement en retard', () => {
     expect(situation(l).missing.map((m) => m.expectedDate)).toEqual(['2026-01-05']);
   });
 
-  it('3. deux retards sur deux mois de suite : les deux manques se disent', () => {
-    const l = base({}, [['2026-01-15', -60, 'PRLV CANTINE'], ['2026-02-15', -60, 'PRLV CANTINE']]);
-    expect(dits(l, '2026-02-28').filter((x) => x.startsWith('missingFlow'))).toEqual(['missingFlow 2026-01-05', 'missingFlow 2026-02-05']);
+  it.each([
+    ['deux opérations possibles', () => base({}, [['2026-01-15', -60, 'PRLV CANTINE'], ['2026-01-20', -60, 'PRLV CANTINE BIS']])],
+    ['un autre montant', () => base({}, [['2026-01-15', -90, 'PRLV CANTINE']])],
+  ])('3, amendé par #951. %s : l’opération arrivée hors de la fenêtre se dit, à la place de « non reçu »', (_, faire) => {
+    const l = faire();
+    expect(dits(l)).toEqual(['outsideWindow 2026-01-05']);
+    expect(situation(l).missing).toEqual([]);
   });
 
-  it('3. opération d’avant la fenêtre et manque plus ancien : les deux mois se disent « non reçus », sans « cette fois seulement »', () => {
+  it('3, amendé par #951. deux retards sur deux mois de suite : chacun se dit payé hors de la fenêtre', () => {
+    const l = base({}, [['2026-01-15', -60, 'PRLV CANTINE'], ['2026-02-15', -60, 'PRLV CANTINE']]);
+    expect(dits(l, '2026-02-28')).toEqual(['outsideWindow 2026-01-05', 'outsideWindow 2026-02-05']);
+  });
+
+  it('3, amendé par #951. opération d’avant la fenêtre et manque plus ancien : elle paie l’ancien, et le dernier se dit « non reçu », sans « cette fois seulement »', () => {
     const l = base({}, [['2026-01-15', -60, 'PRLV CANTINE'], ['2026-02-27', -1, 'ACHAT']]);
-    expect(dits(l, '2026-02-28').filter((x) => x.startsWith('missingFlow'))).toEqual(['missingFlow 2026-01-05', 'missingFlow 2026-02-05']);
+    expect(dits(l, '2026-02-28')).toEqual(['flowAdjustment 2026-02-05', 'missingFlow 2026-02-05', 'outsideWindow 2026-01-05']);
     const ajustements = readAlerts(l, { today: '2026-02-28' }, ['flowAdjustment']) as any[];
     expect(ajustements.map((a) => a.options.map((o: any) => o.gesture))).toEqual([['accept']]);
   });

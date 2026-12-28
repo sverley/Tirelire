@@ -37,6 +37,10 @@ export class SectionComptes {
   }
 
   // --- Lecture ---
+  /** Le jour dont est daté le solde initial d'un compte ajouté ici (D40). */
+  get debutDePeriode() {
+    return this.#d.periodStart();
+  }
   get accounts() {
     return this.#c.accounts;
   }

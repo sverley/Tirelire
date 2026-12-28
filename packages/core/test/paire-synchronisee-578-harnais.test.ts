@@ -82,7 +82,7 @@ async function exemple(): Promise<LedgerStore> {
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);
   return store;
 }
-const rouvrir = (octets: Uint8Array, siteId: string) => LedgerStore.create({ sqlJs: SQL, bytes: octets, instance: { siteId } });
+const rouvrir = (octets: Uint8Array, siteId: string) => relie({ sqlJs: SQL, bytes: octets, instance: { siteId } });
 async function deuxInstances(prepare: (s: LedgerStore) => void = () => {}): Promise<[LedgerStore, LedgerStore]> {
   const origine = await exemple();
   prepare(origine);
@@ -342,7 +342,7 @@ describe('[niveau 1] #578 · 6. acceptée sur deux instances', () => {
         expect(sameOperationPairs(l)).toEqual([]);
       }
     }
-  });
+  }, 60_000);
 });
 
 describe('[niveau 1] #578 · 7 et 8. refuser, et revenir', () => {

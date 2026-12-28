@@ -3,7 +3,13 @@
  * la date de calcul, et le plan dérivé.
  */
 import {
+  addReceipts,
   computePlan,
+  datasetFileKeys,
+  datasetOpeningKeys,
+  readFileKind,
+  SealedFileRefused,
+  type FileKey,
   lapsedKeptOrders,
   ecrireLeProjet,
   emptyLedger,
@@ -18,30 +24,40 @@ import {
   nomDeLaCopie,
   noterSauvegarde,
   noterSynchronisation,
-  announceKeyChange,
   fileEffect,
-  invitationEffect,
   type FileEffect,
+  profileOpeners,
   ProfileRefused,
+  type ProfileOpener,
   type ProfileSecret,
   type ProfileSecrets,
   raisonDuRappel,
   hasDatasetKey,
   awaitingRest,
   declineRelay,
-  joinThroughRelay,
-  joinWithoutRelay,
+  eraseRelayDeposits,
+  INVITATION_LIFE_MS,
   relayAddress,
   relayDeclined,
-  changeDatasetKey,
-  createInvitation,
   needsNewInvitation,
-  replacesKey,
   requestUnanswered,
-  readInvitation,
-  joinWithInvitation,
-  type Invitation,
+  cancelEntryRequest,
+  CLE_JEU_D_AVANT,
+  currentEntryRequest,
+  requestedDataset,
   type InvitationEffect,
+  datasetEffect,
+  groupView,
+  memberList,
+  needsGroup,
+  readEntryInvitation,
+  requestEntry,
+  type EntryReply,
+  type DepositsResult,
+  type HeldDataset,
+  type PasskeyEntry,
+  dismissPasskeyArrivals,
+  type GroupView,
   brouillonDUnBudget,
   marqueDesDonnees,
   refusalAnswer,
@@ -84,8 +100,8 @@ import {
   writeEcriture,
   reportPatterns,
 } from '@tirelire/core';
-import type { LedgerKey } from '@tirelire/core';
-import { flushSync } from 'svelte';
+import type { AssistantReceipt, LedgerKey } from '@tirelire/core';
+import { flushSync, tick } from 'svelte';
 import {
   brouillonDeLEcran,
   brouillonIntact,
@@ -102,21 +118,36 @@ import {
 import { AutresPagesOuvertes, EnregistrementRefuse, EtatPlusRecent, eraseStore, JeuRetire, lireUnFichier, openStore, OuvertureRefusee, preparerUnJeu, scellerLEtat, type Legs, type OpenedStore } from './db';
 import { viderLesAbris } from './abri';
 import { auPlus } from './base';
-import { profilOuvert, tenirLeProfil } from './profil';
-import { ouvrirLeProfil, PATIENCE, proteger } from './protection';
+import { adopter, delaiDe, etatDuProfil, garderLeDelai, lireLesProfils, retenirLaPasskey, ProfilEfface, profilOuvert, rangement, relireLeProfil, rouvrirLeProfilTenu, tenirLeProfil, trouverLeProfil, type Delai, type Profil } from './profil';
+import { effacerLeSeulProfil, ouvrirLeProfil, PATIENCE, proteger, refaireLaProtection } from './protection';
+import { entrePages, type EntrePages } from './entrePages';
+import { passkeyPossible } from './passkey';
+import { Arrivee, vierge } from './arrivee.svelte';
+import { AUCUNE_PASSKEY, PasskeyDIci, type VueDesPasskeys } from './passkeyDIci.svelte';
+import { Refaire } from './refaire.svelte';
+import { veille, type Raison } from './veille.svelte';
+import { Verrou } from './verrou.svelte';
 import { cleDuRepere, DERNIER, lireRepere, oublierLesReperes, OUVERTURE } from './rapport/reperes';
 import { lectureRetenue, type Lecture } from './rapport/bilans';
-import { accueillir, creerLeJeu, DejaTenu, JeuRefuse, jeuAOuvrir, lieuDe, lireLesJeux, PREMIER, problemeDeNom, renommerLeJeu, retenirLeJeu, retenirPourLaPage, retirerLeJeu, type Jeu, type Tenus } from './jeux';
+import { accueillir, clesDeLInstance, creerLeJeu, DejaTenu, etatDuJeu, JeuRefuse, jeuAOuvrir, lieuDe, lireLesJeux, lireLInstance, nomsProposes, PREMIER, problemeDeNom, renommerLeJeu, retenirLeJeu, retenirPourLaPage, retirerLeJeu, verifierLaListe, type Jeu, type Tenus } from './jeux';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
 import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import type { BrouillonDePatron } from './rapport/brouillonDePatron';
-import { saveFile } from './platform';
+import { clesDuProfilPourFermer, clesDuProfilPourOuvrir, enregistrerChiffre } from './fichierChiffre';
+import { FichierDonne } from './fichierDonne.svelte';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
 import { perimerLesAdresses } from './retourNavigateur';
 import { nomDeLAppareil } from './nomDeLAppareil';
+
+/** Ce que des réceptions ont apporté de LLM, et que l'utilisateur n'a pas encore vu (#926). */
+export interface LlmRecu {
+  receipts: AssistantReceipt[];
+  setAside: number;
+}
+const RIEN_D_UN_LLM: LlmRecu = { receipts: [], setAside: 0 };
 import { Conversation } from './conversation.svelte';
 import { propositionsEcartees } from './propositionsEcartees.svelte';
 import { seriesEcartees } from './seriesEcartees.svelte';
@@ -130,15 +161,32 @@ export interface NomsDonnes {
   nomDuSeul?: string | undefined;
 }
 
-/** Ce que l'écran Synchronisation a encore à faire, une fois ouvert le jeu qu'une invitation rejoint à côté (#299). */
+/** Ce qui se dit d'une approbation qui ferait tenir deux fois le même jeu (#965). */
+export const dejaTenuDit = (nom: string): string => `Votre demande est approuvée, mais ces données sont déjà sur cet appareil : c’est votre jeu « ${nom} ». Rien n’y change.`;
+
+/** Ce que l'écran Synchronisation a encore à faire ou à dire, une fois ouvert un autre jeu pour une demande d'entrer (#299, #925). */
 export interface SuiteDeRejoindre {
-  nom?: string | undefined;
-  relais?: string | undefined;
+  dit?: string | undefined;
   offre?: string | undefined;
+  /** Pour se relier en direct en passant par Internet (D106) : le temps de cette fois, jamais enregistré. */
+  parInternet?: boolean;
 }
 
-/** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
-export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre' | 'placement' | 'flux' | 'compte'; id: string };
+/** Ce qu'un avertissement du budget fait corriger, dans l'écran qu'il ouvre (#548) : un revenu à ajouter, un besoin, la marge minimum, la protection de l'appareil (#906), un ordre, le placement d'une tirelire, un flux ou un compte (#12), le groupe « À ajuster » du Bilan. */
+export type ACorriger = { quoi: 'revenu' } | { quoi: 'marge' } | { quoi: 'protection' } | { quoi: 'ajuster' } | { quoi: 'besoin' | 'ordre' | 'placement' | 'flux' | 'compte'; id: string };
+
+/** Ce qu'on attend l'appareil avant de fermer un fichier avec la protection que la page connaît. */
+const RELECTURE = 1000;
+
+/** Ce qu'une clé fermée dit de ce qui l'ouvre. */
+function direLaProtection(fermee: unknown): { par: ProfileOpener[]; etat: 'intacte' | 'abimee' | 'recente' } {
+  try {
+    return { par: profileOpeners(fermee), etat: 'intacte' };
+  } catch (err) {
+    if (!(err instanceof ProfileRefused)) throw err;
+    return { par: [], etat: err.reason === 'cle-recente' ? 'recente' : 'abimee' };
+  }
+}
 
 /** Ce qui arrête les échanges par le relais quand c'est « Arrêter le relais » qui le demande (#851). */
 export const RELAIS_ARRETE = 'relais arrêté';
@@ -148,6 +196,22 @@ export class LectureInterrompue extends Error {
   constructor() {
     super('La synchronisation s’est arrêtée avant que vous ayez vu les lignes modifiées des deux côtés : rien n’en est écrit, et la prochaine les montrera de nouveau.');
     this.name = 'LectureInterrompue';
+  }
+}
+
+/** Le navigateur refuse d'enregistrer : ce dont les autres appareils vont dépendre ne part pas avant d'être gardé ici (#925). */
+export class PasEnregistre extends Error {
+  constructor() {
+    super('Le navigateur n’enregistre pas ce que Tirelire lui donne : rien n’est envoyé, pour que vos appareils ne dépendent pas de ce qui se perdrait ici. Faites de la place, puis recommencez.');
+    this.name = 'PasEnregistre';
+  }
+}
+
+/** Le secret donné ouvre un autre profil que celui de la page : il ne confirme rien ici (#925). */
+export class AutreProfil extends Error {
+  constructor() {
+    super('Cette passkey ou ce code ouvre d’autres données que celles-ci : rien n’est fait. Donnez ce qui ouvre ces données.');
+    this.name = 'AutreProfil';
   }
 }
 
@@ -189,6 +253,10 @@ class AppState {
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /** Ce que chaque LLM a changé dans ce qui a été reçu, et combien de lignes en ont été écartées (#926) : comme les conflits, le temps de la session. */
+  llmRecu = $state.raw<LlmRecu>(RIEN_D_UN_LLM);
+  /** Le LLM dont on demande ce qu'il a changé, d'un signal : Synchronisation l'ouvre dans la liste. */
+  llmAMontrer = $state<string | undefined>(undefined);
   /**
    * Les lignes modifiées des deux côtés qu'un échange a reçues, et n'écrit pas avant « Continuer » (#224). Elles ne
    * sont gardées nulle part : l'échange interrompu, le suivant les retrouve.
@@ -226,13 +294,22 @@ class AppState {
   sansRelais = $state(false);
   /** La clé que tient cet appareil a été remplacée : il lui faut une nouvelle invitation (#742). */
   cleRemplacee = $state(false);
-  /**
-   * Le jeu ouvert a pris une autre clé par une invitation, et « J'ai vu » n'a pas été choisi (#781) : l'écran
-   * Synchronisation dit qui réinviter.
-   */
-  autreClePrise = $state(false);
-  /** Les jeux de données dans ce cas, le temps de la session : la liste suit le changement de jeu. */
-  private jeuxAAutreCle: string[] = [];
+  /** Le groupe de ce jeu (#925) : ses appareils, l'invitation en cours, la demande d'entrer, et ce qui y attend. */
+  groupe = $state.raw<GroupView>({ replies: [], cuts: [], announceable: false });
+  /** Un jeu d'avant le groupe : ses appareils sont à approuver, et rien ne s'échange d'ici là (#925). */
+  aApprouver = $state(false);
+  /** Les appareils que ce groupe a perdus de vue, à approuver de nouveau, par leurs noms ; le temps de la session. */
+  aReapprouver = $state<string[]>([]);
+  /** La passkey qui ouvre ce profil, dans les groupes de ses jeux (#927) ; son secret n'est que dans la mémoire de la page. */
+  private readonly passkeyDIci = new PasskeyDIci(this);
+  /** Où en sont les passkeys de cet appareil dans le jeu ouvert, et qui y est entré par l'une du groupe. */
+  passkeys = $state.raw<VueDesPasskeys>(AUCUNE_PASSKEY);
+  /** Retrouver ses jeux par la passkey, sur cet appareil (#927). */
+  readonly arrivee = new Arrivee(this);
+  /** Le membre que l'écran Synchronisation propose de radier dès qu'il s'ouvre ; il le prend, puis l'oublie. */
+  aRadier = $state<string | undefined>(undefined);
+  /** Relit le groupe quand l'invitation ou la demande en cours finit : son secret s'oublie alors, sur tout écran. */
+  private finDInvitation: ReturnType<typeof setTimeout> | undefined;
   /**
    * L'invitation collée, scannée ou portée par l'adresse d'ouverture, dans l'écran Synchronisation (#740) :
    * elle attend « Rejoindre », et rien ne change avant. Elle n'est gardée nulle part.
@@ -278,10 +355,29 @@ class AppState {
   private opened: OpenedStore | undefined;
 
   /**
-   * Cette page se sert-elle des données (#593) ? `ouverture` : pas encore su ; `active` : oui ;
-   * `attente` : une autre page du navigateur s'en sert. En attente, rien ne se lit ni ne s'écrit.
+   * Cette page se sert-elle des données (#593) ? `ouverture` : pas encore su ; `protection` : elle n'a ouvert aucun
+   * profil, et n'a que les écrans du verrou (#909) ; `active` : oui ; `attente` : une autre page du navigateur s'en
+   * sert. Hors d'`active`, rien ne se lit ni ne s'écrit.
    */
-  page = $state<'ouverture' | 'active' | 'attente'>('ouverture');
+  page = $state<'ouverture' | 'protection' | 'active' | 'attente'>('ouverture');
+  /** Protéger l'appareil et l'ouvrir : ce qui passe avant tout le reste (D107). */
+  readonly verrou = new Verrou(this);
+  /** Par quoi cet appareil s'ouvre, et si ce qui le protège est intact (#906) ; rien tant que la page n'a ouvert aucun profil. */
+  protection = $state.raw<{ par: ProfileOpener[]; etat: 'intacte' | 'abimee' | 'recente' } | undefined>(undefined);
+  /** Après combien de minutes sans geste la page se verrouille ; 0 : seulement à l'ouverture. */
+  delai = $state<Delai>(15);
+  /** Refaire la protection : la nouvelle passkey et le nouveau code. */
+  readonly refaire = new Refaire(this);
+  /** Ouvert par le code, alors qu'une passkey ouvre aussi : elle est peut-être perdue. Fermée, la proposition ne revient pas avant le prochain chargement. */
+  refaireProposee = $state(false);
+  private refaireEcartee = false;
+  private entrePages: EntrePages | undefined;
+  /** Où l'on en était quand la page s'est verrouillée. */
+  private quittee: { vue: View; ouverture: number; x: number; y: number; champ: Element | null } | undefined;
+  /** Ce que cette page tenait ouvert a été effacé de l'appareil depuis une autre : rien ne s'y enregistre plus. */
+  effaceAilleurs = $state(false);
+  /** Une saisie faite juste avant de fermer n'a pas pu être relue à l'ouverture de ce jeu (#908) : dit une fois. */
+  abriIllisible = $state(false);
   /** La page a perdu la main avec des saisies qu'elle n'a pas pu enregistrer : le message le dit. */
   saisiesNonEnregistrees = $state(false);
   /**
@@ -289,11 +385,19 @@ class AppState {
    * Le message le dit tant que c'est vrai ; il s'en va dès qu'un enregistrement réussit.
    */
   enregistrementRefuse = $state(false);
+  /** Ce n'est qu'une attente : une autre page ne rend pas la base (`retenue`, `db.ts`). */
+  enregistrementRetenu = $state<'abri' | 'page' | undefined>(undefined);
   /**
    * La page a perdu la main avec des modifications que le navigateur avait refusées (#594) : le fichier
    * qu'elle avait en mémoire, pour en enregistrer une copie. Rien n'en sera plus écrit dans le navigateur.
    */
   copieGardee = $state.raw<Uint8Array | undefined>(undefined);
+  /** Les clés du jeu dont elle est, prises avec elle. */
+  private clesDeLaCopieGardee: FileKey[] = [];
+  /** Rien n'a pu fermer le fichier demandé : il n'a pas été enregistré, et cela se dit (#905). */
+  copieImpossible = $state('');
+  /** Les données ouvertes viennent d'un fichier en clair, que l'application ne peut pas effacer : dit une fois (#905). */
+  fichierEnClair = $state(false);
   /** Le geste « Utiliser Tirelire ici » est en cours. */
   priseEnCours = $state(false);
   /** Les gestes en cours qui ouvrent un autre jeu : jamais en même temps que « Utiliser Tirelire ici ». */
@@ -380,12 +484,13 @@ class AppState {
     try {
       return await fait;
     } catch (err) {
-      if (err instanceof EtatPlusRecent) this.arreter();
+      if (err instanceof EtatPlusRecent) this.arreter(err);
       throw err;
     }
   }
 
-  private arreter(): void {
+  private arreter(raison?: unknown): void {
+    if (raison instanceof ProfilEfface) this.effaceAilleurs = true;
     void this.perdreLaMain().then(() => this.laMain.lacher());
   }
 
@@ -395,15 +500,18 @@ class AppState {
   }
 
   private ouvrirUnDepot(id: string, contenu?: Uint8Array | ((store: LedgerStore) => void), tenue?: ReturnType<LedgerStore['instanceState']>, convertir = false, legs?: Legs): Promise<OpenedStore> {
-    const siOuvert = (faire: () => void) => () => {
-      if (this.jeu === id) faire();
+    const profil = profilOuvert();
+    const siOuvert = <A extends unknown[]>(faire: (...a: A) => void) => (...a: A) => {
+      if (this.jeu === id && profilOuvert() === profil) faire(...a);
     };
-    return openStore(contenu, siOuvert(() => this.arreter()), siOuvert(() => this.suivreLEnregistrement()), tenue, lieuDe(id), { convertir, surProtection: siOuvert(() => this.arreter()), legs });
+    return openStore(contenu, siOuvert((err: unknown) => this.arreter(err)), siOuvert(() => this.suivreLEnregistrement()), tenue, lieuDe(id), { convertir, surProtection: siOuvert(() => this.arreter()), legs });
   }
 
   /** Relit si des modifications sont refusées par le navigateur. Pendant qu'elle perd la main, la page garde ce qu'elle savait. */
   private suivreLEnregistrement(): void {
-    if (!this.perte) this.enregistrementRefuse = this.opened?.refuse() ?? false;
+    if (this.perte) return;
+    this.enregistrementRefuse = this.opened?.refuse() ?? false;
+    this.enregistrementRetenu = this.opened?.retenue();
   }
 
   /**
@@ -431,6 +539,7 @@ class AppState {
     this.opened?.fermer();
     this.opened = suivant;
     this.assistant = undefined;
+    this.fichierEnClair = false;
     this.conversation.effacer(); // elle ne parlait que des données remplacées
     this.suivreLEnregistrement();
     this.reload();
@@ -454,7 +563,10 @@ class AppState {
       try {
         await ouvert?.vider();
       } catch {
-        if (ouvert?.refuse()) this.copieGardee = ouvert.store.export();
+        if (ouvert?.refuse()) {
+          this.copieGardee = ouvert.store.export();
+          this.clesDeLaCopieGardee = datasetFileKeys(ouvert.store);
+        }
         else this.saisiesNonEnregistrees = true;
       }
       this.enregistrementRefuse = false;
@@ -587,7 +699,7 @@ class AppState {
    * Une invitation (`#rejoindre=`) se retire de même, et attend « Rejoindre » dans Synchronisation (#740).
    */
   ouvrirParAdresse(): void {
-    if (typeof window === 'undefined') return;
+    if (typeof window === 'undefined' || this.verrouillee) return;
     const hash = window.location.hash;
     const invitation = adressePorteUneInvitation(hash);
     if (!invitation && !adressePorteUnBudget(hash)) return;
@@ -623,7 +735,26 @@ class AppState {
     if (accepte && texte !== undefined) this.lireImportDeLAdresse(texte, '');
   }
 
+  /** Le budget donné dans « Importer un budget (JSON) », par un fichier, un texte collé ou l'adresse : chiffré, il s'ouvre d'abord (#905). */
+  readonly budgetDonne = new FichierDonne('budget', (octets) => this.importerLeBudgetDonne(new TextDecoder().decode(octets)), () => this.clesPourOuvrir());
+  /** Pourquoi le budget donné sur cet écran est refusé. */
+  refusBudget = $state('');
+
+  private importerLeBudgetDonne(texte: string): void {
+    const r = this.importerBudget(texte);
+    this.refusBudget = r.ok ? '' : r.message;
+    if (r.ok) this.go('wizard');
+  }
+
   private lireImportDeLAdresse(texte: string | undefined, refusDeLecture: string): void {
+    if (texte !== undefined && readFileKind(texte).kind === 'sealed') {
+      this.refusAdresse = undefined;
+      this.switchTab('more');
+      this.go('importBudget');
+      // Après le rendu : l'écran d'avant, s'il était le même, oublie en partant ce qu'il tenait.
+      void tick().then(() => this.budgetDonne.prendre(new TextEncoder().encode(texte)));
+      return;
+    }
     const r = texte !== undefined ? this.importerBudget(texte) : { ok: false as const, message: refusDeLecture };
     if (r.ok) {
       this.refusAdresse = undefined;
@@ -663,6 +794,8 @@ class AppState {
 
   async init(): Promise<void> {
     if (typeof window !== 'undefined') {
+      veille.verrouiller = (raison) => this.verrouiller(raison);
+      veille.ecouter();
       window.addEventListener('appinstalled', () => this.page === 'active' && void this.demanderPersistance());
       // Une adresse qui ne change que sa partie après « # » ne recharge pas la page.
       window.addEventListener('hashchange', () => this.ready && this.ouvrirParAdresse());
@@ -672,18 +805,22 @@ class AppState {
       // (#675) : le navigateur demande confirmation. Sinon, non.
       window.addEventListener('beforeunload', (e) => {
         const alAbri = this.avantDeDisparaitre();
-        if (alAbri && !this.enregistrementRefuse && !this.copieGardee) return;
+        if (alAbri && (!this.enregistrementRefuse || this.enregistrementRetenu) && !this.copieGardee) return;
         e.preventDefault();
         e.returnValue = true;
       });
     }
-    await this.choisirLeJeu();
     if (typeof window !== 'undefined') {
-      // Une autre page a pu en créer, en renommer ou en retirer.
-      window.addEventListener('focus', () => void this.relireLesJeux());
-      document.addEventListener('visibilitychange', () => !document.hidden && void this.relireLesJeux());
+      // Une autre page a pu en créer, en renommer ou en retirer ; ou tout effacer, ce qu'elle dit aussitôt à celle-ci.
+      const relire = () => (this.page === 'active' || this.page === 'attente') && void this.relireLesJeux();
+      window.addEventListener('focus', relire);
+      document.addEventListener('visibilitychange', () => !document.hidden && relire());
+      window.addEventListener('storage', (e) => {
+        const profil = profilOuvert();
+        if (profil && e.newValue !== null && e.key === rangement(profil.id).effaceLocal) this.arreter(new ProfilEfface());
+      });
     }
-    await this.entrer();
+    await this.verrou.demarrer();
   }
 
   /** Le jeu que cette page ouvre, parmi ceux qu'elle peut lire : ceux du profil qu'elle tient, s'il y en a un. `prefere` : celui qu'elle montrait, s'il y est encore. */
@@ -705,32 +842,72 @@ class AppState {
     this.laMain.lacher();
     this.page = 'attente';
     this.copieGardee = rouvert.legs.octets;
+    this.clesDeLaCopieGardee = clesDeLInstance(lireLInstance(rouvert.legs.instance));
   }
 
   /**
-   * Protège ce que cet appareil garde (#908), puis rouvre ce jeu, sous le profil neuf. Lève, sans que rien n'ait changé,
-   * si c'est refusé : la page continue avec ses données. Aucun écran ne l'appelle encore (#909).
+   * Protège ce que cet appareil garde (#908), puis ouvre, sous le profil neuf, le jeu que la page montrait, ou le dernier
+   * ouvert. Lève, sans que rien n'ait changé, si c'est refusé. Un appareil déjà protégé ne l'est pas une seconde fois (`DejaProtege`).
    */
-  async proteger(secrets: ProfileSecrets): Promise<void> {
+  async proteger(secrets: ProfileSecrets, nomDeLaPasskey?: string): Promise<void> {
     const fin = performance.now() + PATIENCE;
     await auPlus(this.bloc, PATIENCE);
-    return this.changerDeProfil(async (tenus) => void (await proteger(secrets, { tenus, fin })), fin);
+    await this.changerDeProfil(async (tenus) => {
+      await proteger(secrets, { tenus, fin, seul: true });
+    }, fin);
+    if (secrets.passkey) await this.retenirLaPasskey(nomDeLaPasskey);
+    this.recevoirLaPasskey(secrets);
   }
 
-  /** Ouvre le profil que ce secret désigne, et ses jeux. Lève (`ProfileRefused`) s'il n'en ouvre aucun : rien n'a changé. */
-  ouvrirProfil(secret: ProfileSecret): Promise<void> {
-    return this.changerDeProfil(async () => void (await ouvrirLeProfil(secret)));
+  /** Une protection neuve a sa marque, et le nom de la passkey si Tirelire l'a créée. Que le navigateur le refuse n'empêche rien. */
+  private async retenirLaPasskey(nom?: string): Promise<void> {
+    const profil = profilOuvert();
+    if (profil) await retenirLaPasskey(profil, { marque: uuidv7(), ...(nom ? { nom } : {}) }).catch(() => undefined);
   }
 
-  /** `fin` : protéger, et y renoncer à cet instant ; la page montre ensuite le même jeu. */
+  /** Ce qui ouvre le profil vient d'être donné : la passkey, s'il y en a une, reste en mémoire et entre dans le groupe du jeu ouvert (#927). */
+  private recevoirLaPasskey(secret: { passkey?: Uint8Array } | ProfileSecret): void {
+    if (!('passkey' in secret) || !secret.passkey || this.verrouillee) return;
+    this.passkeyDIci.recevoir(secret.passkey);
+    void this.suivreLaPasskey();
+  }
+
+  suivreLaPasskey(): Promise<void> {
+    return this.passkeyDIci.suivre();
+  }
+
+  get parPasskey(): boolean {
+    return !!this.protection?.par.includes('passkey');
+  }
+
+  /** La page tient-elle la passkey d'ici en mémoire ? Sinon, elle a été ouverte par le code. */
+  get passkeyTenue(): boolean {
+    return this.passkeyDIci.tenue;
+  }
+
+  /**
+   * Ouvre le profil que ce secret désigne, et ses jeux. Lève (`ProfileRefused`) s'il n'en ouvre aucun : rien n'a changé.
+   * `listeLisible` : lève aussi, le profil restant fermé, si la liste de ses jeux ne se déchiffre pas.
+   */
+  async ouvrirProfil(secret: ProfileSecret, { listeLisible = false } = {}): Promise<void> {
+    await this.changerDeProfil(async () => {
+      const profil = await ouvrirLeProfil(secret);
+      if (listeLisible) await verifierLaListe(profil);
+    });
+    this.recevoirLaPasskey(secret);
+  }
+
+  /** `fin` : protéger, et y renoncer à cet instant ; une page qui montrait un jeu montre ensuite le même. */
   private async changerDeProfil(changer: (tenus: string[]) => Promise<void>, fin?: number): Promise<void> {
     const aTemps = <T>(fait: Promise<T>) => (fin === undefined ? fait : auPlus(fait, Math.max(0, fin - performance.now())));
     let legs: Legs | undefined;
+    let memeJeu = false;
     await this.enBloc(async () => {
       this.couperLesEchanges();
       this.finDeMain = new AbortController();
       await aTemps(this.enregistrerAvantDePartir());
       const ancien = this.opened;
+      memeJeu = fin !== undefined && this.page !== 'protection';
       const profil = profilOuvert();
       try {
         await aTemps(ancien?.suspendre({ siBesoin: true }) ?? Promise.resolve());
@@ -750,11 +927,191 @@ class AppState {
       this.repartirDeRien();
       this.page = 'ouverture';
       this.jeux = [];
-      await this.choisirLeJeu(fin === undefined ? undefined : this.jeu);
-      if (fin !== undefined) retenirPourLaPage(this.jeu);
+      await this.choisirLeJeu(memeJeu ? this.jeu : undefined);
+      if (memeJeu) retenirPourLaPage(this.jeu);
       this.ouverture++;
+      this.oublierLeVerrou();
+      this.suivreLeProfil();
     });
-    await this.entrer(fin === undefined && !legs ? undefined : { legs });
+    await this.entrer(memeJeu || legs ? { legs } : undefined);
+  }
+
+  // --- Se verrouiller, et refaire la protection (#906) -----------------------------------------------------------
+
+  /** La page avait ouvert un profil, et ne le montre plus. Tout ce qui était en cours reste en mémoire, hors de portée. */
+  get verrouillee(): boolean {
+    return veille.ferme;
+  }
+
+  /** Verrouille cette page. Ce qui était lancé s'achève sans rien montrer ; le copilote, lui, ne lit plus rien. */
+  verrouiller(raison: Raison): void {
+    const profil = profilOuvert();
+    if (!profil || this.verrouillee || this.page === 'protection') return;
+    const champ = document.activeElement;
+    quitterLeChamp(); // enregistré comme à la fermeture, avant que rien ne soit caché
+    this.passkeyDIci.oublier();
+    this.arrivee.interrompre();
+    this.quittee = { vue: this.view, ouverture: this.ouverture, x: window.scrollX, y: window.scrollY, champ };
+    this.conversation.interrompre();
+    veille.fermer();
+    this.verrou.verrouiller(raison, profil.fermee);
+    if (champ instanceof HTMLElement) champ.blur();
+    window.getSelection()?.removeAllRanges();
+    flushSync(); // dès maintenant : le geste qui suit ne trouve plus que l'écran verrouillé
+    if (window.scrollX || window.scrollY) window.scrollTo({ left: 0, top: 0, behavior: 'instant' }); // qui se montre par son début
+  }
+
+  /** « Verrouiller maintenant » : cette page, et toutes celles qui tiennent ce profil dans ce navigateur. */
+  verrouillerPartout(): void {
+    this.entrePages?.dire('verrouiller');
+    this.verrouiller({ quoi: 'demande' });
+  }
+
+  /**
+   * Ouvre la page verrouillée. Ce qui l'ouvre est ce que l'appareil garde à cet instant : une protection refaite
+   * entre-temps, ou un profil effacé, valent ici aussi. Lève, la page restant verrouillée, si rien ne s'ouvre.
+   */
+  async rouvrir(secret: ProfileSecret): Promise<void> {
+    const tenu = profilOuvert()!;
+    const etat = await etatDuProfil(tenu.id);
+    let trouve: Profil;
+    try {
+      trouve = await trouverLeProfil(secret);
+    } catch (err) {
+      if (!(err instanceof ProfileRefused)) throw err;
+      if (etat === 'effacé' && !(await lireLesProfils()).length) await this.enBloc(async () => this.lacherLeProfil());
+      if (etat !== 'disparu') throw err;
+      trouve = await rouvrirLeProfilTenu(tenu, secret);
+    }
+    if (trouve.id !== tenu.id) {
+      // Un autre profil : tout ce que la page tenait du premier s'en va d'abord.
+      if (etat === 'effacé') await this.enBloc(async () => this.lacherLeProfil());
+      return this.ouvrirProfil(secret, { listeLisible: true });
+    }
+    if (trouve !== tenu) adopter(tenu, trouve);
+    this.suivreLeProfil();
+    // Le navigateur a tout perdu, sans qu'on l'ait demandé : ce que la page tient s'enregistre de nouveau.
+    if (etat === 'disparu') this.toutEnregistrerDeNouveau();
+    this.lever();
+    if (this.ready) this.lireDates();
+    this.recevoirLaPasskey(secret);
+  }
+
+  private toutEnregistrerDeNouveau(): void {
+    this.opened?.oublierLEnregistre();
+    this.opened?.reprendre();
+  }
+
+  /** L'écran revient tel qu'il était ; ce que l'adresse a porté entre-temps se lit, et ce qui attendait l'ouverture se fait. */
+  private lever(): void {
+    const { quittee } = this;
+    this.quittee = undefined;
+    veille.ouvrir();
+    if (this.ready) this.ouvrirParAdresse();
+    flushSync();
+    if (quittee && quittee.vue === this.view && quittee.ouverture === this.ouverture) {
+      if (window.scrollX !== quittee.x || window.scrollY !== quittee.y) window.scrollTo({ left: quittee.x, top: quittee.y, behavior: 'instant' });
+      if (quittee.champ instanceof HTMLElement && quittee.champ !== document.body) quittee.champ.focus({ preventScroll: true });
+    }
+  }
+
+  /** Rien de ce qui attendait que la page s'ouvre ne vaut plus : elle ne tient plus le même profil. */
+  private oublierLeVerrou(): void {
+    this.quittee = undefined;
+    this.passkeyDIci.oublier();
+    this.arrivee.oublier();
+    this.refaire.renoncer();
+    this.refaireProposee = false;
+    veille.oublier();
+  }
+
+  /** Le profil n'est plus à cette page, ni rien de ce qu'elle en tenait : elle repart au premier lancement. */
+  private lacherLeProfil(): void {
+    this.couperLesEchanges();
+    this.opened?.fermer();
+    this.laMain.quitter();
+    tenirLeProfil(undefined);
+    this.repartirDeRien();
+    this.jeux = [];
+    this.effaceAilleurs = false;
+    this.page = 'protection';
+    this.ouverture++;
+    this.oublierLeVerrou();
+    this.suivreLeProfil();
+  }
+
+  /** « J'ai perdu ma passkey et mon code » : efface l'appareil. Refusé, rien n'a changé, et une page verrouillée le reste. */
+  effacerLAppareil(): Promise<void> {
+    return this.enBloc(async () => {
+      await effacerLeSeulProfil();
+      if (this.verrouillee) this.lacherLeProfil();
+    });
+  }
+
+  /** Relit le profil que la page tient : sa protection, et le délai, qui compte depuis le dernier geste. */
+  private suivreLeProfil(): void {
+    const profil = profilOuvert();
+    this.protection = profil && direLaProtection(profil.fermee);
+    this.delai = profil ? delaiDe(profil) : 15;
+    this.passkeyDIci.verifier();
+    veille.regler(profil ? this.delai : 0);
+    if (this.entrePages?.profil === profil?.id) return;
+    this.entrePages?.fermer();
+    this.entrePages = profil && entrePages(profil.id, (message) => (message === 'verrouiller' ? this.verrouiller({ quoi: 'demande' }) : void this.relireLaProtection()));
+  }
+
+  /** Suit ce qu'une autre page a changé de la protection ou du délai. Illisible, la page garde ce qu'elle savait. */
+  async relireLaProtection(): Promise<void> {
+    const profil = profilOuvert();
+    if (!profil) return;
+    try {
+      await this.surveiller(relireLeProfil(profil));
+    } catch {
+      return;
+    }
+    if (profil === profilOuvert()) this.suivreLeProfil();
+  }
+
+  /** Change le délai, ici et dans les autres pages de ce profil ; lève si le navigateur ne l'enregistre pas, et l'ancien vaut. */
+  async changerLeDelai(delai: Delai): Promise<void> {
+    try {
+      await this.surveiller(garderLeDelai(profilOuvert()!, delai));
+    } catch (err) {
+      throw this.direLeRefus('le délai n’a pas changé', err);
+    }
+    this.suivreLeProfil();
+    this.entrePages?.dire('profil');
+  }
+
+  /** La protection que l'appareil garde à cet instant. */
+  async protectionGardee(): Promise<unknown> {
+    const profil = profilOuvert()!;
+    await this.surveiller(relireLeProfil(profil));
+    this.suivreLeProfil();
+    return profil.fermee;
+  }
+
+  /** Refait la protection avec ces secrets ; lève si elle a changé depuis `depart`, ou si le navigateur refuse : l'ancienne vaut alors entière. */
+  async refaireLaProtection(secrets: ProfileSecrets, depart: unknown, nomDeLaPasskey?: string): Promise<void> {
+    const disparu = await this.surveiller(refaireLaProtection(profilOuvert()!, secrets, depart));
+    if (disparu) this.toutEnregistrerDeNouveau();
+    this.refaireProposee = false;
+    await this.retenirLaPasskey(nomDeLaPasskey);
+    this.passkeyDIci.oublier(); // l'ancienne n'est plus celle d'ici
+    this.suivreLeProfil();
+    this.recevoirLaPasskey(secrets);
+    if (this.ready) this.lireDates();
+    this.entrePages?.dire('profil');
+  }
+
+  /** L'appareil vient de s'ouvrir par ce moyen. Par le code quand une passkey ouvre aussi : elle est peut-être perdue. */
+  ouvertPar(moyen: ProfileOpener): void {
+    this.refaireProposee = moyen === 'code' && !this.refaireEcartee && passkeyPossible() && this.protection?.etat === 'intacte' && this.protection.par.includes('passkey');
+  }
+
+  ecarterLaProposition(): void {
+    this.refaireEcartee = true;
+    this.refaireProposee = false;
   }
 
   /**
@@ -785,9 +1142,14 @@ class AppState {
     }
   }
 
-  /** Une copie de ces données, au format 11 : la v0.4 les ouvre. Elle ne se date pas, puisque rien ne change ici. */
+  /** Une copie de ces données, au format 11, chiffrée : cette version l'ouvre, et les reprendra. Elle ne se date pas, puisque rien ne change ici. */
   async copierSansReprendre(): Promise<void> {
-    if (this.aReprendre) await saveFile(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${FORMAT_11.release}`), this.aReprendre, 'application/x-sqlite3');
+    if (this.aReprendre) await this.remettre(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${FORMAT_11.release}`), this.aReprendre, await this.clesPourFermer());
+  }
+
+  /** Les données d'un format refusé, telles que le navigateur les garde, chiffrées. */
+  async copierLeRefus(): Promise<void> {
+    if (this.refused) await this.remettre(nomDeLaCopie('ancien-format', this.nomDuJeu), this.refused.bytes, await this.clesPourFermer());
   }
 
   /** L'utilisateur a vu ce qui est dit de ses données reprises. */
@@ -809,6 +1171,7 @@ class AppState {
       this.opened = await this.ouvrirUnDepot(this.jeu, undefined, undefined, convertir, rouvert?.legs);
       if (this.perte) return;
       this.aReprendre = undefined;
+      this.abriIllisible = this.opened.abriIllisible;
       if (convertir) this.switchTab('plan');
       this.suivreLEnregistrement();
       this.reload();
@@ -816,6 +1179,9 @@ class AppState {
       if (!rouvert) this.retenirCeJeu();
       this.ouvrirParAdresse();
       if (this.invitationRecue && this.view !== 'sync') this.montrerLInvitation();
+      void this.suivreLaPasskey();
+      // Refusée ou annulée juste avant que la page se ferme : le jeu ajouté s'en va maintenant.
+      if (this.store.getLocal(CLE_JEU_D_AVANT)) setTimeout(() => this.ready && void this.quitterLeJeuAjoute('').catch(() => undefined));
     } catch (err) {
       if (err instanceof OuvertureRefusee) {
         this.retenirLeRefus(err);
@@ -843,7 +1209,7 @@ class AppState {
 
   private async repartir(example: boolean): Promise<void> {
     await this.remplacerLeDepot(() => this.ouvrirLeDepot(example ? (store) => ecrireLeProjet(store, exampleLedger()) : () => undefined));
-    this.refused = undefined;
+    this.refused = this.error = undefined;
     this.ready = !this.perte;
     if (example) this.asOf = JOUR_DE_L_EXEMPLE;
     if (this.ready) this.ouvrirParAdresse(); // ce que l'adresse portait attendait des données qui s'ouvrent (#785)
@@ -891,12 +1257,48 @@ class AppState {
     this.donneesDemandees = awaitingRest(this.store);
     this.demandeSansReponse = requestUnanswered(this.store);
     this.cleRemplacee = needsNewInvitation(this.store);
-    // La clé prise a été remplacée à son tour : il faut une nouvelle invitation, et il n'y a plus qui réinviter.
-    if (this.cleRemplacee) this.oublierAutreCle(this.store.datasetId);
-    this.autreClePrise = this.jeuxAAutreCle.includes(this.store.datasetId);
+    this.aApprouver = needsGroup(this.store);
+    this.lireLeGroupe();
     this.relais = relayAddress(this.store);
     this.sansRelais = relayDeclined(this.store);
     this.reprise = readTakeover(this.store);
+  }
+
+  /** Relit le groupe ; ce qui y est périmé s'oublie, et la suite se relit à la minute dite. */
+  lireLeGroupe(): void {
+    const { store } = this;
+    this.groupe = groupView(store);
+    this.passkeys = this.passkeyDIci.voir(store);
+    clearTimeout(this.finDInvitation);
+    const { invitation, request } = this.groupe;
+    const fins = [...(invitation?.until !== undefined ? [invitation.until] : []), ...(request && !request.expired ? [request.at + INVITATION_LIFE_MS] : [])];
+    if (fins.length) this.finDInvitation = setTimeout(() => this.tient(store) && this.lireLeGroupe(), Math.max(0, Math.min(...fins) - Date.now()) + 50);
+  }
+
+  /**
+   * Confirme un geste par ce qui ouvre le profil de cette page (#925) ; lève sinon. Tout se fait sur l'appareil, et cela ne vaut que pour ce geste, sans
+   * rien ouvrir ni prolonger. Une passkey reste en mémoire jusqu'au prochain verrouillage, comme à l'ouverture (#927).
+   */
+  async confirmer(secret: ProfileSecret): Promise<void> {
+    const tenu = profilOuvert();
+    if (!tenu) throw new AutreProfil();
+    let trouve: Profil;
+    try {
+      trouve = await trouverLeProfil(secret);
+    } catch (err) {
+      if (!(err instanceof ProfileRefused) || (await etatDuProfil(tenu.id)) !== 'disparu') throw err;
+      trouve = await rouvrirLeProfilTenu(tenu, secret);
+    }
+    if (trouve.id !== tenu.id || profilOuvert() !== tenu) throw new AutreProfil();
+    this.recevoirLaPasskey(secret);
+  }
+
+  /** À faire avant chaque envoi : ce que l'instance tient est enregistré. Lève si le navigateur le refuse et que d'autres appareils vont en dépendre. */
+  async garderAvantDEnvoyer(store: LedgerStore): Promise<void> {
+    if (!this.tient(store)) throw new LectureInterrompue();
+    const engage = () => this.groupe.cuts.length > 0 || this.groupe.replies.length > 0 || this.groupe.invitation?.until !== undefined || (memberList(store)?.members.length ?? 0) === 1;
+    const garde = await this.opened!.flush().catch(() => false);
+    if (!garde && engage()) throw new PasEnregistre();
   }
 
   /** Relier ce jeu sans relais, ou cesser de s'en servir (#31). */
@@ -906,85 +1308,176 @@ class AppState {
     this.lireDates();
   }
 
-  /** « Inviter un autre appareil » (#740) : le texte de l'invitation ; le jeu qui n'a pas de clé en reçoit une. `offer` relie en direct (#31). */
-  inviter(offer?: string): string {
-    const texte = createInvitation(this.store, { name: nomDeLAppareil(), appAddress: adresseDeLApplication(), offer });
-    this.lireDates();
-    return texte;
-  }
-
-  /** « Changer la clé » (#742) : le jeu en reçoit une neuve ; rend la nouvelle invitation. */
-  changerLaCle(): string {
-    changeDatasetKey(this.store);
-    return this.inviter();
+  /** Fait effacer ce que le relais garde de ce jeu, avant de l'arrêter (#913) ; rien, si un autre geste l'a interrompu. */
+  async effacerAuRelais(): Promise<boolean | undefined> {
+    const { store, relais } = this;
+    const cours = this.signalDuRelais(this.arret);
+    try {
+      const abouti = await eraseRelayDeposits(store, { url: relais!, beforeSending: () => this.garderAvantDEnvoyer(store) }, nomDeLAppareil(), cours.signal);
+      return cours.signal.aborted || !this.tient(store) ? undefined : abouti;
+    } finally {
+      cours.fini();
+    }
   }
 
   /**
-   * Dit à l'ancien salon que la clé a changé ; rend faux si l'annonce reste à faire. Elle ne part qu'une fois la
-   * nouvelle clé enregistrée : fermée sans elle, l'application reviendrait à un salon où plus personne n'est.
-   * `cesser` : le relais est quitté, aucune annonce de plus ne part (#851).
+   * « Rejoindre » (#925) : demande à entrer dans le jeu de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. Rien ne part d'ici, et rien
+   * d'autre ne change avant l'accord. `parRelais` : par le relais qu'elle porte.
    */
-  async prevenirDuChangement(cesser?: AbortSignal): Promise<boolean> {
-    const { store } = this;
-    try {
-      if (!(await this.opened?.flush())) return false;
-    } catch {
+  rejoindre(parRelais: boolean): void {
+    requestEntry(this.store, readEntryInvitation(this.invitationRecue), { name: nomDeLAppareil(), relay: parRelais });
+    this.invitationRecue = '';
+    this.lireDates();
+  }
+
+  /** La demande a reçu sa réponse : ce qui se voit ici suit. Refusé, le jeu qu'elle avait ajouté s'en va ; de même si un autre tient ces données depuis, et c'est lui qui s'ouvre (#965). */
+  async apresLaReponse(reponse: EntryReply): Promise<void> {
+    if (!reponse.accepted) {
+      this.lireDates();
+      const tenu = reponse.reason === 'held' ? this.jeuTenu(reponse.dataset) : undefined;
+      return void (await this.quitterLeJeuAjoute(tenu ? dejaTenuDit(tenu.nom) : reponse.text, tenu));
+    }
+    this.store.setLocal(CLE_JEU_D_AVANT, undefined);
+    this.aReapprouver = reponse.toApproveAgain.map((n) => n || 'un appareil sans nom');
+    if (reponse.effect !== 'key') this.conversation.effacer();
+    this.reload();
+    await this.ecrireMaintenant().catch(() => undefined);
+    void this.relireLesJeux();
+  }
+
+  /** Renonce à entrer : tout est comme avant la demande. Rend vrai si un autre jeu s'est rouvert, où l'écran le dit. */
+  renoncerAEntrer(dit: string): Promise<boolean> {
+    cancelEntryRequest(this.store);
+    this.lireDates();
+    return this.quitterLeJeuAjoute(dit);
+  }
+
+  /** Le jeu ouvert est celui qu'une demande avait ajouté, elle ne vaut plus, et rien n'y est : il s'en va, et celui d'avant se rouvre (#925), ou `vers`. */
+  private async quitterLeJeuAjoute(dit: string, vers?: Jeu): Promise<boolean> {
+    const { store, jeu } = this;
+    const avant = store.getLocal(CLE_JEU_D_AVANT);
+    if (!avant || currentEntryRequest(store)) return false;
+    const autre = vers ?? this.jeux.find((j) => j.id === avant) ?? this.jeux.find((j) => j.id !== jeu && !j.abime);
+    if (!store.isBlank() || memberList(store) || !autre) {
+      store.setLocal(CLE_JEU_D_AVANT, undefined);
       return false;
     }
-    return announceKeyChange(store, nomDeLAppareil(), this.arret, undefined, cesser);
+    await this.enBloc(async () => {
+      if (this.tient(store)) await this.passerA(autre.id, { suite: { dit } });
+    });
+    // Resté là, il ne ferait que proposer un jeu vide : il se retire dans « Jeux de données ».
+    await this.retirerJeu(jeu).catch(() => undefined);
+    return true;
   }
 
-  /**
-   * « Rejoindre » (#740) : prend la clé de l'invitation reçue, ou lève en disant pourquoi rien n'a changé. Rien
-   * ne part d'ici. `relais` : celui par qui se synchroniser ensuite, celui de l'invitation si rien n'est dit ;
-   * faux, « Rejoindre sans relais » (#31).
-   */
-  rejoindre(relais?: string | false): InvitationEffect {
-    const jeu = this.store.datasetId;
-    const { effet, noter } = this.prendreLInvitation(this.store, readInvitation(this.invitationRecue), relais);
-    noter();
-    if (this.store.datasetId !== jeu) this.conversation.effacer();
-    this.invitationRecue = '';
-    this.reload();
-    return effet;
-  }
-
-  /** `noter` retient ce que l'écran aura à dire de la clé (#781) : à appeler quand le jeu a bien pris la sienne. */
-  private prendreLInvitation(store: LedgerStore, invitation: Invitation, relais?: string | false): { effet: InvitationEffect; noter: () => void } {
-    const relay = relais === false ? undefined : (relais ?? invitation.relay);
-    const remplace = replacesKey(store, invitation);
-    // Sans clé avant, ou une clé déjà sue remplacée : il n'y a personne à prévenir, et rien d'ancien à redire.
-    const personne = !hasDatasetKey(store) || needsNewInvitation(store);
-    const effet = relais === false ? joinWithoutRelay(store, invitation) : relay ? joinThroughRelay(store, { ...invitation, relay }) : joinWithInvitation(store, invitation);
-    const jeu = store.datasetId;
-    return {
-      effet,
-      noter: () => {
-        if (remplace || personne) this.oublierAutreCle(jeu);
-        if (remplace) this.jeuxAAutreCle.push(jeu);
-      },
-    };
-  }
-
-  private oublierAutreCle(jeu: string): void {
-    this.jeuxAAutreCle = this.jeuxAAutreCle.filter((j) => j !== jeu);
-  }
-
-  /** L'utilisateur a vu ce qu'entraîne la clé qu'a prise le jeu ouvert. */
-  dismissAutreCle(): void {
-    this.oublierAutreCle(this.store.datasetId);
-    this.autreClePrise = false;
+  /** L'utilisateur a vu qui est à approuver de nouveau. */
+  dismissAReapprouver(): void {
+    this.aReapprouver = [];
   }
 
   /** Une synchronisation vient d'aboutir : elle se date, avec son moyen. Un essai qui échoue n'appelle pas ceci. */
   noteSynchronisation(moyen: Moyen): void {
     noterSynchronisation(this.store, { date: todayISO(), moyen });
     this.lireDates();
+    void this.suivreLaPasskey();
+  }
+
+  /** L'utilisateur a vu qui est entré par une passkey. */
+  dismissArrivees(): void {
+    dismissPasskeyArrivals(this.store, this.passkeys.arrivees.map((a) => a.id));
+    this.lireDates();
+  }
+
+  /** Les autres jeux du profil où ces passkeys, radiées du jeu ouvert, font encore entrer (#927). */
+  async jeuxOuElleEntre(radiees: ReadonlyArray<{ id: string; name: string }>): Promise<Array<{ jeu: Jeu; noms: string[] }>> {
+    const { store } = this;
+    const tenus = await this.etatsTenus();
+    return tenus.flatMap(({ jeu: id, etat }) => {
+      const jeu = id === this.jeu ? undefined : this.jeux.find((j) => j.id === id);
+      const noms = jeu ? this.passkeyDIci.encoreMembres(store, radiees, etat) : [];
+      return jeu && noms.length ? [{ jeu, noms }] : [];
+    });
+  }
+
+  // --- Entrer par la passkey (#927) ------------------------------------------------------------------------------
+
+  /** Ce que chaque jeu du profil garde de son instance, sans l'ouvrir ; du jeu ouvert, son dépôt. */
+  async etatsTenus(): Promise<Array<{ jeu: string; etat: HeldDataset }>> {
+    await this.relireLesJeux();
+    const tenus: Array<{ jeu: string; etat: HeldDataset }> = [];
+    for (const { id, dataset } of this.jeux) {
+      if (id === this.jeu) {
+        if (this.opened) tenus.push({ jeu: id, etat: this.opened.store });
+        continue;
+      }
+      const instance = await etatDuJeu(id);
+      if (instance && dataset) tenus.push({ jeu: id, etat: { datasetId: dataset, getLocal: (c) => instance.local?.[c] } });
+    }
+    return tenus;
+  }
+
+  async ajouterUnJeu(): Promise<string> {
+    await this.relireLesJeux();
+    try {
+      return await creerLeJeu({ ...nomsProposes(this.jeux), ...(await preparerUnJeu()), ouvert: this.jeu });
+    } catch (err) {
+      throw this.direLeRefus('le jeu de données n’a pas été créé, et rien n’a changé', err);
+    } finally {
+      await this.relireLesJeux();
+    }
+  }
+
+  async enCoulisse<T>(id: string, faire: (ouvert: OpenedStore) => Promise<T>): Promise<T> {
+    const main = new UneSeulePage(lieuDe(id).verrou);
+    let ouvert: OpenedStore | undefined;
+    try {
+      if (!(await main.ouvrir())) throw new JeuRefuse('Ce jeu de données est ouvert dans une autre page de ce navigateur : fermez-la, puis réessayez.');
+      ouvert = await openStore(undefined, undefined, undefined, undefined, lieuDe(id));
+      const rendu = await faire(ouvert);
+      await ouvert.vider();
+      return rendu;
+    } finally {
+      ouvert?.fermer();
+      main.quitter();
+    }
+  }
+
+  async garderPourEntrer(store: LedgerStore): Promise<void> {
+    if (!this.tient(store)) throw new LectureInterrompue();
+    if (!(await this.opened!.flush().catch(() => false))) throw new PasEnregistre();
+  }
+
+  apresUneLecture(store: LedgerStore, lu: DepositsResult): void {
+    if (!this.tient(store)) return;
+    this.reload();
+    this.showConflicts(lu.conflicts);
+    this.noteLlm(lu);
+    for (const h of lu.heard) this.noteClock(h.site, h.clockAhead);
+  }
+
+  /** Le jeu ouvert vient d'entrer dans un groupe par une passkey : ce qui se voit ici suit. */
+  async apresLEntree(entree: PasskeyEntry): Promise<void> {
+    if (entree.entered) {
+      this.aReapprouver = entree.toApproveAgain.map((n) => n || 'un appareil sans nom');
+      this.conversation.effacer();
+    }
+    this.reload();
+    await this.ecrireMaintenant().catch(() => undefined);
   }
 
   /** Montre les conflits qu'une synchronisation vient de rendre. */
   showConflicts(conflicts: Conflict[]): void {
     if (conflicts.length) this.conflicts = [...this.conflicts, ...conflicts];
+  }
+
+  /** Une réception vient d'apporter ce que des LLM ont changé, ou d'en écarter des lignes : cela s'ajoute à ce qui n'est pas encore vu. */
+  noteLlm({ assistants = [], setAside = 0 }: { assistants?: AssistantReceipt[]; setAside?: number }): void {
+    if (assistants.length || setAside) this.llmRecu = { receipts: addReceipts(this.llmRecu.receipts, assistants), setAside: this.llmRecu.setAside + setAside };
+  }
+
+  /** L'utilisateur l'a vu. */
+  dismissLlm(): void {
+    this.llmRecu = RIEN_D_UN_LLM;
   }
 
   /**
@@ -1276,9 +1769,9 @@ class AppState {
   }
 
   /** Répond à une proposition d'ajustement par l'un des gestes qu'elle offre (#570) : ce qu'il en est dit, ou le message du refus. */
-  repondreProposition(key: string, gesture: AdjustmentGesture, target?: number): { message?: string; erreur?: string } {
+  repondreProposition(key: string, gesture: AdjustmentGesture, target?: number, destination?: string | null): { message?: string; erreur?: string } {
     return this.ajuster(() => {
-      const r = answerAdjustment(this.ledger, this.asOf, key, gesture, target);
+      const r = answerAdjustment(this.ledger, this.asOf, key, gesture, target, destination);
       writeAdjustmentReply(this.store, r);
       return r.message;
     });
@@ -1351,30 +1844,68 @@ class AppState {
     return this.store.export();
   }
 
+  /** Les clés de fichier de l'appareil, d'après la protection qu'il garde à cet instant ; s'il ne répond pas, d'après celle que la page connaît (#906). */
+  private async clesDeLAppareil(): Promise<FileKey[]> {
+    await auPlus(this.relireLaProtection(), RELECTURE).catch(() => undefined);
+    return clesDuProfilPourFermer();
+  }
+
+  /** Ce qui ferme un fichier du jeu de cette page : le code et la passkey de l'appareil, et la clé du jeu s'il en a une (#905). */
+  async clesPourFermer(): Promise<FileKey[]> {
+    const { opened } = this;
+    const duJeu = opened ? datasetFileKeys(opened.store) : ((await this.relireLesJeux()).jeux.find((j) => j.id === this.jeu)?.cles ?? []);
+    return [...(await this.clesDeLAppareil()), ...duJeu];
+  }
+
+  /** Tout ce que la page tient qui peut ouvrir un fichier : les clés de fichier du profil, et la clé de chaque jeu. */
+  async clesPourOuvrir(): Promise<FileKey[]> {
+    const { jeux } = await this.relireLesJeux();
+    return [...clesDuProfilPourOuvrir(), ...jeux.flatMap((j) => j.clesDOuverture ?? [])];
+  }
+
+  /** Remet un fichier chiffré à l'utilisateur. Rend faux, en le disant à l'écran, si rien ne peut le fermer : il ne sort jamais en clair. */
+  async remettre(nom: string, octets: Uint8Array, cles: readonly FileKey[]): Promise<boolean> {
+    this.copieImpossible = '';
+    try {
+      await enregistrerChiffre(nom, octets, cles);
+      return true;
+    } catch (err) {
+      if (!(err instanceof SealedFileRefused)) throw err;
+      this.copieImpossible = err.message;
+      return false;
+    }
+  }
+
   /**
    * Remet à l'utilisateur une copie du fichier : sa sauvegarde (C5), qui se réimporte dans Réglages.
+   * Chiffrée (D107) ; si rien ne peut la fermer, rien n'est remis ni daté, et elle rend faux.
    * Elle se date aussitôt, avec la marque des données qu'elle porte : le rappel disparaît. Une page qui a
    * perdu la main la fait de ce qu'elle a gardé (#594), sans la dater : elle n'écrit plus rien.
    */
-  async saveBackup(): Promise<void> {
+  async saveBackup(): Promise<boolean> {
     const nom = nomDeLaCopie(this.asOf, this.nomDuJeu);
-    if (this.copieGardee) return saveFile(nom, this.copieGardee, 'application/x-sqlite3');
+    const deLAppareil = await this.clesDeLAppareil();
+    if (this.copieGardee) return this.remettre(nom, this.copieGardee, [...deLAppareil, ...this.clesDeLaCopieGardee]);
     const bytes = await this.exportBytes();
     const { store } = this;
     const marque = marqueDesDonnees(store);
-    await saveFile(nom, bytes, 'application/x-sqlite3');
-    if (store !== this.opened?.store) return; // un autre jeu s'est ouvert, ou la main est passée : rien ne s'y date
+    if (!(await this.remettre(nom, bytes, [...deLAppareil, ...datasetFileKeys(store)]))) return false;
+    if (store !== this.opened?.store) return true; // un autre jeu s'est ouvert, ou la main est passée : rien ne s'y date
     noterSauvegarde(store, { date: todayISO(), marque });
     this.lireDates();
+    return true;
   }
 
   /**
    * Remplace la base par un fichier SQLite importé. Le fichier est ouvert avant que rien ne soit
    * remplacé : refusé (autre format), les données courantes restent telles quelles. Rend faux si le
    * navigateur ne l'a pas enregistré : le fichier est ouvert, et le message dit qu'il n'est pas enregistré (#594).
+   * `enClair` : l'utilisateur l'a donné en clair, et l'application le dit une fois les données ouvertes (#905).
    */
-  importFile(bytes: Uint8Array): Promise<boolean> {
-    return this.enBloc(() => this.remplacerParLeFichier(bytes));
+  async importFile(bytes: Uint8Array, enClair = false): Promise<boolean> {
+    const enregistre = await this.enBloc(() => this.remplacerParLeFichier(bytes));
+    this.fichierEnClair = enClair;
+    return enregistre;
   }
 
   private async remplacerParLeFichier(bytes: Uint8Array): Promise<boolean> {
@@ -1393,6 +1924,7 @@ class AppState {
     try {
       tenus = await lireLesJeux();
     } catch (err) {
+      if (err instanceof ProfilEfface) this.arreter(err);
       // L'ouverture dira ce qui ne va pas ; d'une liste qui ne se déchiffre pas, aucun jeu ne se montre (#908).
       tenus = { jeux: this.jeux.length || err instanceof ProfileRefused ? this.jeux : [{ id: PREMIER, nom: '' }] };
     }
@@ -1405,7 +1937,8 @@ class AppState {
   private tenuIci(): Partial<Jeu> {
     const store = this.opened?.store;
     try {
-      return store ? { dataset: store.datasetId, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store) } : {};
+      // Ouvert, il n'est pas abîmé : ce qui le disait est remplacé, ou le sera dès que le navigateur l'enregistre.
+      return store ? { abime: undefined, dataset: store.datasetId, attend: store.isBlank() ? requestedDataset(store) : undefined, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store), cles: datasetFileKeys(store), clesDOuverture: datasetOpeningKeys(store) } : {};
     } catch {
       return {};
     }
@@ -1438,6 +1971,22 @@ class AppState {
       previous: !!f.takeover,
     }));
   }
+
+  /** Un autre jeu, encore vierge, qui demande déjà à entrer dans celui-là (#965). */
+  jeuQuiAttend(dataset: string): Jeu | undefined {
+    return this.jeux.find((j) => j.id !== this.jeu && j.attend === dataset);
+  }
+
+  /** Ce qu'une invitation pour ce jeu fera ici. */
+  effetDInvitation(dataset: string): InvitationEffect {
+    return datasetEffect(this.store, dataset, this.autresIdentites, this.jeuQuiAttend(dataset) ? [dataset] : []);
+  }
+
+  /** Un autre jeu de la page tient-il celui-là, à cet instant ? Il a pu arriver depuis que l'on a demandé à y entrer (#965). */
+  tenuAilleurs = async (dataset: string): Promise<boolean> => {
+    await this.relireLesJeux();
+    return this.autresIdentites.includes(dataset);
+  };
 
   /** L'assistant a des changements non validés : quitter ce jeu les abandonne, avec l'accord de l'utilisateur. */
   private accordPourPartir(): boolean {
@@ -1539,12 +2088,14 @@ class AppState {
       this.page = 'active';
       if (refus) this.retenirLeRefus(refus);
       if (ouvert) {
+        this.abriIllisible = ouvert.abriIllisible;
         this.suivreLEnregistrement();
         this.reload();
         this.ready = true;
         this.suiteDeRejoindre = suite;
-        if (suite) this.montrerLInvitation();
+        if (suite && (suite.dit !== '' || suite.offre)) this.montrerLInvitation();
         this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
+        void this.suivreLaPasskey();
       }
     }
     this.ouverture++;
@@ -1563,12 +2114,19 @@ class AppState {
     this.asOf = todayISO();
     this.switchTab('plan');
     this.conflicts = [];
+    this.llmRecu = RIEN_D_UN_LLM;
+    this.llmAMontrer = undefined;
     this.aLire?.abandonner();
     this.finDeLEchange = '';
     this.clocksAhead = [];
     this.signalDonneesMasque = false;
     this.sauvegarde = this.synchronisation = undefined;
-    this.aLaCle = this.donneesDemandees = this.demandeSansReponse = this.sansRelais = this.cleRemplacee = this.autreClePrise = false;
+    this.aLaCle = this.donneesDemandees = this.demandeSansReponse = this.sansRelais = this.cleRemplacee = this.aApprouver = false;
+    clearTimeout(this.finDInvitation);
+    this.groupe = { replies: [], cuts: [], announceable: false };
+    this.passkeys = AUCUNE_PASSKEY;
+    this.aRadier = undefined;
+    this.aReapprouver = [];
     this.relais = undefined;
     this.copilote = undefined;
     this.conversation.effacer(); // elle ne parlait que du jeu quitté, même si le suivant a le même copilote
@@ -1579,8 +2137,12 @@ class AppState {
     this.rapport = {};
     this.lecture = 'situation';
     this.compteAuPlan = this.operationAMontrer = this.aCorriger = this.periodeAuPlan = undefined;
-    this.saisiesNonEnregistrees = this.enregistrementRefuse = false;
-    this.copieGardee = undefined;
+    this.saisiesNonEnregistrees = this.enregistrementRefuse = this.abriIllisible = false;
+    this.copieGardee = this.enregistrementRetenu = undefined;
+    this.clesDeLaCopieGardee = [];
+    this.fichierEnClair = false;
+    this.copieImpossible = this.refusBudget = '';
+    this.budgetDonne.oublier();
     this.assistant = this.assistantDemande = undefined;
     this.versionAssistant++;
     this.refusAdresse = this.avisVentilation = this.importEnAttente = this.compteASaisir = undefined;
@@ -1593,9 +2155,10 @@ class AppState {
    * Crée un jeu, vide ou d'un fichier vérifié en entier, puis l'ouvre. Rend faux si l'utilisateur renonce ; lève, sans
    * rien créer, si le fichier ou le nom est refusé, si l'application tient déjà ce jeu, ou si le navigateur n'enregistre pas.
    */
-  creerJeu(noms: NomsDonnes, fichier?: Uint8Array): Promise<boolean> {
+  creerJeu(noms: NomsDonnes, fichier?: Uint8Array, enClair = false): Promise<boolean> {
     return this.changerDeJeu(async () => {
       await this.enBloc(() => this.creerPuisOuvrir(noms, fichier));
+      this.fichierEnClair = enClair;
       return true;
     });
   }
@@ -1636,16 +2199,49 @@ class AppState {
     }
   }
 
-  /** Retire un jeu de cet appareil, avec tout ce qui était gardé à côté ; jamais le jeu ouvert, ici ou dans une autre page. */
+  /**
+   * Retire un jeu de cet appareil, avec tout ce qui était gardé à côté ; jamais le jeu ouvert, ici ou dans une autre page.
+   * Celui que la page n'a pas pu ouvrir parce qu'il est abîmé se retire aussi : un autre s'ouvre à sa place, ou, s'il
+   * était seul, un jeu vide (#909).
+   */
   retirerJeu(id: string): Promise<void> {
     return this.enBloc(() => this.retirer(id));
   }
 
-  private async retirer(id: string): Promise<void> {
-    if (id === this.jeu) throw new JeuRefuse('Ce jeu de données est ouvert : ouvrez-en un autre d’abord. Rien n’a été effacé.');
+  /** Retire un jeu créé pour une entrée par la passkey qui n'a pas abouti (#927), s'il est encore vierge, et que la page ne le montre pas. */
+  retirerJeuVierge(id: string): Promise<void> {
+    return this.enBloc(async () => {
+      if (id !== this.jeu) await this.retirer(id, true);
+    });
+  }
+
+  /** Ce jeu, dont la page a la main, est-il encore vierge ? Une saisie à l'abri qui ne se lit pas compte pour une saisie. */
+  private async estVierge(id: string): Promise<boolean> {
+    const ouvert = await openStore(undefined, undefined, undefined, undefined, lieuDe(id));
+    try {
+      await ouvert.vider();
+      return !ouvert.abriIllisible && vierge(ouvert.store);
+    } finally {
+      ouvert.fermer();
+    }
+  }
+
+  private async retirer(id: string, siVierge = false): Promise<void> {
+    if (id === this.jeu) {
+      if (this.opened || !this.jeux.find((j) => j.id === id)?.abime) throw new JeuRefuse('Ce jeu de données est ouvert : ouvrez-en un autre d’abord. Rien n’a été effacé.');
+      if (this.jeux.length === 1) {
+        await this.repartir(false);
+        await this.relireLesJeux(); // l'écran où ce geste se fait le disait abîmé
+        return;
+      }
+      const autre = this.jeux.find((j) => j.id !== id && !j.abime);
+      if (!autre) throw new JeuRefuse('Vos autres jeux de données sont abîmés aussi : retirez-les d’abord. Rien n’a été effacé.');
+      await this.passerA(autre.id);
+    }
     const main = new UneSeulePage(lieuDe(id).verrou);
     try {
       if (!(await main.ouvrir())) throw new JeuRefuse('Ce jeu de données est ouvert dans une autre page de ce navigateur : fermez-la, ou ouvrez-y un autre jeu, puis recommencez. Rien n’a été effacé.');
+      if (siVierge && !(await this.estVierge(id))) return;
       try {
         await retirerLeJeu(id);
       } catch (err) {
@@ -1661,29 +2257,27 @@ class AppState {
 
   /**
    * « Rejoindre » pour un autre jeu que celui qui est ouvert : celui-ci s'enregistre et ne change pas ; l'autre
-   * s'ouvre s'il est déjà tenu, ou se crée vierge à côté, et prend la clé (D100). Tenu, mais ouvert dans une autre
-   * page, il ne la prend qu'une fois utilisé ici. L'échange se poursuit dans son écran Synchronisation (`suite`).
+   * s'ouvre s'il est déjà tenu, ou s'il attend déjà d'y entrer (#965), ou se crée vierge à côté, et demande à entrer (D100, #925). Tenu, mais ouvert dans une autre
+   * page, il ne demande qu'une fois utilisé ici. La demande se poursuit dans son écran Synchronisation (`suite`).
    */
-  rejoindreACote(relais: string | false | undefined, noms: NomsDonnes): Promise<boolean> {
+  rejoindreACote(parRelais: boolean, noms: NomsDonnes, parInternet = false): Promise<boolean> {
     return this.changerDeJeu(async () => {
       const texte = this.invitationRecue;
-      const invitation = readInvitation(texte);
-      const par = relais === false ? undefined : (relais ?? invitation.relay);
-      const suite: SuiteDeRejoindre = { nom: invitation.name, relais: par, offre: par ? undefined : invitation.offer };
-      let noter: (() => void) | undefined;
-      const prendre = (store: LedgerStore) => void ({ noter } = this.prendreLInvitation(store, invitation, relais));
+      const invitation = readEntryInvitation(texte);
+      const suite: SuiteDeRejoindre = { offre: parRelais ? undefined : invitation.offer, parInternet };
+      const avant = this.jeu;
+      const demander = (store: LedgerStore) => void requestEntry(store, invitation, { name: nomDeLAppareil(), relay: parRelais });
       await this.enBloc(async () => {
         await this.relireLesJeux();
-        const effet = invitationEffect(this.store, invitation, this.autresIdentites);
-        const tenu = this.jeuTenu(invitation.dataset);
-        if (effet === 'other' && tenu) await this.passerA(tenu.id, { preparer: prendre, suite, invitation: texte });
-        else if (effet === 'beside') await this.creerPuisOuvrir(noms, undefined, prendre, suite);
+        const effet = this.effetDInvitation(invitation.dataset);
+        const tenu = effet === 'other' ? this.jeuTenu(invitation.dataset) : effet === 'waiting' ? this.jeuQuiAttend(invitation.dataset) : undefined;
+        if (tenu) await this.passerA(tenu.id, { preparer: demander, suite, invitation: texte });
+        else if (effet === 'beside')
+          await this.creerPuisOuvrir(noms, undefined, (store) => {
+            demander(store);
+            store.setLocal(CLE_JEU_D_AVANT, avant);
+          }, suite);
         else throw new JeuRefuse('Ce que cet appareil tient a changé entre-temps : relisez ce que l’invitation y fera, puis recommencez.');
-        // Le jeu est ouvert, avec sa clé ; tenu par une autre page, il ne l'a pas encore prise.
-        if (noter) {
-          noter();
-          this.lireDates();
-        }
       });
       return true;
     });

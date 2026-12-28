@@ -48,8 +48,8 @@ données de l'analyse pour voir le plan tout de suite.
   avec propositions, ventilation, flux attendus non reçus.
 - **C · Budgets et calibrage** (fait) : règles de classement créées depuis le tri, bilan par
   catégorie et par période, moyennes glissantes 3/6/12, cibles suggérées, provisions prévu vs payé.
-- **Synchronisation** : une seule invitation (QR code ou texte) relie deux appareils, par un relais ou en
-  direct (WebRTC), et des paquets de changements passent par fichier, tous chiffrés avec la même clé (voir `docs/synchronisation.md`).
+- **Synchronisation** : une invitation (QR code ou texte) et une approbation relient deux appareils, par un relais ou en
+  direct (WebRTC), et des paquets de changements passent par fichier, tous chiffrés avec la même clé ; un appareil perdu se radie sans rien refaire sur les autres (voir `docs/synchronisation.md`).
 - **Hébergement web mutualisé** : la PWA et son relais en PHP à déposer par FTP sur un
   hébergement Apache + PHP (OVHcloud sans VPS), dépôt FTP automatique dès que les secrets
   `OVH_FTP_*` existent dans le dépôt, archive `tirelire-hebergement.zip` jointe aux
@@ -71,11 +71,13 @@ L'application Android est le même code web emballé avec Capacitor (`apps/web/a
   vérifie, sur Chrome, avant d'être porté ailleurs. L'APK n'est vérifié que par sa construction.
 - Un tag `vX.Y.Z` construit l'APK et produit une release nommée, avec notes générées ; rien ne se
   construit pour Android à un push ni sur une PR.
+- Un APK n'est publié que signé par la clé du porteur, que portent les quatre secrets `ANDROID_*` ; sans
+  elle, la release sort sans APK (D84). La créer et la garder : `apps/web/android/keystore/README.md`.
 - Installer l'APK sur le téléphone (autoriser les sources inconnues) ; chaque nouvelle version
-  s'installe par-dessus la précédente : même clé de test (voir `apps/web/android/keystore/README.md`).
-- Pour une vraie clé de publication : renseigner les secrets `ANDROID_KEYSTORE_*` (voir le même README).
+  s'installe par-dessus la précédente, tant que la clé ne change pas. Une application signée par
+  l'ancienne clé de test se réinstalle une fois (même mode d'emploi).
 
-En local (Android Studio ou SDK installé) : `TIRELIRE_APK=1 pnpm build && cd apps/web && npx cap sync android && npx cap open android`.
+En local, signé par la clé de test (Android Studio ou SDK installé) : `TIRELIRE_APK=1 pnpm build && cd apps/web && npx cap sync android && npx cap open android`.
 
 ## Crochets git
 

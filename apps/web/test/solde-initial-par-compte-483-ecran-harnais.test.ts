@@ -150,7 +150,7 @@ describe('[niveau 2] #483 · 5 — à sa validation, l’assistant pose « Déj�
   });
 });
 
-describe('[niveau 3] #483 · 7 — la différence de l’assistant dit le solde de départ en euros, avec le nom de chaque compte', () => {
+describe('[niveau 3] #483 · 7 — la différence de l’assistant dit le solde initial en euros, avec le nom de chaque compte', () => {
   it('et non un texte brut', async () => {
     const SQL = await initSqlJs();
     const L = 'livret';
@@ -163,7 +163,7 @@ describe('[niveau 3] #483 · 7 — la différence de l’assistant dit le solde 
     const { difference } = preparerValidation(avant, b);
     const nommer = (l: Ledger) => (_prop: string, id: string) => l.accounts.find((a) => a.id === id)?.name;
     const detail = direDifference(difference, [], nommer(avant)).parties.find((x) => x.nom === 'Tirelires')!.modifications[0]!.detail!.replace(/\s/g, ' ');
-    expect(detail).toMatch(/solde de départ : 400,00 € sur Livret A → 400,00 € sur Livret A, 50,00 € sur Compte principal/);
+    expect(detail).toMatch(/déjà de côté : 400,00 € sur Livret A → 400,00 € sur Livret A, 50,00 € sur Compte principal/);
   });
 });
 
@@ -212,13 +212,13 @@ describe('[niveau 2] #483 · 5 bis — le solde initial d’une tirelire enregis
     const montre = montrer(projet, b);
     const t = (id: string) => montre.tirelires.find((x) => x.id === id)!;
     expect(t('env-vac').placement).toEqual([]);
-    expect(t('env-vac').openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+    expect(t('env-vac').openingBalances).toEqual([{ accountId: livret, amount: 120000 }]);
     expect(t('neuve').openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
     // La validation écrit le compte retiré, et le montant qui reste sur lui : l'écart se lit au suivi (D38).
     valider(s, projet, b);
     const apres = s.load();
     expect(apres.accounts.find((a) => a.id === livret)!.deletedAt).toBeTruthy();
-    expect(apres.tirelires.find((x) => x.id === 'env-vac')!.openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+    expect(apres.tirelires.find((x) => x.id === 'env-vac')!.openingBalances).toEqual([{ accountId: livret, amount: 120000 }]);
     expect(apres.tirelires.find((x) => x.id === 'neuve')!.openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
   });
 });

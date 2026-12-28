@@ -108,7 +108,7 @@ describe('[niveau 3] #474 · 6 — les mots du budget', () => {
     await ouvrirSur(exampleLedger());
     const texte = 'Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.';
     await allerA('Plus');
-    expect(main()).toContain('Année budgétaire, marge minimum, sauvegarde');
+    expect(main()).toContain('Début de la période budgétaire, marge minimum, sauvegarde');
     await ecran('Réglages');
     expect(tous('main h2').map(t)).toContain('Marge minimum');
     expect(main()).toContain(texte);
@@ -124,7 +124,7 @@ describe('[niveau 3] #474 · 6 — les mots du budget', () => {
     await ouvrirLApplication();
     await arriverAuxComptes();
     for (let i = 0; i < 10 && !tous('main .stats .stat .k').length; i++) await avancer();
-    expect(tous('main .stats .stat .k').map(t)).toEqual(['Revenus par période', 'Charges fixes', 'À mettre de côté', 'Marge']);
+    expect(tous('main .stats .stat .k').map(t)).toEqual(['Revenus prévus', 'Charges fixes', 'À mettre de côté', 'Marge']);
     expect(await jusquAuResume()).toBe(true);
     expect(main()).toMatch(/Dotations \(\d+\)/);
     expect(main()).toMatch(/Marge \(minimum 600,00 €\)/);

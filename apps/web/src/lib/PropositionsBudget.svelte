@@ -8,7 +8,7 @@
   import { app } from './state.svelte';
   import { revealed } from './actions';
   import { inputToCents, money } from './format';
-  import { proposalKey, readAdjustmentChoices, simulateAdjustments, type AdjustmentGesture, type AdjustmentSimulation, type RealProposal } from '@tirelire/core';
+  import { proposalKey, readAdjustmentChoices, simulateAdjustments, type AdjustmentOption, type AdjustmentSimulation, type RealProposal } from '@tirelire/core';
 
   let { propositions, ouvrir }: { propositions: RealProposal[]; ouvrir?: string | undefined } = $props();
 
@@ -36,9 +36,11 @@
   /** Ce que la dernière acceptation a écrit, et le refus d'un geste, sous sa ligne ou sous l'ensemble. */
   let fait = $state('');
   let refus = $state<{ key: string; message: string } | undefined>(undefined);
-  /** Le panneau d'une nouvelle cible, un à la fois ; son titre est figé à l'ouverture (D59). */
-  let panneau = $state<{ key: string; titre: string } | undefined>(undefined);
+  /** Le panneau d'un geste qui demande un choix — une nouvelle cible, ou où va l'argent —, un à la fois ; son titre est figé à l'ouverture (D59). */
+  let panneau = $state<{ key: string; titre: string; destinations?: NonNullable<AdjustmentOption['destinations']> } | undefined>(undefined);
   let cible = $state('');
+  /** Le rang de la destination choisie ; vide tant que rien n'est choisi. */
+  let destination = $state('');
 
   const ENSEMBLE = 'ensemble';
   const conflit = (i: number) => choix[i]!.conflicts.find((x) => retenues.includes(x.key));
@@ -57,18 +59,22 @@
     if (fait) dit?.scrollIntoView({ block: 'nearest' });
   }
 
-  function repondre(p: RealProposal, gesture: AdjustmentGesture) {
+  function repondre(p: RealProposal, { gesture, label, destinations }: AdjustmentOption) {
     const key = proposalKey(p.subject);
-    if (gesture !== 'raiseTarget') return suite(key, app.repondreProposition(key, gesture));
-    // Seul geste qui demande un champ libre : il attend « Enregistrer » (D97).
-    panneau = { key, titre: `Relever la cible — ${'needName' in p && p.needName ? p.needName : ''}` };
+    if (gesture !== 'raiseTarget' && !destinations) return suite(key, app.repondreProposition(key, gesture));
+    // Un champ libre attend « Enregistrer » (D97) ; la destination aussi : rien ne s'écrit avant le choix.
+    const nom = 'needName' in p && p.needName ? p.needName : 'tirelireName' in p ? p.tirelireName : '';
+    panneau = { key, titre: `${label} — ${nom}`, ...(destinations ? { destinations } : {}) };
     cible = '';
+    destination = '';
     refus = undefined;
   }
 
   function enregistrer(e: Event, key: string) {
     e.preventDefault();
-    suite(key, app.repondreProposition(key, 'raiseTarget', inputToCents(cible)));
+    const vers = panneau?.destinations;
+    if (!vers) return suite(key, app.repondreProposition(key, 'raiseTarget', inputToCents(cible)));
+    suite(key, app.repondreProposition(key, 'elsewhere', undefined, vers[Number(destination)]!.tirelireId));
   }
 
   /** Amène à l'écran la proposition où une ligne du Bilan mène, et y pose le focus. */
@@ -101,7 +107,7 @@
           </label>
         {/if}
         {#each p.options as o (o.gesture)}
-          <button class="btn small" type="button" aria-describedby="proposition-{key}" onclick={() => repondre(p, o.gesture)}>{o.label}</button>
+          <button class="btn small" type="button" aria-describedby="proposition-{key}" onclick={() => repondre(p, o)}>{o.label}</button>
         {/each}
       </div>
       {#if contredite}<p class="small muted" style="margin:0 0 6px" id="contredite-{key}">{contredite.reason}</p>{/if}
@@ -110,10 +116,19 @@
       {#if panneau?.key === key}
         <form class="edit attached" use:revealed onsubmit={(e) => enregistrer(e, key)}>
           <p class="titre-panneau">{panneau.titre}</p>
-          <label class="f">Nouvelle cible (€) <input bind:value={cible} inputmode="decimal" /></label>
+          {#if panneau.destinations}
+            <label class="f">Où va l’argent ?
+              <select bind:value={destination} required>
+                <option value="" disabled>Choisir…</option>
+                {#each panneau.destinations as d, i (d.tirelireId)}<option value={String(i)}>{d.label}</option>{/each}
+              </select>
+            </label>
+          {:else}
+            <label class="f">Nouvelle cible (€) <input bind:value={cible} inputmode="decimal" /></label>
+          {/if}
           {#if refus?.key === key}<div class="err" role="alert">{refus.message}</div>{/if}
           <div class="actions" style="margin:0">
-            <button class="btn primary" type="submit">Enregistrer</button>
+            <button class="btn primary" type="submit" disabled={!!panneau.destinations && destination === ''}>Enregistrer</button>
             <button class="btn" type="button" onclick={() => ((panneau = undefined), (refus = undefined))}>Annuler</button>
           </div>
         </form>
@@ -178,4 +193,6 @@
 <style>
   .essai { display: flex; gap: 6px; align-items: center; text-align: left; white-space: normal; }
   .avant-apres { text-align: right; }
+  /* Un nom de compte ou de tirelire long passe à la ligne dans son bouton (#930). */
+  [data-gestes] .btn { white-space: normal; text-align: left; }
 </style>

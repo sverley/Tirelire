@@ -24,9 +24,10 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import initSqlJs from 'sql.js';
 import type { HTTPRequest, Page } from 'puppeteer-core';
-import { createInvitation, LedgerStore, exampleLedger } from '@tirelire/core';
+import { inviteThroughRelay, LedgerStore, exampleLedger } from '@tirelire/core';
 import { relaySync } from '@tirelire/core';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { approuverPourLaPage } from './groupe.js';
 import { RelaisEnMemoire } from '../relaisEnMemoire.js';
 
 const SQL = await initSqlJs();
@@ -43,7 +44,7 @@ const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 function relais() {
   const memoire = new RelaisEnMemoire();
   const pourNode = memoire.fetch;
-  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, OPTIONS', 'access-control-allow-headers': 'content-type' };
+  const cors = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'GET, POST, DELETE, OPTIONS', 'access-control-allow-headers': 'content-type' };
   const pourLaPage = (req: HTTPRequest) => {
     if (!req.url().startsWith(RELAIS.url)) {
       void req.continue();
@@ -70,7 +71,7 @@ async function ouvrirVide(site: Site): Promise<Page> {
   return page;
 }
 
-/** Rejoint, par l'écran Synchronisation, le jeu dont `invitation` porte la clé (#740). */
+/** Demande à entrer, par l'écran Synchronisation, avec cette invitation (#925). */
 async function rejoindre(page: Page, invitation: string): Promise<void> {
   await allerÀ(page, 'Plus');
   expect(await cliquer(page, 'Synchronisation'), 'écran Synchronisation introuvable').toBe(true);
@@ -194,15 +195,14 @@ describe('[niveau 0] I8 · harnais du registre', () => {
       const l = exampleLedger();
       for (const cle of ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations'] as const)
         for (const r of l[cle]) a.upsert(cle, r as never);
-      createInvitation(a);
-      await relaySync(a, RELAIS);
-      const invitation = createInvitation(a); // elle porte le relais (#31)
+      const invitation = await inviteThroughRelay(a, RELAIS.url, { kind: 'appareil' }); // elle porte le relais (#31)
 
       // B : l'application, vide, qui reçoit l'exemple par le relais.
       const page = await ouvrirVide(site);
       await page.setRequestInterception(true);
       page.on('request', pourLaPage);
       await rejoindre(page, invitation);
+      await approuverPourLaPage(a, page);
       for (let i = 0; i < 100 && !(await visible(page)).includes('Relié avec'); i++) await pause(100);
       await relaySync(a, RELAIS);
 

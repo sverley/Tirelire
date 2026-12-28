@@ -9,7 +9,7 @@ import { describe, expect, it } from 'vitest';
 import { cheminInstance, executer } from '../bin/commandes.js';
 import { awaitingRest, exportBundle, FORMAT_VERSION, importBundle, lastDepositRead, LedgerStore, makeBundleFile, memoryTransportPair, nextDeposit, openMessage, receiveDeposits, requestRest, runSync, sealMessage, type StateBundle, type SyncMessage } from '../src/index.js';
 import { dansSonJeu, relierLeFichier } from './jeu-d-essai.js';
-import { direct, ecrire, etat, hote, invite, lignes, ouvrir, Salon, types, unTrou, voyage } from './salon-d-essai.js';
+import { direct, ecrire, etat, hote, invite, lignes, ouvrir, Salon, signe, types, unTrou, voyage } from './salon-d-essai.js';
 
 const SQL = await initSqlJs();
 
@@ -19,7 +19,7 @@ describe('[niveau 2] #741 · 1 et 2. les messages', () => {
     ecrire(a, 'un');
     const b = await invite(a, 'b');
     const p = voyage(exportBundle(a, undefined, 'Téléphone'));
-    expect(Object.keys(p).sort()).toEqual(['base', 'dataset', 'format', 'knowledge', 'min', 'name', 'rows', 'sentAt', 'site', 'type', 'version']);
+    expect(Object.keys(p).sort()).toEqual(['appareils', 'base', 'dataset', 'format', 'knowledge', 'min', 'name', 'rows', 'sentAt', 'site', 'type', 'version']);
     expect(p).toMatchObject({ format: 'tirelire-etat', version: FORMAT_VERSION, min: FORMAT_VERSION, type: 'lignes', base: {} });
     const avant = etat(b);
     const { min: _, ...sansMin } = p;
@@ -36,10 +36,10 @@ describe('[niveau 2] #741 · 1 et 2. les messages', () => {
       expect(() => importBundle(b, m as StateBundle), nom).toThrow(dit);
       expect(etat(b), nom).toEqual(avant);
       // Au relais, le dépôt en cause se passe, ou arrête la lecture s'il est trop récent ; rien n'en est écrit (#673).
-      const c = await invite(a, 'c');
+      const c = await invite(a, `c ${nom}`);
       const vierge = etat(c);
       const trop = nom === 'min trop grand';
-      const lu = receiveDeposits(c, [{ id: 1, message: nom.startsWith('une demande') ? { ...p, type: 'demande', knowledge: 3 } : m }]);
+      const lu = receiveDeposits(c, [{ id: 1, signed: signe(a, nom.startsWith('une demande') ? { ...p, type: 'demande', knowledge: 3 } : m) }]);
       expect([lu.skipped, lu.tooRecent, lu.applied, lastDepositRead(c)], nom).toEqual(trop ? [0, true, 0, 0] : [1, false, 0, 1]);
       expect(etat(c), nom).toEqual(vierge);
     }
@@ -51,11 +51,12 @@ describe('[niveau 2] #741 · 1 et 2. les messages', () => {
 describe('[niveau 2] #741 · 2. en direct', () => {
   it('un message d’avant ces messages se refuse en le disant à l’autre', async () => {
     const a = await hote('a');
+    const b = await invite(a, 'b');
     const [x, y] = memoryTransportPair();
     const recus: SyncMessage[] = [];
     y.onMessage((e) => void openMessage(a, e).then((m) => recus.push(m as SyncMessage)));
     const rendu = runSync(a, x).catch((e: Error) => e.message);
-    await y.send(await sealMessage(a, { format: 'tirelire-etat', version: FORMAT_VERSION, dataset: a.datasetId, site: 'b', type: 'hello', knowledge: {} }));
+    await y.send(await sealMessage(b, { format: 'tirelire-etat', version: FORMAT_VERSION, dataset: a.datasetId, site: 'b', type: 'hello', knowledge: {} }));
     expect(await rendu).toMatch(/version antérieure/);
     await expect.poll(() => recus.at(-1)).toMatchObject({ type: 'bye', refused: expect.stringMatching(/version antérieure/) });
   });
@@ -70,7 +71,7 @@ describe('[niveau 2] #741 · 5 à 8. recevoir, demander, répondre', () => {
     const k1 = a.getKnowledge();
     ecrire(a, 'deux');
     const p2 = voyage(exportBundle(a, k1));
-    expect(receiveDeposits(b, [{ id: 1, message: p2 }, { id: 2, message: p1 }]).applied).toBe(2);
+    expect(receiveDeposits(b, [{ id: 1, signed: signe(a, p2) }, { id: 2, signed: signe(a, p1) }]).applied).toBe(2);
     expect(lignes(b)).toEqual(lignes(a));
   });
 
@@ -81,7 +82,7 @@ describe('[niveau 2] #741 · 5 à 8. recevoir, demander, répondre', () => {
     // C répond à une demande d'A que B n'a pas les moyens d'appliquer, mais dont elle sait déjà tout le savoir.
     await direct(b, c);
     const message = { ...exportBundle(c, a.getKnowledge()), knowledge: c.getKnowledge() };
-    receiveDeposits(b, [{ id: salon.dernier + 1, message }]);
+    receiveDeposits(b, [{ id: salon.dernier + 1, signed: signe(c, message) }]);
     expect(nextDeposit(b)?.message.type).toBe('lignes'); // l'écho de ce qu'elle tient de C
     nextDeposit(b)!.accepted(salon.dernier + 2);
     expect(nextDeposit(b)).toBeUndefined();
@@ -189,7 +190,7 @@ describe('[niveau 2] #741 · 4 et 16. la ligne de commande', () => {
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-741-'));
     const fichier = join(dossier, 'budget.sqlite');
     writeFileSync(fichier, a.export());
-    await relierLeFichier(fichier);
+    await relierLeFichier(fichier, [a]);
     ecrire(a, 'perdu');
     a.notePeer('b', a.getKnowledge());
     ecrire(a, 'suite');

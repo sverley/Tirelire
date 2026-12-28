@@ -7,7 +7,7 @@
  *
  * Aucun calcul propre (point 4) : chaque genre vient du calcul du cœur qui le fait — le plan de chaque
  * période lue (`readBudgetPeriod`, lu comme l'écran Plan le lit), les échéances en manque
- * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), les reprises proposées
+ * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), ceux auxquels une opération répond hors de la fenêtre (`outsideWindowFlows`, #951), les reprises proposées
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
  * virements qui peuvent devenir un ordre (`transfersToOrder`), ceux à répartir entre les tirelires de leur
  * compte (`transferSplits`, #817), les propositions que le réel tire du
@@ -20,7 +20,7 @@
  * et aucune proposition qu'elle rend ne s'applique, pas même une reprise que D12 dit automatique.
  */
 import { lectureUnie } from './copies.js';
-import type { Cents, Id, ISODate, Ledger, Operation, Tirelire } from './model.js';
+import type { Cents, Id, ISODate, Ledger, Operation, Tirelire, PlannedFlow } from './model.js';
 import { alive } from './model.js';
 import { addDays, diffDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
@@ -29,7 +29,7 @@ import { PLAN_WARNING_CODES, type Plan, type PlanWarning } from './plan.js';
 import type { ClosedAccountRef, ClosedAccountRemainder } from './comptes-clos.js';
 import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './lecture-budget.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
-import { doubtedOccurrences, missingFlows, occurrenceKey, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
+import { doubtedOccurrences, missingFlows, notReceivedFlows, occurrenceKey, outsideWindowFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal, type OutsideWindowFlow } from './matching.js';
 import { sameOperationPairs, type SamePair } from './paires.js';
 import { countedLines, liveSubOperations } from './suboperations.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
@@ -53,15 +53,18 @@ import {
   dueDateAdjustments,
   placementAdjustments,
   recurringAdjustments,
+  placementState,
   lifestyleGaps,
   type LifestyleGap,
   type DueDateAdjustmentProposal,
   type PlacementAdjustmentProposal,
   type RecurringAdjustmentProposal,
   type RefusableCorrection,
+  type CorrectionSubject,
 } from './contredits.js';
 import { ATTENDUS_AVANT, flowAdjustments, type FlowAdjustmentProposal } from './flux-contredits.js';
 import { placementText } from './balances.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Au-delà de ce nombre de jours entre la dernière opération connue et la date de lecture, l'historique est en retard. */
 const JOURS_AVANT_RETARD = 15;
@@ -288,8 +291,8 @@ export interface DueDateAdjustmentAlert extends Said, DueDateAdjustmentProposal,
   code: 'dueDateAdjustment';
 }
 
-/** Un placement que l'argent ne suit pas : le corriger (#574, points 9 à 12, D20, D38, D96). */
-export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, AdjustmentState<Extract<RefusableCorrection, { kind: 'placementAdjustment' }>> {
+/** Un placement que l'argent ne suit pas : demander à quoi il sert (#574, points 9 à 12, #930, D20, D38, D96). */
+export interface PlacementAdjustmentAlert extends Said, PlacementAdjustmentProposal, AdjustmentState<Extract<CorrectionSubject, { kind: 'placementAdjustment' }>> {
   code: 'placementAdjustment';
 }
 
@@ -428,6 +431,20 @@ export interface MissingFlowAlert extends Said, MissingFlow {
   proposals?: MissingFlowOption[];
 }
 
+/** Le geste qu'offre une occurrence à laquelle une opération répond hors de la fenêtre : la reprendre cette fois seulement (`resumeOccurrenceOnce`). */
+export interface OutsideWindowOption {
+  gesture: 'once';
+  operationId: Id;
+  /** Son nom à l'écran ; il dit laquelle, quand plusieurs répondent. */
+  label: string;
+}
+
+/** Une occurrence à laquelle une opération répond hors de la fenêtre (#951, D12) : elle ne se dit pas « non reçue ». */
+export interface OutsideWindowAlert extends Said, OutsideWindowFlow {
+  code: 'outsideWindow';
+  options: OutsideWindowOption[];
+}
+
 export type Alert =
   | StaleHistoryAlert
   | OrphanTirelireAlert
@@ -455,7 +472,8 @@ export type Alert =
   | PlanWarningAlert
   | ForecastShortfallAlert
   | CushionCutAlert
-  | MissingFlowAlert;
+  | MissingFlowAlert
+  | OutsideWindowAlert;
 
 export type AlertCode = Alert['code'];
 
@@ -491,6 +509,7 @@ export const ALERT_CODES = [
   'forecastShortfall',
   'cushionCut',
   'missingFlow',
+  'outsideWindow',
 ] as const satisfies readonly AlertCode[];
 /** Rougit à la compilation si un genre d'alerte manque à `ALERT_CODES`. */
 const _tousLesGenres: Exclude<AlertCode, (typeof ALERT_CODES)[number]> extends never ? true : never = true;
@@ -523,6 +542,10 @@ export function readPeriods(ledger: Ledger, reading: AlertReading): Period[] {
  * `only` restreint le calcul aux genres qu'on demande, dans le même ordre.
  */
 export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, reading: AlertReading, only?: readonly C[]): Array<Extract<Alert, { code: C }>> {
+  return enLecture(ledger, () => lireLesAlertes(ledger, reading, only));
+}
+
+function lireLesAlertes<C extends AlertCode = AlertCode>(ledger: Ledger, reading: AlertReading, only?: readonly C[]): Array<Extract<Alert, { code: C }>> {
   const voulu = (c: AlertCode) => !only || (only as readonly AlertCode[]).includes(c);
   const today = reading.today;
   const periods = readPeriods(ledger, reading);
@@ -553,7 +576,7 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
   out.push(...propositions.filter((a) => voulu(a.code)));
   if (voulu('recurringAdjustment')) out.push(...recurringAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
   if (voulu('dueDateAdjustment')) out.push(...dueDateAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
-  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today, reponses).map(markAnswer));
+  if (voulu('placementAdjustment')) out.push(...placementAdjustmentAlerts(ledger, today));
   if (voulu('flowAdjustment')) out.push(...flowAdjustmentAlerts(ledger, today));
   if (PLAN_WARNING_CODES.some(voulu) || voulu('forecastShortfall') || voulu('cushionCut'))
     for (const p of periods) {
@@ -562,33 +585,72 @@ export function readAlerts<C extends AlertCode = AlertCode>(ledger: Ledger, read
       if (voulu('forecastShortfall')) out.push(...forecastShortfalls(plan, reserves!));
       if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan, reponses));
     }
-  if (voulu('missingFlow')) {
+  if (voulu('missingFlow') || voulu('outsideWindow')) {
     // La correction qui nomme la seule opération reconnue dit déjà l'occurrence : un seul message (#836).
     const dites = new Set(flowAdjustments(ledger, today).flatMap((x) => (x.once ? [occurrenceKey(x.flowId, x.occurrenceDate)] : [])));
-    out.push(...missingFlowAlerts(ledger, today, periods[0]!.start).filter((m) => !dites.has(occurrenceKey(m.flowId, m.expectedDate))));
+    const parle = (m: { flowId: Id; expectedDate: ISODate }) => !dites.has(occurrenceKey(m.flowId, m.expectedDate));
+    const depuis = addDays(periods[0]!.start, -ATTENDUS_AVANT);
+    if (voulu('missingFlow')) out.push(...sayMissing(ledger, missingFlows(ledger, depuis, today).filter(parle)));
+    if (voulu('outsideWindow')) out.push(...sayOutsideWindow(outsideWindowFlows(ledger, depuis, today).filter(parle)));
   }
   return out as Array<Extract<Alert, { code: C }>>;
 }
 
 /**
  * Chaque occurrence attendue, non reçue, depuis `ATTENDUS_AVANT` jours avant `periodStart`, y compris celle dont une
- * correction du flux parle seule dans `readAlerts` : pour le bloc « Attendu, pas reconnu » du rapport, qui ne change
+ * correction du flux parle seule dans `readAlerts`, et celle à laquelle une opération répond hors de la fenêtre (#951) : pour le bloc « Attendu, pas reconnu » du rapport, qui ne change
  * pas, et pour les gestes qui y répondent (#836).
  */
 export function missingFlowAlerts(ledger: Ledger, today: ISODate, periodStart: ISODate): MissingFlowAlert[] {
+  return sayMissing(ledger, notReceivedFlows(ledger, addDays(periodStart, -ATTENDUS_AVANT), today));
+}
+
+function sayMissing(ledger: Ledger, missing: MissingFlow[]): MissingFlowAlert[] {
   const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
-  return missingFlows(ledger, addDays(periodStart, -ATTENDUS_AVANT), today).map(({ proposals, ...m }) => {
+  const charges = chargeFlowIds(ledger);
+  return missing.map(({ proposals, ...m }) => {
     const n = proposals?.length ?? 0;
     return {
       code: 'missingFlow',
       ...m,
       ...(proposals ? { proposals: proposals.map((p) => ({ ...p, operationLabel: libelles.get(p.operationId) ?? '' })) } : {}),
       message:
-        `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, n’est pas reçu : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
+        `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, ${missingWords(charges.has(m.flowId))} : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
         (n ? ` ${n > 1 ? `${n} opérations se proposent` : '1 opération se propose'} encore pour lui.` : ''),
     };
   });
 }
+
+/** Le seul message d'une occurrence à laquelle une opération répond hors de la fenêtre, et son geste (#951). */
+function sayOutsideWindow(flows: OutsideWindowFlow[]): OutsideWindowAlert[] {
+  return flows.map((m) => {
+    const plusieurs = m.operations.length > 1;
+    const dites = m.operations.map((o) => {
+      const ecart = Math.abs(o.operationAmount) - Math.abs(m.amount);
+      return `« ${o.operationLabel} » le ${shortDate(o.operationDate)}, de ${formatCents(o.operationAmount)}${o.gap === undefined ? '' : ` (${formatCents(Math.abs(ecart))} de ${ecart > 0 ? 'plus' : 'moins'} que prévu)`}`;
+    });
+    return {
+      code: 'outsideWindow',
+      ...m,
+      options: m.operations.map((o) => ({
+        gesture: 'once' as const,
+        operationId: o.operationId,
+        label: plusieurs ? `Rapprocher « ${o.operationLabel} » du ${shortDate(o.operationDate)} cette fois seulement` : 'Rapprocher cette fois seulement',
+      })),
+      message:
+        `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)} : ${plusieurs ? `${m.operations.length} opérations sont arrivées` : 'une opération est arrivée'} hors de la fenêtre, ${dites.join(' ; ')}. ` +
+        `Si ${plusieurs ? 'l’une d’elles est la bonne' : 'c’est elle'}, rapprochez-la cette fois seulement : le flux ne change pas.`,
+    };
+  });
+}
+
+/** Un flux de charge : une sortie qui n'est pas un virement entre ses comptes (#838, point 1). Il se paie, il ne se reçoit pas. */
+export const isChargeFlow = (flow: Pick<PlannedFlow, 'kind' | 'amount'>): boolean => flow.kind !== 'transfer' && flow.amount < 0;
+
+const chargeFlowIds = (ledger: Ledger): Set<Id> => new Set(ledger.plannedFlows.filter(isChargeFlow).map((f) => f.id));
+
+/** Ce qui se dit d'une occurrence attendue dont la fenêtre est close (#838, point 1). */
+const missingWords = (charge: boolean): string => (charge ? 'n’est pas encore payé' : 'n’est pas reçu');
 
 const PROPOSAL_CODES = ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'bufferFull', 'bufferSpent'] as const;
 
@@ -723,16 +785,16 @@ function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentRe
   }));
 }
 
-function placementAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): PlacementAdjustmentAlert[] {
+function placementAdjustmentAlerts(ledger: Ledger, today: ISODate): PlacementAdjustmentAlert[] {
   const noms = new Map(ledger.accounts.map((a) => [a.id, a.name]));
   const nom = (id: Id) => `« ${noms.get(id) ?? id} »`;
   return placementAdjustments(ledger, today).map((x) => ({
     code: 'placementAdjustment',
     ...x,
-    ...refusableState(r, { kind: 'placementAdjustment', tirelireId: x.tirelireId }, { kind: 'placementAdjustment', x }),
+    ...placementState(ledger, today, x),
     message:
-      `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. Il manque ${formatCents(x.amount)} sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
-      `Il vous est proposé de corriger ce placement : ${placementText(x.proposedPlacement, nom)}. Faire le virement reste possible.`,
+      `L’argent de « ${x.tirelireName} » n’est pas où son placement le veut : ${placementText(x.placement, nom)}. ${formatCents(x.amount)} sont sur ${nom(x.fromAccountId)} et devraient être sur ${nom(x.toAccountId)}, où aucun virement n’est arrivé pour elle depuis le ${shortDate(x.since)} au moins. ` +
+      `À quoi servent ces ${formatCents(x.amount)} ? S’ils restent sur ${nom(x.fromAccountId)}, le placement devient : ${placementText(x.proposedPlacement, nom)}.`,
   }));
 }
 
@@ -754,7 +816,7 @@ function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAle
     return (
       `${constate} Il vous est proposé ${change}${x.matchesOperation ? ' ; cette opération sera rapprochée de cette occurrence' : ''}.` +
       (x.standingOrder ? ` Votre banque l’exécute ${ordre ? 'à ce montant' : 'à cette date'} : le changer à la banque reste possible.` : '') +
-      (x.once ? ' Si ce n’est que cette fois, reprenez cette opération cette fois seulement : le flux ne change pas.' : ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».')
+      (x.once ? ' Si ce n’est que cette fois, rapprochez cette opération cette fois seulement : le flux ne change pas.' : ' Si ce n’est que cette fois, marquez cette opération « ponctuelle ».')
     );
   };
   return flowAdjustments(ledger, today).map((x) => ({
@@ -937,6 +999,7 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
   );
   const premiere = proposees.reduce((d, m) => (m.expectedDate < d ? m.expectedDate : d), today);
   const douteuses = new Map(proposees.length ? doubtedOccurrences(ledger, premiere, today).map((o) => [occurrenceKey(o.flowId, o.expectedDate), o]) : []);
+  const charges = chargeFlowIds(ledger);
   return proposees.map((m) => {
     const op = ops.get(m.operationId)!;
     const douteuse = m.resumedOperationId ? undefined : douteuses.get(occurrenceKey(m.flowId, m.expectedDate));
@@ -952,11 +1015,11 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
       ...(saisie ? { resumedOperationLabel: saisie.label } : {}),
       ...(douteuse ? { windowEnd: douteuse.windowEnd } : {}),
       message:
-        `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut reprendre l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
+        `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut être rapprochée de l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
         (saisie ? `, par la saisie « ${saisie.label} » qui la corrige` : '') +
         (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.') +
         (douteuse
-          ? ` Si ${douteuse.proposals!.length > 1 ? 'aucune des opérations proposées pour elle n’est' : 'cette opération n’est pas'} la bonne, « ${flowName} » du ${shortDate(m.expectedDate)} n’est pas reçu : sa fenêtre s’est close le ${shortDate(douteuse.windowEnd)}.`
+          ? ` Si ${douteuse.proposals!.length > 1 ? 'aucune des opérations proposées pour elle n’est' : 'cette opération n’est pas'} la bonne, « ${flowName} » du ${shortDate(m.expectedDate)} ${missingWords(charges.has(m.flowId))} : sa fenêtre s’est close le ${shortDate(douteuse.windowEnd)}.`
           : ''),
     };
   });

@@ -369,7 +369,7 @@ export function readDivision(ledger: Ledger, plan: Plan, t: PlanTransfer, draft:
 // ── Enregistrer ───────────────────────────────────────────────────────────────────────────────
 
 /** Un ordre vidé (#25, point 14) : arrêté la veille de `today`, ses versions suivantes comprises ; supprimé quand il n'a ni occurrence avant ce jour ni opération qui en reprenne une. */
-function arreter(ledger: Ledger, f: PlannedFlow, today: ISODate): { flows: PlannedFlow[]; removed: Id[] } {
+export function endStandingOrder(ledger: Ledger, f: PlannedFlow, today: ISODate): { flows: PlannedFlow[]; removed: Id[] } {
   const veille = addDays(today, -1);
   const out = { flows: [] as PlannedFlow[], removed: [] as Id[] };
   for (const x of withLaterVersions(ledger, f)) {
@@ -421,7 +421,7 @@ export function checkDivision(ledger: Ledger, plan: Plan, t: PlanTransfer, draft
       continue;
     }
     if (existant && o.status === 'ended') {
-      const fin = arreter(ledger, existant, plan.today);
+      const fin = endStandingOrder(ledger, existant, plan.today);
       flows.push(...fin.flows);
       removed.push(...fin.removed);
       bank.push({ kind: 'end', flowId: existant.id, name: o.name, ...label, amount: Math.abs(existant.amount) });

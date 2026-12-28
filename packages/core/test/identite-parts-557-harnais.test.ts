@@ -171,7 +171,8 @@ async function convergent(a: LedgerStore, b: LedgerStore, echange: (a: LedgerSto
   expect(soldes(avantA)).toEqual(soldes(avantB));
 }
 
-const opDe = (l: Ledger, label: RegExp) => alive(l.operations).find((o) => o.origin === 'imported' && label.test(o.label))!;
+/** L'opération de novembre, celle du relevé que le test importe : l'exemple en a de plus anciennes sous le même nom. */
+const opDe = (l: Ledger, label: RegExp) => alive(l.operations).find((o) => o.origin === 'imported' && o.date >= '2026-11-01' && label.test(o.label))!;
 
 describe('[niveau 0] #557 · 1. le même relevé, importé sur deux instances', () => {
   for (const [nom, echange] of [

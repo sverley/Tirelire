@@ -10,7 +10,7 @@
 import { needName, type Cents, type Id, type ISODate, type Ledger } from './model.js';
 import { shortDate } from './dates.js';
 import { formatCents } from './money.js';
-import { nextPeriod, type Period } from './periods.js';
+import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
 import { emptyPatch } from './matching.js';
 import { EditError } from './edit.js';
 import { bilanPeriods } from './reserves.js';
@@ -19,7 +19,7 @@ import { type CushionCut } from './propositions.js';
 import { upcomingCushionProposal } from './ajustements.js';
 import { takeFlowOnce } from './flux-contredits.js';
 import { draft } from './flux-contredits.js';
-import type { CorrectionSubject, CorrectionWrite } from './contredits.js';
+import { keepPlacement, type CorrectionSubject, type CorrectionWrite } from './contredits.js';
 import {
   acceptAdjustment,
   cutNeeds,
@@ -32,10 +32,11 @@ import {
   type AdjustmentWrite,
   type RefusableSubject,
 } from './ajustements.js';
-import type { CushionCutAlert } from './alertes.js';
+import type { CushionCutAlert, PlacementAdjustmentAlert } from './alertes.js';
 import { readRealProposals, type RealProposal } from './ecran-bilan.js';
 import { writeAdjustment, writeWithdrawnAdjustment } from './ecran-plan.js';
 import type { LedgerStore } from './store.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** Ce qui désigne une proposition, tant qu'elle se lit : son genre, et ce qu'elle concerne. */
 export function proposalKey(s: AdjustmentSubject | CorrectionSubject): string {
@@ -54,8 +55,8 @@ export interface AdjustmentReply {
 
 const introuvable = () => new EditError('Cette proposition ne se lit pas à cette date : rien n’a été écrit.');
 
-/** Répond à une proposition par l'un des gestes qu'elle offre ; `target`, la nouvelle cible de « Relever la cible ». Refusé sinon, sans rien rendre à écrire. */
-export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, gesture: AdjustmentGesture, target?: Cents): AdjustmentReply {
+/** Répond à une proposition par l'un des gestes qu'elle offre ; `target`, la nouvelle cible de « Relever la cible » ; `destination`, où va l'argent de « À autre chose » (nul : le non affecté). Refusé sinon, sans rien rendre à écrire. */
+export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, gesture: AdjustmentGesture, target?: Cents, destination?: Id | null): AdjustmentReply {
   const p = readRealProposals(ledger, today).find((x) => proposalKey(x.subject) === key);
   if (!p) throw introuvable();
   if (!p.options.some((o) => o.gesture === gesture)) {
@@ -67,12 +68,30 @@ export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, ge
   if (gesture === 'once') {
     if (p.code !== 'flowAdjustment') throw introuvable();
     const write = takeFlowOnce(ledger, today, p.flowId)!;
-    return { gesture, write, message: `L’opération « ${p.operationLabel} » du ${shortDate(p.observedDate!)} reprend « ${p.flowName} » du ${shortDate(p.occurrenceDate)}, cette fois seulement : le flux ne change pas.` };
+    return { gesture, write, message: `L’opération « ${p.operationLabel} » du ${shortDate(p.observedDate!)} est rapprochée de « ${p.flowName} » prévu le ${shortDate(p.occurrenceDate)}, cette fois seulement : le flux ne change pas.` };
+  }
+  if (gesture === 'transfer' || gesture === 'elsewhere') {
+    if (p.code !== 'placementAdjustment') throw introuvable();
+    if (gesture === 'elsewhere' && destination === undefined) throw new EditError('Choisissez où va l’argent : rien n’a été écrit.');
+    const write = keepPlacement(ledger, today, p.tirelireId, gesture === 'elsewhere' ? destination : undefined);
+    return { gesture, write, message: keptText(ledger, today, p, gesture === 'elsewhere' ? destination : undefined) };
   }
   if (gesture === 'withdraw') return { gesture, withdrawn: withdrawnAdjustmentAnswer(ledger, p.answer!.answerId) };
   if (gesture === 'refuse') return { gesture, write: refuseAdjustment(ledger, today, p.subject as RefusableSubject) };
   const write = acceptAdjustment(ledger, today, p.subject, gesture === 'raiseTarget' ? { gesture, target: target ?? NaN } : { gesture });
   return { gesture, write, message: acceptedText([{ p, write, ...(gesture === 'raiseTarget' ? { target: target! } : {}) }]) };
+}
+
+/** La phrase qui suit « je vais les virer » et « à autre chose » (#930). */
+function keptText(ledger: Ledger, today: ISODate, p: PlacementAdjustmentAlert, destination?: Id | null): string {
+  const compte = (id: Id) => `« ${ledger.accounts.find((a) => a.id === id)!.name} »`;
+  if (destination !== undefined) {
+    const vers = destination === null ? 'au non affecté' : `à « ${ledger.tirelires.find((t) => t.id === destination)!.name} »`;
+    return `${formatCents(p.amount)} de « ${p.tirelireName} » vont ${vers}, sur ${compte(p.fromAccountId)}. La saisie se retire à l’écran Opérations.`;
+  }
+  const startDay = ledger.settings.periodStartDay;
+  const revient = nextPeriod(nextPeriod(budgetPeriodContaining(today, startDay), startDay), startDay).start;
+  return `${formatCents(p.amount)} restent à virer de ${compte(p.fromAccountId)} vers ${compte(p.toAccountId)}. Si rien n’est viré, la question se reposera à partir du ${shortDate(revient)}.`;
 }
 
 /** Enregistre un geste, en entier ou pas du tout. */
@@ -99,6 +118,10 @@ const choiceOption = (p: RealProposal): AdjustmentOption | undefined => (p.answe
 
 /** Les propositions qui se cochent, et celles qui se contredisent : deux qui portent sur le même besoin. La marge sous le coussin n'en est pas : elle se lit après les autres. */
 export function readAdjustmentChoices(ledger: Ledger, today: ISODate, proposals: readonly RealProposal[] = readRealProposals(ledger, today)): AdjustmentChoice[] {
+  return enLecture(ledger, () => lireLesChoix(ledger, today, proposals));
+}
+
+function lireLesChoix(ledger: Ledger, today: ISODate, proposals: readonly RealProposal[]): AdjustmentChoice[] {
   const known = new Map(ledger.needs.map((n) => [n.id, n]));
   const tirelires = new Map(ledger.tirelires.map((t) => [t.id, t]));
   const read = proposals.map((p) => ({ key: proposalKey(p.subject), option: choiceOption(p), needs: new Set<Id>() }));

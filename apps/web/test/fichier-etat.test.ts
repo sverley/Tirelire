@@ -647,7 +647,9 @@ describe('[niveau 0] I8, C8 · harnais du registre : le fichier est un état, sy
       const ancien = paquetAncien(lignes(a, 'accounts')[0]!.id);
       const salon = relayRoomAt(a, RELAIS.url).url;
       relais.ranger(salon, 'ancien0000', await depotAncien(JSON.stringify(ancien)));
-      relais.ranger(salon, 'ancien0000', await sealMessage(a, ancien));
+      // Fermé et signé par un membre du groupe, sous son `site` : seul son format est d'avant.
+      const autre = await instance();
+      relais.ranger(salon, 'ancien0000', await sealMessage(autre, { ...ancien, site: autre.siteId }));
       const avant = JSON.stringify(etat(a));
       expect(await relaySync(a, RELAIS)).toMatchObject({ skipped: 2, pulledBundles: 0, applied: 0, conflicts: [], heard: [] });
       verifierRienEcrit(avant, JSON.stringify(etat(a)));

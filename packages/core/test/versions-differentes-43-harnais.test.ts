@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { InstanceState, LedgerStore } from '../src/index.js';
 import { JEU } from './jeu-d-essai.js';
+import { signe } from './salon-d-essai.js';
 import { ancienne, chezLAncienne, direct, DIVISEE, enLigneDeCommande, essayer, etat, fichier, intermediaire, ligne, modifie, now, operation, ouvrir, paquet, parts, poser, preparer, recente, recu, relais, remplir, SQL } from './versions-43-scene.js';
 import { version } from './versions-simulees.js';
 
@@ -155,8 +156,8 @@ describe('[niveau 0] #43 · 4. Ce qui se refuse avant toute écriture', () => {
     r.upsert('categories', { id: 'un', name: 'Un', nature: 'expense' });
     remplir(e);
     const depots = [
-      { id: 1, message: recente.coeur.exportBundle(r) },
-      { id: 2, message: exigeante.coeur.exportBundle(e) },
+      { id: 1, signed: signe(r, recente.coeur.exportBundle(r)) },
+      { id: 2, signed: signe(e, exigeante.coeur.exportBundle(e)) },
     ];
     const lu = ancienne.coeur.receiveDeposits(a, depots as never);
     expect(lu).toMatchObject({ applied: 1, tooRecent: true, skipped: 0 });

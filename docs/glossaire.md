@@ -233,10 +233,11 @@ qu'elle donne est clos (D95).
 
 ## Étiquette
 
-Ce qui classe une sous-opération. **Exclusive** — compte réel, tirelire, catégorie, personne : une
-seule valeur ; en porter plusieurs, c'est diviser le montant. **Libre** : autant qu'on veut, sans
-diviser le montant. Une sous-opération à qui il en manque une prend celle de l'opération qui la
-contient (D88).
+Ce qui classe une opération ou une sous-opération. Le **compte réel** est celle de l'opération : elle
+en a un seul, et ses sous-opérations n'en portent pas d'autre. Celles d'une sous-opération sont de deux
+sortes. **Exclusive** — tirelire, catégorie, personne : une seule valeur ; en porter plusieurs, c'est
+diviser le montant. **Libre** : autant qu'on veut, sans diviser le montant. Une
+sous-opération à qui il en manque une prend celle de l'opération qui la contient (D88).
 
 ## Personne
 
@@ -266,7 +267,10 @@ les propositions d'ajustement (D96) : acceptée ou refusée, désignée par ce q
 besoin, la tirelire en déficit, ou la période lue pour la marge sous le coussin —, avec l'ampleur de
 la proposition au geste, au-delà de laquelle, d'un pas d'arrondi des ordres, la proposition revient.
 Pour ce que le réel contredit durablement — la dotation ou le placement d'une tirelire, le montant d'une
-échéance —, seul le refus s'enregistre : l'accepter corrige le budget (#748).
+échéance —, seul le refus s'enregistre : l'accepter corrige le budget (#748). Pour le placement, la même
+ligne ne dit pas un refus mais « je vais les virer » ou « à autre chose » (#930, hypothèse en attente du
+porteur) ; la question peut alors revenir sans changer de fond, quand le virement annoncé n'est pas fait :
+à la deuxième période qui suit la réponse.
 
 ## Solde initial
 
@@ -304,16 +308,89 @@ opérations importées (D88).
 Le LLM que l'utilisateur renseigne dans l'application pour l'aider à gérer ses comptes (U10, D103) : il
 lit ce que le moteur calcule, l'explique et propose ; l'utilisateur valide. À ne pas confondre avec
 l'**assistant**, qui guide pas à pas la construction du budget, sans LLM (D40), ni avec un LLM extérieur,
-qui se sert du moteur par la ligne de commande (U9). L'application sait le renseigner, l'essayer, le
+qui se sert du moteur par la ligne de commande (U9), et peut être un **LLM admis dans le groupe**. L'application sait le renseigner, l'essayer, le
 retirer (#614) et lui parler (#615, #616). Ses mots : une **lecture**, une commande qu'il appelle et
 qui n'écrit pas ; une **proposition**, ce que rend une commande qui écrit, que l'utilisateur valide ou
 refuse ; un **échange**, une requête à son service et la réponse.
 
 ## Instance
 
-La copie d'un jeu de données sur un appareil ; les instances qui partagent les mêmes clés se
-synchronisent (I8). Un navigateur en tient plusieurs, de jeux différents, et une seule de chaque jeu (D88,
-D100).
+La copie d'un jeu de données sur un appareil ; celles d'un même groupe, approuvées et qui partagent la même clé, se
+synchronisent (I8). Chacune a une identité, propre au jeu, dont le secret ne la quitte pas (D100). Un **profil** en tient plusieurs, de jeux différents, et une seule de chaque jeu (D88,
+D100, D107).
+
+## Appareil de confiance
+
+Une instance qu'un appareil du groupe a approuvée, qui est entrée par une **passkey** du groupe, ou qui a commencé le groupe : elle lit et modifie tout le jeu, approuve et radie comme les autres.
+Tous sont égaux (D100). Un **groupe** est la liste de ces appareils, que chacun tient à côté de son fichier ; l'écran
+les montre sous « Appareils et LLM », avec les passkeys, qui en sont aussi et ne font rien d'autre qu'y faire entrer, et chaque **LLM admis dans le groupe**, qui n'est pas un appareil de confiance. Le même appareil, dans deux jeux, y est
+deux instances, à approuver dans chacun.
+
+## Approuver
+
+Faire entrer une instance dans le groupe d'un jeu : elle a demandé avec une **invitation**, les deux écrans montrent le même nombre, et un
+appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'application, il se confirme par la passkey ou le code de secours.
+
+## Radier
+
+Écarter une instance du groupe : elle ne reçoit ni n'envoie plus rien, la **clé** change, et ceux qui restent la reçoivent sans geste (D100).
+Cela ne lui reprend ni ce qu'elle a déjà reçu, ni ses copies. Approuvée de nouveau, elle revient. Une **passkey** du groupe se radie aussi : elle ne fait plus
+entrer personne, et ouvre toujours l'appareil qu'elle protège. Un appareil radié qui peut encore en donner une rentrerait par elle : on la radie avec lui.
+Un **LLM admis dans le groupe** se radie de même ; ce qu'il a écrit reste, et l'on peut encore **revenir en arrière**.
+
+## LLM admis dans le groupe
+
+Un LLM extérieur, qui travaille par la ligne de commande (U9, D105) et qu'un appareil de confiance a **approuvé** par « Autoriser un LLM » (D100). Il lit et
+modifie tout le jeu, sur une copie en clair ; il ne fait entrer ni ne radie personne, et l'on peut **revenir en arrière** sur ce qu'il a changé. Les écrans et
+les textes disent « un LLM » ; `assistant` est sa valeur dans le protocole et dans ce que rendent les commandes (`docs/synchronisation.md`, « Un
+assistant »). À ne pas confondre avec le **copilote**, qui propose dans l'application et n'est membre d'aucun groupe, ni avec l'**assistant**, sans LLM (D40).
+
+## Revenir en arrière
+
+Défaire, depuis un appareil de confiance, ce qu'un **LLM admis dans le groupe** a changé, tout ou depuis un jour, pendant 90 jours, qu'il soit encore là ou
+**radié** (D58). L'écran montre d'abord les lignes qui seront remises, retirées et laissées, puis écrit exactement cela. Une ligne que l'utilisateur a
+modifiée après lui reste. C'est une écriture ordinaire, que reçoivent les autres appareils ; elle ne s'annule pas.
+
+## Profil
+
+Ce qu'une personne tient dans l'application, sur un appareil : ses **jeux de données**, leur liste, la **clé du
+profil**, la **passkey** et le **code de secours** qui l'ouvrent (D107). Il n'existe que sur l'appareil : aucun serveur ne
+le connaît, et ni un fichier ni un échange ne le dit. L'application n'en tient qu'un et n'en parle pas (dette : le
+deuxième, avec les versions d'U6 à U8, #300). À ne pas confondre
+avec le profil d'import, qui dit comment lire un relevé (D18), avec le profil d'un navigateur, ni avec une **personne**,
+qui est une donnée du jeu.
+
+## Clé du profil
+
+Le secret qui chiffre tout ce qu'un **profil** garde sur l'appareil : 32 octets tirés au sort, que l'appareil ne garde
+que fermés par la passkey et par le code de secours (D107). À ne pas confondre avec la **clé**, celle d'un jeu de
+données, qui se partage.
+
+## Passkey
+
+La clé d'accès que garde un téléphone, un ordinateur ou un gestionnaire de mots de passe, et que l'on donne en
+déverrouillant l'appareil. Tirelire en tire un secret qui ouvre le **profil** (D107) ; celle qui n'en donne pas ne convient
+pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée. Elle fait aussi entrer un appareil neuf dans les
+groupes dont elle est membre, sans **approuver** (D100) : qui l'a y entre, tant qu'elle n'est pas **radiée**.
+
+## Trousseau
+
+Ce que les appareils d'un groupe déposent au relais, fermé par une **passkey** seule, pour qu'un appareil neuf qui la donne retrouve ses jeux : de chacun, la
+**clé** et la liste des membres, et aucune donnée. Ce n'est pas une sauvegarde (C5). À l'écran, on ne dit pas « trousseau », mais ce qu'il fait :
+« un appareil neuf retrouve ces données » (`docs/synchronisation.md`, « Entrer par une passkey »).
+
+## Code de secours
+
+Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, et les fichiers chiffrés qu'on y enregistre,
+sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
+LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5).
+
+## Verrouiller l'application
+
+Cacher tout ce qu'une page de l'application montre, jusqu'à ce que la **passkey** ou le **code de secours** ouvre de
+nouveau le **profil** : après un délai sans geste, ou sur demande (D107). Ce qui était en cours se retrouve ensuite ; une
+page qui se charge, elle, n'a encore rien ouvert. Les textes disent « Tirelire est verrouillé ». À ne pas confondre avec
+une opération *verrouillée*, que l'utilisateur a classée ou rapprochée lui-même (D22).
 
 ## Jeu de données
 
@@ -323,15 +400,23 @@ seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux 
 
 ## Clé
 
-Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a lit et modifie tout le jeu ; qui ne l'a
-pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, et se transmet par une
-invitation (D100, `docs/synchronisation.md`).
+Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a ouvre tout ce qui s'échange du jeu, et n'y est lu que s'il est du groupe ; qui ne l'a
+pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, ne se donne qu'à une instance que l'on vient
+d'**approuver**, et change quand on en **radie** une (D100, `docs/synchronisation.md`). Elle ouvre aussi les **fichiers chiffrés** enregistrés de ce jeu. À ne pas
+confondre avec la **clé du profil**, qui ne se partage pas.
+
+## Fichier chiffré
+
+Un fichier `.tirelire` : un jeu de données ou un budget JSON que l'on a enregistré, chiffré avec une clé tirée au sort pour lui
+seul (D107, `docs/format-fichier-chiffre.md`). L'ouvrent le **code de secours** ou la **passkey** du profil qui l'a enregistré, ou
+la **clé** du jeu ; la ligne de commande ne l'ouvre que par celle-ci. À ne pas confondre avec un paquet, qui s'échange et
+que seule la clé du jeu ouvre.
 
 ## Invitation
 
-Le texte, montré aussi en QR code, qui fait rejoindre un jeu de données à un autre appareil : l'identité
-du jeu, sa clé et, si on s'en sert, l'adresse du relais (D100). Elle vaut la clé : elle ne se donne qu'à
-qui l'on veut montrer les données.
+Le texte, montré aussi en QR code, avec lequel un autre appareil demande à entrer dans un jeu de données : l'identité
+du jeu, celle de qui invite, un secret qui ne sert qu'à elle et, si on s'en sert, l'adresse du relais (D100). Elle ne porte pas la clé, et ne donne accès à rien
+tant que celui qui invite n'a pas **approuvé** ; elle vaut dix minutes, pour un seul appareil.
 
 ## Compte lié
 

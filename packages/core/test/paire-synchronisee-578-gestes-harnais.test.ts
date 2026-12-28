@@ -36,6 +36,7 @@ import {
   type Operation,
 } from '../src/index.js';
 import { copiesByOperation } from '../src/copies.js';
+import { relie } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const P = 'acc-principal';
@@ -81,7 +82,7 @@ async function importer(s: LedgerStore, faits: Faits, lignes: string, coches = '
 
 /** Une base neuve : les instances en partent, et tiennent ainsi le même jeu de données (D100). */
 const NEUVE = (await LedgerStore.create({ sqlJs: SQL })).export();
-const base = (siteId: string) => LedgerStore.create({ sqlJs: SQL, bytes: NEUVE, instance: { siteId } });
+const base = (siteId: string) => relie({ sqlJs: SQL, bytes: NEUVE, instance: { siteId } });
 
 /** Chaque base : les relevés importés l'un après l'autre par une instance, puis par une autre, réunies. */
 const BASES: Array<[string, Array<[string, string?]>, Array<[string, string?]>?]> = [
@@ -179,7 +180,7 @@ describe('[niveau 1] #578 · 1, 3 et 7. les suites de gestes', () => {
 
   it('importer, synchroniser, accepter, défaire et supprimer, sur deux instances', { timeout: 60_000 }, async () => {
     const fautes: string[] = [];
-    const ouvrir = (bytes: Uint8Array, siteId: string) => LedgerStore.create({ sqlJs: SQL, bytes, instance: { siteId } });
+    const ouvrir = (bytes: Uint8Array, siteId: string) => relie({ sqlJs: SQL, bytes, instance: { siteId } });
     const vers = (de: LedgerStore, a: LedgerStore) => void importBundle(a, JSON.parse(JSON.stringify(exportBundleFor(de, undefined, 'X'))));
     const GESTES: Array<[string, (a: LedgerStore, b: LedgerStore) => unknown]> = [
       ['importer ici', (a) => importer(a, new Set(), 'A8 A12')],

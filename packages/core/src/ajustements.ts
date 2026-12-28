@@ -15,8 +15,8 @@
  *
  * Les propositions de ce que le réel contredit (`contredits.ts`, #574) — un besoin récurrent, une
  * échéance payée à un autre montant, un placement, un flux (#575) — cessent de naître quand on les accepte : l'accepter
- * n'enregistre pas de réponse. Les trois premières se refusent (#748), et leur refus est la seule réponse qu'elles ont ;
- * le flux n'offre que le geste qui l'accepte.
+ * n'enregistre pas de réponse. Les deux premières se refusent (#748). Le placement demande à quoi sert l'argent (#930) :
+ * « je vais les virer » et « à autre chose » enregistrent une réponse, qui le fait taire. Le flux n'offre que le geste qui l'accepte.
  *
  * Calculer les propositions, leurs options et leurs réponses n'écrit rien (I10) : seuls les gestes
  * rendent ce qu'il faut écrire, et l'appelant l'enregistre, comme `smoothingAnswer`.
@@ -58,12 +58,14 @@ export type AdjustmentSubject =
  * Les gestes : accepter (`accept`, ou, pour l'objectif atteint, `stop` — arrêter sa dotation — et
  * `raiseTarget` — relever sa cible), refuser, et retirer la réponse.
  */
-export type AdjustmentGesture = 'accept' | 'stop' | 'raiseTarget' | 'refuse' | 'withdraw' | 'once';
+export type AdjustmentGesture = 'accept' | 'stop' | 'raiseTarget' | 'refuse' | 'withdraw' | 'once' | 'transfer' | 'elsewhere';
 
 /** Un geste offert, avec son nom à l'écran, le même pour toute interface (principe 13). */
 export interface AdjustmentOption {
   gesture: AdjustmentGesture;
   label: string;
+  /** Pour « À autre chose » (#930) : où peut aller l'argent ; `tirelireId` nul, au non affecté. */
+  destinations?: Array<{ tirelireId: Id | null; label: string }>;
 }
 
 /** La réponse qui vaut pour une proposition (point 8). */
@@ -80,11 +82,11 @@ export interface AdjustmentAnswerState {
   withdrawable: boolean;
 }
 
-/** Ce qui se refuse (#748) : ces propositions-là, et trois de celles que le réel contredit. */
+/** Ce qui se refuse (#748) : ces propositions-là, et deux de celles que le réel contredit. */
 export type RefusableSubject = AdjustmentSubject | RefusableCorrection;
 
-/** Ce que `readAlerts` rend avec chaque proposition d'ajustement qui se refuse (point 1). */
-export interface AdjustmentState<S extends RefusableSubject = AdjustmentSubject> {
+/** Ce que `readAlerts` rend avec chaque proposition d'ajustement, le flux à part (point 1). */
+export interface AdjustmentState<S extends AdjustmentSubject | CorrectionSubject = AdjustmentSubject> {
   subject: S;
   /** L'ampleur de la proposition à la lecture (point 7). */
   magnitude: Cents;
@@ -110,10 +112,9 @@ const LIBELLES_ACCEPTER: Record<AdjustmentSubject['kind'], AdjustmentOption[]> =
   bufferFull: [{ gesture: 'accept', label: 'Arrêter la part' }],
   bufferSpent: [{ gesture: 'accept', label: 'Reprendre la part' }],
 };
-const LIBELLES_CORRIGER: Record<CorrectionSubject['kind'], string> = {
+const LIBELLES_CORRIGER: Record<Exclude<CorrectionSubject['kind'], 'placementAdjustment'>, string> = {
   recurringAdjustment: 'Adopter ce montant',
   dueDateAdjustment: 'Adopter le montant payé',
-  placementAdjustment: 'Corriger le placement',
   flowAdjustment: 'Corriger le flux',
 };
 
@@ -128,7 +129,7 @@ export interface CorrectionState {
 /** Le sujet et l'option d'un flux contredit. */
 export const correctionState = (subject: CorrectionState['subject'], label = LIBELLES_CORRIGER[subject.kind], once?: boolean): CorrectionState => ({
   subject,
-  options: [{ gesture: 'accept', label }, ...(once ? [{ gesture: 'once' as const, label: 'Reprendre cette fois seulement' }] : [])],
+  options: [{ gesture: 'accept', label }, ...(once ? [{ gesture: 'once' as const, label: 'Rapprocher cette fois seulement' }] : [])],
 });
 
 // Les noms des gestes de la réponse au manque d'une échéance (principe 13, `Manque.svelte`).
@@ -410,7 +411,7 @@ export function prepareAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentS
 
 const dejaRepondue = () => new EditError('Cette proposition a déjà une réponse : rien n’a été écrit.');
 
-const isCorrection = <S extends AdjustmentSubject | CorrectionSubject>(s: S): s is Extract<S, CorrectionSubject> => s.kind in LIBELLES_CORRIGER;
+const isCorrection = <S extends AdjustmentSubject | CorrectionSubject>(s: S): s is Extract<S, CorrectionSubject> => s.kind in LIBELLES_CORRIGER || s.kind === 'placementAdjustment';
 
 function needAndTirelire(ledger: Ledger, needId: Id): { need: Need; e: Tirelire } {
   const need = alive(ledger.needs).find((n) => n.id === needId);
@@ -547,9 +548,9 @@ function acceptContradicted(ledger: Ledger, today: ISODate, s: CorrectionSubject
   const w = acceptCorrection(ledger, today, s);
   if (s.kind === 'flowAdjustment') return w;
   const r = adjustmentReading(ledger, today);
-  const id = adjustmentSubjectAnswerId(s);
+  const id = s.kind === 'placementAdjustment' ? adjustmentAnswerId(s.kind, s.tirelireId) : adjustmentSubjectAnswerId(s);
   if (!r.answers.has(id)) return w;
-  if (standingRefusal(r, s, correctionNow(ledger, today, s)!)) throw dejaRepondue();
+  if (s.kind !== 'placementAdjustment' && standingRefusal(r, s, correctionNow(ledger, today, s)!)) throw dejaRepondue();
   return { ...w, removed: [{ key: 'adjustmentAnswers', id }] };
 }
 

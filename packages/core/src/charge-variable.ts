@@ -15,6 +15,7 @@ import { divideCents } from './money.js';
 import { indexLedger } from './balances.js';
 import { isOnce } from './depense-unique.js';
 import { occurrenceDatesById } from './correspondance.js';
+import { enLecture } from './lecture-gardee.js';
 
 /** L'écart, en jours, au-delà duquel une occurrence du flux n'est plus celle d'une échéance (D53). */
 const NEAR_DAYS = 15;
@@ -130,6 +131,10 @@ export interface VariableChargeReview {
  * échéance sans facture n'entre ni dans le payé ni dans le prévu ; sans facture payée, pas de ligne.
  */
 export function reviewVariableCharges(ledger: Ledger, asOf: ISODate): VariableChargeReview[] {
+  return enLecture(ledger, () => lireLesChargesVariables(ledger, asOf));
+}
+
+function lireLesChargesVariables(ledger: Ledger, asOf: ISODate): VariableChargeReview[] {
   const idx = indexLedger(ledger);
   const byId = new Map(alive(ledger.operations).map((o) => [o.id, o]));
   const dates = occurrenceDatesById(ledger);

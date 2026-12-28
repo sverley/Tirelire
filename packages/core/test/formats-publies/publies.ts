@@ -1,14 +1,17 @@
 /**
  * Les formats publiés (D30, D91, #821) : le seul endroit qui dit quel format chaque version numérotée a publié, à partir
  * de laquelle une référence reste due, et à partir de laquelle rien ne se retire. `docs/format-depot-sqlite.md` (« Les références des formats publiés ») dit quand
- * une ligne s'ajoute ici. Les références sont à côté : `fichier-<n>/` et `budget-<n>/`.
+ * une ligne s'ajoute ici. Les références sont à côté : `fichier-<n>/`,
+ * `budget-<n>/` et `enveloppe-<n>/`.
  */
 
-/** Une version publiée : le format de son fichier et de ses paquets, et la version de son budget JSON (absente avant #366). */
+/** Une version publiée : le format de son fichier et de ses paquets, la version de son budget JSON (absente avant #366), et celle de
+ *  l'enveloppe des fichiers chiffrés (#940) : absente, elle n'en a publié aucune, comme la `v0.5` et les précédentes. */
 export interface VersionPubliee {
   nom: string;
   fichier: number;
   budget?: number;
+  enveloppe?: number;
 }
 
 /** Une référence publiée qui n'est plus due : le code a cessé d'ouvrir ce format, pour une raison (D30, #876). */
@@ -43,6 +46,7 @@ export const PUBLIES: Publies = {
     { nom: 'v0.3', fichier: 8, budget: 5 },
     { nom: 'v0.4', fichier: 11, budget: 8 },
     { nom: 'v0.5', fichier: 17, budget: 11 },
+    { nom: 'v0.6', fichier: 17, budget: 11, enveloppe: 1 },
   ],
   premiere: 'v0.5',
   retirees: [],
@@ -57,5 +61,8 @@ export const PUBLIES: Publies = {
     'budget-11/budget.json': '9ddf72ea9832c195bc47199f995e8ffed84562998334dde4fe19e1addbd7621b',
     'budget-11/lectures.json': 'a87da50f3985a4a7a0922fcdbd79911018157b2ad5319ee19cb21a2ac19a6565',
     'budget-11/format.json': '6f2e51e369aa7e22048983e0e21e8a96acab7f3426a8b243e29beffc765e5489',
+    'enveloppe-1/jeu.tirelire': 'b25797c792845ac4acf99c6469e9efe79012dca588e59e6672e436853e534631',
+    'enveloppe-1/budget.tirelire': '1a0950072e5d75a0130f819ecdaaa5f25fdba33544ee4fcf302ab20571767407',
+    'enveloppe-1/cles.json': '45f1fc16ec8f295442c2d7d57cf975a9ce50816837e256c143ab314b90513b03',
   },
 };

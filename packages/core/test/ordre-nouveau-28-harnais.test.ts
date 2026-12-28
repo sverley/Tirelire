@@ -33,6 +33,7 @@ import {
   type PlannedFlow,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const SQL = await initSqlJs();
 const LU = '2026-09-20';
@@ -44,7 +45,7 @@ function op(id: string, date: string, amount: number, label = 'CARTE BOULANGERIE
 }
 
 function sans(...ops: Operation[]): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
   return { ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-vir-livret'), operations: [...l.operations, ...ops] };
 }
 const RELEVE = op('o-19', '2026-09-19', -euros(12));
@@ -133,7 +134,7 @@ describe('[niveau 2] #28 · le premier virement d’un ordre nouveau', () => {
   it('point 8 : depuis une autre période, la règle se lit sur la période en cours ; un ordre enregistré garde sa date', () => {
     expect(ancrage(sans(RELEVE), '2026-11-28')).toBe(SUIVANTE);
     expect(ancrage(sans(), '2026-11-28')).toBe(COURANTE);
-    const l = exampleLedger();
+    const l = exempleSansReleve();
     const avec = { ...l, operations: [...l.operations, RELEVE] };
     const { plan, t } = lire(avec);
     const enregistre = l.plannedFlows.find((f) => f.id === 'flow-vir-livret')!;

@@ -288,8 +288,8 @@ describe('[niveau 1] #546 · 3 à 7. Appliquer un budget JSON', () => {
     const ajout = await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100'], dossier);
     expect(ajout.code, ajout.erreur).toBe(0);
     expect((await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100', '--valider', ajout.json().proposal], dossier)).code).toBe(0);
-    await relierLeFichier(fichier);
     const autre = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+    await relierLeFichier(fichier, [autre]);
     const tl = autre.load().tirelires.find((t) => t.id === t1!.id)!;
     autre.upsert('tirelires', { ...tl, name: 'Changée ailleurs' });
     // Une ligne que le projet change et que le budget ne change pas (ajouté par l'auditeur).
@@ -418,7 +418,8 @@ describe('[niveau 1] #546 · 6 et 7. Un budget tenu ailleurs ; le même brouillo
     const { dossier, fichier } = await fichierInvente();
     const budget = (await jouer(['budget', fichier, '--date', DATE], dossier)).json().budget;
     budget.accounts[0].name = 'Compte renommé ailleurs';
-    // Une tirelire que seuls ses besoins désignent, retirée avec eux.
+    // Une tirelire que seuls ses besoins désignent, retirée avec eux, une fois qu'aucune catégorie ne l'a pour défaut.
+    for (const c of budget.categories) if (c.tirelire_id === 'env-divers') delete c.tirelire_id;
     const sansSesBesoins = (id: string) => JSON.stringify({ ...budget, tirelires: [], needs: budget.needs.filter((n: { tirelire_id: string }) => n.tirelire_id !== id) });
     const rang = budget.tirelires.findIndex((t: { id: string }) => !sansSesBesoins(t.id).includes(t.id));
     expect(rang).toBeGreaterThanOrEqual(0);
@@ -444,8 +445,8 @@ describe('[niveau 1] #546 · 6 et 7. Un budget tenu ailleurs ; le même brouillo
       writeFileSync(join(dossier, 'b.json'), JSON.stringify(budget));
       const ajout = await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100'], dossier);
       expect((await jouer(['ajouter-compte', fichier, '--nom', 'Compte venu d’ailleurs', '--solde', '100', '--valider', ajout.json().proposal], dossier)).code).toBe(0);
-      await relierLeFichier(fichier);
       const autre = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(fichier)) });
+      await relierLeFichier(fichier, [autre]);
       const tl = autre.load().tirelires.find((t) => t.id === budget.tirelires[1].id)!;
       autre.upsert('tirelires', { ...tl, name: 'Changée ailleurs' });
       writeFileSync(join(dossier, 'paquet.json'), (await makeBundleFile(autre, undefined, 'Ailleurs')).text);

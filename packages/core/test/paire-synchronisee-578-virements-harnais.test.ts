@@ -15,7 +15,6 @@ import {
   applyPatchToLedger,
   budgetPeriodContaining,
   computePlan,
-  exampleLedger,
   indexLedger,
   normalizeLabel,
   readDurationTotals,
@@ -31,6 +30,7 @@ import {
   type Ledger,
   type Operation,
 } from '../src/index.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const [P, V, JOUR] = ['acc-principal', 'acc-livret', '2026-10-20'];
 const IDS = ['x-d', 'x-c', 'y-d', 'y-c'] as const;
@@ -38,7 +38,7 @@ const D: [Id, Id] = ['x-d', 'y-d'];
 const C: [Id, Id] = ['x-c', 'y-c'];
 
 function quatre(verrous: number, o: { parts?: boolean; yAvant?: boolean } = {}): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
   const m = (id: (typeof IDS)[number], accountId: Id, date: string, label: string, amount: number, transferAccountId: Id, transferOperationId: Id) => {
     const state = verrous & (1 << IDS.indexOf(id)) ? 'locked' : 'reconciled';
     l.operations.push({ id, accountId, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount, state, transferAccountId, transferOperationId } as Operation);
@@ -199,7 +199,7 @@ describe('[niveau 0] #578 · 4 et 5. trois sources, plusieurs des six lignes sup
   const SIX = ['x-d', 'x-c', 'y-d', 'y-c', 'z-d', 'z-c'];
   const COTES = ['d', 'c'];
   const six = (verrous: number): Ledger => {
-    const l = exampleLedger();
+    const l = exempleSansReleve();
     for (const [i, id] of SIX.entries()) {
       const debit = id.endsWith('d');
       const label = `VIR ${debit ? 'VERS LIVRET' : 'DEPUIS COMPTE'} EXEMPLE${['', ' SEPA', ' SEPA INST'][i >> 1]}`;
@@ -281,7 +281,7 @@ describe('[niveau 2] #578 · 5. défaire l’appariement', () => {
 describe('[niveau 2] #578 · 2. la recherche des paires, bornée par la date', () => {
   it('une paire que seule la date de comptabilisation rapproche se trouve ; au-delà de trois jours, non', () => {
     for (const [comptabilisee, n] of [['2026-10-12', 1], ['2026-10-11', 0]] as const) {
-      const l = exampleLedger();
+      const l = exempleSansReleve();
       const m = (id: Id, date: string, label: string, postingDate?: string) => l.operations.push({ id, accountId: P, origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount: -5421, state: 'reconciled', ...(postingDate ? { postingDate } : {}) });
       m('a', '2026-10-15', 'CB EPICERIE EXEMPLE');
       m('b', '2026-10-01', 'Epicerie Exemple', comptabilisee);

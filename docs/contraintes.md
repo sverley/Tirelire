@@ -38,7 +38,10 @@ comme Edge y refusent les modules JavaScript et le WebAssembly chargés à part 
 ouvrir d'un double-clic devrait tout embarquer dans la page. Une page en HTTPS ne peut pas appeler
 un service en HTTP : un relais se sert en HTTPS. Une exception : un service qui tourne sur la machine
 même (`localhost`, `127.0.0.1`), que Chromium laisse appeler en HTTP, après avoir demandé à
-l'utilisateur la permission d'accéder à la machine quand la page vient d'Internet. Dans tous les cas,
+l'utilisateur la permission d'accéder à la machine quand la page vient d'Internet. `[::1]` est aussi la
+machine même, mais la règle d'une page ne sait pas nommer une adresse IPv6 : en HTTP, on y écrit
+`localhost`. La ligne de commande, qui n'a pas de règle de page, admet les mêmes adresses : ce qu'elle
+retient dans un fichier doit marcher dans l'application qui l'ouvre. Dans tous les cas,
 la page ne lit la réponse d'un service d'une autre adresse que si ce service accepte la sienne (règles
 d'origine).
 
@@ -59,7 +62,10 @@ Safari sur iPhone et iPad.* *Découle de I7, I9.*
 
 Rien ne garde de copie des données hors des appareils. Perdre un appareil, vider le navigateur ou
 désinstaller l'application efface tout ce qui n'a été ni synchronisé avec un autre appareil ni
-exporté. La sauvegarde doit donc être évidente, sans supposer que l'utilisateur y pense.
+exporté. Un appareil protégé (D107) dont la passkey et le code de secours sont perdus est perdu de
+même, et les fichiers chiffrés qu'il a enregistrés ne s'ouvrent plus que sur un autre appareil relié
+au même jeu : relier un second appareil est la sauvegarde la plus sûre. La sauvegarde doit donc être
+évidente, sans supposer que l'utilisateur y pense.
 
 *Découle de I4, I7.*
 

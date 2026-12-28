@@ -12,7 +12,7 @@ export async function simuler({ numeros = {}, changer }: { numeros?: Partial<Pic
     const schema = await import('../../src/schema.js');
     const formes = await import('../../src/formes.js');
     changer?.(schema, formes);
-    return { schema, formes, coeur: await import('../../src/index.js'), executer: (await import('../../bin/commandes.js')).executer };
+    return { schema, formes, coeur: await import('../../src/index.js'), executer: (await import('../../bin/commandes.js')).executer, recevoirLePaquet: (await import('./paquet.js')).recevoirLePaquet };
   } finally {
     vi.doUnmock('../../src/schema.js');
     vi.resetModules();

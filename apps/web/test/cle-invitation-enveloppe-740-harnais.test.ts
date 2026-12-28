@@ -8,17 +8,17 @@
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  createInvitation,
+  addMember,
+  beginGroup,
   exportBundle,
   importBundle,
-  joinWithInvitation,
+  instanceIdentity,
   keyId,
   LedgerStore,
   makeBundleFile,
   memoryTransportPair,
   noterSynchronisation,
   openMessage,
-  readInvitation,
   receiveBundleFile,
   relayAddress,
   relayRoom,
@@ -29,6 +29,7 @@ import {
 import { relaySync } from '@tirelire/core';
 import { CLE, dansSonJeu, rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
+import { faireEntrer } from './salonDEssai';
 
 const SQL = await initSqlJs();
 const RELAIS = { url: 'https://relais.exemple.invalid/t/' };
@@ -50,7 +51,7 @@ const refus = (p: Promise<unknown>) => p.then(() => 'accepté', (e: Error) => e.
 const ecrire = (s: LedgerStore, id: string, name = `Nom de ${id}`) => s.upsert('categories', { id, name, nature: 'expense' });
 const lignes = (s: LedgerStore) => s.rowsNewerThan({}).sort((x, y) => (x.t + x.id < y.t + y.id ? -1 : 1));
 const tout = (s: LedgerStore) => ({ octets: Buffer.from(s.export()).toString('base64'), instance: s.instanceState() });
-const invite = (de: LedgerStore, vers: LedgerStore) => joinWithInvitation(vers, readInvitation(createInvitation(de)));
+const invite = rejoint;
 
 const voies: Record<string, (a: LedgerStore, b: LedgerStore) => Promise<unknown>> = {
   fichier: async (a, b) => {
@@ -97,9 +98,9 @@ describe('[niveau 1] #740 · 6 et 11. les trois voies', () => {
     await voies['relais']!(a, b);
     const jumelle = await LedgerStore.create({ sqlJs: SQL, bytes: a.export(), verifier: true });
     ecrire(jumelle, 'de-la-jumelle');
-    createInvitation(jumelle);
+    beginGroup(jumelle); // le même jeu, dans un autre groupe
     await relaySync(jumelle, RELAIS);
-    invite(jumelle, a);
+    await faireEntrer(jumelle, a);
     const r = await relaySync(a, RELAIS);
     expect([r.pulledBundles, r.pushed, relais.salons.size]).toEqual([1, lignes(a).length, 2]);
     expect(lignes(a)).toEqual(lignes(jumelle));
@@ -110,7 +111,7 @@ describe('[niveau 1] #740 · 6 et 11. les trois voies', () => {
 async function deuxCles(): Promise<void> {
   const a = dansSonJeu(await garni('a'));
   const b = await ouvrir(a.export());
-  createInvitation(b);
+  beginGroup(b);
   const avant = [tout(a), tout(b)];
   const [x, y] = memoryTransportPair();
   for (const r of await Promise.all([refus(runSync(a, x)), refus(runSync(b, y))])) expect(r).toMatch(/pas la même clé/);
@@ -121,14 +122,15 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
   it('le relais ne reçoit que site et l’enveloppe, au salon dérivé de la clé ; ni la clé ni l’identité du jeu n’y paraissent', async () => {
     const a = await neuf('a');
     ecrire(a, 'courses');
-    const { key, dataset } = readInvitation(createInvitation(a));
+    beginGroup(a);
+    const [key, dataset] = [a.getLocal('dataset_key')!, a.datasetId];
     await relaySync(a, RELAIS, 'Téléphone');
     expect(relais.requetes.map((d) => [d.methode, d.url.pathname])).toEqual([['GET', `/t/r/${relayRoom(a)}`], ['POST', `/t/r/${relayRoom(a)}`]]);
     const { envelope, ...reste } = relais.requetes[1]!.corps!;
     expect([Object.keys(reste), Object.keys(envelope as Envelope).sort()]).toEqual([['site'], ['blob', 'format', 'iv', 'kid', 'v']]);
     for (const mot of [key, dataset, 'Téléphone', 'courses']) expect(JSON.stringify(relais.requetes)).not.toContain(mot);
-    // L'adresse dont l'utilisateur s'est servi entre dans l'invitation suivante.
-    expect(readInvitation(createInvitation(a)).relay).toBe(relayAddress(a));
+    // L'adresse dont l'utilisateur s'est servi se retient, pour l'invitation suivante.
+    expect(relayAddress(a)).toBe(RELAIS.url);
   });
 
   it('sans clé, rien ne part, rien ne s’écrit et aucune clé ne naît, par aucune voie', async () => {
@@ -144,7 +146,7 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
 
   it('un dépôt abîmé, ou fait avec une autre clé, se passe en le disant : rien n’en est écrit, et ce qu’il portait revient (#673)', async () => {
     const autreCle = await garni('c');
-    createInvitation(autreCle);
+    beginGroup(autreCle);
     const abimer: Array<(bon: Envelope) => unknown> = [
       (bon) => ({ ...bon, blob: bon.blob.slice(0, -2) + (bon.blob.endsWith('AA') ? 'BB' : 'AA') }),
       (bon) => ({ ...bon, iv: 'AAAAAAAAAAAAAAAA' }),
@@ -155,6 +157,7 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
       relais = new RelaisEnMemoire().brancher();
       const [a, b] = [await neuf('a'), await neuf('b')];
       ecrire(a, 'courses');
+      beginGroup(a);
       invite(a, b);
       await relaySync(a, RELAIS);
       const depot = relais.depots[0]!;
@@ -171,6 +174,8 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
   it('recevoir ne prend jamais l’identité d’un autre jeu, même vierge et avec la même clé', async () => {
     const a = dansSonJeu(await garni('a'));
     for (const v of [dansSonJeu(await neuf('v')), dansSonJeu(await garni('w'))]) {
+      // Chacun de confiance pour l'autre : seule l'identité du jeu les sépare.
+      for (const [s, autre] of [[a, v], [v, a]] as const) addMember(s, { ...instanceIdentity(autre), site: autre.siteId, name: autre.siteId, kind: 'appareil' });
       const avant = tout(v);
       expect(() => importBundle(v, exportBundle(a))).toThrow(/deux jeux/);
       expect(await refus(receiveBundleFile(v, (await makeBundleFile(a)).text))).toMatch(/deux jeux/);
@@ -184,7 +189,7 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
     const a = dansSonJeu(await garni('a'));
     const [p, q] = [JSON.parse((await makeBundleFile(a, undefined, 'Téléphone')).text), JSON.parse((await makeBundleFile(a, undefined, 'Téléphone')).text)] as [Envelope, Envelope];
     expect(Object.keys(p)).toEqual(['format', 'v', 'kid', 'iv', 'blob']);
-    expect([p.format, p.v, p.kid === q.kid, p.iv === q.iv, p.blob === q.blob]).toEqual(['tirelire-enveloppe', 1, true, false, false]);
+    expect([p.format, p.v, p.kid === q.kid, p.iv === q.iv, p.blob === q.blob]).toEqual(['tirelire-enveloppe', 2, true, false, false]);
     const lisible = JSON.stringify(p) + Buffer.from(p.blob, 'base64url').toString('latin1');
     for (const mot of ['Courses', 'Téléphone', a.datasetId, 'cat-a']) expect(lisible).not.toContain(mot);
   });
@@ -209,20 +214,20 @@ describe('[niveau 0] #740 · 1 et 7 à 10. sans la clé courante, rien ne se lit
     noterSynchronisation(b, { date: '2026-11-02', moyen: 'paquet' });
     a.upsert('categories', { id: 'plus', name: 'Plus', nature: 'expense' });
     const autreCle = await ouvrir(a.export());
-    createInvitation(autreCle);
+    beginGroup(autreCle);
     const bon = JSON.parse((await makeBundleFile(a)).text) as Envelope;
     const ABIME = /abîmé/;
     const cas: Array<[string, unknown, RegExp]> = [
       ['autre clé', JSON.parse((await makeBundleFile(autreCle)).text), /pas la même clé.*Invitez l’un depuis l’autre/],
       ['format', { ...bon, format: 'tirelire-enveloppf' }, ABIME],
       ['v', { ...bon, v: 0 }, ABIME],
-      ['v plus grand, contenu d’ici', { ...bon, v: 2 }, ABIME],
+      ['v plus grand, contenu d’ici', { ...bon, v: 3 }, ABIME],
       ['v absent', { ...bon, v: undefined }, ABIME],
       ['kid', { ...bon, kid: keyId(autreCle) }, ABIME],
       ['iv', { ...bon, iv: 'AAAAAAAAAAAAAAAA' }, ABIME],
       ['iv et blob échangés', { ...bon, iv: bon.blob, blob: bon.iv }, ABIME],
       ['blob tronqué', { ...bon, blob: bon.blob.slice(0, -4) }, ABIME],
-      ['v plus grand', { ...bon, v: 2, blob: 'AAAA' }, /version plus récente.*mettez à jour Tirelire sur cet appareil/],
+      ['v plus grand', { ...bon, v: 3, blob: 'AAAA' }, /version plus récente.*mettez à jour Tirelire sur cet appareil/],
       ['en clair', exportBundle(a), /version antérieure.*mettez à jour/],
       ['en clair, d’avant D58', { format: 'tirelire-changes', entries: [] }, /version antérieure/],
       ['message direct en clair', { type: 'hello', site: 'x' }, /version antérieure/],

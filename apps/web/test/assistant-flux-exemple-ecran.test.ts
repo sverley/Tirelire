@@ -93,6 +93,9 @@ async function retirer(nom: string) {
   const b = c?.closest('.ligne-flux')?.querySelector('button.danger') as HTMLButtonElement | null | undefined;
   expect(b, `la ligne « ${nom} » n’a pas de bouton pour la retirer`).toBeTruthy();
   await presser(b!);
+  // Un flux qui a déjà compté dans le projet demande s'il quitte aussi le passé (#721).
+  const passe = tous<HTMLButtonElement>('.question-passe button').find((x) => t(x) === 'Supprimer, passé compris');
+  if (passe) await presser(passe);
 }
 
 interface LigneEcran {
@@ -287,7 +290,7 @@ describe('#417 · #213 — l’assistant validé tel quel, sans navigateur', () 
       const v = (l: string) => entree(l)?.value ?? '';
       lus.push({
         ...surLigne,
-        fenetre: v('Fenêtre des échéances'),
+        fenetre: v('Fenêtre de dates'),
         toleranceEuros: v('Tolérance de montant (€)') === '' ? null : centimes(v('Tolérance de montant (€)')),
         tolerancePct: v('Tolérance de montant (%)') === '' ? null : Number(v('Tolérance de montant (%)')),
         motif: v('Motif de libellé'),

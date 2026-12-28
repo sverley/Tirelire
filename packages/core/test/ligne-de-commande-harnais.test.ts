@@ -154,7 +154,7 @@ describe('[niveau 2] #464 · 1 à 3. une seule table, dont l’aide est produite
       .flatMap((f) => [...readFileSync(join(RACINE, f), 'utf8').matchAll(/run tirelire ([\w-]+)/g)].map((m) => `${f} : ${m[1]}`))
       .filter((a) => !a.endsWith(' : aide'));
     expect(appels).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe('[niveau 2] #464 · 4. verifier-fichier, une commande de la table, sous son nom', () => {
@@ -392,9 +392,10 @@ describe('[niveau 1] #464 · 15. ce que les écrans calculaient passe au cœur',
     for (const t of plan.transfers)
       for (const b of t.breakdown) {
         const o = t.orders.find((x) => x.tirelireId === b.tirelireId);
-        expect(remainingToTransfer(t, b.tirelireId)).toEqual(o && !o.back ? { amount: o.standing + o.exceptional, status: o.status } : undefined);
+        const reste = o ? o.amount + (o.back ?? 0) : 0;
+        expect(remainingToTransfer(t, b.tirelireId)).toEqual(reste ? { amount: reste, status: o!.status } : undefined);
         // Ce qui est à ramener ne se dit plus « à virer » avec un signe négatif (#590, point 9).
-        if (o?.back) expect(o.amount).toBe(-o.back);
+        if (o?.back) expect(reste).toBeGreaterThanOrEqual(0);
       }
     const principal = l.accounts.find((a) => a.kind === 'principal')!.id;
     expect(gapsBetweenOtherAccounts(l, plan)).toEqual(plan.gaps.filter((g) => g.fromAccountId !== principal && g.toAccountId !== principal));

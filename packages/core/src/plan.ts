@@ -32,7 +32,7 @@ import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPer
 import { addDays, addMonths, diffDays, longDate, parseDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
 import { occurrenceDatesById } from './correspondance.js';
-import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
+import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, withOutsideWindow, type FlowOccurrence } from './matching.js';
 import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
 import { readReserves } from './reserves.js';
 import { seasonShareDates, seasonalIncome } from './saison.js';
@@ -43,6 +43,7 @@ import { countedLines, resolveShares } from './suboperations.js';
 import { transferAdvance } from './avance-virement.js';
 import { gapsWithPayments, pairGaps, readUpcomingPayments } from './retours-echeance.js';
 import { budgetDeclared, closedAccountRemainders, closedAccountUses, type ClosedAccountRef, type ClosedAccountRemainder } from './comptes-clos.js';
+import { gardeParEtat } from './lecture-gardee.js';
 
 export interface PlanFlowLine {
   flowId: Id;
@@ -458,6 +459,13 @@ const KIND_ORDER: Record<NeedKind, number> = { payout: -1, dueDate: 0, buffer: 1
  * le solde prévu des comptes et des tirelires s'y ajoute (`forecast`, D52, D88).
  */
 export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf): Plan {
+  return planDe(ledger, asOf, today);
+}
+
+/** Un même plan ne se calcule qu'une fois (#878) : ceux qui le lisent le partagent, et ne le modifient pas. */
+const planDe = gardeParEtat(calculerPlan);
+
+function calculerPlan(ledger: Ledger, asOf: ISODate, today: ISODate): Plan {
   const startDay = ledger.settings.periodStartDay;
   const period = budgetPeriodContaining(asOf, startDay);
   const upcoming = period.start > today;
@@ -660,7 +668,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
     const suivis = ordres.filter((f) => tracksOperations(ledger, f.accountId));
     const occurrences = suivis.length
       ? suivis
-          .flatMap((f) => flowOccurrences(ledger, f, period.start, period.end, today).map((o) => ({ ...o, flowId: f.id, flowName: f.name })))
+          .flatMap((f) => withOutsideWindow(ledger, f, flowOccurrences(ledger, f, period.start, period.end, today), today).map((o) => ({ ...o, flowId: f.id, flowName: f.name })))
           .sort((x, y) => x.date.localeCompare(y.date) || x.flowName.localeCompare(y.flowName, 'fr') || x.flowId.localeCompare(y.flowId))
       : undefined;
     const parOrdre = {
@@ -844,7 +852,7 @@ export function computePlan(ledger: Ledger, asOf: ISODate, today: ISODate = asOf
       principalUnallocated,
     },
     warnings,
-    ...(prevu ? { forecast: computeForecast(ledger, period, today, prevu) } : {}),
+    ...(prevu ? { forecast: computeForecast(ledger, period, today) } : {}),
   };
 }
 

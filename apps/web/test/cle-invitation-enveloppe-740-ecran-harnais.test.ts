@@ -3,8 +3,10 @@
 // Tests du codeur retenus. Au registre : `cle-invitation-enveloppe-740-harnais.test.ts`. Données inventées (D84).
 import initSqlJs from 'sql.js';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInvitation, exportBundle, joinWithInvitation, LedgerStore, makeBundleFile, readInvitation, setRelayAddress } from '@tirelire/core';
+import { currentEntryRequest, exportBundle, inviteThroughRelay, inviteToGroup, LedgerStore, makeBundleFile, readEntryInvitation } from '@tirelire/core';
 import { app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { approuverQuandIlVient, commencer, faireEntrer, relais, RELAIS } from './salonDEssai';
+import { nombre, vienne } from './groupeDEssai';
 
 const page = () => t(document.body);
 const champ = (libelle: string) => tous<HTMLLabelElement>('label').find((l) => t(l).startsWith(libelle))?.querySelector<HTMLTextAreaElement>('input, textarea');
@@ -37,38 +39,37 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
     await cliquer('Relier sans relais');
     await attendre(() => !!champ('Invitation (texte)'), 'l’invitation');
     const texte = champ('Invitation (texte)')!.value;
-    expect(readInvitation(texte).dataset).toBe(app.store.datasetId);
+    expect(readEntryInvitation(texte).dataset).toBe(app.store.datasetId);
     expect(texte).toMatch(/^http:\/\/localhost[^#]*#rejoindre=/);
-    expect(page()).toContain('Qui a cette invitation peut lire et modifier toutes ces données.');
+    expect(page()).toContain('Ce texte ne donne accès à rien sans votre approbation.');
     await cliquer('Activer un relais');
     // Le relais ne demande que son adresse, et dit ce qui partira, à côté du bouton.
     expect(tous('input[type=password], input[placeholder="identifiant secret"]')).toEqual([]);
     const carte = bouton('Activer ce relais')!.closest('.card')!;
     expect([t(carte).includes('Vos données seront déposées, chiffrées, à l’adresse http://localhost'), carte.querySelectorAll('input').length]).toEqual([true, 0]);
-    // Inviter de nouveau, même après réouverture, montre la même.
+    // Après réouverture, la même se montre encore, tant qu'elle vaut (#925).
     await rouvrirLApplication();
     await ecran('Synchronisation');
-    await cliquer('Inviter un autre appareil');
     await attendre(() => !!champ('Invitation (texte)'), 'l’invitation');
-    expect(champ('Invitation (texte)')!.value).toBe(texte);
+    const { secret, dataset } = readEntryInvitation(texte);
+    expect(readEntryInvitation(champ('Invitation (texte)')!.value)).toMatchObject({ secret, dataset });
   });
 
   it('[niveau 1] 5 et 14 · rejoindre : l’écran dit ce qui se passera, rien ne change avant le geste, et, sans relais, rien n’est envoyé', async () => {
+    const a = commencer(await autre(), 'Ordinateur');
+    const texte = await inviteThroughRelay(a, RELAIS.url, { kind: 'appareil', name: 'Ordinateur' });
     const appels = vi.fn();
     vi.stubGlobal('fetch', appels);
     await ouvrirLApplication();
     await ecran('Synchronisation');
-    const a = await autre();
-    setRelayAddress(a, 'https://relais.exemple.invalid');
     const avant = etat();
-    await coller(createInvitation(a, { name: 'Ordinateur' }));
-    expect(page()).toMatch(/n’a encore aucune donnée : il rejoindra le jeu de données de « Ordinateur »/);
+    await coller(texte);
+    expect(page()).toMatch(/Ordinateur.*n’a encore aucune donnée|n’a encore aucune donnée.*Ordinateur/);
     expect(etat()).toEqual(avant);
     expect(appels).not.toHaveBeenCalled();
     await cliquerExactement('Rejoindre sans relais');
-    await attendre(() => app.aLaCle, 'la clé');
-    await rendu();
-    expect([app.store.datasetId, app.relais, app.sansRelais, champ('Invitation reçue')!.value]).toEqual([a.datasetId, undefined, true, '']);
+    await attendre(() => !!nombre(), 'le nombre');
+    expect([currentEntryRequest(app.store)?.dataset, app.store.datasetId === a.datasetId, app.aLaCle, app.relais]).toEqual([a.datasetId, false, false, undefined]);
     expect(appels).not.toHaveBeenCalled();
   });
 
@@ -77,12 +78,12 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
     app.setSetting('periodStartDay', 5);
     await ecran('Synchronisation');
     const avant = etat();
-    const texte = createInvitation(await autre());
+    const texte = inviteToGroup(await autre(), { kind: 'appareil' });
     // Un autre jeu ne se refuse plus : il s'ouvrira à côté, et rien ne change avant le geste (#299, point 16).
     await coller(texte);
     expect(page()).toMatch(/un autre jeu de données.*s’ouvrira à côté de celui-ci, qui ne change pas/);
     expect(etat()).toEqual(avant);
-    for (const [collee, dit] of [[texte.slice(0, -4), /incomplète ou abîmée/], ['bonjour', /pas une invitation de Tirelire/]] as const) {
+    for (const [collee, dit] of [[texte.slice(0, -4), /incomplète ou abîmée/], ['bonjour', /ne vient pas de Tirelire/]] as const) {
       await coller(collee);
       expect(page()).toMatch(dit);
       expect(bouton('Rejoindre')!.disabled).toBe(true);
@@ -91,14 +92,18 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
   });
 
   it('[niveau 0] 13 · l’adresse d’une invitation mène à l’écran, rempli ; elle quitte l’adresse, et rien ne change avant « Rejoindre »', async () => {
-    const a = await autre();
-    const invitation = createInvitation(a);
+    relais.brancher();
+    const a = commencer(await autre());
+    const invitation = await inviteThroughRelay(a, RELAIS.url, { kind: 'appareil' });
     await ouvrirLApplication('/' + invitation);
     await attendre(() => app.view === 'sync', 'l’écran Synchronisation');
     expect([window.location.href.includes('rejoindre'), JSON.stringify(window.history.state ?? null).includes('rejoindre')]).toEqual([false, false]);
     expect([champ('Invitation reçue')!.value, app.store.isBlank(), app.aLaCle, app.store.datasetId === a.datasetId]).toEqual([invitation, true, false, false]);
     await cliquerExactement('Rejoindre');
-    await attendre(() => app.store.datasetId === a.datasetId, 'le jeu rejoint');
+    await vienne('En attente d’être approuvé');
+    await approuverQuandIlVient(a);
+    await vienne('Relié avec');
+    expect(app.store.datasetId).toBe(a.datasetId);
     // Dans l'application déjà ouverte, de même.
     window.location.hash = invitation;
     const historique: string[] = [];
@@ -108,7 +113,7 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
     }
     window.dispatchEvent(new Event('hashchange'));
     await attendre(() => !!champ('Invitation reçue')?.value, 'l’invitation');
-    expect([window.location.hash, page().includes('tient déjà le jeu de données')]).toEqual(['', true]);
+    expect([window.location.hash, page().includes('tient déjà ces données')]).toEqual(['', true]);
     // L'entrée de l'historique qui portait l'invitation est remplacée avant toute autre.
     expect(historique[0]).toMatch(/^replaceState \/[^#]*$/);
   });
@@ -116,14 +121,19 @@ describe('[niveau 2] #740 · l’écran Synchronisation', () => {
   it('3 · la clé reste après réouverture et restauration du même jeu ; l’exemple et « Tout effacer » l’oublient', async () => {
     await ouvrirLApplication();
     app.setSetting('periodStartDay', 5);
-    const cle = readInvitation(app.inviter()).key;
+    const cle = () => app.store.getLocal('dataset_key');
+    commencer(app.store);
+    const avant = cle();
     const copie = await app.exportBytes();
+    app.reload();
     await rouvrirLApplication();
+    expect(cle()).toBe(avant);
     await app.importFile(copie);
-    expect(readInvitation(app.inviter()).key).toBe(cle);
+    expect(cle()).toBe(avant);
     await app.loadExample();
-    expect(app.aLaCle).toBe(false);
-    expect(readInvitation(app.inviter()).key).not.toBe(cle);
+    expect([app.aLaCle, cle()]).toEqual([false, undefined]);
+    commencer(app.store);
+    expect(cle()).not.toBe(avant);
     await app.eraseAll();
     expect(app.aLaCle).toBe(false);
   });
@@ -144,12 +154,13 @@ describe('[niveau 2] #740 · 9 et 10. le paquet, dans Réglages', () => {
   it('un paquet sous enveloppe s’importe ; en clair ou d’une autre clé, il se refuse sans rien changer', async () => {
     await ouvrirLApplication();
     const a = await autre();
-    joinWithInvitation(app.store, readInvitation(createInvitation(a)));
+    commencer(a, 'Ordinateur');
+    await faireEntrer(a, app.store);
     app.reload();
     await importer((await makeBundleFile(a, undefined, 'Ordinateur')).text);
     expect(page()).toContain('Paquet de Ordinateur : 1 lignes mises à jour');
     const jumelle = await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: a.export(), verifier: true });
-    createInvitation(jumelle);
+    commencer(jumelle);
     const avant = etat();
     for (const [texte, dit] of [[JSON.stringify(exportBundle(a)), /version antérieure/], [(await makeBundleFile(jumelle)).text, /pas la même clé/]] as const) {
       await importer(texte);

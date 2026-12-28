@@ -73,6 +73,11 @@ export class SectionCategories {
   get restantes(): CategorySuggestion[] {
     return this.#c.restantes;
   }
+  /** Ce que le raccourci dit de sa catégorie : sa nature, et la parente sous laquelle elle se rangerait ici (#899). */
+  readonly ditDuRaccourci = (p: CategorySuggestion): string => {
+    const parente = this.#c.parenteIci(p);
+    return `${p.nature === 'income' ? 'revenu' : 'dépense'}${parente ? `, dans « ${parente.name} »` : ''}`;
+  };
   readonly appliquer = (p: CategorySuggestion) => this.#c.appliquer(p);
   garnir() {
     this.#c.garnir();

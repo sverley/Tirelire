@@ -17,6 +17,7 @@ import { alive, flowTirelireIds, needActive, realizedOccurrence, type Cents, typ
 import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
 import { ALL_MONTHS, budgetPeriodContaining, monthlyRhythm } from './periods.js';
 import { countedLines } from './suboperations.js';
+import { enLecture } from './lecture-gardee.js';
 
 // ── Reconnaître un revenu saisonnier ──────────────────────────────────────────────────────────
 
@@ -332,6 +333,10 @@ export function readSeason(ledger: Ledger, s: SeasonalIncome, asOf: ISODate): (S
 
 /** Les lignes du Bilan : une par revenu saisonnier dont une saison a commencé, jusqu'à la saison suivante. */
 export function reviewSeasons(ledger: Ledger, asOf: ISODate): SeasonReview[] {
+  return enLecture(ledger, () => lireLesSaisons(ledger, asOf));
+}
+
+function lireLesSaisons(ledger: Ledger, asOf: ISODate): SeasonReview[] {
   return alive(ledger.plannedFlows).flatMap((f) => {
     const s = seasonalIncome(ledger, f);
     const lue = s && readSeason(ledger, s, asOf);

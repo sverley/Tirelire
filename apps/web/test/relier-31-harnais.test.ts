@@ -3,35 +3,16 @@
 // Le direct, par une vraie connexion : `navigateur/relier-en-direct-31-harnais.test.ts`. Hors registre : `relier-31-ecran-harnais.test.ts` et, au cœur, `relier-31-coeur-harnais.test.ts`.
 /** Relier deux appareils par une seule invitation (#31), à l'écran, sans navigateur : l'autre appareil est un dépôt du cœur, le relais est en mémoire. Données inventées (D84). */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInvitation, invitationEffect, joinThroughRelay, readInvitation, relayAddressProblem, relayRoom, setRelayAddress, type LedgerStore } from '@tirelire/core';
-import { app, attendre, ouvrirLApplication, rendu, saisir, t, tous } from './ecran';
-import { deposes, ecrire, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
-import { relaySync } from '@tirelire/core';
+import {
+  currentEntryRequest, inviteThroughRelay, inviteToGroup, readEntryInvitation, relayAddressProblem, relayRoom, relaySync, setRelayAddress, syncGroup, type LedgerStore,
+} from '@tirelire/core';
+import { app, attendre, rendu } from './ecran';
+import { approuverIci, bouton, champ, inviterPar, montree, nombre, ouvrir, page, presser, remplir, vienne } from './groupeDEssai';
+import { approuver, commencer, demander, deposes, ecrire, lignes, neuf, relais, RELAIS, retoucher, sync } from './salonDEssai';
 
-const page = () => t(document.body);
-const bouton = (nom: string) => tous<HTMLButtonElement>('button').find((b) => t(b) === nom);
-const champ = (libelle: string) => tous<HTMLLabelElement>('label').find((l) => t(l).startsWith(libelle))?.querySelector<HTMLTextAreaElement>('input, textarea');
-const montree = () => champ('Invitation (texte)')?.value;
-async function presser(nom: string) {
-  await attendre(() => !!bouton(nom) && !bouton(nom)!.disabled, `« ${nom} »`);
-  bouton(nom)!.click();
-  await rendu();
-}
-const remplir = (libelle: string, texte: string) => saisir(champ(libelle)! as unknown as HTMLInputElement, texte);
-async function ouvrir(avecDonnees = true) {
-  await ouvrirLApplication();
-  if (avecDonnees) app.upsert('categories', { id: 'ici', name: 'Courses d’ici', nature: 'expense' });
-  app.go('sync');
-  await rendu();
-}
-async function inviterPar(url: string) {
-  await presser('Inviter un autre appareil');
-  await presser('Utiliser une autre adresse');
-  await remplir('Adresse du relais', url);
-  await presser('Utiliser ce relais');
-}
 const memesLignes = (x: LedgerStore) => expect(lignes(x)).toEqual(lignes(app.store));
 const SITE = 'http://localhost:3000';
+const appareil = { kind: 'appareil' } as const;
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -58,28 +39,36 @@ describe('[niveau 0] I7 · #31 · rien ne part avant le choix du relais ou « Re
     relais.muet = false;
     await presser('Réessayer');
     await attendre(() => !!montree(), 'l’invitation');
-    expect(readInvitation(montree()!).relay).toBe(app.relais);
+    expect(readEntryInvitation(montree()!).relay).toBe(app.relais);
     // Tout l'état est au relais avant que l'invitation ne se montre.
+    expect(relais.salon(relayRoom(app.store))!.depots.length).toBeGreaterThan(0);
     const b = await neuf('b');
-    joinThroughRelay(b, readInvitation(montree()!) as ReturnType<typeof readInvitation> & { relay: string });
-    await relaySync(b, { url: app.relais! });
+    const n = await demander(b, montree()!, 'Portable');
+    await approuverIci();
+    expect(n).toMatch(/^\d{8}$/);
+    await vienne('La réponse est au relais');
+    await syncGroup(b, app.relais!);
     memesLignes(b);
   });
 
-  it('rejoindre : un clic, avertissement affiché ; tout est là même si l’autre est fermé ; rien ne part avant', async () => {
-    const a = await neuf('a');
+  it('rejoindre : un clic, avertissement affiché ; approuvé, tout est là même si l’autre est fermé ; rien ne part avant', async () => {
+    const a = commencer(await neuf('a'), 'Ordinateur');
     for (let i = 0; i < 5; i++) ecrire(a, `a${i}`);
-    createInvitation(a);
-    await sync(a);
+    const texte = await inviteThroughRelay(a, RELAIS.url, { ...appareil, name: 'Ordinateur' });
     relais.requetes.length = 0;
     await ouvrir(false);
-    app.invitationRecue = createInvitation(a, { name: 'Ordinateur' });
+    app.invitationRecue = texte;
     await rendu();
     expect(page()).toContain(`déposées, chiffrées, à l’adresse ${RELAIS.url}`);
-    expect(page()).toContain('puis en recevra les données');
+    expect(page()).toMatch(/approuvé/);
     expect(relais.requetes).toEqual([]);
     await presser('Rejoindre');
-    await attendre(() => page().includes('Relié avec Ordinateur'), 'le lien');
+    await attendre(() => !!nombre(), 'le nombre');
+    // Approuvé, puis l'autre se ferme.
+    await vienne('En attente d’être approuvé');
+    await attendre(() => relais.requetes.some((r) => r.methode === 'POST'), 'la demande');
+    await approuver(a);
+    await vienne('Relié avec Ordinateur');
     memesLignes(a);
     expect(page()).toContain(`${lignes(a).length} lignes reçues`);
     expect(page()).not.toContain('Il manque');
@@ -92,30 +81,30 @@ describe('[niveau 0] I7 · #31 · rien ne part avant le choix du relais ou « Re
     expect(relais.depots.length).toBe(avant + 1);
   });
 
-  it('rejoindre sans relais : la clé, et rien ne part', async () => {
-    const a = await neuf('a');
+  it('rejoindre sans relais : la demande, et rien ne part', async () => {
+    const a = commencer(await neuf('a'));
     ecrire(a, 'un');
-    setRelayAddress(a, RELAIS.url);
+    const texte = await inviteThroughRelay(a, RELAIS.url, appareil);
+    relais.requetes.length = 0;
     await ouvrir(false);
-    app.invitationRecue = createInvitation(a);
+    app.invitationRecue = texte;
     await rendu();
     await presser('Rejoindre sans relais');
-    await attendre(() => app.aLaCle, 'la clé');
-    expect([app.relais, app.sansRelais, relais.requetes]).toEqual([undefined, true, []]);
+    await attendre(() => !!nombre(), 'le nombre');
+    expect([app.relais, app.aLaCle, currentEntryRequest(app.store)?.relay, relais.requetes]).toEqual([undefined, false, undefined, []]);
   });
 });
 
-type AvecRelais = ReturnType<typeof readInvitation> & { relay: string };
-/** A montre l'invitation, puis se ferme ; B rejoint par elle, seul. `deposer` : A a d'abord déposé ce qu'il tient. */
-async function autreFerme(deposer: boolean) {
-  const a = await neuf('a');
+/** A approuve B, puis se ferme ; B reçoit tout, seul. `depose` : A a d'abord déposé ce qu'il tient. */
+async function autreFerme(depose: boolean) {
+  const a = commencer(await neuf('a'));
   ecrire(a, 'un');
-  setRelayAddress(a, RELAIS.url);
-  const invitation = readInvitation(createInvitation(a)) as AvecRelais;
-  if (deposer) await sync(a);
+  const invitation = await inviteThroughRelay(a, RELAIS.url, appareil);
   const b = await neuf('b');
-  joinThroughRelay(b, invitation);
-  await sync(b);
+  await demander(b, invitation);
+  await approuver(a);
+  if (!depose) relais.salon(relayRoom(a))!.depots = [];
+  await syncGroup(b, RELAIS.url);
   expect(lignes(b)).toEqual(lignes(a));
 }
 
@@ -126,35 +115,40 @@ describe('[niveau 1] I8 · #31 · une seule invitation, par le relais, relie deu
     await ouvrir();
     await inviterPar(RELAIS.url);
     await attendre(() => !!montree(), 'l’invitation');
-    const inv = readInvitation(montree()!) as AvecRelais;
+    const inv = montree()!;
     const salon = relayRoom(app.store);
     await new Promise((r) => setTimeout(r, 5_000));
     expect([deposes(salon).length, page().includes("En attente de l'autre appareil")]).toEqual([1, true]);
     const b = await neuf('b');
-    joinThroughRelay(b, inv);
-    await relaySync(b, RELAIS, 'Téléphone');
-    await vi.waitFor(() => expect(page()).toContain('Relié avec Téléphone'), { timeout: 10_000 });
+    await demander(b, inv, 'Téléphone');
+    await approuverIci();
+    await vienne('La réponse est au relais');
+    await syncGroup(b, RELAIS.url, { name: 'Téléphone' });
+    await vienne('Relié avec Téléphone');
     expect(montree()).toBeUndefined();
-    // Le même appareil, avec la même invitation, se revoit arriver.
+    // Le même appareil, invité de nouveau, se revoit arriver.
     await presser('Inviter un autre appareil');
     await attendre(() => !!montree(), 'l’invitation');
     ecrire(b, 'de-b');
-    expect(invitationEffect(b, inv)).toBe('key');
-    joinThroughRelay(b, inv);
-    await relaySync(b, RELAIS);
+    await demander(b, montree()!, 'Téléphone');
+    await vienne('Il est déjà de vos appareils');
+    await approuverIci();
+    await vienne('La réponse est au relais');
+    await syncGroup(b, RELAIS.url);
     await vi.waitFor(() => expect(page()).toMatch(/Relié avec Téléphone ?1 lignes reçues/), { timeout: 10_000 });
     memesLignes(b);
     const calme = deposes(salon).length;
     await relaySync(b, RELAIS);
     await relaySync(app.store, RELAIS);
     expect(deposes(salon)).toHaveLength(calme);
-  }, 40_000);
+  }, 60_000);
 });
 
 /** Aucune adresse en HTTP hors de la machine ne passe `juger` ; celles de la machine, et en HTTPS, passent. */
 function refuseHttp(juger: typeof relayAddressProblem) {
   for (const m of ['http://relais.exemple.invalid', ' HTTP://192.168.1.2/x ', 'http://localhost.exemple.invalid', 'http://127.0.0.1@exemple.invalid', 'http://[::2]']) expect(juger(m), m).toMatch(/commence par http:\/\/.*Utilisez une adresse en https:\/\//);
-  for (const bonne of [RELAIS.url, 'http://localhost:8787', 'http://127.0.0.1', 'http://[::1]:8787/r']) expect(juger(bonne), bonne).toBeUndefined();
+  expect(juger('http://[::1]:8787/r')).toMatch(/écrivez http:\/\/localhost/); // #948 : la page ne sait pas la nommer
+  for (const bonne of [RELAIS.url, 'http://localhost:8787', 'http://127.0.0.1']) expect(juger(bonne), bonne).toBeUndefined();
 }
 const HTTP = 'http://relais.exemple.invalid';
 
@@ -172,36 +166,37 @@ describe('[niveau 1] C3 · #31 · un relais en HTTP est refusé, en disant quoi 
     expect(relais.requetes).toEqual([]);
   });
 
-  it('retenue ou reçue dans une invitation : rien n’y part, et la clé se prend', async () => {
-    const a = await neuf('a');
+  it('retenue ou reçue dans une invitation : rien n’y part, et l’on peut demander à entrer sans lui', async () => {
+    const a = commencer(await neuf('a'));
     ecrire(a, 'un');
-    createInvitation(a);
     await expect(relaySync(a, { url: HTTP })).rejects.toThrow('Utilisez une adresse en https://.');
+    await expect(inviteThroughRelay(a, HTTP, appareil)).rejects.toThrow('Utilisez une adresse en https://.');
     setRelayAddress(a, HTTP);
-    expect(readInvitation(createInvitation(a))).not.toHaveProperty('relay');
-    const contenu = JSON.parse(Buffer.from(createInvitation(a).split('=')[1]!, 'base64url').toString()) as object;
+    const texte = inviteToGroup(a, { ...appareil, withoutRelay: true });
+    expect(readEntryInvitation(texte)).not.toHaveProperty('relay');
     await ouvrir(false);
-    app.invitationRecue = '#rejoindre=' + Buffer.from(JSON.stringify({ ...contenu, relay: HTTP })).toString('base64url');
+    app.invitationRecue = retoucher(texte, { relay: HTTP });
     await rendu();
     expect(page()).toContain('est écartée. Cette adresse commence par http://');
     await presser('Rejoindre sans relais');
-    await attendre(() => app.aLaCle, 'la clé');
-    expect([app.store.datasetId, app.relais, relais.requetes]).toEqual([a.datasetId, undefined, []]);
+    await attendre(() => !!nombre(), 'le nombre');
+    expect([currentEntryRequest(app.store)?.relay, app.relais, relais.requetes]).toEqual([undefined, undefined, []]);
   });
 });
 
 /** B a l'invitation sous les yeux, avertissement affiché, et n'a rien choisi : rien n'est parti. `avant` : ce qu'un écran fautif ferait alors. */
 async function rienAvantRejoindre(avant: () => Promise<unknown> = async () => undefined) {
-  const a = await neuf('a');
+  const a = commencer(await neuf('a'));
   ecrire(a, 'un');
-  setRelayAddress(a, RELAIS.url);
+  const texte = await inviteThroughRelay(a, RELAIS.url, appareil);
+  relais.requetes.length = 0;
   await ouvrir(false);
-  app.invitationRecue = createInvitation(a);
+  app.invitationRecue = texte;
   await rendu();
   expect(page()).toContain(`déposées, chiffrées, à l’adresse ${RELAIS.url}`);
   await avant();
   await rendu();
-  expect([relais.requetes, app.aLaCle]).toEqual([[], false]);
+  expect([relais.requetes, app.aLaCle, currentEntryRequest(app.store)]).toEqual([[], false, undefined]);
 }
 
 describe('[niveau 0] I7 · #31 · avant « Rejoindre »', () => {

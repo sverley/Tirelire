@@ -39,7 +39,7 @@ beforeEach(async () => {
   Object.defineProperty(navigator, 'locks', { configurable: true, value: undefined });
   vi.spyOn(console, 'error').mockImplementation(() => undefined);
   await suivreLeProfil();
-  await ouvrirLApplication();
+  await ouvrirLApplication('/', 'sansEcrans');
 });
 
 describe('[niveau 4] #908 · après un refus', () => {
@@ -67,7 +67,7 @@ describe('[niveau 4] #908 · une autre page a protégé, ou effacé', () => {
     for (const geste of ['renommerJeu', 'retirerJeu'] as const) {
       await suivreLeProfil();
       sessionStorage.clear();
-      await ouvrirLApplication();
+      await ouvrirLApplication('/', 'sansEcrans');
       const second = await deuxJeux();
       await ouvrir('premier');
       await retenu();
@@ -80,7 +80,7 @@ describe('[niveau 4] #908 · une autre page a protégé, ou effacé', () => {
       await expect(agir()).rejects.toThrow(/Les données de cet appareil sont protégées/);
       await attendre(() => app.page === 'attente', 'l’arrêt');
 
-      await rouvrirLApplication();
+      await rouvrirLApplication('/', 'sansEcrans');
       await deverrouiller();
       const { profile } = (await p.lireLesProfils())[0]!;
       await p.effacerLeProfil(profile);
@@ -107,7 +107,7 @@ describe('[niveau 4] #908 · la page garde son jeu', () => {
     expect(app.nomDuJeu).toBe('Jeu 1');
     expect(jeuDeLaPage()).toBe('premier');
     expect(JSON.parse(listeGardee()!).dernier).toBe(second);
-    await rouvrirLApplication();
+    await rouvrirLApplication('/', 'sansEcrans');
     await deverrouiller();
     expect(app.jeu).toBe('premier');
   });

@@ -12,7 +12,8 @@ describe.each(['direct', 'fichier'])('[niveau 4] I8 · #741 · 19. ce qui attend
   it('la demande déposée puis perdue : le besoin reste et se dit, et se redépose dès qu’une autre a déposé', async () => {
     const { salon, a, b } = await unTrou();
     const c = await invite(a, 'c');
-    expect(types(salon.synchroniser(b).deposes)).toEqual(['demande']);
+    // L'entrée de C, que B a apprise, puis sa demande.
+    expect(types(salon.synchroniser(b).deposes)).toEqual(['lignes', 'demande']);
     salon.perdreLeDernier();
     await echange(voie, b, c);
     expect(awaitingRest(b)).toBe(true);

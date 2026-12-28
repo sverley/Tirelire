@@ -13,15 +13,17 @@ import * as commandes from '../bin/commandes.js';
 import * as formes from '../src/formes.js';
 import * as coeur from '../src/index.js';
 import * as schema from '../src/schema.js';
+import { dansSonJeu, rejoint, relierLeFichier } from './jeu-d-essai.js';
 import { nonPortes, tables } from './formats-publies/decrire.js';
-import type { Ecart } from './formats-publies/ecarts.js';
+import { ECARTS, type Ecart } from './formats-publies/ecarts.js';
 import { differences, type Lectures } from './formats-publies/lectures.js';
 import { PUBLIES, type Publies } from './formats-publies/publies.js';
 import { simuler } from './formats-publies/simuler.js';
+import { recevoirLePaquet } from './formats-publies/paquet.js';
 import { FICHIERS, fichierDe, jsonDe, relire, surLeDisque, verifierLesReferences, type Code, type Lecteur } from './formats-publies/verifier.js';
 
 const { FORMAT_VERSION, BUDGET_JSON_VERSION, LedgerStore } = coeur;
-const ICI: Code = { coeur, schema, formes, executer: commandes.executer };
+const ICI: Code = { coeur, schema, formes, executer: commandes.executer, recevoirLePaquet };
 let sqlJs: SqlJsStatic;
 beforeAll(async () => void (sqlJs = await initSqlJs()));
 
@@ -30,6 +32,11 @@ const octetsDe = (v: unknown) => new TextEncoder().encode(typeof v === 'string' 
 const avec = (changes: Record<string, Uint8Array | undefined>): Lecteur => (nom) => (nom in changes ? changes[nom] : surLeDisque(nom));
 /** Une référence du format 17 se fait passer pour celle d'un autre numéro. */
 const sousLeNumero = (de: string, vers: string): Lecteur => (nom) => surLeDisque(nom.startsWith(`${vers}/`) ? nom.replace(vers, de) : nom);
+/** Les versions qui ont publié cette référence, dans leur ordre. */
+const parQui = (reference: string): string[] => {
+  const [, genre, numero] = /^(\w+)-(\d+)/.exec(reference)!;
+  return PUBLIES.versions.filter((v) => v[genre as 'fichier' | 'budget' | 'enveloppe'] === Number(numero)).map((v) => v.nom);
+};
 const apresV1: Publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v1', fichier: 17, budget: 11 }] };
 
 /** Ce qu'une version de ce format ne peut pas écrire, avec sa raison ; le reste, son fichier le porte. */
@@ -75,10 +82,10 @@ describe('[niveau 0] #821 · 2 à 5. Chaque référence due se relit', () => {
     const { lecteur, avant, apres } = change(1);
     const dit = await relire(ICI, sqlJs, { lecteur });
     expect(dit).toHaveLength(2); // par le fichier, et par le paquet
-    expect(dit[0]).toContain(`v0.5 (fichier-17), le fichier · soldes · accounts[0].balance : ${avant} alors, ${apres} ici.`);
+    expect(dit[0]).toContain(`${parQui('fichier-17').join(', ')} (fichier-17), le fichier · soldes · accounts[0].balance : ${avant} alors, ${apres} ici.`);
     const voulu: Ecart = { reference: 'fichier-17', lecture: 'soldes', ou: 'accounts[0].balance', avant, apres, issue: '#0' };
     // Inscrit, il passe ; un autre qui ne se constate pas se retire.
-    expect(await relire(ICI, sqlJs, { lecteur, ecarts: [voulu, { ...voulu, avant: avant + 1 }] })).toEqual([expect.stringContaining('ne se constate plus')]);
+    expect(await relire(ICI, sqlJs, { lecteur, ecarts: [...ECARTS, voulu, { ...voulu, avant: avant + 1 }] })).toEqual([expect.stringContaining('ne se constate plus')]);
   }, 60_000);
 
   it('une ligne perdue, une valeur ou une horloge changée se nomment', async () => {
@@ -167,7 +174,7 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
       const octets = surLeDisque(nom)!.slice();
       octets[octets.length - 1]! ^= 1;
       expect(await verifier(ICI, PUBLIES, avec({ [nom]: octets })), nom).toEqual([expect.stringContaining(`${nom} a changé`)]);
-      expect(await verifier(ICI, PUBLIES, avec({ [nom]: undefined })), nom).toEqual([expect.stringMatching(new RegExp(`${nom} manque : .*publié par la v0\\.5`))]);
+      expect(await verifier(ICI, PUBLIES, avec({ [nom]: undefined })), nom).toEqual([expect.stringMatching(new RegExp(`${nom} manque : .*publié par la ${parQui(nom).join(', la ').replaceAll('.', '\\.')},`))]);
     }
   });
 
@@ -175,13 +182,13 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
     const v18 = await simuler({ numeros: { FORMAT_VERSION: 18 } });
     const sansLire17 = await simuler({ numeros: { FORMAT_VERSION: 18, FORMAT_MIN: 18, OLDEST_READ: 18 } });
     const sans17: Lecteur = (nom) => (nom.startsWith('fichier-17') ? undefined : surLeDisque(nom));
-    const suivantes = ['v0.6', 'v0.7'].map((nom) => ({ nom, fichier: 18, budget: 11 }));
+    const suivantes = ['v0.7', 'v0.8'].map((nom) => ({ nom, fichier: 18, budget: 11 }));
     const v1 = { nom: 'v1', fichier: 18, budget: 11 };
     const versions = [...PUBLIES.versions, ...suivantes];
-    const retrait = { reference: 'fichier-17', par: 'v0.7', issue: '#1', raison: 'inventée' };
+    const retrait = { reference: 'fichier-17', par: 'v0.8', issue: '#1', raison: 'inventée' };
     const du17 = async (code: Code, p: Partial<Publies>, lecteur: Lecteur = sans17) => (await verifier(code, { ...PUBLIES, ...p }, lecteur)).filter((x) => x.includes('fichier-17'));
     const manquent = Array.from({ length: 6 }, () => expect.stringMatching(/fichier-17\/.* manque/));
-    // Due tant que rien ne la retire : la v0.5 dernière publiée, suivie de deux versions d'un autre format, ou de v1.
+    // Due tant que rien ne la retire : la v0.6 dernière publiée, suivie de deux versions d'un autre format, ou de v1.
     expect(await du17(v18, {}, surLeDisque)).toEqual([]);
     for (const v of [PUBLIES.versions, versions, [...versions, v1]]) expect(await du17(sansLire17, { versions: v })).toEqual(manquent);
     // Retirée par une version d'avant v1, publiée ou en préparation, dont le code refuse ce format : elle peut partir, et v1 ne la redemande pas.
@@ -198,7 +205,7 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
       [{ ...retrait, par: 'v1.1' }, [...versions, v1], 'à partir de la v1, aucune'],
       [{ ...retrait, par: 'v1.1' }, [...versions, v1, { ...v1, nom: 'v1.1' }], 'à partir de la v1, aucune'],
       // v1 a publié le 17, et une version d'après le refuse : l'attribuer à une version d'avant v1 ne le retire pas.
-      [retrait, [...PUBLIES.versions, ...['v0.7', 'v1'].map((nom) => ({ nom, fichier: 17, budget: 11 })), { ...v1, nom: 'v1.1' }], 'publie encore ce format'],
+      [retrait, [...PUBLIES.versions, ...['v0.8', 'v1'].map((nom) => ({ nom, fichier: 17, budget: 11 })), { ...v1, nom: 'v1.1' }], 'publie encore ce format'],
     ] as const) expect(await du17(sansLire17, { versions: v, retirees: [r] }), `${r.par} ${dit}`).toEqual([...manquent, expect.stringContaining(dit)]);
     // Ce qui n'est pas la référence d'un format publié ne se retire pas.
     expect(await verifier(ICI, { ...PUBLIES, retirees: [{ ...retrait, reference: 'fichier-16' }] })).toEqual([expect.stringContaining('publié depuis la v0.5')]);
@@ -210,9 +217,9 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
     const lecteur = sousLeNumero('fichier-17', 'fichier-18');
     expect(await verifier(v18, PUBLIES, lecteur)).toEqual([]);
     expect(await verifier(v18, PUBLIES, (nom) => (nom === 'fichier-18/cle.txt' ? octetsDe('autre') : lecteur(nom)))).toEqual([]);
-    const publiee = await verifier(v18, { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.6', fichier: 18, budget: 11 }] }, lecteur);
+    const publiee = await verifier(v18, { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.7', fichier: 18, budget: 11 }] }, lecteur);
     expect(publiee).toHaveLength(FICHIERS.fichier.length);
-    expect(publiee[0]).toContain('n’a pas d’empreinte : la v0.6 a publié ce format');
+    expect(publiee[0]).toContain('n’a pas d’empreinte : la v0.7 a publié ce format');
   });
 });
 
@@ -224,7 +231,7 @@ describe('[niveau 1] #821 · 9. Avec un code dont le format serait 18', () => {
 
   it('qui ne le lit plus : le fichier rougit ; le paquet, refusé en le disant, ne rougit qu’à partir de v1', async () => {
     const v18 = await simuler({ numeros: { FORMAT_VERSION: 18, FORMAT_MIN: 18, OLDEST_READ: 18 } });
-    expect(await relire(v18, sqlJs)).toEqual([expect.stringContaining('v0.5 (fichier-17), le fichier ne s’ouvre pas')]);
+    expect(await relire(v18, sqlJs)).toEqual([expect.stringContaining(`${parQui('fichier-17').join(', ')} (fichier-17), le fichier ne s’ouvre pas`)]);
     expect(await relire(v18, sqlJs, { publies: apresV1 })).toEqual([expect.stringContaining('le fichier ne s’ouvre pas'), expect.stringContaining('le paquet ne se reçoit pas')]);
   }, 60_000);
 
@@ -248,12 +255,14 @@ describe('[niveau 0] #821 · 10. Un format plus récent, que ce code ne sait pas
     for (const verifier of [true, false]) await expect(LedgerStore.create({ sqlJs, bytes: octets, verifier })).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/mettez (l’application )?à jour/i) });
     const dossier = await mkdtemp(join(tmpdir(), 'formats-821-'));
     try {
-      const paquet = await paquetRecent();
       await writeFile(join(dossier, 'recent.sqlite'), octets);
-      await writeFile(join(dossier, 'paquet.json'), paquet);
       await writeFile(join(dossier, 'budget.json'), JSON.stringify({ ...jsonDe<object>(surLeDisque, `budget-${BUDGET_JSON_VERSION}/budget.json`), version: budgetPlus }));
       await writeFile(join(dossier, 'ici.sqlite'), fichierDe(sqlJs, FORMAT_VERSION));
       await writeFile(join(dossier, 'ici.sqlite.instance.json'), JSON.stringify({ format: 'tirelire-instance', version: FORMAT_VERSION, fichier: 'autre', instance: jsonDe(surLeDisque, `fichier-${FORMAT_VERSION}/instance.json`) }));
+      // Un membre du même groupe, dont la version est plus récente (#925).
+      const autre = dansSonJeu(await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) }));
+      await relierLeFichier(join(dossier, 'ici.sqlite'), [autre]);
+      await writeFile(join(dossier, 'paquet.json'), JSON.stringify(await coeur.sealMessage(autre, { ...coeur.exportBundle(autre), version: plus, min: plus })));
       const contenu = async () => Object.fromEntries(await Promise.all((await readdir(dossier)).sort().map(async (n) => [n, (await readFile(join(dossier, n))).toString('base64')])));
       const avant = await contenu();
       const lancer = async (...args: string[]) => {
@@ -278,19 +287,11 @@ describe('[niveau 0] #821 · 10. Un format plus récent, que ce code ne sait pas
     }
   });
 
-  async function paquetRecent(): Promise<string> {
-    const cle = new TextDecoder().decode(surLeDisque(`fichier-${FORMAT_VERSION}/cle.txt`)).trim();
-    const store = await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) });
-    store.setLocal('dataset_key', cle);
-    return JSON.stringify(await coeur.sealMessage(store, { ...coeur.exportBundle(store), version: plus, min: plus }));
-  }
-
   it('le paquet, à la réception : une instance vierge le reste', async () => {
-    const store = await LedgerStore.create({ sqlJs });
-    const cle = new TextDecoder().decode(surLeDisque(`fichier-${FORMAT_VERSION}/cle.txt`)).trim();
-    const hote = await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) });
-    coeur.joinWithInvitation(store, { dataset: hote.datasetId, key: cle });
-    await expect(coeur.receiveBundleFile(store, await paquetRecent())).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/mettez (l’application )?à jour/i) });
+    const hote = dansSonJeu(await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) }));
+    const store = rejoint(hote, await LedgerStore.create({ sqlJs }));
+    const recent = JSON.stringify(await coeur.sealMessage(hote, { ...coeur.exportBundle(hote), version: plus, min: plus }));
+    await expect(coeur.receiveBundleFile(store, recent)).rejects.toMatchObject({ reason: 'recent', message: expect.stringMatching(/mettez (l’application )?à jour/i) });
     expect(store.isBlank()).toBe(true);
   });
 });

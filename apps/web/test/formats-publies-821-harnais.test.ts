@@ -14,7 +14,7 @@ import { fichierDe, jsonDe, lignesDe, surLeDisque } from '../../../packages/core
 import { app, attendre, ecran, fixerLeJour, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication } from './ecran';
 import { poserLeJeu } from './garde';
 import { champ, donner, garde, page, retenu } from './jeuxDEssai';
-import { sqlJs } from './salonDEssai';
+import { commencer, faireEntrer, neuf, sqlJs } from './salonDEssai';
 
 // La ligne de commande lit ici le disque, comme hors d'une page.
 vi.mock('../../../packages/core/bin/machine-page', async () => ({
@@ -83,6 +83,11 @@ describe('[niveau 0] #821 · 10. Un format plus récent', () => {
 
   it('donné en fichier ou en paquet dans Réglages, il est refusé, et le projet ouvert reste tel quel', async () => {
     await rouvrirSur(fichierDe(sqlJs, FORMAT_VERSION));
+    // Un paquet ne s'importe que d'un membre du même groupe (#925).
+    commencer(app.store);
+    const autre = await neuf('aaaaaaaaaaaa');
+    await faireEntrer(app.store, autre);
+    app.reload();
     await app.ecrireMaintenant();
     await pause();
     const [tenus, avant] = [lignesDe(sqlJs, app.store.export()), await garde()];
@@ -96,9 +101,6 @@ describe('[niveau 0] #821 · 10. Un format plus récent', () => {
     await attendre(() => /mettez l’application à jour/.test(page()), 'le refus du fichier');
     await inchange();
 
-    const cle = new TextDecoder().decode(surLeDisque(reference('cle.txt'))).trim();
-    const autre = await LedgerStore.create({ sqlJs, bytes: fichierDe(sqlJs, FORMAT_VERSION) });
-    autre.setLocal('dataset_key', cle);
     const texte = JSON.stringify(await sealMessage(autre, { ...exportBundle(autre), version: FORMAT_VERSION + 1, min: FORMAT_VERSION + 1 }));
     const i = champ('Importer un paquet')!;
     Object.defineProperty(i, 'files', { configurable: true, value: [{ text: async () => texte }] });

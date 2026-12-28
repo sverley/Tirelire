@@ -11,6 +11,7 @@ const op = (id: string, plus: Partial<Operation> = {}): Operation => ({ id, acco
 
 function foyer(): Ledger {
   const l = exampleLedger();
+  l.automations = []; // l'exemple a les siens depuis #899 : le test ne suit que les deux qu'il ajoute
   l.operations.push(op('flux', { plannedFlowId: 'flow-internet', plannedDate: '2026-08-12', oneOff: true }), op('virement', { transferAccountId: 'acc-livret', oneOff: true }));
   l.subOperations.push(...['flux', 'virement'].map((o) => ({ id: `p-${o}`, operationId: o, categoryId: 'cat-enfants', share: { kind: 'variable' as const } })));
   l.automations.push(
@@ -45,9 +46,9 @@ describe('[niveau 1] #802 · point 6 — l’écran Automatismes montre avant d�
     const box = lignes.find((l) => l.includes('BOX FICTIVE flux'))!;
     expect(box).toContain('12 août 2026');
     expect(box).toContain('75,00');
-    expect(box).toMatch(new RegExp(`Avant : ${enfants}.*, dépense ponctuelle, classée Après : ${abos}.*, classée`));
+    expect(box).toMatch(new RegExp(`Avant : ${enfants}.*, dépense ponctuelle, classée automatiquement Après : ${abos}.*, classée automatiquement`));
     expect(box.split('Après')[1]).not.toContain('ponctuelle');
-    expect(lignes.find((l) => l.includes('BOX FICTIVE virement'))).toContain('Après : sans catégorie ni tirelire, classée');
+    expect(lignes.find((l) => l.includes('BOX FICTIVE virement'))).toContain('Après : sans catégorie ni tirelire, classée automatiquement');
     expect(contenu()).toBe(avant);
 
     await bouton('Annuler');

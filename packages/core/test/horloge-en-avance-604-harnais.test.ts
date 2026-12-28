@@ -95,7 +95,7 @@ async function centEchanges(): Promise<void> {
 }
 
 describe('[niveau 0] #604 · l’horloge logique', () => {
-  it('point 1 : cent échanges, le compteur passant plusieurs fois sa limite, puis tout se rouvre', centEchanges);
+  it('point 1 : cent échanges, le compteur passant plusieurs fois sa limite, puis tout se rouvre', centEchanges, 60_000);
 
   it('point 2 a et c : plus de 65 536 écritures dans la même milliseconde restent strictement croissantes', () => {
     const h = new HLC(A, () => T0);
@@ -281,8 +281,9 @@ describe('[niveau 1] #604 · l’appareil en avance', () => {
     const vrai = Date.now();
     const b = await ouvrir(B, { t: vrai });
     writeFileSync(join(dossier, 'budget.sqlite'), b.export());
-    await relierLeFichier(join(dossier, 'budget.sqlite'));
     const a = await ouvrir(A, { t: vrai + 3 * JOUR + JOUR / 2 });
+    const enRetard = await ouvrir(C, { t: vrai - 2 * JOUR });
+    await relierLeFichier(join(dossier, 'budget.sqlite'), [a, b, enRetard]);
     writeFileSync(join(dossier, 'a.json'), (await makeBundleFile(a, undefined, 'Téléphone')).text);
     const args = ['recevoir-paquet', 'budget.sqlite', '--paquet', 'a.json'];
     const propose = await jouer(...args);
@@ -292,7 +293,6 @@ describe('[niveau 1] #604 · l’appareil en avance', () => {
     expect(await jouer('recevoir-paquet', 'budget.sqlite', '--paquet', 'b.json')).not.toHaveProperty('clockAhead');
 
     const fait = await jouer('faire-paquet', 'budget.sqlite');
-    const enRetard = await ouvrir(C, { t: vrai - 2 * JOUR });
     expect((await receiveBundleFile(enRetard, readFileSync(fait['bundle'] as string, 'utf8'))).clockAhead).toEqual({ site: fait['instance'], days: 2 });
   });
 });

@@ -36,7 +36,8 @@ vérification (#355).
    coder un ajout, dis-le dans tes retours (étape 5) : c'est un nouveau tour.
 2. Compose le harnais. Pour chaque phrase du « Fait quand » qu'un test peut trancher, retiens un test
    qui la tranche : un test du codeur, que tu déplaces dans le harnais et complètes s'il le faut, ou,
-   s'il n'y en a pas, un test que tu écris. Classe chaque test retenu par la suite de questions de
+   s'il n'y en a pas, un test que tu écris ; un test fonctionnel s'appuie sur l'exemple embarqué, comme le
+   dit D108 (`docs/methodes.md`). Classe chaque test retenu par la suite de questions de
    D83 et marque son niveau. Montre rouge, sur le code de `main` ou sur une mutation ciblée du code de
    la PR, chaque test retenu au niveau 0 ou 1, et seulement ceux-là : un tel test qui ne rougit
    jamais laisse passer l'irréparable ou une promesse qui tombe. Pour un test retenu à un autre

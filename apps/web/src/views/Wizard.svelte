@@ -11,6 +11,7 @@
   puis un résumé qui ne valide qu'elle ; le reste de l'assistant est celui de l'assistant complet.
 -->
 <script lang="ts">
+  import OrigineDesRaccourcis from '../lib/OrigineDesRaccourcis.svelte';
   import { demandeEnMots, etatEnMots } from '../lib/etatOrdre';
   import { tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
@@ -33,7 +34,7 @@
   import { carteDeLOrdre, fichierAEnregistrer, ordreEnregistre, tirelireEnregistree, preparerValidation, titreDeLAssistant, type SectionAssistant } from '../lib/brouillon';
   import { direDifference, nommerDans } from '../lib/differenceAssistant';
   import OperationsReclassees from '../lib/OperationsReclassees.svelte';
-  import { saveFile } from '../lib/platform';
+  import { nomChiffre } from '../lib/fichierChiffre';
   import {
     apercuDesOperations,
     avantDeValider,
@@ -260,9 +261,29 @@
   );
 
   // --- Placement des réserves ---
-  /** Placement voulu d'une tirelire (D38) : tout sur un compte, ou rien de déclaré. */
-  function setPlacement(e: Tirelire, accountId: string) {
-    app.assistantUpsert('tirelires', tirelirePlaceeSur(e, accountId, tirelireEnregistree(app.ledger, e.id) ? undefined : { principalId: mainAccountId() }));
+  /** La valeur de l'option qui nomme plusieurs comptes : aucun identifiant de compte ne la prend. */
+  const PLUSIEURS = '*';
+  const surPlusieursComptes = (placement: Tirelire['placement']): boolean => new Set(placement.map((p) => p.accountId)).size > 1;
+  const nomsDuPlacement = (placement: Tirelire['placement']): string[] =>
+    [...new Set(placement.map((p) => p.accountId))].flatMap((id) => accounts.find((a) => a.id === id)?.name ?? []);
+  /**
+   * L'option qui nomme les comptes d'un placement sur plusieurs (#955), dans son ordre : le placement
+   * montré, ou celui qu'une réponse a remplacé, tant que tous ses comptes sont encore là.
+   */
+  function optionPlusieurs(e: Tirelire): string | undefined {
+    const origine = brouillon.placementsDorigine?.[e.id]?.placement;
+    const placement = surPlusieursComptes(e.placement) ? e.placement : origine?.every((p) => accounts.some((a) => a.id === p.accountId)) ? origine : undefined;
+    if (!placement) return undefined;
+    const noms = nomsDuPlacement(placement);
+    return noms.length > 1 ? `${noms.slice(0, -1).join(', ')} et ${noms.at(-1)}` : noms[0];
+  }
+  /** Placement voulu d'une tirelire (D38) : tout sur un compte, rien de déclaré, ou le retour à plusieurs comptes. */
+  function setPlacement(e: Tirelire, valeur: string) {
+    if (surPlusieursComptes(e.placement))
+      brouillon.placementsDorigine = { ...brouillon.placementsDorigine, [e.id]: $state.snapshot({ placement: e.placement, openingBalances: e.openingBalances }) };
+    const choix = valeur === PLUSIEURS ? brouillon.placementsDorigine?.[e.id] : valeur;
+    if (choix === undefined) return;
+    app.assistantUpsert('tirelires', tirelirePlaceeSur(e, $state.snapshot(choix), tirelireEnregistree(app.ledger, e.id) ? undefined : { principalId: mainAccountId() }));
   }
   // --- Ordres permanents déjà posés chez la banque (D60) : ce qu'ils exécutent est un fait, le seul montant qui s'enregistre ---
   const ordres = $derived(ordresMontres(app.assistantLedger, mainAccountId(), app.asOf));
@@ -347,7 +368,7 @@
   let apercuOuvert = $state(false);
 
   /**
-   * Enregistre le brouillon sur l'appareil, en budget JSON version 2, nommé avec la date (#379,
+   * Enregistre le brouillon sur l'appareil, en budget JSON version 2, chiffré (#905), nommé avec la date (#379,
    * point 5) : rien n'est validé, rien ne quitte l'appareil (I7).
    */
   let enregistrement = $state('');
@@ -355,8 +376,10 @@
     const json = budgetDefiniEnJson(fichierAEnregistrer(app.ledger, $state.snapshot(brouillon)));
     const nom = nomDuBrouillon(todayISO());
     try {
-      await saveFile(nom, new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n'), 'application/json');
-      enregistrement = `Brouillon enregistré sur cet appareil : ${nom}. Rien n’est validé.`;
+      const remis = await app.remettre(nom, new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n'), await app.clesPourFermer());
+      enregistrement = remis
+        ? `Brouillon enregistré sur cet appareil : ${nomChiffre(nom)}. Il est chiffré : votre passkey ou votre code de secours l’ouvre. Rien n’est validé.`
+        : 'Le brouillon n’a pas été enregistré.';
     } catch {
       enregistrement = 'Le brouillon n’a pas pu être enregistré sur cet appareil.';
     }
@@ -396,7 +419,7 @@
 
 {#if !valide && step !== 'intro' && step !== 'accounts' && !(sectionOuverte && step === 'summary')}
   <div class="stats">
-    <div class="stat"><div class="v num pos">{money(totals.incomes)}</div><div class="k">Revenus par période</div></div>
+    <div class="stat"><div class="v num pos">{money(totals.incomes)}</div><div class="k">Revenus prévus</div></div>
     <div class="stat"><div class="v num">{money(-totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
     <div class="stat"><div class="v num">{money(totals.requested)}</div><div class="k">À mettre de côté</div></div>
     <div class="stat"><div class="v num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div><div class="k">Marge</div></div>
@@ -411,10 +434,10 @@
       où elles arrivent, le compte pique du nez — alors que la dépense était prévisible.
     </p>
     <p>
-      Une <strong>tirelire</strong> est une réserve pour une de ces dépenses. Vous mettez un peu de côté
+      Une <strong>tirelire</strong> met de l'argent de côté pour une de ces dépenses. Vous en mettez un peu
       à chaque paie, et l'argent est là le jour venu. Tirelire calcule combien : une facture de 1 200 €
       par an, c'est 100 € par mois. L'argent ne bouge pas de votre compte — la tirelire dit seulement
-      quelle part est déjà réservée, et ce qui reste vraiment disponible.
+      quelle part est déjà mise de côté, et ce qui reste vraiment disponible.
     </p>
     <p class="muted small">
       Les questions qui suivent préparent ce budget : il n’est enregistré que lorsque vous le validez,
@@ -427,13 +450,13 @@
   </div>
   <p class="muted small">
     Vous avez enregistré un budget (JSON) ?
-    <button class="btn small" onclick={() => app.go('importBudget')}>Reprendre un budget (JSON)</button>
+    <button class="btn small" onclick={() => app.go('importBudget')}>Importer un budget (JSON)</button>
   </p>
 {:else if step === 'income'}
   <h2>Qu'est-ce qui rentre, et quand ?</h2>
   <SectionRevenusCharges s={sectionFlux} genre="income" />
 
-  <h3>Découpage du budget</h3>
+  <h3>Début de la période budgétaire</h3>
   <p class="muted small">
     Une période budgétaire n'est pas forcément le mois calendaire. Beaucoup de foyers la font
     commencer au jour de leur paie, pour savoir si l'argent tient jusqu'à la prochaine.
@@ -469,7 +492,7 @@
   <h2>Que voulez-vous mettre de côté ?</h2>
   <SectionTirelires s={section} genre="savings" cartes={section.parTirelire('savings')} />
 {:else if step === 'categories'}
-  <h2>Comment classer vos dépenses et vos rentrées ?</h2>
+  <h2>Comment classer vos dépenses et vos revenus ?</h2>
   <SectionCategories s={sectionCategories} />
 {:else if step === 'accounts'}
   <h2>Vos comptes en banque</h2>
@@ -522,7 +545,7 @@
     <div class="card accent">
       <p style="margin:0">
         Tout est finançable, et il vous reste <strong>{money(totals.margin)}</strong> par période une fois
-        les réserves mises de côté.
+        l'argent de vos tirelires mis de côté.
       </p>
     </div>
   {:else}
@@ -536,7 +559,7 @@
   {/if}
 
   <div class="card">
-    <div class="row"><div class="label">Revenus prévus{#if resume.revenusEnReserve}<span class="sub num">Mis en réserve : {money(resume.revenusEnReserve.total)} ({resume.revenusEnReserve.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num pos">{money(totals.incomes)}</div></div>
+    <div class="row"><div class="label">Revenus prévus{#if resume.revenusEnReserve}<span class="sub num">Mis de côté : {money(resume.revenusEnReserve.total)} ({resume.revenusEnReserve.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num pos">{money(totals.incomes)}</div></div>
     <div class="row"><div class="label">Charges fixes{#if resume.chargesPayeesParTirelires}<span class="sub num">Payé par des tirelires : {money(resume.chargesPayeesParTirelires.total)} ({resume.chargesPayeesParTirelires.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num">{money(totals.fixedCharges)}</div></div>
     <div class="row"><div class="label">Dotations ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
     <div class="row"><div class="label">Couvert par les revenus</div><div class="num">{money(totals.funded)}</div></div>
@@ -597,6 +620,7 @@
           </button>
         {/each}
       </div>
+      <OrigineDesRaccourcis />
     {/if}
   {/if}
 
@@ -641,7 +665,7 @@
       Le Plan détaille période par période ce qu'il faut mettre de côté et les virements à faire.
       Dans Configuration, vous pouvez affiner ce que l'assistant a créé : les besoins de chaque
       tirelire et leurs priorités de financement, la ventilation des dépenses par catégorie. L'import d'un relevé
-      rapprochera ensuite vos opérations réelles de ce budget.
+      vous permettra ensuite de comparer vos opérations réelles à ce budget.
     </p>
     <div class="actions">
       <button class="btn primary" onclick={() => app.switchTab('plan')}>Voir le plan</button>
@@ -679,8 +703,9 @@
         <select style="max-width:55%;min-width:0" onchange={(ev) => setPlacement(e, (ev.currentTarget as HTMLSelectElement).value)}>
           <option value="" selected={e.placement.length === 0}>Peu importe</option>
           {#each comptesOuDort(app.assistantLedger, e, app.asOf) as a}
-            <option value={a.id} selected={e.placement[0]?.accountId === a.id}>{a.name}</option>
+            <option value={a.id} selected={!surPlusieursComptes(e.placement) && e.placement[0]?.accountId === a.id}>{a.name}</option>
           {/each}
+          {#if optionPlusieurs(e)}<option value={PLUSIEURS} selected={surPlusieursComptes(e.placement)}>{optionPlusieurs(e)}</option>{/if}
         </select>
       </div>
     </div>

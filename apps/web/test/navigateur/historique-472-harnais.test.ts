@@ -30,7 +30,8 @@ function projet(): Ledger {
   ]);
   l = applyPatchToLedger(l, w.patch);
   l = { ...l, shortfallAnswers: [...l.shortfallAnswers, w.answer] };
-  l.automations.push({ id: 'auto-courses', name: 'Courses du supermarché, un nom assez long pour la ligne', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } });
+  // Celui-ci seul : l'exemple a les siens depuis #899.
+  l.automations = [{ id: 'auto-long', name: 'Courses du supermarché, un nom assez long pour la ligne', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } }];
   return l;
 }
 
@@ -130,7 +131,7 @@ describe.skipIf(!navigateur)('#472 · l’historique à 375 px', () => {
     expect(await cliquer(page, 'Saisie manuelle')).toBe(true);
     await pause();
     const saisie = await mesurer(page, CROIX);
-    expect(saisie.h1).toBe('Saisie');
+    expect(saisie.h1).toBe('Saisie manuelle');
     expect(saisie.cibles).toBeGreaterThanOrEqual(3);
     expect(saisie.texte).toContain('lissage décidé · 3 parts');
     expect(saisie.defile).toBeLessThanOrEqual(saisie.largeur);

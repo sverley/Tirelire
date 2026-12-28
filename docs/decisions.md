@@ -95,11 +95,12 @@ cœur reste indépendant.
 
 ### D08 · Stockage : tables SQLite, un état
 
-Les tables SQLite (sql.js en WebAssembly, persisté dans IndexedDB, exportable en un fichier)
-sont la vérité, et le fichier n'est qu'un état : chaque ligne porte l'horloge de sa dernière
-écriture, et rien ne garde ce qu'elle a remplacé (D58). Suppressions logiques (`deletedAt`) ; ce
-qui se recalcule ne se stocke pas. Le journal d'événements comme stockage, les CRDT génériques et
-la blockchain ont été examinés et écartés (`docs/synchronisation.md`).
+Les tables SQLite (sql.js en WebAssembly, persisté dans IndexedDB, chiffré quand l'appareil est
+protégé (D107), exportable en un fichier, chiffré aussi) sont la vérité, et le fichier n'est qu'un état : chaque
+ligne porte l'horloge de sa dernière écriture, et rien ne garde ce qu'elle a remplacé (D58).
+Suppressions logiques (`deletedAt`) ; ce qui se recalcule ne se stocke pas. Le journal
+d'événements comme stockage, les CRDT génériques et la blockchain ont été examinés et écartés
+(`docs/synchronisation.md`).
 
 ### D09 · Deux familles d'identifiants
 
@@ -408,6 +409,26 @@ proposition (fenêtre close, compte connu au-delà) se signale avec elle : le me
 j'en suis » la montre, « à confirmer », avec les opérations proposées et « Confirmer », sauf ce que le Bilan dit déjà
 (occurrence d'ordre permanent, correction du flux qui nomme la même opération). Ni l'état ni les soldes ne changent.
 
+Amendé le 28 décembre 2026 (#951) : une opération arrivée hors de la fenêtre ne laisse pas dire « non reçue » l'occurrence
+qu'elle paie. Elle y **répond** quand, ensemble : elle est importée, du compte et du sens du flux ; elle peut encore
+reprendre une occurrence — ni verrouillée, ni « ponctuelle », ni déjà rapprochée — ; le motif du flux la reconnaît ; elle est
+datée au plus tard à la date de lecture, hors de la fenêtre, à quinze jours au plus de la date prévue ; aucune autre occurrence
+non reçue du flux n'est plus proche d'elle ; elle ne se propose à aucune autre occurrence. Son montant ne compte pas : un écart
+hors de la tolérance se dit avec elle. L'occurrence, la dernière du flux ou une plus ancienne, ne se dit plus « non
+reçue » : un seul message la nomme, avec chaque opération qui y répond, la plus proche d'abord, et offre de la reprendre cette
+fois seulement (D96). Quand la correction du flux la nomme et offre ce geste, elle parle seule. Son état ne change pas : l'opération n'est ni
+pointée ni proposée, l'occurrence n'est pas « à confirmer », et ni les soldes ni le rapport ne changent. Cela remplace,
+ci-dessus, « les deux se disent “non reçues” » : l'opération paie l'occurrence dont elle est la plus proche, et l'autre seule se dit
+« non reçue ». Quinze jours sont la demi-période d'un flux mensuel : au-delà, l'opération est plus près d'une autre
+occurrence, ou d'un autre fait. Ce qu'écarte l'hypothèse d'avant : seule la dernière occurrence échappait au « non reçu » à
+tort, qui revenait le mois suivant, et un montant hors de la tolérance le laissait dire aussitôt.
+
+Amendé le même jour (#951, sur #952) : quand plusieurs opérations se proposent pour une occurrence d'un flux sans motif, celles
+que le motif d'un autre flux vivant, du même compte et du même sens, reconnaît viennent après les autres, quelle que soit leur
+note, dans ce que les calculs retiennent comme dans l'ordre des options. Un libellé que l'utilisateur a donné à un autre flux dit
+plus sûrement d'où vient l'opération qu'une date ou un montant proches. Chacune reste proposée, aucune n'est rapprochée d'office ;
+une opération seule à se proposer se propose comme avant.
+
 ### D13 · Nom de code « Tirelire »
 
 Une tirelire par objectif, chacune avec son solde. Le nom public se décidera plus tard.
@@ -427,8 +448,35 @@ qui la transmet et l'enveloppe, la même en direct, par relais et par fichier ; 
 à saisir (#740) ; changer la clé, pour exclure quelqu'un, et le dire à l'ancien salon (#742) ; le contrat du
 relais, le même sur les deux, qui efface ce qu'il garde et ne perd rien (#673) ; la mise en relation (#31).
 
+Amendé le 26 décembre 2026 (#913) : le relais efface aussi à la demande, et borne la place qu'il prend. Qui connaît
+le salon peut l'effacer : il tient la clé, et lit et modifie déjà tout le jeu (D100) ; rien ne s'y perd, puisque
+les appareils gardent les données. Arrêter le relais le propose, sans l'imposer. « Changer la clé »
+ferme l'ancien salon, d'un seul geste : il n'y reste que l'annonce, et il refuse pour toujours tout dépôt et tout effacement ;
+la personne écartée, qui le connaît encore, ne peut donc ni cacher l'annonce, ni recevoir ce qu'un appareil gardé y déposerait. Un salon garde 100 Mio au plus, le relais 2 Gio, et au-delà de 1 Gio il
+n'ouvre plus de salon neuf : un dépôt de trop se refuse, sans rien effacer. Écartés : effacer de soi-même
+le plus ancien dépôt à la limite, qui contredirait les 90 jours d'I8 ; limiter par adresse internet, qui ferait
+garder une trace des utilisateurs.
+
+Amendé le 27 décembre 2026 (#921, #925) : inviter, approuver et radier remplacent l'invitation qui portait la clé et « Changer la clé ». L'invitation
+ne donne que de quoi demander à entrer ; la clé part, fermée pour le nouveau seul, quand un appareil du groupe l'approuve.
+Radier change la clé et ferme l'ancien salon comme ci-dessus, et l'annonce porte la clé neuve à ceux qui restent : ils continuent sans
+nouvelle invitation. Chaque message est signé, et ne se lit que d'un membre. Un jeu relié avant n'échange plus tant que ses appareils ne
+sont pas approuvés, une fois chacun : garder l'ancien échange laisserait deux protocoles côte à côte, et des appareils qu'on ne pourrait pas radier.
+
+Amendé le 27 décembre 2026 (#942) : le cœur n'a plus que cet échange, dans un groupe. De l'ancien ne restent que ce que lit et écrit la mise à jour
+d'un jeu relié avant — les dépôts qui attendent dans son salon, l'annonce qui le ferme, le fichier fermé avec sa clé — et de quoi reconnaître une
+application d'avant, pour dire de la mettre à jour (`docs/synchronisation.md`, « La mise à jour d'un jeu d'avant le groupe »).
+
+Amendé le 28 décembre 2026 (#927) : fait aussi, un appareil neuf entre par une passkey du groupe. Ce qui le lui permet, le trousseau, est déposé
+dans un salon à part, que seule la passkey fait retrouver, par le même contrat du relais, qui l'efface comme le reste (`docs/synchronisation.md`,
+« Entrer par une passkey »).
+
+Amendé le 28 décembre 2026 (#965) : un jeu relié avant le groupe, dont un autre appareil a changé la clé, attend toujours que celui-ci l'invite. S'il
+est perdu, l'utilisateur le dit, par un geste à part, et le groupe commence d'ici, avec ce que cet appareil tient ; l'appareil retrouvé se fait
+approuver ici, et rapporte ce qu'il avait écrit. L'application ne le devine jamais : elle ne sait pas si l'autre appareil est perdu.
+
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
-passe par lui, et non par un direct mis en relation par le salon : qui rejoint a tout, même si l'autre s'est fermé.
+passe par lui, et non par un direct mis en relation par le salon : une fois approuvé, qui rejoint a tout, même si l'autre s'est fermé.
 Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
 `http://` hors de la machine est refusé, puisqu'un navigateur ne l'appellerait pas (C3, #67).
 
@@ -810,6 +858,10 @@ alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retir�
 n'est plus lue qu'à cette occasion. L'écart entre deux instances de versions différentes se tolère
 selon D100 (`format_min`).
 
+Le fichier chiffré (D107) porte sa propre version, celle de son enveloppe (`docs/format-fichier-chiffre.md`), à part de celle de ce
+qu'il porte : une version plus grande se refuse en demandant la mise à jour, et ce qu'une version publiée a enregistré reste ouvert,
+sous la même règle que le fichier (#940).
+
 Trois nombres le disent (#43), tous des versions du format : celle qui s'écrit, la plus ancienne qui suffit
 pour lire et modifier ce qui est écrit, et la plus ancienne qui se lit sans conversion. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
 `v1`, la dernière ne bouge plus. Une version plus grande que celle de l'application ne refuse donc rien à elle
@@ -951,6 +1003,23 @@ plafond de position.
 Amendé le 25 décembre 2026 (#12) : une part qui vise un compte clos ne place rien, et le reste du placement se
 lit comme si elle n'y était pas (D56).
 
+Amendé le 25 décembre 2026 (#514) : **les tirelires d'un compte se reprennent sur le compte principal**, en un
+geste, depuis l'écran Comptes ou la ligne de commande. Le geste se propose pour tout autre compte qu'un compte
+tiers (D04), tant qu'il y reste une tirelire placée ou un retour à répartir ; rien ne le signale ailleurs.
+
+- **Ce qui s'écrit**, d'un seul tenant et après l'avoir montré, pour ce que l'utilisateur garde coché : la part
+  de chaque tirelire sur ce compte passe au compte principal, et ses autres parts ne changent pas ; chaque virement
+  confirmé de ce compte vers le compte principal que rien ne répartit reprend à sa tirelire ce qu'elle tient sur
+  ce compte, jamais plus, et la facture qu'il rembourse va à cette tirelire ; un ordre permanent que le budget
+  ne demande plus s'arrête la veille, ou se supprime s'il n'a pas de passé (D60).
+- **Ce qui ne se réécrit pas** : l'histoire. Les virements vers ce compte gardent leurs parts, et l'argent qui y
+  dort encore y reste, à ramener (D20, D52), jusqu'à ce qu'il soit viré. Ni montant, ni dotation, ni besoin, ni
+  catégorie ne change, et aucun solde de départ ne se déduit : sur un compte au solde inconnu, ce qui est à
+  ramener se dit d'après les seuls virements.
+- **Le geste vaut « je vais les virer »** pour l'argent d'une tirelire reprise qui dort encore sur ce compte (D96,
+  « À quoi sert l'argent », #930 ; hypothèse en attente du porteur) : la question ne se pose pas aussitôt, et se
+  repose seule si rien n'est viré.
+
 ### D39 · Une règle s'appelle un automatisme, et se crée depuis la recherche
 
 Le mot « règle » laissait croire à une contrainte ; ce sont des automatismes, qu'on ajoute et
@@ -1077,6 +1146,19 @@ Un texte qui nomme le champ ou son formulaire sans proposer de valeur (« Nom du
 l'exemple désigne. Les dates de validité d'une ligne de l'exemple ne sont jamais des valeurs de
 départ : un formulaire d'ajout les laisse vides, et elles n'arrivent qu'avec la ligne elle-même, par
 son raccourci ou en recopiant ses aides (#655).
+
+**Les soldes proposés sont ceux de l'exemple au début de sa période en cours**, avant sa dotation :
+celui de chaque compte, et ce qui est « Déjà de côté » dans chaque tirelire. Ils se calculent sur
+l'exemple et ne sont écrits nulle part ; ses soldes initiaux sont plus anciens, son passé importé les
+a fait bouger (ajouté le 27 décembre 2026, #898).
+
+Amendé le 27 décembre 2026 (#899) : une **sous-catégorie** se propose avec sa parente, et la garde une fois
+acceptée ; quand la parente n'est pas parmi les catégories de celui qui l'ajoute, elle s'ajoute sans parente. Ce
+qu'une tirelire a **déjà de côté** se propose compte par compte (D19) ; s'il manque l'un de ces comptes chez celui
+qui l'ajoute, le tout va, sans rien perdre, sur le compte par défaut de son placement. Retirer un compte dans
+l'assistant ne perd rien non plus : ce qu'une tirelire qu'il crée a de côté sur ce compte, qu'il soit encore dans son
+placement ou non, va sur le compte par défaut du placement qui lui reste et s'ajoute à ce qui y est, sans toucher à ses
+montants sur les autres comptes.
 
 **Rouvrir l'assistant ne doit rien casser.** Les propositions ne s'offrent que sur un projet vierge —
 aucune tirelire, aucun besoin, aucun flux, aucun compte en plus du principal. Les opérations ne
@@ -1373,6 +1455,10 @@ pas la même chose : `internal`, l'argent était déjà chez nous et change de t
 était mauvaise, le patrimoine est inchangé ; `external`, un cadeau, un remboursement, une vente — le
 foyer a été sauvé du dehors, et le budget permanent ne peut pas compter dessus.
 
+Quand une saisie fait passer de l'argent d'une tirelire à une autre ou au non affecté (« à autre chose »,
+D96, #930), la part qui quitte la tirelire porte la même qualification, `internal`, que celle qui arrive :
+ni l'une ni l'autre n'est une dépense, un revenu ou une opération à classer.
+
 Deux usages en découlent.
 
 **Le bilan les écarte de ses moyennes.** Sans cela un cadeau de 300 € gonflerait le revenu moyen et
@@ -1478,8 +1564,8 @@ ni tester ce que produit un budget qui change, sinon en fabriquant des données 
 porte maintenant six, choisis pour couvrir les quatre formes que prend un changement — une révision
 déjà faite, une révision à venir, une ligne qui apparaît, une ligne qui s'arrête :
 
-- *Divers et sorties* passé de 300 à 250 € au 28 août : la version close se lit encore et ne dote
-  plus rien ;
+- *Divers et sorties* passé de 300 à 250 € au 28 août : la version close se lit encore ; elle a doté
+  les périodes d'avant et ne dote plus rien depuis (amendé le 27 décembre 2026, #898) ;
 - *Alimentation* de 900 à 950 € à partir de la période de novembre ;
 - *Cours de piano*, besoin qui apparaît en novembre sur une tirelire qui n'en portait qu'un (D28) ;
 - *Salaire* de 3 400 à 3 550 € à la paie de novembre (flux clos, successeur daté) ;
@@ -1718,6 +1804,23 @@ Amendé le 23 décembre 2026 (#682) : une charge fixe à qui l'on donne une tire
 place quand rien ne changerait à ce qu'une période close compte directement, ni à ce qu'une tirelire y paie (D96).
 L'application le dit avant et après le geste.
 
+Amendé le 27 décembre 2026 (#898) : l'exemple garde aussi un passé importé et un mois en cours. Le relevé du
+compte principal y couvre sept périodes closes, du 28 janvier au 27 août 2026, où chaque occurrence d'un flux est
+rapprochée, chaque opération classée ou verrouillée ; puis le début de la période en cours, dont deux à quatre
+dépenses courantes restent à traiter. Les opérations saisies des comptes tiers y restent. Les comptes ont, au
+27 août, les soldes de l'analyse.
+
+Amendé le 27 décembre 2026 (#899) : la liste gardée s'étend aux **opérations** et aux **genres d'alerte**.
+`test/exemple-complet.test.ts` nomme chaque capacité que l'exemple montre — des automatismes, des
+sous-catégories, une dépense ventilée, la catégorie donnée par la banque, une tirelire sur deux comptes, des
+virements dont les deux côtés sont enregistrés, une opération prévue à confirmer et la correction de flux qui en
+naît, des opérations prévues en attente, une série que le budget ne connaît pas, de quoi lire un Bilan — : la
+retirer de l'exemple y fait rougir un test dont le titre la nomme. Le même fichier déclare chaque genre d'alerte
+(`ALERT_CODES`), montré par l'exemple ou absent avec sa raison ; un genre nouveau oblige donc à choisir. De
+trois à cinq opérations restent à traiter, dont le loyer du mois. Les 500 € d'« Épargne de précaution » que
+garde le compte principal font qu'au 27 août il a 500 € de plus que dans l'analyse, et le « Livret A » 500 € de
+moins ; le budget est le même.
+
 Au passage, trois restes du renommage de D42 (« l'tirelire ») dans deux libellés d'interface et un
 titre de test.
 ### D54 · Un nombre garde sa police, pas son insécabilité
@@ -1952,10 +2055,9 @@ des paquets change.
 Une ligne modifiée des deux côtés sans que l'un ait vu la version de l'autre est un **conflit** :
 les deux instances retiennent la même version, la plus récente, et la synchronisation qui le
 détecte montre à l'utilisateur la ligne, la version retenue et l'écartée (I10, principe 4). Une
-suppression contre une modification en est un. Le conflit est résolu sans être gardé, ni dans le
-fichier ni à côté : c'est au protocole de ne pas en laisser passer un sans le montrer. Ce qu'on abandonne : l'historique des valeurs
-remplacées — un « annuler » futur passera par un journal séparé, régénérable pour le présent, qui
-ne touchera pas à ce format — et la preuve de chaîne, superflue pour un foyer sur relais chiffré.
+suppression contre une modification en est un. Le conflit est résolu sans être gardé dans le
+fichier, ni à côté, sauf avec un LLM : c'est au protocole de ne pas en laisser passer un sans le montrer. Ce qu'on abandonne : l'historique des valeurs
+remplacées, hors ce qu'un LLM remplace, et la preuve de chaîne, superflue pour un foyer sur relais chiffré.
 La granularité par cellule a été chiffrée et écartée : elle alourdit chaque ligne pour des
 conflits que l'usage ne produit pas.
 
@@ -1971,8 +2073,10 @@ usage (I3) :
 - **Ce qui décrit une instance reste à l'instance.** Son identité, son horloge, ce qu'elle sait des
   autres, les secrets et curseurs du relais, le réglage du copilote et sa clé (D103), et ce qui ne
   concerne qu'elle ne voyagent ni par la synchronisation ni dans un fichier : l'application les garde à
-  côté du fichier. Deux instances ouvertes depuis le même fichier sont deux
-  instances, qui convergent sans perte. Ouvrir un fichier sans l'état que l'on gardait de lui, une
+  côté du fichier, chiffrés comme lui quand l'appareil est protégé (D107). Une exception, entre les membres d'un
+  groupe (D100, #921) : l'identité publique d'une instance et son nom voyagent dans leurs messages, hors du jeu et du fichier ; le secret de
+  cette identité, jamais. Deux instances ouvertes
+  depuis le même fichier sont deux instances, qui convergent sans perte. Ouvrir un fichier sans l'état que l'on gardait de lui, une
   restauration comprise, donne une nouvelle instance, qui sait ce que disent les lignes du fichier (#741) :
   sous l'ancienne identité, sa première écriture ferait croire qu'elle a tout ce qu'elle avait écrit après la
   sauvegarde, et synchroniser ne le lui rendrait plus. Ainsi, synchroniser ne perd rien de ce que les
@@ -1983,9 +2087,10 @@ usage (I3) :
   main ; celle qui la perd enregistre ce qu'elle a reçu, le dit aussi et s'arrête. Aucune n'enregistre
   par-dessus un état plus récent que celui qu'elle a lu, même là où le navigateur ne sait pas dire
   qu'une autre page est ouverte. La règle porte sur l'instance : deux pages peuvent en ouvrir deux
-  différentes, quand le navigateur en tient plusieurs (D88) (#593).
+  différentes, quand le navigateur en tient plusieurs (D88), du même jeu dans deux profils compris (D107) (#593).
 - **Le format se dit.** Le fichier et chaque paquet portent leur format et sa version ; un format
-  inconnu est refusé sans rien perdre ni écrire (D30, C8).
+  inconnu est refusé sans rien perdre ni écrire (D30, C8). Chiffrer le fichier, là où l'appareil le garde ou
+  quand on l'enregistre, ne change pas ce format : c'est une enveloppe autour de lui (D107).
 
 Le format d'état ne reprend pas celui du journal : le produit n'a pas encore d'utilisateur, et un
 fichier au format du journal est refusé comme tout format inconnu. Le format parle le vocabulaire du
@@ -2034,6 +2139,13 @@ Amendé le 25 décembre 2026 (#224) : l'application montre un conflit avant d'é
 contient un, rien ne s'écrit ni ne s'apprend tant que l'utilisateur n'a pas vu la version retenue et l'écartée ;
 interrompue avant, la synchronisation suivante le retrouve d'elle-même, sans que rien ait été gardé. L'utilisateur ne
 choisit pas : la plus récente reste retenue. La ligne de commande rend les conflits avec le résultat de la commande.
+
+Amendé le 28 décembre 2026 (#924, #926) : **ce qu'un LLM d'un groupe remplace se garde 90 jours** (D100), sur chaque appareil de confiance,
+à côté du fichier et jamais dedans, conflit compris : la version que le LLM a écartée, ou celle de lui qui l'a été. C'est l'« annuler »
+borné à ce qu'un LLM écrit, sans toucher à ce format ; perdu, il ne fait perdre que le retour. **Revenir en arrière** se calcule sur l'appareil, se
+montre — ce qui sera remis, retiré, laissé, et pourquoi —, puis s'écrit exactement ou pas du tout. C'est une écriture ordinaire, avec son
+horloge, qui voyage comme les autres et ne s'annule pas : elle ne demande ni passkey ni code, comme une correction à la main. Ce que l'utilisateur
+a modifié après le LLM reste entier. Le détail est dans `docs/synchronisation.md`, « Un assistant ».
 
 Amendé le 22 décembre 2026 (#568) : une ventilation — les parts d'un même niveau d'une opération (D27, D88) —
 se fusionne entière. Écrite des deux côtés sans que l'un ait vu l'écriture de l'autre, et différente,
@@ -2214,14 +2326,19 @@ quand il se lit, le motif de paiement de ce virement, sans ce qui varie (D95), a
 quand un débit importé vers une autre contrepartie porte le même ; sinon, la contrepartie d'un champ
 `POUR:` ou `VERS:` ; sinon, le motif que propose un automatisme (D39). Une même personne reçoit des
 virements pour plusieurs raisons : à qui l'on vire ne distingue pas l'ordre, pour quoi l'on vire, si
-(#873).
+(#873). Avant d'enregistrer un ordre fait d'opérations importées, l'application montre les autres
+opérations déjà importées que son motif reconnaît, et ce qui leur arriverait ; l'utilisateur corrige
+le motif s'il le veut (#874).
 
 Le jeu d'exemple porte l'ordre, et le porte **décalé** : la banque vire 600 €, le budget en demande
-650, si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
+655 depuis le matelas (D98), si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
 saisir — un ordre déjà juste n'aurait rien appris. L'écart grandit encore en janvier, quand
-l'épargne de précaution reprend la mensualité du crédit (D51). Aucune opération ne lui correspond :
+l'épargne de précaution reprend la mensualité du crédit (D51). ~~Aucune opération ne lui correspond :
 l'exemple n'importe aucun relevé, et lui en donner une retrancherait 600 € de ce que le plan
-demande, alors que ce plan est celui de l'analyse au centime près.
+demande, alors que ce plan est celui de l'analyse au centime près~~ — amendé le 27 décembre 2026
+(#898) : la banque l'exécute chaque mois, et ses opérations importées le rapprochent, celle du
+28 août comprise. Ce que le budget demande n'en dépend pas (D96) ; seul ce qui reste à virer baisse,
+à 90 € en septembre.
 
 L'assistant propose l'ordre permanent de l'exemple comme un ordre déjà posé chez la banque, là où il
 demande où dort chaque tirelire, à côté de ce que son budget demande pour ce compte ; l'utilisateur
@@ -2354,11 +2471,15 @@ avec lui.
 un flux). Un flux n'est pas une opération : sans date ni montant total, c'est un automatisme qui en
 génère. Un automatisme est une sélection et des actions (D23, D39) ; celui d'un flux a en plus une
 récurrence, qui produit les opérations prévues, une par occurrence, et sa sélection, la seule,
-reconnaît l'opération bancaire qui réalise chacune et la rapproche (D24). Un virement interne porte
-le compte de l'autre côté ; quand les deux côtés ont chacun leur opération — prévus, corrigés, ou
-importés des deux relevés —, ce sont deux opérations, une par compte, appariées (D58). Les
-opérations bancaires et saisies s'enregistrent, avec ce que l'utilisateur décide sur elles ; une
-opération prévue se calcule depuis
+reconnaît l'opération bancaire qui réalise chacune et la rapproche (D24). Un virement interne est une
+seule opération, qui porte le compte de l'autre côté, tant qu'un seul des deux côtés a la sienne — un
+seul des deux relevés est importé, par exemple ; quand les deux côtés ont chacun leur
+opération — prévus, corrigés, ou importés des deux relevés —, ce sont deux opérations, une par
+compte, appariées (D58). Importées, chacune garde le montant, la date et le libellé de son relevé, et
+les deux ne se fondent pas en une : le relevé de chaque compte se retrouve ligne à ligne, l'identité
+d'une ligne vient de son relevé (D09), et les deux côtés n'ont pas forcément la même date ni le même
+libellé. Les opérations bancaires et saisies s'enregistrent, avec ce que l'utilisateur décide sur
+elles ; une opération prévue se calcule depuis
 son flux à chaque lecture, ne s'enregistre jamais, et se désigne par son flux et sa date. C'est la
 règle de D57 : se fige ce que la banque a fait et ce que l'utilisateur a validé, jamais une photo de
 ce que le budget prévoit. Une opération prévue n'est pas une hypothèse : calculée depuis un flux
@@ -2425,19 +2546,18 @@ classement n'est à choisir, et aucune des deux n'en rapproche déjà une import
 Deux paires qui sont les deux côtés d'un même virement, quand accepter l'une réécrit une ligne de l'autre, ne s'y
 acceptent pas ensemble : le résultat dépendrait de l'ordre.
 
-**Les étiquettes.** Une étiquette classe une sous-opération. Le compte réel, la tirelire, la
-catégorie et la personne sont des étiquettes **exclusives** : une seule valeur par sous-opération ;
-en porter plusieurs, c'est diviser le montant, et une somme par valeur ne compte jamais deux fois le
-même euro. Les étiquettes **libres** ne sont pas exclusives : autant qu'on veut, sans diviser le
+**Les étiquettes.** Une étiquette classe une opération ou une sous-opération. Le compte réel est
+l'étiquette de l'**opération** : elle en a un seul, et ses sous-opérations n'en portent pas d'autre.
+La tirelire, la catégorie et la personne sont les étiquettes **exclusives** des sous-opérations : une
+seule valeur par sous-opération ; en porter plusieurs, c'est diviser le montant, et une somme par
+valeur ne compte jamais deux fois le même euro. Les étiquettes **libres** ne sont pas exclusives : autant qu'on veut, sans diviser le
 montant ; chacune compte le montant entier. Une sous-opération à qui il manque une étiquette sur un
 axe prend celle de l'opération qui la contient, de proche en proche ; une ventilation posée à un
 niveau vaut, en proportion, pour tout ce qu'il contient, sauf là où un niveau plus bas pose la
 sienne. Dans un rapprochement, l'opération qui rapproche garde ce qui a été décidé sur elle (l'état
 verrouillé de D22) et prend, sinon, la ventilation de l'opération rapprochée ; leurs étiquettes
-libres s'ajoutent. Le compte réel et la personne, comme étiquettes des sous-opérations, sont le
-modèle visé, non le code : le compte réel n'est porté que par l'opération — un virement en est deux,
-appariées, quand ses deux côtés en ont une —, et la personne n'existe pas encore (dette : #298,
-#485).
+libres s'ajoutent. La personne, comme étiquette des sous-opérations, est le modèle visé, non le code :
+elle n'existe pas encore (dette : #298).
 
 **Le compte et la tirelire.** Une tirelire est un compte virtuel, placé sur des comptes réels (D19,
 D38) : son solde se lit comme celui d'un compte, somme de ce qui y est inscrit. « Compte virtuel » dit
@@ -2493,7 +2613,7 @@ les mêmes gestes (#547).
 
 **Plusieurs instances.** Des groupes différents — un couple, une colocation, des amis en vacances
 (U6 à U8) — partagent chacun leurs données par leurs clés. Un même navigateur doit pouvoir tenir
-plusieurs instances, chacune avec ses clés : l'application en tient une par jeu de données, une seule
+plusieurs instances, chacune avec ses clés : un profil (D107) en tient une par jeu de données, une seule
 ouverte à la fois par page (#299, `apps/web/src/lib/jeux.ts`). Le partage de certaines opérations seulement, pour une gestion
 individuelle, passe par un compte lié (D100).
 
@@ -2602,6 +2722,9 @@ du budget (D96) : le format les transporte, le plan ne les lit pas. L'ordre de l
 le premier l'emporte (D23, D31), sans clé dans le fichier. Ils se lisent à la différence, avec le reste,
 sans étape de l'assistant ; un budget JSON qui ne les définit pas n'y change rien. La validation qui les
 change les rejoue tous sur les opérations, après l'aperçu de celles qui changeront (D22, D23, D33, I10).
+
+**Amendement du 27 décembre 2026 (#940) : un budget JSON peut être enveloppé.** Le fichier chiffré `.tirelire` (D107) le porte tel
+quel, sans que son format ni sa version changent ; en clair, il entre toujours.
 
 ### D94 · Une section par partie du budget, écrite une fois
 
@@ -3096,24 +3219,19 @@ elle est sous le nouveau budget, sinon la moyenne d'avant), de combien dépenser
 Il se lit au Bilan, n'écrit rien et ne se refuse pas : il disparaît seul. Tenir le budget ou le revoir reste le choix
 de l'utilisateur.
 
-**Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748). Les trois se refusent, et le refus se
+**Refuser ce que le réel contredit** — ajouté le 24 décembre 2026 (#748) ; amendé le 27 décembre 2026 (#930) :
+le placement ne se refuse plus, il demande à quoi sert l'argent (plus bas). Le besoin récurrent et l'échéance se
+refusent, et le refus se
 retire (« Revenir sur le refus »), comme les autres propositions ; l'accepter demande d'abord de revenir sur le
-refus. La réponse concerne la tirelire pour le besoin récurrent et le placement, le besoin pour l'échéance.
-L'ampleur gardée est le montant proposé moins la dotation, le montant payé moins le montant déclaré, ou l'écart de
-placement ; les deux premières gardent leur signe. Le refus tient tant que la proposition ne change pas de fond ;
+refus. La réponse concerne la tirelire pour le besoin récurrent, le besoin pour l'échéance.
+L'ampleur gardée est le montant proposé moins la dotation, ou le montant payé moins le montant déclaré, avec leur
+signe. Le refus tient tant que la proposition ne change pas de fond ;
 elle attend de nouveau une réponse :
 
-- quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres. Pour un
-  placement, ce que les dotations versées depuis le geste ajoutent à l'écart ne compte pas, une fois déduit ce
-  qui est sorti de la tirelire, depuis, sur le compte où elles arrivent (hypothèse, en attente de la réponse
-  du porteur : #748, « Question ouverte ») ;
-- quand elle change de sens : baisser au lieu de monter, un écart de placement entre d'autres comptes ou dans
-  l'autre sens. La réponse ne désigne que la tirelire : l'écart refusé se relit au jour du geste, et changer
-  le placement retire le refus. Limite entre deux instances : si l'une change le placement pendant que l'autre
-  refuse, sans s'être encore synchronisées, elles gardent toutes deux le nouveau placement et le refus, et la
-  proposition qui en naît se lit déjà refusée ; « Revenir sur le refus » la rouvre ;
+- quand son ampleur, sans le signe, dépasse celle gardée de plus que le pas d'arrondi des ordres ;
+- quand elle change de sens : baisser au lieu de monter ;
 - quand, depuis le geste, le réel a cessé de contredire le budget, puis recommence : une période complète revenue
-  dans la dotation, une échéance payée au montant déclaré, un écart de placement comblé. Corriger à la main le
+  dans la dotation, une échéance payée au montant déclaré. Corriger à la main le
   montant déclaré à celui qui a été payé le fait cesser aussi ; marquer le paiement ponctuel, non. Limite : la
   réponse ne garde pas l'échéance refusée. Si le refus est donné après une échéance qui n'est pas encore au
   relevé, et le montant corrigé ensuite à la main, un nouvel écart sur cette échéance, ou sur la suivante si
@@ -3121,9 +3239,25 @@ elle attend de nouveau une réponse :
   et un écart qui dépasse l'ancien de plus que le pas d'arrondi fait tomber le refus ;
 - pour l'échéance, quand le besoin n'est plus en vigueur au premier jour de la période suivante.
 
+
 **Ne pas savoir n'est pas cesser** (D12) : une période où la proposition ne peut pas se lire — import en retard,
 aucune opération ce jour-là, opération à classer, fenêtre de l'échéance encore ouverte — ne fait pas tomber le
 refus ; seul un constat le fait. Accepter une proposition dont le refus ne tient plus le retire.
+
+**À quoi sert l'argent** — ajouté le 27 décembre 2026 (#930). Hypothèse retenue pour coder, en attente de la
+réponse du porteur. Le placement que l'argent ne suit pas pose une question, avec trois réponses et elles seules :
+
+1. « Je vais les virer » : seule la réponse s'enregistre (`refused`, l'écart pour ampleur) ; le virement reste à faire.
+2. « Ils restent sur ce compte » : l'acceptation, qui n'écrit que le placement.
+3. « À autre chose » — une autre tirelire ouverte et non close, ou le non affecté : une saisie verrouillée de
+   montant nul, à la date de lecture, sur le compte où l'argent est, avec deux parts fixes opposées en
+   renflouement interne (D49), et la même réponse qu'en 1. Elle se retire comme toute saisie.
+
+Une seule règle : la question ne se pose pas tant que la réponse date du premier jour de la période précédente ou
+d'après ; elle revient donc seule à la deuxième période qui suit, quel que soit le montant. Changer le placement,
+par tout geste, retire la réponse. Un refus gardé avant #930 se lit comme « je vais les virer » à sa date.
+Reprendre sur le compte principal les tirelires d'un compte (D38, #514) enregistre la réponse 1 à la date de
+lecture, pour l'argent qui dort encore sur ce compte.
 
 **Un flux gardé que sa dernière occurrence contredit** — ajouté le 24 décembre 2026 (#575 ; porteur, 20 décembre
 2026 : « l'absence ou l'évolution de montant ou date doit être relevée dès la première occurrence manquante ou
@@ -3153,6 +3287,11 @@ et un flux « une seule fois » n'en font pas naître.
   reconnue est à une autre date, la proposition offre aussi de reprendre cette opération — elle est rapprochée de
   l'occurrence et marquée « ponctuelle » —, sans changer le flux. C'est le seul cas où une seconde réponse s'offre. Elle ne s'offre pas quand l'opération date d'avant la fenêtre
   et qu'une occurrence antérieure du flux n'est pas reçue (D12).
+  Amendé le 28 décembre 2026 (#951) : elle s'offre alors quand l'opération répond à la dernière occurrence, dont elle est la plus
+  proche (D12). La même réponse s'offre hors d'une proposition, à toute occurrence non reçue à laquelle une opération répond hors de
+  la fenêtre — plus ancienne que la dernière, à un montant hors de la tolérance, ou quand plusieurs opérations y répondent — : le
+  flux n'y est pas contredit de façon à le corriger, mais l'occurrence est payée. Et l'arrêt du flux ne se propose pas quand une
+  opération répond à sa dernière occurrence : elle est arrivée.
 
 Amendé le 23 décembre 2026 (#588) : les ordres permanents du budget ne sont plus ceux que les seules dotations
 demandent ; ce que le budget demande vers un compte est dit à D60. La part des charges ne lit aucun solde.
@@ -3332,8 +3471,11 @@ versions d'U6 à U8, #300, après `v1`). Le protocole, sa clé et ses messages s
 tout ; il n'y a pas de droits à l'intérieur (D88, `docs/synchronisation.md`). Le secret se fait donc
 par la séparation des jeux, jamais par des lignes cachées dans un jeu : la synchronisation résume ce
 qu'une instance sait par une horloge par instance (D58), et retenir une ligne ferait croire à
-l'autre qu'il l'a reçue. Une application tient plusieurs jeux (#299), et de chacun une seule instance : un
-fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Tant que `datasetName`
+l'autre qu'il l'a reçue. Un profil (D107) tient plusieurs jeux (#299), et de chacun une seule instance : un
+fichier d'un jeu déjà tenu se restaure dans ce jeu, il n'en crée pas un second. Un jeu encore vierge
+qui attend d'y entrer compte pour ce jeu-là (#965) : une autre invitation y revient, au lieu d'en ajouter un ; et si un autre jeu du profil a reçu ces
+données depuis, l'approbation n'y fait pas entrer, et mène à lui. Deux profils d'un même
+appareil qui tiennent le même jeu en ont chacun une, avec son identité et son horloge (D58). Tant que `datasetName`
 n'existe pas, le nom donné à un jeu reste à l'appareil : ni dans le fichier, ni dans un échange, ni dans
 une invitation.
 
@@ -3345,8 +3487,16 @@ une invitation.
 | Vacances, pot commun sans banque | un jeu par groupe | des **comptes hors banque** : un par personne qui avance de l'argent, et le pot |
 
 **La personne** (D88) est une donnée du jeu, pas un utilisateur identifié. Quelle personne tient
-l'appareil est un choix de l'instance, gardé à côté du fichier : il ne sert qu'à préremplir. Aucune
-liste d'appareils (#484).
+l'appareil est un choix de l'instance, gardé à côté du fichier : il ne sert qu'à préremplir.
+
+**Un groupe est fait d'appareils de confiance** (#921). Chaque instance a une identité, propre au jeu, dont le secret ne la
+quitte pas. Elle entre dans le groupe parce qu'un appareil de confiance l'approuve ; elle en sort quand un appareil de confiance
+la radie : la clé du jeu change, et ceux qui restent la reçoivent sans geste. Elle entre aussi, sans qu'un autre appareil approuve, par une
+passkey que le groupe a pour membre (#927), et qui se radie de même. Tous les appareils de confiance sont égaux. Un LLM est du groupe, mais n'y fait
+entrer ni n'en radie personne ; ce qu'il écrit entre dans le jeu, et chaque appareil de confiance garde 90 jours ce qu'il a remplacé, pour revenir en
+arrière (porteur, 27 décembre 2026, #926). La liste du
+groupe se tient à côté du fichier, chez chacun, jamais dans le jeu ni dans une copie ; elle ne sait pas si un appareil sert encore, elle
+dit son dernier passage connu. Approuver, radier et revenir en arrière se font dans l'application (#925, #926) et par la ligne de commande (#941, #926).
 
 **Qui doit quoi** se calcule et ne se stocke pas (D89). Ce qui est dû à une personne : ce que ses
 comptes ont payé pour le groupe ou versé aux autres comptes du jeu, moins ce qu'ils en ont reçu,
@@ -3364,7 +3514,7 @@ vacances à quatre : Ana paie 120 € de restaurant avec sa carte.
 - Les amis ne voient que l'opération qu'Ana a partagée ; son jeu individuel ne reçoit du jeu des
   amis que ce qui la concerne.
 
-Ce pont ne passe par aucun réseau : il se fait sur un appareil qui tient les deux jeux, donc les
+Ce pont ne passe par aucun réseau : il se fait dans un profil qui tient les deux jeux, donc les
 deux clés, et ce qu'il écrit se valide (I10). Le virement mensuel vers le compte joint suit la même
 voie.
 
@@ -3372,12 +3522,21 @@ voie.
 dans le jeu commun, avec son titulaire, et tous le voient ; ou dans un jeu à soi, relié au commun
 par un compte lié, et personne d'autre ne le voit.
 
+**Partagée ou cachée, la tirelire suit le jeu où elle est** ; l'argent, lui, est toujours sur un compte (I2).
+
+- **Tirelire commune, argent chez quelqu'un.** Dans le jeu commun, l'argent est sur le compte hors banque de la
+  personne qui le garde ; ni sa banque, ni son compte, ni son solde réel n'y paraissent. Ce que chacun met est un
+  **apport** : un revenu sur son propre compte hors banque, qui lui revient (`person_id`). Un apport ne change pas ce
+  qui est dû : l'argent reste chez qui l'a mis, jusqu'à un virement vers un autre compte du jeu.
+- **Tirelire cachée, argent sur un compte partagé.** Elle est dans le jeu à soi, placée sur le compte lié. Elle cache
+  son nom et son but, pas l'argent : le solde du compte partagé et ses opérations, avec leur libellé, se voient.
+
 **Les automatismes** (porteur, 24 décembre 2026, #762) appartiennent au jeu dont ils classent les
 opérations. Les appareils d'une personne et les membres d'un jeu commun ont donc les mêmes, sans
 geste, et aucun n'y est personnel : une opération commune n'a qu'un classement. Recevoir un
 automatisme ne les rejoue pas ; le prochain passage, à l'import ou quand on enregistre une recherche
-comme automatisme, le fait. D'un jeu à l'autre, un automatisme ne passe que par une **copie**, sur
-un appareil qui tient les deux jeux, après que la personne a vu tout ce qui partira et l'aperçu
+comme automatisme, le fait. D'un jeu à l'autre, un automatisme ne passe que par une **copie**, dans
+un profil qui tient les deux jeux, après que la personne a vu tout ce qui partira et l'aperçu
 (D23, I10). Le compte s'y retrouve par son numéro (D18), la catégorie par sa nature et son nom
 (D61), la tirelire par son nom, jamais par l'identifiant ; ce qui ne se retrouve pas se choisit. La
 copie prend le dernier rang, comme un automatisme proposé que l'on garde (D99), et ne suit plus
@@ -3395,11 +3554,11 @@ ce qu'il porte (D93). Rien n'en est codé (dette : la version d'usage qui porte 
 - Une instance est **vierge** quand aucune ligne ni aucun réglage n'y a jamais été écrit : elle ne porte
   que le compte principal né à son défaut, sans horloge (D40). Une instance dont tout a été supprimé ligne par ligne n'est pas
   vierge ; une instance qui repart de « Tout effacer » l'est.
-- L'identité d'un jeu ne se prend que par une invitation (#740) : une instance vierge qui rejoint un jeu
-  en prend l'identité et la clé, et ses lignes viennent à la première synchronisation. Recevoir ne la
-  change jamais. Une invitation pour un jeu que
-  l'application tient déjà lui en donne la clé, sans toucher aux données ; pour un autre jeu, elle
-  l'ouvre **à côté** (#299), sans toucher à celui qui était ouvert : deux jeux ne se fusionnent pas. Par la
+- L'identité d'un jeu ne se prend qu'en y entrant : une invitation donne de quoi le demander, sans la clé, et une instance vierge, une fois
+  approuvée, en prend l'identité et la clé (#925) ; ses lignes viennent à la première synchronisation. Recevoir ne la
+  change jamais. Entrer dans un jeu que
+  le profil ouvert tient déjà lui en donne la clé, sans toucher aux données ; une invitation pour un autre jeu
+  l'ouvre **à côté** (#299), sans toucher à celui qui était ouvert, et il s'en va si la demande est refusée ou annulée : deux jeux ne se fusionnent pas. Par la
   ligne de commande, un jeu est un fichier : rejoindre à côté, c'est donner un nouveau chemin. Reprendre des données de l'un dans l'autre
   est un import, à spécifier à part.
 - Exporté puis ouvert ailleurs, un fichier garde l'identité du jeu ; l'instance, elle, est nouvelle
@@ -3504,6 +3663,55 @@ solde comme de l'argent disponible.
 - **Des droits à l'intérieur d'un jeu** (lecture seule, administrateur) : contraires au modèle des
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
+
+### D107 · Ce que l'appareil garde est chiffré, et s'ouvre par une passkey ou un code de secours
+
+Tout se range par **profil** : ce qu'une personne tient dans l'application, sur un appareil. Un profil chiffre ce
+qu'il garde — les jeux de données, l'état de leur instance, leur liste — avec une clé qui lui est propre, et qui ne sort
+jamais ouverte de l'appareil. Une passkey l'ouvre ; un code de secours aussi, seul là où aucune passkey ne convient
+(C2). C'est obligatoire pour tous (porteur, 26 décembre 2026, #902). Il n'y a ni compte, ni serveur qui vérifie :
+l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
+
+- **Plusieurs profils.** Un appareil peut en tenir plusieurs, qui ne se voient pas ; tant qu'il n'y en a qu'un,
+  l'application n'en parle pas (I4). Un profil tient de chaque jeu une seule instance ; deux profils qui tiennent le même
+  jeu se synchronisent comme deux appareils (D100).
+- **Du secret de la passkey dérivent aussi** un salon au relais et de quoi fermer ce qui y est déposé, le trousseau, pour faire
+  entrer un appareil neuf dans les jeux dont elle est membre (D100, #927). Le nom de ce salon, et des clés publiques qui en
+  viennent aussi, en partent ; le secret, jamais, et rien de ce qui part n'ouvre un appareil ni un fichier. Le code de secours
+  ne fait entrer nulle part.
+- **La clé d'un jeu ne chiffre pas ce que l'appareil garde** : elle sert aux échanges, se partage et se change (D100).
+  Celle du profil ne se partage pas : deux profils qui tiennent le même jeu ne s'ouvrent pas l'un l'autre.
+- **Un fichier que l'utilisateur enregistre**, jeu de données ou budget JSON, est chiffré aussi, avec une clé propre au
+  fichier, qu'ouvrent la passkey, le code ou la clé de son jeu ; passkey, code et appareils reliés perdus, il l'est avec
+  eux (C5). Un fichier en clair s'ouvre toujours (D30).
+- **La page se verrouille après un délai sans geste** (#906) : 15 minutes, que l'on règle à 1, 5, 15 ou 60 minutes, ou à
+  « seulement à l'ouverture » ; ce réglage est au profil, sur cet appareil, ni dans le fichier ni dans la synchronisation.
+  Verrouillée, elle garde ce qui était en cours sans rien en montrer.
+- **Refaire la protection** (#906) donne une nouvelle passkey et un nouveau code, sans autre condition que d'être ouvert.
+  Les anciens n'ouvrent plus l'appareil ; ils ouvrent toujours les fichiers enregistrés avant. La clé du profil et les
+  données ne changent pas, et ni appareil ni LLM n'est radié.
+- **Un LLM lit ce qui est déchiffré, jamais avec le code** : par le copilote, dans l'application ouverte (D103) ; par la
+  ligne de commande (D105), approuvé par un appareil du jeu (#926). « Je ne veux pas te fournir de code. A la limite, je
+  suis ok pour te fournir une cle qui pourra être radiée » (porteur, 26 décembre 2026, #921). Un LLM ainsi autorisé
+  modifie ; un appareil revient sur ce qu'il a changé, et le radie.
+
+**Fait** : au cœur, la clé du profil, le code de secours et ce qui s'en chiffre (#903) ; dans la webapp, garder par profil et
+protéger ce qui est déjà là (#908) ; les écrans qui font protéger au premier lancement, et ouvrir ensuite à chaque chargement
+de la page, par la passkey ou par le code (#909). Protéger garde aussi, sous le profil, les clés tirées de ses secrets pour
+fermer les fichiers. Au cœur aussi, fermer et ouvrir un fichier enregistré, jeu ou budget, et la ligne de commande qui l'ouvre par
+la clé de son jeu (#940) ; dans la webapp, tout ce qui s'enregistre d'un jeu, budget compris, est chiffré, et les fichiers
+s'ouvrent dans les deux formes (#905) ; la page se verrouille après le délai réglé ou sur demande, et la protection se
+refait dans Réglages (#906).
+
+Un appareil s'approuve et se radie (#925), et chacun de ces deux gestes se confirme par la passkey ou le code
+du profil, à chaque fois et sur l'appareil : cela protège d'un appareil laissé ouvert.
+
+La passkey qui protège l'appareil devient membre de chaque jeu relié à un relais, et fait entrer un appareil neuf sans approbation ; elle se
+radie comme un appareil, et radier un appareil demande s'il peut encore en donner une (#927).
+
+Un LLM s'autorise et se radie comme tel, par les mêmes gestes, confirmés de même ; revenir sur ce qu'il a changé, une écriture, ne demande ni passkey ni code (#926).
+
+**Reste dû** : le deuxième profil vient avec les versions d'U6 à U8 (#300).
 
 ### D101 · Un rapport suit un modèle, qui est une donnée
 
@@ -3718,5 +3926,26 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
   LLM (D103), puis ce qui vaut pour qui travaille par la ligne de commande sur une machine. L'archive porte les
   deux ; la skill `lire-ecrire-fichier` y renvoie, et ne garde que ce qui est propre à une session du dépôt ; le
   copilote ne reçoit que la première.
+- **Un LLM entre dans un jeu par approbation** (#926), comme un membre du groupe d'une autre nature qu'un appareil (D100) : l'utilisateur
+  choisit « Autoriser un LLM », colle l'invitation dans la conversation et compare un nombre. Il n'y faut ni code, ni passkey, ni clé, et le LLM n'en demande
+  jamais. La validation reste dans la conversation, écriture par écriture ; ce qu'il écrit entre ensuite sans accord sur un appareil. Un appareil dit
+  ce qu'il a changé, et peut y revenir pendant 90 jours (D58) ; il se radie à tout moment. Sa copie de travail est en clair, sur la machine où il tourne.
+- **Un fichier chiffré** (D107, #940) ne s'ouvre que par la clé du jeu, à côté d'un fichier de travail entré dans le groupe :
+  jamais par un code ni par une passkey, qui se refusent. Chaque fichier reste tel qu'il est : le fichier chiffré n'est que lu, et
+  ce que la commande écrit reste en clair, ce qu'elle dit (« Garder chaque fichier tel quel », porteur, 26 décembre 2026, #902).
 - **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie
   à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel.
+
+### D106 · La page n'exécute que son code, et ne joint personne sans un choix
+
+Le porteur, le 26 décembre 2026 (#912) : « Corrige ce qui doit l'être pour être private&secure by design ».
+
+- **Son code seul.** La page n'exécute que les scripts et le WebAssembly que le site ou l'APK portent, et ne charge rien
+  d'ailleurs. Cela réduit le risque d'un code qui s'introduirait dans la page ; non celui d'un code malveillant servi par le site.
+- **Les adresses de l'utilisateur seules.** Elle ne peut joindre que la sienne, une adresse en HTTPS — le relais et le
+  copilote qu'il renseigne — et la machine même (C3).
+- **La règle est dans la page**, pour valoir sur tout serveur et dans l'APK ; le serveur y ajoute ce que lui seul peut dire
+  (`docs/hebergement-web.md`, « Les règles données au navigateur »).
+- **Se relier sans relais ne joint aucun tiers.** Interroger le serveur public de Google, pour deux appareils qui ne sont pas sur le
+  même réseau, est un choix, décoché, dit avec ce que ce serveur verra, sur chaque appareil, et qui ne vaut que pour cette fois
+  (`docs/synchronisation.md`, « Se relier » ; principe 4).

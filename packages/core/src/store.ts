@@ -31,7 +31,9 @@ import { estUnReglage, settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_CLES_REMPLACEES, CLE_DU_JEU, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_ARRIVEES_VUES, CLE_ASSISTANTS_EN_ATTENTE, CLE_AUTEURS_INCONNUS, CLE_PASSAGES, CLE_CLES_GARDEES, CLE_CLES_REMPLACEES, CLE_COPIE, CLE_DU_JEU, CLE_MEMBRES, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_IDENTITE_RADIEE, CLE_PASSKEYS_D_ICI, CLE_REMISES, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLE_SECRET_IDENTITE, CLE_SORT_DU_GROUPE, CLE_TROUSSEAU, CLES_DE_L_ENTREE, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { checkRow, covers, isDeleted, lastHlcOf, lineOf, PARTS_TABLE, sameValues, SETTINGS_TABLE } from './lignes.js';
+import { assistantSites } from './membres.js';
 import { resemblingPairs } from './paires.js';
 import { MESSAGE_PROTEGEE } from './protection.js';
 import { aPlat, aRelire, ecrireExtra, lireExtra, memeJson, ranger, reecrire, type Rangee } from './rangement.js';
@@ -110,7 +112,7 @@ export interface InstanceState {
   local?: Record<string, string>;
 }
 
-export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'a-reprendre' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'cle-remplacee' | 'abime' | 'incomplet';
+export type RefusalReason = 'illisible' | 'etranger' | 'ancien' | 'a-reprendre' | 'recent' | 'invalide' | 'autre-jeu' | 'sans-cle' | 'autre-cle' | 'cle-remplacee' | 'abime' | 'incomplet' | 'inconnu' | 'radie';
 
 /** Un fichier ou un paquet qui n'est pas au format de cette version : rien n'en a été écrit. */
 export class FormatRefused extends Error {
@@ -171,6 +173,9 @@ export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   abime: 'Ce paquet est abîmé : il n’est plus tel que l’autre appareil l’a fait. Faites-en un nouveau. Rien n’a été écrit.',
   incomplet:
     'Ce paquet ne porte pas tout ce qui manque à cet appareil : il suppose connues des données que celui-ci n’a pas. Rien n’a été écrit. Demandez à l’autre appareil un paquet de toutes les données (Réglages, « Exporter un paquet »).',
+  inconnu:
+    'L’appareil qui a fait ce message n’est pas de confiance ici. Faites-le approuver, ou synchronisez d’abord avec celui qui l’a fait entrer. Rien n’a été écrit.',
+  radie: 'Cet appareil a été radié du groupe : il garde ses données, mais n’envoie et ne reçoit plus rien. Pour revenir, demandez une nouvelle invitation.',
 };
 
 /** Des lignes ou une invitation d'un autre jeu de données (D100) : rien n'a été écrit. */
@@ -224,6 +229,25 @@ export interface ReceiveOptions {
   base?: Knowledge;
   /** La plus ancienne version qui peut lire et modifier ces lignes : le fichier la prend si elle dépasse la sienne (D100). */
   min?: number;
+  /** Ce qui suit la réception ligne par ligne (#924, `retour.ts`). */
+  witness?: ReceiveWitness;
+}
+
+/** Une ligne, ou une ventilation qui en vaut une seule : les parts d'un niveau (`level`) de l'opération `id` (#568). */
+export interface LineKey {
+  t: string;
+  id: string;
+  level: string | null;
+}
+
+/** Suit une réception (#924) : ce qui va changer, les versions reçues, retenues ou non, et ce que la fusion écrit d'elle-même. */
+export interface ReceiveWitness {
+  /** La réception va peut-être écrire cette ligne : rien n'en a encore changé. */
+  touch(line: LineKey): void;
+  /** Une version reçue ; d'une ventilation, `parts` sont ses parts vivantes. */
+  received(line: LineKey, hlc: string, value: Record<string, SqlValue> | RowState[]): void;
+  /** La fusion vient d'écrire cette ligne à la suite d'une écriture de l'autre. */
+  followed(line: LineKey, cause: { hlc: string; line: LineKey }): void;
 }
 
 export interface ReceiveResult {
@@ -235,8 +259,6 @@ export interface ReceiveResult {
 
 type Row = Record<string, unknown>;
 
-const SETTINGS_TABLE = 'settings';
-const PARTS_TABLE = TABLES.subOperations!.name;
 
 /** Instance qui a écrit une horloge. */
 export function siteOf(hlc: string): string {
@@ -256,8 +278,8 @@ export function knowledgeUnion(a: Knowledge, b: Knowledge): Knowledge {
 }
 
 export class LedgerStore {
-  readonly siteId: string;
-  private readonly hlc: HLC;
+  private site: string;
+  private hlc: HLC;
   private listeners = new Set<() => void>();
   /** Un geste « tout ou rien » est en cours : a-t-il changé quelque chose ? */
   private enSuspens: { change: boolean } | undefined;
@@ -286,6 +308,8 @@ export class LedgerStore {
   readonly laissees = new Set<string>();
   /** Les ventilations protégées que touche le geste en cours, telles qu'il les a trouvées. */
   private readonly structures = new Map<string, string>();
+  /** Les opérations dont une part vient de s'écrire (`tenirLesVentilations`). */
+  private readonly ventilees = new Set<string>();
 
   private constructor(
     private readonly db: Database,
@@ -295,7 +319,7 @@ export class LedgerStore {
     /** L'identité que l'ouverture a tirée au sort, s'il en a fallu une (D100). */
     private readonly identiteTiree: string | undefined,
   ) {
-    this.siteId = instance.siteId;
+    this.site = instance.siteId;
     this.hlc = new HLC(this.siteId, now);
     const found = this.scanKnowledge();
     // Ce que l'instance retient des échanges d'un autre jeu ne vaut rien pour celui-ci (D100, #671).
@@ -391,6 +415,11 @@ export class LedgerStore {
     const pairs = resemblingPairs(this.load());
     this.writeRows(pairs.map((p) => ({ t: TABLES.distinctPairs!.name, id: p.id, v: { first_operation_id: p.firstOperationId, second_operation_id: p.secondOperationId, deleted_at: null } })));
     (this as { takeover?: Takeover }).takeover = { pairs: pairs.length, devices: devices.filter((d) => d !== this.siteId) };
+  }
+
+  /** L'identité de l'instance (D58) : la même toute sa vie, sauf `takeSite`. */
+  get siteId(): string {
+    return this.site;
   }
 
   /** Ce qui décrit cette instance, à garder à côté du fichier, jamais dedans. */
@@ -584,6 +613,7 @@ export class LedgerStore {
   /** Écrit une ligne à plat : chaque colonne que cette version comprend à sa place, le reste gardé (D100, #43). */
   private writeRow({ t: table, id, hlc, v }: RowState): void {
     const t = tableByName(table);
+    if (table === PARTS_TABLE) this.ventilees.add(String(v['operation_id']));
     if (!t && !(table === SETTINGS_TABLE && estUnReglage(id))) return this.garderAPart(table, id, hlc, v);
     const rangee = ranger(t, v);
     if (this.gardees.length) this.laisserGardees(t, id, v, rangee);
@@ -721,9 +751,11 @@ export class LedgerStore {
         // D'abord tout ce que l'horloge reçoit : ce que la fusion écrit elle-même vient après.
         for (const h of Object.values(opts.learn ?? {})) this.hlc.receive(h);
         for (const row of rows) this.hlc.receive(row.hlc);
+        if (opts.witness) for (const row of rows) opts.witness.touch(lineOf(row));
         for (const row of rows) {
           if (row.t === PARTS_TABLE) continue;
           const local = this.readRowState(row.t, row.id);
+          opts.witness?.received(lineOf(row), row.hlc, row.v);
           if (local && local.hlc === row.hlc) {
             result.ignored++;
             continue;
@@ -754,9 +786,10 @@ export class LedgerStore {
         }
         // Un paquet incomplet peut annoncer une paire avant ses opérations : un autre échange les apportera.
         if (opts.learn) for (const row of rows) this.refuserPaireOrpheline(row.t, row.v);
-        this.receiveDivisions(rows.filter((row) => row.t === PARTS_TABLE), opts.senderKnowledge, result);
-        this.removeOrphanSubOperations();
-        this.retireDiscardedSmoothings(result.conflicts);
+        this.receiveDivisions(rows.filter((row) => row.t === PARTS_TABLE), opts.senderKnowledge, result, opts.witness);
+        this.removeOrphanSubOperations(opts.witness);
+        this.retireDiscardedSmoothings(result.conflicts, opts.witness);
+        this.tenirLesVentilations();
         result.conflicts = this.partConflictsAsKept(result.conflicts, opts.senderKnowledge);
         if (opts.learn) {
           for (const row of rows) this.learnOne(row.hlc);
@@ -766,6 +799,7 @@ export class LedgerStore {
         this.lastHlc = this.hlc.etat();
       });
     } catch (err) {
+      this.ventilees.clear();
       this.hlc.restore(before.hlc);
       this.knowledge = before.knowledge;
       this.lastHlc = before.lastHlc;
@@ -798,11 +832,23 @@ export class LedgerStore {
     this.notify();
   }
 
+  /**
+   * Continue sous une autre identité d'instance, sans rien changer au fichier (#933) : ce qu'elle a écrit garde l'ancienne,
+   * qu'elle sait en entier, et ses écritures à venir suivent tout ce qu'elle a déjà écrit ou reçu.
+   */
+  takeSite(siteId: string): void {
+    const horloge = new HLC(siteId, this.now);
+    horloge.receive(this.hlc.etat());
+    this.hlc = horloge;
+    this.site = siteId;
+    this.notify();
+  }
+
   private oublierLeRelais(): void {
     for (const cle of CLES_DU_RELAIS) delete this.local[cle];
   }
 
-  /** Ce que l'instance ne retient que pour un jeu : sa clé, son relais et ce qu'elle en a lu et déposé. */
+  /** Ce que l'instance ne retient que pour un jeu : sa clé et celles d'avant, son identité et la liste du groupe, son relais et ce qu'elle en a lu et déposé. */
   private oublierLeJeu(): void {
     this.oublierLeRelais();
     delete this.local[CLE_RELAIS_ADRESSE];
@@ -810,6 +856,20 @@ export class LedgerStore {
     delete this.local[CLE_DU_JEU];
     delete this.local[CLE_CLES_REMPLACEES];
     delete this.local[CLE_SALONS_A_PREVENIR];
+    delete this.local[CLE_SECRET_IDENTITE];
+    delete this.local[CLE_MEMBRES];
+    delete this.local[CLE_AUTEURS_INCONNUS];
+    delete this.local[CLE_PASSAGES];
+    delete this.local[CLE_IDENTITE_RADIEE];
+    delete this.local[CLE_CLES_GARDEES];
+    delete this.local[CLE_SORT_DU_GROUPE];
+    delete this.local[CLE_REMISES];
+    delete this.local[CLE_TROUSSEAU];
+    delete this.local[CLE_PASSKEYS_D_ICI];
+    delete this.local[CLE_ARRIVEES_VUES];
+    delete this.local[CLE_COPIE];
+    delete this.local[CLE_ASSISTANTS_EN_ATTENTE];
+    for (const cle of CLES_DE_L_ENTREE) delete this.local[cle];
   }
 
   /**
@@ -823,7 +883,7 @@ export class LedgerStore {
    * les deux instances écrivent la même ligne, la version retenue ne paraît pas plus récente qu'elle
    * n'est, et qui sait avoir vu une horloge a toujours la ligne qui la portait.
    */
-  private receiveDivisions(rows: RowState[], senderKnowledge: Knowledge, result: ReceiveResult): void {
+  private receiveDivisions(rows: RowState[], senderKnowledge: Knowledge, result: ReceiveResult, witness?: ReceiveWitness): void {
     if (!rows.length) return;
     const ours = byDivision(this.allRows([TABLES.subOperations!]));
     for (const [division, incoming] of byDivision(rows)) {
@@ -834,6 +894,7 @@ export class LedgerStore {
       for (const row of local.values()) if (!remote.has(row.id) && covers(senderKnowledge, row.hlc)) remote.set(row.id, row);
       const localHlc = lastHlcOf(local.values());
       const remoteHlc = lastHlcOf(remote.values());
+      witness?.received(lineOf(incoming[0]!), remoteHlc, [...remote.values()].filter((row) => !isDeleted(row)));
       const incomingWins = remoteHlc > localHlc;
       const [kept, discarded] = incomingWins ? [remote, local] : [local, remote];
       const deletedAt = new Date(parseTimestamp(incomingWins ? remoteHlc : localHlc).wall).toISOString();
@@ -857,7 +918,8 @@ export class LedgerStore {
 
       for (const row of outcome.values()) {
         const before = local.get(row.id);
-        if (!before || before.hlc !== row.hlc || !sameValues(before.v, row.v)) this.writeRow(row);
+        if (before && before.hlc === row.hlc && sameValues(before.v, row.v)) continue;
+        this.writeRow(row);
       }
       for (const row of incoming) {
         const before = local.get(row.id);
@@ -884,21 +946,102 @@ export class LedgerStore {
   }
 
   /**
+   * Sur l'instance d'un assistant, une ventilation dont la dernière écriture est de lui est toute à lui (#924) : il en redate les
+   * parts qu'un autre avait écrites, retirées comprises. Elles valent avec elle, et personne ne les croirait sous l'horloge d'un autre.
+   */
+  private tenirLesVentilations(): void {
+    const ops = [...this.ventilees];
+    this.ventilees.clear();
+    const miens = ops.length ? assistantSites(this) : undefined;
+    if (!miens) return;
+    const sienne = (hlc: string) => hlc !== '' && miens.has(siteOf(hlc));
+    for (const op of ops)
+      for (const parts of byDivision(this.division(op)).values()) {
+        if (!sienne(lastHlcOf(parts))) continue;
+        for (const row of parts) if (!sienne(row.hlc)) this.writeRow({ ...row, hlc: this.tick() });
+      }
+    this.ventilees.clear();
+  }
+
+  // -------------------------------------------------------------------------
+  // Ligne par ligne, pour revenir en arrière (#924, `retour.ts`)
+  // -------------------------------------------------------------------------
+
+  /** La ligne que tient le fichier, à plat. */
+  rowState(table: string, id: string): RowState | undefined {
+    const row = this.readRowState(table, id);
+    return row && { t: row.t, id: row.id, hlc: row.hlc, v: row.v };
+  }
+
+  /** Les parts d'une opération, retirées comprises ; d'un seul niveau s'il est donné. */
+  division(operationId: string, level?: string | null): RowState[] {
+    const ids = this.db.exec(`SELECT id FROM ${PARTS_TABLE} WHERE operation_id = ? ORDER BY id`, [operationId])[0]?.values ?? [];
+    const parts = ids.map(([id]) => this.rowState(PARTS_TABLE, id as string)!);
+    return level === undefined ? parts : parts.filter((row) => (row.v['parent_id'] ?? null) === level);
+  }
+
+  /** Écrit des lignes telles quelles, chacune à une horloge neuve : ce qu'elles ne portent pas ne reste pas. À appeler dans `toutOuRien`. */
+  writeExactly(rows: ReadonlyArray<Omit<RowState, 'hlc'>>): void {
+    for (const row of rows) this.writeRow({ ...row, hlc: this.tick() });
+    this.protegees = undefined;
+    this.notify();
+  }
+
+  /** Ce que rend `f`, dont rien de ce qu'elle écrit ne reste. */
+  tryOut<T>(f: () => T): T {
+    const avant = { hlc: this.hlc.etat(), lastHlc: this.lastHlc, knowledge: { ...this.knowledge }, suspens: this.enSuspens };
+    const defait = new Error();
+    let rendu!: T;
+    this.enSuspens = { change: false };
+    try {
+      this.transaction(() => {
+        rendu = f();
+        throw defait;
+      });
+    } catch (err) {
+      if (err !== defait) throw err;
+    } finally {
+      this.enSuspens = avant.suspens;
+      this.hlc.restore(avant.hlc);
+      this.lastHlc = avant.lastHlc;
+      this.knowledge = avant.knowledge;
+      this.ventilees.clear();
+      this.protegees = undefined;
+      this.relireAPart();
+    }
+    return rendu;
+  }
+
+  /** Ce que la vérification entière d'un fichier ouvert dirait de celui-ci (D58). */
+  problems(): Probleme[] {
+    return lireBase(this.db).problemes;
+  }
+
+  /**
    * Une sous-opération ne reste pas sans le niveau qui la contient (D88, #297) : quand une
    * instance retire un niveau pendant qu'une autre y ajoutait une sous-opération, la fusion laisse
    * celle-ci sous un niveau retiré. Elle est retirée à son tour, datée de la suppression de ce
    * niveau : toute instance qui fait la même fusion écrit la même ligne, sans conflit (D58).
    */
-  private removeOrphanSubOperations(): void {
+  private removeOrphanSubOperations(witness?: ReceiveWitness): void {
     const t = TABLES.subOperations!;
+    /** Ce que la fusion a daté ici, et l'écriture à la suite de laquelle elle l'a fait. */
+    const causes = new Map<string, { hlc: string; line: LineKey }>();
     for (;;) {
       const orphans = this.db.exec(
-        `SELECT c.id, p.deleted_at FROM ${t.name} c JOIN ${t.name} p ON c.parent_id = p.id WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL`,
+        `SELECT c.id, p.deleted_at, p.id FROM ${t.name} c JOIN ${t.name} p ON c.parent_id = p.id WHERE c.deleted_at IS NULL AND p.deleted_at IS NOT NULL`,
       )[0]?.values;
       if (!orphans?.length) return;
-      for (const [id, deletedAt] of orphans) {
+      for (const [id, deletedAt, parent] of orphans) {
         const row = this.readRowState(t.name, id as string)!;
-        this.writeRow({ t: t.name, id: id as string, hlc: this.tick(), v: { ...row.v, deleted_at: deletedAt as SqlValue } });
+        const niveau = lineOf(this.readRowState(t.name, parent as string)!);
+        const retrait = lastHlcOf(this.division(niveau.id, niveau.level));
+        const cause = causes.get(retrait) ?? { hlc: retrait, line: niveau };
+        const hlc = this.tick();
+        causes.set(hlc, cause);
+        witness?.touch(lineOf(row));
+        this.writeRow({ t: t.name, id: id as string, hlc, v: { ...row.v, deleted_at: deletedAt as SqlValue } });
+        witness?.followed(lineOf(row), cause);
       }
     }
   }
@@ -911,7 +1054,7 @@ export class LedgerStore {
    * (D58) et qu'aucune part ne compte deux fois. Une réponse à une proposition d'ajustement acceptée
    * comme un lissage se traite de même (#547).
    */
-  private retireDiscardedSmoothings(conflicts: Conflict[]): void {
+  private retireDiscardedSmoothings(conflicts: Conflict[], witness?: ReceiveWitness): void {
     const answers = new Set([TABLES.shortfallAnswers!.name, TABLES.adjustmentAnswers!.name]);
     for (const c of conflicts) {
       if (!answers.has(c.table)) continue;
@@ -922,7 +1065,9 @@ export class LedgerStore {
       for (const [table, id] of [...subs.map(([id]) => [TABLES.subOperations!.name, id as string] as const), [TABLES.operations!.name, discarded] as const]) {
         const row = this.readRowState(table, id);
         if (!row || row.v['deleted_at'] != null) continue;
+        witness?.touch(lineOf(row));
         this.writeRow({ t: table, id, hlc: this.tick(), v: { ...row.v, deleted_at: deletedAt } });
+        witness?.followed(lineOf(row), { hlc: c.kept.hlc, line: { t: c.table, id: c.rowId, level: null } });
       }
     }
   }
@@ -1012,15 +1157,18 @@ export class LedgerStore {
    */
   toutOuRien<T>(f: () => T): T {
     if (this.enSuspens) return f();
-    const avant = { hlc: this.hlc.etat(), lastHlc: this.lastHlc, knowledge: { ...this.knowledge }, peers: { ...this.peers }, local: { ...this.local } };
+    const avant = { siteId: this.siteId, horloge: this.hlc, hlc: this.hlc.etat(), lastHlc: this.lastHlc, knowledge: { ...this.knowledge }, peers: { ...this.peers }, local: { ...this.local } };
     const suspens = (this.enSuspens = { change: false });
     let rendu!: T;
     try {
       this.transaction(() => {
         rendu = f();
         this.verifierVentilations();
+        this.tenirLesVentilations();
       });
     } catch (err) {
+      this.site = avant.siteId;
+      this.hlc = avant.horloge;
       this.hlc.restore(avant.hlc);
       this.lastHlc = avant.lastHlc;
       this.knowledge = avant.knowledge;
@@ -1032,6 +1180,7 @@ export class LedgerStore {
     } finally {
       this.enSuspens = undefined;
       this.structures.clear();
+      this.ventilees.clear();
       this.protegees = undefined;
     }
     if (suspens.change) this.notify();
@@ -1259,54 +1408,6 @@ export async function verifierFichier(bytes: Uint8Array, opts: { sqlJs?: SqlJsSt
 
 function refused(reason: RefusalReason): FormatRefused {
   return new FormatRefused(reason, REFUSAL_MESSAGES[reason]);
-}
-
-/**
- * Une ligne reçue s'écrit-elle ici ? Sinon le paquet est refusé en entier. Une table, une colonne, un réglage ou un champ
- * JSON inconnu ne la refuse pas : il se garde (D100). Une valeur invalide d'une colonne connue la refuse, et de même ce
- * qui ne voyage pas : `meta`, et le rangement de ce qui se garde.
- */
-function checkRow(row: RowState): void {
-  const bad = (why: string) => new FormatRefused('etranger', `Ligne reçue illisible (${why}) : ce paquet n’est pas au format de Tirelire. Rien n’a été écrit.`);
-  if (!row || typeof row !== 'object' || typeof row.t !== 'string' || !row.t || typeof row.id !== 'string' || !row.id || typeof row.hlc !== 'string' || !row.v || typeof row.v !== 'object')
-    throw bad('forme');
-  try {
-    parseTimestamp(row.hlc);
-  } catch {
-    throw bad(`horloge ${String(row.hlc)}`);
-  }
-  if (row.t === 'meta' || row.t === EXTRA_ROWS_TABLE) throw bad(`table ${row.t}`);
-  for (const [k, val] of Object.entries(row.v)) {
-    if (k === 'id' || k === HLC_COLUMN || k === EXTRA_COLUMN || (row.t === SETTINGS_TABLE && k === 'key')) throw bad(`colonne ${row.t}.${k}`);
-    if (val !== null && typeof val !== 'string' && typeof val !== 'number') throw bad(`valeur ${row.t}.${k}`);
-  }
-  const t = tableByName(row.t);
-  let problem: string | undefined;
-  if (t) problem = rowProblem(t, row.id, ranger(t, row.v).cols);
-  else if (row.t === SETTINGS_TABLE && (row.id === 'siteId' || estUnReglage(row.id))) problem = settingProblem(row.id, row.v['value'] ?? null);
-  if (problem) throw new FormatRefused('etranger', `Ligne reçue refusée : ${problem} Rien n’a été écrit.`);
-}
-
-function sameValues(a: Record<string, SqlValue>, b: Record<string, SqlValue>): boolean {
-  const keys = new Set([...Object.keys(a), ...Object.keys(b)]);
-  for (const k of keys) if ((a[k] ?? null) !== (b[k] ?? null)) return false;
-  return true;
-}
-
-/** `known` a-t-il vu cette horloge ? Une horloge vide n'est celle d'aucune écriture. */
-function covers(known: Knowledge, hlc: string): boolean {
-  return !hlc || (known[siteOf(hlc)] ?? '') >= hlc;
-}
-
-function isDeleted(row: RowState): boolean {
-  return (row.v['deleted_at'] ?? null) !== null;
-}
-
-/** L'horloge de la dernière écriture d'une ventilation, retraits compris ; vide sans aucune part. */
-function lastHlcOf(rows: Iterable<RowState>): string {
-  let last = '';
-  for (const row of rows) if (row.hlc > last) last = row.hlc;
-  return last;
 }
 
 /** Les parts par ventilation : un niveau d'une opération (D27, D88), dont une part ne change jamais. */

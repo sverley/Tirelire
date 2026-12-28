@@ -7,6 +7,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import type { LedgerStore, StoreOptions } from '../src/index.js';
+import { signe } from './salon-d-essai.js';
 import { version, type Version } from './versions-simulees.js';
 
 const HEURE = Date.UTC(2026, 0, 10, 8);
@@ -73,13 +74,13 @@ export const direct: Voie = async ([a, va], [b, vb]) => {
   return { conflicts: [...r1.conflicts, ...r2.conflicts] };
 };
 /** Un salon du relais : ce que chacun y dépose, l'autre le lit à son tour, trois fois, le temps des demandes. */
-export const relais = (salon: Array<{ id: number; message: unknown }> = []): Voie => async ([a, va], [b, vb]) => {
+export const relais = (salon: Array<{ id: number; signed: unknown }> = []): Voie => async ([a, va], [b, vb]) => {
   const conflicts: unknown[] = [];
   const passer = (s: LedgerStore, v: Version) => {
     conflicts.push(...v.coeur.receiveDeposits(s, salon.filter((d) => d.id > v.coeur.lastDepositRead(s)) as never).conflicts);
     const m = v.coeur.nextDeposit(s);
     if (m) {
-      salon.push({ id: salon.length + 1, message: structuredClone(m.message) });
+      salon.push({ id: salon.length + 1, signed: signe(s, m.message) });
       m.accepted(salon.length);
     }
   };

@@ -31,7 +31,7 @@ import {
   type StateBundle,
   type SyncMessage,
 } from '../src/index.js';
-import { contenuDuPaquet, dansSonJeu, rejoint, relierLeFichier } from './jeu-d-essai.js';
+import { aCote, contenuDuPaquet, dansSonJeu, rejoint, relierLeFichier } from './jeu-d-essai.js';
 
 const SQL = await initSqlJs();
 const ID = '3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c';
@@ -62,7 +62,7 @@ const direct = async (a: LedgerStore, b: LedgerStore) => {
   return Promise.allSettled([runSync(a, x, { name: 'A' }), runSync(b, y, { name: 'B' })]);
 };
 /** Tout ce qu'un refus laisse tel quel. */
-const tout = (s: LedgerStore) => ({ octets: Buffer.from(s.export()).toString('base64'), instance: s.instanceState() });
+const tout = (s: LedgerStore) => ({ octets: Buffer.from(s.export()).toString('base64'), instance: aCote(s) });
 const DEUX_JEUX = /deux jeux de données différents.*Rien n’a été écrit.*demandez une invitation.*rejoignez-le avec elle.*l’ouvre à côté/;
 
 describe('[niveau 2] #671 · 1 à 3. l’identité du jeu dans le fichier', () => {
@@ -102,14 +102,13 @@ describe('[niveau 2] #671 · 1 à 3. l’identité du jeu dans le fichier', () =
 
 describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
   it('chaque paquet et chaque message porte l’identité, sous l’enveloppe ; sans identité lisible, il est refusé comme illisible', async () => {
-    const [a, b] = [await garni('a'), await neuf('b')];
+    const a = dansSonJeu(await garni('a'));
+    const b = rejoint(a, await neuf('b'));
     const paquet = voyage(exportBundle(a));
     expect(paquet.dataset).toBe(a.datasetId);
     const avant = tout(b);
     for (const dataset of [undefined, null, '', 'x', a.datasetId.toUpperCase()]) expect(() => importBundle(b, { ...paquet, dataset } as never)).toThrow(/illisible/);
     expect(tout(b)).toEqual(avant);
-    dansSonJeu(a);
-    rejoint(a, b);
     const [x, y] = memoryTransportPair();
     const vus: unknown[] = [];
     const lu = async (m: unknown) => vus.push(((await openMessage(a, m)) as SyncMessage).dataset);
@@ -119,7 +118,7 @@ describe('[niveau 2] #671 · 5 à 9. ce qui voyage', () => {
   });
 
   it('une instance garnie refuse par fichier le paquet d’une instance vierge d’un autre jeu', async () => {
-    const [g, vierge] = [await garni('g'), await neuf()];
+    const [g, vierge] = [dansSonJeu(await garni('g')), dansSonJeu(await neuf())];
     const avant = tout(g);
     expect(() => importBundle(g, voyage(exportBundle(vierge)))).toThrow(DEUX_JEUX);
     expect(tout(g)).toEqual(avant);
@@ -217,7 +216,7 @@ describe('[niveau 2] #671 · 11 et 15. la table des appareils et la version 11',
   it('un fichier d’avant la version 11 et un message de la version 11 sont refusés en le disant', async () => {
     const v = await verifierFichier(fabrique(undefined, 10), { sqlJs: SQL });
     expect(!v.ouvre && [v.reason, v.message]).toEqual(['ancien', expect.stringContaining('version antérieure')]);
-    const p = voyage(exportBundle(await garni('a')));
+    const p = voyage(exportBundle(dansSonJeu(await garni('a'))));
     expect(() => checkBundle({ ...p, version: 11 })).toThrow(`version antérieure de Tirelire (format 11, ici ${FORMAT_VERSION})`);
   });
 });
@@ -264,14 +263,15 @@ describe('[niveau 2] #671 · la ligne de commande', () => {
     const f = join(d, 'budget.sqlite');
     const a = dansSonJeu(await garni('a'));
     const paquet = async (s: LedgerStore) => (await makeBundleFile(s, undefined, 'Téléphone')).text;
-    writeFileSync(join(d, 'p.json'), await paquet(a));
     await valider(['remplacer-donnees', f, '--par-rien'], d);
-    await relierLeFichier(f, a.datasetId);
+    const autre = dansSonJeu(await garni('b')); // du même groupe, mais dans un autre jeu
+    await relierLeFichier(f, [a, autre], a.datasetId);
+    writeFileSync(join(d, 'p.json'), await paquet(a));
     await valider(['recevoir-paquet', f, '--paquet', 'p.json'], d);
     expect((await lire(f)).datasetId).toBe(a.datasetId);
     expect(lignes(await lire(f))).toEqual(lignes(a));
 
-    writeFileSync(join(d, 'autre.json'), await paquet(dansSonJeu(await garni('b'))));
+    writeFileSync(join(d, 'autre.json'), await paquet(autre));
     const avant = contenu(d);
     const r = await jouer(['recevoir-paquet', f, '--paquet', 'autre.json'], d);
     expect([r.code, r.erreur]).toEqual([1, expect.stringMatching(DEUX_JEUX)]);

@@ -19,19 +19,25 @@
  * message qu'on ne sait pas lire arrête l'échange en le disant, avant que rien ne soit écrit (C8).
  *
  * Il porte aussi l'identité du jeu de données de son émetteur (D100). Deux jeux ne se mélangent pas :
- * l'échange s'arrête de même. L'identité d'un jeu ne se prend que par une invitation (`invitation.ts`).
+ * l'échange s'arrête de même. L'identité d'un jeu ne se prend qu'en y entrant, approuvé (`entree.ts`).
  *
- * Par les trois voies, un message ne voyage que sous l'enveloppe chiffrée du jeu (`enveloppe.ts`) : qui
- * n'a pas sa clé n'envoie rien et ne lit rien (#740).
+ * Par les trois voies, on n'échange qu'entre membres d'un groupe (#942), et un message ne voyage que sous l'enveloppe
+ * chiffrée et signée du jeu (`enveloppe.ts`) : qui n'a pas sa clé, ou n'a pas de groupe, n'envoie rien et ne lit rien.
  */
 import { LIEU } from '#lieu';
-import { hasDatasetKey, noKey, openMessage, sealMessage, type Envelope } from './enveloppe.js';
+import { askForWaiting, assistantAuthor, knowledgeOf, noteWaiting, ownRows, rowsToSend, waitingField, type WaitingAssistant } from './assistants.js';
+import { requireGroup } from './avant-groupe.js';
+import { copyToSend, Reception, type AssistantReceipt, type KeptVersion } from './copie.js';
+import { openEnvelope, readOpened, sealMessage, type Envelope, type Opened } from './enveloppe.js';
 import { parseTimestamp } from './hlc.js';
+import { instanceIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
+import { clockOwners, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersField, noteSeen, onlyDevice, removedAmong, type MemberList } from './membres.js';
+import { refuseRemoved, renewKey } from './radier.js';
 import { CLE_RELAIS_AUTRES, CLE_RELAIS_DEMANDE } from './sauvegarde.js';
 import { FORMAT_VERSION, OLDEST_READ } from './schema.js';
 import type { Ledger } from './model.js';
-import { FormatRefused, knowledgeCovers, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
+import { FormatRefused, knowledgeCovers, knowledgeUnion, OtherDatasetRefused, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult, type RowState } from './store.js';
 
 /** Marqueur des messages et des paquets de synchronisation. */
 export const SYNC_FORMAT = 'tirelire-etat';
@@ -67,6 +73,8 @@ export interface ClockAhead {
 export interface RequestMessage extends Header {
   type: 'demande';
   knowledge: Knowledge;
+  /** La liste des membres du groupe (#932, `membres.ts`). */
+  appareils?: MemberList;
 }
 
 /** « Voici ce qui dépasse `base`, et ce que je sais. » */
@@ -77,14 +85,18 @@ export interface StateBundle extends Header {
   /** Ce que l'émetteur savait en faisant le message. */
   knowledge: Knowledge;
   rows: RowState[];
+  /** Comme dans une demande : elle se lit avant les lignes. */
+  appareils?: MemberList;
+  /** Ce que l'émetteur, un appareil d'un groupe, garde de ce que des assistants ont remplacé (#924, `copie.ts`). */
+  avant?: KeptVersion[];
 }
 
 /** Un message de données. */
 export type DataMessage = RequestMessage | StateBundle;
 
 /**
- * « La clé de ce jeu a été remplacée » (#742), sous l'ancienne clé : le dernier message que lit son salon. Il ne
- * porte ni la nouvelle clé ni rien qui y mène.
+ * « La clé de ce jeu a été remplacée » (#742), sous l'ancienne clé : le dernier message que lit son salon. Dans un groupe, l'annonce
+ * y ajoute de quoi suivre la clé neuve (`radier.ts`) ; à l'ancien salon d'un jeu d'avant, rien (`avant-groupe.ts`).
  */
 export interface KeyReplacedMessage extends Header {
   type: 'cle_remplacee';
@@ -104,8 +116,18 @@ export interface Transport {
   close(): void;
 }
 
+/** Dans un groupe qui a des assistants (#924), ce qu'une réception dit d'eux ; chaque champ est absent s'il n'a rien à dire. */
+export interface AssistantsField {
+  /** Quels assistants ont changé des lignes ici, et combien. */
+  assistants?: AssistantReceipt[];
+  /** Combien de lignes qu'un assistant donnait à l'horloge d'un autre ont été écartées. */
+  setAside?: number;
+  /** Les assistants dont des écritures attendent : elles supposent des données que cette instance n'a pas ; en direct, aussi cette instance, si l'autre n'a pas ce que les siennes supposent. */
+  waiting?: WaitingAssistant[];
+}
+
 /** Ce qu'un échange direct a reçu et écrit. */
-export interface DirectReceipt {
+export interface DirectReceipt extends AssistantsField {
   peer: string;
   peerName?: string;
   received: number;
@@ -206,6 +228,9 @@ export interface SyncOptions {
   received?: (receipt: DirectReceipt) => void;
 }
 
+/** Ce qui se dit à un appareil que celui-ci ne connaît pas (#932). */
+const NOT_TRUSTED_THERE = 'l’appareil d’où vous synchronisez n’est pas de confiance pour lui. Faites-le approuver, ou synchronisez d’abord l’autre avec celui qui l’a fait entrer. Rien n’a été écrit.';
+
 const ANCIEN_FORMAT = 'Le paquet vient d’une version antérieure de Tirelire, qui ne parle plus le même format : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.';
 
 /**
@@ -263,16 +288,18 @@ export function checkDataMessage(msg: unknown): asserts msg is DataMessage {
   if (!complet) throw new FormatRefused('etranger', INCOMPLET);
 }
 
-function header(store: LedgerStore, name?: string): Header {
+/** L'en-tête de tout message de l'instance. */
+export function header(store: LedgerStore, name?: string): Header {
   return { format: SYNC_FORMAT, version: FORMAT_VERSION, min: store.formatMin, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString(), ...(name ? { name } : {}) };
 }
 
-/** Ce que l'instance sait, avec la demande du reste. */
+/** Ce que l'instance sait, avec la demande du reste. Refuse hors d'un groupe. */
 export function exportRequest(store: LedgerStore, name?: string): RequestMessage {
-  return { ...header(store, name), type: 'demande', knowledge: store.getKnowledge() };
+  requireGroup(store);
+  return { ...header(store, name), type: 'demande', knowledge: store.getKnowledge(), ...membersField(store, name) };
 }
 
-/** L'annonce, à l'ancien salon, que la clé a été remplacée. */
+/** Ce que toute annonce d'une clé remplacée porte, et tout ce qu'en lit un appareil d'avant le groupe. */
 export function keyReplacedMessage(store: LedgerStore, name?: string): KeyReplacedMessage {
   return { ...header(store, name), type: 'cle_remplacee' };
 }
@@ -314,11 +341,16 @@ export function knownPeers(store: LedgerStore): Array<{ site: string; name?: str
  * Déroule un échange complet avec un pair sur un transport déjà connecté.
  * Les deux côtés appellent `runSync` ; le protocole est symétrique : chacun envoie sa `demande`, répond à
  * celle de l'autre par `lignes`, et dit `bye` quand il a reçu ce qu'il attendait. L'échange n'aboutit
- * qu'une fois les deux servis. Sans la clé du jeu, rien ne part.
+ * qu'une fois les deux servis. Hors d'un groupe, rien ne part.
  * `signal` l'interrompt : plus rien ne se reçoit ni ne s'écrit.
  */
 export function runSync(store: LedgerStore, transport: Transport, opts: SyncOptions = {}): Promise<SyncResult> {
-  if (!hasDatasetKey(store)) return Promise.reject(noKey());
+  try {
+    requireGroup(store);
+    refuseRemoved(store);
+  } catch (err) {
+    return Promise.reject(err);
+  }
   return new Promise((resolve, reject) => {
     let peer: string | undefined;
     let peerName: string | undefined;
@@ -355,7 +387,17 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
         }),
       over.signal,
     );
-    const receipt = (): DirectReceipt => ({ peer: peer!, ...(peerName ? { peerName } : {}), received, applied, conflicts: [...conflicts], ...clockSignal(store, peer!, ahead, peerName) });
+    let said: AssistantsField = {};
+    /** Ce que l'autre sait, et ce que nos lignes supposaient qu'il sache : seul un assistant peut en supposer plus. */
+    let theirs: Knowledge = {};
+    let supposed: Knowledge = {};
+    const waiting = (): { waiting?: WaitingAssistant[] } => {
+      const { waiting: ici = [] } = waitingField(store);
+      const moi = !knowledgeCovers(theirs, supposed) && memberList(store)?.members.find((m) => m.id === instanceIdentity(store).id);
+      const tous = [...ici, ...(moi ? [{ id: moi.id, name: moi.name }] : [])];
+      return tous.length ? { waiting: tous } : {};
+    };
+    const receipt = (): DirectReceipt => ({ ...said, ...waiting(), peer: peer!, ...(peerName ? { peerName } : {}), received, applied, conflicts: [...conflicts], ...clockSignal(store, peer!, ahead, peerName) });
     const end = () => {
       stopped = true;
       clearTimeout(timer);
@@ -391,34 +433,50 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
     const refuse = (err: FormatRefused) => {
       stopped = true;
       refusal = err;
-      send({ ...header(store), type: 'bye', refused: err.message });
+      send({ ...header(store), type: 'bye', refused: err.reason === 'inconnu' ? NOT_TRUSTED_THERE : err.message });
       outgoing.then(() => fail(err), fail);
     };
-    const receive = async (msg: SyncMessage) => {
+    const receive = async (opened: Opened) => {
+      const { message, members } = readOpened(store, opened);
+      const msg = message as SyncMessage;
+      const { by } = opened.signed;
       if (isUnknownMessage(msg)) return;
       // L'autre ne sait pas lire ce que porte ce fichier (D100) : c'est lui qu'il faut mettre à jour.
       if (msg.version < store.formatMin)
         throw new FormatRefused('ancien', `L’autre appareil a une version de Tirelire trop ancienne pour ces données (format ${msg.version}, il faut ${store.formatMin}) : mettez à jour Tirelire sur l’autre appareil. Rien n’a été écrit.`);
       ahead = daysAhead(store, msg);
       if (msg.type === 'bye') {
+        noteSeen(store, by, msg);
         if (msg.refused) return fail(new FormatRefused('etranger', `L’autre appareil a arrêté la synchronisation : ${msg.refused}`));
         peerServed = true;
         return finish();
       }
       checkDataMessage(msg);
       checkSameDataset(store, msg);
+      if (msg.type === 'demande') noteSeen(store, by, msg);
+      if (members) stopIfRemoved(store, members);
       peer = msg.site;
       peerName = msg.name ?? peerName;
       if (msg.type === 'demande') {
+        if (members) learnMembers(store, members);
         const reponse = exportBundle(store, msg.knowledge, opts.name);
+        if (clockOwners(memberList(store))(msg.site)?.kind === KIND_ASSISTANT) delete reponse.avant;
+        theirs = knowledgeUnion(theirs, msg.knowledge);
+        supposed = reponse.base;
         sent += reponse.rows.length;
         send(reponse);
         answered = true;
       } else {
-        const res = await receiveShowing(() => applyBundle(store, msg, asked));
+        const res = await receiveShowing(() => {
+          if (members) learnMembers(store, members);
+          noteSeen(store, by, msg);
+          return receiveOrWait(store, msg, asked);
+        });
+        theirs = knowledgeUnion(theirs, msg.knowledge);
         received += msg.rows.length;
         applied += res.applied;
         conflicts.push(...res.conflicts);
+        said = { ...(res.assistants ? { assistants: res.assistants } : {}), ...(res.setAside ? { setAside: res.setAside } : {}) };
         served = true;
         opts.received?.(receipt());
         if (stopped) return;
@@ -431,8 +489,8 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
       incoming = incoming.then(async () => {
         if (stopped) return;
         try {
-          const msg = await openMessage(store, recu);
-          if (!stopped) await receive(msg as SyncMessage);
+          const opened = await openEnvelope(store, recu);
+          if (!stopped) await receive(opened);
         } catch (err) {
           if (stopped) return;
           if (err instanceof FormatRefused) refuse(err);
@@ -452,23 +510,49 @@ export function runSync(store: LedgerStore, transport: Transport, opts: SyncOpti
   });
 }
 
+/** En direct, une liste qui radie l'instance le lui apprend, et arrête l'échange. Une liste qui radie qui tient la clé d'ici la fait changer aussitôt (#923), et arrête l'échange : il reprend sous la clé neuve. */
+function stopIfRemoved(store: LedgerStore, members: MemberList): void {
+  const mine = memberList(store);
+  if (!mine) return;
+  const { id } = instanceIdentity(store);
+  if (members.removed.some((r) => r.id === id)) {
+    learnMembers(store, members);
+    return refuseRemoved(store);
+  }
+  if (!isTrustedDevice(store) || !(removedAmong(mine, members) || removedAmong(members, mine))) return;
+  store.toutOuRien(() => {
+    learnMembers(store, members);
+    renewKey(store);
+  });
+  throw new KeyRenewed();
+}
+class KeyRenewed extends Error {
+  constructor() {
+    super('Un membre a été radié : la clé vient de changer. Reliez de nouveau les deux appareils pour finir l’échange.');
+  }
+}
+
 // ---------------------------------------------------------------------------
 // Paquets : échange par fichier, dépôts sur le relais
 // ---------------------------------------------------------------------------
 
-/** Paquet des lignes qu'ignore une instance qui sait `since` (rien : tout l'état). */
-export function exportBundle(store: LedgerStore, since?: Knowledge, name?: string): StateBundle {
-  const base = since ? { ...since } : {};
-  return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows: store.rowsNewerThan(base) };
+/**
+ * Paquet des lignes qu'ignore une instance qui sait `since` (rien : tout l'état). `avant` : ce qu'il porte de la copie d'avant (#924) ;
+ * sans lui, elle entière. Refuse hors d'un groupe.
+ */
+export function exportBundle(store: LedgerStore, since?: Knowledge, name?: string, avant = copyToSend(store)): StateBundle {
+  requireGroup(store);
+  const { base, rows } = rowsToSend(store, since ?? {});
+  return { ...header(store, name), type: 'lignes', base, knowledge: store.getKnowledge(), rows, ...membersField(store, name), ...(avant.length ? { avant } : {}) };
 }
 
 /** Paquet pour un pair déjà rencontré : seulement ce qu'il n'avait pas au dernier échange. */
 export function exportBundleFor(store: LedgerStore, peer: string | undefined, name?: string): StateBundle {
   const known = peer ? store.listPeers().find((p) => p.site === peer)?.knowledge : undefined;
-  return exportBundle(store, known, name);
+  return exportBundle(store, known, name, peer !== undefined && clockOwners(memberList(store))(peer)?.kind === KIND_ASSISTANT ? [] : undefined);
 }
 
-export interface BundleResult {
+export interface BundleResult extends AssistantsField {
   applied: number;
   ignored: number;
   stale: number;
@@ -498,17 +582,56 @@ export function bundleCovered(store: LedgerStore, bundle: StateBundle): boolean 
  * rien écrire, un paquet qui suppose connu ce que l'instance n'a pas : ce qu'il apprendrait serait faux.
  * `asked` : ce que l'instance disait savoir en demandant le reste. Le paquet y répond si elle le couvre ;
  * ce qui attendait au relais, lui, manque tant que l'instance ne le sait pas.
+ *
+ * D'un assistant (#924), seules ses lignes s'écrivent, et l'instance n'apprend que ce qu'il sait de lui-même. `reception` suit ce qui
+ * change sur plusieurs messages ; `covered` : d'autres paquets, appliqués du même trait, apportent ce que celui-ci suppose connu.
  */
-export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Knowledge): ReceiveResult {
+export function applyBundle(store: LedgerStore, bundle: StateBundle, asked?: Knowledge, reception = new Reception(store), covered = false): ReceiveResult & { setAside?: number } {
   return store.toutOuRien(() => {
-    const res = store.receive(bundle.rows, { senderKnowledge: bundle.knowledge, learn: bundle.knowledge, dataset: bundle.dataset, base: bundle.base, min: bundle.min });
-    store.notePeer(bundle.site, bundle.knowledge, bundle.name);
+    const a = assistantAuthor(store, bundle);
+    const { rows, setAside } = a ? ownRows(store, a, bundle.rows) : { rows: bundle.rows, setAside: 0 };
+    const learn = a ? knowledgeOf(bundle.knowledge, a.owns) : bundle.knowledge;
+    const knew = a ? knowledgeUnion(bundle.base, learn) : bundle.knowledge;
+    reception.begin();
+    const res = store.receive(rows, { senderKnowledge: knew, learn, dataset: bundle.dataset, ...(covered ? {} : { base: bundle.base }), min: bundle.min, witness: reception });
+    reception.written(bundle.site, bundle.avant);
+    store.notePeer(bundle.site, knew, bundle.name);
     const { missing, ...request } = readRequest(store);
     const still = missing && !knowledgeCovers(store.getKnowledge(), missing);
-    const answered = asked !== undefined && knowledgeCovers(asked, bundle.base);
+    const answered = answersRequest(store, bundle, asked);
     // Un autre appareil a répondu, même sans tout apporter : le silence se compte de là (#742).
     writeRequest(store, { ...request, wanted: request.wanted && !answered, ...(still ? { missing } : {}), ...(answered && request.id !== undefined ? { at: store.now() } : {}) });
-    return res;
+    return { ...res, ...(setAside ? { setAside } : {}) };
+  });
+}
+
+/**
+ * Ce `lignes` répond-il à la demande de qui savait `asked` ? Un assistant ne donne que ce qu'il a écrit (#924) : sa réponse n'en dispense
+ * aucun appareil, sauf quand l'instance est le seul du groupe.
+ */
+export function answersRequest(store: LedgerStore, bundle: StateBundle, asked: Knowledge | undefined): boolean {
+  if (asked === undefined) return false;
+  return assistantAuthor(store, bundle) ? onlyDevice(store) : knowledgeCovers(asked, bundle.base);
+}
+
+/** Retient ce qu'il faut demander pour lire ce que des assistants ont écrit (#924). */
+export function requestForWaiting(store: LedgerStore): void {
+  const manque = askForWaiting(store);
+  if (!manque) return;
+  const request = readRequest(store);
+  writeRequest(store, { ...request, missing: knowledgeUnion(request.missing ?? {}, manque) });
+}
+
+/** En direct : écrit un `lignes` ; rien d'un assistant qui suppose ce qui manque ici (#924), et le reste est à demander. */
+function receiveOrWait(store: LedgerStore, bundle: StateBundle, asked: Knowledge): (ReceiveResult & AssistantsField) | (AssistantsField & { conflicts: Conflict[]; applied: 0 }) {
+  return store.toutOuRien(() => {
+    const a = assistantAuthor(store, bundle);
+    const attend = a !== undefined && !bundleCovered(store, bundle);
+    if (attend) noteWaiting(store, a, bundle);
+    const reception = new Reception(store);
+    const res = attend ? { applied: 0 as const, conflicts: [] } : applyBundle(store, bundle, asked, reception);
+    requestForWaiting(store);
+    return { ...res, ...reception.assistants() };
   });
 }
 
@@ -522,6 +645,11 @@ export interface PendingRequest {
   arrival?: boolean;
   /** Ce que savaient les émetteurs des paquets restés en attente au relais : cela manque jusqu'à ce que l'instance le sache, ou qu'un dépôt réponde à sa demande. */
   missing?: Knowledge;
+  /**
+   * Un auteur dont un dépôt avait été passé est maintenant connu (#932) : ce qu'il portait est à demander dans ce salon. Seul un dépôt
+   * qui répond à la demande l'éteint : en direct ou par fichier, qui répond peut ne pas l'avoir, et rien ne le dirait.
+   */
+  passed?: boolean;
   /** Déposée : son numéro, et ce que l'instance savait. Elles s'oublient quand un dépôt d'une autre instance la suit, ou que le relais l'a effacée. */
   id?: number;
   knowledge?: Knowledge;
@@ -532,7 +660,7 @@ export interface PendingRequest {
 export function readRequest(store: LedgerStore): PendingRequest {
   try {
     const d = JSON.parse(store.getLocal(CLE_RELAIS_DEMANDE) ?? '') as PendingRequest;
-    return { wanted: d.wanted === true, ...(d.arrival === true ? { arrival: true } : {}), ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
+    return { wanted: d.wanted === true, ...(d.arrival === true ? { arrival: true } : {}), ...(estUnSavoir(d.missing) ? { missing: d.missing } : {}), ...(d.passed === true ? { passed: true } : {}), ...(typeof d.id === 'number' && estUnSavoir(d.knowledge) ? { id: d.id, knowledge: d.knowledge } : {}), ...(typeof d.at === 'number' ? { at: d.at } : {}) };
   } catch {
     return { wanted: false };
   }
@@ -540,8 +668,21 @@ export function readRequest(store: LedgerStore): PendingRequest {
 
 /** La même demande, à déposer de nouveau. */
 export function renewRequest(store: LedgerStore): void {
-  const { wanted, missing } = readRequest(store);
-  writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
+  const { wanted, missing, passed } = readRequest(store);
+  writeRequest(store, { wanted, ...(missing ? { missing } : {}), ...(passed ? { passed } : {}) });
+}
+
+/**
+ * Fait demander ce qu'un auteur jusque-là inconnu avait déposé, même si une demande attend déjà ou a reçu une réponse, dans
+ * chaque salon (#932) : qui a répondu a pu le passer, comme l'instance, ou ne pas être dans le même salon que lui.
+ */
+export function askAgain(store: LedgerStore): void {
+  const { id: _id, knowledge: _knowledge, ...need } = readRequest(store);
+  writeRequest(store, { ...need, passed: true });
+  changeOtherRooms(store, (asked) => {
+    for (const k of ['id', 'knowledge', 'at'] as const) delete asked[k];
+    asked.passed = true;
+  });
 }
 
 /** L'instance rejoint le jeu par le relais : une demande est à déposer, même si l'une attend déjà (#31). */
@@ -551,16 +692,16 @@ export function noteArrival(store: LedgerStore): void {
 
 /** Manque-t-il encore quelque chose ? */
 export function restNeeded(d: PendingRequest): boolean {
-  return d.wanted || d.missing !== undefined;
+  return d.wanted || d.missing !== undefined || d.passed === true;
 }
 
-/** Oublie, dans les autres salons (`salons.ts`), depuis quand une demande est sans réponse. */
-function forgetOtherSilences(store: LedgerStore): void {
+/** Change ce que l'instance retient de sa demande dans chacun des autres salons (`salons.ts`). */
+function changeOtherRooms(store: LedgerStore, change: (asked: Partial<PendingRequest>) => void): void {
   const ranges = store.getLocal(CLE_RELAIS_AUTRES);
   if (ranges === undefined) return;
   try {
-    const autres = JSON.parse(ranges) as Record<string, { asked: PendingRequest }>;
-    for (const { asked } of Object.values(autres)) delete asked.at;
+    const autres = JSON.parse(ranges) as Record<string, { asked: Partial<PendingRequest> }>;
+    for (const { asked } of Object.values(autres)) change(asked);
     const json = JSON.stringify(autres);
     if (json !== ranges) store.setLocal(CLE_RELAIS_AUTRES, json);
   } catch {
@@ -571,17 +712,27 @@ function forgetOtherSilences(store: LedgerStore): void {
 /** Retient la demande. Dès que rien ne manque plus, plus aucun silence ne se compte, dans aucun salon (#673). */
 export function writeRequest(store: LedgerStore, { at, ...request }: PendingRequest): void {
   const d: PendingRequest = restNeeded(request) && at !== undefined ? { ...request, at } : request;
-  if (!restNeeded(d)) forgetOtherSilences(store);
+  // Depuis quand elle est sans réponse.
+  if (!restNeeded(d)) changeOtherRooms(store, (asked) => delete asked.at);
   const json = restNeeded(d) || d.arrival || d.id !== undefined ? JSON.stringify(d) : undefined;
   if (json !== store.getLocal(CLE_RELAIS_DEMANDE)) store.setLocal(CLE_RELAIS_DEMANDE, json);
 }
 
-/** Reçoit un paquet par fichier ; celui qui suppose connu ce que l'instance n'a pas se refuse (#741). */
+/** Reçoit un paquet par fichier ; celui qui suppose connu ce que l'instance n'a pas se refuse (#741), comme tout paquet hors d'un groupe. */
 export function importBundle(store: LedgerStore, bundle: StateBundle): BundleResult {
+  requireGroup(store);
   checkBundle(bundle);
-  const res = applyBundle(store, bundle, readRequest(store).knowledge ?? store.getKnowledge());
-  return { ...res, ...clockOf(store, bundle) };
+  if (assistantAuthor(store, bundle) && !bundleCovered(store, bundle)) throw new FormatRefused('incomplet', ASSISTANT_EN_AVANCE);
+  return store.toutOuRien(() => {
+    const reception = new Reception(store);
+    const res = applyBundle(store, bundle, readRequest(store).knowledge ?? store.getKnowledge(), reception);
+    requestForWaiting(store);
+    return { ...res, ...reception.assistants(), ...waitingField(store), ...clockOf(store, bundle) };
+  });
 }
+
+const ASSISTANT_EN_AVANCE =
+  'Ce paquet vient d’un LLM, qui a écrit d’après des données que cet appareil n’a pas. Synchronisez d’abord avec un autre appareil, ou demandez-lui un paquet. Rien n’a été écrit.';
 
 // ── Le paquet par fichier : une enveloppe ─────────────────────────────────────────────────────
 
@@ -593,9 +744,10 @@ export interface BundleFile {
   rows: number;
 }
 
-/** Le paquet par fichier pour un pair déjà rencontré, ou de toutes les données ; refuse sans la clé du jeu. */
+/** Le paquet par fichier pour un pair déjà rencontré, ou de toutes les données ; refuse hors d'un groupe. */
 export async function makeBundleFile(store: LedgerStore, peer?: string, name?: string): Promise<BundleFile> {
-  if (!hasDatasetKey(store)) throw noKey();
+  requireGroup(store);
+  refuseRemoved(store);
   const bundle = exportBundleFor(store, peer, name);
   return { text: JSON.stringify(await sealMessage(store, bundle)), rows: bundle.rows.length };
 }
@@ -612,17 +764,38 @@ export interface BundleFileResult extends BundleResult {
  * conflits avant qu'il n'écrive (#224).
  */
 export async function receiveBundleFile(store: LedgerStore, text: string, signal?: AbortSignal, show?: ShowConflicts): Promise<BundleFileResult> {
-  if (!hasDatasetKey(store)) throw noKey();
+  requireGroup(store);
+  refuseRemoved(store);
   let recu: unknown;
   try {
     recu = JSON.parse(text);
   } catch {
     throw new FormatRefused('illisible', 'Paquet illisible : ce n’est pas un paquet de synchronisation Tirelire, ou il est incomplet. Rien n’a été écrit.');
   }
-  const bundle = await openMessage(store, recu);
+  const opened = await openEnvelope(store, recu);
   signal?.throwIfAborted();
+  const { message: bundle } = readOpened(store, opened);
   checkBundle(bundle);
-  const result = await showingConflicts(store, show, signal)(() => importBundle(store, bundle));
+  checkSameDataset(store, bundle);
+  /** La liste se lit avant les lignes. L'auteur se juge sur celle que tient l'instance au moment d'écrire : montrer un conflit prend du temps. */
+  const learn = () => {
+    const { members } = readOpened(store, opened);
+    return members !== undefined && learnMembers(store, members) && isTrustedDevice(store);
+  };
+  // Même quand les lignes supposent connu ce qui manque ici, et se refusent.
+  if (!bundleCovered(store, bundle))
+    store.toutOuRien(() => {
+      if (learn()) renewKey(store);
+    });
+  const result = await showingConflicts(store, show, signal)(() =>
+    store.toutOuRien(() => {
+      const compromised = learn();
+      const r = importBundle(store, bundle);
+      noteSeen(store, opened.signed.by, bundle);
+      if (compromised) renewKey(store);
+      return r;
+    }),
+  );
   return { ...result, site: bundle.site, ...(bundle.name ? { name: bundle.name } : {}) };
 }
 

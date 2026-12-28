@@ -21,6 +21,7 @@ async function seeded(site: string) {
   for (const a of l.subOperations) s.upsert('subOperations', a);
   for (const r of l.shortfallAnswers) s.upsert('shortfallAnswers', r);
   s.setSetting('principalCushion', l.settings.principalCushion);
+  s.setSetting('periodStartDay', l.settings.periodStartDay);
   return s;
 }
 

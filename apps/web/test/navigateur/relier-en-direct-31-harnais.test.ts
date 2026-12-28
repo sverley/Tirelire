@@ -9,6 +9,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
 import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
+import { approuver } from './groupe.js';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
 /** Chromium déclare la connexion échouée après une quinzaine de secondes sans l'autre. */
@@ -64,6 +65,8 @@ describe('[niveau 1] I8 · #31 · deux pages reliées en direct, par deux textes
         await pause(lenteur);
         await coller(a, 'Réponse de l', reponse);
         await presser(a, 'Relier');
+        // La première fois, on compare le nombre et l'on approuve ; deux membres, non (#925).
+        if (premiere) await approuver(a, b);
         for (const p of [a, b]) await p.waitForFunction(() => document.body.innerText.includes('Relié avec'), { timeout: 30_000 });
       }
       const [deA, deB] = [await categories(a), await categories(b)];

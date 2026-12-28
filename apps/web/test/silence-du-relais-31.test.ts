@@ -1,10 +1,9 @@
 /** Tests du codeur de #31, tour 2 : ce que le client du relais fait d'un relais qui se tait. À l'écran : `relier-31-ecran-harnais.test.ts`. Données inventées (D84). */
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createInvitation, joinThroughRelay, readInvitation, relayRoom } from '@tirelire/core';
-import { deposes, ecrire, lignes, neuf, relais, RELAIS } from './salonDEssai';
+import { relayRoom } from '@tirelire/core';
+import { commencer, deposes, ecrire, faireEntrer, lignes, neuf, relais, RELAIS } from './salonDEssai';
 import { delaiDuDepot, relaySync, SILENCE } from '@tirelire/core';
 
-type Invitation = ReturnType<typeof readInvitation> & { relay: string };
 const jamais = () => new Promise<Response>(() => undefined);
 /** Un court instant, même quand les minuteurs sont figés. */
 const vraiDelai = globalThis.setTimeout;
@@ -23,7 +22,7 @@ describe('[niveau 4] #31 · un relais qui se tait', () => {
   const instance = async () => {
     const a = await neuf('a');
     ecrire(a, 'un');
-    createInvitation(a);
+    commencer(a);
     // `ecran.ts` fige déjà la date ; ici, les minuteurs.
     vi.useRealTimers();
     vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
@@ -93,8 +92,8 @@ describe('[niveau 4] #31 · un relais qui se tait', () => {
     });
     expect(await apres(relaySync(a, RELAIS), 40_000)).toBe('fait');
     const b = await neuf('b');
-    joinThroughRelay(b, { ...(readInvitation(createInvitation(a)) as Invitation), relay: RELAIS.url });
     vi.useRealTimers();
+    await faireEntrer(a, b);
     relais.brancher();
     await relaySync(b, RELAIS);
     expect(lignes(b)).toEqual(lignes(a));

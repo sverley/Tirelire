@@ -7,8 +7,8 @@
  * l'application ne sait pas dire se montre tel quel plutôt que de se taire.
  */
 import {
-  automationLabel, blockInWords, DEFAULT_SETTINGS, longDate, placementText, REPORT_PATTERNS, rolloversOf, rolloverText, SCOPE_KINDS, TABLES as SCHEMA,
-  type AllocationLine, type AutomationAction, type AutomationSelection, type ColumnDef, type DatedRollover, type Ledger, type OpeningPart, type Periodicity,
+  automationLabel, blockInWords, DEFAULT_SETTINGS, longDate, placementText, readChange, REPORT_PATTERNS, rolloversOf, rolloverText, SCOPE_KINDS, TABLES as SCHEMA,
+  type AllocationLine, type AutomationAction, type AutomationSelection, type ChangedColumn, type ChangedLine, type ChangeKind, type ColumnDef, type DatedRollover, type Ledger, type LineValue, type OpeningPart, type Periodicity,
   type PlacementPart, type ScopeKind, type Settings, type Share, type SqlValue,
 } from '@tirelire/core';
 import { ACCOUNT_KINDS, FLOW_KINDS, money, NEED_KINDS, periodicityLabel, shortDate } from './format';
@@ -44,9 +44,9 @@ const COLONNES: Record<string, string> = {
   kind: 'Genre',
   bank: 'Banque',
   account_number: 'Numéro de compte',
-  opening_balance: 'Solde d’ouverture',
-  opening_balances: 'Solde initial',
-  opening_date: 'Date d’ouverture',
+  opening_balance: 'Solde initial',
+  opening_balances: 'Déjà de côté',
+  opening_date: 'Date du solde initial',
   tracks_settlement: 'Solde à régler suivi',
   settlement_threshold: 'Seuil du règlement',
   settlement_direction: 'Sens du règlement',
@@ -64,9 +64,9 @@ const COLONNES: Record<string, string> = {
   active_from: 'Valable du',
   active_to: 'Valable jusqu’au',
   nature: 'Nature',
-  date_window_days: 'Marge autour de la date',
+  date_window_days: 'Fenêtre de dates (± jours)',
   amount_tolerance: 'Tolérance de montant',
-  label_pattern: 'Libellé reconnu',
+  label_pattern: 'Motif de libellé',
   variable: 'Montant variable',
   action: 'Classement',
   kept: 'Gardé tel quel',
@@ -79,7 +79,7 @@ const COLONNES: Record<string, string> = {
   suggested_category: 'Catégorie de la banque',
   suggested_subcategory: 'Sous-catégorie de la banque',
   planned_flow_id: 'Flux rapproché',
-  planned_date: 'Échéance rapprochée',
+  planned_date: 'Date prévue rapprochée',
   resumed_operation_id: 'Opération rapprochée',
   transfer_account_id: 'Autre compte du virement',
   transfer_operation_id: 'Autre côté du virement',
@@ -120,7 +120,7 @@ const COLONNES: Record<string, string> = {
 
 /** Les réglages, par clé. */
 export const NOMS_DES_REGLAGES: Record<string, string> = {
-  periodStartDay: 'Jour de début de période',
+  periodStartDay: 'Début de la période budgétaire',
   principalCushion: 'Marge minimum',
   transferThreshold: 'Seuil des virements',
   orderRounding: 'Arrondi des ordres',
@@ -151,7 +151,7 @@ const VALEURS: Record<string, Record<string, string>> = {
   'categories.nature': { expense: 'Dépense', income: 'Revenu' },
   'planned_flows.kind': FLOW_KINDS,
   'operations.origin': { imported: 'importée', manual: 'saisie' },
-  'operations.state': { untreated: 'non traitée', reconciled: 'rapprochée', locked: 'verrouillée' },
+  'operations.state': { untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' },
   'sub_operations.replenishment': { internal: 'de l’argent déjà à vous', external: 'de l’argent venu d’ailleurs' },
   'adjustment_answers.kind': PROPOSITIONS_DU_BILAN,
   'adjustment_answers.response': { accepted: 'acceptée', refused: 'refusée' },
@@ -161,7 +161,7 @@ const VALEURS: Record<string, Record<string, string>> = {
   'import_profiles.date_format': { DMY: 'jour, mois, année', YMD: 'année, mois, jour', MDY: 'mois, jour, année' },
 };
 
-const EFFETS_SUR_L_ETAT: Record<string, string> = { lock: 'verrouiller', reconcile: 'rapprocher', none: 'ne pas changer l’état', unlock: 'déverrouiller' };
+const EFFETS_SUR_L_ETAT: Record<string, string> = { lock: 'verrouiller', reconcile: 'classer automatiquement', none: 'ne pas changer l’état', unlock: 'déverrouiller' };
 
 const COLONNES_DU_RELEVE: Record<string, string> = {
   date: 'date',
@@ -395,4 +395,67 @@ export function direLaProposition(lignes: readonly LigneProposee[], ledger: Ledg
         .map((c) => ({ nom: nomDeLaColonne(l.table, c.column), avant: valeurEnMots(l.table, c.column, c.before, nommer, l.id), apres: valeurEnMots(l.table, c.column, c.after, nommer, l.id) })),
     };
   });
+}
+
+// ── Une ligne qu'un LLM a changée (#926) ──────────────────────────────────────────────────────
+
+/** Une colonne qui a changé ; `avant` absent : la version d'avant n'est plus là. */
+export interface ColonneDite {
+  nom: string;
+  avant?: string;
+  apres: string;
+}
+export interface ChangementDit {
+  /** Ce qu'elle est : « Compte », « Ventilation »… */
+  quoi: string;
+  nom: string;
+  sort: ChangeKind;
+  colonnes: ColonneDite[];
+  /** D'une ventilation : chacune de ses parts. */
+  parts?: Array<{ id: string; nom: string; sort: ChangeKind; colonnes: ColonneDite[] }>;
+  /** La version d'avant n'est plus gardée, ou n'est jamais arrivée ici. */
+  perdue: boolean;
+}
+
+/** Ce que la ventilation dit déjà d'une part : l'opération dont elle est. */
+const DITES_PAR_LA_VENTILATION = new Set(['operation_id', 'parent_id']);
+
+/** Une ligne changée, de `avant` à `apres`, dans les mots de l'application : rien n'en est tu. `avant` absent : la version d'avant n'est plus là. */
+export function direLeChangement(l: ChangedLine, avant: LineValue | undefined, apres: LineValue, nommer: Nommer): ChangementDit {
+  const lu = readChange(l.table, avant, apres);
+  const colonnes = (cols: readonly ChangedColumn[]): ColonneDite[] =>
+    cols.map((c) => {
+      const dire = (v: SqlValue) => valeurEnMots(l.table, c.column, v, nommer, l.id);
+      const [a, b] = ['before' in c ? dire(c.before!) : undefined, dire(c.after)];
+      // Elles ne diffèrent que par ce que cette version ne comprend pas (D100) : telles quelles, on les distingue.
+      const tellesQuelles = lu.change !== 'added' && a === b && c.before !== c.after;
+      return { nom: nomDeLaColonne(l.table, c.column), ...(a === undefined ? {} : { avant: tellesQuelles ? String(c.before ?? '') : a }), apres: tellesQuelles ? String(c.after ?? '') : b };
+    });
+  const vise = (cols: readonly ChangedColumn[], quand: 'after' | 'before') => {
+    const de = (colonne: string, table: string) => {
+      const v = cols.find((c) => c.column === colonne)?.[quand];
+      return typeof v === 'string' ? (nommer(table, v) ?? v) : undefined;
+    };
+    return [de('category_id', 'categories'), de('tirelire_id', 'tirelires')].filter(Boolean).join(', ');
+  };
+  const parts = lu.parts?.map((p) => ({
+    id: p.id,
+    nom: nommer(l.table, p.id)?.split(' : ').slice(1).join(' : ') || vise(p.columns, 'after') || vise(p.columns, 'before') || 'sans catégorie ni tirelire',
+    sort: p.change,
+    colonnes: colonnes(p.columns.filter((c) => !DITES_PAR_LA_VENTILATION.has(c.column))),
+  }));
+  const dans = parts && l.level ? nommer(l.table, l.level) : undefined;
+  return {
+    quoi: parts ? 'Ventilation' : (NOMS_DES_TABLES[l.table] ?? l.table),
+    nom: parts ? `${nommer('operations', l.id) ?? l.id}${dans ? `, dans la ${dans}` : ''}` : (nommer(l.table, l.id) ?? nomGarde(apres) ?? nomGarde(avant) ?? l.id),
+    sort: lu.change,
+    colonnes: colonnes(lu.columns),
+    ...(parts ? { parts } : {}),
+    perdue: avant === undefined,
+  };
+}
+/** Le nom que porte une version, pour une ligne d'une table que cette version ne connaît pas. */
+function nomGarde(v: LineValue | undefined): string | undefined {
+  const nom = v && !Array.isArray(v) ? (v['name'] ?? v['label']) : undefined;
+  return typeof nom === 'string' && nom ? nom : undefined;
 }

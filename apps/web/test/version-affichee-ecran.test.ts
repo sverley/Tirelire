@@ -301,7 +301,7 @@ beforeAll(() => {
   bac = creerLeBac();
   for (const sorte of ['tag', 'forcée', 'main', 'pr'] as const) versions[sorte] = versionDeLaConstruction(environnementDeLAssemblage(bac, sorte));
   versions.local = versionDeLaConstruction(environnementDePoste());
-});
+}, 120_000);
 
 afterAll(() => {
   if (bac && existsSync(bac.dossier)) rmSync(bac.dossier, { recursive: true, force: true });

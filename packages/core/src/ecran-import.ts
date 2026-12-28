@@ -6,6 +6,7 @@
  * ce qui est afficher ou saisir.
  */
 import { classerDapresFichier, fichierClasse, seulDeCeNom, type BilanClassement, type LigneClassante } from './classement-fichier.js';
+import { chargerTables } from '#tables-classeur';
 import { decodeBytes, lireCsv, type LignesLues } from './csv.js';
 import { addDays, formatDate, todayISO } from './dates.js';
 import { lignesDePage } from './page-html.js';
@@ -136,10 +137,8 @@ function joursIso(
  * remplie comprises (#664).
  */
 export async function lireExcel(octets: Uint8Array): Promise<LignesLues & { valeurs: ValeursClasseur }> {
-  // Sous Node sans assemblage (la ligne de commande depuis un clone), `xlsx` est un module CommonJS : `SSF`
-  // n'est que sous `default` (#826).
-  const charge = await import('xlsx');
-  const XLSX = 'SSF' in charge ? charge : (charge as unknown as { default: typeof charge }).default;
+  const XLSX = await import('@e965/xlsx');
+  await chargerTables(XLSX);
   const wb = XLSX.read(octets, { type: 'array', cellDates: false, cellNF: true, bookFiles: true });
   const ws = wb.Sheets[wb.SheetNames[0]!]!;
   const rows = (XLSX.utils.sheet_to_json(ws, { header: 1, raw: false, defval: '' }) as unknown[][]).map((r) => r.map((c) => String(c ?? '')));
@@ -207,6 +206,14 @@ export async function lireReleve(octets: Uint8Array, nomFichier: string): Promis
 /** Les en-têtes que le profil lit : les cellules de sa ligne d'en-tête. */
 export function enTetes(rows: string[][], profile: Pick<ImportProfile, 'headerRow'>): string[] {
   return (rows[profile.headerRow] ?? []).map((h) => h.trim());
+}
+
+/**
+ * Ce que l'écran dit avoir lu d'un CSV ou d'un Excel (#838, point 2) : les lignes d'opérations, sous la
+ * ligne d'en-tête — ni elle, ni ce qui la précède, ni les lignes vides ; une ligne illisible compte.
+ */
+export function lignesDOperations(rows: string[][], profile: Pick<ImportProfile, 'headerRow'>): number {
+  return rows.slice(profile.headerRow + 1).filter((r) => r.some((c) => c.trim() !== '')).length;
 }
 
 /** Le nom d'un profil nouveau : le nom du fichier sans son extension. */
