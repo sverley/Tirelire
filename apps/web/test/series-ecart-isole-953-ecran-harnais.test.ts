@@ -1,10 +1,14 @@
 // @vitest-environment jsdom
 /**
- * #953, points 8 et 9 — un écart isolé se dit sur la ligne de sa série, au Bilan, et garder la série le
- * rapproche de l'occurrence qu'il tient. Tests du codeur ; données inventées (D17).
+ * Harnais d'audit de #953, à l'écran : points 8 à 10. Un écart isolé se dit sur la ligne de sa série, au Bilan, et
+ * garder la série le rapproche de l'occurrence qu'il tient. Le cœur et la commande sont dans
+ * `packages/core/test/series-ecart-isole-953-harnais.test.ts`.
+ *
+ * Composé par l'auditeur des tests du codeur, complétés. Le parcours U4 part d'une base vide, ses données inventées
+ * (D84, D108) ; la série que l'exemple propose y est lue avec un écart.
  */
 import { describe, expect, it } from 'vitest';
-import { emptyLedger, euros, normalizeLabel, shortDate, type Operation } from '@tirelire/core';
+import { emptyLedger, euros, exampleLedger, normalizeLabel, shortDate, type Operation } from '@tirelire/core';
 import { allerAuBilan, app, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const CC = 'acc-principal';
@@ -29,7 +33,7 @@ async function bilanSur(operations: Operation[]) {
   await allerAuBilan('À ajuster');
 }
 
-describe('[niveau 4] #953 · 8 et 9. l’écart à l’écran', () => {
+describe('[niveau 2] #953 · 8, 9 et 10. l’écart à l’écran', () => {
   it('la ligne dit la date attendue, le montant habituel, ou les deux ; rien sans écart ; garder rapproche tout', async () => {
     await bilanSur([
       ...treize('VIR RECU DE: EMPLOYEUR MOTIF: PAIE', '25', 2000, 9, '2025-12-19'),
@@ -58,5 +62,21 @@ describe('[niveau 4] #953 · 8 et 9. l’écart à l’écran', () => {
     await bilanSur([...treize('PRLV SALLE DE SPORT', '05', -30, 4, '2025-07-12'), op('2026-06-30', 'PRLV DIVERS', -4)]);
     await presser(bouton(bloc(), 'Voir les séries arrêtées'));
     expect(ecarts()).toEqual([[`Écart : le ${shortDate('2025-07-12')}, au lieu du ${shortDate('2025-07-05')}`]]);
+  });
+
+  it('dans l’exemple, un prélèvement décalé de l’abonnement laisse sa série entière, et l’écart se lit', async () => {
+    const l = exampleLedger();
+    const sport = l.operations.filter((o) => o.label === 'PRELEVEMENT SALLE DE SPORT');
+    const decale = sport.find((o) => o.date === '2026-05-09')!;
+    decale.date = '2026-05-18';
+    await ouvrirLApplication();
+    await app.replaceWith(l);
+    await rendu();
+    await allerAuBilan('À ajuster');
+    const voir = bouton(bloc(), 'Voir les séries (');
+    expect(t(voir)).toBe('Voir les séries (1)');
+    await presser(voir);
+    expect(t(document.querySelector('.series-reperees .serie')!)).toContain(`${sport.length} opérations`);
+    expect(ecarts()).toEqual([[`Écart : le ${shortDate('2026-05-18')}, au lieu du ${shortDate('2026-05-09')}`]]);
   });
 });
