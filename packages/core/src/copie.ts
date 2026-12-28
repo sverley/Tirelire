@@ -303,6 +303,16 @@ export interface AssistantReceipt {
   deleted: number;
 }
 
+/** Réunit ce que plusieurs réceptions ont dit d'assistants : un seul compte pour chacun. */
+export function addReceipts(total: readonly AssistantReceipt[], more: readonly AssistantReceipt[]): AssistantReceipt[] {
+  const out = new Map(total.map((a) => [a.id, { ...a }]));
+  for (const a of more) {
+    const x = out.get(a.id);
+    out.set(a.id, x ? { ...a, added: x.added + a.added, modified: x.modified + a.modified, deleted: x.deleted + a.deleted } : { ...a });
+  }
+  return [...out.values()];
+}
+
 /**
  * Suit une réception, d'un message ou de plusieurs : ce qui remplit la copie, et ce qu'un assistant a changé, d'après chaque ligne
  * avant et après. Hors d'un groupe, il ne retient rien.

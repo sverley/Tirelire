@@ -3,8 +3,7 @@
  * sans bruit. L'instance retient les membres dont l'arrivée n'est plus à dire. Elle ne se fie pas à l'heure d'entrée, que l'arrivant a datée lui-même (#944).
  */
 import { hasIdentity, instanceIdentity } from './identite.js';
-import { memberName } from './groupe.js';
-import { entre, KIND_DEVICE, KIND_PASSKEY, memberList } from './membres.js';
+import { entre, KIND_DEVICE, KIND_PASSKEY, memberList, memberName } from './membres.js';
 import { groupStanding } from './radier.js';
 import { CLE_ARRIVEES_VUES } from './sauvegarde.js';
 import { todayISO } from './dates.js';
