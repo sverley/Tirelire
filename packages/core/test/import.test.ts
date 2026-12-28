@@ -31,6 +31,7 @@ import {
   type Ledger,
   type Patch,
 } from '../src/index.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 // Relevé inventé, dans la forme de l'export bancaire (latin-1, point-virgule, deux dates, deux libellés).
 const CSV = [
@@ -51,7 +52,7 @@ function latin1(s: string): Uint8Array {
 }
 
 function ledgerWithBank(): { ledger: Ledger; profile: ReturnType<typeof bankMultiAccountProfile> } {
-  const ledger = exampleLedger();
+  const ledger = exempleSansReleve();
   // Aucune opération : le relevé les apporte. Seul reste le lissage décidé de la taxe foncière
   // (#184), une décision de l'utilisateur qu'aucun relevé ne porte.
   ledger.operations = ledger.operations.filter((o) => o.id === 'op-lissage-tf');

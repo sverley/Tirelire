@@ -6,11 +6,12 @@
  * réponse à un manque désigne.
  */
 import { describe, expect, it } from 'vitest';
-import { applyPatchToLedger, correctPlannedOperation, entryReading, euros, exampleLedger, smoothingAnswer, type Ledger } from '../src/index.js';
+import { applyPatchToLedger, correctPlannedOperation, entryReading, euros, smoothingAnswer, type Ledger } from '../src/index.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 /** L'exemple, avec une correction, une correction masquée, un virement corrigé et un lissage de trois parts. */
 export function exempleAvecCorrectionsEtLissage(): Ledger {
-  let l = exampleLedger();
+  let l = exempleSansReleve();
   l = applyPatchToLedger(l, correctPlannedOperation(l, 'flow-loyer', '2026-10-05', euros(650), '2026-10-07'));
   l = applyPatchToLedger(l, correctPlannedOperation(l, 'flow-internet', '2026-10-12', 0, '2026-10-12'));
   l = applyPatchToLedger(l, correctPlannedOperation(l, 'flow-vir-livret', '2026-10-28', euros(-500), '2026-10-28'));

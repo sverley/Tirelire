@@ -68,7 +68,7 @@ describe.skipIf(!navigateur)('[niveau 1] #537 · les automatismes proposés à 3
     await site?.fermer();
   });
 
-  it('[niveau 1] C9, D54, D55 — deux propositions, leurs listes dépliées : sans défilement en largeur, sans recouvrement, boutons de 44 px', async () => {
+  it('[niveau 1] C9, D54, D55 — trois propositions, dont celle de l’exemple (#899), leurs listes dépliées : sans défilement en largeur, sans recouvrement, boutons de 44 px', async () => {
     page = await pageAvec(site, projet());
     await allerÀ(page, 'Opérations');
     expect(await cliquer(page, 'Automatismes')).toBe(true);
@@ -95,8 +95,8 @@ describe.skipIf(!navigateur)('[niveau 1] #537 · les automatismes proposés à 3
       };
     });
     expect(m.largeur).toBe(375);
-    expect(m.propositions).toBe(2);
-    expect(m.listes).toBe(5);
+    expect(m.propositions).toBe(3);
+    expect(m.listes).toBe(6);
     expect(new Set(m.boutons)).toEqual(new Set(['Garder', 'Modifier', 'Écarter', 'Classées à la main', 'Classées autrement', 'À classer']));
     expect(m.defile).toBeLessThanOrEqual(m.largeur);
     expect(m.recouvrements).toEqual([]);

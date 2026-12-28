@@ -3493,7 +3493,7 @@ const aideDeCategorie: CategoryHelpPicker = (restantes, toutes, nature) => aideC
 
 /** Ce qu'un raccourci de l'exemple créerait : une tirelire, avec ses besoins et le flux de son échéance. */
 function tirelireProposee(p: TirelireSuggestion, today: ISODate) {
-  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, ...(p.rollover ? { rollover: declaredRollover(p) } : {}), needs: p.needs, payments: p.payments, ...(p.bufferCharges ? { bufferCharges: p.bufferCharges } : {}) };
+  return { name: p.name, genre: tirelireGenreOf(p), amount: montantDeLaTirelire(p, today), placement: p.placement, openingBalance: p.openingBalance, openingBalances: p.openingBalances, ...(p.rollover ? { rollover: declaredRollover(p) } : {}), needs: p.needs, payments: p.payments, ...(p.bufferCharges ? { bufferCharges: p.bufferCharges } : {}) };
 }
 
 /** Pour le test de la table (#526) : une tirelire, un besoin d'échéance, son flux et une catégorie dans le fichier du dossier. */
@@ -4000,6 +4000,7 @@ function raccourcisRendus(r: ReturnType<typeof raccourcisRestants>, cible: Retur
     categories: r.categories.map((p) => ({
       ...p,
       flowsHere: s.categories.fluxLies(p).map((f) => ({ flowId: f.id })),
+      parentHere: s.categories.parenteIci(p)?.id ?? null,
     })),
     orders: r.ordres.map((o) => ({
       ...o,
@@ -6269,7 +6270,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'categories',
     portee: { dit: 'Les catégories et leurs sous-catégories, avec leur tirelire par défaut' },
     rend:
-      'ce que l’écran Catégories montre : « natures », les dépenses puis les revenus, chacune par ordre alphabétique, chaque sous-catégorie sous sa parente (« sub »), à tout niveau ; chaque catégorie avec « level », son niveau (1 : une catégorie principale), « parentId », « tirelireId », sa tirelire par défaut (D32), et « flows », les flux qui la portent. « proposals » : les raccourcis de l’exemple qui restent (D46, D61), chacun avec sa tirelire par défaut et les flux qu’elle porterait ici ; la ligne d’aide du formulaire, par nature ; ce que les menus offrent : par nature, les parentes possibles d’une catégorie nouvelle, et les tirelires. Chaque catégorie porte aussi « menus » : « parents », ses parentes possibles, de même nature, ni elle-même ni l’une de ses descendantes. Les parentes possibles viennent dans le même ordre, chacune avec son « level ».',
+      'ce que l’écran Catégories montre : « natures », les dépenses puis les revenus, chacune par ordre alphabétique, chaque sous-catégorie sous sa parente (« sub »), à tout niveau ; chaque catégorie avec « level », son niveau (1 : une catégorie principale), « parentId », « tirelireId », sa tirelire par défaut (D32), et « flows », les flux qui la portent. « proposals » : les raccourcis de l’exemple qui restent (D46, D61), chacun avec sa tirelire par défaut, les flux qu’elle porterait ici (« flowsHere ») et la catégorie d’ici sous laquelle elle se rangerait, ou null (« parentHere ») ; la ligne d’aide du formulaire, par nature ; ce que les menus offrent : par nature, les parentes possibles d’une catégorie nouvelle, et les tirelires. Chaque catégorie porte aussi « menus » : « parents », ses parentes possibles, de même nature, ni elle-même ni l’une de ses descendantes. Les parentes possibles viennent dans le même ordre, chacune avec son « level ».',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, CategorySection, categoryRows, possibleParents, categoryDescendants, aideCategorieDeNature, aideCategorie, aidesDeCategorie, ligneDAide, findCategoryByName],
@@ -6285,7 +6286,7 @@ export const COMMANDES: readonly Commande[] = [
           }),
         })),
         proposals: {
-          shortcuts: categories.restantes.map((p) => ({ ...p, flowsHere: categories.fluxLies(p).map((f) => ({ flowId: f.id })) })),
+          shortcuts: categories.restantes.map((p) => ({ ...p, flowsHere: categories.fluxLies(p).map((f) => ({ flowId: f.id })), parentHere: categories.parenteIci(p)?.id ?? null })),
           help: Object.fromEntries(natures.map((n) => [n, categories.aideDuFormulaire(n) ? { name: categories.aideDuFormulaire(n)!.name, nature: n } : null])),
           // Sans nature choisie, la ligne d'aide de l'assistant : le premier raccourci restant, à défaut la première catégorie de l'exemple (D43).
           helpAnyNature: aideCategorie(categories.restantes, categories.propositions) ?? null,
@@ -7570,7 +7571,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'propositions-budget',
     portee: { dit: 'Ce que l’exemple propose pour construire un budget' },
-    rend: 'ce que l’exemple propose pour le budget (D43, D46), comme l’assistant — complet, ou ouvert sur une section (--section) — le propose, sans rien écrire ni rien garnir d’office : « blankProject », le projet est-il vierge (D43) ; pour un projet vierge, « settings », les réglages que l’exemple propose, chacun encore à sa valeur par défaut — pour une section, seulement le sien —, et « mainAccount », ce qui reste à renseigner du compte principal ; « posed », les raccourcis posés ; « shortcuts », les raccourcis de l’exemple qui restent sur le budget proposé, chacun avec ce qu’il créerait — « accounts », « incomes », « fixedCharges », « tirelires », « categories » et, pour l’assistant complet, « orders », les ordres de l’exemple dont les deux comptes sont dans le budget proposé et dont aucun flux ne porte le nom — ; « incomeDay », le jour du plus gros revenu du budget proposé, comme début de période, s’il diffère du jour retenu, sinon null ; « budget », le budget JSON du projet pour ces parties, avec, posés dessus comme l’assistant les pose — liens compris —, les raccourcis que la demande nomme, ou tous ceux qui restent (--tous), et, pour un projet vierge, les réglages proposés et le compte principal renseigné. Aucun raccourci que la demande ne nomme pas n’y est posé ; un raccourci qui ne reste plus est refusé, code 1. « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.',
+    rend: 'ce que l’exemple propose pour le budget (D43, D46), comme l’assistant — complet, ou ouvert sur une section (--section) — le propose, sans rien écrire ni rien garnir d’office : « blankProject », le projet est-il vierge (D43) ; pour un projet vierge, « settings », les réglages que l’exemple propose, chacun encore à sa valeur par défaut — pour une section, seulement le sien —, et « mainAccount », ce qui reste à renseigner du compte principal ; « posed », les raccourcis posés ; « shortcuts », les raccourcis de l’exemple qui restent sur le budget proposé, chacun avec ce qu’il créerait — ce qu’une tirelire a déjà de côté, compte par compte (« openingBalances »), et la parente d’une sous-catégorie (« parentName ») compris — « accounts », « incomes », « fixedCharges », « tirelires », « categories » et, pour l’assistant complet, « orders », les ordres de l’exemple dont les deux comptes sont dans le budget proposé et dont aucun flux ne porte le nom — ; « incomeDay », le jour du plus gros revenu du budget proposé, comme début de période, s’il diffère du jour retenu, sinon null ; « budget », le budget JSON du projet pour ces parties, avec, posés dessus comme l’assistant les pose — liens compris —, les raccourcis que la demande nomme, ou tous ceux qui restent (--tous), et, pour un projet vierge, les réglages proposés et le compte principal renseigné. Aucun raccourci que la demande ne nomme pas n’y est posé ; un raccourci qui ne reste plus est refusé, code 1. « fileName » : le nom sous lequel l’assistant enregistre un brouillon à la date de lecture.',
     arguments: [
       ...SOURCE,
       DATE,
@@ -8519,7 +8520,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.canResumeOccurrence, coeur.serveNearest, coeur.historyStart, coeur.recurringPerPeriod,
       coeur.reviewProvisions, coeur.createTableSQL, coeur.rowProblem, coeur.valueProblem, coeur.seriesWeight,
       coeur.proposeSmoothing, coeur.knowledgeCovers, coeur.knowledgeUnion, coeur.siteOf, coeur.descendantsOf, coeur.divisionOf,
-      coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.orderPartsShown, coeur.lireBase,
+      coeur.resolveShares, coeur.variableRest, coeur.entrySuggestions, coeur.exampleBalancesAtPeriodStart, coeur.orderPartsShown, coeur.lireBase,
       coeur.messageDeRefus, coeur.verifierLiens, coeur.transferEffectOn, coeur.occurrenceProposals,
       coeur.stoppedSeriesEnd, coeur.rhythmDates, coeur.transferDoubts, coeur.operationsAsRead, coeur.withRetainedTransfers,
       coeur.markAsRead, coeur.readPartAs, coeur.proposalsByOccurrence, coeur.withProposalsOf, coeur.smoothingPatch, coeur.upcomingCushionProposal, coeur.amountForCruise, coeur.accountBalanceStart,

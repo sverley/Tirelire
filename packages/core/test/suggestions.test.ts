@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { activeAt, alive, budgetSuggestions, exampleLedger, euros, openingTotal } from '../src/index.js';
+import { activeAt, alive, budgetSuggestions, exampleBalancesAtPeriodStart, exampleLedger, euros } from '../src/index.js';
 
 /**
  * Les propositions de l'assistant (D43) n'ont pas de contenu propre : elles sont une lecture du jeu
@@ -49,8 +49,10 @@ describe("[niveau 2] propositions de l'assistant (D43)", () => {
       return a?.kind === 'principal' ? undefined : a?.name;
     };
     const tirelire = (nom: string, reliquat: unknown, deCote: number, placement: unknown) => JSON.stringify([nom, reliquat ?? null, deCote, placement]);
+    // Les soldes sont ceux du début de la période en cours de l'exemple (#898).
+    const soldes = exampleBalancesAtPeriodStart(l).tirelires;
     expect(s.tirelires.map((t) => tirelire(t.name, t.rollover, t.openingBalance, t.placement.map((p) => [p.accountName ?? null, p.share]))).sort()).toEqual(
-      alive(l.tirelires).map((t) => tirelire(t.name, t.rollover, openingTotal(t), t.placement.map((p) => [nomDe(p.accountId) ?? null, p.share]))).sort(),
+      alive(l.tirelires).map((t) => tirelire(t.name, t.rollover, soldes.get(t.id)!.reduce((x, o) => x + o.amount, 0), t.placement.map((p) => [nomDe(p.accountId) ?? null, p.share]))).sort(),
     );
 
     const besoin = (tirelireNom: string, n: { kind: string; name?: string; amount?: number; monthlyAmount?: number; periodicity?: unknown; priority: number; activeFrom?: string; activeTo?: string }) =>
@@ -89,7 +91,6 @@ describe("[niveau 2] propositions de l'assistant (D43)", () => {
     expect(
       s.categories.map((c) => categorie(c.nature, c.name, c.tirelireName ?? null, c.flows.map((f) => `${f.kind}|${f.name}`).sort())).sort(),
     ).toEqual(alive(l.categories).map((c) => categorie(c.nature, c.name, tirelireDe(c.tirelireId), portes(c.id))).sort());
-    expect(alive(l.categories).length).toBe(10);
   });
 
   it("couvre les cinq questions du parcours à partir de l'exemple seul", () => {

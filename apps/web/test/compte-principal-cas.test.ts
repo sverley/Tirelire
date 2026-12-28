@@ -44,6 +44,7 @@ import {
   runPipeline,
   type Ledger,
 } from '@tirelire/core';
+import { exempleSansReleve } from '../../../packages/core/test/exemple-sans-releve';
 
 const SQL = await initSqlJs();
 const CLES = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'operations', 'subOperations', 'shortfallAnswers', 'automations', 'importProfiles'] as const;
@@ -76,15 +77,16 @@ function principal(store: LedgerStore): Ligne {
 
 /** Charge l'exemple comme l'application (`replaceWith`) : toutes les tables, puis les réglages. */
 /**
- * L'exemple tel que l'instantané l'a lu : sans la ventilation que #395 a ajoutée à son ordre vers le
- * Livret A, que l'instantané ne connaissait pas. Ce test vérifie le stockage, non l'exemple.
+ * L'exemple tel que l'instantané l'a lu : avant tout relevé, son ordre daté de sa première période en cours (#898), et sans la ventilation que #395 a ajoutée à son ordre vers le
+ * Livret A, ni les automatismes que #899 y a mis, que l'instantané ne connaissait pas. Ce test vérifie le stockage, non l'exemple.
  */
 function exempleDeLInstantane(): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
+  l.automations = [];
   l.plannedFlows = l.plannedFlows.map((f) => {
     if (f.id !== 'flow-vir-livret') return f;
     const { action: _ventilation, ...sans } = f;
-    return sans;
+    return { ...sans, periodicity: { ...f.periodicity, anchorDate: '2026-08-28' } };
   });
   return l;
 }

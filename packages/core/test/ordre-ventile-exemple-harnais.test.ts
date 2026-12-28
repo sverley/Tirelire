@@ -21,7 +21,7 @@ describe('point 1 : l’ordre de l’exemple porte sa ventilation', () => {
     const l = exampleLedger();
     const f = ordreDe(l);
     expect(f).toMatchObject({ kind: 'transfer', amount: euros(-600), accountId: 'acc-principal', counterpartAccountId: 'acc-livret', labelPattern: 'TIRELIRE LIVRET A', dateWindowDays: 5, amountTolerance: { pct: 20 } });
-    expect(f.periodicity).toEqual({ interval: 1, unit: 'month', anchorDate: '2026-08-28' });
+    expect(f.periodicity).toEqual({ interval: 1, unit: 'month', anchorDate: '2026-01-28' });
     const parts = f.action!.allocation!.map((a) => ({ nom: nom(l, a.tirelireId), share: a.share, cat: a.categoryId }));
     expect(parts).toEqual([
       { nom: 'Taxe foncière', share: { kind: 'fixed', amount: euros(-100) }, cat: undefined },
@@ -30,7 +30,10 @@ describe('point 1 : l’ordre de l’exemple porte sa ventilation', () => {
       { nom: 'Épargne de précaution', share: { kind: 'variable' }, cat: undefined },
     ]);
     expect(orderPartsShown(f, l).at(-1)!.amount).toBe(euros(300));
-    expect(alive(l.operations).some((o) => o.transferAccountId === 'acc-livret' || /LIVRET/.test(o.normalizedLabel ?? ''))).toBe(false);
+    // Le relevé le montre exécuté : chaque virement sous ce libellé rapproche une de ses occurrences.
+    const executes = alive(l.operations).filter((o) => /TIRELIRE LIVRET A/.test(o.label));
+    expect(executes.length).toBeGreaterThan(0);
+    for (const o of executes) expect([o.transferAccountId, o.amount, o.plannedFlowId], o.date).toEqual(['acc-livret', f.amount, f.id]);
   });
 });
 

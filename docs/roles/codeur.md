@@ -56,6 +56,7 @@ dans ton compte rendu (#355).
    place pour la même valeur (D78), et rougit à chaque changement voulu (05ede00). Sinon, écris
    les tests dont tu as besoin, tous : ceux qui vérifient le besoin, parmi lesquels
    l'auditeur choisira le harnais, et ceux qui ne servent qu'à toi — un diagnostic, une analyse.
+   Un test fonctionnel s'appuie sur l'exemple embarqué, comme le dit D108 (`docs/methodes.md`).
    N'écris de test dans le navigateur que pour les points que l'issue nomme à sa ligne
    « Navigateur : » ; teste le reste sans navigateur, au cœur ou dans les tests de l'interface sans
    navigateur. Un test navigateur peut te servir le temps de déboguer un problème, même hors de ces

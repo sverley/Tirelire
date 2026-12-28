@@ -31,7 +31,9 @@ describe('[niveau 2] #718 · 6 — la phrase d’une ligne retirée', () => {
   it('un ordre permanent enregistré garde sa phrase et ne se répète pas ; un besoin sans nom se dit par sa tirelire, sans identifiant', () => {
     const d = dite('tirelires', 'env-vac');
     const detail = d.parties.find((p) => p.retraits.length)!.retraits[0]!.detail;
-    expect(detail).toBe('le besoin de « Vacances » s’y rapporte encore : cela ne change pas');
+    // Les vacances ont été payées : des opérations, le besoin et la catégorie s'y rapportent.
+    expect(detail).toMatch(/^\d+ opérations, le besoin de « Vacances » et « Vacances » s’y rapportent encore : cela ne change pas$/);
+    expect(detail).not.toContain('Virement Livret A');
     expect(JSON.stringify(d.ordres)).toMatch(/Virement Livret A/);
   });
 });
