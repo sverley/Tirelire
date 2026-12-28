@@ -614,6 +614,15 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `pac
   reprend sans doubler, et ce qui a été écrit ici reste ; déjà protégé, il les range à côté, et un radié rentre avec ce qu'il a écrit ; la passkey d'ici entre
   sans geste dans chaque jeu relié ; radiée, seule ou avec un appareil, elle ne fait plus entrer et n'y revient pas (#927).
   Témoin rouge : « témoin rouge · un jeu dont le relais n’a plus toutes les données »
+- **Harnais** · `apps/web/test/une-instance-965-harnais.test.ts` — « [niveau 1] #965 · I8 · un profil ne tient de chaque jeu qu’une instance » :
+  par l'écran, quitter un jeu qui attend d'entrer dans des données, puis rejoindre par une nouvelle invitation, y revient, par le relais, en direct et par
+  texte, et les données y arrivent ; si l'on y a écrit, il ne change pas ; si un autre jeu du profil tient ces données depuis, l'approbation n'y fait pas entrer, et
+  l'écran mène à l'autre, qui ne change pas (D88, D100, #965).
+  Témoin rouge : « témoin rouge · un jeu qui attend, et qu’une nouvelle invitation ne voit pas »
+- **Harnais** · `packages/core/test/appareil-perdu-965-harnais.test.ts` — « [niveau 0] #965 · I8 · un jeu d’avant dont l’autre appareil est perdu commence son groupe, et l’appareil retrouvé y revient sans perte » :
+  depuis ce que la `v0.5` a laissé, le groupe commence sans toucher à l'ancien salon, un appareil y entre et a tout, puis se radie ; l'appareil retrouvé, sa
+  clé seulement changée ou son propre groupe commencé, revient avec ce qu'il avait écrit, et tous convergent (D16, #965).
+  Témoin rouge : « témoin rouge · un appareil retrouvé que l’on refait à neuf »
 - **Harnais** · `packages/core/test/radier-923-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, lit une annonce et en vérifie l'auteur, qu'il ne connaissait pas (#923).
   Témoin rouge : « témoin rouge · un programme qui écrit autrement ce que signe une admission »

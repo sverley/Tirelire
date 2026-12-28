@@ -64,10 +64,12 @@ l'appareil, les repères d'affichage et ce qu'il faut pour proposer l'ouverture.
 
 Décline les principes 5.1 et 5.2.
 
-**Valeur** : deux ou trois instances qui partagent les clés de chiffrement convergent vers le même
-état, sans perte, en direct comme par un relais ; le relais ne rend à un appareil que ce que les
-autres ont déposé. Le relais garde un dépôt 90 jours, puis l'efface, ou plus tôt si un appareil du
-jeu le lui demande ; ce qu'il efface avant lecture se retrouve sans geste technique.
+**Valeur** : deux ou trois instances d'un même groupe, qui en partagent la clé, convergent vers le même
+état, sans perte, en direct comme par un relais. La première commence le groupe ; chaque autre y entre
+approuvée par un appareil qui en est déjà, ou par une passkey du groupe. Radiée, une instance ne reçoit
+plus rien. Le relais ne rend à un appareil que ce que les autres ont déposé. Le relais garde un dépôt 90
+jours, puis l'efface, ou plus tôt si un appareil du jeu le lui demande ; ce qu'il efface avant lecture se
+retrouve sans geste technique.
 
 ## I9 · Plusieurs distributions
 

@@ -555,8 +555,8 @@ s'ignore, et un `relay` qui ne peut pas servir (« L'adresse d'un relais ») s'�
 - **Du `secret`** dérivent, comme d'une clé du jeu (« La clé », mêmes étiquettes), le **salon de rencontre**, la clé de
   chiffrement et le `kid` de ce qui s'échange avant l'accueil. Dans ce salon, le pseudonyme se tire de l'`id` de qui dépose, et
   non de son `site`.
-- **Seul un `appareil` invite**, dont la clé n'a pas été remplacée ailleurs ; une exception, quand le salon est fermé sans annonce valable
-  (« Hors du groupe »). Il choisit la nature : `appareil` ou `assistant`.
+- **Seul un `appareil` invite**, dont la clé n'a pas été remplacée ailleurs ; deux exceptions : quand le salon est fermé sans annonce valable
+  (« Hors du groupe »), et quand l'appareil qui l'a remplacée est perdu (« Commencer le groupe d'un jeu d'avant »). Il choisit la nature : `appareil` ou `assistant`.
 - **Elle vaut dix minutes** à l'heure de l'hôte, et pour une seule entrée. Une seule est en cours : en refaire une, l'annuler,
   restaurer une copie ou changer de jeu la périme. Une fois finie, son secret s'oublie, sauf s'il reste un accueil à remettre.
 - Une `v` plus grande que `2` se refuse sans rien changer, en demandant la mise à jour de cet appareil ; plus petite, celle de l'hôte.
@@ -604,7 +604,8 @@ du relais, la demande, et si la réponse est un refus, avec sa raison. Il ne lit
   sait en entier ; ses écritures à venir le suivent.
 - **Un assistant entre vierge** (#924) : ce qui précède d'un nouveau qui tient déjà des données ne vaut que pour un `appareil`, ou pour l'assistant
   qui garde une identité encore entrée (« Un assistant »).
-- Un fichier d'un autre jeu refuse l'invitation avant toute requête. Qui sait l'hôte radié ne lui demande rien.
+- Un fichier d'un autre jeu refuse l'invitation avant toute requête. Là où un profil tient plusieurs jeux, une nouvelle invitation revient à celui qui,
+  encore vierge, demande déjà à y entrer ; et l'accueil ne s'applique pas si un autre de ses jeux tient ces données depuis (#965). Qui sait l'hôte radié ne lui demande rien.
 
 ### Le nombre
 
@@ -703,7 +704,8 @@ La même entrée, par des commandes (#941, #925). Sans groupe, un jeu ne connaî
 `synchroniser` et les paquets se refusent en le disant. Ce que ces commandes ont en commun avec l'écran est dans `packages/core/src/groupe.ts`.
 
 - **`inviter`** écrit dans un fichier une invitation sans clé. Avec un relais, celui du jeu ou celui que donne `--relais`, elle propose, puis, validée, dépose d'abord l'état. Sans
-  relais, ou avec `--sans-relais`, rien ne sort. `--annuler` retire l'invitation.
+  relais, ou avec `--sans-relais`, rien ne sort. `--annuler` retire l'invitation. `--appareil-perdu` commence le groupe d'un jeu d'avant dont
+  l'autre appareil est perdu.
 - **`rejoindre`** prend l'invitation et montre le nombre à comparer. L'invitation porte un relais : `synchroniser` y dépose la demande,
   puis y lit la réponse. Sinon la demande s'écrit dans un fichier (`--sortie`), et la réponse se lit dans un fichier (`--reponse`).
 - **`synchroniser`** fait, dans l'ordre : poursuivre la demande d'entrer de ce fichier ; au salon du jeu, couper ce qui est à couper, suivre
@@ -1273,7 +1275,11 @@ empreinte (« La clé », « Les clés gardées »).
 - **Sans joindre le relais**, l'hôte peut commencer quand même, en le disant (« Continuer sans relais », `--sans-relais`) : l'ancien salon reste à
   prévenir, à la première synchronisation suivante par un relais, par la même annonce.
 - **Une annonce restée à déposer** quand l'application a été mise à jour, d'une clé changée avant le groupe, se dépose de même.
-- **Un appareil dont la clé a été remplacée ailleurs** ne commence pas de groupe : il se fait inviter par celui qui l'a commencé.
+- **Un appareil dont la clé a été remplacée ailleurs** ne commence pas de groupe : il se fait inviter par celui qui l'a commencé, ou qui a changé la clé.
+- **Si plus aucun appareil ayant la nouvelle clé ne peut inviter**, et que l'utilisateur le dit (« Je n'ai plus cet appareil », `--appareil-perdu`),
+  il commence quand même le groupe, avec ce qu'il tient : une clé neuve, et une liste où il est seul. Il ne lit aucun dépôt de l'ancien salon et ne le ferme pas : il en a lu ce
+  qui précédait l'annonce, et elle l'a fermé. Si le relais ne répond pas, rien ne commence ; on peut réessayer, ou s'en passer. L'appareil retrouvé,
+  qu'il ait ou non commencé son propre groupe, se fait approuver ici et garde ce qu'il avait écrit (« Approuver ou refuser »).
 
 ### Ce qui s'y lit et s'y écrit encore
 

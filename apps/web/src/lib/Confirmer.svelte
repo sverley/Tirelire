@@ -62,4 +62,6 @@
 <style>
   .confirmer { margin-top: 12px; }
   summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  summary::before { content: '▸'; margin-right: 8px; }
+  details[open] > summary::before { content: '▾'; }
 </style>

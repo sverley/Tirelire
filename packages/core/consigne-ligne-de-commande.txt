@@ -253,7 +253,9 @@ un LLM n'invite, n'approuve ni ne radie personne.
 `synchroniser`, `faire-paquet`, `recevoir-paquet` et `changer-cle` le refusent, et disent pourquoi : chaque appareil a maintenant son
 identité, et chacun est à approuver une fois. Rien n'est perdu. Propose à l'utilisateur de commencer dans son application,
 et d'y autoriser le LLM, par un chemin neuf. S'il préfère commencer ici, `inviter` se propose toujours : montre-lui
-« firstInvitation » avant de valider. Si un autre appareil a déjà commencé, c'est à lui d'inviter. Une invitation, une
+« firstInvitation » avant de valider. Si un autre appareil a déjà commencé, ou changé la clé, c'est à lui d'inviter.
+Si l'utilisateur te dit que plus aucun appareil ayant la nouvelle clé ne peut inviter — c'est à lui de le dire, jamais à toi
+de le supposer —, `inviter --appareil-perdu` commence le groupe d'ici : montre-lui « deviceLost » avant de valider. Une invitation, une
 réponse ou un paquet d'une version d'avant se refusent : l'autre appareil est à mettre à jour.
 
 ### Les appareils du groupe, et en écarter un
