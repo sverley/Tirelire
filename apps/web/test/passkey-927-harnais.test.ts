@@ -11,13 +11,13 @@ import { app, attendre, JOUR, ouvrirLApplication, pause, rendu, rouvrirLApplicat
 import { contenu } from './baseEnMemoire';
 import { suivreLeProfil, toutGarde } from './garde';
 import { bouton, lire, page, presser } from './groupeDEssai';
-import { categorie, deuxJeux } from './jeuxDEssai';
+import { categorie, deuxJeux, retenu } from './jeuxDEssai';
 import { fenetre, passkeys } from './passkeyDEssai';
-import {
+import { allerAuJeu,
   adresse, ailleurs, arrivee, arriverPar, carte, cocher, donneesExpirees, entrerDAilleurs, finie, leCodeDIci, nature, parLeCode, parSynchronisation, passkeyDAilleurs, prete, protege, relie, secretTire, synchroniser, trouves,
   versLaPasskey,
 } from './passkey927';
-import { appuyer, chaqueTestSurUnAppareilNeuf, CODE, h1, ouverte, proteger, taper } from './protectionDEssai';
+import { appuyer, chaqueTestSurUnAppareilNeuf, CODE, h1, leCode, ouverte, proteger, taper } from './protectionDEssai';
 import { ecrire, lignes, RELAIS, relais } from './salonDEssai';
 import { ecouler, refaireParLeCodeSeul, remettreLHeure } from './verrouillerDEssai';
 
@@ -74,7 +74,7 @@ describe('[niveau 0] I8 · #927 · par la passkey, tous les jeux arrivent entier
     expect((await lireLesJeux()).jeux.map((j) => j.dataset).sort()).toEqual(autres.map((a) => a.datasetId).sort());
     for (const a of autres) {
       const j = app.jeuTenu(a.datasetId)!;
-      if (j.id !== app.jeu) expect(await app.ouvrirJeu(j.id)).toBe(true);
+      await allerAuJeu(j.id);
       expect([lignes(app.store), chiffres(app.store)]).toEqual([lignes(a), chiffres(a)]);
     }
   });
@@ -137,15 +137,17 @@ describe('[niveau 0] I8 · #927 · par la passkey, tous les jeux arrivent entier
     await appuyer('J’ai déjà Tirelire ailleurs');
     await adresse(RELAIS.url);
     await appuyer('Donner ma passkey');
+    const code = leCode();
     await presser('J’ai gardé ce code');
     await attendre(() => app.arrivee.lignes.length === 1, 'le premier jeu');
     await rouvrirLApplication('/', 'auVerrou');
     await appuyer('Ouvrir avec ma passkey');
     await ouverte();
+    await suivreLeProfil({ code });
     await parSynchronisation();
     expect(app.jeux.map((j) => j.dataset).sort()).toEqual(autres.map((a) => a.datasetId).sort());
     for (const a of autres) {
-      await app.ouvrirJeu(app.jeuTenu(a.datasetId)!.id);
+      await allerAuJeu(app.jeuTenu(a.datasetId)!.id);
       expect(lignes(app.store)).toEqual(lignes(a));
       for (let i = 0; i < 2; i++) await relaySync(a, RELAIS);
       expect(memberList(a)!.members.filter((m) => m.kind === 'appareil')).toHaveLength(2);
@@ -158,13 +160,16 @@ describe('[niveau 0] I8 · #927 · par la passkey, tous les jeux arrivent entier
     const ici = app.jeu;
     if (cree) {
       await app.ouvrirJeu(cree.id);
+      await retenu();
       categorie('saisie');
       await app.ecrireMaintenant();
       await app.ouvrirJeu(ici);
+      await retenu();
       await rendu();
       await presser('Continuer');
       await pause(100);
       expect(await app.ouvrirJeu(cree.id).catch(() => false), 'le jeu où l’on a écrit').toBe(true);
+      await retenu();
       expect(app.ledger.categories.map((c) => c.id)).toContain('saisie');
     }
     expect(app.jeux.length).toBe(cree ? 2 : 1);
@@ -176,9 +181,11 @@ describe('[niveau 0] I8 · #927 · par la passkey, tous les jeux arrivent entier
     const ici = app.jeu;
     if (cree) {
       await app.ouvrirJeu(cree.id);
+      await retenu();
       categorie('saisie');
       await app.ecrireMaintenant();
       await app.ouvrirJeu(ici);
+      await retenu();
       await rendu();
     }
     await presser('Réessayer');
@@ -195,6 +202,7 @@ describe('[niveau 0] I8 · #927 · par la passkey, tous les jeux arrivent entier
     await parSynchronisation();
     expect([app.jeu, lignes(app.store), app.jeux.length]).toEqual([ici, avant, 2]);
     expect(await app.ouvrirJeu(app.jeuTenu(a.datasetId)!.id)).toBe(true);
+    await retenu();
     expect(lignes(app.store)).toEqual(lignes(a));
     await parSynchronisation();
     expect([app.jeux.length, arrivee().includes('déjà')]).toEqual([2, true]);
@@ -239,6 +247,7 @@ describe('[niveau 0] I8 · #927 · par la passkey, tous les jeux arrivent entier
     await relie();
     const d2 = app.store.datasetId;
     expect(await app.ouvrirJeu('premier')).toBe(true);
+    await retenu();
     await relie();
     expect((await trouves()).map(([d]) => d).sort()).toEqual([d2, app.store.datasetId].sort());
   });
@@ -428,7 +437,7 @@ describe('[niveau 1] C5 · #927 · l’écran dit ce qui manque, et ne promet pa
     expect(arrivee()).not.toContain('Vos comptes sont là');
     await presser('Continuer');
     for (const a of autres) {
-      await app.ouvrirJeu(app.jeuTenu(a.datasetId)!.id);
+      await allerAuJeu(app.jeuTenu(a.datasetId)!.id);
       app.go('sync');
       await rendu();
       expect(page()).toContain('Il manque des données à cet appareil');
