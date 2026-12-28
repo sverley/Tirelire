@@ -2,8 +2,8 @@
   import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { app, LectureInterrompue, PasEnregistre, RELAIS_ARRETE } from '../lib/state.svelte';
   import {
-    approveEntry, cancelInvitation, createEntryAnswer, currentEntryRequest, currentInvitation, currentInvitationText, datasetEffect, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText, FIRST_INVITATION_WARNING,
-    FormatRefused, groupNeededText, inviteThroughRelay, inviteToGroup, joinEntryText, KEY_HASH, memberList, memberName, numberInGroups, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, readKeyAnnouncement,
+    approveEntry, cancelInvitation, COMMAND_LINE_ADDRESS, createEntryAnswer, currentEntryRequest, currentInvitation, currentInvitationText, datasetEffect, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText, FIRST_INVITATION_WARNING,
+    FormatRefused, groupNeededText, inviteThroughRelay, inviteToGroup, joinEntryText, KEY_HASH, LLM_AS_DEVICE_WARNING, LLM_ASKING_TEXT, LLM_INVITATION_TEXT, LLM_WARNINGS, llmWaitingText, memberList, memberName, numberInGroups, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, readKeyAnnouncement,
     refuseBeforeGroup, refuseEntry, REFUSAL_MESSAGES, RELAY_ERASE_OFFER, RELAY_STOPPED_TEXT, relayAddressProblem, relayStoppedText, serveEntryThroughRelay, skippedDepositsText, syncGroup, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, welcomeDirect,
     type DepositsResult, type DirectReceipt, type EntryAsking, type EntryReply, type GroupSyncResult, type SyncResult,
   } from '@tirelire/core';
@@ -21,6 +21,7 @@
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
   import { nomsProposes } from '../lib/jeux';
   import Conflits from '../lib/Conflits.svelte';
+  import RecuDUnLlm from '../lib/RecuDUnLlm.svelte';
   import HorlogesEnAvance from '../lib/HorlogesEnAvance.svelte';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
 
@@ -59,7 +60,9 @@
   /** Hors du groupe : rien ne s'échange, sauf ce que le cœur laisse à qui attend la nouvelle clé. */
   const dehors = $derived(groupe.standing);
   const peutSynchroniser = $derived(app.aLaCle && !app.aApprouver && (!dehors || dehors.status === 'waiting'));
-  const peutInviter = $derived(app.aApprouver ? !app.cleRemplacee : dehors ? dehors.status === 'closed' : !app.cleRemplacee);
+  /** Cet appareil n'est entré que comme un LLM (#926) : il n'invite personne. */
+  const jeSuisUnLlm = $derived(!!groupe.members?.some((m) => m.here && m.kind === 'assistant'));
+  const peutInviter = $derived(jeSuisUnLlm ? false : app.aApprouver ? !app.cleRemplacee : dehors ? dehors.status === 'closed' : !app.cleRemplacee);
   const ceJeu = $derived(app.nomDuJeu ? `Cela ne vaut que pour le jeu de données « ${app.nomDuJeu} ».` : '');
 
   // --- L'échange par le relais ----------------------------------------------------
@@ -94,6 +97,7 @@
         if (!app.tient(store)) return;
         if (l.applied || !enAttendant) app.reload();
         app.showConflicts(l.conflicts);
+        app.noteLlm(l);
         for (const h of l.heard) app.noteClock(h.site, h.clockAhead);
       },
     };
@@ -184,7 +188,7 @@
 
   // --- Attendre l'autre appareil (#31, #925) -----------------------------------------
   /** Celui que l'on vient d'approuver, jusqu'à ce qu'il arrive. */
-  let approuve = $state<{ nom: string; parRelais: boolean; id: string; vu: number | undefined } | undefined>(undefined);
+  let approuve = $state<{ nom: string; parRelais: boolean; id: string; vu: number | undefined; llm: boolean } | undefined>(undefined);
   /** Le relais n'a pas répondu à la dernière lecture : l'attente continue. */
   let muet = $state('');
   let visible = $state(typeof document === 'undefined' || !document.hidden);
@@ -254,8 +258,8 @@
   });
 
   // --- Inviter (#740, #31, #925) ------------------------------------------------------
-  /** `avertissement` : la première invitation d'un jeu d'avant ; `choix` : la question du relais ; `envoi` : les données partent, ou la connexion se prépare. */
-  let etape = $state<'repos' | 'avertissement' | 'choix' | 'envoi' | 'echec'>('repos');
+  /** `llm` : ce qu'autoriser un LLM entraîne ; `avertissement` : la première invitation d'un jeu d'avant ; `choix` : la question du relais ; `envoi` : les données partent, ou la connexion se prépare. */
+  let etape = $state<'repos' | 'llm' | 'avertissement' | 'choix' | 'envoi' | 'echec'>('repos');
   let echec = $state('');
   /** L'invitation montrée : son texte, et son QR code. */
   let invitation = $state('');
@@ -268,7 +272,12 @@
   let saisie = $state(false);
   const adresseBonne = $derived(!!adresse.trim() && !relayAddressProblem(adresse));
   const heure = (ms: number) => new Date(ms).toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-  const pourInviter = () => ({ kind: 'appareil' as const, name: monNom(), appAddress: adresseDeLApplication() });
+  /** Celui que l'on invite est un LLM (#926) : ni QR code, ni connexion directe, et son invitation n'est pas une adresse à ouvrir. */
+  let pourUnLlm = $state(false);
+  const monAdresse = (llm: boolean) => (llm ? {} : { appAddress: adresseDeLApplication() });
+  const pourInviter = () => ({ kind: pourUnLlm ? ('assistant' as const) : ('appareil' as const), name: monNom(), ...monAdresse(pourUnLlm) });
+  /** L'invitation montrée, ou la dernière, est celle d'un LLM. */
+  const inviteUnLlm = $derived(groupe.invitation?.kind === 'assistant');
 
   // Rechargée, déverrouillée ou de retour sur l'écran, l'invitation se retrouve (#925) ; périmée ou servie, elle s'efface.
   $effect(() => {
@@ -276,7 +285,7 @@
     untrack(() => {
       if (!attend) return void ([invitation, invitationQr] = ['', '']);
       if (invitation) return;
-      void montrer(currentInvitationText(app.store, { name: monNom(), appAddress: adresseDeLApplication() }) ?? '');
+      void montrer(currentInvitationText(app.store, { name: monNom(), ...monAdresse(inviteUnLlm) }) ?? '');
     });
   });
   // Périmée, une connexion directe que personne n'a prise ne mène plus à rien.
@@ -285,7 +294,7 @@
   });
   async function montrer(texte: string) {
     invitation = texte;
-    invitationQr = texte ? await qrDe(texte) : '';
+    invitationQr = texte && !inviteUnLlm ? await qrDe(texte) : '';
     if (invitation !== texte) invitationQr = '';
   }
   async function repartir() {
@@ -303,6 +312,18 @@
   }
   async function inviter() {
     await repartir();
+    pourUnLlm = false;
+    await inviterMaintenant();
+  }
+  /** « Autoriser un LLM » : ce que cela entraîne d'abord, avant qu'aucune invitation n'existe. */
+  async function autoriser() {
+    await repartir();
+    pourUnLlm = true;
+    etape = 'llm';
+  }
+  /** La nature de la dernière invitation, si elle est périmée : c'est elle que l'on refait. */
+  const perimee = $derived(groupe.invitation?.status === 'expired' ? (groupe.invitation.kind ?? 'appareil') : undefined);
+  async function inviterMaintenant() {
     if (app.aApprouver) etape = 'avertissement';
     else await inviterParLaVoieChoisie();
   }
@@ -414,10 +435,10 @@
   });
   /** Donne la réponse : par la connexion directe qui l'attend, par le relais, ou par un texte que l'écran propose. */
   async function remettre({ id, name }: EntryAsking, accorde: boolean) {
-    const nom = memberName(name);
-    msg = accorde ? '' : `« ${nom} » est refusé : rien ne lui a été donné.`;
     const due = app.groupe.replies.find((r) => r.id === id);
-    if (accorde) approuve = { nom, parRelais: !!due?.relay, id, vu: vuDe(id) };
+    const nom = memberName(name, due?.kind);
+    msg = accorde ? '' : `« ${nom} » est refusé : rien ne lui a été donné.`;
+    if (accorde) approuve = { nom, parRelais: !!due?.relay, id, vu: vuDe(id), llm: due?.kind === 'assistant' };
     if (decider) return decider();
     if (!due?.relay) return;
     const e = await passerSeul(app.relais);
@@ -429,7 +450,7 @@
   /** La réponse à remettre par un texte : celle de qui n'est passé ni par le relais, ni en direct. */
   let reponseTexte = $state<{ id: string; texte: string; accorde: boolean; remise: () => void } | undefined>(undefined);
   /** Une fois la réponse donnée ou lue, les données passent par un paquet, dans chaque sens. */
-  let versLesPaquets = $state(false);
+  let versLesPaquets = $state<false | 'appareil' | 'llm'>(false);
   async function copierLaReponse(id: string) {
     const r = await entryReplyText(app.store, id);
     if (!r) return void app.lireDates();
@@ -437,7 +458,8 @@
     await copier(r.text, 'Réponse copiée.');
   }
   function reponseDonnee() {
-    versLesPaquets = !!reponseTexte?.accorde;
+    const llm = app.groupe.replies.find((r) => r.id === reponseTexte?.id)?.kind === 'assistant';
+    versLesPaquets = reponseTexte?.accorde ? (llm ? 'llm' : 'appareil') : false;
     reponseTexte?.remise();
     reponseTexte = approuve = undefined;
     app.lireDates();
@@ -575,7 +597,7 @@
       app.arreterLesEchangesParLeRelais();
       fermerLeDirect();
       await repondu(r);
-      versLesPaquets = r.accepted && !app.relais;
+      versLesPaquets = r.accepted && !app.relais ? 'appareil' : false;
       if (r.accepted && app.relais) await synchroniser();
     } catch (err) {
       refusDuTexte = texteDe(err);
@@ -639,7 +661,22 @@
     offre = maReponse = maReponseQr = recuDeLAutre = refusDuTexte = '';
     stopScan();
   }
+  /** Par texte seul (C2) : l'invitation d'un LLM quand aucun relais ne sert. */
+  function inviterParTexte() {
+    fermerLeDirect();
+    try {
+      const texte = inviteToGroup(app.store, { ...pourInviter(), withoutRelay: true });
+      invitation = '';
+      app.lireDates();
+      etape = 'repos';
+      void montrer(texte);
+    } catch (err) {
+      etape = 'repos';
+      msg = texteDe(err);
+    }
+  }
   async function inviterEnDirect() {
+    if (pourUnLlm) return inviterParTexte();
     avecInternet = choixDInternet();
     introuvable = false;
     fermerLeDirect();
@@ -732,6 +769,7 @@
       if (!app.tient(store)) return;
       app.reload();
       app.showConflicts(l.conflicts);
+      app.noteLlm(l);
       app.noteClock(l.peer, l.clockAhead);
     };
     const nom = monNom();
@@ -890,7 +928,11 @@
 <h1>Synchronisation</h1>
 
 <Conflits />
+<RecuDUnLlm />
 <HorlogesEnAvance />
+{#each groupe.waiting ?? [] as w (w.id)}
+  <div class="card warn" role="status"><p class="small" style="margin:0;overflow-wrap:anywhere">{llmWaitingText(w)}</p></div>
+{/each}
 {#if app.aApprouver}
   <section class="card accent" aria-label="Vos appareils sont à approuver">
     <p style="margin-top:0"><strong>Vos appareils sont à approuver, une fois</strong></p>
@@ -910,7 +952,7 @@
     {#each app.passkeys.arrivees as arrive (arrive.id)}
       <p style="margin-top:0;overflow-wrap:anywhere"><strong>« {arrive.name} » est entré dans ce groupe</strong> le {new Date(`${arrive.enteredOn}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}, par la passkey « {arrive.passkey.name} ».</p>
     {/each}
-    <p class="small">Personne n’a eu à l’approuver : la passkey suffit. Si ce n’est pas vous, ni quelqu’un avec qui vous partagez ces données, radiez cet appareil et la passkey, dans « Appareils », ci-dessous.</p>
+    <p class="small">Personne n’a eu à l’approuver : la passkey suffit. Si ce n’est pas vous, ni quelqu’un avec qui vous partagez ces données, radiez cet appareil et la passkey, dans « Appareils et LLM », ci-dessous.</p>
     <div class="actions" style="margin-bottom:0"><button class="btn small" onclick={() => app.dismissArrivees()}>J’ai vu</button></div>
   </section>
 {/if}
@@ -959,8 +1001,8 @@
 {/snippet}
 
 {#if groupe.members}
-  <h2>Appareils</h2>
-  <AppareilsDuGroupe {couper} {copier} />
+  <h2>Appareils et LLM</h2>
+  <AppareilsDuGroupe {couper} {copier} synchroniser={app.relais && peutSynchroniser ? synchroniser : undefined} />
 {/if}
 
 <h2>Relier un appareil</h2>
@@ -973,7 +1015,7 @@
 {#if approuve}
   <div class="card accent" role="status">
     <strong>« {approuve.nom} » est approuvé.</strong>
-    <p class="small" style="margin:6px 0 0">{approuve.parRelais ? (reponsesAuRelais ? 'La réponse part…' : 'La réponse est au relais : cet écran dira quand il arrive.') : direct === 'non' ? 'Donnez-lui la réponse, ci-dessous.' : 'Les deux appareils échangent leurs données…'}</p>
+    <p class="small" style="margin:6px 0 0">{approuve.parRelais ? (reponsesAuRelais ? 'La réponse part…' : `La réponse est au relais${approuve.llm ? ' : dites-lui, dans la conversation, que vous l’avez approuvé. Cet' : ' : cet'} écran dira quand il arrive.`) : direct === 'non' ? 'Donnez-lui la réponse, ci-dessous.' : 'Les deux appareils échangent leurs données…'}</p>
   </div>
 {/if}
 {#if attente === 'donnees'}
@@ -985,7 +1027,7 @@
     {#if !attente}<p class="small" role="status">La réponse à « {due.name} » n’est pas encore partie : elle partira à la prochaine synchronisation.</p>{/if}
   {:else if direct === 'non' || direct === 'echec'}
     <div class="card" role="status">
-      <p class="small" style="margin-top:0">Réponse à « {due.name} », {due.accepted ? 'approuvé' : 'refusé'} : copiez-la, et collez-la sur l’autre appareil, là où il montre le nombre. Lui seul peut la lire.</p>
+      <p class="small" style="margin-top:0">Réponse à « {due.name} », {due.accepted ? 'approuvé' : 'refusé'} : copiez-la, et collez-la {due.kind === 'assistant' ? 'dans la conversation avec lui' : 'sur l’autre appareil, là où il montre le nombre'}. Lui seul peut la lire.</p>
       {#if reponseTexte?.id === due.id}
         <label class="f">Réponse (texte) <textarea readonly rows="3" style="width:100%" value={reponseTexte.texte} onfocus={(e) => e.currentTarget.select()}></textarea></label>
       {/if}
@@ -998,7 +1040,7 @@
 {/each}
 {#if versLesPaquets}
   <div class="card accent" role="status">
-    <p class="small" style="margin-top:0">Pour que les deux appareils aient tout, échangez un paquet dans chaque sens : exportez-en un sur chacun, et importez-le sur l’autre.</p>
+    <p class="small" style="margin-top:0">{versLesPaquets === 'llm' ? 'Pour qu’il ait vos données, exportez un paquet ici, et donnez-le-lui. Quand il aura écrit, il vous en rendra un : importez-le ici. Rien d’autre ne passe entre vous.' : 'Pour que les deux appareils aient tout, échangez un paquet dans chaque sens : exportez-en un sur chacun, et importez-le sur l’autre.'}</p>
     <div class="actions" style="margin-bottom:0"><button class="btn primary" onclick={() => app.go('settings')}>Ouvrir les paquets, dans Réglages</button></div>
   </div>
 {/if}
@@ -1055,6 +1097,18 @@
       {/if}
       <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => renoncerALaDemande()}>Annuler la demande</button></div>
     {/if}
+  {:else if etape === 'llm'}
+    <!-- Avant toute invitation (#926, point 2). -->
+    <section aria-label="Autoriser un LLM">
+      <p style="margin-top:0"><strong>Autoriser un LLM à lire et à modifier ces données</strong></p>
+      {#if ceJeu}<p class="small">{ceJeu}</p>{/if}
+      <ul class="small">{#each LLM_WARNINGS as ligne (ligne)}<li>{ligne}</li>{/each}</ul>
+      <p class="small" style="overflow-wrap:anywhere">Où la trouver : <a href={COMMAND_LINE_ADDRESS} target="_blank" rel="noopener noreferrer" class="lien">{COMMAND_LINE_ADDRESS}</a> Tirelire n’envoie rien à ce LLM : c’est vous qui la lui donnez.</p>
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn primary" onclick={inviterMaintenant}>Continuer</button>
+        <button class="btn" onclick={() => (etape = 'repos')}>Renoncer</button>
+      </div>
+    </section>
   {:else if etape === 'avertissement'}
     <p style="margin-top:0"><strong>Avant d’inviter</strong></p>
     <p class="small">{FIRST_INVITATION_WARNING}</p>
@@ -1066,17 +1120,17 @@
   {:else if etape === 'choix'}
     {#snippet parLeRelais()}
       <h3>Par un relais</h3>
-      <p class="small">Vos appareils restent à jour même quand ils ne sont pas ouverts ensemble.</p>
+      <p class="small">{pourUnLlm ? 'Il reçoit ces données et rend ce qu’il change, même quand cet appareil n’est pas ouvert.' : 'Vos appareils restent à jour même quand ils ne sont pas ouverts ensemble.'}</p>
       <ChoixRelais bind:adresse bind:saisie />
       <div class="actions"><button class="btn" class:primary={!!proposee} onclick={() => inviterParLeRelais(adresse)} disabled={!adresseBonne}>Utiliser ce relais</button></div>
     {/snippet}
     {#snippet sansLeRelais()}
       <h3>Sans relais</h3>
-      <p class="small">Les deux appareils se connectent l'un à l'autre, ouverts en même temps, à chaque synchronisation.</p>
-      {@render choixInternet()}
-      <div class="actions"><button class="btn" class:primary={!proposee} onclick={inviterSansRelais}>Relier sans relais</button></div>
+      {#if pourUnLlm}<p class="small">Tout passe par la conversation : des textes pour entrer, puis un paquet dans chaque sens, à chaque fois.</p>
+      {:else}<p class="small">Les deux appareils se connectent l'un à l'autre, ouverts en même temps, à chaque synchronisation.</p>{@render choixInternet()}{/if}
+      <div class="actions"><button class="btn" class:primary={!proposee} onclick={inviterSansRelais}>{pourUnLlm ? 'Continuer sans relais' : 'Relier sans relais'}</button></div>
     {/snippet}
-    <p style="margin-top:0"><strong>Comment garder vos appareils à jour ?</strong></p>
+    <p style="margin-top:0"><strong>{pourUnLlm ? 'Comment échanger avec ce LLM ?' : 'Comment garder vos appareils à jour ?'}</strong></p>
     {#if proposee}{@render parLeRelais()}{@render sansLeRelais()}{:else}{@render sansLeRelais()}{@render parLeRelais()}{/if}
     <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => { parInternet = false; etape = 'repos'; }}>Annuler</button></div>
   {:else if etape === 'envoi'}
@@ -1084,7 +1138,7 @@
   {:else if etape === 'echec'}
     <p class="err" role="alert">{echec}</p>
     <p class="small">Rien n'est perdu, et l'invitation n'est pas encore faite.{app.aApprouver ? ' Rien n’a commencé.' : ''}</p>
-    {@render choixInternet()}
+    {#if !pourUnLlm}{@render choixInternet()}{/if}
     <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={() => inviterParLeRelais(adresse)}>Réessayer</button>
       {#if !app.aApprouver}<button class="btn" onclick={() => choisir(true)}>Changer d'adresse</button>{/if}
@@ -1094,18 +1148,27 @@
   {:else if enCours?.status === 'several'}
     <p class="err" role="alert" style="margin-top:0">{enCours.text}</p>
     <div class="actions" style="margin-bottom:0">
-      <button class="btn primary" onclick={async () => { annulerLInvitation(); await inviter(); }}>Refaire l’invitation</button>
+      <button class="btn primary" onclick={async () => { const encore = inviteUnLlm; annulerLInvitation(); await (encore ? autoriser() : inviter()); }}>Refaire l’invitation</button>
       <button class="btn" onclick={annulerLInvitation}>Annuler l’invitation</button>
     </div>
   {:else if enCours?.asking}
     <!-- Un appareil demande à entrer (#925, points 6 et 7). -->
     {@const qui = enCours.asking}
-    {@const nom = memberName(qui.name)}
-    <p style="margin-top:0;overflow-wrap:anywhere"><strong>« {nom} » demande à entrer.</strong>{ceJeu ? ` ${ceJeu}` : ''}</p>
+    {@const llm = enCours.kind === 'assistant'}
+    {@const nom = memberName(qui.name, enCours.kind)}
+    <p style="margin-top:0;overflow-wrap:anywhere"><strong>« {nom} » demande à entrer{llm ? ', comme LLM' : ''}.</strong>{ceJeu ? ` ${ceJeu}` : ''}</p>
     {@render leNombre(qui.number)}
     {#if qui.removed}
-      <p class="small">Cet appareil a été radié de ce groupe : il ne peut qu’être refusé. Il pourra ensuite demander de nouveau, avec une nouvelle invitation.</p>
+      <p class="small">{llm ? 'Ce LLM' : 'Cet appareil'} a été radié de ce groupe : il ne peut qu’être refusé. Il pourra ensuite demander de nouveau, avec une nouvelle invitation.</p>
+    {:else if llm}
+      <p class="small">{LLM_ASKING_TEXT}{qui.member === 'assistant' ? ' Il est déjà de ce groupe, comme LLM, et le reste.' : qui.member ? ' Il est déjà de vos appareils.' : ''}</p>
+      <p class="small"><strong>Vous a-t-il donné le même nombre, dans la conversation ?</strong> Comparez-les vous-même.</p>
+      <ul class="small">
+        <li>« Approuver » si le nombre est le même.</li>
+        <li>« Refuser » s’il est différent, ou si vous n’attendiez pas ce LLM : rien ne lui est donné.</li>
+      </ul>
     {:else}
+      <p class="small"><strong>{LLM_AS_DEVICE_WARNING}</strong></p>
       <p class="small"><strong>L’autre appareil montre-t-il le même nombre ?</strong>{qui.member ? ' Il est déjà de vos appareils : l’approuver de nouveau ne change rien pour les autres.' : ''}</p>
       <ul class="small">
         <li>« Approuver » si le nombre est le même, et que cet appareil est bien le vôtre ou celui de quelqu’un avec qui vous partagez ces données : il les lira et les modifiera toutes, et pourra faire entrer et radier d’autres appareils.</li>
@@ -1113,13 +1176,29 @@
       </ul>
     {/if}
     {#if confirmation}
-      <Confirmer quoi={`Approuver « ${memberName(confirmation.name)} ».`} faire={() => approuver(confirmation!)} renoncer={() => (confirmation = undefined)} />
+      <Confirmer quoi={`Approuver « ${nom} »${llm ? ', un LLM' : ''}.`} faire={() => approuver(confirmation!)} renoncer={() => (confirmation = undefined)} />
     {:else}
       <div class="actions" style="margin-bottom:0">
         {#if !qui.removed}<button class="btn primary" onclick={() => (confirmation = qui)} disabled={relayBusy}>Approuver</button>{/if}
         <button class="btn" onclick={() => refuser(qui)}>Refuser</button>
       </div>
     {/if}
+  {:else if enCours && inviteUnLlm}
+    <!-- L'invitation d'un LLM (#926, point 3) : un texte à coller dans la conversation, et rien d'autre. -->
+    <p class="small"><strong>{LLM_INVITATION_TEXT}</strong> Il vaut pour un seul LLM, jusqu’à {heure(enCours.until!)}.{ceJeu ? ` ${ceJeu}` : ''}</p>
+    {#if invitation}<label class="f">Invitation (texte) <textarea readonly rows="4" style="width:100%" value={invitation} onfocus={(e) => e.currentTarget.select()}></textarea></label>{/if}
+    <div class="actions">
+      <button class="btn primary" onclick={() => copier(invitation, 'Invitation copiée.')}>Copier l'invitation</button>
+      <button class="btn" onclick={annulerLInvitation}>Annuler l’invitation</button>
+    </div>
+    {#if enCours.relay}<p class="small" role="status">En attente de sa demande…</p>{/if}
+    {#snippet saDemande()}
+      <p class="small">Il vous donne alors sa demande, un texte : collez-la ici.</p>
+      <label class="f">Demande du LLM <textarea bind:value={recuDeLAutre} rows="3" style="width:100%"></textarea></label>
+      {#if refusDuTexte}<p class="err" role="alert">{refusDuTexte}</p>{/if}
+      <div class="actions" style="margin-bottom:0"><button class="btn" onclick={lireCeQuIlRend} disabled={!recuDeLAutre.trim()}>Lire la demande</button></div>
+    {/snippet}
+    {#if enCours.relay}<details><summary class="small">Il ne joint pas le relais</summary>{@render saDemande()}</details>{:else}{@render saDemande()}{/if}
   {:else if enCours}
     <p class="small"><strong>Ce texte ne donne accès à rien sans votre approbation.</strong> Il vaut pour un seul appareil, jusqu’à {heure(enCours.until!)}.{ceJeu ? ` ${ceJeu}` : ''}</p>
     <p class="small">{offre ? '1. ' : ''}Sur l'autre appareil, scannez ce code, ouvrez cette adresse, ou collez ce texte dans Synchronisation, puis choisissez « Rejoindre ».</p>
@@ -1159,7 +1238,8 @@
     {#if peutInviter}
       {#if ceJeu}<p class="small">{ceJeu}</p>{/if}
       <div class="actions">
-        <button class="btn primary" onclick={inviter} disabled={relayBusy || coupure}>{groupe.invitation?.status === 'expired' ? 'Refaire l’invitation' : 'Inviter un autre appareil'}</button>
+        <button class="btn primary" onclick={inviter} disabled={relayBusy || coupure}>{perimee === 'appareil' ? 'Refaire l’invitation' : 'Inviter un autre appareil'}</button>
+        <button class="btn" onclick={autoriser} disabled={relayBusy || coupure}>{perimee === 'assistant' ? 'Refaire l’invitation du LLM' : 'Autoriser un LLM'}</button>
         {#if app.relais && !app.aApprouver}<button class="btn" onclick={async () => { const choix = parInternet; await repartir(); parInternet = choix; await inviterEnDirect(); }} disabled={relayBusy}>Synchroniser en direct, sans le relais</button>{/if}
       </div>
       {#if !offreLue && (app.relais || app.sansRelais) && !(direct === 'echec' && invitant)}{@render choixInternet()}{/if}
@@ -1235,6 +1315,7 @@
 <style>
   .nombre { font-size: 32px; font-weight: 700; letter-spacing: 2px; font-variant-numeric: tabular-nums; margin: 8px 0 12px; white-space: nowrap; }
   summary { min-height: 44px; display: flex; align-items: center; cursor: pointer; }
+  .lien { display: flex; align-items: center; min-height: 44px; }
   ul { margin: 0 0 12px; padding-left: 20px; }
   li { margin-bottom: 6px; }
 </style>

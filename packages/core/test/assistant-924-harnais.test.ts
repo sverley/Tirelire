@@ -347,7 +347,7 @@ describe('[niveau 0] #924 · I8 · ce qui se lit d’un assistant', () => {
       await demander(x, n, n === b ? inviteToGroup(x, { kind: 'appareil', withoutRelay: true }) : invitation);
       approuver(x);
       const avant = tout(n);
-      await expect(readEntryReply(n, await reponse(x))).rejects.toThrow(/assistant/);
+      await expect(readEntryReply(n, await reponse(x))).rejects.toThrow(/est un LLM/);
       expect(tout(n)).toBe(avant);
     }
     expect(memberList(a)!.members).toHaveLength(3);

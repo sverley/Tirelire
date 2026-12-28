@@ -27,6 +27,10 @@ les autres appareils l'apprennent à l'écran, là où cela se défait. Cela vau
 gestionnaire où elle se synchronise, entre. Radier un appareil demande donc s'il peut encore en donner une. Elle ne vaut que pour l'adresse où elle a été créée ;
 elle ne retrouve rien d'un jeu sans relais, ni quand aucun appareil ne s'est synchronisé depuis 90 jours : ce n'est pas une sauvegarde (C5).
 
+**Un LLM dans le groupe** (D100, D105, #926). Il entre approuvé, comme un LLM, et modifie sans accord sur un appareil ; ce qui le borne vient après : chaque
+réception dit ce qu'il a changé, on y revient pendant 90 jours, on le radie. Cela ne reprend rien de ce qu'il a lu, que son fournisseur et la conversation
+gardent, et ne vaut que s'il est entré par « Autoriser un LLM » : approuvé comme un appareil, ce qu'il écrit ne se distingue pas de ce qu'écrit l'utilisateur.
+
 **La protection de l'appareil** est dans D107. Elle se fait au premier lancement, et chaque
 chargement de la page demande la passkey ou le code, comme un délai sans geste ; les fichiers que l'application enregistre sont chiffrés.
 Elle vise un appareil volé, éteint ou verrouillé, et un profil de navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les

@@ -691,7 +691,7 @@ Chemins : `.github/workflows/ci.yml`, `package.json`, `pnpm-lock.yaml`, `apps/we
 
 ## I10 · Proposer, et ne jamais faire de manière cachée
 
-Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/web/src/lib/conversation.svelte.ts`
+Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/copie.ts`, `packages/core/src/retour.ts`, `packages/core/src/llm.ts`, `packages/core/src/assistants.ts`, `apps/web/src/lib/RecuDUnLlm.svelte`, `apps/web/src/lib/LignesChangees.svelte`, `apps/web/src/lib/RetourEnArriere.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`
 
 - **Harnais** · `packages/core/test/flux-derives-besoin.test.ts` — « I10 · calculer le plan ne modifie ni le budget, ni les flux, ni la base » :
   le plan de trois périodes calculé sur le budget de l'assistant, le registre lu et la base

@@ -71,6 +71,9 @@ export const KIND_PASSKEY = 'passkey';
 /** Les natures qui écrivent. Toute autre se tient dans la liste, et ce qu'elle signe ne se lit pas. */
 const ECRIVENT = [KIND_DEVICE, KIND_ASSISTANT];
 
+/** Le nom d'un membre ou d'un demandeur, ou ce qui en tient lieu. */
+export const memberName = (name: string | undefined, kind: string = KIND_DEVICE): string => name || (kind === KIND_ASSISTANT ? 'un LLM sans nom' : kind === KIND_PASSKEY ? 'une passkey sans nom' : 'un appareil sans nom');
+
 // ── Lire une liste ────────────────────────────────────────────────────────────────────────────
 
 type Objet = Record<string, unknown>;
@@ -393,7 +396,7 @@ export function refuseAssistantWithData(store: LedgerStore, received: MemberList
   if (la?.kind !== KIND_ASSISTANT || store.isBlank()) return;
   const ici = entre(memberList(store) ?? readMemberList(undefined), id);
   if (ici && (sameKey || (ici.at === la.at && ici.by === la.by))) return;
-  throw new FormatRefused('inconnu', 'Un assistant entre avec un fichier neuf, et celui-ci porte déjà des données : partez d’un fichier neuf, puis demandez une nouvelle invitation. Rien n’a changé.');
+  throw new FormatRefused('inconnu', 'Un LLM entre avec un fichier neuf, et celui-ci porte déjà des données : partez d’un fichier neuf, puis demandez une nouvelle invitation. Rien n’a changé.');
 }
 
 /**

@@ -15,7 +15,7 @@ import { auHasard, chiffrerSync, dechiffrerSync, deriver, enc, fromBase64Url, TA
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, needsNewInvitation, newDatasetKey, noteKeyReplaced, noteReplacedFingerprints, openSigned, replacedKeys, roomAt, sealSigned, type Envelope } from './enveloppe.js';
 import { askingIdentity, instanceIdentity, pairKey, sealingKeyFor, signatureTient, signer, type AskingIdentity } from './identite.js';
 import { relayAddress } from './relais-choisi.js';
-import { admissionChain, admissionOf, enteredThrough, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, KIND_PASSKEY, memberList, membersField, mergeMemberLists, noteSeen, readMemberList, removalOf, removedAmong, replaceMembers, trustedSignKey, type Member, type MemberList, type RemovedMember, type SignedMessage } from './membres.js';
+import { admissionChain, admissionOf, enteredThrough, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, KIND_PASSKEY, memberList, memberName, membersField, mergeMemberLists, noteSeen, readMemberList, removalOf, removedAmong, replaceMembers, trustedSignKey, type Member, type MemberList, type RemovedMember, type SignedMessage } from './membres.js';
 import { roomCursor, roomGeneration } from './salons.js';
 import { CLE_CLES_GARDEES, CLE_IDENTITE_RADIEE, CLE_REMISES, CLE_SALONS_A_PREVENIR, CLE_SORT_DU_GROUPE } from './sauvegarde.js';
 import { FormatRefused, type LedgerStore } from './store.js';
@@ -187,7 +187,7 @@ export function pendingCuts(store: LedgerStore): PendingCut[] {
   const list = memberList(store);
   if (!list || !isTrustedDevice(store) || groupStanding(store)?.status === 'removed') return [];
   return quittedRooms(store).map(({ relay, list: avant }) => {
-    const removed = avant.members.filter((m) => estRadie(list, m.id)).map((m) => m.name || (m.kind === KIND_PASSKEY ? 'une passkey sans nom' : 'un appareil sans nom'));
+    const removed = avant.members.filter((m) => estRadie(list, m.id)).map((m) => memberName(m.name, m.kind));
     const qui = removed.map((n) => `« ${n} »`).join(', ');
     const text = removed.length
       ? `La coupure n’est pas finie : ${qui} ${removed.length > 1 ? 'peuvent' : 'peut'} encore lire ce que garde l’ancien salon au relais ${relay}, et y déposer. Elle se fera à une prochaine synchronisation.`
@@ -545,6 +545,9 @@ export function inconnusDUnRadie(list: MemberList, autre: MemberList): Member[] 
   return list.members.filter((m) => !connu(m.id) && !estRadie(autre, m.id) && enteredThrough(list, m.id, radies, connu));
 }
 
+/** Le nom d'un membre à approuver de nouveau, vide s'il n'en a pas ; un LLM se dit tel (#926). */
+export const nomOuLLM = (m: Member): string => (m.kind === KIND_ASSISTANT ? memberName(m.name, m.kind) : m.name);
+
 /** Cette liste, sans ces entrés ; un assistant s'y reconnaît encore (#924). */
 export const without = (list: MemberList, ecartes: readonly Member[]): MemberList => ({
   ...list,
@@ -618,7 +621,7 @@ export async function readKeyAnnouncement(store: LedgerStore, texte: string): Pr
   const lu = lireAnnonce(store, a);
   if ('ignored' in lu) throw refus('inconnu', PAS_POUR_ICI);
   if ('damaged' in lu) throw abimee;
-  const ecartes = 'carried' in lu ? inconnusDUnRadie(lu.carried.list, list).map((m) => m.name) : [];
+  const ecartes = 'carried' in lu ? inconnusDUnRadie(lu.carried.list, list).map(nomOuLLM) : [];
   const outcome = followAnnouncement(store, a);
   if (outcome !== 'out') return { outcome, ...(outcome === 'followed' && ecartes.length && isTrustedDevice(store) ? { toApproveAgain: ecartes } : {}) };
   return { outcome: 'removed', standing: groupStanding(store)! };
