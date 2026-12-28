@@ -22,6 +22,11 @@ dans D100.
 change pour les autres sans geste. Cela vise un appareil perdu, une personne qui s'en va, une invitation tombée en de mauvaises mains. Cela ne reprend
 rien de ce qui a été reçu, et ne protège pas de qui approuve sans comparer.
 
+**Entrer par la passkey** (D107, #927). La passkey qui protège un appareil en fait entrer un neuf, sans approbation, dans les jeux qui passent par un relais ;
+les autres appareils l'apprennent à l'écran, là où cela se défait. Cela vaut ce que vaut l'endroit où elle est gardée : qui déverrouille le téléphone, ou ouvre le
+gestionnaire où elle se synchronise, entre. Radier un appareil demande donc s'il peut encore en donner une. Elle ne vaut que pour l'adresse où elle a été créée ;
+elle ne retrouve rien d'un jeu sans relais, ni quand aucun appareil ne s'est synchronisé depuis 90 jours : ce n'est pas une sauvegarde (C5).
+
 **La protection de l'appareil** est dans D107. Elle se fait au premier lancement, et chaque
 chargement de la page demande la passkey ou le code, comme un délai sans geste ; les fichiers que l'application enregistre sont chiffrés.
 Elle vise un appareil volé, éteint ou verrouillé, et un profil de navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
@@ -60,7 +65,7 @@ Le relais Node et les autres cibles viendront sans changer le fichier.
 **Usages.** Aucun n'exige la synchronisation ; tous la portent, par les mêmes lignes et les mêmes
 règles. U5 importe le même relevé sur deux appareils ; U1 et U2 construisent le budget sur l'un et le
 lisent sur l'autre ; U3 et U4 lient des opérations et des flux venus d'un autre appareil ; tous
-restaurent une sauvegarde, parfois sur un appareil neuf. Relier un appareil demande une approbation, une fois. Protéger ajoute à chacun un geste à l'ouverture, et deux
+restaurent une sauvegarde, parfois sur un appareil neuf. Relier un appareil demande une approbation, une fois, ou la passkey. Protéger ajoute à chacun un geste à l'ouverture, et deux
 écrans au premier lancement, trois quand des données sont déjà là (D107). U6 à U8 partagent chacun un jeu de
 données entre les personnes dont les appareils y sont approuvés ; sur un même appareil, celles qui se cachent des comptes auront chacune
 leur profil (D107).

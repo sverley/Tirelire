@@ -320,7 +320,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`, `apps/web/src/lib/Confirmer.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/views/Sync.svelte`, `packages/core/src/entree.ts`, `packages/core/src/radier.ts`, `packages/core/src/groupe.ts`, `packages/core/src/trousseau.ts`, `packages/core/src/entree-passkey.ts`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`, `apps/web/src/lib/Confirmer.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/views/Sync.svelte`, `packages/core/src/entree.ts`, `packages/core/src/radier.ts`, `packages/core/src/groupe.ts`, `packages/core/src/trousseau.ts`, `packages/core/src/entree-passkey.ts`, `apps/web/src/lib/passkeyDIci.svelte.ts`, `apps/web/src/lib/arrivee.svelte.ts`, `apps/web/src/lib/AilleursParPasskey.svelte`, `apps/web/src/lib/Arrivee.svelte`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -418,6 +418,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   demandeur entre-temps, rien ne s'approuve ; confirmer ne fait rien partir et ne garde rien ; ni la clé ni le secret d'une identité ne se voient ni ne
   partent, et celui d'une invitation s'oublie à son heure, sur tout écran ou à la réouverture ; dans le navigateur, de même (#925).
   Témoin rouge : « témoin rouge · un secret d’invitation gardé après son heure »
+- **Harnais** · `apps/web/test/passkey-927-harnais.test.ts`, `apps/web/test/navigateur/passkey-927-harnais.test.ts` — « [niveau 0] I7 · #927 · rien ne part avant l’avertissement et la protection, et rien du secret ne sort ni ne se garde » :
+  à l'écran, « J'ai déjà Tirelire ailleurs » ne demande rien au relais avant que l'adresse et son avertissement soient montrés, la passkey donnée et l'appareil
+  protégé, ni à une adresse en `http://`, ni si l'on n'a rien voulu demander ; verrouillée, la page oublie la passkey, et rien n'arrive derrière l'écran ;
+  son secret n'est ni dans ce que le navigateur garde, ni dans la page, son adresse et son histoire, ni au relais ; dans le navigateur, de même (#927).
+  Témoin rouge : « témoin rouge · le secret de la passkey gardé par la page »
 - **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce que la ligne de commande ne redit pas » :
   un fichier chiffré ne laisse lire que son format, sa version, ses sortes de serrures et l'empreinte de la clé du jeu ; sans clé,
   rien n'est rendu ; aucune clé ni aucun `iv` ne se répète ; un code de secours donné à la ligne de commande se refuse sans être
@@ -437,7 +442,7 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`, `packages/core/src/groupe.ts`, `packages/core/src/membres.ts`, `packages/core/src/entree.ts`, `packages/core/src/relais-entree.ts`, `packages/core/src/radier.ts`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/lib/Confirmer.svelte`, `packages/core/bin/commandes.ts`, `packages/core/src/trousseau.ts`, `packages/core/src/entree-passkey.ts`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `packages/core/src/depots.ts`, `packages/core/src/salons.ts`, `packages/core/src/store.ts`, `packages/core/src/hlc.ts`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `apps/web/src/lib/jeux.ts`, `apps/web/src/views/Sync.svelte`, `apps/relay/**`, `apps/hebergement/serveur/**`, `packages/core/src/groupe.ts`, `packages/core/src/membres.ts`, `packages/core/src/entree.ts`, `packages/core/src/relais-entree.ts`, `packages/core/src/radier.ts`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/lib/Confirmer.svelte`, `packages/core/bin/commandes.ts`, `packages/core/src/trousseau.ts`, `packages/core/src/entree-passkey.ts`, `apps/web/src/lib/passkeyDIci.svelte.ts`, `apps/web/src/lib/arrivee.svelte.ts`, `apps/web/src/lib/Arrivee.svelte`, `packages/core/src/annonces.ts`
 
 - **Harnais** · `packages/core/test/sync.test.ts` — deux puis trois appareils convergent par le
   protocole, les lignes d'un tiers se propagent, l'échange par fichier ne porte que le delta.
@@ -600,6 +605,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `pac
 - **Harnais** · `apps/web/test/groupe-925-harnais.test.ts` — « [niveau 0] I8 · #925 · l’application et la ligne de commande » : elles se font
   entrer l'une l'autre, par le relais et par fichier, au même nombre, convergent, et une radiation faite à l'écran se suit sans geste (#925).
   Témoin rouge : « témoin rouge · une session dont l’écriture n’arrive pas à l’écran »
+- **Harnais** · `apps/web/test/passkey-927-harnais.test.ts` — « [niveau 0] I8 · #927 · par la passkey, tous les jeux arrivent entiers, et rien ne se perd » :
+  par l'écran, un appareil neuf entre par la passkey et a tous les jeux, au centime ; relais muet, page verrouillée ou rechargée en chemin, l'entrée se
+  reprend sans doubler, et ce qui a été écrit ici reste ; déjà protégé, il les range à côté, et un radié rentre avec ce qu'il a écrit ; la passkey d'ici entre
+  sans geste dans chaque jeu relié ; radiée, seule ou avec un appareil, elle ne fait plus entrer et n'y revient pas (#927).
+  Témoin rouge : « témoin rouge · un jeu dont le relais n’a plus toutes les données »
 - **Harnais** · `packages/core/test/radier-923-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, lit une annonce et en vérifie l'auteur, qu'il ne connaissait pas (#923).
   Témoin rouge : « témoin rouge · un programme qui écrit autrement ce que signe une admission »
@@ -910,7 +920,7 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
 
 ## C5 · Sans serveur, aucune sauvegarde n'est implicite
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/web/src/lib/fichierDonne.svelte.ts`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/web/src/lib/fichierDonne.svelte.ts`, `apps/web/src/lib/AilleursParPasskey.svelte`, `apps/web/src/lib/Arrivee.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`
 
 - **Harnais** · `packages/core/test/store.test.ts` — « survit à un export / réouverture » : le
   fichier exporté se rouvre à l'identique.
@@ -936,6 +946,10 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packa
   la protection refaite, un fichier d'après s'ouvre par les nouveaux et plus par les anciens ; un fichier d'avant s'ouvre ici sans rien demander,
   même après deux fois, et ailleurs par les anciens ; clés gardées ou protection abîmées, un fichier s'enregistre encore (D107, #906).
   Témoin rouge : « témoin rouge · un fichier d’après que l’ancien code ouvrirait encore »
+- **Harnais** · `apps/web/test/passkey-927-harnais.test.ts` — « [niveau 1] C5 · #927 · l’écran dit ce qui manque, et ne promet pas une sauvegarde » :
+  rien retrouvé, l'écran dit les causes et quoi faire, sans dire les données perdues ; un jeu que le relais n'a plus en entier se dit, et se redit dans Synchronisation
+  jusqu'à ce que tout soit là ; ouvert par le code, sans relais ou le relais arrêté, il ne promet pas que la passkey fera tout retrouver (#927).
+  Témoin rouge : « témoin rouge · un appareil sans relais, à qui l’on promettrait de retrouver ses données »
 
 ## C6 · Une application web ne compte pas sur l'arrière-plan
 

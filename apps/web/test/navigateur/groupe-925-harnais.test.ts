@@ -214,7 +214,9 @@ describe.skipIf(!navigateur)('[niveau 0] #925 · entrer et radier, dans le navig
       await a.page.bringToFront();
       await attendre(a.page, 'Relié avec');
 
-      await presser(a.page, 'Radier');
+      // La passkey de cet appareil est du groupe (#927) : on vise l'appareil, et l'on dit s'il peut la donner.
+      await a.page.evaluate(() => [...document.querySelectorAll('.liste li')].find((l) => l.textContent!.includes('Approuvé par'))!.querySelector('button')!.click());
+      await a.page.waitForSelector('input[name="porte"][value="non"]').then((c) => c!.click());
       await presser(a.page, 'Radier cet appareil');
       // La fenêtre s'ouvre avec la confirmation, et l'authentificateur la donne aussitôt.
       await attendre(a.page, 'La coupure est finie');

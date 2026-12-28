@@ -16,6 +16,12 @@
   // Quitter l'écran avant la fin y renonce.
   onDestroy(() => r.quitter());
 
+  /** La radiation se montre et se confirme là où est la liste (#927). */
+  function radierLAncienne() {
+    [app.aRadier] = app.passkeys.anciennes;
+    app.go('sync');
+  }
+
   let refus = $state('');
   let enCours = $state(false);
   async function choisirLeDelai(e: Event & { currentTarget: HTMLSelectElement }) {
@@ -100,6 +106,16 @@
             <p role="status">Dès maintenant, {app.protection.par.includes('passkey') ? 'la nouvelle passkey et le nouveau code ouvrent' : 'le nouveau code ouvre'} cet appareil, et les anciens ne l’ouvrent plus.</p>
             <p>Gardez l’ancien code, et l’ancienne passkey s’il y en avait une, tant que vous gardez des fichiers enregistrés avant : ailleurs qu’ici, eux seuls les ouvrent. Vous pouvez en enregistrer dès maintenant une copie neuve, que les nouveaux ouvriront.</p>
             {#if app.jeux.length > 1}<p>Cette copie porte le jeu ouvert, « {app.nomDuJeu} ». Pour vos autres jeux de données, ouvrez chacun, puis enregistrez-en une copie.</p>{/if}
+            {#if app.groupe.members}
+              {#if !app.parPasskey}<p>Cet appareil n’a plus de passkey : <strong>plus aucune passkey d’ici ne fait entrer un appareil neuf</strong> dans vos données. Un nouvel appareil devra être approuvé.</p>{/if}
+              {#if app.passkeys.anciennes.length}
+                <div class="card" data-reglage="ancienne-passkey">
+                  <p style="margin-top:0"><strong>L’ancienne passkey fait encore entrer un appareil neuf dans vos données.</strong> Si elle est perdue ou volée, radiez-la : qui l’a pourrait retrouver vos comptes sans que personne l’approuve.</p>
+                  <p class="small">D’autres de vos appareils s’en servent peut-être encore : ils s’ouvriront toujours avec elle, mais elle n’y fera plus entrer. Vous pouvez aussi le faire plus tard, depuis la liste des appareils, dans Synchronisation.</p>
+                  <div class="actions" style="margin-bottom:0"><button class="btn" onclick={radierLAncienne}>Radier l’ancienne passkey…</button></div>
+                </div>
+              {/if}
+            {/if}
             <div class="actions">
               <button class="btn primary" onclick={() => app.saveBackup()}>Enregistrer une copie neuve</button>
               <button class="btn" onclick={() => r.renoncer()}>Terminer</button>

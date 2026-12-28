@@ -18,13 +18,15 @@ import { clesDesSecrets, enregistrerChiffre } from './fichierChiffre';
 import { dire, SecretsNeufs } from './secretsNeufs.svelte';
 import type { Raison } from './veille.svelte';
 
-/** Les écrans : au premier lancement, la passkey, le code, puis la copie s'il y a des données ; ensuite, le verrou. `panne` : la base ne s'ouvre pas. */
-export type Ecran = 'passkey' | 'code' | 'copie' | 'verrouille' | 'panne';
+/** Les écrans : au premier lancement, la passkey — celle de qui a déjà Tirelire ailleurs (`ailleurs`, #927) —, le code, puis la copie s'il y a des données ; ensuite, le verrou. `panne` : la base ne s'ouvre pas. */
+export type Ecran = 'passkey' | 'ailleurs' | 'code' | 'copie' | 'verrouille' | 'panne';
 
 /** Ce que le verrou demande à l'application. */
 interface Application {
   page: 'ouverture' | 'protection' | 'active' | 'attente';
-  proteger(secrets: ProfileSecrets): Promise<void>;
+  proteger(secrets: ProfileSecrets, nomDeLaPasskey?: string): Promise<void>;
+  /** Ce qui retrouve les données par la passkey, une fois l'appareil protégé. */
+  readonly arrivee: { partir(secret: Uint8Array, adresse: string): Promise<void> };
   ouvrirProfil(secret: ProfileSecret, o: { listeLisible: boolean }): Promise<void>;
   /** La page s'est-elle verrouillée après avoir ouvert un profil ? */
   readonly verrouillee: boolean;
@@ -49,6 +51,11 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   perdu = $state(false);
   /** Pourquoi la page s'est verrouillée ; rien au chargement. */
   raison = $state.raw<Raison | undefined>(undefined);
+
+  /** L'adresse du relais où chercher une fois l'appareil protégé, montrée avec son avertissement ; vide : rien ne se demande (#927). */
+  private aChercher = '';
+  /** Le dernier geste demandait-il de chercher ensuite ? */
+  demanderAuRelais = $state(false);
 
   /** Une copie est partie de cette page, que ce code et cette passkey ouvrent, même si elle ne protège rien (#905). */
   private copieFaite = false;
@@ -91,10 +98,39 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   private oublier(): void {
     this.oublierLesSecrets();
     this.perdu = this.copieFaite = false;
+    this.aChercher = '';
   }
 
   recommencer(): Promise<void> {
     return this.faire('ouverture', () => this.situer());
+  }
+
+  // ── « J'ai déjà Tirelire ailleurs » (#927) ──────────────────────────────────────────────────
+
+  versAilleurs(): void {
+    this.revenir();
+    this.ecran = 'ailleurs';
+  }
+
+  /** Retour au premier écran, tel qu'il était. */
+  revenir(): void {
+    this.avis = this.aChercher = '';
+    this.echoue = '';
+    this.sansPasskey = passkeyPossible() ? undefined : { raison: 'page' };
+    this.ecran = 'passkey';
+  }
+
+  /** Demande la passkey qui protégera aussi cet appareil. `adresse` : le relais où elle retrouvera les données ensuite ; vide, il ne sera rien demandé. */
+  prendreLaPasskey(adresse: string): Promise<void> {
+    this.aChercher = adresse.trim();
+    this.demanderAuRelais = !!this.aChercher;
+    return this.choisir();
+  }
+
+  /** Une passkey neuve ne retrouverait rien : il ne sera rien demandé au relais. */
+  creerPlutot(): Promise<void> {
+    this.aChercher = '';
+    return this.creer();
   }
 
   // ── Protéger ────────────────────────────────────────────────────────────────────────────────
@@ -120,11 +156,13 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   /** Refusé, l'écran reste, et recommencer reprend avec la même passkey et le même code. */
   proteger(): Promise<void> {
     return this.faire('protection', async () => {
-      const { code, nom } = this;
+      const { code, nom, passkey, aChercher } = this;
       await this.siEnClair(async () => {
-        await this.app.proteger(this.secrets);
+        await this.app.proteger(this.secrets, this.nomDeLaPasskey);
         proposerAuGestionnaire(nom, code);
         this.oublier();
+        // Le premier envoi : rien n'est parti avant que l'appareil soit protégé (I7).
+        if (passkey && aChercher) void this.app.arrivee.partir(passkey, aChercher);
       });
     });
   }

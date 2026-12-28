@@ -11,9 +11,12 @@
   import { veille } from '../lib/veille.svelte';
   import ChoixRelais from '../lib/ChoixRelais.svelte';
   import Confirmer from '../lib/Confirmer.svelte';
+  import AilleursParPasskey from '../lib/AilleursParPasskey.svelte';
+  import { demanderLaPasskey, passkeyPossible } from '../lib/passkey';
   import AppareilsDuGroupe from '../lib/AppareilsDuGroupe.svelte';
   import { WebRtcPeer } from '../lib/webrtc';
   import { adresseDeLApplication, relaisPropose } from '../lib/invitation';
+  import { revealed } from '../lib/actions';
   import QRCode from 'qrcode';
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
   import { nomsProposes } from '../lib/jeux';
@@ -357,6 +360,7 @@
     confirmation = undefined;
     app.lireDates();
     msg = 'L’invitation est annulée : plus personne ne peut entrer avec elle.';
+    void app.suivreLaPasskey(); // ce geste a pu arrêter ce qu'elle déposait (#927)
   }
 
   // --- Approuver, refuser (#925, points 6 à 8) -----------------------------------------
@@ -575,6 +579,30 @@
       if (r.accepted && app.relais) await synchroniser();
     } catch (err) {
       refusDuTexte = texteDe(err);
+    }
+  }
+
+  // --- Entrer par la passkey (#927) ---------------------------------------------------------
+  let parPasskey = $state(false);
+  let demandeDePasskey = $state(false);
+  let refusDePasskey = $state('');
+  /** L'adresse et son avertissement sont montrés : la passkey se demande, à chaque fois, puis le relais. */
+  async function retrouver(url: string) {
+    refusDePasskey = '';
+    demandeDePasskey = true;
+    try {
+      const r = await demanderLaPasskey();
+      if (quitte) return;
+      if ('secret' in r) {
+        parPasskey = false;
+        void app.arrivee.partir(r.secret, url);
+      } else
+        refusDePasskey =
+          r.refus === 'sans-secret'
+            ? 'Cette passkey ne donne pas à Tirelire de quoi retrouver vos données : l’appareil ou le gestionnaire qui la garde ne le permet pas. Essayez-en une autre. Rien n’a changé.'
+            : 'Aucune passkey n’a été donnée à Tirelire : la fenêtre s’est fermée, ou n’a pas abouti. Rien n’a changé.';
+    } finally {
+      demandeDePasskey = false;
     }
   }
 
@@ -869,9 +897,22 @@
     <p class="small" style="margin-bottom:0">{app.groupe && groupNeededText(app.store)} D’ici là, ces données ne se synchronisent plus, et les paquets ne s’échangent pas.</p>
   </section>
 {:else if dehors}
-  <div class="card warn" role="status"><p style="margin:0">{dehors.text}</p></div>
+  <div class="card warn" role="status">
+    <p style="margin:0">{dehors.text}</p>
+    {#if dehors.passkeyText && passkeyPossible()}<p style="margin:8px 0 0">{dehors.passkeyText}</p>{/if}
+  </div>
 {:else if app.cleRemplacee}
   <div class="card"><p class="small" style="margin:0" role="status">{REFUSAL_MESSAGES['cle-remplacee']}</p></div>
+{/if}
+{#if app.passkeys.arrivees.length}
+  <!-- Entrés sans que personne les approuve (#927) : dit une fois sur chaque appareil, jusqu'à « J’ai vu ». -->
+  <section class="card warn" aria-label="Entrés par une passkey">
+    {#each app.passkeys.arrivees as arrive (arrive.id)}
+      <p style="margin-top:0;overflow-wrap:anywhere"><strong>« {arrive.name} » est entré dans ce groupe</strong> le {new Date(`${arrive.enteredOn}T12:00:00`).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}, par la passkey « {arrive.passkey.name} ».</p>
+    {/each}
+    <p class="small">Personne n’a eu à l’approuver : la passkey suffit. Si ce n’est pas vous, ni quelqu’un avec qui vous partagez ces données, radiez cet appareil et la passkey, dans « Appareils », ci-dessous.</p>
+    <div class="actions" style="margin-bottom:0"><button class="btn small" onclick={() => app.dismissArrivees()}>J’ai vu</button></div>
+  </section>
 {/if}
 {#if app.aReapprouver.length}
   <div class="card warn" role="status">
@@ -1140,7 +1181,18 @@
     <div class="actions" style="margin-bottom:0">
       {#if !lue?.i?.relayRefused}<button class="btn" class:primary={lue?.possible} onclick={() => rejoindre(!!lue?.i?.relay)} disabled={relayBusy || !lue?.possible || besoinDeNoms}>{relayBusy ? 'Échange…' : lue?.annonce ? 'Lire l’annonce' : lue?.membre ? 'Accepter la synchronisation' : 'Rejoindre'}</button>{/if}
       {#if lue?.possible && (lue.i?.relay || lue.i?.relayRefused)}<button class="btn" onclick={() => rejoindre(false)} disabled={relayBusy || besoinDeNoms}>Rejoindre sans relais</button>{/if}
+      {#if passkeyPossible() && !parPasskey}<button class="btn" onclick={() => { refusDePasskey = ''; parPasskey = true; }} disabled={relayBusy || app.arrivee.occupe}>J’ai déjà Tirelire ailleurs</button>{/if}
     </div>
+    {#if parPasskey}
+      <section aria-label="Retrouver par la passkey" style="margin-top:12px" use:revealed>
+        <h3>Retrouver vos comptes ici</h3>
+        <AilleursParPasskey protege relais={app.relais} occupe={demandeDePasskey || app.arrivee.occupe} manque={refusDePasskey ? 'donner' : ''} donner={retrouver} revenir={() => (parPasskey = false)}>
+          {#if refusDePasskey}<p class="err" role="alert">{refusDePasskey}</p>{/if}
+        </AilleursParPasskey>
+      </section>
+    {:else if !passkeyPossible()}
+      <p class="small muted">Vous avez déjà Tirelire ailleurs ? Faites approuver cet appareil : l’autre l’invite, et vous collez l’invitation ici.</p>
+    {/if}
   {/if}
 </div>
 

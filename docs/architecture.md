@@ -37,7 +37,8 @@ Tirelire/
 │   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle
 │   ├── src/entree.ts       entrer dans un groupe par approbation : inviter sans la clé, demander, approuver, refuser, commencer une liste, par texte et en direct
 │   ├── src/trousseau.ts    le trousseau d'une passkey, au relais : ses rangs, le mettre à jour, le garder vivant sans la passkey, et où il en est
-│   ├── src/entree-passkey.ts entrer dans un groupe par une passkey : montrer ce qu'elle retrouve, suivre les annonces, puis entrer (aucun écran encore, #927)
+│   ├── src/entree-passkey.ts entrer dans un groupe par une passkey : montrer ce qu'elle retrouve, suivre les annonces, puis entrer
+│   ├── src/annonces.ts     les appareils entrés par une passkey, que l'écran n'a pas encore montrés
 │   ├── src/radier.ts       radier un membre ou changer la clé d'un groupe : l'annonce, la suivre, les clés gardées, par texte
 │   ├── src/groupe.ts       ce que l'écran et la ligne de commande ont en commun pour un groupe : ses membres et ce qui est en cours, les mots de chaque geste, la synchronisation entière
 │   ├── src/assistants.ts   ce qui se lit d'un assistant d'un groupe, et ce qui attend de lui ; aucun n'entre encore avant #926
@@ -65,6 +66,8 @@ Tirelire/
 │   ├── src/lib/entrePages.ts  ce que se disent les pages qui tiennent le même profil : se verrouiller, relire sa protection et son délai
 │   ├── src/lib/secretsNeufs.svelte.ts  se donner une passkey et un code neufs, au premier lancement ou pour refaire la protection
 │   ├── src/lib/refaire.svelte.ts  refaire la protection ; ses écrans sont dans `SectionProtection.svelte`, la section « Protection » de Réglages
+│   ├── src/lib/passkeyDIci.svelte.ts  la passkey de cet appareil dans ses jeux reliés : la faire entrer, tenir le trousseau à jour, et où il en est ; son secret, en mémoire seulement
+│   ├── src/lib/arrivee.svelte.ts  retrouver ses jeux par la passkey : chercher au relais, entrer dans chacun, reprendre ; ses écrans sont `AilleursParPasskey.svelte` et `Arrivee.svelte`
 │   ├── src/lib/state.svelte.ts  état réactif (ledger, asOf, plan dérivé, vue)
 │   ├── src/lib/accesMachine.ts  la permission du navigateur d'accéder à la machine même (copilote)
 │   ├── src/lib/copilote.ts  ce que l'application offre au copilote : la consigne, la liste, l'aide, les commandes et la validation ; se charge à son premier message
@@ -258,9 +261,9 @@ sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
 et pour la commande `synchroniser` ; sous l'enveloppe chiffrée
-d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) ou, sans écran encore (#927), par une passkey (`trousseau.ts`, `entree-passkey.ts`), et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`) ; l'application et la ligne de commande passent
+d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) ou par une passkey (`trousseau.ts`, `entree-passkey.ts`), et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`) ; l'application et la ligne de commande passent
 toutes deux par `groupe.ts` (#941, #925), qui refuse d'échanger un jeu relié avant le groupe ; `AppareilsDuGroupe.svelte` montre la liste et radie, `Confirmer.svelte`
-demande la passkey ou le code avant d'approuver ou de radier ; fichier JSON, WebRTC,
+demande la passkey ou le code avant d'approuver ou de radier ; `passkeyDIci.svelte.ts` fait entrer la passkey de l'appareil dans ses jeux reliés, et `arrivee.svelte.ts` les fait retrouver par elle (#927) ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.
 

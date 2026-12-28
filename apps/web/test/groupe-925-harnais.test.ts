@@ -14,7 +14,7 @@ import {
   type LedgerStore, type Transport,
 } from '@tirelire/core';
 // En premier : l'écran donne à sql.js son binaire, qu'emploie aussi la ligne de commande.
-import { app, attendre, codeDeSecours, pause, rendu, rouvrirLApplication } from './ecran';
+import { app, attendre, codeDeSecours, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
 import { executer } from '../../../packages/core/bin/commandes';
 import { Poste } from '../../../packages/core/test/groupe-941-essai';
 import { toutGarde } from './garde';
@@ -461,6 +461,12 @@ describe('[niveau 1] C2 · #925 · sans relais, sans direct, sans appareil photo
   it.fails('témoin rouge · un texte au mauvais endroit que rien ne dit', () => parTexte(true));
 });
 
+/** Répond « Non » ou « Oui… » à la question des passkeys (#927). */
+async function cocher(reponse: string) {
+  tous<HTMLLabelElement>('label').find((l) => t(l) === reponse)!.querySelector('input')!.click();
+  await rendu();
+}
+
 /** Tout ce que garde le navigateur, et tout ce que montre la page, son adresse et son histoire. */
 const vu = () => [page(), location.href, JSON.stringify(history.state), ...[...document.querySelectorAll('input, textarea')].map((c) => (c as HTMLInputElement).value)].join('\n');
 const secretsIci = () => [app.store.getLocal('dataset_key'), app.store.getLocal('identity_secret'), app.store.getLocal('requested_identity_secret')].filter((x): x is string => !!x);
@@ -497,6 +503,8 @@ async function secretOublie(gardee = false) {
 
 describe('[niveau 0] I7 · #925 · rien ne s’approuve ni ne se radie sans confirmer, et rien ne sort', () => {
   it('7, 20, 28 · fenêtre annulée, mauvais code, passkey d’un autre profil : rien ; chaque geste se confirme, sans requête ni secret gardé ; refuser, non', async () => {
+    // La passkey d'ici est du groupe aussi, dès qu'il passe par un relais (#927) : seuls les appareils se comptent.
+    const appareils = () => app.groupe.members?.filter((m) => m.kind === 'appareil');
     installerLesPasskeys();
     try {
       const code = await avecPasskey();
@@ -505,17 +513,18 @@ describe('[niveau 0] I7 · #925 · rien ne s’approuve ni ne se radie sans conf
       const b = await neuf('bbbbbbbbbbbb');
       await demander(b, await inviterPar(RELAIS.url), 'Portable');
       await vienne('demande à entrer');
+      await attendre(() => !!app.passkeys.statut?.upToDate, 'le trousseau');
       const departs = () => relais.requetes.filter((r) => r.methode !== 'GET').length;
       const [avant, fenetres] = [departs(), demandes.length];
       fenetre.donner = 'annule';
       await presser('Approuver');
       await lire('Rien n’est confirmé, et rien n’est fait');
-      expect([membres()?.length, demandes.length - fenetres]).toEqual([1, 1]);
+      expect([appareils()?.length, demandes.length - fenetres]).toEqual([1, 1]);
       // Sans saisie : la passkey d'un autre profil, puis un mauvais code.
       await expect(app.confirmer({ passkey: new Uint8Array(32).fill(7) })).rejects.toThrow();
       await confirmer('AAAA-AAAA-AAAA-AAAA-AAAA-AAAA-AAAA');
       await attendre(() => !!document.querySelector('[aria-label="Confirmer"] [role="alert"]'), 'le refus');
-      expect([membres()?.length, departs()]).toEqual([1, avant]);
+      expect([appareils()?.length, departs()]).toEqual([1, avant]);
       fenetre.donner = 'secret';
       await presser('Confirmer avec la passkey');
       await vienne('La réponse est au relais');
@@ -525,11 +534,12 @@ describe('[niveau 0] I7 · #925 · rien ne s’approuve ni ne se radie sans conf
       const apres = demandes.length;
       fenetre.donner = 'annule';
       await presser('Radier Portable');
+      await cocher('Non');
       await presser('Radier cet appareil');
       await lire('Rien n’est confirmé, et rien n’est fait');
-      expect([membres()?.length, demandes.length - apres]).toEqual([2, 1]);
+      expect([appareils()?.length, demandes.length - apres]).toEqual([2, 1]);
       await presser('Renoncer');
-      expect(membres()).toHaveLength(2);
+      expect(appareils()).toHaveLength(2);
       fenetre.donner = 'secret';
       // Refuser ne se confirme pas.
       const c = await neuf('cccccccccccc');
@@ -538,7 +548,7 @@ describe('[niveau 0] I7 · #925 · rien ne s’approuve ni ne se radie sans conf
       const n = demandes.length;
       await presser('Refuser');
       await lire('« Inconnu » est refusé');
-      expect([membres()?.length, demandes.length]).toEqual([2, n]);
+      expect([appareils()?.length, demandes.length]).toEqual([2, n]);
       await app.ecrireMaintenant();
       const valeurPrf = demandes.at(-1)!.options['extensions'].prf.eval.first as Uint8Array;
       const secretPasskey = Buffer.from(secretDe(passkeys[0]!, valeurPrf));

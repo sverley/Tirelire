@@ -483,9 +483,9 @@ const ATTEND: Record<Exclude<KeyringWaiting, 'passkey'>, string> = {
   sync: 'un autre appareil en sait plus que celui-ci : synchronisez-le d’abord',
 };
 
-/** Où en est, dans ce jeu, la passkey qui a donné ce secret, ou la dernière que l'instance a reçue. Ne lit et ne change que ce qui est ici. */
-export function keyringStatus(store: LedgerStore, secret?: Uint8Array): KeyringStatus {
-  const passkey = secret ? passkeyIdentity(secret, store.datasetId).id : gardes(store).at(-1)?.passkey;
+/** Où en est, dans ce jeu, la passkey qui a donné ce secret, celle de cet `id`, ou la dernière que l'instance a reçue. Ne lit et ne change que ce qui est ici. */
+export function keyringStatus(store: LedgerStore, which?: Uint8Array | string): KeyringStatus {
+  const passkey = typeof which === 'string' ? which : which ? passkeyIdentity(which, store.datasetId).id : gardes(store).at(-1)?.passkey;
   const list = memberList(store);
   const sort = groupStanding(store);
   const non = (text: string, member = false, waiting: KeyringWaiting[] = []): KeyringStatus => ({ ...(passkey ? { passkey } : {}), member, upToDate: false, waiting, text });

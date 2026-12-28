@@ -1,6 +1,7 @@
 <script lang="ts">
   /** Protéger l'appareil au premier lancement, puis l'ouvrir (D107, #909) : ce que la page montre tant qu'aucun profil n'est ouvert, ou quand elle s'est verrouillée (#906). */
   import { app } from '../lib/state.svelte';
+  import AilleursParPasskey from '../lib/AilleursParPasskey.svelte';
   import ChoixDeLaPasskey from '../lib/ChoixDeLaPasskey.svelte';
   import CodeNeuf from '../lib/CodeNeuf.svelte';
   import NouvelleVersion from '../lib/NouvelleVersion.svelte';
@@ -30,7 +31,19 @@
       <p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles. Cet écran paraît parce que cette version de Tirelire les protège sur l’appareil, ce que les précédentes ne faisaient pas.</p>
     </div>
   {/if}
-  <ChoixDeLaPasskey {v}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
+  <ChoixDeLaPasskey {v} ailleurs={() => v.versAilleurs()}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
+  {#if v.sansPasskey?.raison === 'page'}<p class="small">Vous avez déjà Tirelire ailleurs ? Protégez d’abord cet appareil ; faites-le ensuite approuver par un autre, qui l’invite depuis son écran Synchronisation.</p>{/if}
+{:else if v.ecran === 'ailleurs'}
+  <h1>Retrouver vos comptes ici</h1>
+  {#if donnees}<div class="card accent"><p style="margin:0"><strong>Rien ne sera perdu.</strong> Les données déjà sur cet appareil y restent.</p></div>{/if}
+  {#if v.sansPasskey}
+    <ChoixDeLaPasskey {v}>Vos comptes ne peuvent pas arriver par cette passkey : une fois cet appareil protégé, faites-le approuver par un autre, qui l’invite depuis son écran Synchronisation.</ChoixDeLaPasskey>
+    <div class="actions"><button class="btn" onclick={() => v.revenir()} disabled={occupe}>Revenir</button></div>
+  {:else}
+    <AilleursParPasskey protege={false} {occupe} manque={v.echoue === 'choisir' ? (v.demanderAuRelais ? 'donner' : 'sansDemander') : v.echoue} donner={(adresse) => v.prendreLaPasskey(adresse)} sansDemander={() => v.prendreLaPasskey('')} creer={() => v.creerPlutot()} revenir={() => v.revenir()}>
+      {#if v.echoue}<div class="actions"><button class="btn" onclick={() => v.montrerLeCode()} disabled={occupe}>Protéger par un code seul</button></div>{/if}
+    </AilleursParPasskey>
+  {/if}
 {:else if v.ecran === 'code'}
   <h1>Gardez votre code de secours</h1>
   <p>

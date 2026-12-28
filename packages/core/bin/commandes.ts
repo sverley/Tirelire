@@ -8390,9 +8390,9 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'afficher',
-    dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend)',
+    dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend) ; celui d’un jeu où l’on a déjà écrit, devant lequel l’application montre l’autre à côté (#927)',
     fonctions: [
-      coeur.emptyLedger, coeur.FormatRefused, coeur.SealedFileRefused,
+      coeur.emptyLedger, coeur.FormatRefused, coeur.OtherDatasetRefused, coeur.SealedFileRefused,
     ],
   },
   {
@@ -8429,7 +8429,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused,
     ],
   },
   {
@@ -8461,13 +8461,18 @@ export const INTERNES: readonly Interne[] = [
     fonctions: [coeur.joinEntryText, coeur.removalTexts, coeur.numberInGroups, coeur.currentInvitationText],
   },
   {
+    raison: 'afficher',
+    dit: 'l’annonce, une fois à l’écran, d’un appareil entré par une passkey (#927), retenue à côté des données jusqu’à ce qu’on l’ait vue ; la commande groupe dit de chaque membre par quoi il est entré, « enteredBy »',
+    fonctions: [coeur.passkeyArrivals, coeur.dismissPasskeyArrivals],
+  },
+  {
     raison: 'autre',
     dit: 'une étape de l’entrée dans un groupe ou de l’échange entre ses membres (#932, #933, #923), que les commandes du groupe font en entier ; aucun écran ne l’appelle',
     fonctions: [coeur.startGroup, coeur.mergeMemberLists, coeur.addMember, coeur.enterGroup, coeur.entryNumber, coeur.datasetKeys],
   },
   {
-    raison: 'autre',
-    dit: 'entrer dans un groupe par une passkey, et tenir au relais ce qui le permet (#944) : aucun écran ne les appelle, et l’application les offrira (#927) ; aucune commande ne demande ni n’accepte une passkey',
+    raison: 'exception',
+    dit: 'entrer dans un groupe par une passkey, et tenir au relais ce qui le permet (#944, #927), l’exception d’I12 : aucune commande ne demande ni n’accepte une passkey, et l’approbation l’y remplace',
     fonctions: [coeur.addPasskey, coeur.updateKeyring, coeur.keyringStatus, coeur.findByPasskey, coeur.enterByPasskey],
   },
   {

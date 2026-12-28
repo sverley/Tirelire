@@ -31,7 +31,7 @@ import { estUnReglage, settingProblem } from './formes.js';
 import { formatTimestamp, HLC, parseTimestamp } from './hlc.js';
 import { normalizeLabel, uuidv4, uuidv7 } from './ids.js';
 import { adjustmentAnswerId, DEFAULT_SETTINGS, defaultMainAccount, emptyLedger, MAIN_ACCOUNT_ID, type Ledger, type Settings } from './model.js';
-import { CLE_ASSISTANTS_EN_ATTENTE, CLE_AUTEURS_INCONNUS, CLE_PASSAGES, CLE_CLES_GARDEES, CLE_CLES_REMPLACEES, CLE_COPIE, CLE_DU_JEU, CLE_MEMBRES, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_IDENTITE_RADIEE, CLE_REMISES, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLE_SECRET_IDENTITE, CLE_SORT_DU_GROUPE, CLE_TROUSSEAU, CLES_DE_L_ENTREE, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
+import { CLE_ARRIVEES_VUES, CLE_ASSISTANTS_EN_ATTENTE, CLE_AUTEURS_INCONNUS, CLE_PASSAGES, CLE_CLES_GARDEES, CLE_CLES_REMPLACEES, CLE_COPIE, CLE_DU_JEU, CLE_MEMBRES, CLE_RELAIS_ADRESSE, CLE_RELAIS_DEMANDE, CLE_IDENTITE_RADIEE, CLE_PASSKEYS_D_ICI, CLE_REMISES, CLE_SALONS_A_PREVENIR, CLE_SANS_RELAIS, CLE_SECRET_IDENTITE, CLE_SORT_DU_GROUPE, CLE_TROUSSEAU, CLES_DE_L_ENTREE, CLES_DU_RELAIS, DEMANDE_A_FAIRE, newSiteId } from './sauvegarde.js';
 import { checkRow, covers, isDeleted, lastHlcOf, lineOf, PARTS_TABLE, sameValues, SETTINGS_TABLE } from './lignes.js';
 import { assistantSites } from './membres.js';
 import { resemblingPairs } from './paires.js';
@@ -865,6 +865,8 @@ export class LedgerStore {
     delete this.local[CLE_SORT_DU_GROUPE];
     delete this.local[CLE_REMISES];
     delete this.local[CLE_TROUSSEAU];
+    delete this.local[CLE_PASSKEYS_D_ICI];
+    delete this.local[CLE_ARRIVEES_VUES];
     delete this.local[CLE_COPIE];
     delete this.local[CLE_ASSISTANTS_EN_ATTENTE];
     for (const cle of CLES_DE_L_ENTREE) delete this.local[cle];

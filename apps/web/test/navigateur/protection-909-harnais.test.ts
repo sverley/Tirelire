@@ -144,7 +144,8 @@ describe.skipIf(!navigateur)('[niveau 1] #909 · la passkey et le code, dans le 
     await titre(p, CODE);
     expect(await passkeys()).toBe(2);
     await aller(p, PASSKEY);
-    await presser(p, 'Choisir une passkey déjà faite pour Tirelire');
+    await presser(p, 'J’ai déjà Tirelire ailleurs');
+    await presser(p, 'Prendre ma passkey sans rien demander au relais');
     await titre(p, CODE);
     await presser(p, 'J’ai gardé ce code');
     await plan(p);

@@ -231,6 +231,17 @@ export async function lireLesJeux(): Promise<Tenus> {
   return tenus;
 }
 
+/** Ce qu'un jeu fermé garde à côté de son fichier, sans l'ouvrir ; rien s'il n'en a pas, ou si cela ne se lit pas (#927). */
+export async function etatDuJeu(id: string): Promise<InstanceState | undefined> {
+  const profil = profilOuvert();
+  const lue = await transiger<{ r: IDBRequest }>('readonly', profil, (magasin, { rendre }) => rendre({ r: magasin.get(lieuDans(profil, id).instance) }));
+  try {
+    return lireLInstance(relireLeTexte(profil, lue.r.result));
+  } catch {
+    return undefined;
+  }
+}
+
 /** Lève (`ProfileRefused`) si la liste des jeux de ce profil ne se déchiffre pas : aucun ne s'ouvrirait. */
 export function verifierLaListe(profil: Profil): Promise<void> {
   return transiger<void>('readonly', profil, (magasin, { annuler }) => {

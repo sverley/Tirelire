@@ -75,6 +75,7 @@ export * from './fichier-chiffre.js';
 export { announceKeyChange, delaiDuDepot, eraseRelayDeposits, RELAY_FULL_TEXT, RelayRoomClosed, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
 export { addPasskey, keyringStatus, updateKeyring, type KeyringOptions, type KeyringStatus, type KeyringWaiting } from './trousseau.js';
+export { dismissPasskeyArrivals, passkeyArrivals, type PasskeyArrival } from './annonces.js';
 export { enterByPasskey, findByPasskey, type EnterOptions, type FoundDataset, type HeldDataset, type PasskeyEffect, type PasskeyEntry, type PasskeyFinding, type PasskeyRefusal } from './entree-passkey.js';
 export { changeDatasetKey, datasetKeys, enteredThroughMembers, groupStanding, keyAnnouncementText, pendingCuts, readKeyAnnouncement, removeMembers, type GroupStanding, type KeyAnnouncementResult, type KeyChange, type PendingCut } from './radier.js';
 export type { WaitingAssistant } from './assistants.js';
