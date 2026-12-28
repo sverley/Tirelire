@@ -206,6 +206,8 @@ interface Garde {
   closed?: true;
   /** Les rangs au-dessous de celui-ci sont fermés. */
   below?: number;
+  /** Le relais a tout perdu : ce qui fermait les rangs d'avant n'y est plus, et la lecture s'arrête avant celui-ci. */
+  lost?: true;
 }
 
 function gardes(store: Pick<LedgerStore, 'getLocal'>): Garde[] {
@@ -219,6 +221,8 @@ function gardes(store: Pick<LedgerStore, 'getLocal'>): Garde[] {
 const garder = (store: LedgerStore, l: readonly Garde[]) => store.setLocal(CLE_TROUSSEAU, l.length ? JSON.stringify(l) : undefined);
 /** Le trousseau gardé de cette passkey devient celui-ci, et le dernier dont l'instance s'est servie. */
 const noter = (store: LedgerStore, g: Garde) => garder(store, [...gardes(store).filter((x) => x.passkey !== g.passkey), g]);
+/** L'instance a reçu cette passkey, dont elle ne garde encore aucun trousseau, ou garde celui qu'elle a. */
+export const notePasskey = (store: LedgerStore, passkey: string): void => noter(store, gardes(store).find((g) => g.passkey === passkey) ?? { passkey });
 
 /** La clé de ce jeu change : un trousseau qui a l'ancienne fait encore entrer tant que le relais garde l'annonce, faite à cette heure au plus tôt. */
 export function noteKeyringOutdated(store: LedgerStore, old: string, at: number): void {
@@ -235,7 +239,8 @@ const aGarderVivant = (store: LedgerStore, g: Garde) => {
 
 /**
  * Sans la passkey, à une synchronisation (C6) : redépose tel quel le trousseau que l'instance garde, s'il a disparu de ce relais ou si son dépôt a 30 jours. Un relais qui ne répond pas, ou
- * qui le refuse, n'empêche rien : cela se refait à la synchronisation suivante.
+ * qui le refuse, n'empêche rien : cela se refait à la synchronisation suivante. À un relais qui a tout perdu, un trousseau d'un rang au-dessus de 0 ne se lit pas pour autant : les rangs d'avant,
+ * que seule la passkey nomme, n'y sont plus. L'instance retient alors que la passkey est attendue.
  */
 export async function keepKeyringsAlive(store: LedgerStore, relay: string, init: Reglage): Promise<void> {
   const jeu = store.datasetId;
@@ -244,15 +249,18 @@ export async function keepKeyringsAlive(store: LedgerStore, relay: string, init:
     if (!room || !g.relay || g.closed || sansFin(g.relay) !== sansFin(relay) || !aGarderVivant(store, g)) continue;
     const salon = salonDe(relay, room);
     let change: Partial<Garde> | undefined;
+    let perdu: Pick<Garde, 'lost'> = {};
     try {
       const lu = await lire(salon, Number.MAX_SAFE_INTEGER, init);
       const la = id !== undefined && lu.generation === generation && lu.latest >= id && lu.oldest !== undefined && lu.oldest <= id;
       if (la && at !== undefined && Math.abs(store.now() - at) < REDEPOSER_MS) continue;
-      change = { ...(await deposer(salon, envelope as never, init)), at: store.now() };
+      if (g.rank && lu.generation !== generation) perdu = { lost: true };
+      change = { ...(await deposer(salon, envelope as never, init)), at: store.now(), ...perdu };
     } catch (err) {
       init.signal?.throwIfAborted();
-      if (!(err instanceof RelayRoomClosed)) continue;
-      change = { closed: true };
+      if (err instanceof RelayRoomClosed) change = { closed: true };
+      else if (perdu.lost) change = perdu;
+      else continue;
     }
     // Le temps de la requête, le jeu ou ce trousseau a pu changer.
     if (store.datasetId === jeu) garder(store, gardes(store).map((x) => (x.passkey === g.passkey && x.room === room && x.id === id ? { ...x, ...change } : x)));
@@ -273,7 +281,7 @@ export function addPasskey(store: LedgerStore, secret: Uint8Array, name: string)
   const passkey = passkeyIdentity(secret, store.datasetId);
   store.toutOuRien(() => {
     addPasskeyMember(store, passkey, name);
-    noter(store, gardes(store).find((g) => g.passkey === passkey.id) ?? { passkey: passkey.id });
+    notePasskey(store, passkey.id);
   });
 }
 
@@ -347,6 +355,9 @@ async function unPassage(store: LedgerStore, secret: Uint8Array, init: Reglage):
   const contenuGarde = typeof gardee === 'object' ? gardee : undefined;
   continuer();
   const ici = !!garde?.relay && sansFin(garde.relay) === sansFin(relais);
+  /** Ce que l'instance savait des rangs d'avant ne vaut plus : le relais a tout perdu depuis. */
+  const perdu = ici && garde.rank !== undefined && (garde.lost === true || rangs[garde.rank]!.generation !== garde.generation || rangs.slice(0, garde.below ?? 0).some((r) => !r.latest));
+  const fermesAvant = ici && !perdu ? (garde.below ?? 0) : 0;
   const dernier = Math.max(garde?.rank ?? 0, ...rangs.map((r, n) => (r.latest > 0 ? n : 0)));
   // Du dernier rang, ou si le dernier a tout perdu : plus vieux, il ramènerait un jeu que le changement de rang a retiré.
   const compte = contenuGarde && ici && (garde.rank === dernier || !rangs[dernier]!.ouverts.length);
@@ -384,13 +395,16 @@ async function unPassage(store: LedgerStore, secret: Uint8Array, init: Reglage):
     const e = lireEntree(entreeDe(voulu, jeu));
     return e && keyFingerprint(e.key);
   };
-  /** Dépose le trousseau à ce rang. Un salon où rien n'a jamais été déposé arrêterait la lecture avant lui : les rangs d'avant se ferment d'abord. */
-  const deposerAu = async (rang: number): Promise<void> => {
+  /** Un salon où rien n'a jamais été déposé arrêterait la lecture avant ce rang : ceux d'avant se ferment. */
+  const fermerLesVides = async (rang: number) => {
     for (let k = 0; k < rang; k++)
       if (!rangs[k]?.latest) {
         await fermer(k);
         rangs[k] = { latest: 1, ouverts: [{ id: 1, envelope: undefined, contenu: { jeux: [] } }], autres: 0, recent: false };
       }
+  };
+  const deposerAu = async (rang: number): Promise<void> => {
+    await fermerLesVides(rang);
     const nom = keyringRoom(secret, rang);
     const envelope = await fermerLe(secret, rang, voulu);
     continuer();
@@ -401,12 +415,15 @@ async function unPassage(store: LedgerStore, secret: Uint8Array, init: Reglage):
   const retenir = (rang: number, envelope: unknown, id: number, generation: string | undefined, at: number) => {
     const kid = kidDit();
     const meme = garde && ici && garde.kid === kid && garde.outdated !== undefined ? { outdated: garde.outdated } : {};
-    noter(store, { passkey, relay: relais, rank: rang, room: keyringRoom(secret, rang), envelope, id, ...(generation !== undefined ? { generation } : {}), at, ...(kid ? { kid } : {}), ...meme, below: ici ? (garde.below ?? 0) : 0 });
+    noter(store, { passkey, relay: relais, rank: rang, room: keyringRoom(secret, rang), envelope, id, ...(generation !== undefined ? { generation } : {}), at, ...(kid ? { kid } : {}), ...meme, below: fermesAvant });
   };
 
   let rang = dernier + (changer ? 1 : 0);
   const entier = rang === dernier ? auDernier.ouverts.filter((o) => ecrit(o.contenu) === ecrit(voulu)).at(-1) : undefined;
   if (entier) {
+    // Un appareil l'a redéposé sans la passkey, à un relais qui avait tout perdu.
+    await fermerLesVides(rang);
+    continuer();
     // D'un autre appareil, son dépôt a au plus l'âge de sa dernière entrée.
     const memeDepot = ici && garde.id === entier.id && garde.generation === auDernier.generation && garde.rank === rang;
     if (!memeDepot || garde.kid !== kidDit()) retenir(rang, entier.envelope, entier.id, auDernier.generation, memeDepot ? garde.at! : Math.min(store.now(), Math.max(...voulu.jeux.map((e) => e.at))));
@@ -420,8 +437,7 @@ async function unPassage(store: LedgerStore, secret: Uint8Array, init: Reglage):
     }
 
   // Les rangs d'avant : ce qui y est arrivé depuis la lecture se reprend, puis ils se ferment.
-  const dejaFermes = gardes(store).find((g) => g.passkey === passkey)?.below ?? 0;
-  for (let k = dejaFermes; k < rang; k++) {
+  for (let k = fermesAvant; k < rang; k++) {
     if (estFerme(rangs[k]!)) continue;
     const tard = await lireLeRang(secret, relais, k, init, rangs[k]!.latest);
     continuer();
@@ -433,14 +449,14 @@ async function unPassage(store: LedgerStore, secret: Uint8Array, init: Reglage):
     await fermer(k);
   }
   continuer();
-  if (rang > dejaFermes) garder(store, gardes(store).map((g) => (g.passkey === passkey ? { ...g, below: rang } : g)));
+  if (rang > fermesAvant || perdu) garder(store, gardes(store).map(({ lost, ...g }) => (g.passkey === passkey ? { ...g, below: rang } : { ...g, ...(lost ? { lost } : {}) })));
   return dire();
 }
 
 // ── Où il en est ──────────────────────────────────────────────────────────────────────────────
 
 /**
- * Ce qui attend que la passkey soit donnée : `never`, ce jeu n'est pas dans son trousseau ; `key`, la clé a changé ; `relay`, le relais a changé ; `room`, son salon a été fermé ; `passkey`, elle est radiée
+ * Ce qui attend que la passkey soit donnée : `never`, l'instance n'a pas encore mis ce jeu dans son trousseau, ou vérifié qu'il y est ; `key`, la clé a changé ; `relay`, le relais a changé ; `room`, son salon a été fermé, ou le relais a tout perdu ; `passkey`, elle est radiée
  * ici, et y est encore. `sync` : le trousseau en sait plus que cette instance, qui doit d'abord se synchroniser.
  */
 export type KeyringWaiting = 'never' | 'key' | 'relay' | 'room' | 'passkey' | 'sync';
@@ -460,10 +476,10 @@ export interface KeyringStatus {
 }
 
 const ATTEND: Record<Exclude<KeyringWaiting, 'passkey'>, string> = {
-  never: 'le relais ne garde pas encore de quoi retrouver ces données',
+  never: 'cet appareil n’a pas encore vérifié que le relais garde de quoi retrouver ces données',
   key: 'la clé de ces données a changé',
   relay: 'ces données passent par un autre relais',
-  room: 'ce que le relais en gardait ne se renouvelle plus',
+  room: 'ce que le relais en gardait a été fermé ou perdu',
   sync: 'un autre appareil en sait plus que celui-ci : synchronisez-le d’abord',
 };
 
@@ -486,7 +502,7 @@ export function keyringStatus(store: LedgerStore, secret?: Uint8Array): KeyringS
   else {
     if (g.kid !== kid) attente.push(outdatedKeys(store).includes(g.kid) ? 'key' : 'sync');
     if (sansFin(g.relay) !== sansFin(relais)) attente.push('relay');
-    if (g.closed) attente.push('room');
+    if (g.closed || g.lost) attente.push('room');
   }
   if (!attente.length) return { passkey, member: true, upToDate: true, waiting: [], text: 'Avec cette passkey, un appareil neuf retrouve ces données par le relais. Ce n’est pas une sauvegarde.' };
   const garde = RELAY_RETENTION_DAYS * JOUR_MS;

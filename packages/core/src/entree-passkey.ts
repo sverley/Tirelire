@@ -20,7 +20,7 @@ import { CLE_ENTREE_PASSKEY, CLE_SECRET_ENTREE_PASSKEY, newSiteId } from './sauv
 import { FormatRefused, OtherDatasetRefused, type LedgerStore } from './store.js';
 import { header, readRequest, type ShowConflicts } from './sync.js';
 import type { DepositsResult } from './depots.js';
-import { readKeyring, requirePasskeySecret, type KeyringEntry, type KeyringOptions } from './trousseau.js';
+import { keyringStatus, notePasskey, readKeyring, requirePasskeySecret, updateKeyring, type KeyringEntry, type KeyringOptions } from './trousseau.js';
 
 // ── Suivre un jeu jusqu'à aujourd'hui ─────────────────────────────────────────────────────────
 
@@ -304,6 +304,9 @@ export async function enterByPasskey(store: LedgerStore, secret: Uint8Array, fou
   const passkey = passkeyIdentity(secret, dataset);
   const refuser = (reason: PasskeyRefusal): PasskeyEntry => ({ entered: false, effect: 'refused', reason, complete: false, toApproveAgain: [], text: REFUS[reason] });
 
+  /** La passkey vient d'être donnée : cet appareil tient à son tour le trousseau. Un échec n'enlève rien à l'entrée, `keyringStatus` le dit, et cela se refait quand elle est donnée de nouveau. */
+  const tenirLeTrousseau = () => updateKeyring(store, secret, { redirect, beforeSending, signal }).catch(() => undefined);
+
   /** Échange les données, une fois entré ; ce qui manque alors est demandé. */
   const echanger = async (effect: PasskeyEffect, entered: boolean, dernier: number | undefined, toApproveAgain: string[]): Promise<PasskeyEntry> => {
     const cfg: RelayConfig = { url: relay, redirect, beforeSending };
@@ -314,6 +317,7 @@ export async function enterByPasskey(store: LedgerStore, secret: Uint8Array, fou
     } catch (err) {
       failure = { err };
     }
+    if (!failure) await tenirLeTrousseau();
     const complete = !!sync && !sync.keyReplaced && !sync.tooRecent && !awaitingRest(store);
     const suite = failure ? 'Les données n’ont pas pu toutes s’échanger : synchronisez de nouveau.' : complete ? 'Toutes ses données sont là.' : (sync?.standing?.text ?? OUVRIR_UN_AUTRE);
     return { entered, effect, complete, ...jourDe(store.now(), dernier), toApproveAgain, ...(sync ? { sync } : {}), ...(failure ? { failure } : {}), text: `Cet appareil est entré dans le groupe.${dansLaPhrase(store.now(), dernier)} ${suite}` };
@@ -329,6 +333,7 @@ export async function enterByPasskey(store: LedgerStore, secret: Uint8Array, fou
     if (effet === 'member') {
       // Entré, et interrompu avant d'avoir tout reçu : l'échange reprend.
       if (readRequest(store).arrival) return echanger('member', false, dernier, []);
+      if (!keyringStatus(store, secret).upToDate) await tenirLeTrousseau();
       return { entered: false, effect: 'member', complete: !awaitingRest(store), ...jourDe(store.now(), dernier), toApproveAgain: [], text: TROUVE.member };
     }
 
@@ -359,6 +364,7 @@ export async function enterByPasskey(store: LedgerStore, secret: Uint8Array, fou
       const take = commencee.fresh ? takeAskingIdentity(store, CLE_SECRET_ENTREE_PASSKEY) : undefined;
       const noms = takeGroup(store, { ...etat, list, by: passkey.id, site: commencee.site, relay, take });
       oublierLEntree(store);
+      notePasskey(store, passkey.id);
       return noms;
     });
     return echanger(effet, true, dernier, toApproveAgain);

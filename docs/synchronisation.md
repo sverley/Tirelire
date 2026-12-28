@@ -790,14 +790,15 @@ fermé ou plein. Elle dépose le trousseau au rang suivant, puis ferme le salon 
 rangs lisibles, et reprend la fois suivante.
 
 - L'entrée d'un jeu où la passkey est radiée ne passe pas au rang suivant. S'il n'en reste aucune, l'instance ferme sans rien déposer.
-- À un relais neuf, ou qui a tout perdu, qui dépose au rang `n` ferme d'abord de même les rangs d'avant où rien n'a jamais été déposé.
+- À un relais neuf, ou qui a tout perdu, qui dépose au rang `n`, ou y trouve déjà ce qu'il déposerait, ferme d'abord de même les rangs d'avant où rien n'a jamais été déposé.
 - Un trousseau d'avant, redéposé par le radié, ne l'emporte pas : son `at` est plus petit.
 
 **Sans le secret**, un appareil le garde vivant. Il retient à côté du fichier, pour le relais du jeu et le dernier rang qu'il connaît, le nom du salon et la dernière enveloppe, telle quelle. À chaque
 synchronisation, il la redépose si elle a disparu, ou si son dépôt a 30 jours ou plus. Le trousseau ne s'efface donc pas tant qu'un appareil qui l'a se synchronise au moins
-une fois tous les 60 jours. Un relais qui refuse ou se tait n'empêche pas la synchronisation. Il cesse quand la passkey est radiée ici, ou qu'il est hors du groupe.
+une fois tous les 60 jours. À un relais qui a tout perdu — le salon n'y est plus, ou a une autre `generation` —, un trousseau d'un rang au-dessus de 0 se redépose de même, mais ne se lit pas encore :
+rien n'est plus au rang 0, et l'appareil ne sait pas nommer les rangs d'avant. Il le dit, et la passkey donnée les ferme. Un relais qui refuse ou se tait n'empêche pas la synchronisation. Il cesse quand la passkey est radiée ici, ou qu'il est hors du groupe.
 
-**Ce qui attend la passkey** : une clé changée, un autre relais, un salon fermé. D'ici à ce qu'elle soit donnée, un nouveau part de l'ancienne clé et suit les annonces, tant que
+**Ce qui attend la passkey** : une clé changée, un autre relais, un salon fermé, un relais qui a tout perdu quand le trousseau a changé de rang. D'ici à ce qu'elle soit donnée, si la clé seule a changé, un nouveau part de l'ancienne et suit les annonces, tant que
 le relais les garde ; l'instance dit jusqu'à quel jour, quand elle le sait. Un relais que le jeu a quitté ne reçoit plus rien, et ce qu'il gardait du trousseau s'y éteint.
 
 ### Suivre, puis entrer
@@ -823,6 +824,8 @@ relais ne répond pas.
 2. Il fait son entrée, que signe la passkey, et dépose au salon du jeu une `demande` ordinaire (« Deux messages de données »), qu'il signe et dont
    `appareils` la porte. Une instance vierge dit ne rien savoir.
 3. **Le relais l'accepte** : l'instance prend le groupe d'un trait, puis synchronise. **Le salon est fermé** : la clé a changé. Le nouveau suit l'annonce ; s'il n'y en a plus, il n'entre pas, et rien n'a changé.
+4. L'échange fait, la passkey étant donnée, il met le trousseau à jour (« Écrire ») et le garde vivant à son tour : la clé qu'il a suivie y entre, et sa propre entrée. Si cela
+   manque, il est entré, dit que la passkey est attendue, et le refait quand elle est donnée de nouveau.
 
 Le relais ne dit pas à la lecture qu'un salon est fermé : si l'annonce y a expiré, chercher montre un jeu dont le relais n'a plus rien, et c'est entrer qui se refuse.
 
