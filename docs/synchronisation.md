@@ -279,12 +279,16 @@ Partout ici, **base64url** est celui de la RFC 4648 (§ 5) : `A`–`Z`, `a`–`z
 ### L'adresse d'un relais
 
 Une page servie en HTTPS ne peut pas appeler un relais en HTTP (C3). Une adresse de relais est donc en
-`https://`, ou en `http://` vers `localhost`, `127.0.0.1` ou `[::1]`. Toute autre se refuse dès la saisie, avant
-toute requête, en disant quoi corriger ; reçue dans une invitation, elle s'écarte, l'écran le dit, et l'on peut en donner une
-autre ou se relier sans relais. La règle est au cœur (`relayAddressProblem`).
+`https://`, ou en `http://` vers `localhost` ou `127.0.0.1`, avec ou sans port : ce que les règles de la page (D106) la
+laissent joindre, avec la sienne. `http://[::1]` se refuse, en disant d'écrire `http://localhost` à la place : une règle
+de page ne sait pas nommer une adresse IPv6. Une adresse au blanc intérieur, à l'antislash ou au « / » manquant se
+refuse aussi ; les blancs au bord sont tolérés. Un refus se dit dès la saisie, avant toute requête, avec quoi corriger ;
+une adresse refusée, reçue dans une invitation, s'écarte, l'écran le dit, et l'on peut en donner une autre ou se relier
+sans relais ; déjà retenue, rien ne s'efface, et la synchronisation dit le refus.
 
-Les règles de la page (D106) la laissent joindre ces adresses et la sienne, aucune autre. Elles ne savent pas nommer
-`[::1]` : dans le navigateur, un relais à cette adresse s'appelle par `localhost` ; l'adresse retenue ne change pas.
+La règle est au cœur (`addressProblem`), la même pour le relais (`relayAddressProblem`), le copilote et la ligne de
+commande : celle-ci n'a pas de règle de page, mais ce qu'elle retient doit marcher dans l'application, qui ouvre le
+même fichier.
 
 ### Se relier
 

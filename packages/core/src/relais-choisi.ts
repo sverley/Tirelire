@@ -2,6 +2,7 @@
  * Le relais d'un jeu : quelle adresse peut l'être (C3), celle que l'utilisateur a choisie ou son choix de s'en passer, et ce qui se dit
  * avant qu'un appareil y dépose et une fois qu'il est arrêté (I7). Ce qui s'y échange est dans `relais.ts`.
  */
+import { addressProblem, REFUS_IPV6 } from './adresse.js';
 import { CLE_RELAIS_ADRESSE, CLE_SANS_RELAIS } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 
@@ -12,16 +13,18 @@ import type { LedgerStore } from './store.js';
  */
 export const RELAY_RETENTION_DAYS = 90;
 
-/** Les seules machines qu'une page servie en HTTPS peut appeler en HTTP. */
-const ICI = ['localhost', '127.0.0.1', '[::1]'];
-
-/** Pourquoi cette adresse ne peut pas être celle d'un relais, et quoi corriger ; rien si elle le peut (C3, #67). */
+/** Pourquoi cette adresse ne peut pas être celle d'un relais, et quoi corriger ; rien si elle le peut (C3, #67). La règle est celle de `addressProblem`. */
 export function relayAddressProblem(address: string): string | undefined {
-  const url = URL.canParse(address.trim()) ? new URL(address.trim()) : undefined;
-  if (url?.protocol === 'https:' || (url?.protocol === 'http:' && ICI.includes(url.hostname))) return undefined;
-  return url?.protocol === 'http:'
-    ? 'Cette adresse commence par http:// : le navigateur bloquerait l’échange. Utilisez une adresse en https://.'
-    : 'Cette adresse n’est pas celle d’un site : elle commence par https://, comme https://maison.exemple.fr/tirelire.';
+  switch (addressProblem(address)) {
+    case undefined:
+      return undefined;
+    case 'ipv6':
+      return REFUS_IPV6;
+    case 'insecure':
+      return 'Cette adresse commence par http:// : le navigateur bloquerait l’échange. Utilisez une adresse en https://.';
+    case 'invalid':
+      return 'Cette adresse n’est pas celle d’un site : elle commence par https://, comme https://maison.exemple.fr/tirelire.';
+  }
 }
 
 /** Ce qui se dit avant qu'un appareil dépose à cette adresse : ce qui y part, ce que le serveur voit, et ce qu'il ne voit jamais (principe 5.2, I7). */

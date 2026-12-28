@@ -58,6 +58,7 @@ export { instanceIdentity, type PublicIdentity } from './identite.js';
 export { addMember, enterGroup, memberList, memberName, mergeMemberLists, startGroup, type Member, type MemberList, type NewMember, type RemovedMember } from './membres.js';
 export * from './relais-choisi.js';
 export { INVITATION_HASH, KEY_HASH } from './texte-code.js';
+export { fromBase64Url, toBase64Url } from './chiffrement.js';
 export {
   approveEntry, beginGroup, cancelEntryRequest, cancelInvitation, peutInviter, forgetExpiredInvitation, createEntryAnswer, datasetEffect, currentEntryRequest, currentInvitation, currentInvitationText, ENTRY_ROOM_CLOSED_TEXT, ENTRY_UNANSWERED_TEXT, enterDirect, entryReplyText, entryRequestText,
   INVITATION_LIFE_MS, inviteToGroup, pendingEntryReplies, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, refuseEntry, requestedDataset, requestEntry, DEVICE_LOST_USELESS_TEXT, welcomeDirect,
