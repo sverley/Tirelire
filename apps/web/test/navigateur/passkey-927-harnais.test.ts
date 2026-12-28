@@ -1,5 +1,5 @@
 /**
- * Entrer par la passkey dans un vrai navigateur (#927, la ligne « Navigateur » de l'issue) : la mise en page à 375 px et sur ordinateur des points 5, 6, 14
+ * Harnais d'audit de #927, dans un vrai navigateur (la ligne « Navigateur » de l'issue), au registre sous I7 — le test du codeur, relu et retenu : la mise en page à 375 px et sur ordinateur des points 5, 6, 14
  * et 16 ; la passkey faite dans un profil du navigateur et donnée dans un autre, points 6 à 8 ; les requêtes, point 21. Le relais est celui de Node, sur la
  * machine. L'authentificateur simulé de Chromium ne rend pas le secret PRF d'une passkey recopiée d'un autre : le second profil est donc le même onglet,
  * tout ce que garde le site effacé, l'authentificateur gardé — un appareil neuf où la passkey a suivi. Données inventées (D84).
@@ -18,7 +18,7 @@ import { mesurer, mesurerLesCibles, mesurerLeTexte } from './mesures.js';
 const CLICHES = process.env['CLICHES_927'];
 const pause = (ms: number) => new Promise((f) => setTimeout(f, ms));
 
-describe.skipIf(!navigateur)('[niveau 4] #927 · entrer par la passkey, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 0] I7 · #927 · entrer par la passkey, dans le navigateur', () => {
   let site: Site;
   let chrome: Browser;
   let relais: { port: number; arreter(): Promise<void> };

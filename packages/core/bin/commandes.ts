@@ -8539,9 +8539,9 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'afficher',
-    dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend)',
+    dit: 'le grand livre vide que l’écran montre tant qu’aucun fichier n’est ouvert ; le refus d’un fichier, que l’écran montre (le verdict, la commande verifier-fichier le rend) ; celui d’un jeu où l’on a déjà écrit, devant lequel l’application montre l’autre à côté (#927)',
     fonctions: [
-      coeur.emptyLedger, coeur.FormatRefused, coeur.SealedFileRefused,
+      coeur.emptyLedger, coeur.FormatRefused, coeur.OtherDatasetRefused, coeur.SealedFileRefused,
     ],
   },
   {
@@ -8578,7 +8578,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'autre',
     dit: 'une erreur que le cœur lève ; les commandes la rendent en message, sur la sortie d’erreur, avec le code 1',
     fonctions: [
-      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused, coeur.OtherDatasetRefused,
+      coeur.RaccourciRefuse, coeur.ReleveRefuse, coeur.EditError, coeur.DivisionProtegee, coeur.FichierRefuse, coeur.RowRefused,
     ],
   },
   {

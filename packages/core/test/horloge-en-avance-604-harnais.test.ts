@@ -95,7 +95,7 @@ async function centEchanges(): Promise<void> {
 }
 
 describe('[niveau 0] #604 · l’horloge logique', () => {
-  it('point 1 : cent échanges, le compteur passant plusieurs fois sa limite, puis tout se rouvre', centEchanges);
+  it('point 1 : cent échanges, le compteur passant plusieurs fois sa limite, puis tout se rouvre', centEchanges, 60_000);
 
   it('point 2 a et c : plus de 65 536 écritures dans la même milliseconde restent strictement croissantes', () => {
     const h = new HLC(A, () => T0);

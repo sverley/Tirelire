@@ -32,6 +32,7 @@ interface Application {
   readonly jeu: string;
   readonly jeux: Jeu[];
   readonly ready: boolean;
+  readonly verrouillee: boolean;
   readonly store: LedgerStore;
   tient(store: LedgerStore): boolean;
   relireLesJeux(): Promise<unknown>;
@@ -43,7 +44,8 @@ interface Application {
   /** Fait quelque chose d'un jeu que la page ne montre pas, puis l'enregistre et le ferme. */
   enCoulisse<T>(id: string, faire: (ouvert: OpenedStore) => Promise<T>): Promise<T>;
   ouvrirJeu(id: string): Promise<boolean>;
-  retirerJeu(id: string): Promise<void>;
+  /** Retire un jeu que la page ne montre pas, s'il est encore vierge (`vierge`) à cet instant ; sinon il reste. */
+  retirerJeuVierge(id: string): Promise<void>;
   /** Enregistre le jeu ouvert avant un envoi ; lève si le navigateur le refuse. */
   garderPourEntrer(store: LedgerStore): Promise<void>;
   montrerAvantDEcrire: NonNullable<EnterOptions['show']>;
@@ -62,6 +64,9 @@ export function entreeInterrompue(etat: Pick<HeldDataset, 'getLocal'>): string |
     return undefined;
   }
 }
+
+/** Ce jeu n'a-t-il encore servi à rien : ni donnée, ni groupe, ni demande ? */
+export const vierge = (store: LedgerStore): boolean => store.isBlank() && !memberList(store) && !hasDatasetKey(store) && !currentEntryRequest(store);
 
 /** Ce qui arrête l'entrée quand le profil n'est plus à cette page : il n'y a rien à en dire. */
 const OUBLIEE = 'profil quitté';
@@ -92,8 +97,10 @@ export class Arrivee {
     if (this.occupe) return;
     const refus = relayAddressProblem(adresse);
     this.#oublierLeSecret();
-    this.#secret = secret.slice();
     [this.adresse, this.avis] = [adresse.trim(), ''];
+    // Verrouillée d'une autre page pendant que la fenêtre de la passkey était ouverte : rien ne part, et cela se reprend une fois la page ouverte.
+    if (this.app.verrouillee) return void (this.etape = 'interrompue');
+    this.#secret = secret.slice();
     if (refus) return void ([this.etape, this.statut, this.dit] = ['rien', 'unreachable', refus]);
     this.occupe = true;
     const fin = (this.#fin = new AbortController());
@@ -117,8 +124,10 @@ export class Arrivee {
     const garde = this.#secret;
     if (garde) return this.partir(garde, adresse);
     this.occupe = true;
+    const fin = (this.#fin = new AbortController());
     const r = await demanderLaPasskey();
     this.occupe = false;
+    if (fin.signal.reason === OUBLIEE) return void (this.etape = '');
     if ('secret' in r) return this.partir(r.secret, adresse);
     this.avis = r.refus === 'sans-secret' ? 'Cette passkey ne donne pas à Tirelire de quoi retrouver vos données. Essayez-en une autre.' : 'Aucune passkey n’a été donnée à Tirelire : la fenêtre s’est fermée, ou n’a pas abouti.';
   }
@@ -135,9 +144,14 @@ export class Arrivee {
     this.#oublierLeSecret();
     this.etape = '';
     this.lignes = [];
-    const vides = [...this.#vides];
-    this.#vides.clear();
-    for (const id of vides) if (id !== this.app.jeu) await this.app.retirerJeu(id).catch(() => undefined);
+    this.occupe = true;
+    for (const id of [...this.#vides]) await this.#retirerSiVierge(id);
+    this.occupe = false;
+  }
+
+  /** Un jeu créé ici, où l'on n'est pas entré, ne reste pas ; ouvert, ou si l'on y a écrit entre-temps, il est à l'utilisateur. */
+  async #retirerSiVierge(id: string): Promise<void> {
+    if (this.#vides.delete(id)) await this.app.retirerJeuVierge(id).catch(() => undefined);
   }
 
   /** Le profil n'est plus à cette page. */
@@ -185,7 +199,7 @@ export class Arrivee {
       this.etape = 'entre';
       // Le plus récemment servi d'abord : c'est lui qui prend la place du jeu ouvert, s'il est vierge.
       const jeux = [...trouve.datasets].sort((a, b) => ((a.lastDeposit ?? '') < (b.lastDeposit ?? '') ? 1 : -1));
-      const commences = new Map(tenus.flatMap(({ jeu, etat }) => (entreeInterrompue(etat) ? [[entreeInterrompue(etat)!, jeu] as const] : [])));
+      const commences = tenus.map(({ jeu, etat }) => ({ jeu, dataset: entreeInterrompue(etat) }));
       for (const [i, t] of jeux.entries()) {
         this.compte = { rang: i + 1, sur: jeux.length };
         const ligne = await this.#unJeu(secret, t, commences, new Set(jeux.map((x) => x.dataset)), ailleurs, signal);
@@ -199,7 +213,7 @@ export class Arrivee {
   }
 
   /** Entre dans un jeu trouvé ; ce qui manque se dit pour lui seul. */
-  async #unJeu(secret: Uint8Array, t: FoundDataset, commences: Map<string, string>, trouves: Set<string>, ailleurs: (f: () => Promise<boolean>) => Promise<boolean>, signal: AbortSignal): Promise<LigneDArrivee> {
+  async #unJeu(secret: Uint8Array, t: FoundDataset, commences: ReadonlyArray<{ jeu: string; dataset: string | undefined }>, trouves: Set<string>, ailleurs: (f: () => Promise<boolean>) => Promise<boolean>, signal: AbortSignal): Promise<LigneDArrivee> {
     const { app } = this;
     const { dataset } = t;
     const tenu = app.jeuTenu(dataset)?.id;
@@ -214,44 +228,45 @@ export class Arrivee {
     const entrerLa = (id: string) => app.enCoulisse(id, ({ store, flush }) => this.#entrer(store, secret, t, signal, async () => {
       if (!(await flush())) throw new Error('Le navigateur n’enregistre pas ce que Tirelire lui donne : rien n’est envoyé. Faites de la place, puis recommencez.');
     }));
-    let jeu = tenu ?? commences.get(dataset);
+    // Où entrer : le jeu qui le tient ; sinon là où l'entrée a commencé, puis le jeu ouvert s'il est vierge, puis un jeu neuf, à côté.
+    const essais = tenu ? [tenu] : commences.filter((c) => c.dataset === dataset).map((c) => c.jeu);
+    let jeu: string | undefined;
     let cree = false;
     try {
-      if (!jeu && this.#ouvertVierge(trouves)) jeu = app.jeu;
-      if (jeu && jeu !== app.jeu && t.effect === 'return') {
+      if (!tenu && this.#ouvertVierge(trouves)) essais.push(app.jeu);
+      if (tenu && tenu !== app.jeu && t.effect === 'return') {
         // Ce qui s'y est écrit des deux côtés se montre avant de s'écrire (#224) : il s'ouvre d'abord.
-        const aOuvrir = jeu;
-        if (!(await ailleurs(() => app.ouvrirJeu(aOuvrir))) || !app.ready) return ligne('echec', 'Ce jeu de données ne s’est pas ouvert ici : ouvrez-le, puis réessayez.');
+        if (!(await ailleurs(() => app.ouvrirJeu(tenu))) || !app.ready) return ligne('echec', 'Ce jeu de données ne s’est pas ouvert ici : ouvrez-le, puis réessayez.');
       }
       let r: PasskeyEntry | undefined;
-      if (jeu === app.jeu)
+      for (const id of essais) {
+        jeu = id;
         try {
-          r = await entrerIci();
+          r = await (id === app.jeu ? entrerIci() : entrerLa(id));
+          break;
         } catch (err) {
           // On y a écrit entre-temps : il reste tel quel, et l'autre se range à côté.
           if (!(err instanceof OtherDatasetRefused) || tenu) throw err;
-          jeu = undefined;
         }
+      }
       if (!r) {
-        if (!jeu) {
-          jeu = await app.ajouterUnJeu();
-          cree = true;
-          this.#vides.add(jeu);
-        }
+        jeu = await app.ajouterUnJeu();
+        cree = true;
+        this.#vides.add(jeu);
         r = await entrerLa(jeu);
       }
       await app.relireLesJeux();
       if (r.effect === 'refused') {
-        if (this.#vides.delete(jeu!)) await app.retirerJeu(jeu!).catch(() => undefined);
+        await this.#retirerSiVierge(jeu!);
         return ligne('refuse', r.text, tenu);
       }
       this.#vides.delete(jeu!);
       const dernier = r.lastDeposit ?? t.lastDeposit;
-      if (r.complete) return ligne(r.entered || r.sync ? 'arrive' : 'deja', r.effect === 'member' && !r.sync ? r.text : '', jeu, dernier);
+      if (r.complete) return ligne(r.entered || r.sync ? 'arrive' : 'deja', '', jeu, dernier);
       return ligne('incomplet', r.failure ? `Vos données n’ont pas pu toutes arriver. ${dire(r.failure.err)}` : (r.sync?.standing?.text ?? IL_MANQUE), jeu, dernier);
     } catch (err) {
       // Rien n'en était parti : le jeu créé pour lui s'en va. Sinon il attend, sous la même identité, qu'on recommence.
-      if (cree && !(await this.#commence(jeu!)) && this.#vides.delete(jeu!)) await app.retirerJeu(jeu!).catch(() => undefined);
+      if (cree && !(await this.#commence(jeu!))) await this.#retirerSiVierge(jeu!);
       signal.throwIfAborted();
       return ligne('echec', dire(err), tenu);
     }
@@ -264,12 +279,12 @@ export class Arrivee {
     return !!entreeInterrompue(la.etat) || !!memberList(la.etat as LedgerStore);
   }
 
-  /** Le jeu ouvert n'a-t-il encore servi à rien : ni donnée, ni groupe, ni demande, ni entrée commencée dans un autre des jeux trouvés ? */
+  /** Le jeu ouvert est-il vierge, sans entrée commencée dans l'un des jeux trouvés ? */
   #ouvertVierge(trouves: ReadonlySet<string>): boolean {
     if (!this.app.ready) return false;
     const { store } = this.app;
     const commence = entreeInterrompue(store);
-    return store.isBlank() && !memberList(store) && !hasDatasetKey(store) && !currentEntryRequest(store) && !(commence && trouves.has(commence));
+    return vierge(store) && !(commence && trouves.has(commence));
   }
 
   async #entrer(store: LedgerStore, secret: Uint8Array, t: FoundDataset, signal: AbortSignal, beforeSending: () => Promise<void>, received?: (lu: DepositsResult) => void): Promise<PasskeyEntry> {

@@ -145,6 +145,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      (`packages/core/test/avant-groupe-942-harnais.test.ts`, au registre sous I7, I8 et C8),
      entrer par une passkey, au cœur (`packages/core/test/passkey-944-harnais.test.ts`, au registre sous I7 et I8, et
      `packages/core/test/passkey-944-document-harnais.test.ts`, sous I8),
+     et par l'application (`apps/web/test/passkey-927-harnais.test.ts`, au registre sous I7, I8 et C5, et
+     `apps/web/test/navigateur/passkey-927-harnais.test.ts`, sous I7),
      revenir en arrière sur ce qu'un LLM a changé (`packages/core/test/assistant-924-harnais.test.ts` et
      `packages/core/test/assistant-924-document-harnais.test.ts`, au registre sous I8, I10 et C8), l'autoriser,
      lire ce qu'il a changé et le défaire, par l'écran et par la ligne de commande (`apps/web/test/llm-926-harnais.test.ts` et

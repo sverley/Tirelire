@@ -12,6 +12,9 @@ import { accordes, Cercle, id as idRelie, radier } from './radier-923-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 import { bref, changees, copie, donner, effacer, estAssistant, groupe, idDe, jourLocal, nomDe, now, operation, part, partsDe, passer, revenir } from './assistant-924-essai.js';
 
+// Plusieurs appareils, chaque dépôt signé et chiffré : sur une machine chargée, cinq secondes n'y suffisent pas.
+vi.setConfig({ testTimeout: 60_000 });
+
 // Plusieurs de ces tests font des dizaines d'échanges : une machine chargée y passe plus de cinq secondes.
 vi.setConfig({ testTimeout: 60_000 });
 
