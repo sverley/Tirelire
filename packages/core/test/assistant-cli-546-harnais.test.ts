@@ -418,7 +418,8 @@ describe('[niveau 1] #546 · 6 et 7. Un budget tenu ailleurs ; le même brouillo
     const { dossier, fichier } = await fichierInvente();
     const budget = (await jouer(['budget', fichier, '--date', DATE], dossier)).json().budget;
     budget.accounts[0].name = 'Compte renommé ailleurs';
-    // Une tirelire que seuls ses besoins désignent, retirée avec eux.
+    // Une tirelire que seuls ses besoins désignent, retirée avec eux, une fois qu'aucune catégorie ne l'a pour défaut.
+    for (const c of budget.categories) if (c.tirelire_id === 'env-divers') delete c.tirelire_id;
     const sansSesBesoins = (id: string) => JSON.stringify({ ...budget, tirelires: [], needs: budget.needs.filter((n: { tirelire_id: string }) => n.tirelire_id !== id) });
     const rang = budget.tirelires.findIndex((t: { id: string }) => !sansSesBesoins(t.id).includes(t.id));
     expect(rang).toBeGreaterThanOrEqual(0);

@@ -93,10 +93,15 @@ réinstaller. Désinstaller efface les données de l'application : la copie pass
 2. **Désinstaller** Tirelire.
 3. **Installer** le nouvel APK, joint à la release de la version sur GitHub (autoriser les sources
    inconnues si Android le demande).
-4. **Rouvrir la copie.** Réglages → Données → « Importer un fichier… ». Vérifier les comptes, puis
-   refaire les réglages propres à l'appareil, dont la synchronisation s'il en avait une.
+4. **Rouvrir la copie.** Réglages → Données → « Importer un fichier… ». Une copie `.sqlite` s'ouvre
+   sans code. Vérifier les comptes, puis refaire les réglages propres à l'appareil, dont la synchronisation s'il en avait une.
 
 Les versions suivantes s'installent par-dessus, sans rien refaire.
+
+Si la clé de publication changeait un jour, les mêmes étapes vaudraient, à partir d'une version qui
+chiffre ses copies. Le bouton s'y nomme « Enregistrer une copie », et le nom du fichier finit par
+`.tirelire`. Avant de désinstaller, **avoir son code de secours sous la main** : l'étape 4 le demande, et
+sans lui la copie ne s'ouvre qu'avec la passkey d'avant ou sur un appareil déjà relié.
 
 ## Construire un APK d'essai
 

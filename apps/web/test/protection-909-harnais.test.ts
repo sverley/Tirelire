@@ -10,6 +10,7 @@ import { fileKeyFromSecret, newRescueCode, type ProfileSecret } from '@tirelire/
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
 import { contenu, pannes, surLesTransactions } from './baseEnMemoire';
 import { app, attendre, cliquer, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, t, tous } from './ecran';
+import { ouvrirLeFichierRemis } from './fichierDEssai';
 import { jeuGarde, lieuGarde, poserLeJeu, profilSuivi, suivreLeProfil, toutGarde } from './garde';
 import { aLaCategorie, bouton, categorie, deuxJeux, page, presser, retenu } from './jeuxDEssai';
 import { demandes, fenetre, installerLesPasskeys, passkeys, retirerLesPasskeys, secretDe } from './passkeyDEssai';
@@ -209,13 +210,13 @@ describe('[niveau 0] C4 · #909 · protéger, par les écrans', () => {
     const code = leCode();
     await appuyer('J’ai gardé ce code');
     expect([h1(), primaires()]).toEqual([COPIE, ['Protéger mes données']]);
-    expect(page()).toContain('n’est pas chiffrée');
+    expect(page()).toContain('Cette copie est chiffrée : votre passkey et le code que vous venez de garder l’ouvriront');
     await appuyer('Enregistrer une copie de « Jeu 1 »');
     await appuyer('Enregistrer une copie de « Jeu 2 »');
     expect(instantane(), 'rien de gardé n’a changé').toEqual(tel);
     const { LedgerStore } = await import('@tirelire/core');
     const { default: initSqlJs } = await import('sql.js');
-    const copies = await Promise.all(remis.map(async (r) => (await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: await r.octets })).load().categories.map((c) => c.id)));
+    const copies = await Promise.all(remis.map(async (r) => (await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: await ouvrirLeFichierRemis(await r.octets, code) })).load().categories.map((c) => c.id)));
     expect(copies[0]).toContain('foyer');
     expect(copies[1]).toContain('vacances');
     await appuyer('Protéger mes données');
@@ -246,9 +247,10 @@ describe('[niveau 0] C4 · #909 · protéger, par les écrans', () => {
     pannes.ecriture = undefined;
     await rouvrirLApplication('/', 'auVerrou');
     await appuyer('Créer ma passkey');
+    const code = leCode();
     await appuyer('J’ai gardé ce code');
     await appuyer('Enregistrer une copie');
-    expect(Buffer.from(await remis[0]!.octets).includes('Catégorie a-l-abri')).toBe(true);
+    expect(Buffer.from(await ouvrirLeFichierRemis(await remis[0]!.octets, code)).includes('Catégorie a-l-abri')).toBe(true);
     await appuyer('Protéger mes données');
     await ouverte();
     expect([aLaCategorie('foyer'), aLaCategorie('a-l-abri')]).toEqual([true, true]);
@@ -266,7 +268,7 @@ describe('[niveau 0] C4 · #909 · protéger, par les écrans', () => {
     const code = leCode();
     await appuyer('J’ai gardé ce code');
     await appuyer('Enregistrer une copie');
-    expect(base64(await remis[0]!.octets)).toBe(base64(octets));
+    expect(base64(await ouvrirLeFichierRemis(await remis[0]!.octets, code))).toBe(base64(octets));
     await appuyer('Protéger mes données');
     await ouverte();
     await suivreLeProfil({ code });
@@ -459,12 +461,12 @@ describe('[niveau 0] C4 · #909 · protégé, rien ne s’efface ni ne se rempla
 });
 
 describe('[niveau 1] C5 · #909 · avant de protéger des données déjà là', () => {
-  it('8 · la copie de chaque jeu se propose, dite non chiffrée, avant que rien n’ait changé', async () => {
+  it('8 · la copie de chaque jeu se propose, dite chiffrée, avant que rien n’ait changé', async () => {
     await deuxJeuxEnClair();
     await appuyer('Créer ma passkey');
     await appuyer('J’ai gardé ce code');
     verifierLaCopieProposee(['Jeu 1', 'Jeu 2']);
-    expect(page()).toContain('n’est pas chiffrée');
+    expect(page()).toContain('Cette copie est chiffrée : votre passkey et le code que vous venez de garder l’ouvriront');
   });
 
   it.fails('témoin rouge · des données protégées sans que leur copie ait été proposée', async () => {
@@ -501,7 +503,7 @@ describe('[niveau 1] C5 · #909 · passkey et code perdus', () => {
   it('20, 21 · perdus : l’entrée repliée dit ce qui reste ; renoncer ne change rien, refusé se dit, confirmé repart de rien', async () => {
     const entree = tous<HTMLDetailsElement>('main details')[0]!;
     expect(entree.open).toBe(false);
-    for (const dit of ['un autre appareil relié', 'une copie que vous avez enregistrée', 'Rien d’autre n’ouvre']) expect(t(entree)).toContain(dit);
+    for (const dit of ['un autre appareil relié', 'une copie chiffrée, enregistrée d’ici : sans passkey ni code, elle ne s’ouvre plus que sur un autre appareil relié', 'elle se rouvre toujours', 'Rien d’autre n’ouvre']) expect(t(entree)).toContain(dit);
     const tel = instantane();
     let demande = '';
     window.confirm = (m) => ((demande = String(m)), false);

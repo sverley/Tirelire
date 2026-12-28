@@ -47,7 +47,7 @@ beforeAll(async () => {
 });
 
 describe.each([
-  { nom: 'l’exemple', source: ['--exemple'], jour: '2026-10-15', blocs: 9 },
+  { nom: 'l’exemple', source: ['--exemple'], jour: '2026-10-15', blocs: 11 },
   { nom: 'un fichier inventé, budget et relevés', source: ['foyer.sqlite'], jour: JOUR, blocs: 13 },
 ])('[niveau 2] #628 · $nom : chaque bloc a les valeurs des lectures', ({ source, jour, blocs }) => {
   const lectures: Record<string, Doc> = {};

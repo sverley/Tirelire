@@ -61,7 +61,9 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
     it('les règles s’appliquent du rang le plus élevé au rang 1', () => {
       const l = withOps();
       l.automations.push(rule({ id: 'r-bas', rank: 'a' }), rule({ id: 'r-haut', rank: 'z' }));
-      expect(automationsByRank(l).map((r) => r.id)).toEqual(['r-haut', 'r-bas']);
+      // Parmi ceux de l'exemple, qui gardent leur place.
+      expect(automationsByRank(l).map((r) => r.id).filter((id) => id.startsWith('r-'))).toEqual(['r-haut', 'r-bas']);
+      expect(automationsByRank(l)[0]!.id).toBe('r-haut');
       expect(topRank(l) > 'z').toBe(true);
     });
   });
@@ -122,8 +124,8 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
 
     describe('[niveau 0] D22 · la vérité est ce qui est verrouillé', () => {
       it('une opération verrouillée est hors d’atteinte', () => {
-        const l = withOps(op('o1', 'SUPERMARCHE', euros(-40), { state: 'locked' }));
-        l.automations.push(rule({ id: 'r', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } }));
+        const l = withOps(op('o1', 'COMMERCE ESSAI', euros(-40), { state: 'locked' }));
+        l.automations.push(rule({ id: 'r', rank: 'm', selection: { labelPattern: 'COMMERCE ESSAI' }, action: { categoryId: 'cat-alim', state: 'reconcile' } }));
         expect(applyAutomations(l).operations.length).toBe(0);
         expect(previewAutomations(l).some((d) => d.operation.id === 'o1')).toBe(false);
       });
@@ -143,8 +145,8 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
     });
 
     it('l’aperçu montre l’avant et l’après sans rien écrire', () => {
-      const l = withOps(op('o1', 'SUPERMARCHE', euros(-40)));
-      const essai = rule({ id: 'essai', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } });
+      const l = withOps(op('o1', 'COMMERCE ESSAI', euros(-40)));
+      const essai = rule({ id: 'essai', rank: 'm', selection: { labelPattern: 'COMMERCE ESSAI' }, action: { categoryId: 'cat-alim', state: 'reconcile' } });
       const diffs = previewAutomations(l, essai).filter((d) => d.changed);
       expect(diffs.length).toBe(1);
       expect(diffs[0]!.before.allocation).toEqual([]);
@@ -189,14 +191,14 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
   });
 
   describe('le flux reprend ce que sa sélection reconnaît, sans automatisme à part (D24, #306)', () => {
-    /** L'échéance du crédit du 5 septembre, au relevé. */
-    const échéance = (extra: Partial<Operation> = {}) => op('o-credit', 'ECHEANCE PRET IMMO', euros(-950), { date: '2026-09-05', ...extra });
+    /** L'échéance du crédit du 5 octobre, au relevé : l'exemple a déjà rapproché celles d'avant. */
+    const échéance = (extra: Partial<Operation> = {}) => op('o-credit', 'ECHEANCE PRET IMMO', euros(-950), { date: '2026-10-05', ...extra });
 
     it('un flux qui verrouille fait verrouiller ce qu’il reprend : il porte toute la classification', () => {
       const l = withOps(échéance());
       const credit = l.plannedFlows.find((f) => f.id === 'flow-credit')!;
       credit.action = { ...credit.action, state: 'lock' };
-      const m = proposeMatches(l, '2026-09-01', '2026-09-30').find((p) => p.operationId === 'o-credit')!;
+      const m = proposeMatches(l, '2026-10-01', '2026-10-31').find((p) => p.operationId === 'o-credit')!;
       expect(m.flowId).toBe('flow-credit');
       const après = applyPatchToLedger(l, applyMatch(l, m)).operations.find((o) => o.id === 'o-credit')!;
       expect(après.state).toBe('locked');
@@ -205,7 +207,7 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
     describe('[niveau 0] D24 · le passé déjà classé n’est pas réécrit', () => {
       it('modifier le flux ne réécrit aucune opération déjà reprise', () => {
         let l = withOps(échéance());
-        const m = proposeMatches(l, '2026-09-01', '2026-09-30').find((p) => p.operationId === 'o-credit')!;
+        const m = proposeMatches(l, '2026-10-01', '2026-10-31').find((p) => p.operationId === 'o-credit')!;
         l = applyPatchToLedger(l, applyMatch(l, m));
         const avant = { op: l.operations.find((o) => o.id === 'o-credit')!, subs: l.subOperations.filter((s) => s.operationId === 'o-credit') };
         expect(avant.subs.map((s) => s.categoryId)).toEqual(['cat-logement']);
@@ -229,7 +231,7 @@ describe('[niveau 1] harnais du registre · I3 (U5), I6', () => {
       let l = withOps(échéance());
       const credit = l.plannedFlows.find((f) => f.id === 'flow-credit')!;
       credit.action = { ...credit.action, state: 'lock' };
-      l = applyPatchToLedger(l, applyMatch(l, proposeMatches(l, '2026-09-01', '2026-09-30').find((p) => p.operationId === 'o-credit')!));
+      l = applyPatchToLedger(l, applyMatch(l, proposeMatches(l, '2026-10-01', '2026-10-31').find((p) => p.operationId === 'o-credit')!));
       l.plannedFlows = l.plannedFlows.map((f) => (f.id === 'flow-credit' ? { ...f, action: { ...f.action, state: 'reconcile' } } : f));
       l = applyPatchToLedger(l, applyAutomations(l));
       expect(l.operations.find((o) => o.id === 'o-credit')!.state).toBe('locked');

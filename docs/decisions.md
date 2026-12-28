@@ -96,7 +96,7 @@ cœur reste indépendant.
 ### D08 · Stockage : tables SQLite, un état
 
 Les tables SQLite (sql.js en WebAssembly, persisté dans IndexedDB, chiffré quand l'appareil est
-protégé (D107), exportable en un fichier) sont la vérité, et le fichier n'est qu'un état : chaque
+protégé (D107), exportable en un fichier, chiffré aussi) sont la vérité, et le fichier n'est qu'un état : chaque
 ligne porte l'horloge de sa dernière écriture, et rien ne garde ce qu'elle a remplacé (D58).
 Suppressions logiques (`deletedAt`) ; ce qui se recalcule ne se stocke pas. Le journal
 d'événements comme stockage, les CRDT génériques et la blockchain ont été examinés et écartés
@@ -1109,6 +1109,19 @@ l'exemple désigne. Les dates de validité d'une ligne de l'exemple ne sont jama
 départ : un formulaire d'ajout les laisse vides, et elles n'arrivent qu'avec la ligne elle-même, par
 son raccourci ou en recopiant ses aides (#655).
 
+**Les soldes proposés sont ceux de l'exemple au début de sa période en cours**, avant sa dotation :
+celui de chaque compte, et ce qui est « Déjà de côté » dans chaque tirelire. Ils se calculent sur
+l'exemple et ne sont écrits nulle part ; ses soldes initiaux sont plus anciens, son passé importé les
+a fait bouger (ajouté le 27 décembre 2026, #898).
+
+Amendé le 27 décembre 2026 (#899) : une **sous-catégorie** se propose avec sa parente, et la garde une fois
+acceptée ; quand la parente n'est pas parmi les catégories de celui qui l'ajoute, elle s'ajoute sans parente. Ce
+qu'une tirelire a **déjà de côté** se propose compte par compte (D19) ; s'il manque l'un de ces comptes chez celui
+qui l'ajoute, le tout va, sans rien perdre, sur le compte par défaut de son placement. Retirer un compte dans
+l'assistant ne perd rien non plus : ce qu'une tirelire qu'il crée a de côté sur ce compte, qu'il soit encore dans son
+placement ou non, va sur le compte par défaut du placement qui lui reste et s'ajoute à ce qui y est, sans toucher à ses
+montants sur les autres comptes.
+
 **Rouvrir l'assistant ne doit rien casser.** Les propositions ne s'offrent que sur un projet vierge —
 aucune tirelire, aucun besoin, aucun flux, aucun compte en plus du principal. Les opérations ne
 comptent pas : un relevé peut avoir été importé avant que le budget existe. L'état est figé à
@@ -1513,8 +1526,8 @@ ni tester ce que produit un budget qui change, sinon en fabriquant des données 
 porte maintenant six, choisis pour couvrir les quatre formes que prend un changement — une révision
 déjà faite, une révision à venir, une ligne qui apparaît, une ligne qui s'arrête :
 
-- *Divers et sorties* passé de 300 à 250 € au 28 août : la version close se lit encore et ne dote
-  plus rien ;
+- *Divers et sorties* passé de 300 à 250 € au 28 août : la version close se lit encore ; elle a doté
+  les périodes d'avant et ne dote plus rien depuis (amendé le 27 décembre 2026, #898) ;
 - *Alimentation* de 900 à 950 € à partir de la période de novembre ;
 - *Cours de piano*, besoin qui apparaît en novembre sur une tirelire qui n'en portait qu'un (D28) ;
 - *Salaire* de 3 400 à 3 550 € à la paie de novembre (flux clos, successeur daté) ;
@@ -1752,6 +1765,23 @@ Amendé le 23 décembre 2026 (#682) : une charge fixe à qui l'on donne une tire
 (D50), et reste avant ce qu'elle était : le flux se clôt la veille et un autre lui succède (D51). Il se modifie sur
 place quand rien ne changerait à ce qu'une période close compte directement, ni à ce qu'une tirelire y paie (D96).
 L'application le dit avant et après le geste.
+
+Amendé le 27 décembre 2026 (#898) : l'exemple garde aussi un passé importé et un mois en cours. Le relevé du
+compte principal y couvre sept périodes closes, du 28 janvier au 27 août 2026, où chaque occurrence d'un flux est
+rapprochée, chaque opération classée ou verrouillée ; puis le début de la période en cours, dont deux à quatre
+dépenses courantes restent à traiter. Les opérations saisies des comptes tiers y restent. Les comptes ont, au
+27 août, les soldes de l'analyse.
+
+Amendé le 27 décembre 2026 (#899) : la liste gardée s'étend aux **opérations** et aux **genres d'alerte**.
+`test/exemple-complet.test.ts` nomme chaque capacité que l'exemple montre — des automatismes, des
+sous-catégories, une dépense ventilée, la catégorie donnée par la banque, une tirelire sur deux comptes, des
+virements dont les deux côtés sont enregistrés, une opération prévue à confirmer et la correction de flux qui en
+naît, des opérations prévues en attente, une série que le budget ne connaît pas, de quoi lire un Bilan — : la
+retirer de l'exemple y fait rougir un test dont le titre la nomme. Le même fichier déclare chaque genre d'alerte
+(`ALERT_CODES`), montré par l'exemple ou absent avec sa raison ; un genre nouveau oblige donc à choisir. De
+trois à cinq opérations restent à traiter, dont le loyer du mois. Les 500 € d'« Épargne de précaution » que
+garde le compte principal font qu'au 27 août il a 500 € de plus que dans l'analyse, et le « Livret A » 500 € de
+moins ; le budget est le même.
 
 Au passage, trois restes du renommage de D42 (« l'tirelire ») dans deux libellés d'interface et un
 titre de test.
@@ -2255,11 +2285,14 @@ opérations déjà importées que son motif reconnaît, et ce qui leur arriverai
 le motif s'il le veut (#874).
 
 Le jeu d'exemple porte l'ordre, et le porte **décalé** : la banque vire 600 €, le budget en demande
-650, si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
+655 depuis le matelas (D98), si bien que le plan du 6 septembre montre les deux montants côte à côte sans qu'on ait rien à
 saisir — un ordre déjà juste n'aurait rien appris. L'écart grandit encore en janvier, quand
-l'épargne de précaution reprend la mensualité du crédit (D51). Aucune opération ne lui correspond :
+l'épargne de précaution reprend la mensualité du crédit (D51). ~~Aucune opération ne lui correspond :
 l'exemple n'importe aucun relevé, et lui en donner une retrancherait 600 € de ce que le plan
-demande, alors que ce plan est celui de l'analyse au centime près.
+demande, alors que ce plan est celui de l'analyse au centime près~~ — amendé le 27 décembre 2026
+(#898) : la banque l'exécute chaque mois, et ses opérations importées le rapprochent, celle du
+28 août comprise. Ce que le budget demande n'en dépend pas (D96) ; seul ce qui reste à virer baisse,
+à 90 € en septembre.
 
 L'assistant propose l'ordre permanent de l'exemple comme un ordre déjà posé chez la banque, là où il
 demande où dort chaque tirelire, à côté de ce que son budget demande pour ce compte ; l'utilisateur
@@ -3586,6 +3619,12 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
 - **Un fichier que l'utilisateur enregistre**, jeu de données ou budget JSON, est chiffré aussi, avec une clé propre au
   fichier, qu'ouvrent la passkey, le code ou la clé de son jeu ; passkey, code et appareils reliés perdus, il l'est avec
   eux (C5). Un fichier en clair s'ouvre toujours (D30).
+- **La page se verrouille après un délai sans geste** (#906) : 15 minutes, que l'on règle à 1, 5, 15 ou 60 minutes, ou à
+  « seulement à l'ouverture » ; ce réglage est au profil, sur cet appareil, ni dans le fichier ni dans la synchronisation.
+  Verrouillée, elle garde ce qui était en cours sans rien en montrer.
+- **Refaire la protection** (#906) donne une nouvelle passkey et un nouveau code, sans autre condition que d'être ouvert.
+  Les anciens n'ouvrent plus l'appareil ; ils ouvrent toujours les fichiers enregistrés avant. La clé du profil et les
+  données ne changent pas, et ni appareil ni LLM n'est radié.
 - **Un LLM lit ce qui est déchiffré, jamais avec le code** : par le copilote, dans l'application ouverte (D103) ; par la
   ligne de commande (D105), quand un appareil du jeu l'y a autorisé. « Je ne veux pas te fournir de code. A la limite, je
   suis ok pour te fournir une cle qui pourra être radiée » (porteur, 26 décembre 2026, #921). Un LLM ainsi autorisé peut
@@ -3595,12 +3634,13 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
 protéger ce qui est déjà là (#908) ; les écrans qui font protéger au premier lancement, et ouvrir ensuite à chaque chargement
 de la page, par la passkey ou par le code (#909). Protéger garde aussi, sous le profil, les clés tirées de ses secrets pour
 fermer les fichiers. Au cœur aussi, fermer et ouvrir un fichier enregistré, jeu ou budget, et la ligne de commande qui l'ouvre par
-la clé de son jeu (#940).
+la clé de son jeu (#940) ; dans la webapp, tout ce qui s'enregistre d'un jeu, budget compris, est chiffré, et les fichiers
+s'ouvrent dans les deux formes (#905) ; la page se verrouille après le délai réglé ou sur demande, et la protection se
+refait dans Réglages (#906).
 
-**Reste dû** : dans l'application, enregistrer et ouvrir ces fichiers (#905), en clair jusque-là ;
-reverrouiller après un délai que l'on règle, et refaire la protection (#906) ; autoriser et radier un LLM ou un appareil,
-et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair ou rejoint par
-une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
+**Reste dû** : autoriser et radier un LLM ou un appareil,
+et revenir en arrière (#921) : jusque-là, D100 vaut telle quelle, et un LLM lit un fichier en clair, que l'application
+n'enregistre plus, ou rejoint par une invitation. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
 
 ### D101 · Un rapport suit un modèle, qui est une donnée
 

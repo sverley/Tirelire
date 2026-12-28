@@ -3,6 +3,8 @@
   import { onMount } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { DejaTenu, LONGUEUR_DU_NOM, nomsProposes, type Jeu } from '../lib/jeux';
+  import { filtre, FichierDonne } from '../lib/fichierDonne.svelte';
+  import FichierAOuvrir from '../lib/FichierAOuvrir.svelte';
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
 
@@ -44,9 +46,11 @@
     const input = e.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    await faire(async () => app.creerJeu(noms, new Uint8Array(await file.arrayBuffer())));
+    // Chiffré, il attend sous les boutons ce qui l'ouvre ; rien ne se crée avant.
+    await faire(async () => donne.prendre(new Uint8Array(await file.arrayBuffer())));
     input.value = '';
   }
+  const donne = new FichierDonne('dataset', (octets, enClair) => (occupe ? app.creerJeu(noms, octets, enClair) : faire(() => app.creerJeu(noms, octets, enClair))), () => app.clesPourOuvrir());
   const renommer = () =>
     faire(async () => {
       if (!renomme) return;
@@ -123,11 +127,12 @@
     <p class="small">Le nouveau jeu est ouvert aussitôt. Celui d'aujourd'hui ne change pas : vous le retrouvez ici.</p>
     <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={creerVide} disabled={occupe || nomsRefuses}>Créer un jeu vide</button>
-      <label class="btn">Créer depuis un fichier… <input type="file" accept=".sqlite,.db,application/x-sqlite3" onchange={creerDUnFichier} disabled={occupe || nomsRefuses} hidden /></label>
+      <label class="btn">Créer depuis un fichier… <input type="file" accept={filtre('.sqlite,.db,application/x-sqlite3')} onchange={creerDUnFichier} disabled={occupe || nomsRefuses} hidden /></label>
       <button class="btn" onclick={() => (creation = false)}>Annuler</button>
     </div>
+    <div style="margin-top:12px"><FichierAOuvrir {donne} /></div>
   {:else}
-    <p class="small muted" style="margin-top:0">Créez-en un vide, ou depuis un fichier SQLite que vous avez gardé. Pour en rejoindre un qui est sur un autre appareil, il vous faut son invitation.</p>
+    <p class="small muted" style="margin-top:0">Créez-en un vide, ou depuis un fichier que vous avez enregistré. Pour en rejoindre un qui est sur un autre appareil, il vous faut son invitation.</p>
     <div class="actions" style="margin-bottom:0">
       <button class="btn" class:primary={!plusieurs} onclick={preparer}>Créer un jeu de données</button>
       {#if app.ready}<button class="btn" onclick={() => app.go('sync')}>Rejoindre avec une invitation</button>{/if}

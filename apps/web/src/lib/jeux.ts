@@ -12,7 +12,7 @@
  * Sous un profil ouvert (`profil.ts`, #908), les mêmes gestes valent, par le même chemin : ses jeux ont leurs propres
  * clés, sa liste aussi, et leur contenu est chiffré. Rien n'y voit ni n'y compte ce qui est à un autre profil.
  */
-import { lireSauvegarde, lireSynchronisation, ProfileRefused, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type InstanceState } from '@tirelire/core';
+import { datasetFileKeys, lireSauvegarde, lireSynchronisation, ProfileRefused, uuidv7, type DerniereSauvegarde, type DerniereSynchronisation, type FileKey, type InstanceState } from '@tirelire/core';
 import { DB_NAME } from './base';
 import { profilOuvert, rangement, ranger, rangerSync, relire, relireLeTexte, remettreLaCle, transiger, type Profil } from './profil';
 
@@ -83,6 +83,8 @@ export interface Jeu {
   dataset?: string | undefined;
   sauvegarde?: DerniereSauvegarde | undefined;
   synchronisation?: DerniereSynchronisation | undefined;
+  /** Les clés que son instance tient de lui : elles ferment et ouvrent ses fichiers enregistrés (#905). Absentes s'il n'en a pas, ou si son état ne se lit pas. */
+  cles?: FileKey[] | undefined;
   /** Son fichier ou son état ne se déchiffre pas (#908) : ce qu'il faut en dire. Rien n'en est effacé. */
   abime?: string | undefined;
 }
@@ -108,6 +110,11 @@ export function lireLInstance(json: unknown): InstanceState | undefined {
   } catch {
     return undefined;
   }
+}
+
+/** Les clés de fichier que cette instance tient de son jeu, telles que la liste les porte. */
+export function clesDeLInstance(instance: InstanceState | undefined): FileKey[] {
+  return datasetFileKeys({ getLocal: (c) => instance?.local?.[c] });
 }
 
 // ── Les noms ──────────────────────────────────────────────────────────────────────────────────
@@ -189,7 +196,8 @@ function lireDans(magasin: IDBObjectStore, profil: Profil | undefined, suite: (t
             abime = direLAbime(err);
           }
           const local = { getLocal: (c: string) => instance?.local?.[c] };
-          return { id: j.id, nom: j.nom, dataset: instance?.dataset, sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local), ...(abime ? { abime } : {}) };
+          const cles = clesDeLInstance(instance);
+          return { id: j.id, nom: j.nom, dataset: instance?.dataset, sauvegarde: lireSauvegarde(local), synchronisation: lireSynchronisation(local), ...(cles.length ? { cles } : {}), ...(abime ? { abime } : {}) };
         }),
         dernier: registre?.dernier,
       });

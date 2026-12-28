@@ -102,7 +102,7 @@
   <div class="propositions">
     {#each s.restantes as p (p.nature + p.name)}
       <button class="prop" onclick={() => s.appliquer(p)}>
-        <span class="n">+ {p.name}</span><span class="v">{p.nature === 'income' ? 'revenu' : 'dépense'}</span>
+        <span class="n">+ {p.name}</span><span class="v">{s.ditDuRaccourci(p)}</span>
       </button>
     {/each}
   </div>

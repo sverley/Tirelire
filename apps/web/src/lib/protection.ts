@@ -1,5 +1,5 @@
 /**
- * Protéger ce que l'appareil garde en clair, ouvrir un profil et en effacer un (#908). Les écrans sont ceux de `verrou.svelte.ts` (#909).
+ * Protéger ce que l'appareil garde en clair, ouvrir un profil, en refaire la protection (#906) et en effacer un (#908). Les écrans sont ceux de `verrou.svelte.ts` (#909).
  *
  * Protéger se fait en une transaction, celle qui change le numéro de la base (`base.ts`) : tout ce qui est en clair en
  * ressort chiffré, sous un profil neuf, ou rien ne change. Le navigateur n'ouvre cette transaction qu'une fois la base
@@ -11,11 +11,11 @@
  * par la transaction ; ce qui reste en clair s'efface après elle, et sinon à l'ouverture suivante du profil. C'est
  * aussi ce qui reprend l'abri d'une page de la version précédente, restée ouverte sans tenir la base.
  */
-import { closeProfileKey, newProfileKey, uuidv7, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
+import { closeProfileKey, newProfileKey, openProfileKey, profileOpeners, ProfileRefused, uuidv7, type FileKey, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
 import { cles as clesLocales, fermer, lireEnClair, nomDeLaMarque, ouvrir, reprendre, stockage, type Abri } from './abri';
-import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, openIdb, ouvrirSous } from './base';
-import { JEUX_KEY, lieuDans, lireLeRegistre, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
-import { entrer, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, tenirLeProfil, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
+import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, EtatPlusRecent, openIdb, ouvrirSous } from './base';
+import { clesDeLInstance, JEUX_KEY, lieuDans, lireLeRegistre, lireLInstance, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
+import { adopter, clesRangees, entrer, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, remettreLaCle, tenirLeProfil, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
 import { deplacerLesReperes, effacerLesReperes } from './rapport/reperes';
 import { UneSeulePage } from './uneSeulePage';
 
@@ -37,6 +37,14 @@ export class PlusieursProfils extends Error {
   override name = 'PlusieursProfils';
   constructor() {
     super('Une version plus récente de Tirelire garde ici les données de plusieurs personnes. Mettez Tirelire à jour pour choisir lesquelles effacer. Rien n’a été effacé.');
+  }
+}
+
+/** La protection de ce profil a été refaite depuis une autre page : celle-ci ne la refait pas par-dessus (#906). */
+export class ProtectionRefaite extends Error {
+  override name = 'ProtectionRefaite';
+  constructor() {
+    super('La protection de cet appareil vient d’être refaite depuis une autre page de Tirelire. Celle que vous prépariez ici ne vaut pas : le code que vous venez de voir n’ouvre rien, ne le gardez pas. Ce sont la passkey et le code donnés par l’autre page qui ouvrent.');
   }
 }
 
@@ -101,6 +109,8 @@ export interface Copie {
   /** Vide s'il est seul et sans nom. */
   nom: string;
   octets: Uint8Array;
+  /** Les clés de ce jeu, si son instance en tient. */
+  cles: FileKey[];
 }
 
 /** Les octets de chaque jeu gardé en clair, saisie mise à l'abri comprise. Rien de ce qui est gardé ne change. */
@@ -112,7 +122,8 @@ export async function lireLesCopies(): Promise<Copie[]> {
     const fichier = octetsDe(clair.entrees.get(lieu.fichier));
     const { etat } = reprendre(lieu, { marque: clair.entrees.get(lieu.marque) as string | undefined, octets: fichier ?? new Uint8Array() });
     const octets = etat?.octets ?? fichier;
-    return octets ? [{ id, nom: registre?.jeux.find((j) => j.id === id)?.nom ?? '', octets }] : [];
+    const instance = lireLInstance(etat?.instance ?? clair.entrees.get(lieu.instance));
+    return octets ? [{ id, nom: registre?.jeux.find((j) => j.id === id)?.nom ?? '', octets, cles: clesDeLInstance(instance) }] : [];
   });
 }
 
@@ -325,6 +336,65 @@ export async function ouvrirLeProfil(secret: ProfileSecret): Promise<Profil> {
   return profil;
 }
 
+// ── Refaire la protection ─────────────────────────────────────────────────────────────────────
+
+/** Cette passkey ouvre-t-elle déjà quelque chose sur cet appareil ? */
+export async function ouvreDeja(passkey: Uint8Array): Promise<boolean> {
+  try {
+    await openProfileKey(await lireLesProfils(), { passkey });
+    return true;
+  } catch (err) {
+    if (err instanceof ProfileRefused) return false;
+    throw err;
+  }
+}
+
+/**
+ * Referme la clé de ce profil avec ces seuls secrets (#906) : ceux d'avant n'ouvrent plus l'appareil. Rien d'autre n'est
+ * récrit, puisque la clé est la même. Les clés de fichier d'avant se gardent derrière les nouvelles, pour rouvrir les
+ * fichiers d'avant ; si elles ne se lisent pas, elles se perdent, et ces fichiers redemanderont leur secret.
+ *
+ * Tout se fait en une transaction, ou rien ne change. `depart` : la clé fermée que l'appareil gardait quand le geste a
+ * commencé ; une autre depuis, et une autre page l'a devancé (`ProtectionRefaite`). Rend vrai si l'appareil n'avait plus rien du profil.
+ */
+export async function refaireLaProtection(profil: Profil, secrets: ProfileSecrets, depart: unknown): Promise<boolean> {
+  const fermee = await closeProfileKey(profil.cle, secrets);
+  try {
+    const { fichiers, manque } = await transiger<{ fichiers: unknown; manque: boolean }>('readwrite', profil, (magasin, { rendre }, manque) => {
+      refuserUneProtectionPlusRecente(profil.fermee);
+      if (JSON.stringify(profil.fermee) !== JSON.stringify(depart)) throw new ProtectionRefaite();
+      const r = rangement(profil.id);
+      const fichiers = fermerLesClesDeFichier(profil, secrets, clesDAvant(profil));
+      remettreLaCle(magasin, profil, manque);
+      magasin.put(fermee, r.cle);
+      magasin.put(fichiers, r.fichiers);
+      rendre({ fichiers, manque });
+    });
+    adopter(profil, { ...profil, fermee, fichiers });
+    return manque;
+  } catch (err) {
+    if ([ProtectionRefaite, ProfileRefused, AutresPagesOuvertes, EtatPlusRecent].some((c) => err instanceof c)) throw err;
+    throw new EnregistrementRefuse('la protection n’est pas refaite, et l’ancienne vaut toujours', err);
+  }
+}
+
+function clesDAvant(profil: Profil): ReturnType<typeof clesRangees> {
+  try {
+    return clesRangees(profil);
+  } catch {
+    return [];
+  }
+}
+
+/** Abîmée, elle se refait ; écrite par une version plus récente, elle peut porter ce que celle-ci ne sait pas refaire (C8). */
+function refuserUneProtectionPlusRecente(fermee: unknown): void {
+  try {
+    profileOpeners(fermee);
+  } catch (err) {
+    if (err instanceof ProfileRefused && err.reason === 'cle-recente') throw err;
+  }
+}
+
 /**
  * Efface de l'appareil un profil et tout ce qui est à lui, sans l'ouvrir, même si sa clé fermée est abîmée. Les autres
  * ne changent pas. Une page qui le tenait ouvert n'y écrit plus rien. Le navigateur le refuse : rien n'est effacé.
@@ -342,7 +412,7 @@ export async function effacerLeProfil(id: string): Promise<void> {
         const cles = toutes.result.filter((c) => profilDe(c) === id);
         const autres = toutes.result.filter((c): c is string => typeof c === 'string' && c.endsWith('marque') && profilDe(c) !== id).map((c) => magasin.get(c));
         for (const c of cles) magasin.delete(c);
-        if (cles.length) magasin.put(true, r.efface);
+        if (cles.length || profilOuvert()?.id === id) magasin.put(true, r.efface);
         const lues = magasin.get(r.efface);
         lues.onsuccess = () => rendre({ venu: venu.result !== undefined, siens: jeuxDuProfil(cles, id), enClair: new Set(toutes.result.flatMap((c) => jeuEnClair(c) ?? [])), autres: autres.map((a) => a.result as unknown) });
       };
@@ -373,4 +443,7 @@ export async function effacerLeSeulProfil(): Promise<void> {
   const profils = await lireLesProfils();
   if (profils.length > 1) throw new PlusieursProfils();
   if (profils[0]) await effacerLeProfil(profils[0].profile);
+  // Verrouillée, la page tient encore le sien, que le navigateur a pu perdre : rien de lui ne doit s'y récrire (#906).
+  const tenu = profilOuvert();
+  if (tenu) await effacerLeProfil(tenu.id);
 }

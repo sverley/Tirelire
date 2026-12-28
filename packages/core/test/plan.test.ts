@@ -14,6 +14,7 @@ import {
   type Ledger,
   wantedComponents,
 } from '../src/index.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const asOf = '2026-09-06';
 
@@ -29,10 +30,10 @@ describe('[niveau 1] harnais du registre · I2', () => {
     const idx = indexLedger(ledger);
 
     it('une tirelire est répartie sur plusieurs comptes ; sa dotation attend sur le compte principal', () => {
-      // Taxe foncière : 900 sur le livret, dotation de septembre (rattrapage 150) sur le compte principal.
+      // Taxe foncière : 900 sur le livret et 100 virés par l'ordre permanent ; le reste de la dotation de septembre (150) sur le compte principal.
       const tf = tirelireComponents(idx.tireliresById.get('env-tf')!, idx, asOf);
-      expect(tf.get('acc-livret')).toBe(euros(900));
-      expect(tf.get('acc-principal')).toBe(euros(150));
+      expect(tf.get('acc-livret')).toBe(euros(1000));
+      expect(tf.get('acc-principal')).toBe(euros(50));
       expect(tirelireBalance(idx.tireliresById.get('env-tf')!, idx, asOf)).toBe(euros(1050));
     });
 
@@ -65,9 +66,13 @@ describe('[niveau 1] harnais du registre · I2', () => {
       for (const a of idx.accountsById.values()) {
         expect(componentsOnAccount(a, idx, asOf) + unallocated(a, ledger, idx, asOf)).toBe(accountBalance(a, ledger, asOf));
       }
-      // Principal : 2340 + 3400 − 200 (virement enfants) − dotations (150 + 55 + 200 + 300 + 900 + 200 + 250 + 200 + 100) + 200 (virement)
+      // Principal, au 28 août : 2840 − 500 (l'épargne de précaution qui y dort) + 3400 (salaire) − dotations (150 + 55 + 200 + 300 +
+      // 900 + 200 + 250 + 200 + 100), puis ce que le relevé de la période apporte hors tirelires : le crédit, et ce qui reste à traiter, loyer perçu compris. Un virement
+      // interne porte l'argent de ses tirelires : il ne change pas le non affecté.
+      const aTraiter = ledger.operations.filter((o) => o.state === 'untreated' && o.accountId === 'acc-principal').reduce((s, o) => s + o.amount, 0);
+      expect(aTraiter).not.toBe(0);
       const principal = idx.accountsById.get('acc-principal')!;
-      expect(unallocated(principal, ledger, idx, asOf)).toBe(euros(2340 + 3400 - 200 - 2355 + 200));
+      expect(unallocated(principal, ledger, idx, asOf)).toBe(euros(2840 - 500 + 3400 - 2355 - 950) + aTraiter);
       const livret = idx.accountsById.get('acc-livret')!;
       expect(unallocated(livret, ledger, idx, asOf)).toBe(euros(15));
     });
@@ -87,8 +92,11 @@ describe('[niveau 2] report (D05, D29)', () => {
     const l = exampleLedger();
     const idx = indexLedger(l);
     const alim = idx.tireliresById.get('env-alim')!;
-    // Septembre : dotation 900, rien dépensé. Le 27 septembre au soir, 900 ; le 28, libération puis nouvelle dotation.
-    expect(tirelireBalance(alim, idx, '2026-09-27')).toBe(euros(900));
+    // Septembre : dotation 900, moins les courses du relevé. Le 27 septembre au soir, le reste ; le 28, libération puis nouvelle dotation.
+    const courses = new Set(l.operations.filter((o) => o.date >= '2026-08-28').map((o) => o.id));
+    const depense = l.subOperations.filter((s) => s.tirelireId === 'env-alim' && courses.has(s.operationId)).reduce((s, x) => s - l.operations.find((o) => o.id === x.operationId)!.amount, 0);
+    expect(depense).toBeGreaterThan(0);
+    expect(tirelireBalance(alim, idx, '2026-09-27')).toBe(euros(900) - depense);
     expect(tirelireBalance(alim, idx, '2026-09-28')).toBe(euros(900));
     expect(tirelireComponents(alim, idx, '2026-09-28').get('acc-principal')).toBe(euros(900));
     const principal = idx.accountsById.get('acc-principal')!;
@@ -175,25 +183,30 @@ describe('[niveau 2] plan de période, sur l’exemple de l’analyse (D02, D28,
     const toLivret = plan.gaps.filter((g) => g.toAccountId === 'acc-livret');
     expect(toLivret.map((g) => [g.tirelireId, g.amount])).toEqual(
       expect.arrayContaining([
-        ['env-tf', euros(150)],
-        ['env-auto', euros(55)],
-        ['env-vac', euros(200)],
-        ['env-precaution', euros(300)],
+        // L'ordre permanent du 28 août en a déjà viré 100, 50, 150 et 300 : reste ce qu'il n'a pas suivi.
+        ['env-tf', euros(150 - 100)],
+        ['env-auto', euros(55 - 50)],
+        ['env-vac', euros(200 - 150)],
       ]),
     );
-    expect(toLivret.every((g) => g.status === 'todo')).toBe(true);
+    expect(toLivret.some((g) => g.tirelireId === 'env-precaution')).toBe(false);
+    // Le matelas de l'assurance auto, 5 €, est sous le seuil : à surveiller, pas à virer.
+    expect(toLivret.map((g) => g.status)).toEqual(toLivret.map((g) => (g.tirelireId === 'env-auto' ? 'watch' : 'todo')));
     // Le dentiste payé par Marie relève du règlement, pas d'un écart.
     expect(plan.gaps.some((g) => g.fromAccountId === 'acc-marie')).toBe(false);
   });
 
   it('virements par compte : un ordre par couple de comptes, détaillé par tirelire (D21)', () => {
-    const livret = plan.transfers.find((t) => t.accountId === 'acc-livret')!;
+    // Avant que l'ordre permanent ne parte : tout est à virer.
+    const livret = computePlan(exempleSansReleve(), asOf).transfers.find((t) => t.accountId === 'acc-livret')!;
     expect(livret.labels).toEqual(['TIRELIRE LIVRET A']);
     expect(livret.standing).toBe(euros(100 + 55 + 200 + 300));
     expect(livret.exceptional).toBe(euros(50));
     expect(livret.orders.map((o) => o.tirelireName)).toContain('Taxe foncière');
     expect(livret.surplus).toBe(euros(15));
     expect(livret.net).toBe(euros(655 + 50 - 15));
+    // L'ordre du 28 août parti, le net n'est plus que ce qu'il n'a pas viré.
+    expect(plan.transfers.find((t) => t.accountId === 'acc-livret')).toMatchObject({ permanent: euros(655), surplus: euros(15), net: euros(655 + 50 - 15 - 600) });
 
     // La carte enfants a déjà reçu sa dotation : rien à virer, rien à régler ; ce que le budget y demande reste affiché (#588, point 9).
     expect(plan.transfers.find((t) => t.accountId === 'acc-enfants')).toMatchObject({ net: 0, standing: 0, settlement: 0, permanent: euros(200) });
