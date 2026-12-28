@@ -1169,6 +1169,14 @@ parmi deux : « Non, après la v1 ».
 
 Ce qui en est tiré : D30, D87 et D91 amendées ; le catalogue des versions, de `v0.5` à `v1`.
 
+## 26 décembre 2026 · les tests s'appuient sur l'exemple
+
+Dans #894 :
+
+> Les tests doivent s'appuyer sur des donnees qui sont dans l'exemple, quitte à rajouter des opérations, pour permettre a la fois de créer une base de donnees représentatives des capacités et illustrarives pour l'utilisateur
+
+Ce qui en est tiré : D108 ; D43, D51, D53 et D60 amendées ; un passé importé dans l'exemple.
+
 ## 26 et 27 décembre 2026 · protéger l'appareil, relier appareils et LLM
 
 Dans #902, le 26 décembre :

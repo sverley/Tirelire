@@ -497,7 +497,8 @@ describe('[niveau 1] #545 · 1 à 5 et 13. Chaque valeur lue vient de la fonctio
         if (propose) expect(c.proposal.orderToPlace.instruction).toEqual(orderInstruction(propose.flow));
         expect(c.proposal.labelAlreadyShown).toBe(!!propose?.labelAlreadyShown);
       }
-      expect(c.occurrences).toEqual(t.occurrences ?? []);
+      // La commande dit aussi l'opération qui rapproche l'occurrence, par son libellé.
+      expect(c.occurrences).toEqual((t.occurrences ?? []).map((o) => (o.operationId ? { ...o, operationLabel: l.operations.find((x) => x.id === o.operationId)!.label } : o)));
       const virements = c.proposal && !t.bankOrder ? (coeur.transfersToOrderByAccount(alertes).get(t.accountId) ?? []) : [];
       expect(c.transfersToOrder.map((v: any) => v.operationId)).toEqual(virements.map((v) => v.operationId));
     }

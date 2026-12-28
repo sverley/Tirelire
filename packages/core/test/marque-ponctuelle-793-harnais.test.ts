@@ -29,7 +29,8 @@ const regle = (oneOff: boolean | undefined, plus: Partial<Automation> = {}): Aut
   id: 'r', rank: 'm', selection: { labelPattern: 'GARAGE' }, action: { categoryId: 'cat-enfants', ...(oneOff === undefined ? {} : { oneOff }) }, ...plus,
 });
 const depart = (ops: Operation[], automations: Automation[]): Ledger => {
-  const ex = exampleLedger();
+  // L'exemple sans ses automatismes : ce qu'ils classaient est revenu « non traitée ».
+  const ex = passer({ ...exampleLedger(), automations: [] });
   return { ...ex, automations, operations: [...ex.operations, ...ops] };
 };
 const passer = (l: Ledger) => applyPatchToLedger(l, applyAutomations(l));

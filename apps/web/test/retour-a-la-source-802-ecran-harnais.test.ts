@@ -11,6 +11,7 @@ const op = (id: string, plus: Partial<Operation> = {}): Operation => ({ id, acco
 
 function foyer(): Ledger {
   const l = exampleLedger();
+  l.automations = []; // l'exemple a les siens depuis #899 : le test ne suit que les deux qu'il ajoute
   l.operations.push(op('flux', { plannedFlowId: 'flow-internet', plannedDate: '2026-08-12', oneOff: true }), op('virement', { transferAccountId: 'acc-livret', oneOff: true }));
   l.subOperations.push(...['flux', 'virement'].map((o) => ({ id: `p-${o}`, operationId: o, categoryId: 'cat-enfants', share: { kind: 'variable' as const } })));
   l.automations.push(
