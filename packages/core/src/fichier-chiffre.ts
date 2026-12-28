@@ -197,7 +197,7 @@ export function readFileKind(contenu: Uint8Array | string): FileKind {
 // ── Ouvrir ────────────────────────────────────────────────────────────────────────────────────
 
 /** Les clés que cette instance tient de son jeu, pour fermer et ouvrir ses fichiers ; aucune si elle n'est pas reliée. */
-export function datasetFileKeys(store: LedgerStore): FileKey[] {
+export function datasetFileKeys(store: Pick<LedgerStore, 'getLocal'>): FileKey[] {
   const cle = datasetKey(store);
   return cle === undefined ? [] : [{ jeu: cle }];
 }

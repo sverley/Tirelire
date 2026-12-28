@@ -10,7 +10,8 @@ import { join } from 'node:path';
 import type { CDPSession, Page } from 'puppeteer-core';
 import initSqlJs from 'sql.js';
 import { LedgerStore } from '@tirelire/core';
-import { navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { ouvrirLeFichierRemis } from '../fichierDEssai.js';
+import { codeDe, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 
 const MESSAGE = '.refus-enregistrement';
 const BANQUE = 'main .principal input[placeholder^="Banque"]';
@@ -94,9 +95,9 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #594 · un stockage réellement p
     expect(Date.now() - debut).toBeLessThan(4000);
 
     await p.click(`${MESSAGE} button`);
-    for (let i = 0; i < 100 && !readdirSync(dossier).some((f) => f.endsWith('.sqlite')); i++) await pause(50);
-    const nom = readdirSync(dossier).find((f) => f.endsWith('.sqlite'))!;
-    const copie = await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: new Uint8Array(readFileSync(join(dossier, nom))) });
+    for (let i = 0; i < 100 && !readdirSync(dossier).some((f) => f.endsWith('.tirelire')); i++) await pause(50);
+    const nom = readdirSync(dossier).find((f) => f.endsWith('.tirelire'))!;
+    const copie = await LedgerStore.create({ sqlJs: await initSqlJs(), bytes: await ouvrirLeFichierRemis(readFileSync(join(dossier, nom)), codeDe(p)) });
     expect(copie.load().accounts.map((c) => c.bank)).toContain('Banque Pleine');
     expect(await p.$(MESSAGE)).not.toBeNull();
 

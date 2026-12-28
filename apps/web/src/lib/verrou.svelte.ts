@@ -11,7 +11,7 @@ import { AutresPagesOuvertes, PATIENCE } from './base';
 import { creerLaPasskey, demanderLaPasskey, nomDeProtection, passkeyPossible, proposerAuGestionnaire, type Reponse } from './passkey';
 import { AppareilProtege, lireLesProfils } from './profil';
 import { DejaProtege, effacerLeSeulProfil, lireLesCopies } from './protection';
-import { saveFile } from './platform';
+import { clesDesSecrets, enregistrerChiffre } from './fichierChiffre';
 
 /** Les écrans : au premier lancement, la passkey, le code, puis la copie s'il y a des données ; ensuite, le verrou. `panne` : la base ne s'ouvre pas. */
 export type Ecran = 'passkey' | 'code' | 'copie' | 'verrouille' | 'panne';
@@ -52,6 +52,8 @@ export class Verrou {
   perdu = $state(false);
 
   private passkey: Uint8Array | undefined;
+  /** Une copie est partie de cette page, que ce code et cette passkey ouvrent, même si elle ne protège rien (#905). */
+  private copieFaite = false;
   /** La passkey vient de naître, et le système n'a pas encore rendu son secret : recommencer la redemande, sans en créer une autre. */
   private aRedemander: Uint8Array | undefined;
 
@@ -88,7 +90,7 @@ export class Verrou {
     this.passkey = this.aRedemander = this.sansPasskey = undefined;
     this.code = this.nom = this.avis = '';
     this.echoue = '';
-    this.avecPasskey = this.perdu = false;
+    this.avecPasskey = this.perdu = this.copieFaite = false;
   }
 
   /** Un geste à la fois. */
@@ -155,11 +157,14 @@ export class Verrou {
     this.ecran = 'copie';
   }
 
-  /** Une copie du jeu, telle qu'il s'ouvrirait. Elle ne se date pas : rien de ce qui est gardé ne change (#818). */
+  /** Une copie du jeu, tel qu'il s'ouvrirait, chiffrée : le code et la passkey d'ici l'ouvrent, et la clé du jeu. Elle ne se date pas : rien de ce qui est gardé ne change (#818). */
   copier(id: string): Promise<void> {
     return this.faire('copie', async () => {
       const copie = await this.siEnClair(async () => (await lireLesCopies()).find((c) => c.id === id));
-      if (copie) await saveFile(nomDeLaCopie(todayISO(), copie.nom), copie.octets, 'application/x-sqlite3');
+      if (!copie) return;
+      const { code, passkey } = this;
+      await enregistrerChiffre(nomDeLaCopie(todayISO(), copie.nom), copie.octets, [...clesDesSecrets({ code, ...(passkey ? { passkey } : {}) }), ...copie.cles]);
+      this.copieFaite = true;
     });
   }
 
@@ -182,7 +187,9 @@ export class Verrou {
     } catch (err) {
       if (!(err instanceof DejaProtege) && !(err instanceof AppareilProtege)) throw err;
       await this.situer(
-        'Tirelire vient d’être protégé depuis une autre page de ce navigateur. Ouvrez-le avec la passkey ou le code que cette autre page vous a donnés : le code que vous venez de voir ici n’ouvre rien, ne le gardez pas.',
+        `Tirelire vient d’être protégé depuis une autre page de ce navigateur. Ouvrez-le avec la passkey ou le code que cette autre page vous a donnés : le code que vous venez de voir ici ${
+          this.copieFaite ? 'n’ouvre pas cet appareil, mais il ouvre la copie que vous venez d’enregistrer. Gardez-le pour cette copie.' : 'n’ouvre rien, ne le gardez pas.'
+        }`,
       );
       return undefined;
     }

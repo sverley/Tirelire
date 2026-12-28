@@ -32,8 +32,7 @@
  *   commandes gardent les noms de #42, « Enregistrer une copie » et « Masquer » (l'issue : « même
  *   signal, même geste »). Persistance accordée, un signal est donc le rappel ;
  * - **la carte « Données »** de Réglages, que l'issue nomme : l'élément qui suit le titre
- *   « Données » ; le geste qui y enregistre garde son nom d'aujourd'hui, « Exporter le fichier
- *   SQLite », ou prend celui du signal, « Enregistrer une copie » ;
+ *   « Données » ; le geste qui y enregistre a le nom de celui du signal, « Enregistrer une copie » (#905) ;
  * - **une date dite** : une ligne (au sens du texte affiché) qui parle de la sauvegarde seule
  *   (« sauvegard… ») ou de la synchronisation seule (« synchro… »), et porte « jamais » ou la date
  *   écrite comme partout dans l'application (`shortDate` : « 20 sept. 2026 ») ; la ligne de la
@@ -94,7 +93,8 @@ import initSqlJs from 'sql.js';
 import type { HTTPRequest, Page } from 'puppeteer-core';
 import { createInvitation, LEDGER_KEYS, LedgerStore, exampleLedger, makeBundleFile } from '@tirelire/core';
 import { shortDate } from '../../src/lib/format';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { ouvrirLeFichierRemis } from '../fichierDEssai.js';
+import { allerÀ, cliquer, codeDe, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 import { RelaisEnMemoire } from '../relaisEnMemoire.js';
 
 const pause = (ms: number) => new Promise((fin) => setTimeout(fin, ms));
@@ -520,7 +520,7 @@ async function lireLaCarte(i: Instance): Promise<string | null> {
 }
 
 /** Les noms que l'issue et #42 donnent au geste qui enregistre le fichier. */
-const ENREGISTRER = ['Enregistrer une copie', 'Exporter le fichier SQLite'];
+const ENREGISTRER = ['Enregistrer une copie'];
 
 /** La commande de la carte « Données » qui enregistre le fichier ; `clic` la clique. Rend son nom, ou `null`. */
 function sauvegardeDeLaCarte(args: { noms: string[]; clic: boolean }): string | null {
@@ -565,7 +565,7 @@ async function suivreLesTéléchargements(site: Site, page: Page) {
       const fin = Date.now() + 20_000;
       while (Date.now() < fin && ![...finis.values()].some(Boolean)) await pause(100);
       const fichiers = readdirSync(dossier).filter((f) => !f.endsWith('.crdownload'));
-      return fichiers.length ? new Uint8Array(readFileSync(join(dossier, fichiers[0]!))) : null;
+      return fichiers.length ? ouvrirLeFichierRemis(readFileSync(join(dossier, fichiers[0]!)), codeDe(page)) : null;
     },
     async fermer(): Promise<void> {
       await cdp.detach().catch(() => {});
@@ -908,7 +908,7 @@ describe('[niveau 1] C5 · #41 · 1. deux dates, dites sans chercher', () => {
   });
 
   it.fails('témoin rouge · des Réglages qui ne disent aucune date', () => {
-    vérifierDates({ où: 'Réglages', texte: "Tout est stocké dans ce navigateur, dans un fichier SQLite. Exportez-le régulièrement : c'est votre sauvegarde.", sauvegarde: 'jamais', synchronisation: 'jamais' });
+    vérifierDates({ où: 'Réglages', texte: "Tout est stocké dans ce navigateur. Enregistrez-en une copie régulièrement : c'est votre sauvegarde.", sauvegarde: 'jamais', synchronisation: 'jamais' });
   });
   it.fails('témoin rouge · une sauvegarde faite que les Réglages disent encore « jamais »', () => {
     vérifierDates({ où: 'Réglages', texte: 'Dernière sauvegarde : jamais\nDernière synchronisation : jamais', sauvegarde: J, synchronisation: 'jamais' });

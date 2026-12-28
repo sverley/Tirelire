@@ -320,7 +320,7 @@ d'une opération écrivant au clic (D97) : 2, 2, 3 et 3 gestes, sans « Enregist
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
+Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -393,6 +393,11 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   rien n'est rendu ; aucune clé ni aucun `iv` ne se répète ; un code de secours donné à la ligne de commande se refuse sans être
   redit, et rien de ce qu'un fichier chiffré portait ne paraît dans un refus (D107, #940).
   Témoin rouge : « témoin rouge · un fichier fermé qui dit ce qu’il porte »
+- **Harnais** · `apps/web/test/fichiers-chiffres-905-harnais.test.ts` — « [niveau 0] I7 · #905 · tout ce que l’application enregistre est chiffré » :
+  la copie de Réglages, celle d'avant la reprise du format 11, les données d'un format refusé et le brouillon de l'assistant sortent
+  fermés par le code, par la passkey et par la clé du jeu, sans laisser lire une donnée, un code ni une clé, et sans requête ; si rien ne peut
+  les fermer, rien ne sort ni ne se date (D107, #905).
+  Témoin rouge : « témoin rouge · un fichier enregistré en clair »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -801,7 +806,7 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
 
 ## C5 · Sans serveur, aucune sauvegarde n'est implicite
 
-Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packages/core/src/fichier-chiffre.ts`
+Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/web/src/lib/fichierDonne.svelte.ts`
 
 - **Harnais** · `packages/core/test/store.test.ts` — « survit à un export / réouverture » : le
   fichier exporté se rouvre à l'identique.
@@ -814,10 +819,15 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packa
   rien et se masque ; un geste l'enregistre et la date aussitôt ; ces dates restent à l'instance, et
   remplacer les données oublie la sauvegarde (#41).
   Témoin rouge : « témoin rouge · des données jamais sauvegardées que l’accueil ne rappelle pas »
-- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — la copie de chaque jeu se propose, dite non chiffrée, avant
+- **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — la copie de chaque jeu se propose, dite chiffrée, avant
   que protéger ne change rien ; l'écran verrouillé dit ce qui reste possible, passkey et code perdus, et n'efface
   ce que l'appareil garde qu'une fois confirmé, protection abîmée ou plus récente comprise (#909).
   Témoin rouge : « témoin rouge · des données protégées sans que leur copie ait été proposée »
+- **Harnais** · `apps/web/test/fichiers-chiffres-905-harnais.test.ts` — « [niveau 1] C5 · #905 · une copie se rouvre, et les écrans disent ce qui l’ouvre » :
+  une copie se rouvre sans rien demander par ce que l'appareil tient, dont la clé d'un autre de ses jeux, et sinon par le code de l'appareil
+  qui l'a enregistrée, avec les mêmes données ; celle d'avant de protéger s'ouvre par le code et la passkey reçus, même si une autre page a protégé
+  l'appareil ; l'écran du code et l'écran verrouillé disent ce qui ouvre une copie (D107, #905).
+  Témoin rouge : « témoin rouge · une copie que le code reçu n’ouvre pas »
 
 ## C6 · Une application web ne compte pas sur l'arrière-plan
 
@@ -882,6 +892,10 @@ Chemins : `packages/core/src/schema.ts`, `packages/core/src/model.ts`, `packages
   chiffres des références en clair ; un champ ou une sorte de serrure inconnus s'ignorent ; une enveloppe plus récente se refuse
   en demandant la mise à jour (D30, D107, #940).
   Témoin rouge : « témoin rouge · une référence chiffrée qu’une serrure n’ouvre plus »
+- **Harnais** · `apps/web/test/fichiers-chiffres-905-harnais.test.ts` — « [niveau 1] C8 · #905 · ce que la v0.5 a enregistré en clair s’ouvre sur un appareil protégé » :
+  un fichier en clair de la `v0.5` s'ouvre avec ses chiffres, et l'application dit une fois qu'il est lisible ; la référence chiffrée rend les
+  mêmes par le code, la passkey et la clé du jeu ; un budget en clair entre dans l'assistant, sans avertissement (D30, D107, #905).
+  Témoin rouge : « témoin rouge · une référence dont une opération manque »
 - **Vérification manuelle** · `VM-C8-deux-versions` — Si la PR change le schéma, le modèle ou le
   protocole : synchroniser une instance construite depuis `main` avec une instance de la branche,
   dans les deux sens, en modifiant des deux côtés : rien ne se perd, ou l'écart est signalé

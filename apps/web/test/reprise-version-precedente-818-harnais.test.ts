@@ -5,7 +5,8 @@
  */
 import { describe, expect, it } from 'vitest';
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
-import { app, attendre, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
+import { ouvrirLeFichierRemis } from './fichierDEssai';
+import { app, attendre, codeDeSecours, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
 import { surLesTransactions } from './baseEnMemoire';
 import { lieuGarde, poserLeJeu } from './garde';
 import { bouton, categorie, deuxJeux, garde, page, presser, retenu } from './jeuxDEssai';
@@ -31,8 +32,9 @@ describe('[niveau 0] #818 · point 4 — l’écran qui précède l’ouverture'
     const saisi = fichierV04((db) => void db.run(`UPDATE operations SET label = 'Dernière saisie' WHERE id = 's-especes'`));
     const avant = await apresLaV04({ abrite: saisi });
     await presser('Enregistrer une copie');
-    expect(remis.map((r) => r.nom)).toEqual(['tirelire-v0.4-2026-03-20.sqlite']);
-    expect(base64(new Uint8Array(await remis[0]!.octets))).toBe(base64(saisi));
+    await attendre(() => remis.length > 0, 'la copie');
+    expect(remis.map((r) => r.nom)).toEqual(['tirelire-v0.4-2026-03-20.tirelire']);
+    expect(base64(await ouvrirLeFichierRemis(await remis[0]!.octets, codeDeSecours))).toBe(base64(saisi));
     expect(await toutCeQuiEstGarde()).toEqual(avant);
     await demanderLOuverture();
     expect(projet().operations.find((o) => o.id === 's-especes')?.label).toBe('Dernière saisie');

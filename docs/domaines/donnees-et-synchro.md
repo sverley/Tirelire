@@ -19,9 +19,9 @@ porte de vraies données, pour qu'elle vienne sans migration cassante, est dans 
 dans D100.
 
 **La protection de l'appareil** est dans D107. Elle se fait au premier lancement, et chaque
-chargement de la page demande la passkey ou le code ; les fichiers que l'on enregistre restent en clair (dette : #905).
+chargement de la page demande la passkey ou le code ; les fichiers que l'application enregistre sont chiffrés.
 Elle vise un appareil volé, éteint ou verrouillé, et un profil de navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
-fichiers enregistrés en clair ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
+fichiers enregistrés en clair avant elle ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
 disque. Entre deux profils d'un même appareil, elle vaut ce que vaut l'endroit où chacun garde sa passkey et son code :
 qui déverrouille le téléphone peut se servir des passkeys qu'il garde.
 

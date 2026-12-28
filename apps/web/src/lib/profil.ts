@@ -7,7 +7,7 @@
  * les marques, les identifiants tirés au sort et les repères du Bilan.
  *
  * Il garde aussi, chiffrées avec sa clé, les clés de fichier tirées de ses secrets au moment de protéger (#909) : ouvert
- * par l'un, il n'a pas l'autre sous la main. Rien ne s'en sert encore ; elles sont à ce que l'on enregistre (#905).
+ * par l'un, il n'a pas l'autre sous la main. Elles ferment et ouvrent ce que l'on enregistre (`fichierChiffre.ts`, #905).
  *
  * La clé ouverte n'est que dans la mémoire de la page : rechargée, le profil est fermé. Rien ne suppose un seul
  * profil, ni que les autres ont la forme de celui-ci : une clé d'entrée qui porte leur préfixe est à eux, quelle qu'elle soit.

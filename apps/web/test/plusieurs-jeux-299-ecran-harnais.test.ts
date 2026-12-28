@@ -64,7 +64,7 @@ describe('[niveau 2] #299 · tenir plusieurs jeux', () => {
     const copies: string[] = [];
     HTMLAnchorElement.prototype.click = function () { copies.push(this.download); };
     await app.saveBackup();
-    expect(copies).toEqual([expect.stringMatching(/^tirelire-Vacances été hiver-\d{4}-\d\d-\d\d\.sqlite$/)]);
+    expect(copies).toEqual([expect.stringMatching(/^tirelire-Vacances été hiver-\d{4}-\d\d-\d\d\.tirelire$/)]);
   });
 
   it('6, 9 · ouvrir : rien du jeu quitté, la saisie enregistrée ; rechargée, la page garde le sien, une neuve ouvre le dernier', async () => {

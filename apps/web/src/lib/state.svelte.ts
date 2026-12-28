@@ -4,6 +4,10 @@
  */
 import {
   computePlan,
+  datasetFileKeys,
+  readFileKind,
+  SealedFileRefused,
+  type FileKey,
   lapsedKeptOrders,
   ecrireLeProjet,
   emptyLedger,
@@ -86,7 +90,7 @@ import {
   reportPatterns,
 } from '@tirelire/core';
 import type { LedgerKey } from '@tirelire/core';
-import { flushSync } from 'svelte';
+import { flushSync, tick } from 'svelte';
 import {
   brouillonDeLEcran,
   brouillonIntact,
@@ -108,13 +112,14 @@ import { ouvrirLeProfil, PATIENCE, proteger } from './protection';
 import { Verrou } from './verrou.svelte';
 import { cleDuRepere, DERNIER, lireRepere, oublierLesReperes, OUVERTURE } from './rapport/reperes';
 import { lectureRetenue, type Lecture } from './rapport/bilans';
-import { accueillir, creerLeJeu, DejaTenu, JeuRefuse, jeuAOuvrir, lieuDe, lireLesJeux, PREMIER, problemeDeNom, renommerLeJeu, retenirLeJeu, retenirPourLaPage, retirerLeJeu, verifierLaListe, type Jeu, type Tenus } from './jeux';
+import { accueillir, clesDeLInstance, creerLeJeu, DejaTenu, JeuRefuse, jeuAOuvrir, lieuDe, lireLesJeux, lireLInstance, PREMIER, problemeDeNom, renommerLeJeu, retenirLeJeu, retenirPourLaPage, retirerLeJeu, verifierLaListe, type Jeu, type Tenus } from './jeux';
 import { quitterLeChamp, suivreLeChamp } from './champEnCours';
 import { signauxApres } from './horlogesEnAvance';
 import { UneSeulePage } from './uneSeulePage';
 import { demanderPersistance, type EtatPersistance } from './persistance';
 import type { BrouillonDePatron } from './rapport/brouillonDePatron';
-import { saveFile } from './platform';
+import { clesDuProfilPourFermer, clesDuProfilPourOuvrir, enregistrerChiffre } from './fichierChiffre';
+import { FichierDonne } from './fichierDonne.svelte';
 import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
 import { perimerLesAdresses } from './retourNavigateur';
@@ -307,6 +312,12 @@ class AppState {
    * qu'elle avait en mémoire, pour en enregistrer une copie. Rien n'en sera plus écrit dans le navigateur.
    */
   copieGardee = $state.raw<Uint8Array | undefined>(undefined);
+  /** Les clés du jeu dont elle est, prises avec elle. */
+  private clesDeLaCopieGardee: FileKey[] = [];
+  /** Rien n'a pu fermer le fichier demandé : il n'a pas été enregistré, et cela se dit (#905). */
+  copieImpossible = $state('');
+  /** Les données ouvertes viennent d'un fichier en clair, que l'application ne peut pas effacer : dit une fois (#905). */
+  fichierEnClair = $state(false);
   /** Le geste « Utiliser Tirelire ici » est en cours. */
   priseEnCours = $state(false);
   /** Les gestes en cours qui ouvrent un autre jeu : jamais en même temps que « Utiliser Tirelire ici ». */
@@ -447,6 +458,7 @@ class AppState {
     this.opened?.fermer();
     this.opened = suivant;
     this.assistant = undefined;
+    this.fichierEnClair = false;
     this.conversation.effacer(); // elle ne parlait que des données remplacées
     this.suivreLEnregistrement();
     this.reload();
@@ -470,7 +482,10 @@ class AppState {
       try {
         await ouvert?.vider();
       } catch {
-        if (ouvert?.refuse()) this.copieGardee = ouvert.store.export();
+        if (ouvert?.refuse()) {
+          this.copieGardee = ouvert.store.export();
+          this.clesDeLaCopieGardee = datasetFileKeys(ouvert.store);
+        }
         else this.saisiesNonEnregistrees = true;
       }
       this.enregistrementRefuse = false;
@@ -639,7 +654,26 @@ class AppState {
     if (accepte && texte !== undefined) this.lireImportDeLAdresse(texte, '');
   }
 
+  /** Le budget donné dans « Importer un budget (JSON) », par un fichier, un texte collé ou l'adresse : chiffré, il s'ouvre d'abord (#905). */
+  readonly budgetDonne = new FichierDonne('budget', (octets) => this.importerLeBudgetDonne(new TextDecoder().decode(octets)), () => this.clesPourOuvrir());
+  /** Pourquoi le budget donné sur cet écran est refusé. */
+  refusBudget = $state('');
+
+  private importerLeBudgetDonne(texte: string): void {
+    const r = this.importerBudget(texte);
+    this.refusBudget = r.ok ? '' : r.message;
+    if (r.ok) this.go('wizard');
+  }
+
   private lireImportDeLAdresse(texte: string | undefined, refusDeLecture: string): void {
+    if (texte !== undefined && readFileKind(texte).kind === 'sealed') {
+      this.refusAdresse = undefined;
+      this.switchTab('more');
+      this.go('importBudget');
+      // Après le rendu : l'écran d'avant, s'il était le même, oublie en partant ce qu'il tenait.
+      void tick().then(() => this.budgetDonne.prendre(new TextEncoder().encode(texte)));
+      return;
+    }
     const r = texte !== undefined ? this.importerBudget(texte) : { ok: false as const, message: refusDeLecture };
     if (r.ok) {
       this.refusAdresse = undefined;
@@ -725,6 +759,7 @@ class AppState {
     this.laMain.lacher();
     this.page = 'attente';
     this.copieGardee = rouvert.legs.octets;
+    this.clesDeLaCopieGardee = clesDeLInstance(lireLInstance(rouvert.legs.instance));
   }
 
   /**
@@ -813,9 +848,14 @@ class AppState {
     }
   }
 
-  /** Une copie de ces données, au format 11 : la v0.4 les ouvre. Elle ne se date pas, puisque rien ne change ici. */
+  /** Une copie de ces données, au format 11, chiffrée : cette version l'ouvre, et les reprendra. Elle ne se date pas, puisque rien ne change ici. */
   async copierSansReprendre(): Promise<void> {
-    if (this.aReprendre) await saveFile(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${FORMAT_11.release}`), this.aReprendre, 'application/x-sqlite3');
+    if (this.aReprendre) await this.remettre(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${FORMAT_11.release}`), this.aReprendre, await this.clesPourFermer());
+  }
+
+  /** Les données d'un format refusé, telles que le navigateur les garde, chiffrées. */
+  async copierLeRefus(): Promise<void> {
+    if (this.refused) await this.remettre(nomDeLaCopie('ancien-format', this.nomDuJeu), this.refused.bytes, await this.clesPourFermer());
   }
 
   /** L'utilisateur a vu ce qui est dit de ses données reprises. */
@@ -1392,30 +1432,61 @@ class AppState {
     return this.store.export();
   }
 
+  /** Ce qui ferme un fichier du jeu de cette page : le code et la passkey de l'appareil, et la clé du jeu s'il en a une (#905). */
+  async clesPourFermer(): Promise<FileKey[]> {
+    const { opened } = this;
+    const duJeu = opened ? datasetFileKeys(opened.store) : ((await this.relireLesJeux()).jeux.find((j) => j.id === this.jeu)?.cles ?? []);
+    return [...clesDuProfilPourFermer(), ...duJeu];
+  }
+
+  /** Tout ce que la page tient qui peut ouvrir un fichier : les clés de fichier du profil, et la clé de chaque jeu. */
+  async clesPourOuvrir(): Promise<FileKey[]> {
+    const { jeux } = await this.relireLesJeux();
+    return [...clesDuProfilPourOuvrir(), ...jeux.flatMap((j) => j.cles ?? [])];
+  }
+
+  /** Remet un fichier chiffré à l'utilisateur. Rend faux, en le disant à l'écran, si rien ne peut le fermer : il ne sort jamais en clair. */
+  async remettre(nom: string, octets: Uint8Array, cles: readonly FileKey[]): Promise<boolean> {
+    this.copieImpossible = '';
+    try {
+      await enregistrerChiffre(nom, octets, cles);
+      return true;
+    } catch (err) {
+      if (!(err instanceof SealedFileRefused)) throw err;
+      this.copieImpossible = err.message;
+      return false;
+    }
+  }
+
   /**
    * Remet à l'utilisateur une copie du fichier : sa sauvegarde (C5), qui se réimporte dans Réglages.
+   * Chiffrée (D107) ; si rien ne peut la fermer, rien n'est remis ni daté, et elle rend faux.
    * Elle se date aussitôt, avec la marque des données qu'elle porte : le rappel disparaît. Une page qui a
    * perdu la main la fait de ce qu'elle a gardé (#594), sans la dater : elle n'écrit plus rien.
    */
-  async saveBackup(): Promise<void> {
+  async saveBackup(): Promise<boolean> {
     const nom = nomDeLaCopie(this.asOf, this.nomDuJeu);
-    if (this.copieGardee) return saveFile(nom, this.copieGardee, 'application/x-sqlite3');
+    if (this.copieGardee) return this.remettre(nom, this.copieGardee, [...clesDuProfilPourFermer(), ...this.clesDeLaCopieGardee]);
     const bytes = await this.exportBytes();
     const { store } = this;
     const marque = marqueDesDonnees(store);
-    await saveFile(nom, bytes, 'application/x-sqlite3');
-    if (store !== this.opened?.store) return; // un autre jeu s'est ouvert, ou la main est passée : rien ne s'y date
+    if (!(await this.remettre(nom, bytes, [...clesDuProfilPourFermer(), ...datasetFileKeys(store)]))) return false;
+    if (store !== this.opened?.store) return true; // un autre jeu s'est ouvert, ou la main est passée : rien ne s'y date
     noterSauvegarde(store, { date: todayISO(), marque });
     this.lireDates();
+    return true;
   }
 
   /**
    * Remplace la base par un fichier SQLite importé. Le fichier est ouvert avant que rien ne soit
    * remplacé : refusé (autre format), les données courantes restent telles quelles. Rend faux si le
    * navigateur ne l'a pas enregistré : le fichier est ouvert, et le message dit qu'il n'est pas enregistré (#594).
+   * `enClair` : l'utilisateur l'a donné en clair, et l'application le dit une fois les données ouvertes (#905).
    */
-  importFile(bytes: Uint8Array): Promise<boolean> {
-    return this.enBloc(() => this.remplacerParLeFichier(bytes));
+  async importFile(bytes: Uint8Array, enClair = false): Promise<boolean> {
+    const enregistre = await this.enBloc(() => this.remplacerParLeFichier(bytes));
+    this.fichierEnClair = enClair;
+    return enregistre;
   }
 
   private async remplacerParLeFichier(bytes: Uint8Array): Promise<boolean> {
@@ -1448,7 +1519,7 @@ class AppState {
     const store = this.opened?.store;
     try {
       // Ouvert, il n'est pas abîmé : ce qui le disait est remplacé, ou le sera dès que le navigateur l'enregistre.
-      return store ? { abime: undefined, dataset: store.datasetId, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store) } : {};
+      return store ? { abime: undefined, dataset: store.datasetId, sauvegarde: lireSauvegarde(store), synchronisation: lireSynchronisation(store), cles: datasetFileKeys(store) } : {};
     } catch {
       return {};
     }
@@ -1625,6 +1696,10 @@ class AppState {
     this.compteAuPlan = this.operationAMontrer = this.aCorriger = this.periodeAuPlan = undefined;
     this.saisiesNonEnregistrees = this.enregistrementRefuse = this.abriIllisible = false;
     this.copieGardee = this.enregistrementRetenu = undefined;
+    this.clesDeLaCopieGardee = [];
+    this.fichierEnClair = false;
+    this.copieImpossible = this.refusBudget = '';
+    this.budgetDonne.oublier();
     this.assistant = this.assistantDemande = undefined;
     this.versionAssistant++;
     this.refusAdresse = this.avisVentilation = this.importEnAttente = this.compteASaisir = undefined;
@@ -1637,9 +1712,10 @@ class AppState {
    * Crée un jeu, vide ou d'un fichier vérifié en entier, puis l'ouvre. Rend faux si l'utilisateur renonce ; lève, sans
    * rien créer, si le fichier ou le nom est refusé, si l'application tient déjà ce jeu, ou si le navigateur n'enregistre pas.
    */
-  creerJeu(noms: NomsDonnes, fichier?: Uint8Array): Promise<boolean> {
+  creerJeu(noms: NomsDonnes, fichier?: Uint8Array, enClair = false): Promise<boolean> {
     return this.changerDeJeu(async () => {
       await this.enBloc(() => this.creerPuisOuvrir(noms, fichier));
+      this.fichierEnClair = enClair;
       return true;
     });
   }

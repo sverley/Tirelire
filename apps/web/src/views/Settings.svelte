@@ -1,6 +1,9 @@
 <script lang="ts">
   import { app, LectureInterrompue } from '../lib/state.svelte';
   import { DejaTenu, nomsProposes, type Jeu } from '../lib/jeux';
+  import { filtre, FichierDonne } from '../lib/fichierDonne.svelte';
+  import FichierAOuvrir from '../lib/FichierAOuvrir.svelte';
+  import FichierLisible from '../lib/FichierLisible.svelte';
   import NomsDesJeux from '../lib/NomsDesJeux.svelte';
   import RetourConfiguration from '../lib/RetourConfiguration.svelte';
   import { onDestroy, onMount } from 'svelte';
@@ -101,24 +104,32 @@
     msg = '';
     tenu = autresDonnees = undefined;
     try {
-      const bytes = new Uint8Array(await file.arrayBuffer());
-      const lu = await app.lireUnFichierDonne(bytes);
-      if (lu.tenu && lu.tenu.id !== app.jeu) throw new DejaTenu(lu.tenu);
-      if (lu.effet === 'other') {
-        noms = nomsProposes(app.jeux);
-        autresDonnees = bytes;
-        auFormat11 = lu.previous;
-      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${EST_AU_FORMAT_11}` : ''}`)) await remplacer(bytes);
+      await donne.prendre(new Uint8Array(await file.arrayBuffer()));
     } catch (err) {
       refuser(err);
     }
     input.value = '';
   }
+  /** Le fichier donné ; chiffré, il attend sous les boutons ce qui l’ouvre, et la suite est la même. */
+  const donne = new FichierDonne('dataset', lire, () => app.clesPourOuvrir());
+  async function lire(bytes: Uint8Array, enClair: boolean) {
+    try {
+      const lu = await app.lireUnFichierDonne(bytes);
+      if (lu.tenu && lu.tenu.id !== app.jeu) throw new DejaTenu(lu.tenu);
+      if (lu.effet === 'other') {
+        noms = nomsProposes(app.jeux);
+        autresDonnees = { bytes, enClair };
+        auFormat11 = lu.previous;
+      } else if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${EST_AU_FORMAT_11}` : ''}`)) await remplacer(bytes, enClair);
+    } catch (err) {
+      refuser(err);
+    }
+  }
   /** Le jeu ouvert, nommé quand il y en a plusieurs (#299, point 14). */
   const duJeu = $derived(app.nomDuJeu ? `du jeu « ${app.nomDuJeu} »` : 'de cet appareil');
   const seulement = $derived(app.nomDuJeu ? ' Vos autres jeux de données ne changent pas.' : ' Seul le jeu de données ouvert est touché.');
   /** Le fichier donné est d'un autre jeu, ou ne dit pas duquel : l'ouvrir à côté, ou remplacer ? Rien ne change avant. */
-  let autresDonnees = $state.raw<Uint8Array | undefined>(undefined);
+  let autresDonnees = $state.raw<{ bytes: Uint8Array; enClair: boolean } | undefined>(undefined);
   /** Il est au format 11 (#818). */
   let auFormat11 = $state(false);
   const EST_AU_FORMAT_11 = `Il est ${FORMAT_11_ORIGIN} : ses données seront reprises, sans rien perdre, et lui ne changera pas.`;
@@ -131,14 +142,14 @@
     if (err instanceof DejaTenu) tenu = err.jeu;
     msg = err instanceof DejaTenu ? err.message : `Import impossible : ${err instanceof Error ? err.message : String(err)} Vos données n’ont pas changé.`;
   }
-  async function remplacer(bytes: Uint8Array) {
-    msg = (await app.importFile(bytes)) ? 'Fichier importé.' : 'Le fichier est ouvert, mais votre navigateur a refusé de l’enregistrer.';
+  async function remplacer(bytes: Uint8Array, enClair: boolean) {
+    msg = (await app.importFile(bytes, enClair)) ? 'Fichier importé.' : 'Le fichier est ouvert, mais votre navigateur a refusé de l’enregistrer.';
   }
-  async function choisir(geste: (bytes: Uint8Array) => Promise<unknown>) {
+  async function choisir(geste: (bytes: Uint8Array, enClair: boolean) => Promise<unknown>) {
     if (!autresDonnees || enCours) return;
     enCours = true;
     try {
-      if ((await geste(autresDonnees)) !== false) autresDonnees = undefined;
+      if ((await geste(autresDonnees.bytes, autresDonnees.enClair)) !== false) autresDonnees = undefined;
     } catch (err) {
       refuser(err);
     } finally {
@@ -155,7 +166,7 @@
 
   async function erase() {
     const avecLeCopilote = app.copilote ? ' Votre copilote sera retiré aussi, avec sa clé et votre accord.' : '';
-    if (!confirm(`Effacer toutes les données ${duJeu} ?${seulement} (pensez à exporter avant)${avecLeCopilote}`)) return;
+    if (!confirm(`Effacer toutes les données ${duJeu} ?${seulement} (pensez à en enregistrer une copie avant)${avecLeCopilote}`)) return;
     try {
       await app.eraseAll();
       msg = 'Données effacées.';
@@ -207,15 +218,16 @@
 
 <h2>Données</h2>
 <div class="card">
-  <p class="small muted">Tout est stocké dans ce navigateur, dans un fichier SQLite. Exportez-le régulièrement : c'est votre sauvegarde, et le moyen de passer d'un appareil à l'autre en attendant la synchronisation.</p>
+  <p class="small muted">Tout est stocké dans ce navigateur. Enregistrez-en une copie régulièrement : c'est votre sauvegarde. Elle est chiffrée : votre passkey ou le code de secours de cet appareil l’ouvre, et un appareil relié à ces données l’ouvre sans rien demander.</p>
+  <p class="small muted">La sauvegarde la plus sûre est un second appareil relié : passkey et code perdus, il est le seul moyen de retrouver vos données, et d'ouvrir vos copies.</p>
   {#if app.persistance === 'accordee'}
-    <p class="small"><strong>Données gardées par le navigateur.</strong> Il a accepté de les conserver, même quand il manque de place. Vider le navigateur ou désinstaller l'application les retire toujours : l'export reste votre sauvegarde.</p>
+    <p class="small"><strong>Données gardées par le navigateur.</strong> Il a accepté de les conserver, même quand il manque de place. Vider le navigateur ou désinstaller l'application les retire toujours : une copie enregistrée reste votre sauvegarde.</p>
   {:else if app.effacable}
     <p class="small"><strong>Vos données peuvent être effacées par le navigateur.</strong>
       {app.persistance === 'impossible'
         ? 'Ce navigateur ne permet pas de les mettre à l’abri'
         : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il peut les effacer sans prévenir.
-      Exportez le fichier régulièrement pour tout retrouver.{app.persistance === 'refusee'
+      Enregistrez une copie régulièrement pour tout retrouver.{app.persistance === 'refusee'
         ? installation.offerte
           ? ' La demande se refait à chaque ouverture ; une application installée l’obtient plus souvent, et vous pouvez installer Tirelire d’ici.'
           : ' La demande se refait à chaque ouverture ; une application installée depuis le menu du navigateur l’obtient plus souvent.'
@@ -227,14 +239,16 @@
   {/if}
   <div class="small">Dernière sauvegarde : {texteSauvegarde(app.sauvegarde)}</div>
   <div class="small">Dernière synchronisation : {texteSynchronisation(app.synchronisation)}</div>
-  <p class="small muted">Ces dates sont celles de cet appareil. Une synchronisation ne remplace pas la sauvegarde, qui est une copie du fichier que vous gardez vous-même.</p>
+  <p class="small muted">Ces dates sont celles de cet appareil. Une synchronisation ne remplace pas la sauvegarde, qui est une copie que vous gardez vous-même.</p>
   <div class="actions">
-    <button class="btn primary" onclick={exportFile}>Exporter le fichier SQLite</button>
-    <label class="btn">Importer un fichier… <input type="file" accept=".sqlite,.db,application/x-sqlite3" onchange={importFile} hidden /></label>
+    <button class="btn primary" onclick={exportFile}>Enregistrer une copie</button>
+    <label class="btn">Importer un fichier… <input type="file" accept={filtre('.sqlite,.db,application/x-sqlite3')} onchange={importFile} hidden /></label>
     <button class="btn" onclick={loadExample}>Charger l'exemple</button>
     <button class="btn danger" onclick={erase}>Tout effacer</button>
   </div>
   <p class="small muted">« Charger l'exemple » et « Tout effacer » ne touchent que le jeu de données ouvert{app.nomDuJeu ? ` : « ${app.nomDuJeu} »` : ''}.</p>
+  <FichierAOuvrir {donne} />
+  {#if app.fichierEnClair}<FichierLisible />{/if}
   {#if autresDonnees}
     <div class="card warn" role="alert">
       <h3 style="margin-top:0">Ce fichier porte d'autres données</h3>
@@ -242,7 +256,7 @@
       {#if auFormat11}<p class="small">{EST_AU_FORMAT_11}</p>{/if}
       <NomsDesJeux bind:noms bind:refuses={nomsRefuses} />
       <div class="actions" style="margin-bottom:0">
-        <button class="btn primary" onclick={() => choisir((b) => app.creerJeu(noms, b))} disabled={enCours || nomsRefuses}>Ouvrir à côté</button>
+        <button class="btn primary" onclick={() => choisir((b, enClair) => app.creerJeu(noms, b, enClair))} disabled={enCours || nomsRefuses}>Ouvrir à côté</button>
         <button class="btn danger" onclick={() => choisir(remplacer)} disabled={enCours}>Remplacer les données ouvertes</button>
         <button class="btn" onclick={() => (autresDonnees = undefined)} disabled={enCours}>Annuler</button>
       </div>
@@ -251,12 +265,12 @@
   {#if tenu && tenu.id !== app.jeu}
     <div class="actions"><button class="btn primary" onclick={() => ouvrirLeTenu(tenu!)}>Ouvrir « {tenu.nom} »</button></div>
   {/if}
-  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. Le fichier exporté porte les données, pas l'appareil : ouvert ailleurs, ou réimporté ici, il donne une nouvelle instance.</p>
+  <p class="small muted">Appareil : <span class="num">{app.ledger.settings.siteId}</span>. La copie enregistrée porte les données, pas l'appareil : ouverte ailleurs, ou réimportée ici, elle donne une nouvelle instance.</p>
 </div>
 
 <h2>Synchronisation entre appareils</h2>
 <div class="card">
-  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque. Un paquet est chiffré : seuls les appareils qui ont la clé de ces données le lisent. Ce n'est pas une sauvegarde : gardez pour cela le fichier SQLite.</p>
+  <p class="small muted">Sans réseau : exportez un paquet ici, importez-le sur l'autre appareil, et inversement. Chaque appareil retient ce que les autres savaient au dernier échange ; les paquets peuvent se recouvrir sans risque. Un paquet est chiffré : seuls les appareils qui ont la clé de ces données le lisent. Ce n'est pas une sauvegarde : enregistrez pour cela une copie.</p>
   {#if !app.aLaCle}
     <p class="small">Cet appareil n'est encore relié à aucun autre : invitez l'autre appareil, ou rejoignez-le avec son invitation, avant d'échanger un paquet.</p>
     <div class="actions"><button class="btn" onclick={() => app.go('sync')}>Relier un appareil</button></div>
