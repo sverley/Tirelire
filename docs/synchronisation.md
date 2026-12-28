@@ -1277,7 +1277,7 @@ empreinte (« La clé », « Les clés gardées »).
 - **Une annonce restée à déposer** quand l'application a été mise à jour, d'une clé changée avant le groupe, se dépose de même.
 - **Un appareil dont la clé a été remplacée ailleurs** ne commence pas de groupe : il se fait inviter par celui qui l'a commencé, ou qui a changé la clé.
 - **Si plus aucun appareil ayant la nouvelle clé ne peut inviter**, et que l'utilisateur le dit (« Je n'ai plus cet appareil », `--appareil-perdu`),
-  il commence quand même le groupe, avec ce qu'il tient : une clé neuve, et une liste où il est seul. Il ne lit ni ne ferme l'ancien salon : il en a lu ce
+  il commence quand même le groupe, avec ce qu'il tient : une clé neuve, et une liste où il est seul. Il ne lit aucun dépôt de l'ancien salon et ne le ferme pas : il en a lu ce
   qui précédait l'annonce, et elle l'a fermé. Si le relais ne répond pas, rien ne commence ; on peut réessayer, ou s'en passer. L'appareil retrouvé,
   qu'il ait ou non commencé son propre groupe, se fait approuver ici et garde ce qu'il avait écrit (« Approuver ou refuser »).
 
