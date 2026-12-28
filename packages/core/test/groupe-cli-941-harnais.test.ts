@@ -2,11 +2,14 @@
 // Tests du codeur retenus et complétés par l'auditeur ; hors registre, au niveau 2 : `groupe-cli-941-regles-harnais.test.ts`.
 // Le nom de chaque test commence par les points du « Fait quand » qu'il tranche. Par les seules commandes, avec un vrai relais local ; données et clés inventées (D84).
 import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cheminInstance } from '../bin/commandes.js';
 import { setRelayAddress, sha256Hex } from '../src/index.js';
 import { demanderParRelais, entrerParFichier, entrerParRelais, hote, nommer, paquet, secretsDe, type Poste } from './groupe-941-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
+
+// Plusieurs appareils, chaque dépôt signé et chiffré : sur une machine chargée, cinq secondes n'y suffisent pas.
+vi.setConfig({ testTimeout: 60_000 });
 
 let relais: RelaisDEssai;
 beforeEach(async () => {

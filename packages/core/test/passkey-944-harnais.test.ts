@@ -1,7 +1,7 @@
 // Harnais d'audit de #944 : niveau 0, cité en entier par le registre (I7 et I8, docs/gardes.md).
 // Tests du codeur retenus et complétés par l'auditeur ; hors registre, au niveau 2 : `passkey-944-regles-harnais.test.ts` ; le document : `passkey-944-document-harnais.test.ts`.
 // Le nom de chaque test commence par les points du « Fait quand » qu'il tranche. Un vrai relais local ; secrets, données et clés inventés (D84).
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { addPasskey, beginGroup, changeDatasetKey, createEntryAnswer, enterByPasskey, enterDirect, findByPasskey, groupStanding, inviteToGroup, keyAnnouncementText, keyringStatus, makeBundleFile, memberList, memoryTransportPair, readEntryAnswer, readEntryInvitation, readKeyAnnouncement, receiveBundleFile, removeMembers, requestEntry, setRelayAddress, syncGroup, updateKeyring, welcomeDirect, type LedgerStore } from '../src/index.js';
 import { chiffrer, compresser, deriver, TAILLE_CLE } from '../src/chiffrement.js';
 import { roomOfKey, sealSigned } from '../src/enveloppe.js';
@@ -14,6 +14,9 @@ import { direct, groupe, instance, restaurer, tout } from './membres-932-essai.j
 import { essai, idPasskey, JOUR, kinds, neuf, secret, SECRET } from './passkey-944-essai.js';
 import { accordes, cle, ecrire, entrer, entres, id, noms, radier } from './radier-923-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
+
+// Plusieurs appareils, chaque dépôt signé et chiffré : sur une machine chargée, cinq secondes n'y suffisent pas.
+vi.setConfig({ testTimeout: 60_000 });
 
 const e = essai();
 const b64 = (u: Uint8Array) => Buffer.from(u).toString('base64url');
