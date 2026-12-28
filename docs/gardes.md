@@ -616,8 +616,8 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `pac
 - **Harnais** · `packages/core/test/assistant-924-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, range une copie d'avant et propose le même retour en arrière (#924).
   Témoin rouge : « témoin rouge · un programme qui garderait trente jours ce qu’un assistant a remplacé »
-- **Harnais** · `packages/core/test/llm-926-harnais.test.ts`, `apps/web/test/llm-926-harnais.test.ts` — « [niveau 0] #926 · I8 · un LLM entre, écrit, se défait et se radie » (U9),
-  par les commandes seules, puis par l'écran et la ligne de commande : il entre par le relais ou par des textes, sous la nature que l'invitation a fixée ; un appareil qui ne l'a pas approuvé dit
+- **Harnais** · `packages/core/test/llm-926-harnais.test.ts`, `apps/web/test/llm-926-harnais.test.ts` — « [niveau 0] #926 · I8 · un LLM entre, écrit, se défait et se radie, par les commandes » (U9),
+  et le même parcours par l'écran et la ligne de commande : il entre par le relais ou par des textes, sous la nature que l'invitation a fixée ; un appareil qui ne l'a pas approuvé dit
   ce qu'il a changé et revient en arrière, comme la commande sur les mêmes données ; tous convergent ; radié, rien de lui n'entre plus, et l'on peut encore le défaire ; de deux LLM, un seul se défait ;
   ce qu'il a écrit d'après des données qui manquent attend, et se dit (#926).
   Témoin rouge : « témoin rouge · un retour qui rend à l’appareil son fichier d’avant, au lieu de l’écrire »
