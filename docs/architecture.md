@@ -11,11 +11,11 @@ Tirelire/
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
 │   ├── src/lib/base.ts     la base IndexedDB : l'ouvrir, en changer le numéro, et ce qu'elle refuse
 │   ├── src/lib/profil.ts   le profil ouvert dans la page : où se range ce qui est à lui, chiffré par le cœur, et ce qu'une transaction vérifie avant tout
-│   ├── src/lib/protection.ts  protéger ce qui est en clair, ouvrir un profil, en refaire la protection, en effacer un
-│   ├── src/lib/fichierChiffre.ts  enregistrer un fichier, toujours chiffré : ce qui le ferme, et son nom
+│   ├── src/lib/protection.ts  protéger ce qui est en clair, ou choisir de s'en passer, ouvrir un profil, en refaire la protection, la retirer, en effacer un
+│   ├── src/lib/fichierChiffre.ts  enregistrer un fichier, chiffré, ou en clair sur un appareil sans protection par choix : ce qui le ferme, et son nom
 │   ├── src/lib/fichierDonne.svelte.ts  un fichier que l'utilisateur donne, chiffré ou en clair : ce qui l'ouvre, sinon le demander ; son écran est `FichierAOuvrir.svelte`
 │   ├── src/lib/passkey.ts  la passkey de Tirelire : la créer, la demander, et le secret qu'elle rend ; le nom sous lequel la retrouver
-│   ├── src/lib/verrou.svelte.ts  ce qui passe avant tout le reste : protéger au premier lancement, ouvrir ensuite, et de nouveau quand la page s'est verrouillée ; ses écrans sont dans `views/Protection.svelte`
+│   ├── src/lib/verrou.svelte.ts  ce qui passe avant tout le reste : protéger au premier lancement ou s'en passer, ouvrir ensuite, et de nouveau quand la page s'est verrouillée ; ses écrans sont dans `views/Protection.svelte`
 │   ├── src/lib/veille.svelte.ts  quand la page se verrouille : les gestes, le temps passé, et ce qui attend qu'on l'ouvre
 │   ├── src/lib/entrePages.ts  ce que se disent les pages qui tiennent le même profil : se verrouiller, relire sa protection et son délai
 │   ├── src/lib/secretsNeufs.svelte.ts  se donner une passkey et un code neufs, au premier lancement ou pour refaire la protection
@@ -248,8 +248,9 @@ ce qui est en clair en une transaction, celle qui change le numéro de la base (
 n'ouvre plus. `verrou.svelte.ts` le fait faire au premier lancement, et ouvrir ensuite, avant que la page ne lise un jeu
 (#909) ; la passkey est demandée par `passkey.ts`. Le délai écoulé (`veille.svelte.ts`) ou sur demande, la page se
 verrouille : ses écrans restent montés, cachés en entier, et l'ouvrir les rend tels quels (#906). Une protection refaite
-referme la même clé de profil : chaque page relit donc ce que l'appareil en garde à l'entrée de chaque transaction. Ce que l'application enregistre d'un jeu ou d'un budget sort chiffré par
-`fichierChiffre.ts`, et ce qu'on lui donne s'ouvre par `fichierDonne.svelte.ts` (#905). Un fichier ouvert
+referme la même clé de profil : chaque page relit donc ce que l'appareil en garde à l'entrée de chaque transaction. Sans protection par choix (#983), une entrée de la base le dit, et la
+page le retient à son ouverture ; `protection.ts` l'ôte en protégeant, et la pose en retirant la protection, dans la même transaction que les données. Ce que l'application enregistre d'un jeu ou d'un budget sort chiffré par
+`fichierChiffre.ts`, en clair seulement sur ce choix, et ce qu'on lui donne s'ouvre par `fichierDonne.svelte.ts` (#905). Un fichier ouvert
 sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`).
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application

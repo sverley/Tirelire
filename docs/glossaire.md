@@ -329,7 +329,7 @@ deux instances, à approuver dans chacun.
 ## Approuver
 
 Faire entrer une instance dans le groupe d'un jeu : elle a demandé avec une **invitation**, les deux écrans montrent le même nombre, et un
-appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'application, il se confirme par la passkey ou le code de secours.
+appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'application, il se confirme par la passkey ou le code de secours, et d'un simple geste sur un appareil **sans protection**.
 
 ## Radier
 
@@ -359,6 +359,13 @@ le connaît, et ni un fichier ni un échange ne le dit. L'application n'en tient
 deuxième, avec les versions d'U6 à U8, #300). À ne pas confondre
 avec le profil d'import, qui dit comment lire un relevé (D18), avec le profil d'un navigateur, ni avec une **personne**,
 qui est une donnée du jeu.
+
+## Sans protection
+
+Se dit d'un appareil où l'utilisateur a choisi de se servir de Tirelire sans **passkey** ni **code de secours** (D107) : il n'y a pas de
+**profil**, les données s'y gardent en clair, et les fichiers s'enregistrent en clair. Le choix ne vaut que sur cet appareil. Un appareil
+dont les données sont en clair sans que ce choix ait été fait, celui d'une version précédente, n'est pas dit ainsi : rien ne s'y ouvre
+avant de protéger ou de choisir.
 
 ## Clé du profil
 
@@ -407,7 +414,7 @@ confondre avec la **clé du profil**, qui ne se partage pas.
 
 ## Fichier chiffré
 
-Un fichier `.tirelire` : un jeu de données ou un budget JSON que l'on a enregistré, chiffré avec une clé tirée au sort pour lui
+Un fichier `.tirelire` : un jeu de données ou un budget JSON que l'on a enregistré d'un appareil protégé, chiffré avec une clé tirée au sort pour lui
 seul (D107, `docs/format-fichier-chiffre.md`). L'ouvrent le **code de secours** ou la **passkey** du profil qui l'a enregistré, ou
 la **clé** du jeu ; la ligne de commande ne l'ouvre que par celle-ci. À ne pas confondre avec un paquet, qui s'échange et
 que seule la clé du jeu ouvre.

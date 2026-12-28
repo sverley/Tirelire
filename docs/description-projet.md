@@ -1240,3 +1240,13 @@ secours) ; l'entrée `v0.6` du catalogue des versions. Ce qui relie les appareil
 réponse choisie parmi deux : « Oui, deux lignes reliées ». L'autre voie en faisait une seule opération.
 
 Ce qui en est tiré : D88 amendée ; le glossaire (étiquette).
+
+## 28 décembre 2026 · se servir de Tirelire sans protection
+
+En essayant l'APK de la release candidate de la `v0.6` :
+
+> En s'ouvrant, l'appli apk m'a donné un code de récupération à sauver mais ne m'a pas permis d'utiliser une passkey. De plus, je voulais un mode non encrypté or je n'ai pas pu ne pas utiliser le code fourni. Est-ce normal ?
+
+Ce qui en est tiré : D107 amendée, où la protection devient un choix, ce qui remplace « la protection est obligatoire pour tous »
+(26 décembre) ; I7, I12 et C5 ; le glossaire (sans protection, fichier chiffré, approuver) ; l'entrée `v0.6` du catalogue des versions. La
+passkey dans l'APK reste à venir (#902).

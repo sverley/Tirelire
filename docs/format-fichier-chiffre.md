@@ -2,7 +2,7 @@
 
 Aucune donnée réelle ici : les clés et le code de ce document sont inventés (D84).
 
-Le fichier chiffré est ce que l'application enregistre (D107) : un **jeu de données**, le fichier SQLite que décrit
+Le fichier chiffré est ce que l'application enregistre d'un appareil protégé (D107) : un **jeu de données**, le fichier SQLite que décrit
 `format-depot-sqlite.md`, ou un **budget JSON**, que décrit `format-budget-json.md`, tel quel, dans une enveloppe. Ce document
 suffit pour écrire un programme qui en ouvre et en ferme un. Le cœur le fait dans `packages/core/src/fichier-chiffre.ts` ;
 des tests gardent un exemplaire figé, et l'ouvrent par un second programme, écrit d'après ce document.

@@ -118,8 +118,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
 - **Objectif** · le même utilisateur retrouve les mêmes comptes sur son téléphone et son ordinateur,
   modifie sur l'un ou l'autre, même hors ligne, et ne perd rien. Un appareil entre dans le groupe par
   approbation ou par la passkey, un LLM par approbation, et chacun se radie sans toucher aux autres
-  (porteur : « Tout en v0.6 »). Ce que chaque appareil garde, comme ce que l'on en enregistre, ne se lit
-  pas sans sa passkey ou son code (porteur : « Dès la v0.6 »).
+  (porteur : « Tout en v0.6 »). Ce que chaque appareil protégé garde, comme ce que l'on en enregistre, ne se lit
+  pas sans sa passkey ou son code (porteur : « Dès la v0.6 ») ; l'utilisateur peut choisir de se passer de
+  protection, averti de ce que cela veut dire, et changer d'avis (D107, #983).
 - **Usage** · ceux de la `v0.5`, sur plusieurs instances d'un même utilisateur (I8).
 - **Cibles** · Webapp · Chromium sur Android ; Webapp · Chromium sur ordinateur ; Relais PHP seul.
 - **Fin** · quatre conditions :

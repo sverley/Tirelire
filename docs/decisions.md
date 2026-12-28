@@ -96,7 +96,7 @@ cœur reste indépendant.
 ### D08 · Stockage : tables SQLite, un état
 
 Les tables SQLite (sql.js en WebAssembly, persisté dans IndexedDB, chiffré quand l'appareil est
-protégé (D107), exportable en un fichier, chiffré aussi) sont la vérité, et le fichier n'est qu'un état : chaque
+protégé (D107), exportable en un fichier, chiffré alors aussi) sont la vérité, et le fichier n'est qu'un état : chaque
 ligne porte l'horloge de sa dernière écriture, et rien ne garde ce qu'elle a remplacé (D58).
 Suppressions logiques (`deletedAt`) ; ce qui se recalcule ne se stocke pas. Le journal
 d'événements comme stockage, les CRDT génériques et la blockchain ont été examinés et écartés
@@ -3664,13 +3664,22 @@ solde comme de l'argent disponible.
   pairs.
 - **Les étiquettes libres**, qui restent à #298 ; la tolérance entre versions les permet sans casse.
 
-### D107 · Ce que l'appareil garde est chiffré, et s'ouvre par une passkey ou un code de secours
+### D107 · Ce que l'appareil garde est chiffré, et s'ouvre par une passkey ou un code de secours, sauf si l'on choisit de s'en passer
 
 Tout se range par **profil** : ce qu'une personne tient dans l'application, sur un appareil. Un profil chiffre ce
 qu'il garde — les jeux de données, l'état de leur instance, leur liste — avec une clé qui lui est propre, et qui ne sort
 jamais ouverte de l'appareil. Une passkey l'ouvre ; un code de secours aussi, seul là où aucune passkey ne convient
-(C2). C'est obligatoire pour tous (porteur, 26 décembre 2026, #902). Il n'y a ni compte, ni serveur qui vérifie :
-l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
+(C2). Il n'y a ni compte, ni serveur qui vérifie : l'ouverture se fait sur l'appareil, et le code n'y demande aucun
+réseau (D35).
+
+- **Se protéger est un choix**, proposé d'abord. « Je voulais un mode non encrypté or je n'ai pas pu ne pas utiliser le code
+  fourni » (porteur, 28 décembre 2026, #983) : cela remplace « obligatoire pour tous » (26 décembre 2026, #902), et rien
+  d'autre de cette décision. S'en passer se choisit sur l'appareil, une fois lu ce que cela veut dire, et ne vaut que là : ni
+  dans le fichier, ni dans la synchronisation. L'appareil garde alors ses données en clair, sans profil, passkey ni code ; il
+  ne se verrouille pas, un fichier s'y enregistre en clair, et une confirmation simple approuve ou radie. Ce qui part vers un
+  relais ou un autre appareil reste chiffré (I7, D100). Sans ce choix, rien ne s'ouvre ; une clé qui manque ou ne se lit pas
+  n'en est jamais un. On protège, ou l'on retire la protection, dans Réglages : tout passe, ou rien ne change. Écarté : une clé
+  gardée à côté de ce qu'elle chiffre, qui ferait dire chiffrées des données que l'appareil ouvre seul.
 
 - **Plusieurs profils.** Un appareil peut en tenir plusieurs, qui ne se voient pas ; tant qu'il n'y en a qu'un,
   l'application n'en parle pas (I4). Un profil tient de chaque jeu une seule instance ; deux profils qui tiennent le même
@@ -3681,7 +3690,7 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
   ne fait entrer nulle part.
 - **La clé d'un jeu ne chiffre pas ce que l'appareil garde** : elle sert aux échanges, se partage et se change (D100).
   Celle du profil ne se partage pas : deux profils qui tiennent le même jeu ne s'ouvrent pas l'un l'autre.
-- **Un fichier que l'utilisateur enregistre**, jeu de données ou budget JSON, est chiffré aussi, avec une clé propre au
+- **Un fichier que l'utilisateur enregistre** d'un appareil protégé, jeu de données ou budget JSON, est chiffré aussi, avec une clé propre au
   fichier, qu'ouvrent la passkey, le code ou la clé de son jeu ; passkey, code et appareils reliés perdus, il l'est avec
   eux (C5). Un fichier en clair s'ouvre toujours (D30).
 - **La page se verrouille après un délai sans geste** (#906) : 15 minutes, que l'on règle à 1, 5, 15 ou 60 minutes, ou à
@@ -3699,11 +3708,13 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
 protéger ce qui est déjà là (#908) ; les écrans qui font protéger au premier lancement, et ouvrir ensuite à chaque chargement
 de la page, par la passkey ou par le code (#909). Protéger garde aussi, sous le profil, les clés tirées de ses secrets pour
 fermer les fichiers. Au cœur aussi, fermer et ouvrir un fichier enregistré, jeu ou budget, et la ligne de commande qui l'ouvre par
-la clé de son jeu (#940) ; dans la webapp, tout ce qui s'enregistre d'un jeu, budget compris, est chiffré, et les fichiers
+la clé de son jeu (#940) ; dans la webapp, tout ce qu'un appareil protégé enregistre d'un jeu, budget compris, est chiffré, et les fichiers
 s'ouvrent dans les deux formes (#905) ; la page se verrouille après le délai réglé ou sur demande, et la protection se
-refait dans Réglages (#906).
+refait dans Réglages (#906) ; se passer de protection au premier lancement, protéger plus tard, et retirer la protection en une
+transaction (#983). Retirer se refuse, sans rien changer, tant que ce qu'il y a à rendre ne se lit pas en entier, ou qu'une
+autre page n'a pas rendu la main ; une passkey membre d'un jeu y reste, à radier à part.
 
-Un appareil s'approuve et se radie (#925), et chacun de ces deux gestes se confirme par la passkey ou le code
+Un appareil s'approuve et se radie (#925), et, sur un appareil protégé, chacun de ces deux gestes se confirme par la passkey ou le code
 du profil, à chaque fois et sur l'appareil : cela protège d'un appareil laissé ouvert.
 
 La passkey qui protège l'appareil devient membre de chaque jeu relié à un relais, et fait entrer un appareil neuf sans approbation ; elle se
