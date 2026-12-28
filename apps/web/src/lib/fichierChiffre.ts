@@ -1,11 +1,12 @@
 /**
  * Ce que l'application enregistre d'un jeu de données ou d'un budget sort chiffré, dans l'enveloppe `.tirelire` du cœur
- * (D107, #905). C'est la seule voie : `saveFile` (`platform.ts`) ne reçoit d'elle que l'enveloppe, et sans clé rien ne sort.
+ * (D107, #905) ; en clair, tel quel, si cette page est sans chiffrement parce que l'utilisateur l'a choisi (#983). C'est la seule
+ * voie. Sous un profil, `saveFile` (`platform.ts`) ne reçoit d'elle que l'enveloppe, et sans clé rien ne sort.
  * Un paquet entre appareils, déjà chiffré, n'y passe pas. Ouvrir ce que l'utilisateur donne est dans `fichierDonne.svelte.ts`.
  */
 import { fileKeyFromSecret, profileOpeners, sealFile, type FileKey, type ProfileOpener, type ProfileSecrets } from '@tirelire/core';
 import { saveFile } from './platform';
-import { clesDeFichier, profilOuvert, type CleDeFichier } from './profil';
+import { clesDeFichier, profilOuvert, sansChiffrement, type CleDeFichier } from './profil';
 
 const enCle = ({ par, cle }: CleDeFichier): FileKey => (par === 'code' ? { code: cle } : { passkey: cle });
 
@@ -53,6 +54,12 @@ export async function enregistrerChiffre(nom: string, octets: Uint8Array, cles: 
   const ferme = await sealFile(octets, cles);
   // Un type que rien ne connaît : un autre ferait changer la fin du nom sur un téléphone.
   await saveFile(nomChiffre(nom), new TextEncoder().encode(ferme), 'application/octet-stream');
+}
+
+/** Remet à l'utilisateur ce fichier tel quel, si l'appareil est sans chiffrement par choix (#983) ; lève sinon : une clé qui manque ne fait jamais sortir un fichier en clair. */
+export async function enregistrerEnClair(nom: string, octets: Uint8Array): Promise<void> {
+  if (!sansChiffrement()) throw new Error('Cet appareil n’est pas sans chiffrement : rien n’est enregistré en clair.');
+  await saveFile(nom, octets, nom.endsWith('.json') ? 'application/json' : 'application/x-sqlite3');
 }
 
 /** Le nom de ce fichier, une fois chiffré. */

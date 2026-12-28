@@ -1,5 +1,5 @@
 /**
- * Protéger ce que l'appareil garde en clair, ouvrir un profil, en refaire la protection (#906) et en effacer un (#908). Les écrans sont ceux de `verrou.svelte.ts` (#909).
+ * Protéger ce que l'appareil garde en clair, ouvrir un profil, en refaire la protection (#906) et en effacer un (#908) ; se passer de protection, et la retirer (#983). Les écrans sont ceux de `verrou.svelte.ts` (#909).
  *
  * Protéger se fait en une transaction, celle qui change le numéro de la base (`base.ts`) : tout ce qui est en clair en
  * ressort chiffré, sous un profil neuf, ou rien ne change. Le navigateur n'ouvre cette transaction qu'une fois la base
@@ -10,12 +10,18 @@
  * `localStorage` n'est pas dans cette transaction : la saisie qui y était à l'abri est recueillie dans la base, chiffrée,
  * par la transaction ; ce qui reste en clair s'efface après elle, et sinon à l'ouverture suivante du profil. C'est
  * aussi ce qui reprend l'abri d'une page de la version précédente, restée ouverte sans tenir la base.
+ *
+ * Retirer le chiffrement est le chemin inverse, en une transaction aussi : tout ce que le profil garde redevient en clair, avec
+ * le choix de s'en passer et la trace du profil, ou rien ne change. Le numéro de la base ne change pas : les autres pages rendent
+ * d'abord la main de chaque jeu, tout enregistré, et celle qui ne la rend pas fait refuser. La trace empêche ensuite toute page
+ * restée sous ce profil d'y récrire. Les saisies à l'abri sont recueillies dans la base ; les repères de `localStorage`
+ * suivent après, et sinon à l'ouverture suivante.
  */
 import { closeProfileKey, newProfileKey, openProfileKey, profileOpeners, ProfileRefused, uuidv7, type FileKey, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
-import { cles as clesLocales, fermer, lireEnClair, nomDeLaMarque, ouvrir, reprendre, stockage, type Abri } from './abri';
+import { cles as clesLocales, depuisTexte, fermer, lireEnClair, nomDeLaMarque, ouvrir, reprendre, stockage, type Abri } from './abri';
 import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, EtatPlusRecent, openIdb, ouvrirSous } from './base';
 import { clesDeLInstance, JEUX_KEY, lieuDans, lireLeRegistre, lireLInstance, listeDe, nomPropose, PREMIER, type Registre } from './jeux';
-import { adopter, clesRangees, entrer, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, remettreLaCle, tenirLeProfil, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
+import { adopter, AppareilProtege, clesRangees, EFFACE, fermerLesClesDeFichier, lireLesProfils, profilDe, profilOuvert, rangement, rangerSync, relireLeTexte, relireSync, remettreLaCle, RETIREE, SANS_PROTECTION, tenirLeProfil, tenirSansChiffrement, transiger, transigerSur, trouverLeProfil, type Profil } from './profil';
 import { deplacerLesReperes, effacerLesReperes } from './rapport/reperes';
 import { UneSeulePage } from './uneSeulePage';
 
@@ -52,7 +58,7 @@ const lieuEnClair = (id: string) => lieuDans(undefined, id);
 
 // ── Ce qui est en clair ───────────────────────────────────────────────────────────────────────
 
-const EN_CLAIR = /^(?:jeu\/([^/]+)\/)?(ledger\.sqlite|instance\.json|marque)$/;
+const EN_CLAIR = /^(?:jeu\/([^/]+)\/)?(ledger\.sqlite|instance\.json|marque|abris)$/;
 
 /** Le jeu en clair à qui est cette entrée de la base ; `undefined` si elle n'est pas à un jeu en clair. */
 function jeuEnClair(cle: unknown): string | undefined {
@@ -120,7 +126,7 @@ export async function lireLesCopies(): Promise<Copie[]> {
   return clair.jeux.flatMap((id) => {
     const lieu = lieuEnClair(id);
     const fichier = octetsDe(clair.entrees.get(lieu.fichier));
-    const { etat } = reprendre(lieu, { marque: clair.entrees.get(lieu.marque) as string | undefined, octets: fichier ?? new Uint8Array() });
+    const { etat } = reprendre(lieu, { marque: clair.entrees.get(lieu.marque) as string | undefined, octets: fichier ?? new Uint8Array() }, clair.entrees.get(lieu.recueillis));
     const octets = etat?.octets ?? fichier;
     const instance = lireLInstance(etat?.instance ?? clair.entrees.get(lieu.instance));
     return octets ? [{ id, nom: registre?.jeux.find((j) => j.id === id)?.nom ?? '', octets, cles: clesDeLInstance(instance) }] : [];
@@ -149,7 +155,7 @@ function recueillir(magasin: IDBObjectStore, profil: Profil, id: string, abris: 
   const gardes = Array.isArray(deja) ? (deja as unknown[]) : [];
   const lus = gardes.map((g) => ouvrir(profil, g));
   const neufs = abris.filter((a) => !lus.some((l) => l !== 'illisible' && l.le === a.le && l.instance === a.instance));
-  if (neufs.length) magasin.put([...gardes, ...neufs.map((a) => fermer(profil, a))], lieuDans(profil, id).recueillis!);
+  if (neufs.length) magasin.put([...gardes, ...neufs.map((a) => fermer(profil, a))], lieuDans(profil, id).recueillis);
 }
 
 const effacerLocalement = (cles: Iterable<string>) => {
@@ -187,7 +193,7 @@ async function reprendreLeClair(profil: Profil): Promise<void> {
             else if (enClair.has(id) || (Array.isArray(abri?.marques) && abri.marques.some((m) => m !== null && autres.includes(m)))) continue;
             vus.push(cle);
           }
-          for (const [id, a] of aRecueillir) recueillir(magasin, profil, id, a, lues.get(lieuDans(profil, id).recueillis!)?.result);
+          for (const [id, a] of aRecueillir) recueillir(magasin, profil, id, a, lues.get(lieuDans(profil, id).recueillis)?.result);
           rendre({ aEffacer: vus, jeux: [...siens].filter((id) => !enClair.has(id)) });
         } catch (err) {
           annuler(err);
@@ -212,6 +218,7 @@ function chiffrer(magasin: IDBObjectStore, profil: Profil, annuler: (err: unknow
   const r = rangement(profil.id);
   magasin.put(profil.fermee, r.cle);
   magasin.put(profil.fichiers, r.fichiers);
+  magasin.delete(SANS_PROTECTION);
   lireCeQuiEstEnClair(magasin, (clair) => {
     try {
       if (!clair.entrees.size) return;
@@ -227,7 +234,8 @@ function chiffrer(magasin: IDBObjectStore, profil: Profil, annuler: (err: unknow
         }
         const marque = clair.entrees.get(de.marque);
         if (marque !== undefined) magasin.put(marque, vers.marque);
-        const siens = abris.flatMap(({ id: jeu, abri }) => (jeu === id && abri && sApplique(abri, marqueEnClair(id, clair)) ? [abri] : []));
+        const recueillis = clair.entrees.get(de.recueillis);
+        const siens = [...abris.flatMap(({ id: jeu, abri }) => (jeu === id && abri ? [abri] : [])), ...(Array.isArray(recueillis) ? (recueillis as Abri[]) : [])].filter((a) => sApplique(a, marqueEnClair(id, clair)));
         recueillir(magasin, profil, id, siens, undefined);
       }
       for (const cle of clair.entrees.keys()) magasin.delete(cle);
@@ -319,6 +327,189 @@ async function ajouterUnProfil(profil: Profil, seul: boolean): Promise<void> {
 
 /** Les jeux que ces clés rangent sous ce profil. */
 const jeuxDuProfil = (cles: readonly IDBValidKey[], id: string): string[] => [...new Set(cles.flatMap((c) => (profilDe(c) === id && String(c).split('/').length > 3 ? [String(c).split('/')[2]!] : [])))];
+
+// ── Sans chiffrement (#983) ────────────────────────────────────────────────────────────────────
+
+/** L'utilisateur a-t-il choisi de se servir de cet appareil sans chiffrement ? Refuse (`AppareilProtege`) s'il est protégé. */
+export const sansChiffrementChoisie = (): Promise<boolean> =>
+  transiger<boolean>('readonly', undefined, (magasin, { rendre }) => {
+    const choix = magasin.get(SANS_PROTECTION);
+    choix.onsuccess = () => rendre(choix.result !== undefined);
+  });
+
+/** Retient ce choix, et rien d'autre ne change : ce qui est déjà là en clair y reste tel quel. Une autre page a protégé l'appareil : refusé (`DejaProtege`). La page s'en sert ensuite. */
+export async function choisirSansChiffrement(): Promise<void> {
+  try {
+    await transiger<void>('readwrite', undefined, (magasin) => void magasin.put(true, SANS_PROTECTION));
+  } catch (err) {
+    if (err instanceof AppareilProtege) throw new DejaProtege();
+    if (err instanceof AutresPagesOuvertes) throw err;
+    throw new EnregistrementRefuse('votre choix n’est pas retenu, et rien n’a changé', err);
+  }
+  tenirSansChiffrement();
+}
+
+/** La page se sert de ce que l'appareil garde en clair, l'utilisateur l'ayant choisi avant. */
+export async function reprendreSansChiffrement(): Promise<void> {
+  await acheverLeRetrait().catch(() => undefined);
+  tenirSansChiffrement();
+}
+
+/** Retirer le chiffrement ne se peut pas, et rien n'a changé : le message dit pourquoi, et quoi faire. */
+export class RetraitImpossible extends Error {
+  override name = 'RetraitImpossible';
+  constructor(pourquoi: string) {
+    super(`${pourquoi} Vos données restent chiffrées, et rien n’a changé.`);
+  }
+}
+
+/** Ce que rend un déchiffrement, ou le refus qui dit ce qui ne se lit pas. */
+function siCelaSeLit<T>(lire: () => T, pourquoi: () => string): T {
+  try {
+    return lire();
+  } catch (err) {
+    throw err instanceof ProfileRefused ? new RetraitImpossible(pourquoi()) : err;
+  }
+}
+
+/** Dans la transaction : remet en clair tout ce que ce profil garde, ôte le profil, et retient que l'appareil est sans chiffrement. `jeux` : ceux dont la page tient la main. */
+function dechiffrerTout(magasin: IDBObjectStore, profil: Profil, jeux: ReadonlySet<string>, annuler: (err: unknown) => void): void {
+  const r = rangement(profil.id);
+  const toutes = magasin.getAllKeys();
+  toutes.onsuccess = () => {
+    const cles = toutes.result.filter((c): c is string => typeof c === 'string');
+    if (cles.some((c) => ![undefined, profil.id].includes(profilDe(c)))) return annuler(new RetraitImpossible('Une version plus récente de Tirelire garde ici les données de plusieurs personnes : mettez Tirelire à jour.'));
+    if (cles.some((c) => c === JEUX_KEY || jeuEnClair(c) !== undefined))
+      return annuler(new RetraitImpossible('Ce navigateur garde aussi des données non chiffrées, d’avant, que retirer le chiffrement remplacerait. Enregistrez une copie de chacun de vos jeux de données, effacez les données de ce site dans votre navigateur, puis rouvrez vos copies.'));
+    const siens = jeuxDuProfil(cles, profil.id);
+    // Une autre page vient de l'ajouter, et peut s'en servir.
+    if (siens.some((id) => !jeux.has(id))) return annuler(new AutresPagesOuvertes());
+    const siennes = cles.filter((c) => c.startsWith(r.prefixe));
+    const connues = new Set([r.cle, r.fichiers, r.reglages, r.venu, listeDe(profil), ...siens.flatMap((id) => (({ fichier, instance, marque, recueillis }) => [fichier, instance, marque, recueillis])(lieuDans(profil, id)))]);
+    if (siennes.some((c) => !connues.has(c))) return annuler(new RetraitImpossible('Une version plus récente de Tirelire a rangé ici ce que celle-ci ne sait pas remettre en clair : mettez Tirelire à jour.'));
+    const lues = new Map(siennes.map((c) => [c, magasin.get(c)]));
+    [...lues.values()].at(-1)!.onsuccess = () => {
+      try {
+        const gardee = (cle: string) => lues.get(cle)?.result as unknown;
+        const liste = siCelaSeLit(() => relireLeTexte(profil, gardee(listeDe(profil))), () => 'La liste de vos jeux de données ne se lit pas.');
+        const nomDe = (id: string) => {
+          const nom = lireLeRegistre(liste)?.jeux.find((j) => j.id === id)?.nom;
+          return nom ? `Le jeu de données « ${nom} »` : 'Ce jeu de données';
+        };
+        const entrees = new Map<string, unknown>(liste === undefined ? [] : [[JEUX_KEY, liste]]);
+        for (const id of siens) {
+          const [de, vers] = [lieuDans(profil, id), lieuEnClair(id)];
+          const abime = () => `${nomDe(id)} est abîmé : retirez-le d’abord, dans « Jeux de données ».`;
+          if (gardee(de.fichier) !== undefined) entrees.set(vers.fichier, siCelaSeLit(() => relireSync(profil, gardee(de.fichier)), abime));
+          if (gardee(de.instance) !== undefined) entrees.set(vers.instance, siCelaSeLit(() => relireLeTexte(profil, gardee(de.instance)), abime));
+          if (gardee(de.marque) !== undefined) entrees.set(vers.marque, gardee(de.marque));
+          const abris = abrisDuProfil(profil, id, gardee(de.recueillis));
+          if (abris.includes('illisible')) throw new RetraitImpossible(`${nomDe(id)} a une saisie, faite juste avant de fermer, qui ne se lit pas : ouvrez-le, faites-y une modification, puis recommencez.`);
+          const siensAussi = (abris as Abri[]).filter((a) => sApplique(a, nomDeLaMarque(gardee(de.marque) as string | undefined)));
+          if (siensAussi.length) entrees.set(vers.recueillis, siensAussi);
+        }
+        const { texte } = listeEnClair({ jeux: siens, entrees });
+        if (texte !== undefined) entrees.set(JEUX_KEY, texte);
+        for (const [cle, v] of entrees) magasin.put(v, cle);
+        for (const cle of siennes) magasin.delete(cle);
+        magasin.put(RETIREE, r.efface);
+        magasin.put(true, SANS_PROTECTION);
+      } catch (err) {
+        annuler(err);
+      }
+    };
+  };
+}
+
+/** Les saisies de ce jeu que ce profil a mises à l'abri, dans `localStorage` et dans la base. */
+function abrisDuProfil(profil: Profil, id: string, recueillis: unknown): Array<Abri | 'illisible'> {
+  const s = stockage();
+  const locaux = s ? clesLocales(s, lieuDans(profil, id).abri).map((c) => depuisTexte(s.getItem(c) ?? '')) : [];
+  return [...locaux, ...(Array.isArray(recueillis) ? (recueillis as unknown[]) : [])].map((ferme) => ouvrir(profil, ferme));
+}
+
+/**
+ * Retire la protection de cet appareil (#983) : tout ce que ce profil garde redevient en clair, sans qu'un octet en change, et le
+ * profil n'est plus. Refusé — une autre page qui ne rend pas la main (`AutresPagesOuvertes`), ce qui ne se lit pas ou ne se
+ * comprend pas (`RetraitImpossible`), le navigateur qui n'enregistre pas (`EnregistrementRefuse`) —, rien n'a changé.
+ * `tenus`, `fin` : comme pour `proteger`. La page se sert ensuite de l'appareil sans chiffrement.
+ */
+export async function retirerLeChiffrement(profil: Profil, { tenus = [], fin = performance.now() + PATIENCE }: { tenus?: readonly string[]; fin?: number } = {}): Promise<void> {
+  refuserUneProtectionPlusRecente(profil.fermee);
+  const reste = () => Math.max(0, fin - performance.now());
+  const cles = await auPlus(
+    transiger<IDBValidKey[]>('readonly', profil, (magasin, { rendre }) => {
+      const toutes = magasin.getAllKeys();
+      toutes.onsuccess = () => rendre(toutes.result);
+    }),
+    reste(),
+  );
+  const jeux = new Set([PREMIER, ...jeuxDuProfil(cles, profil.id)]);
+  const verrous = [...jeux].map((id) => lieuDans(profil, id).verrou);
+  await enTenantLesJeux(
+    verrous.filter((v) => !tenus.includes(v)),
+    Math.min(PATIENCE_DE_LA_MAIN, reste()),
+    async () => {
+      /** La transaction a commencé : elle va à son terme. Avant, passé `fin`, on y renonce, et elle ne fera rien. */
+      let etat: '' | 'commencee' | 'renonce' = '';
+      const faite = transiger<void>('readwrite', profil, (magasin, { annuler }, manque) => {
+        if (etat === 'renonce') return annuler(new AutresPagesOuvertes());
+        etat = 'commencee';
+        refuserUneProtectionPlusRecente(profil.fermee);
+        if (manque) throw new RetraitImpossible('Votre navigateur a effacé ce que cet appareil gardait : gardez cette page ouverte, et enregistrez une copie de vos données.');
+        dechiffrerTout(magasin, profil, jeux, annuler);
+      });
+      let minuterie: ReturnType<typeof setTimeout> | undefined;
+      const tropTard = new Promise<never>((_, refuser) => {
+        minuterie = setTimeout(() => {
+          if (etat) return;
+          etat = 'renonce';
+          refuser(new AutresPagesOuvertes());
+        }, reste());
+      });
+      try {
+        await Promise.race([faite, tropTard]);
+      } catch (err) {
+        faite.catch(() => undefined);
+        if ([RetraitImpossible, ProfileRefused, EtatPlusRecent, AutresPagesOuvertes].some((c) => err instanceof c)) throw err;
+        throw new EnregistrementRefuse('le chiffrement n’est pas retiré, rien n’a changé et rien n’a été effacé', err);
+      } finally {
+        clearTimeout(minuterie);
+      }
+    },
+  );
+  tenirSansChiffrement();
+  await acheverLeRetrait().catch(() => undefined);
+}
+
+/**
+ * Ce qui reste, hors de la base, des profils dont la protection a été retirée : les repères du Bilan rejoignent leur jeu, et les
+ * abris s'effacent, déjà recueillis, ou d'une page qui ne le pouvait plus. Ce qui a manqué se refait à l'ouverture suivante.
+ */
+async function acheverLeRetrait(): Promise<void> {
+  const retires = await transiger<string[]>('readonly', undefined, (magasin, { rendre }) => {
+    rendre([]);
+    const toutes = magasin.getAllKeys();
+    toutes.onsuccess = () => {
+      const traces = toutes.result.flatMap((c) => (typeof c === 'string' && c.startsWith(EFFACE) ? [{ id: c.slice(EFFACE.length), r: magasin.get(c) }] : []));
+      if (traces.length) traces.at(-1)!.r.onsuccess = () => rendre(traces.flatMap(({ id, r }) => (r.result === RETIREE ? [id] : [])));
+    };
+  });
+  const s = stockage();
+  if (!s) return;
+  for (const id of retires) {
+    const { prefixeLocal, effaceLocal } = rangement(id);
+    try {
+      if (s.getItem(effaceLocal) === null) s.setItem(effaceLocal, RETIREE);
+      sessionStorage.removeItem(`${prefixeLocal}jeu`);
+    } catch {
+      /* la trace de la base suffit à ne rien y récrire */
+    }
+    const siennes = clesLocales(s, prefixeLocal).map((c) => c.slice(prefixeLocal.length).split('/'));
+    for (const jeu of new Set(siennes.map(([jeu]) => jeu!))) deplacerLesReperes(`${prefixeLocal}${jeu}/`, lieuEnClair(jeu).reperes);
+    effacerLocalement(siennes.filter(([, quoi]) => quoi === 'abri').map((c) => prefixeLocal + c.join('/')));
+  }
+}
 
 // ── Ouvrir, effacer ───────────────────────────────────────────────────────────────────────────
 
