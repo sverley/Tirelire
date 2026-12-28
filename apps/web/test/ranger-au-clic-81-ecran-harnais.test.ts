@@ -30,11 +30,14 @@ async function filtre(nom: 'Toutes' | 'Non traitées'): Promise<void> {
   await saisir(s, [...s.options].find((o) => t(o) === nom)!.value);
 }
 
-/** Ouvre la première dépense non traitée et rend son libellé. */
+/** Ouvre la première dépense dont aucune autre opération ne porte le libellé, sans classement, et rend ce libellé. */
 async function ouvrirUneDepense(): Promise<string> {
   await allerA('Opérations');
   await filtre('Toutes');
-  const r = lignes().find((x) => !x.querySelector(':scope > .num.pos'))!;
+  const compte = new Map<string, number>();
+  for (const o of alive(projet().operations)) compte.set(o.label, (compte.get(o.label) ?? 0) + 1);
+  const seule = (x: Element) => compte.get(t(x.querySelector(':scope > button.label strong'))) === 1;
+  const r = lignes().find((x) => !x.querySelector(':scope > .num.pos') && seule(x))!;
   const libelle = t(r.querySelector(':scope > button.label strong'));
   const ouvrir = () => presser(ligne(libelle)!.querySelector<HTMLButtonElement>(':scope > button.label')!);
   await ouvrir();

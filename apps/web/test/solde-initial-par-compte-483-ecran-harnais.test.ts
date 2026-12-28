@@ -212,13 +212,13 @@ describe('[niveau 2] #483 · 5 bis — le solde initial d’une tirelire enregis
     const montre = montrer(projet, b);
     const t = (id: string) => montre.tirelires.find((x) => x.id === id)!;
     expect(t('env-vac').placement).toEqual([]);
-    expect(t('env-vac').openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+    expect(t('env-vac').openingBalances).toEqual([{ accountId: livret, amount: 120000 }]);
     expect(t('neuve').openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
     // La validation écrit le compte retiré, et le montant qui reste sur lui : l'écart se lit au suivi (D38).
     valider(s, projet, b);
     const apres = s.load();
     expect(apres.accounts.find((a) => a.id === livret)!.deletedAt).toBeTruthy();
-    expect(apres.tirelires.find((x) => x.id === 'env-vac')!.openingBalances).toEqual([{ accountId: livret, amount: 40000 }]);
+    expect(apres.tirelires.find((x) => x.id === 'env-vac')!.openingBalances).toEqual([{ accountId: livret, amount: 120000 }]);
     expect(apres.tirelires.find((x) => x.id === 'neuve')!.openingBalances).toEqual([{ accountId: MAIN_ACCOUNT_ID, amount: 30000 }]);
   });
 });

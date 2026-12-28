@@ -34,6 +34,9 @@ async function ouvrirSur(l: Ledger): Promise<void> {
   expect(app.asOf).toBe(JOUR);
 }
 
+/** Un point par série repérée et par tirelire proposée, que l'exemple a depuis #899. */
+const proposees = (l: Ledger, today: string) => readDetectedSeries(l, today).series.length + readTirelireProposals(l, today).proposals.length;
+
 const titres = () => tous('main h2').map(t);
 const texte = () => t(document.querySelector('main'));
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ').trim();
@@ -67,7 +70,7 @@ describe('[niveau 2] #473 · point 1 — trois groupes', () => {
   it('trois lectures dans la liste ; le nombre de points sur « À ajuster » ; le choix ne change pas la date de lecture, et se retrouve (#895)', async () => {
     await ouvrirLExemple();
     await allerAuBilan('Où j’en suis');
-    const n = readToAdjust(app.ledger, app.asOf).count;
+    const n = readToAdjust(app.ledger, app.asOf).count + proposees(app.ledger, app.asOf);
     expect(n, 'l’exemple n’a rien à ajuster : ce test ne vérifie pas le nombre').toBeGreaterThan(0);
     expect(await lecturesDuBilan()).toEqual(['Où j’en suis', `À ajuster · ${n}`, 'Ce qui a été dépensé']);
     expect(lectureAffichee()).toBe('Où j’en suis');
@@ -168,20 +171,21 @@ describe('[niveau 2] #473 · point 3 — À ajuster', () => {
     }
   });
 
-  it('le nombre du bouton : un point par échéance sans réponse, par manque, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement, comptés sur ce que le groupe montre', async () => {
+  it('le nombre du bouton : un point par échéance sans réponse, par manque, par train de vie, par proposition sans réponse, par compte à virement tiré du réel, par écart, par avertissement, par série repérée et par tirelire proposée, comptés sur ce que le groupe montre', async () => {
     await ouvrirLExemple();
     await allerAuBilan('À ajuster');
     const l = projet();
     const reading = { today: app.asOf, count: 4 };
     const echeances = readAlerts(l, reading, ['dueDateShortfall']).filter((a) => a.signaledIn.length > 0 && !a.answer).length;
-    const propositions = readAlerts(l, reading, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut']).filter((a) => !('answer' in a && a.answer)).length;
+    const propositions = readAlerts(l, reading, ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut', 'flowAdjustment']).filter((a) => !('answer' in a && a.answer)).length;
     const manques = tous('main [data-manque-solde]').length;
+    const trainsDeVie = readAlerts(l, reading, ['lifestyle']).length;
     const comptes = tous('main [data-virements-compte]').length;
     const ecartsTitre = tous('main h3').find((x) => t(x) === 'Écarts entre deux comptes');
     const ecarts = ecartsTitre ? tous('.row', ecartsTitre.nextElementSibling!).length : 0;
     const avertissements = tous('main .warnings > div').length;
     expect(comptes, 'l’exemple n’a aucun virement tiré du réel : ce test ne vérifie pas leur compte').toBeGreaterThan(0);
-    const n = echeances + manques + propositions + comptes + ecarts + avertissements;
+    const n = echeances + manques + trainsDeVie + propositions + comptes + ecarts + avertissements + proposees(l, app.asOf);
     expect((await lecturesDuBilan())[1]).toBe(`À ajuster · ${n}`);
   });
 

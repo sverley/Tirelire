@@ -419,7 +419,12 @@ describe('[niveau 0] #528 · 7. entre instances', () => {
     const pq = fait.json();
     await receiveBundleFile(app, readFileSync(pq['bundle'], 'utf8'));
     const session = await relie({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)), verifier: true });
-    const ventilees = (s: LedgerStore) => coeur.liveSubOperations(s.load().subOperations).filter((x) => /LOYER|PRET/.test(coeur.alive(s.load().operations).find((o) => o.id === x.operationId)?.label ?? ''));
+    // Ceux du relevé importé, de novembre : l'exemple porte aussi ceux des mois d'avant.
+    const ventilees = (s: LedgerStore) => {
+      const l = s.load();
+      const lues = new Set(coeur.alive(l.operations).filter((o) => o.date >= '2026-11-05' && /LOYER|PRET/.test(o.label)).map((o) => o.id));
+      return coeur.liveSubOperations(l.subOperations).filter((x) => lues.has(x.operationId));
+    };
     for (const s of [app, session]) {
       const ops = coeur.alive(s.load().operations).filter((o) => o.date >= '2026-11-05' && o.origin === 'imported' && !o.id.startsWith('op-connue'));
       const ids = ops.map((o) => o.id);

@@ -25,6 +25,7 @@ import {
   defaultMainAccount,
   emptyLedger,
   euros,
+  exampleBalancesAtPeriodStart,
   exampleLedger,
   suggestedOrder,
   suggestedTirelire,
@@ -162,13 +163,13 @@ describe('[niveau 2] #336 · 4 — le prélèvement attendu, et lui seul', () =>
 });
 
 describe('[niveau 2] #336 · 5 — chaque tirelire arrive placée comme dans l’exemple, et sans placement sur un compte retiré', () => {
-  it('les réserves sur Livret A, Enfants et loisirs sur Carte enfants, les autres budgets sur le compte principal', () => {
+  it('les réserves sur Livret A — l’épargne de précaution, sur le compte principal aussi —, Enfants et loisirs sur Carte enfants, les autres budgets sur le compte principal', () => {
     const l = valideTelQuel();
     expect(Object.fromEntries(l.tirelires.map((t) => [t.name, t.placement.map((p) => nomDuCompte(l, p.accountId))]))).toEqual({
       'Taxe foncière': ['Livret A'],
       'Assurance auto': ['Livret A'],
       Vacances: ['Livret A'],
-      'Épargne de précaution': ['Livret A'],
+      'Épargne de précaution': ['Livret A', 'principal'],
       Alimentation: ['principal'],
       Essence: ['principal'],
       'Divers et sorties': ['principal'],
@@ -177,14 +178,14 @@ describe('[niveau 2] #336 · 5 — chaque tirelire arrive placée comme dans l�
     });
   });
 
-  it('Livret A retiré : les réserves arrivent sans placement', () => {
+  it('Livret A retiré : les réserves arrivent sans placement, l’épargne de précaution sur le seul compte principal', () => {
     const l = valideTelQuel(['Livret A']);
     expect(l.tirelires.filter((t) => t.placement.length === 0).map((t) => t.name)).toEqual([
       'Taxe foncière',
       'Assurance auto',
       'Vacances',
-      'Épargne de précaution',
     ]);
+    expect(l.tirelires.find((t) => t.name === 'Épargne de précaution')!.placement.map((p) => nomDuCompte(l, p.accountId))).toEqual(['principal']);
   });
 });
 
@@ -238,7 +239,9 @@ describe('#336 · 7 et 10 — validé tel quel, le plan montre l’ordre et son 
       Array.isArray(x) ? x.map(canon) : x && typeof x === 'object' ? Object.fromEntries(Object.entries(x).sort(([a], [b]) => a.localeCompare(b)).map(([k, v]) => [k, canon(v)])) : x;
     const trie = <T>(xs: T[]) => xs.map((x) => JSON.stringify(canon(x))).sort();
     const a = cle(l);
-    const b = cle(exemple);
+    // L'assistant part des soldes du début de la période en cours de l'exemple (#898).
+    const depart = exampleBalancesAtPeriodStart(exemple).tirelires;
+    const b = cle({ ...exemple, tirelires: exemple.tirelires.map((t) => ({ ...t, openingBalances: depart.get(t.id)! })) });
     expect(trie(a.tirelires)).toEqual(trie(b.tirelires));
     expect(trie(a.besoins)).toEqual(trie(b.besoins));
     expect(trie(a.flux)).toEqual(trie(b.flux));
