@@ -1,3 +1,6 @@
+// Harnais d'audit de #948 : niveau 2, hors registre. Tests du codeur retenus.
+// La règle au cœur et par la ligne de commande ; la page et l'écran : `apps/web/test/adresse-948-harnais.test.ts`.
+// Données inventées (D84).
 /** #948 : une seule règle dit quelle adresse l'application appelle — relais, copilote, ligne de commande. */
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { addressProblem, copilotAddressProblem, REFUS_IPV6, relayAddress, relayAddressProblem, setRelayAddress } from '../src/index.js';
@@ -7,7 +10,7 @@ import { RelaisDEssai } from './relais-d-essai.js';
 const ADMISES = ['https://maison.exemple.fr/tirelire', '  https://a.fr  ', 'https://[::1]', 'http://localhost', 'http://localhost:8787/r', 'http://127.0.0.1:1234', 'HTTP://LOCALHOST:1'];
 const MAL_ECRITES = ['https://a b.fr', 'https://a.fr/b c', 'https://a.fr\\b', 'https:\\\\a.fr', 'https:/a.fr', 'https:a.fr', 'http:/localhost', 'http://local\thost'];
 
-describe('[niveau 4] #948 · la règle', () => {
+describe('[niveau 2] #948 · la règle', () => {
   it('1 à 3. relais et copilote admettent et refusent les mêmes adresses', () => {
     for (const a of ADMISES) expect([addressProblem(a), relayAddressProblem(a), copilotAddressProblem(a)], a).toEqual([undefined, undefined, undefined]);
     for (const a of MAL_ECRITES) {
@@ -23,7 +26,7 @@ describe('[niveau 4] #948 · la règle', () => {
   });
 });
 
-describe('[niveau 4] #948 · la ligne de commande', () => {
+describe('[niveau 2] #948 · la ligne de commande', () => {
   let relais: RelaisDEssai;
   beforeEach(async () => {
     relais = await new RelaisDEssai().demarrer();
