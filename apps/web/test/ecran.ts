@@ -119,7 +119,7 @@ export let codeDeSecours = '';
 export type Ouverture = 'application' | 'auVerrou' | 'sansEcrans';
 
 /** La page a fini d'ouvrir ce qu'elle a à montrer. */
-const etablie = () => app.page === 'attente' || (app.page === 'active' && (app.ready || !!app.error || !!app.refused || !!app.aReprendre));
+const etablie = () => !app.verrouillee && (app.page === 'attente' || (app.page === 'active' && (app.ready || !!app.error || !!app.refused || !!app.aReprendre)));
 
 const boutonDuVerrou = (texte: string) => {
   const b = tous<HTMLButtonElement>('main button').find((x) => t(x) === texte);
@@ -133,7 +133,7 @@ export async function donnerLeCode(code: string): Promise<void> {
   await presser(boutonDuVerrou('Ouvrir avec le code'));
 }
 
-/** Protège l'appareil par le code seul s'il ne l'est pas, l'ouvre sinon ; la page est alors dans l'application, et `garde.ts` lit sous son profil. */
+/** Protège l'appareil par le code seul s'il ne l'est pas, l'ouvre sinon, page verrouillée après son délai comprise (#906) ; la page est alors dans l'application, et `garde.ts` lit sous son profil. */
 export async function passerLeVerrou(): Promise<void> {
   if (app.verrou.ecran === 'verrouille') await donnerLeCode(codeDeSecours);
   else {

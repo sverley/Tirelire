@@ -6,6 +6,7 @@
  */
 import { fileKeyFromSecret, openSealedFile, ProfileRefused, readFileKind, SealedFileRefused, type FileKey, type OpenedFile } from '@tirelire/core';
 import { demanderLaPasskey, passkeyPossible } from './passkey';
+import { veille } from './veille.svelte';
 
 const RIEN = 'Rien n’a changé.';
 /** Ce que l'on dit de l'autre sorte de fichier, et où elle s'ouvre. */
@@ -116,6 +117,10 @@ export class FichierDonne {
   }
 
   private async suivre({ kind, bytes }: OpenedFile, enClair: boolean): Promise<void> {
+    const { tour } = this;
+    // Verrouillée entre-temps, la page n'en montre rien et ne demande rien : il se prend une fois ouverte (#906).
+    if (veille.ferme) await veille.quandOuvert();
+    if (tour !== this.tour) return;
     if (kind === (this.attendu === 'dataset' ? 'budget' : 'dataset')) this.avis = AILLEURS[this.attendu];
     else await this.suite(bytes, enClair);
   }

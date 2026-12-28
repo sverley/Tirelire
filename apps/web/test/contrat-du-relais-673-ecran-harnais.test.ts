@@ -5,7 +5,7 @@
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createInvitation, exportBundle, importBundle, LedgerStore, relayRoomAt, sealMessage, setRelayAddress } from '@tirelire/core';
-import { app, ouvrirLApplication, rendu, t } from './ecran';
+import { app, ouvrirLApplication, passerLeVerrou, rendu, t } from './ecran';
 import { relaySync } from '@tirelire/core';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
@@ -102,6 +102,9 @@ describe('[niveau 2] #673 · l’écran Synchronisation', () => {
       await sync(a);
       const retour = Date.now() + 100 * JOUR;
       vi.setSystemTime(retour);
+      // Cent jours sans geste : l'application s'est verrouillée (#906), et s'ouvre de nouveau là où l'on en était.
+      window.dispatchEvent(new Event('focus'));
+      await passerLeVerrou();
       await synchroniser();
       expect(manque()).toEqual([true, false]);
       for (const [jours, dit] of [[89, false], [91, true]] as const) {

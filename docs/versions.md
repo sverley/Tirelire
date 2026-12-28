@@ -131,7 +131,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      (`apps/web/test/protection-909-harnais.test.ts`, au registre aussi sous I4) et celui des fichiers
      chiffrés, au cœur et par la ligne de commande (`packages/core/test/fichier-chiffre-940-harnais.test.ts`,
      au registre sous I7, C8 et I12) et par l'application
-     (`apps/web/test/fichiers-chiffres-905-harnais.test.ts`, au registre sous I7, C5 et C8) ; ceux des appareils et des LLM de confiance :
+     (`apps/web/test/fichiers-chiffres-905-harnais.test.ts`, au registre sous I7, C5 et C8), et celui de la page qui se
+     verrouille et de la protection refaite (`apps/web/test/verrouiller-906-harnais.test.ts`, au registre sous I7, C4 et C5) ; ceux des appareils et des LLM de confiance :
      entrer, radier, revenir en arrière (#921) ;
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,
      y rend au centime les mêmes soldes, plan et rapport que sur le premier, avant et après des

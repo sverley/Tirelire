@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { app, type View } from './lib/state.svelte';
-  import { revealed } from './lib/actions';
+  import { montrerLaCible, revealed } from './lib/actions';
   import { shortDate } from './lib/format';
   import { isNative } from './lib/platform';
   import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
@@ -49,6 +49,12 @@
     { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'jeux', 'wizard', 'importBudget', 'copilot', 'conversation'] },
   ];
 
+  /** « Protection », dans Réglages. */
+  function voirLaProtection() {
+    if (app.view === 'settings') montrerLaCible('data-reglage', 'protection');
+    else app.corriger('settings', undefined, { quoi: 'protection' });
+  }
+
   // Geste « retour » Android : revient à l'écran précédent au lieu de quitter l'appli
   // tant qu'il reste quelque chose dans la pile de navigation (voir `app.go`/`app.back`).
   onMount(() => {
@@ -56,7 +62,9 @@
     let handle: { remove(): void } | undefined;
     import('@capacitor/app').then(({ App: CapacitorApp }) => {
       CapacitorApp.addListener('backButton', () => {
-        if (!app.back()) CapacitorApp.exitApp();
+        // Verrouillée, l'application quitte l'écran sans rien perdre de ce qui était en cours (#906).
+        if (app.verrouillee) void CapacitorApp.minimizeApp();
+        else if (!app.back()) CapacitorApp.exitApp();
       }).then((h) => (handle = h));
     });
     return () => handle?.remove();
@@ -71,6 +79,7 @@
   });
   $effect(() => {
     void app.profondeur;
+    void app.verrouillee;
     untrack(() => navigation?.suivre());
   });
 </script>
@@ -85,21 +94,30 @@
   {/if}
 {/snippet}
 
+<!-- Verrouillée (#906), la page n'a que l'en-tête et l'écran du verrou pour qui regarde, écoute, cherche ou imprime. Ce qui était
+     en cours reste monté dans les « ouvert », caché en entier, et revient tel quel. -->
 <header class="topbar">
-  {#if app.page === 'active' && app.history.length > 0}
-    <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
-  {/if}
+  <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
+    {#if app.page === 'active' && app.history.length > 0}
+      <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
+    {/if}
+  </div>
   <div class="brand"><img src="{import.meta.env.BASE_URL}icon.svg" alt="" /> Tirelire</div>
-  {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
-  <div class="spacer"></div>
-  {#if app.page === 'active'}
-    <label class="small muted">
-      au
-      <input type="date" bind:value={app.asOf} />
-    </label>
-  {/if}
+  <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
+    {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
+    <div class="spacer"></div>
+    {#if app.page === 'active'}
+      <label class="small muted">
+        au
+        <input type="date" bind:value={app.asOf} />
+      </label>
+    {/if}
+  </div>
 </header>
 
+{#if app.verrouillee}<main><Protection /></main>{/if}
+
+<div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
 {#if app.page === 'attente'}
   <main>{@render copieImpossible()}<OuvertAilleurs /></main>
 {:else if app.page === 'protection'}
@@ -181,6 +199,16 @@
         <p style="margin-top:0">Votre dernière saisie, faite juste avant de fermer Tirelire, n’a pas pu être relue : vérifiez qu’elle est là, et refaites-la s’il le faut. Le reste de vos données est intact.</p>
         <div class="actions" style="margin-bottom:0">
           <button class="btn small" onclick={() => (app.abriIllisible = false)}>J’ai vu</button>
+        </div>
+      </div>
+    {/if}
+    {#if app.refaireProposee}
+      <!-- Ouvert par le code alors qu'une passkey ouvre aussi (#906) : dit une fois, sans rien bloquer. -->
+      <div class="card accent" role="status">
+        <p style="margin-top:0"><strong>Vous avez ouvert Tirelire avec le code de secours.</strong> Si votre passkey est perdue, refaites la protection de cet appareil : vous aurez une nouvelle passkey et un nouveau code.</p>
+        <div class="actions" style="margin-bottom:0">
+          <button class="btn small primary" onclick={voirLaProtection}>Voir la protection</button>
+          <button class="btn small" onclick={() => app.ecarterLaProposition()}>Fermer</button>
         </div>
       </div>
     {/if}
@@ -391,3 +419,10 @@
   </nav>
 </div>
 {/if}
+</div>
+
+<style>
+  /* Un simple repère : il ne change rien à la mise en page. Verrouillée, il ôte tout de l'écran, du clavier et de l'impression. */
+  .ouvert { display: contents; }
+  .ouvert[hidden] { display: none; }
+</style>

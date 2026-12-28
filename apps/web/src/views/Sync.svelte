@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { onDestroy, onMount } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { app, LectureInterrompue, RELAIS_ARRETE } from '../lib/state.svelte';
   import { createAnswer, FormatRefused, holdsInvitation, invitationEffect, invitationEffectText, KEY_CHANGE_WARNING, KEY_REPLACED_NOTICE, replacesKey, readAnswer, readInvitation, REFUSAL_MESSAGES, RELAY_ERASE_OFFER, RELAY_STOPPED_TEXT, relayAddressProblem, relayStoppedText, relaySync, runSync, skippedDepositsText, TOO_RECENT_DEPOSIT_TEXT, UNANSWERED_REQUEST_TEXT, type DepositsResult, type DirectReceipt, type SyncResult } from '@tirelire/core';
   import { relire } from '../lib/attente';
+  import { veille } from '../lib/veille.svelte';
   import ChoixRelais from '../lib/ChoixRelais.svelte';
   import { WebRtcPeer } from '../lib/webrtc';
   import { relaisPropose } from '../lib/invitation';
@@ -632,6 +633,7 @@
         if (scanning !== pour || !video) return;
         try {
           const codes = await detector.detect(video);
+          if (scanning !== pour) return;
           if (codes[0]?.rawValue) {
             stopScan();
             if (pour === 'invitation') app.invitationRecue = codes[0].rawValue;
@@ -648,10 +650,14 @@
       };
       void loop();
     } catch (err) {
-      msg = `Caméra indisponible : ${texteDe(err)}`;
+      if (scanning === pour) msg = `Caméra indisponible : ${texteDe(err)}`;
       stopScan();
     }
   }
+  // Verrouillée, la page ne regarde plus rien (#906).
+  $effect(() => {
+    if (veille.ferme) untrack(stopScan);
+  });
   function stopScan() {
     scanning = false;
     stream?.getTracks().forEach((t) => t.stop());

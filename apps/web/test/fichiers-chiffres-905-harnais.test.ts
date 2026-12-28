@@ -75,7 +75,8 @@ describe('[niveau 0] I7 · #905 · tout ce que l’application enregistre est ch
   it('2 · rien ne peut le fermer : rien n’est remis ni daté, cela se dit', async () => {
     await avecPasskey();
     categorie('foyer');
-    ((await import('../src/lib/profil')).profilOuvert() as { fichiers?: unknown }).fichiers = undefined;
+    // Ce que l'appareil garde de ses clés de fichier est abîmé : la page le relit avant de fermer un fichier (#906).
+    contenu().set(`profil/${(await import('../src/lib/profil')).profilOuvert()!.id}/fichiers`, new Uint8Array(3));
     await ecran('Réglages');
     await presser('Enregistrer une copie');
     await ditLaPage('Ce fichier ne s’enregistre pas');

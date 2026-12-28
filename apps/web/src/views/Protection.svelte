@@ -1,25 +1,14 @@
 <script lang="ts">
-  /** Protéger l'appareil au premier lancement, puis l'ouvrir (D107, #909) : ce que la page montre tant qu'aucun profil n'est ouvert. */
+  /** Protéger l'appareil au premier lancement, puis l'ouvrir (D107, #909) : ce que la page montre tant qu'aucun profil n'est ouvert, ou quand elle s'est verrouillée (#906). */
   import { app } from '../lib/state.svelte';
-  import { copierTexte } from '../lib/consigneOrdre';
+  import ChoixDeLaPasskey from '../lib/ChoixDeLaPasskey.svelte';
+  import CodeNeuf from '../lib/CodeNeuf.svelte';
   import NouvelleVersion from '../lib/NouvelleVersion.svelte';
   import SaisieDuCode from '../lib/SaisieDuCode.svelte';
 
   const v = app.verrou;
   const occupe = $derived(v.occupe !== '');
   const donnees = $derived(v.copies.length > 0);
-
-  let copie = $state<'' | 'copie' | 'echec'>('');
-  let montre = $state<HTMLElement | undefined>(undefined);
-  async function copierLeCode() {
-    copie = (await copierTexte(v.code)) ? 'copie' : 'echec';
-    if (copie === 'echec' && montre) window.getSelection()?.selectAllChildren(montre);
-  }
-
-  const soumettre = (faire: () => unknown) => (e: SubmitEvent) => {
-    e.preventDefault();
-    void faire();
-  };
 </script>
 
 {#if v.ecran === 'verrouille'}
@@ -41,31 +30,7 @@
       <p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles. Cet écran paraît parce que cette version de Tirelire les protège sur l’appareil, ce que les précédentes ne faisaient pas.</p>
     </div>
   {/if}
-  {#if v.sansPasskey}
-    <p>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</p>
-    {#if v.sansPasskey.raison === 'page'}
-      <p>D’ici, Tirelire ne peut pas demander de passkey : ce navigateur ou cette application ne le permet pas. Un code de secours protégera donc cet appareil à lui seul.</p>
-    {:else}
-      <p>Cette passkey ne donne pas à Tirelire de quoi protéger vos données : l’appareil ou le gestionnaire qui la garde ne le permet pas. Un code de secours protégera donc cet appareil à lui seul.</p>
-      {#if v.sansPasskey.aRetirer}
-        <p>Elle ne servira à rien : vous pouvez la retirer de vos passkeys, où elle se trouve sous le nom <strong class="nom">{v.sansPasskey.aRetirer}</strong></p>
-      {/if}
-    {/if}
-    <div class="actions"><button class="btn primary" onclick={() => v.montrerLeCode()}>Continuer avec un code</button></div>
-  {:else}
-    <p>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre. Une passkey le fait du même geste que votre téléphone ou votre ordinateur : l’empreinte, le visage ou le code de l’appareil.</p>
-    <p class="small muted">Votre appareil peut vous la demander deux fois de suite&nbsp;: pour la créer, puis pour la donner à Tirelire. Elle reste chez vous, et rien n’en est envoyé.</p>
-    <div class="actions">
-      {#if v.echoue === 'choisir'}
-        <button class="btn primary" onclick={() => v.choisir()} disabled={occupe}>Recommencer</button>
-        <button class="btn" onclick={() => v.creer()} disabled={occupe}>Créer ma passkey</button>
-      {:else}
-        <button class="btn primary" onclick={() => v.creer()} disabled={occupe}>{v.echoue ? 'Recommencer' : 'Créer ma passkey'}</button>
-        <button class="btn" onclick={() => v.choisir()} disabled={occupe}>Choisir une passkey déjà faite pour Tirelire</button>
-      {/if}
-      {#if v.echoue}<button class="btn" onclick={() => v.montrerLeCode()} disabled={occupe}>Protéger par un code seul</button>{/if}
-    </div>
-  {/if}
+  <ChoixDeLaPasskey {v}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
 {:else if v.ecran === 'code'}
   <h1>Gardez votre code de secours</h1>
   <p>
@@ -76,23 +41,9 @@
     {/if}
     <strong>Il ne se montrera plus.</strong>
   </p>
-  <!-- Un gestionnaire de mots de passe garde ce formulaire : l'identifiant, puis le code, comme il remplira l'écran verrouillé. -->
-  <form onsubmit={soumettre(() => v.garder())}>
-    <div class="code num" bind:this={montre}>{#each v.code.split('-') as groupe, i}{#if i}-<wbr />{/if}<span>{groupe}</span>{/each}</div>
-    <input class="cache" type="text" name="username" autocomplete="username" value={v.nom} readonly tabindex="-1" aria-hidden="true" />
-    <input class="cache" type="password" name="password" autocomplete="new-password" value={v.code} readonly tabindex="-1" aria-hidden="true" />
-    <div class="actions"><button class="btn" type="button" onclick={copierLeCode}>Copier le code</button></div>
-    {#if copie}
-      <p class="small" class:neg={copie === 'echec'} role="status">{copie === 'copie' ? 'Code copié.' : 'Rien n’a été copié : le code est sélectionné, copiez-le à la main.'}</p>
-    {/if}
-    <ul class="small">
-      <li>Gardez-le dans votre gestionnaire de mots de passe, ou écrit sur un papier rangé ailleurs que cet appareil.</li>
-      <li>Il ouvre aussi les fichiers que vous enregistrerez depuis cet appareil : ils seront chiffrés.</li>
-      <li>Ne le donnez à personne : qui l’a peut ouvrir cet appareil et ces fichiers.</li>
-      <li>{v.avecPasskey ? 'Passkey et code perdus' : 'Ce code perdu'}, ce que garde cet appareil est perdu, sauf sur un autre appareil relié. Une copie enregistrée d’ici ne s’ouvrirait plus, elle aussi, que sur un autre appareil relié au même jeu de données.</li>
-    </ul>
-    <div class="actions"><button class="btn primary" type="submit" disabled={occupe}>J’ai gardé ce code</button></div>
-  </form>
+  <CodeNeuf {v}>
+    <li>{v.avecPasskey ? 'Passkey et code perdus' : 'Ce code perdu'}, ce que garde cet appareil est perdu, sauf sur un autre appareil relié. Une copie enregistrée d’ici ne s’ouvrirait plus, elle aussi, que sur un autre appareil relié au même jeu de données.</li>
+  </CodeNeuf>
   {#if v.occupe === 'protection'}<p class="muted" role="status">Tirelire protège cet appareil…</p>{/if}
 {:else if v.ecran === 'copie'}
   <h1>Protéger vos données</h1>
@@ -107,6 +58,30 @@
   {#if v.occupe === 'protection'}<p class="muted" role="status">Tirelire protège vos données…</p>{/if}
 {:else}
   <h1>Tirelire est verrouillé</h1>
+  {#if v.raison}
+    <p role="status">
+      {#if v.raison.quoi === 'delai'}
+        {v.raison.minutes === 1 ? 'Une minute a passé' : `${v.raison.minutes} minutes ont passé`} sans geste de votre part.
+      {:else if v.raison.quoi === 'horloge'}
+        L’heure de cet appareil a reculé : Tirelire ne sait plus depuis quand vous êtes parti.
+      {:else}
+        Vous avez demandé à le verrouiller.
+      {/if}
+      Une fois ouvert, vous retrouverez ce qui était en cours.
+    </p>
+    {#if app.enregistrementRefuse || app.copieGardee}
+      <div class="card warn" role="alert">
+        <p style="margin:0">
+          <strong>Des modifications ne sont pas enregistrées.</strong>
+          {#if app.enregistrementRetenu}
+            Gardez cette page ouverte, et fermez les autres pages de Tirelire : l’une d’elles les fait attendre.
+          {:else}
+            Gardez cette page ouverte : la fermer les perdrait. Ouvrez Tirelire pour en enregistrer une copie.
+          {/if}
+        </p>
+      </div>
+    {/if}
+  {/if}
   {#if v.parPasskey}
     <p>Ouvrez-le avec votre passkey, ou avec le code de secours de cet appareil.</p>
     <div class="actions"><button class="btn primary" onclick={() => v.ouvrirParPasskey()} disabled={occupe}>Ouvrir avec ma passkey</button></div>
@@ -133,10 +108,5 @@
   ul { margin: 0 0 12px; padding-left: 20px; }
   li { margin-bottom: 6px; }
   .nom { overflow-wrap: anywhere; }
-  .code { font-size: 20px; font-weight: 600; line-height: 1.7; padding: 12px 14px; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; user-select: all; -webkit-user-select: all; }
-  .code span { white-space: nowrap; }
-  /* Présents pour le gestionnaire de mots de passe, qui ignore ce qui n'est pas affiché ; hors de la vue et de la tabulation. */
-  .cache { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
-  form { position: relative; }
   summary { padding: 11px 0; cursor: pointer; }
 </style>

@@ -19,11 +19,15 @@ porte de vraies données, pour qu'elle vienne sans migration cassante, est dans 
 dans D100.
 
 **La protection de l'appareil** est dans D107. Elle se fait au premier lancement, et chaque
-chargement de la page demande la passkey ou le code ; les fichiers que l'application enregistre sont chiffrés.
+chargement de la page demande la passkey ou le code, comme un délai sans geste ; les fichiers que l'application enregistre sont chiffrés.
 Elle vise un appareil volé, éteint ou verrouillé, et un profil de navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
 fichiers enregistrés en clair avant elle ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
 disque. Entre deux profils d'un même appareil, elle vaut ce que vaut l'endroit où chacun garde sa passkey et son code :
 qui déverrouille le téléphone peut se servir des passkeys qu'il garde.
+Verrouillée après son délai, la page n'affiche rien, mais sa mémoire garde ce qui était ouvert ; seule la fermeture
+l'efface. Refaire la protection ne reprend pas une copie du stockage faite avant : les anciens l'ouvrent encore, et ce
+qu'ils en tirent lirait aussi une copie faite après. Qui craint une telle copie, avec son ancien code, efface l'appareil
+et repart d'un appareil relié ou d'un fichier.
 
 **Contraintes.** I7 : rien ne sort sans relais ni copilote, et seulement chiffré
 avec un relais ; ce que le copilote fait partir est dans D103. I8 : les instances qui

@@ -346,6 +346,13 @@ Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, 
 sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
 LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5).
 
+## Verrouiller l'application
+
+Cacher tout ce qu'une page de l'application montre, jusqu'à ce que la **passkey** ou le **code de secours** ouvre de
+nouveau le **profil** : après un délai sans geste, ou sur demande (D107). Ce qui était en cours se retrouve ensuite ; une
+page qui se charge, elle, n'a encore rien ouvert. Les textes disent « Tirelire est verrouillé ». À ne pas confondre avec
+une opération *verrouillée*, que l'utilisateur a classée ou rapprochée lui-même (D22).
+
 ## Jeu de données
 
 Ce qu'un groupe de personnes tient ensemble — un foyer, une colocation, des amis en vacances —, sous une
