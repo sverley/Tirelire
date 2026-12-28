@@ -4,6 +4,7 @@
  */
 import type { Page } from 'puppeteer-core';
 import type { ProfileSecret } from '@tirelire/core';
+import { secretDe } from '../harnais';
 import { aEcrire, profilDuBrut, regarder, type Brut } from '../garde';
 
 /** Des octets, en ce que `evaluate` sait passer. */
@@ -40,8 +41,8 @@ export async function stockageBrut(page: Page): Promise<Brut & { version: number
   return { version, base: new Map((base as Array<[string, Passe]>).map(([c, v]) => [c, depuis(v)])), local: local as Record<string, string> };
 }
 
-/** Ce que cette page garde ; `secret`, celui de son profil si l'appareil est protégé. */
-export async function gardeDe(page: Page, secret?: ProfileSecret) {
+/** Ce que cette page garde ; `secret`, celui de son profil si l'appareil est protégé : le code par lequel la page est passée, sinon à donner. */
+export async function gardeDe(page: Page, secret = secretDe(page)) {
   const brut = await stockageBrut(page);
   return regarder(brut, secret && (await profilDuBrut(brut, secret)));
 }
@@ -74,7 +75,7 @@ export async function ecrireBrut(page: Page, entrees: Array<[string, unknown]>):
 }
 
 /** Change ce que cette page garde d'un jeu, comme une autre page l'aurait fait. */
-export async function poserDansLaPage(page: Page, donne: Parameters<typeof aEcrire>[2], id = 'premier', secret?: ProfileSecret): Promise<void> {
+export async function poserDansLaPage(page: Page, donne: Parameters<typeof aEcrire>[2], id = 'premier', secret: ProfileSecret | undefined = secretDe(page)): Promise<void> {
   const profil = secret && (await profilDuBrut(await stockageBrut(page), secret));
   await ecrireBrut(page, aEcrire(profil, id, donne));
 }

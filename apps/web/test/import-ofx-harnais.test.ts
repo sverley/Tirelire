@@ -292,11 +292,7 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
           .filter((o) => o.date >= '2026-10-01')
           .map((o) => JSON.stringify(o, Object.keys(o).sort()))
           .sort();
-      const regle = () => {
-        app.store.upsert('automations', { id: 'auto-supermarche-443', name: 'Supermarché', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim' }, rank: 'm' } as never);
-        app.reload();
-      };
-      // Principal : un achat classé par l'automatisme, un virement vers le Livret A, deux achats identiques du même jour.
+      // Principal : un achat classé par l'automatisme « Courses » de l'exemple (#899), un virement vers le Livret A, deux achats identiques du même jour.
       // Le virement porte le libellé de l'ordre de l'exemple vers le Livret A : sa destination est connue, il s'apparie (#488, point 2).
       const courant: string[][] = [
         ['20261001', '-85.40', 'CARTE X1234 01/10 SUPERMARCHE LYON', 'CARTE X1234 01/10 SUPERMARCHE LYON FACTURE 12'],
@@ -315,7 +311,6 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       ].join('\r\n');
 
       await ouvrirImport({ livret: true });
-      regle();
       await choisir('releve.ofx', ofx([{ acct: NUMERO, ops: courant }, { acct: NUMERO_LIVRET, ops: livret }]));
       await cliquer('Vérifier les doublons');
       await cliquer('Importer 4 opérations');
@@ -324,7 +319,6 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       const parOfx = operationsDeLaBase();
 
       await ouvrirImport({ livret: true });
-      regle();
       await choisir('releve.csv', csv);
       expect(tous<HTMLSelectElement>('main select').filter((s) => s.value === 'acc-principal' || s.value === 'acc-livret').length, 'le CSV rattache aussi ses comptes par leur numéro').toBe(2);
       await cliquer('Vérifier les doublons');

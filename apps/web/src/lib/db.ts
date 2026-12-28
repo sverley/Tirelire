@@ -58,6 +58,13 @@ export class OuvertureRefusee extends Error {
   }
 }
 
+const chargerSqlJs = () => initSqlJs({ locateFile: () => wasmUrl });
+
+/** Charge ce qui ouvre un fichier, avant qu'on en ait besoin : protéger et ouvrir ne demandent ensuite rien au site (#909). Que cela échoue se dira à l'ouverture. */
+export function preparer(): void {
+  chargerSqlJs().catch(() => undefined);
+}
+
 /** Ce que cette page sait d'un jeu. */
 interface Suivi {
   /** La marque de l'état qu'elle a lu ou écrit en dernier ; absente de ce qu'une version d'avant #593 a enregistré. */
@@ -184,6 +191,8 @@ export interface OpenedStore {
   mettreALAbri: () => boolean;
   /** Le navigateur a-t-il refusé le dernier enregistrement, des modifications restant à enregistrer (#594) ? */
   refuse: () => boolean;
+  /** Ce refus n'est-il qu'une attente : une autre page ne rend pas la base (#909) ? `abri` : ce qui reste à enregistrer est à l'abri ; `page` : dans cette page seulement. */
+  retenue: () => 'abri' | 'page' | undefined;
   /** Enregistre ce qui ne l'est pas encore, s'il y en a ; rejette si ce n'est pas possible. */
   vider: () => Promise<void>;
   /**
@@ -214,7 +223,7 @@ export interface OpenedStore {
  * Un fichier refusé ne remplace rien : l'erreur `OuvertureRefusee` le rend, et rien n'est écrit. Le
  * fichier importé est vérifié en entier, et ce qui lui manque et se déduit se complète (#198).
  *
- * `surEtatPlusRecent` est appelée quand l'enregistrement qui suit un changement se refuse (#593) ;
+ * `surEtatPlusRecent` est appelée, avec ce refus, quand l'enregistrement qui suit un changement se refuse (#593) ;
  * `surEnregistrement`, après chaque essai d'enregistrement : `refuse` dit alors où l'on en est (#594).
  * `instanceTenue` est l'état de l'instance que la page tient déjà, plus à jour que l'enregistré. `lieu` : le jeu
  * à ouvrir, le premier si rien n'est dit. `convertir` : l'utilisateur demande à ouvrir ce que la version précédente
@@ -224,7 +233,7 @@ export interface OpenedStore {
  */
 export async function openStore(
   contenu?: Uint8Array | ((store: LedgerStore) => void),
-  surEtatPlusRecent: () => void = () => undefined,
+  surEtatPlusRecent: (err: unknown) => void = () => undefined,
   surEnregistrement: () => void = () => undefined,
   instanceTenue?: InstanceState,
   lieu: Lieu = lieuDe(PREMIER),
@@ -232,7 +241,7 @@ export async function openStore(
 ): Promise<OpenedStore> {
   const suivi = suiviDe(lieu);
   const bytes = typeof contenu === 'function' ? undefined : contenu;
-  const sqlJs = await initSqlJs({ locateFile: () => wasmUrl });
+  const sqlJs = await chargerSqlJs();
   const dernierEtat = await lireLEtat(lieu);
   // Un nouveau contenu remplace l'état que cette page a lu, pas un autre.
   if (!contenu) suivi.marque = dernierEtat.marque;
@@ -404,7 +413,7 @@ export async function openStore(
       console.error('Sauvegarde impossible', err);
     });
   const deSoiMeme = () => {
-    enregistrer().catch(() => surEtatPlusRecent());
+    enregistrer().catch(surEtatPlusRecent);
   };
   /** Réessaie ce que le navigateur a refusé, page visible seulement (C6) ; cachée, elle réessaie en redevenant visible. */
   const reessayer = () => {
@@ -488,6 +497,7 @@ export async function openStore(
     },
     mettreALAbri,
     refuse,
+    retenue: () => (refuse() && retenue ? (abrites === changements ? 'abri' : 'page') : undefined),
     vider,
     suspendre: async ({ siBesoin = false } = {}) => {
       suspendu = true;
@@ -554,7 +564,7 @@ export interface Contenu {
 }
 
 async function enMemoire<T>(octets: Uint8Array | undefined, lire: (store: LedgerStore) => T): Promise<T> {
-  const sqlJs = await initSqlJs({ locateFile: () => wasmUrl });
+  const sqlJs = await chargerSqlJs();
   const store = await LedgerStore.create({ sqlJs, ...(octets ? { bytes: octets, verifier: true } : {}) });
   try {
     return lire(store);

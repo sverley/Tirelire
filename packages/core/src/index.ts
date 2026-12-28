@@ -65,6 +65,7 @@ export {
 export { beginGroupThroughRelay, inviteThroughRelay, pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
 export { entryNumber } from './nombre.js';
 export * from './cle-profil.js';
+export * from './fichier-chiffre.js';
 export { announceKeyChange, delaiDuDepot, eraseRelayDeposits, RELAY_FULL_TEXT, RelayRoomClosed, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';

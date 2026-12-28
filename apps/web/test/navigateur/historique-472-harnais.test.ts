@@ -30,7 +30,8 @@ function projet(): Ledger {
   ]);
   l = applyPatchToLedger(l, w.patch);
   l = { ...l, shortfallAnswers: [...l.shortfallAnswers, w.answer] };
-  l.automations.push({ id: 'auto-courses', name: 'Courses du supermarché, un nom assez long pour la ligne', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } });
+  // Celui-ci seul : l'exemple a les siens depuis #899.
+  l.automations = [{ id: 'auto-long', name: 'Courses du supermarché, un nom assez long pour la ligne', rank: 'm', selection: { labelPattern: 'SUPERMARCHE' }, action: { categoryId: 'cat-alim', state: 'reconcile' } }];
   return l;
 }
 

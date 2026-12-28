@@ -13,7 +13,8 @@ import { ECARTS, inscrit, type Ecart } from './ecarts.js';
 import { differences, lire, type Executer, type Lectures } from './lectures.js';
 import { PUBLIES, type Publies, type Retiree } from './publies.js';
 
-export type Genre = 'fichier' | 'budget';
+export type Genre = 'fichier' | 'budget' | 'enveloppe';
+const GENRES = ['fichier', 'budget', 'enveloppe'] as const;
 /** Le code d'une version : son cœur et sa ligne de commande. */
 export interface Code extends CodeDuFormat {
   executer: Executer;
@@ -25,11 +26,12 @@ export type Lecteur = (nom: string) => Uint8Array | undefined;
 export const FICHIERS: Record<Genre, readonly string[]> = {
   fichier: ['projet.sql', 'instance.json', 'paquet.json', 'cle.txt', 'lectures.json', 'format.json'],
   budget: ['budget.json', 'lectures.json', 'format.json'],
+  enveloppe: ['jeu.tirelire', 'budget.tirelire', 'cles.json'],
 };
-const NUMERO = { fichier: 'FORMAT_VERSION (src/schema.ts)', budget: 'BUDGET_JSON_VERSION (src/budget-json.ts)' } as const;
+const NUMERO = { fichier: 'FORMAT_VERSION (src/schema.ts)', budget: 'BUDGET_JSON_VERSION (src/budget-json.ts)', enveloppe: 'SEALED_FILE_VERSION (src/fichier-chiffre.ts)' } as const;
 const OUTIL = 'test/formats-publies/ecrire-reference.mjs';
 const MODE = 'docs/format-depot-sqlite.md, « Les références des formats publiés »';
-const DU = { fichier: 'du fichier', budget: 'du budget JSON' } as const;
+const DU = { fichier: 'du fichier', budget: 'du budget JSON', enveloppe: 'du fichier chiffré' } as const;
 
 export const surLeDisque: Lecteur = (nom) => {
   try {
@@ -45,7 +47,7 @@ const texte = (o: Uint8Array | undefined, nom: string): string => {
 };
 export const jsonDe = <T>(lecteur: Lecteur, nom: string): T => JSON.parse(texte(lecteur(nom), nom)) as T;
 
-const numeroDuCode = (code: CodeDuFormat, genre: Genre) => (genre === 'fichier' ? code.schema.FORMAT_VERSION : code.coeur.BUDGET_JSON_VERSION);
+const numeroDuCode = (code: CodeDuFormat, genre: Genre) => ({ fichier: code.schema.FORMAT_VERSION, budget: code.coeur.BUDGET_JSON_VERSION, enveloppe: code.coeur.SEALED_FILE_VERSION })[genre];
 const rang = (p: Publies, nom: string) => p.versions.findIndex((v) => v.nom === nom);
 const verrouPose = (p: Publies) => rang(p, p.verrou) >= 0;
 const publiesDepuis = (p: Publies, nom: string, genre: Genre) => p.versions.slice(Math.max(rang(p, nom), 0)).flatMap((v) => v[genre] ?? []);
@@ -54,7 +56,7 @@ const publiesDepuis = (p: Publies, nom: string, genre: Genre) => p.versions.slic
 function retraitRefuse(p: Publies, r: Retiree): string | undefined {
   if (r.par === p.verrou || (verrouPose(p) && !(rang(p, r.par) >= 0 && rang(p, r.par) < rang(p, p.verrou)))) return `à partir de la ${p.verrou}, aucune référence publiée ne se retire`;
   if (!/^#\d+$/.test(r.issue) || !r.raison.trim()) return 'un retrait dit l’issue qui le décide et sa raison';
-  const publieDepuis = (nom: string) => (['fichier', 'budget'] as const).some((g) => publiesDepuis(p, nom, g).some((n) => r.reference === `${g}-${n}`));
+  const publieDepuis = (nom: string) => GENRES.some((g) => publiesDepuis(p, nom, g).some((n) => r.reference === `${g}-${n}`));
   if (!publieDepuis(p.premiere)) return `ce n’est pas la référence d’un format publié depuis la ${p.premiere}`;
   if (rang(p, r.par) >= 0 && publieDepuis(r.par)) return `la ${r.par}, ou une version d’après, publie encore ce format`;
   return undefined;
@@ -78,6 +80,7 @@ function ecartsDeFormat(garde: Format, duCode: Format): string[] {
 async function encoreOuvert({ coeur }: CodeDuFormat, sqlJs: SqlJsStatic, reference: string): Promise<boolean> {
   const [genre, n] = reference.split('-') as [Genre, string];
   if (genre === 'budget') return Number(n) === coeur.BUDGET_JSON_VERSION;
+  if (genre === 'enveloppe') return Number(n) <= coeur.SEALED_FILE_VERSION;
   const db = new sqlJs.Database();
   db.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('format', 'tirelire'), ('format_version', '${n}'), ('format_min', '${n}')`);
   const verdict = await coeur.verifierFichier(db.export(), { sqlJs });
@@ -89,7 +92,7 @@ async function encoreOuvert({ coeur }: CodeDuFormat, sqlJs: SqlJsStatic, referen
 export async function verifierLesReferences(code: CodeDuFormat, sqlJs: SqlJsStatic, { publies = PUBLIES, lecteur = surLeDisque }: { publies?: Publies; lecteur?: Lecteur } = {}): Promise<string[]> {
   const problemes: string[] = [];
   const connus = new Set<string>();
-  for (const genre of ['fichier', 'budget'] as const) {
+  for (const genre of GENRES) {
     const n = numeroDuCode(code, genre);
     const doivent = dues(publies, code, genre);
     for (const format of new Set([...publies.versions.flatMap((v) => v[genre] ?? []), n])) {
@@ -111,6 +114,8 @@ export async function verifierLesReferences(code: CodeDuFormat, sqlJs: SqlJsStat
           problemes.push(`${nom} a changé : la référence d’un format publié par la ${par.join(', la ')} ne se réécrit pas. Remettez ce fichier tel qu’il était ; un écart voulu s’inscrit dans ecarts.ts.`);
       }
     }
+    // Le fichier chiffré n'a rien à décrire : c'est l'ouvrir qui le vérifie (`relireLesFichiersChiffres`).
+    if (genre === 'enveloppe') continue;
     let garde: Format;
     try {
       garde = jsonDe<Format>(lecteur, `${genre}-${n}/format.json`);
@@ -229,5 +234,69 @@ export async function relire(code: Code, sqlJs: SqlJsStatic, { publies = PUBLIES
     store.close();
   }
   for (const e of ecarts) if (relues.has(e.reference) && !constates.has(e)) problemes.push(`ecarts.ts dit un écart qui ne se constate plus : ${e.reference} · ${e.lecture} · ${e.ou} (${e.issue}). Retirez-le.`);
+  return problemes;
+}
+
+/** Ce qui ouvre une référence chiffrée, tout inventé (D84), et les références en clair que ses deux fichiers portent. */
+export interface ClesDeReference {
+  code: string;
+  /** Le secret d'une passkey, en base64url. */
+  passkey: string;
+  /** La clé du jeu. */
+  jeu: string;
+  contenu: { fichier: number; budget: number };
+}
+
+/**
+ * Chaque référence chiffrée due (#940) s'ouvre par chacune de ses trois serrures, et rend ce que rend la référence en clair de
+ * ce qu'elle porte : les lignes et les chiffres du jeu, et le budget. Un format qu'elle porte et que ce code n'ouvre plus se dit par
+ * `relire`, sur la référence en clair.
+ */
+export async function relireLesFichiersChiffres({ coeur, ...reste }: Code, sqlJs: SqlJsStatic, { publies = PUBLIES, lecteur = surLeDisque, ecarts = ECARTS }: { publies?: Publies; lecteur?: Lecteur; ecarts?: readonly Ecart[] } = {}): Promise<string[]> {
+  const problemes: string[] = [];
+  const comparer = (ou: string, reference: string, lecture: string, avant: unknown, apres: unknown) => {
+    for (const d of differences(avant, apres, { exact: lecture === 'lignes' }))
+      if (!inscrit(ecarts, reference, lecture, d)) problemes.push(`${ou} · ${lecture} · ${d.ou} : ${JSON.stringify(d.avant)} dans ${reference}, ${JSON.stringify(d.apres)} une fois ouvert.`);
+  };
+  const chiffres = async (ou: string, reference: string, octets: Uint8Array) => {
+    const { luLe, lectures } = jsonDe<Lectures>(lecteur, `${reference}/lectures.json`);
+    const lu = await lire(octets, reste.executer, luLe, Object.fromEntries(Object.entries(lectures).map(([nom, l]) => [nom, l.commande])));
+    for (const [nom, { rendu }] of Object.entries(lectures)) comparer(ou, reference, nom, rendu, lu.lectures[nom]!.rendu);
+  };
+  for (const n of dues(publies, { coeur, ...reste }, 'enveloppe')) {
+    if (FICHIERS.enveloppe.some((f) => !lecteur(`enveloppe-${n}/${f}`))) continue; // dit par `verifierLesReferences`
+    const { code, passkey, jeu, contenu } = jsonDe<ClesDeReference>(lecteur, `enveloppe-${n}/cles.json`);
+    const cles = { code: { code: coeur.fileKeyFromSecret({ code }) }, passkey: { passkey: coeur.fileKeyFromSecret({ passkey: new Uint8Array(Buffer.from(passkey, 'base64url')) }) }, jeu: { jeu } };
+    for (const [nom, sorte] of [['jeu.tirelire', 'dataset'], ['budget.tirelire', 'budget']] as const) {
+      const ou = `${quiAPublie(publies, 'enveloppe', n).join(', ') || 'le code du moment'} (enveloppe-${n}/${nom})`;
+      const ouverts: Uint8Array[] = [];
+      for (const [par, cle] of Object.entries(cles)) {
+        try {
+          const { kind, bytes } = await coeur.openSealedFile(lecteur(`enveloppe-${n}/${nom}`)!, [cle]);
+          if (kind !== sorte) throw new Error(`il porte autre chose (${kind}).`);
+          ouverts.push(bytes);
+        } catch (e) {
+          problemes.push(`${ou} ne s’ouvre pas par la serrure « ${par} » : ${(e as Error).message}`);
+        }
+      }
+      const [bytes, ...autres] = ouverts;
+      if (!bytes) continue;
+      if (autres.some((o) => !Buffer.from(o).equals(bytes))) problemes.push(`${ou} ne rend pas les mêmes octets par chaque serrure.`);
+      if (sorte === 'dataset') {
+        comparer(ou, `fichier-${contenu.fichier}`, 'lignes', lignesDe(sqlJs, fichierDe(sqlJs, contenu.fichier, undefined, lecteur)), lignesDe(sqlJs, bytes));
+        if ((await coeur.verifierFichier(bytes, { sqlJs })).ouvre) await chiffres(ou, `fichier-${contenu.fichier}`, bytes);
+      } else {
+        const budget = JSON.parse(new TextDecoder().decode(bytes)) as unknown;
+        comparer(ou, `budget-${contenu.budget}`, 'budget', jsonDe(lecteur, `budget-${contenu.budget}/budget.json`), budget);
+        const store = await coeur.LedgerStore.create({ sqlJs, siteId: 'cccccccccccc' });
+        const importe = coeur.importerBudgetJson(budget, store.load());
+        if (importe.ok) {
+          coeur.appliquerBudget(store, importe.application);
+          await chiffres(ou, `budget-${contenu.budget}`, store.export());
+        }
+        store.close();
+      }
+    }
+  }
   return problemes;
 }

@@ -1,6 +1,7 @@
 /**
- * Le chiffrement de Tirelire, une fois pour tous ses usages : l'enveloppe des échanges (`enveloppe.ts`, #740) et
- * ce que l'appareil garde d'un profil (`cle-profil.ts`, #903). Des clés dérivées par HKDF-SHA-256, chacune avec son
+ * Le chiffrement de Tirelire, une fois pour tous ses usages : l'enveloppe des échanges (`enveloppe.ts`, #740),
+ * ce que l'appareil garde d'un profil (`cle-profil.ts`, #903) et les fichiers que l'on enregistre
+ * (`fichier-chiffre.ts`, #940). Des clés dérivées par HKDF-SHA-256, chacune avec son
  * étiquette ; AES-256-GCM, un `iv` neuf à chaque fois ; base64url pour ce qui s'écrit en texte.
  *
  * Deux voies chiffrent de même, et chacune lit ce que l'autre a écrit : celle du navigateur, asynchrone, et une
@@ -83,3 +84,27 @@ export function dechiffrerSync(cle: Uint8Array, authentifie: Uint8Array, { iv, b
     return undefined;
   }
 }
+
+/** Fait passer des octets dans une compression ou une décompression. */
+async function passer(octets: Uint8Array, par: CompressionStream | DecompressionStream): Promise<Uint8Array> {
+  const sortie = par.writable.getWriter();
+  const ecrit = sortie.write(octets as BufferSource).then(() => sortie.close());
+  ecrit.catch(() => undefined); // la lecture ci-dessous rend la même erreur
+  const morceaux: Uint8Array[] = [];
+  const lecture = par.readable.getReader();
+  for (let r = await lecture.read(); !r.done; r = await lecture.read()) morceaux.push(r.value);
+  await ecrit;
+  const tout = new Uint8Array(morceaux.reduce((n, m) => n + m.length, 0));
+  let i = 0;
+  for (const m of morceaux) {
+    tout.set(m, i);
+    i += m.length;
+  }
+  return tout;
+}
+
+/** Compresse (deflate-raw) : ce qui se chiffre se compresse avant. */
+export const compresser = (octets: Uint8Array): Promise<Uint8Array> => passer(octets, new CompressionStream('deflate-raw'));
+
+/** Le contraire de `compresser` ; lève une erreur sur ce qui n'en vient pas. */
+export const decompresser = (octets: Uint8Array): Promise<Uint8Array> => passer(octets, new DecompressionStream('deflate-raw'));

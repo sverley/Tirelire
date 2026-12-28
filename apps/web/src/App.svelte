@@ -1,14 +1,14 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { app, type View } from './lib/state.svelte';
+  import { montrerLaCible, revealed } from './lib/actions';
   import { shortDate } from './lib/format';
-  import { isNative, saveFile } from './lib/platform';
+  import { isNative } from './lib/platform';
   import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
-  import { miseAJour } from './lib/miseAJour.svelte';
   import { installation } from './lib/installation.svelte';
-  import { alive, BETA, nomDeLaCopie, FORMAT_11_ORIGIN, FORMAT_11, FORMAT_VERSION, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { alive, BETA, FORMAT_11_ORIGIN, FORMAT_VERSION, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -32,8 +32,11 @@
   import Sync from './views/Sync.svelte';
   import Jeux from './views/Jeux.svelte';
   import OuvertAilleurs from './lib/OuvertAilleurs.svelte';
+  import NouvelleVersion from './lib/NouvelleVersion.svelte';
+  import Protection from './views/Protection.svelte';
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import Signal from './lib/Signal.svelte';
+  import FichierLisible from './lib/FichierLisible.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
   import Copilote from './views/Copilote.svelte';
   import Conversation from './views/Conversation.svelte';
@@ -46,6 +49,12 @@
     { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'jeux', 'wizard', 'importBudget', 'copilot', 'conversation'] },
   ];
 
+  /** « Protection », dans Réglages. */
+  function voirLaProtection() {
+    if (app.view === 'settings') montrerLaCible('data-reglage', 'protection');
+    else app.corriger('settings', undefined, { quoi: 'protection' });
+  }
+
   // Geste « retour » Android : revient à l'écran précédent au lieu de quitter l'appli
   // tant qu'il reste quelque chose dans la pile de navigation (voir `app.go`/`app.back`).
   onMount(() => {
@@ -53,7 +62,9 @@
     let handle: { remove(): void } | undefined;
     import('@capacitor/app').then(({ App: CapacitorApp }) => {
       CapacitorApp.addListener('backButton', () => {
-        if (!app.back()) CapacitorApp.exitApp();
+        // Verrouillée, l'application quitte l'écran sans rien perdre de ce qui était en cours (#906).
+        if (app.verrouillee) void CapacitorApp.minimizeApp();
+        else if (!app.back()) CapacitorApp.exitApp();
       }).then((h) => (handle = h));
     });
     return () => handle?.remove();
@@ -68,51 +79,63 @@
   });
   $effect(() => {
     void app.profondeur;
+    void app.verrouillee;
     untrack(() => navigation?.suivre());
   });
 </script>
 
+{#snippet copieImpossible()}
+  {#if app.copieImpossible}
+    <!-- Rien n'a pu fermer le fichier demandé (#905) : il n'est pas sorti, et jamais en clair. -->
+    <div class="card warn" role="alert" use:revealed>
+      <p style="margin-top:0">{app.copieImpossible}</p>
+      <div class="actions" style="margin-bottom:0"><button class="btn small" onclick={() => (app.copieImpossible = '')}>Fermer</button></div>
+    </div>
+  {/if}
+{/snippet}
+
+<!-- Verrouillée (#906), la page n'a que l'en-tête et l'écran du verrou pour qui regarde, écoute, cherche ou imprime. Ce qui était
+     en cours reste monté dans les « ouvert », caché en entier, et revient tel quel. -->
 <header class="topbar">
-  {#if app.page === 'active' && app.history.length > 0}
-    <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
-  {/if}
+  <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
+    {#if app.page === 'active' && app.history.length > 0}
+      <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
+    {/if}
+  </div>
   <div class="brand"><img src="{import.meta.env.BASE_URL}icon.svg" alt="" /> Tirelire</div>
-  {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
-  <div class="spacer"></div>
-  {#if app.page === 'active'}
-    <label class="small muted">
-      au
-      <input type="date" bind:value={app.asOf} />
-    </label>
-  {/if}
+  <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
+    {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
+    <div class="spacer"></div>
+    {#if app.page === 'active'}
+      <label class="small muted">
+        au
+        <input type="date" bind:value={app.asOf} />
+      </label>
+    {/if}
+  </div>
 </header>
 
+{#if app.verrouillee}<main><Protection /></main>{/if}
+
+<div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
 {#if app.page === 'attente'}
-  <main><OuvertAilleurs /></main>
+  <main>{@render copieImpossible()}<OuvertAilleurs /></main>
+{:else if app.page === 'protection'}
+  <main><Protection /></main>
 {:else if app.page === 'ouverture'}
-  <main><p class="muted">Ouverture de la base…</p></main>
+  <main>
+    <p class="muted">Ouverture de la base…</p>
+    {#if app.verrou.baseAttendue}
+      <div class="card warn" role="alert">
+        <p style="margin:0"><strong>Fermez les autres pages de Tirelire</strong> : onglets, fenêtres, application installée. L’une d’elles empêche celle-ci de s’ouvrir. Dès qu’elle sera fermée, Tirelire s’ouvrira ici de lui-même.</p>
+      </div>
+    {/if}
+  </main>
 {:else}
 <main>
 {#key app.ouverture}
-  {#if miseAJour.prete && !miseAJour.masquee}
-    <!-- Une version plus récente attend (#142) : l'utilisateur choisit quand recharger ; rien ne
-         se recharge de soi-même. Le signal ne bloque aucun écran. -->
-    <div class="card accent" role="status" aria-live="polite">
-      <div class="row">
-        <div class="label">
-          <strong>Une nouvelle version de Tirelire est prête</strong>
-          <span class="sub">
-            Rechargez pour l'utiliser : vos données restent sur cet appareil. Sinon, elle s'ouvrira la
-            prochaine fois que vous ouvrirez Tirelire.
-          </span>
-        </div>
-      </div>
-      <div class="actions" style="margin:6px 0 0">
-        <button class="btn small primary" onclick={() => miseAJour.recharger(() => app.ecrireMaintenant())}>Recharger</button>
-        <button class="btn small" onclick={() => (miseAJour.masquee = true)}>Plus tard</button>
-      </div>
-    </div>
-  {/if}
+  <NouvelleVersion />
+  {@render copieImpossible()}
   {#if app.view === 'jeux'}
     <Jeux />
   {:else if app.aReprendre}
@@ -120,7 +143,7 @@
     <div class="card accent" role="status">
       <h2 style="margin-top:0">Vos données sont {FORMAT_11_ORIGIN}</h2>
       <p>Elles vont être reprises au format {FORMAT_VERSION}, celui de cette version, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie, à ouvrir avec Tirelire {FORMAT_11.release}.</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie. Elle est chiffrée, et s’ouvre avec cette version de Tirelire, pas avec l'ancienne : il y faut la passkey ou le code de secours de cet appareil.</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>
@@ -132,8 +155,9 @@
       <h2 style="margin-top:0">Ces données ne s'ouvrent pas ici</h2>
       <p>{app.refused.message}</p>
       <p class="small">Rien n'a été effacé. Enregistrez-les d'abord si vous voulez les garder, telles quelles, puis repartez d'un fichier neuf ou de l'exemple : c'est seulement à ce moment qu'elles seront remplacées.</p>
+      <p class="small">Cette copie est chiffrée : seule une version de Tirelire qui lit leur format, et les fichiers chiffrés, la rouvrira.</p>
       <div class="actions" style="margin-bottom:0">
-        <button class="btn" onclick={() => saveFile(nomDeLaCopie('ancien-format', app.nomDuJeu), app.refused!.bytes, 'application/x-sqlite3')}>Enregistrer ces données telles quelles</button>
+        <button class="btn" onclick={() => app.copierLeRefus()}>Enregistrer ces données telles quelles</button>
         <button class="btn primary" onclick={() => app.startOver(false)}>Repartir d'un fichier neuf</button>
         <button class="btn" onclick={() => app.startOver(true)}>Repartir de l'exemple</button>
       </div>
@@ -165,6 +189,26 @@
         {#each takeoverTexts(app.reprise) as texte}<p>{texte}</p>{/each}
         <div class="actions" style="margin-bottom:0">
           <button class="btn small" onclick={() => app.dismissReprise()}>J’ai vu</button>
+        </div>
+      </div>
+    {/if}
+    {#if app.fichierEnClair && app.view !== 'settings'}<FichierLisible />{/if}
+    {#if app.abriIllisible}
+      <!-- Une saisie mise à l'abri à la fermeture n'a pas pu être relue (#908) : dit une fois, sans rien bloquer. -->
+      <div class="card warn" role="alert">
+        <p style="margin-top:0">Votre dernière saisie, faite juste avant de fermer Tirelire, n’a pas pu être relue : vérifiez qu’elle est là, et refaites-la s’il le faut. Le reste de vos données est intact.</p>
+        <div class="actions" style="margin-bottom:0">
+          <button class="btn small" onclick={() => (app.abriIllisible = false)}>J’ai vu</button>
+        </div>
+      </div>
+    {/if}
+    {#if app.refaireProposee}
+      <!-- Ouvert par le code alors qu'une passkey ouvre aussi (#906) : dit une fois, sans rien bloquer. -->
+      <div class="card accent" role="status">
+        <p style="margin-top:0"><strong>Vous avez ouvert Tirelire avec le code de secours.</strong> Si votre passkey est perdue, refaites la protection de cet appareil : vous aurez une nouvelle passkey et un nouveau code.</p>
+        <div class="actions" style="margin-bottom:0">
+          <button class="btn small primary" onclick={voirLaProtection}>Voir la protection</button>
+          <button class="btn small" onclick={() => app.ecarterLaProposition()}>Fermer</button>
         </div>
       </div>
     {/if}
@@ -224,13 +268,14 @@
               {app.persistance === 'impossible'
                 ? 'Ce navigateur ne permet pas de les mettre à l’abri'
                 : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il
-              peut les effacer sans prévenir. Une copie du fichier, enregistrée sur votre appareil, vous
-              permet de tout retrouver.
+              peut les effacer sans prévenir. Une copie chiffrée, enregistrée sur votre appareil, vous
+              permet de tout retrouver, avec votre passkey ou votre code de secours.
             </p>
           {:else}
             <p>
               {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
-              appareils : si vous perdez celui-ci, une copie du fichier vous permet de tout retrouver.
+              appareils : si vous perdez celui-ci, une copie rangée ailleurs vous permet de tout retrouver, avec
+              votre passkey ou votre code de secours.
             </p>
           {/if}
           <div>Dernière sauvegarde : {texteSauvegarde(app.sauvegarde)}</div>
@@ -374,3 +419,10 @@
   </nav>
 </div>
 {/if}
+</div>
+
+<style>
+  /* Un simple repère : il ne change rien à la mise en page. Verrouillée, il ôte tout de l'écran, du clavier et de l'impression. */
+  .ouvert { display: contents; }
+  .ouvert[hidden] { display: none; }
+</style>

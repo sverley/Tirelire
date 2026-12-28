@@ -27,8 +27,10 @@ const fmt = (c: number) => serre(formatCents(c));
 function fichier(): Ledger {
   const l = exampleLedger();
   l.shortfallAnswers = [];
-  l.operations = l.operations.filter((o) => o.id !== 'op-lissage-tf');
-  l.subOperations = l.subOperations.filter((s) => s.operationId !== 'op-lissage-tf');
+  // Le loyer de septembre est au relevé sans être rapproché ; l'ordre permanent de la fin d'août n'y est pas.
+  const retirees = new Set(l.operations.filter((o) => o.id === 'op-lissage-tf' || (o.plannedFlowId === 'flow-loyer' && o.plannedDate === '2026-09-05') || (o.plannedFlowId === 'flow-vir-livret' && o.plannedDate === '2026-08-28')).map((o) => o.id));
+  l.operations = l.operations.filter((o) => !retirees.has(o.id));
+  l.subOperations = l.subOperations.filter((s) => !retirees.has(s.operationId));
   for (const f of l.plannedFlows) if (f.id.startsWith('flow-salaire')) f.amount = Math.round(f.amount / 3);
   const importee = (id: string, date: string, label: string, amount: number, extra: Partial<Operation> = {}): Operation => ({
     id,

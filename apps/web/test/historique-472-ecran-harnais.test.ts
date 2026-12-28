@@ -179,7 +179,8 @@ describe('#472 · une correction et un lissage se lisent pour ce qu’ils sont',
     }
     expect(questions).toEqual(['Supprimer « Loyer locatif » ?', 'Supprimer « Lissage — Taxe foncière » ?']);
     const vivantes = alive(projet().operations);
-    expect(vivantes.some((o) => o.plannedFlowId === 'flow-loyer')).toBe(false);
+    // Les loyers que le relevé a rapprochés restent.
+    expect(vivantes.some((o) => o.plannedFlowId === 'flow-loyer' && o.origin === 'manual')).toBe(false);
     expect(vivantes.some((o) => o.label === 'Lissage — Taxe foncière')).toBe(false);
   });
 });

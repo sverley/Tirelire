@@ -56,6 +56,7 @@ import {
   type Operation,
   type Plan,
 } from '../src/index.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const PRINCIPAL = 'acc-principal';
 const LIVRET = 'acc-livret';
@@ -132,7 +133,7 @@ function avecImport(l: Ledger): Ledger {
 }
 
 /** Le grand livre de l'exemple, et ses variantes : ce qu'un plan sans hypothèse ne doit pas suivre. */
-const exemple = () => exampleLedger();
+const exemple = exempleSansReleve;
 const CAS: Array<[string, () => Ledger]> = [
   ['l’exemple', exemple],
   ['un virement de 650 € enregistré avant la date de lecture', () => avecVirement(exemple(), euros(650), '2026-09-05')],

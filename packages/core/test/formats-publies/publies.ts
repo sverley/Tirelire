@@ -1,14 +1,17 @@
 /**
  * Les formats publiés (D30, D91, #821) : le seul endroit qui dit quel format chaque version numérotée a publié, à partir
  * de laquelle une référence reste due, et à partir de laquelle rien ne se retire. `docs/format-depot-sqlite.md` (« Les références des formats publiés ») dit quand
- * une ligne s'ajoute ici. Les références sont à côté : `fichier-<n>/` et `budget-<n>/`.
+ * une ligne s'ajoute ici. Les références sont à côté : `fichier-<n>/`,
+ * `budget-<n>/` et `enveloppe-<n>/`.
  */
 
-/** Une version publiée : le format de son fichier et de ses paquets, et la version de son budget JSON (absente avant #366). */
+/** Une version publiée : le format de son fichier et de ses paquets, la version de son budget JSON (absente avant #366), et celle de
+ *  l'enveloppe des fichiers chiffrés (#940) : absente, elle n'en a publié aucune, comme la `v0.5` et les précédentes. */
 export interface VersionPubliee {
   nom: string;
   fichier: number;
   budget?: number;
+  enveloppe?: number;
 }
 
 /** Une référence publiée qui n'est plus due : le code a cessé d'ouvrir ce format, pour une raison (D30, #876). */

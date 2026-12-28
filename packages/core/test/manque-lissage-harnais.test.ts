@@ -55,6 +55,7 @@ import {
   type SmoothingPart,
 } from '../src/index.js';
 import { relie } from './jeu-d-essai.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const SQL = await initSqlJs();
 const asOf = '2026-09-06';
@@ -63,8 +64,7 @@ const SEPTEMBRE = budgetPeriodContaining(asOf, START);
 const SUPPRIME = '2026-09-06T00:00:00.000Z';
 
 /** L'exemple sans le lissage décidé de la taxe foncière : ce que donne une échéance sans réponse. */
-function sansReponse(): Ledger {
-  const l = exampleLedger();
+function sansReponse(l: Ledger = exampleLedger()): Ledger {
   l.shortfallAnswers = [];
   l.operations = l.operations.filter((o) => o.id !== 'op-lissage-tf');
   l.subOperations = l.subOperations.filter((s) => s.operationId !== 'op-lissage-tf');
@@ -476,8 +476,9 @@ describe('[niveau 2] #184 · 6. un lissage décidé compte comme des dotations, 
 
   it('dans le plan de sa période, sa part s’ajoute à ce que l’échéance demande, en complément exceptionnel, jamais dans l’ordre permanent (D60)', () => {
     for (const d of ['2026-09-06', '2026-10-01']) {
-      const avec = computePlan(exampleLedger(), d, asOf);
-      const sans = computePlan(sansReponse(), d, asOf);
+      // Avant que l'ordre permanent de la période ne parte : sa part se lit entière.
+      const avec = computePlan(exempleSansReleve(), d, asOf);
+      const sans = computePlan(sansReponse(exempleSansReleve()), d, asOf);
       expect(line(avec, 'need-tf').smoothing, d).toBe(euros(50));
       expect(line(avec, 'need-tf').requested - line(sans, 'need-tf').requested, d).toBe(euros(50));
       const livret = (p: typeof avec) => p.transfers.find((t) => t.accountId === 'acc-livret')!;
@@ -513,7 +514,9 @@ describe('[niveau 2] #184 · 7. une sous-opération peut porter sa propre date',
     expect(tirelireBalance(alim, idx, '2026-09-25')).toBe(tirelireBalance(idxSans.tireliresById.get('env-alim')!, idxSans, '2026-09-25'));
     const octobre = nextPeriod(SEPTEMBRE, START);
     const bilan = reviewCategories(l, [SEPTEMBRE, octobre]).find((r) => r.categoryId === 'cat-alim')!;
-    expect(bilan.periods.map((p) => p.spent)).toEqual([0, euros(90)]);
+    // Les courses du relevé de septembre n'y changent rien : seule la part datée d'octobre s'ajoute, en octobre.
+    const bilanSans = reviewCategories(sans, [SEPTEMBRE, octobre]).find((r) => r.categoryId === 'cat-alim')!;
+    expect(bilan.periods.map((p, i) => p.spent - (bilanSans.periods[i]?.spent ?? 0))).toEqual([0, euros(90)]);
   });
 
   it('sans date, une sous-opération prend celle du niveau qui la contient, de proche en proche', () => {
@@ -569,8 +572,9 @@ describe('[niveau 2] #184 · 8. le plan de l’exemple reste celui d’aujourd�
   // échéances sans rattrapage changent (point 1). Depuis #477 (point 6), la dotation ne dépend plus
   // du solde : le 20 octobre, Enfants et loisirs ne rattrape plus ses 36 € ; le 10 janvier, la taxe
   // foncière, pleine, demande encore sa croisière.
+  // Le plan d'avant tout relevé : ce que le relevé change est dans `exemple-passe-898-harnais.test.ts`.
   it('le 6 septembre', () => {
-    const p = computePlan(exampleLedger(), '2026-09-06');
+    const p = computePlan(exempleSansReleve(), '2026-09-06');
     const tf = line(p, 'need-tf');
     expect([tf.catchUp, tf.requested, tf.floor, tf.funded, tf.status]).toEqual([15000, 15000, 15000, 15000, 'catchUp']);
     expect(p.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235500, funded: 235500, margin: 62500, cushion: 60000, principalUnallocated: 338500 });
@@ -580,12 +584,12 @@ describe('[niveau 2] #184 · 8. le plan de l’exemple reste celui d’aujourd�
   });
 
   it('le 20 octobre et le 10 janvier', () => {
-    const oct = computePlan(exampleLedger(), '2026-10-20');
+    const oct = computePlan(exempleSansReleve(), '2026-10-20');
     expect(line(oct, 'need-tf')).toMatchObject({ balance: 105000, requested: 15000, floor: 15000 });
     expect(oct.totals).toEqual({ incomes: 420000, fixedCharges: 122000, requested: 235500, funded: 235500, margin: 62500, cushion: 60000, principalUnallocated: 248000 });
     // Depuis #590, la taxe foncière prélevée le 15 octobre compte comme faite : 1 100,00 à ramener au lieu de 300,00 à virer.
     expect(oct.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(139500 - 30000 - 110000);
-    const jan = computePlan(exampleLedger(), '2027-01-10');
+    const jan = computePlan(exempleSansReleve(), '2027-01-10');
     expect(line(jan, 'need-tf')).toMatchObject({ balance: 140000, requested: 10000, status: 'ok' });
     expect(jan.totals).toEqual({ incomes: 435000, fixedCharges: 27000, requested: 290000, funded: 290000, margin: 118000, cushion: 60000, principalUnallocated: -77000 });
     expect(jan.transfers.find((t) => t.accountId === 'acc-livret')!.net).toBe(386000);

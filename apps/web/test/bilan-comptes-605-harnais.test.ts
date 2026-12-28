@@ -7,17 +7,13 @@
  * `solde-inconnu-535-harnais.test.ts`. Hors registre : aucun test de niveau 0 ou 1.
  */
 import { describe, expect, it } from 'vitest';
-import { exampleLedger } from '@tirelire/core';
+import { exempleLivretAuSoldeInconnu } from '../../../packages/core/test/exemple-sans-releve';
 import { allerA, allerAuBilan, app, attendre, ecran, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 async function ouvrir(): Promise<void> {
-  const l = structuredClone(exampleLedger());
-  const livret = l.accounts.find((a) => a.id === 'acc-livret')!;
-  delete livret.openingBalance;
-  delete livret.openingDate;
   fixerLeJour('2026-09-06');
   await ouvrirLApplication();
-  await app.replaceWith(l);
+  await app.replaceWith(exempleLivretAuSoldeInconnu());
   await rendu();
 }
 
@@ -50,7 +46,7 @@ describe('[niveau 2] #605 · le panneau de solde et le Bilan', () => {
   it('[niveau 2] point 2 : toucher une ligne du Bilan ouvre son détail, la toucher encore le ferme', async () => {
     await ouvrir();
     await allerAuBilan('Ce qui a été dépensé');
-    const ligne = () => tous('main button.row')[0]!;
+    const ligne = () => tous('main .ligne-bilan button.row')[0]!;
     await attendre(() => !!ligne(), 'les lignes du Bilan');
     const avant = tous('main table').length;
     await presser(ligne());

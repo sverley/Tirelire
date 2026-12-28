@@ -132,7 +132,7 @@ describe('[niveau 2] un ordre permanent se pose rond (D60)', () => {
     it('l’arrondi au-dessus ne se signale pas, un vrai écart si', () => {
       const l = sansOrdre(exampleLedger());
       expect(l.settings.orderRounding).toBe(pas);
-      const demande = computePlan(l, asOf).transfers.find((x) => x.accountId === 'acc-livret')!.standing;
+      const demande = computePlan(l, asOf).transfers.find((x) => x.accountId === 'acc-livret')!.permanent;
 
       // Ordre posé quelques euros au-dessus : il couvre ce que le budget demande, rien à corriger.
       const arrondi = computePlan({ ...l, plannedFlows: [...l.plannedFlows, ordreVersLivret(l, demande + euros(5))] }, asOf);
@@ -147,7 +147,7 @@ describe('[niveau 2] un ordre permanent se pose rond (D60)', () => {
     it('le pas est un réglage : à zéro, le moindre écart se dit', () => {
       const l = sansOrdre(exampleLedger());
       const sansArrondi = { ...l, settings: { ...l.settings, orderRounding: 0 } };
-      const demande = computePlan(sansArrondi, asOf).transfers.find((x) => x.accountId === 'acc-livret')!.standing;
+      const demande = computePlan(sansArrondi, asOf).transfers.find((x) => x.accountId === 'acc-livret')!.permanent;
       const plan = computePlan(
         { ...sansArrondi, plannedFlows: [...l.plannedFlows, ordreVersLivret(sansArrondi, demande + euros(5))] },
         asOf,
@@ -165,8 +165,8 @@ describe('[niveau 2] le jeu d’exemple porte un ordre permanent décalé (D60)'
     const plan = computePlan(l, asOf);
     const t = plan.transfers.find((x) => x.accountId === 'acc-livret')!;
     // Ce que le budget demande n'a pas bougé d'un centime : l'ordre enregistré ne le touche pas.
-    expect(t.standing).toBe(euros(655));
-    expect(t.bankOrder).toMatchObject({ flowId: 'flow-vir-livret', amount: euros(600), drift: euros(55), since: '2026-08-28', signaled: true });
+    expect(t.permanent).toBe(euros(655));
+    expect(t.bankOrder).toMatchObject({ flowId: 'flow-vir-livret', amount: euros(600), drift: euros(55), since: '2026-01-28', signaled: true });
     expect(plan.warnings.map((w) => w.code)).toContain('bankOrderDrift');
   });
 

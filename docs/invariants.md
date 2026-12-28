@@ -56,7 +56,9 @@ vers un relais renseigné, seuls des paquets chiffrés sortent, et seulement apr
 de l'utilisateur ; vers l'adresse d'un copilote renseigné, et vers elle seule, seuls sortent ses échanges
 (D103), seulement après l'acceptation explicite de l'utilisateur pour cette adresse, et sur son geste :
 un message qu'il envoie, ou l'essai du réglage. Servir l'application par un serveur web n'y déroge pas : le
-serveur sert l'application, pas les données.
+serveur sert l'application, pas les données. Ce que l'application garde sur l'appareil ne se lit pas sans la
+passkey ou le code de secours de son profil (D107), hormis ce qui ne porte aucune donnée des comptes : le nom de
+l'appareil, les repères d'affichage et ce qu'il faut pour proposer l'ouverture.
 
 ## I8 · Synchroniser les instances qui partagent les clés
 
@@ -95,4 +97,7 @@ assistant.
 Décline D89 et le principe 13.
 
 **Valeur** : tout ce qu'un écran fait se fait aussi par la ligne de commande ; la synchronisation
-directe y est remplacée par l'échange par le relais (`synchroniser`) ou par paquets.
+directe y est remplacée par l'échange par le relais (`synchroniser`) ou par paquets ; protéger ce que
+l'appareil garde, refaire sa protection, le verrouiller et l'ouvrir (D107) n'ont pas d'équivalent dans la ligne de
+commande, qui ne l'ouvre pas ; un fichier s'y enregistre en clair, et ne s'y ouvre, chiffré, que par la clé de son
+jeu (D107).

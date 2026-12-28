@@ -9,7 +9,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import puppeteer, { type Browser, type BrowserContext, type Page } from 'puppeteer-core';
-import { navigateur, ouvrirLeSite, type Site } from '../harnais.js';
+import { codeDe, navigateur, ouvrirLeSite, ouvrirParLeCode, retenirLeCode, type Site } from '../harnais.js';
 
 const FOIS = Number(process.env['FOIS'] ?? 10);
 const NUMERO = 'main .principal input[placeholder^="FR76"]';
@@ -18,8 +18,9 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let site: Site;
 let contexte: BrowserContext;
 
-async function ouvrir(c: { newPage(): Promise<Page> }): Promise<Page> {
+async function ouvrir(c: { newPage(): Promise<Page> }, code?: string): Promise<Page> {
   const p = await c.newPage();
+  if (code) retenirLeCode(p, site.url, code);
   await p.goto(site.url, { waitUntil: 'load' });
   return p;
 }
@@ -103,7 +104,7 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #675 · fermer ne perd aucune sai
 
   it('4 · cachée aussitôt après une saisie, puis arrêtée sans préavis une seconde plus tard', async () => {
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-675-'));
-    const lancer = () => puppeteer.launch({ executablePath: navigateur!, headless: true, userDataDir: dossier, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    const lancer = async () => ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur!, headless: true, userDataDir: dossier, args: ['--no-sandbox', '--disable-dev-shm-usage'] }));
     let chrome: Browser | undefined;
     try {
       chrome = await lancer();
@@ -115,11 +116,12 @@ describe.skipIf(!navigateur)('[niveau 0] C4 · #675 · fermer ne perd aucune sai
       await autre.bringToFront();
       expect(await p.evaluate(() => document.visibilityState)).toBe('hidden');
       await pause(1000);
+      const code = codeDe(p);
       const mort = new Promise((fin) => chrome!.process()!.once('exit', fin));
       chrome.process()!.kill('SIGKILL');
       await mort;
       chrome = await lancer();
-      const q = await ouvrir(chrome);
+      const q = await ouvrir(chrome, code);
       await comptes(q);
       expect(await numero(q)).toBe('FR76 0000');
     } finally {

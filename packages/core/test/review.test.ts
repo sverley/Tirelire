@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { euros, exampleLedger, lastPeriods, reviewCategories, reviewProvisions, reviewReplenishments, type Ledger, type Operation, type SubOperation } from '../src/index.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 function withHistory(): Ledger {
-  const l = exampleLedger();
+  const l = exempleSansReleve();
   // Six mois de courses sur le compte principal, un mois avec une dépense ponctuelle, et l'échéance de taxe foncière payée.
   const months = ['2026-03-05', '2026-04-05', '2026-05-05', '2026-06-05', '2026-07-05', '2026-08-05'];
   const amounts = [820, 910, 870, 950, 890, 930];
