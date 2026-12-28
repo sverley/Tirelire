@@ -308,7 +308,7 @@ opérations importées (D88).
 Le LLM que l'utilisateur renseigne dans l'application pour l'aider à gérer ses comptes (U10, D103) : il
 lit ce que le moteur calcule, l'explique et propose ; l'utilisateur valide. À ne pas confondre avec
 l'**assistant**, qui guide pas à pas la construction du budget, sans LLM (D40), ni avec un LLM extérieur,
-qui se sert du moteur par la ligne de commande (U9). L'application sait le renseigner, l'essayer, le
+qui se sert du moteur par la ligne de commande (U9), et peut être un **LLM admis dans le groupe**. L'application sait le renseigner, l'essayer, le
 retirer (#614) et lui parler (#615, #616). Ses mots : une **lecture**, une commande qu'il appelle et
 qui n'écrit pas ; une **proposition**, ce que rend une commande qui écrit, que l'utilisateur valide ou
 refuse ; un **échange**, une requête à son service et la réponse.
@@ -323,7 +323,7 @@ D100, D107).
 
 Une instance qu'un appareil du groupe a approuvée, qui est entrée par une **passkey** du groupe, ou qui a commencé le groupe : elle lit et modifie tout le jeu, approuve et radie comme les autres.
 Tous sont égaux (D100). Un **groupe** est la liste de ces appareils, que chacun tient à côté de son fichier ; l'écran
-les montre sous « Appareils », avec les passkeys, qui en sont aussi et ne font rien d'autre qu'y faire entrer. Le même appareil, dans deux jeux, y est
+les montre sous « Appareils et LLM », avec les passkeys, qui en sont aussi et ne font rien d'autre qu'y faire entrer, et chaque **LLM admis dans le groupe**, qui n'est pas un appareil de confiance. Le même appareil, dans deux jeux, y est
 deux instances, à approuver dans chacun.
 
 ## Approuver
@@ -336,6 +336,20 @@ appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'appli
 Écarter une instance du groupe : elle ne reçoit ni n'envoie plus rien, la **clé** change, et ceux qui restent la reçoivent sans geste (D100).
 Cela ne lui reprend ni ce qu'elle a déjà reçu, ni ses copies. Approuvée de nouveau, elle revient. Une **passkey** du groupe se radie aussi : elle ne fait plus
 entrer personne, et ouvre toujours l'appareil qu'elle protège. Un appareil radié qui peut encore en donner une rentrerait par elle : on la radie avec lui.
+Un **LLM admis dans le groupe** se radie de même ; ce qu'il a écrit reste, et l'on peut encore **revenir en arrière**.
+
+## LLM admis dans le groupe
+
+Un LLM extérieur, qui travaille par la ligne de commande (U9, D105) et qu'un appareil de confiance a **approuvé** par « Autoriser un LLM » (D100). Il lit et
+modifie tout le jeu, sur une copie en clair ; il ne fait entrer ni ne radie personne, et l'on peut **revenir en arrière** sur ce qu'il a changé. Les écrans et
+les textes disent « un LLM » ; `assistant` est sa valeur dans le protocole et dans ce que rendent les commandes (`docs/synchronisation.md`, « Un
+assistant »). À ne pas confondre avec le **copilote**, qui propose dans l'application et n'est membre d'aucun groupe, ni avec l'**assistant**, sans LLM (D40).
+
+## Revenir en arrière
+
+Défaire, depuis un appareil de confiance, ce qu'un **LLM admis dans le groupe** a changé, tout ou depuis un jour, pendant 90 jours, qu'il soit encore là ou
+**radié** (D58). L'écran montre d'abord les lignes qui seront remises, retirées et laissées, puis écrit exactement cela. Une ligne que l'utilisateur a
+modifiée après lui reste. C'est une écriture ordinaire, que reçoivent les autres appareils ; elle ne s'annule pas.
 
 ## Profil
 

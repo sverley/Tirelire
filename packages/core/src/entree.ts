@@ -12,7 +12,7 @@
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { drawGroupKey } from './avant-groupe.js';
-import { forgetQuittedGroup, groupStanding, inconnusDUnRadie, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement, without } from './radier.js';
+import { forgetQuittedGroup, groupStanding, inconnusDUnRadie, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, nomOuLLM, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement, without } from './radier.js';
 import { requestUnanswered } from './depots.js';
 import { deviceName } from './echange.js';
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, keyId, needsNewInvitation, noteReplacedFingerprints, openSigned, roomAt, sealSigned, type Envelope, type RelayRoom } from './enveloppe.js';
@@ -150,7 +150,7 @@ type Fin = 'served' | 'expired' | 'cancelled';
 /** L'invitation en cours ; et, de la dernière qui ne l'est plus, l'empreinte de son secret, oublié, et pourquoi. */
 interface Invitations {
   current?: EnCours;
-  past?: { kid: string; end: Fin };
+  past?: { kid: string; end: Fin; kind?: EntryKind };
 }
 
 const invitations = (store: LedgerStore) => lire<Invitations>(store, CLE_INVITATION) ?? {};
@@ -158,7 +158,7 @@ const invitations = (store: LedgerStore) => lire<Invitations>(store, CLE_INVITAT
 /** L'invitation cesse de valoir : son secret s'oublie. */
 function finir(store: LedgerStore, end: Fin): void {
   const { current } = invitations(store);
-  if (current) garder(store, CLE_INVITATION, { past: { kid: keyFingerprint(current.secret), end } } satisfies Invitations);
+  if (current) garder(store, CLE_INVITATION, { past: { kid: keyFingerprint(current.secret), end, kind: current.kind } } satisfies Invitations);
 }
 
 /** L'invitation en cours, une fois oubliée celle qui est périmée. Une heure qui recule la périme aussi : on ne saurait plus la mesurer. */
@@ -221,7 +221,7 @@ export function inviteToGroup(store: LedgerStore, options: InviteOptions): strin
 }
 
 export function natureValable(kind: unknown): asserts kind is EntryKind {
-  if (kind !== KIND_DEVICE && kind !== KIND_ASSISTANT) throw new Error(`Qui entre est un appareil ou un assistant. ${RIEN}`);
+  if (kind !== KIND_DEVICE && kind !== KIND_ASSISTANT) throw new Error(`Qui entre est un appareil ou un LLM. ${RIEN}`);
 }
 
 const texteDInvitation = (store: LedgerStore, secret: string, { name, appAddress, offer, relay }: { name?: string | undefined; appAddress?: string; offer?: string | undefined; relay?: string | undefined }): string => {
@@ -287,7 +287,7 @@ const FINS: Record<Fin, string> = { served: SERVIE, expired: PERIMEE, cancelled:
 export function currentInvitation(store: LedgerStore): InvitationView | undefined {
   const inv = enCours(store);
   const { past } = invitations(store);
-  if (!inv) return past && { status: past.end, text: FINS[past.end] };
+  if (!inv) return past && { status: past.end, text: FINS[past.end], ...(past.kind ? { kind: past.kind } : {}) };
   const { kind, until, relay, offer, asking, several } = inv;
   const commun = { kind, until, ...(relay ? { relay } : {}), ...(offer ? { direct: true } : {}) };
   if (several) return { status: 'several', text: PLUSIEURS, ...commun };
@@ -375,6 +375,8 @@ interface ARemettre {
   name: string;
   request: string;
   accepted: boolean;
+  /** La nature que donnait l'invitation ; absente d'une réponse gardée par une version d'avant (#926). */
+  kind?: EntryKind;
   /** D'un refus : `radie` si cette identité a été radiée, `refuse` sinon. */
   reason?: EntryRefusal;
 }
@@ -409,8 +411,8 @@ function demandeurVu(store: LedgerStore, vu: Pick<EntryAsking, 'id' | 'request'>
 }
 
 function repondre(store: LedgerStore, inv: EnCours, { id, seal, name, request, relayed }: Asking, reponse: Pick<ARemettre, 'accepted' | 'reason'>): void {
-  const { secret, until, relay } = inv;
-  garder(store, CLE_REPONSES_A_REMETTRE, [...aRemettre(store).filter((r) => r.to !== id), { secret, until, ...(relay && relayed ? { relay } : {}), to: id, seal, name, request, ...reponse }]);
+  const { secret, until, relay, kind } = inv;
+  garder(store, CLE_REPONSES_A_REMETTRE, [...aRemettre(store).filter((r) => r.to !== id), { secret, until, ...(relay && relayed ? { relay } : {}), to: id, seal, name, request, kind, ...reponse }]);
   finir(store, 'served');
 }
 
@@ -590,7 +592,7 @@ export function requestEntry(store: LedgerStore, invitation: EntryInvitation, { 
   return currentEntryRequest(store)!;
 }
 
-const HOTE_ASSISTANT = 'Seul un appareil de confiance fait entrer quelqu’un, et celui qui a répondu est un assistant. Demandez une invitation à un appareil. Rien n’a changé.';
+const HOTE_ASSISTANT = 'Seul un appareil de confiance fait entrer quelqu’un, et celui qui a répondu est un LLM. Demandez une invitation à un appareil. Rien n’a changé.';
 const HOTE_RADIE = 'L’appareil qui invite a été radié du groupe : il ne peut plus y faire entrer personne. Demandez une invitation à un autre.';
 
 /** La demande, sous l'enveloppe de l'invitation. */
@@ -729,7 +731,7 @@ export function takeGroup(store: LedgerStore, { dataset, key, list, keys, replac
   // Un radié d'ici, ou un inconnu qu'il a fait entrer, tient cette clé : elle change dans le même trait, sans cet inconnu (#923).
   const change = !!tenue && isTrustedDevice(store) && (ecartes.length > 0 || removedAmong(list, tenue));
   if (change) renewKey(store, without(memberList(store)!, ecartes));
-  return [...oublies, ...(change ? ecartes : [])].map((m) => m.name);
+  return [...oublies, ...(change ? ecartes : [])].map(nomOuLLM);
 }
 
 /**
@@ -922,7 +924,7 @@ function membreSous(store: LedgerStore, kid: unknown): { id: string; name: strin
 }
 
 const radieLa = (name: string) => refus('inconnu', `${name ? `« ${name} »` : 'L’autre appareil'} a été radié du groupe : aucune donnée n’est partie vers lui, ni venue de lui. S’il doit y revenir, invitez-le de nouveau : il s’y présentera sous une identité neuve.`);
-const CLE_D_UN_ASSISTANT = 'L’assistant a la nouvelle clé de ces données, et ne peut pas la donner : synchronisez d’abord l’appareil qui ne l’a pas avec un appareil de confiance.';
+const CLE_D_UN_ASSISTANT = 'Le LLM a la nouvelle clé de ces données, et ne peut pas la donner : synchronisez d’abord l’appareil qui ne l’a pas avec un appareil de confiance.';
 
 /** L'hôte face à un membre : si leurs clés diffèrent, celui à qui la neuve manque la reçoit ; changées des deux côtés, elles se réunissent. Aboutit sous la même clé. */
 async function accorder(store: LedgerStore, canal: ReturnType<typeof aLaFile>, premier: unknown, { id, name, paire }: { id: string; name: string; paire: string }, attente: () => Promise<unknown>): Promise<void> {

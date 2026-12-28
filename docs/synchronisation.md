@@ -1039,8 +1039,10 @@ l'annonce par texte ; aucune ne ferme ni n'ouvre un échange de données. Un ass
 
 ## Un assistant
 
-**On n'en fait pas encore entrer** : l'application et la ligne de commande n'invitent que des appareils ; ses commandes et ses écrans viennent avec
-#926. Le cœur en porte les règles (#924, conception #921). Les écrans et les autres documents disent « LLM » ; « assistant » est le mot du protocole (`kind`).
+« Assistant » est le mot du protocole (`kind`) : il désigne ce que les écrans, les commandes et les autres documents nomment un **LLM**. Le cœur en porte les
+règles (#924, conception #921). L'application le fait entrer (« Autoriser un LLM »), dit ce qu'il a changé et y revient, dans Synchronisation (#926) ; la
+ligne de commande aussi, par `inviter --llm`, `approuver`, `radier`, `changements-llm` et `revenir-en-arriere` ; ce qu'une réception apporte de lui est rendu par
+`synchroniser` et `recevoir-paquet`.
 
 Un assistant modifie le jeu sans accord sur un appareil. Trois choses le bornent : on ne le croit que de ce qu'il a écrit lui-même ; chaque
 `appareil` garde ce qu'il remplace ; un `appareil` peut y revenir. Dans ce qui suit, une horloge est **d'un assistant** si son `site` est à lui
