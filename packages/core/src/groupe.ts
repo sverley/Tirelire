@@ -9,7 +9,7 @@ import { depositsDue } from './depots.js';
 import { currentEntryRequest, currentInvitation, repliesToHandOver, type EntryAsking, type EntryRequestView, type InvitationEffect, type InvitationView } from './entree.js';
 import { datasetKey, needsNewInvitation, relayRoomAt } from './enveloppe.js';
 import { hasIdentity, instanceIdentity } from './identite.js';
-import { entre, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, lastSeen, memberList, type Member, type RemovedMember } from './membres.js';
+import { entre, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, KIND_PASSKEY, lastSeen, memberList, type Member, type RemovedMember } from './membres.js';
 import type { ISODate } from './model.js';
 import { datasetKeys, groupStanding, handovers, pendingCuts, type GroupStanding, type PendingCut } from './radier.js';
 import { pursueEntryThroughRelay, serveEntryThroughRelay, type EntryProgress, type EntryRelayOptions, type EntryRelayView } from './relais-entree.js';
@@ -23,7 +23,7 @@ export const FIRST_INVITATION_WARNING = 'Vos autres appareils ne se synchroniser
 // ── La liste ──────────────────────────────────────────────────────────────────────────────────
 
 /** Le nom d'un membre ou d'un demandeur, ou ce qui en tient lieu. */
-export const memberName = (name: string | undefined, kind: string = KIND_DEVICE): string => name || (kind === KIND_ASSISTANT ? 'un assistant sans nom' : 'un appareil sans nom');
+export const memberName = (name: string | undefined, kind: string = KIND_DEVICE): string => name || (kind === KIND_ASSISTANT ? 'un assistant sans nom' : kind === KIND_PASSKEY ? 'une passkey sans nom' : 'un appareil sans nom');
 
 /** Un membre du groupe, tel que la liste le montre. */
 export interface MemberView {
@@ -40,6 +40,8 @@ export interface MemberView {
   enteredBy?: { id: string; name?: string };
   /** L'heure d'envoi du dernier message de lui que cette instance a lu, en millisecondes ; absente si elle n'en a jamais lu, et pour elle-même. */
   lastSeen?: number;
+  /** D'une passkey : les membres d'aujourd'hui qu'elle a fait entrer (#944). */
+  letIn?: Array<{ id: string; name: string }>;
 }
 
 /** Une réponse donnée à qui demandait à entrer, et pas encore remise ; `relay` : elle part par lui, à la prochaine synchronisation. */
@@ -65,13 +67,14 @@ export interface GroupView {
   announceable: boolean;
 }
 
-function vueDUnMembre(store: LedgerStore, m: Member, nom: (id: string) => string | undefined, ici: string): MemberView {
+function vueDUnMembre(store: LedgerStore, tous: readonly Member[], m: Member, nom: (id: string) => string | undefined, ici: string): MemberView {
   const vu = m.id === ici ? undefined : lastSeen(store, m.id);
   const par = nom(m.by);
   return {
     id: m.id, name: memberName(m.name, m.kind), kind: m.kind, here: m.id === ici, enteredOn: todayISO(new Date(m.at)), started: m.by === m.id,
     ...(m.by === m.id ? {} : { enteredBy: { id: m.by, ...(par ? { name: par } : {}) } }),
     ...(vu !== undefined ? { lastSeen: vu } : {}),
+    ...(m.kind === KIND_PASSKEY ? { letIn: tous.filter((x) => x.by === m.id && x.id !== m.id).map((x) => ({ id: x.id, name: memberName(x.name, x.kind) })) } : {}),
   };
 }
 
@@ -83,7 +86,7 @@ export function groupView(store: LedgerStore): GroupView {
   const nom = (id: string) => (list && (entre(list, id)?.name || passe(list.removed.find((r) => r.id === id)))) || undefined;
   const [invitation, request, standing] = [currentInvitation(store), currentEntryRequest(store), groupStanding(store)];
   return {
-    ...(list ? { members: [...list.members].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((m) => vueDUnMembre(store, m, nom, ici)) } : {}),
+    ...(list ? { members: [...list.members].sort((a, b) => a.at - b.at || (a.id < b.id ? -1 : 1)).map((m, _, tous) => vueDUnMembre(store, tous, m, nom, ici)) } : {}),
     ...(invitation ? { invitation } : {}),
     ...(request ? { request } : {}),
     replies: pendingReplies(store),
@@ -148,15 +151,36 @@ export function removalTexts({ name, kind }: { name: string; kind: string }): st
   ];
 }
 
+interface Nomme {
+  id?: string;
+  name: string;
+  kind: string;
+}
 const liste = (noms: readonly string[]) => noms.map((n) => `« ${n} »`).join(', ');
 
-/** Ce que radier ces membres fait et ne reprend pas (#921), avant de le faire. `through` : ceux qu'ils ont fait entrer, et que l'on n'a pas choisis. */
-export function removalWarning(removed: ReadonlyArray<{ name: string; kind: string }>, through: ReadonlyArray<{ name: string; kind: string }>): string {
-  const noms = (l: ReadonlyArray<{ name: string; kind: string }>) => liste(l.map((m) => memberName(m.name, m.kind)));
+/**
+ * Ce que radier ces membres fait et ne reprend pas (#921), avant de le faire. `through` : ceux qu'ils ont fait entrer, et que l'on n'a pas choisis. `passkeys` : celles du
+ * groupe ; par une qui reste, un appareil radié peut rentrer (#944).
+ */
+export function removalWarning(removed: ReadonlyArray<Nomme>, through: ReadonlyArray<Nomme>, passkeys: ReadonlyArray<Nomme & { id: string }> = []): string {
+  const noms = (l: ReadonlyArray<Nomme>) => liste(l.map((m) => memberName(m.name, m.kind)));
+  const restent = passkeys.filter((p) => !removed.some((m) => m.id === p.id));
+  if (removed.length && removed.every((m) => m.kind === KIND_PASSKEY)) {
+    const s = removed.length > 1;
+    return [
+      `Radier ${noms(removed)} : plus aucun appareil n’entrera par ${s ? 'elles' : 'elle'}. La clé change, et ceux qui restent reçoivent la nouvelle sans rien faire. Radiée, une passkey ne revient jamais dans ce groupe.`,
+      through.length
+        ? `${s ? 'Elles ont' : 'Elle a'} fait entrer ${noms(through)}, qui ${through.length > 1 ? 'restent' : 'reste'} dans le groupe : ${through.length > 1 ? 'ils ne sont' : 'il n’est'} pas radié${through.length > 1 ? 's' : ''} avec ${s ? 'elles' : 'elle'}, sauf si vous le demandez aussi.`
+        : `${s ? 'Elles n’ont' : 'Elle n’a'} fait entrer personne qui soit encore dans le groupe, à ce que sait cet appareil.`,
+      'Un appareil entré par elle et que celui-ci ne connaît pas encore se dira à approuver.',
+    ].join(' ');
+  }
   return [
     `Radier ${noms(removed)} : plus rien n’en sera reçu, et plus rien ne lui sera envoyé, par aucune voie. La clé change, et ceux qui restent reçoivent la nouvelle sans rien faire. Ce qu’il a déposé au relais est lu, puis effacé ; ce qu’il n’avait pas envoyé n’entre plus. S’il se synchronise encore, il apprend qu’il est radié, et par qui.`,
     'Radier ne reprend pas les données qu’il a déjà reçues, ni les fichiers et les copies qu’il a, ni ce qu’un assistant, son fournisseur ou la conversation en ont gardé ; ce qu’il a écrit et qui est entré dans les données y reste.',
     through.length ? `Il a fait entrer ${noms(through)}, qui ${through.length > 1 ? 'restent' : 'reste'} dans le groupe : ${through.length > 1 ? 'ils ne sont' : 'il n’est'} pas radié${through.length > 1 ? 's' : ''} avec lui, sauf si vous le demandez aussi.` : 'Il n’a fait entrer personne d’autre qui soit encore dans le groupe.',
+    ...(restent.length && removed.some((m) => m.kind === KIND_DEVICE) ? [`S’il porte une passkey du groupe, il peut rentrer par elle : ${noms(restent)}. Pour l’en empêcher, radiez-la aussi.`] : []),
+    ...(removed.some((m) => m.kind === KIND_PASSKEY) ? ['Par une passkey radiée, plus aucun appareil n’entrera.'] : []),
   ].join(' ');
 }
 
@@ -236,8 +260,8 @@ export interface GroupSyncResult {
   sync?: RelayResult;
   /** Ce que l'hôte a trouvé : qui demande, et à qui la réponse n'a pas pu être remise. */
   host?: EntryRelayView;
-  /** Les membres entrés après cette instance dont elle vient de lire un premier message. */
-  arrived: Array<{ id: string; name: string; kind: string }>;
+  /** Les membres entrés après cette instance dont elle vient de lire un premier message ; `enteredBy` : la passkey par laquelle il est entré, sans que personne l'approuve (#944). */
+  arrived: Array<{ id: string; name: string; kind: string; enteredBy?: { id: string; name: string } }>;
   /** La première étape qui a manqué ; les autres ont été faites, et le prochain appel la reprend. */
   failure?: { err: unknown };
 }
@@ -248,7 +272,8 @@ export interface GroupSyncResult {
  * reste. Un relais que l'instance a quitté ne lui revient pas pour une réponse qui y attendait.
  */
 export async function syncGroup(store: LedgerStore, relay: string | undefined, { deposited, ...options }: GroupSyncOptions = {}): Promise<GroupSyncResult> {
-  const dejaVus = new Set((memberList(store)?.members ?? []).filter((m) => lastSeen(store, m.id) !== undefined).map((m) => m.id));
+  const avant = memberList(store);
+  const dejaVus = new Set((avant?.members ?? []).filter((m) => lastSeen(store, m.id) !== undefined).map((m) => m.id));
   const rendu: GroupSyncResult = { arrived: [] };
   const essayer = async (etape: () => Promise<void>) => {
     try {
@@ -280,7 +305,15 @@ export async function syncGroup(store: LedgerStore, relay: string | undefined, {
     const list = memberList(store)!;
     const moi = entre(list, instanceIdentity(store).id);
     // Qui vient d'entrer lit tous les autres pour la première fois : ce sont eux qui étaient là.
-    rendu.arrived = list.members.filter((m) => moi && m.at > moi.at && !dejaVus.has(m.id) && lastSeen(store, m.id) !== undefined).map((m) => ({ id: m.id, name: memberName(m.name, m.kind), kind: m.kind }));
+    const passkeyDe = (m: Member) => [entre(list, m.by)].find((p) => p?.kind === KIND_PASSKEY);
+    // Entré par une passkey, il a daté lui-même son entrée : ne pas l'avoir connu avant cet échange suffit.
+    const neufIci = (m: Member) => !!passkeyDe(m) && !!avant && !!moi && !!entre(avant, moi.id) && !entre(avant, m.id);
+    rendu.arrived = list.members
+      .filter((m) => moi && m.id !== moi.id && (m.at > moi.at || neufIci(m)) && !dejaVus.has(m.id) && lastSeen(store, m.id) !== undefined)
+      .map((m) => {
+        const p = passkeyDe(m);
+        return { id: m.id, name: memberName(m.name, m.kind), kind: m.kind, ...(p ? { enteredBy: { id: p.id, name: memberName(p.name, p.kind) } } : {}) };
+      });
   }
   return rendu;
 }

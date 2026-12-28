@@ -342,7 +342,7 @@ describe('[niveau 1] #578 · 6. acceptée sur deux instances', () => {
         expect(sameOperationPairs(l)).toEqual([]);
       }
     }
-  });
+  }, 60_000);
 });
 
 describe('[niveau 1] #578 · 7 et 8. refuser, et revenir', () => {

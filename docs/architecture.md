@@ -36,6 +36,8 @@ Tirelire/
 │   ├── src/identite.ts     l'identité d'une instance dans un groupe : ce qui dérive de son secret, signer, vérifier
 │   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle
 │   ├── src/entree.ts       entrer dans un groupe par approbation : inviter sans la clé, demander, approuver, refuser, commencer une liste, par texte et en direct
+│   ├── src/trousseau.ts    le trousseau d'une passkey, au relais : ses rangs, le mettre à jour, le garder vivant sans la passkey, et où il en est
+│   ├── src/entree-passkey.ts entrer dans un groupe par une passkey : montrer ce qu'elle retrouve, suivre les annonces, puis entrer (aucun écran encore, #927)
 │   ├── src/radier.ts       radier un membre ou changer la clé d'un groupe : l'annonce, la suivre, les clés gardées, par texte
 │   ├── src/groupe.ts       ce que l'écran et la ligne de commande ont en commun pour un groupe : ses membres et ce qui est en cours, les mots de chaque geste, la synchronisation entière
 │   ├── src/assistants.ts   ce qui se lit d'un assistant d'un groupe, et ce qui attend de lui ; aucun n'entre encore avant #926
@@ -256,7 +258,7 @@ sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
 et pour la commande `synchroniser` ; sous l'enveloppe chiffrée
-d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`) ; l'application et la ligne de commande passent
+d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) ou, sans écran encore (#927), par une passkey (`trousseau.ts`, `entree-passkey.ts`), et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`) ; l'application et la ligne de commande passent
 toutes deux par `groupe.ts` (#941, #925), qui refuse d'échanger un jeu relié avant le groupe ; `AppareilsDuGroupe.svelte` montre la liste et radie, `Confirmer.svelte`
 demande la passkey ou le code avant d'approuver ou de radier ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :

@@ -288,7 +288,8 @@ export function checkDataMessage(msg: unknown): asserts msg is DataMessage {
   if (!complet) throw new FormatRefused('etranger', INCOMPLET);
 }
 
-function header(store: LedgerStore, name?: string): Header {
+/** L'en-tête de tout message de l'instance. */
+export function header(store: LedgerStore, name?: string): Header {
   return { format: SYNC_FORMAT, version: FORMAT_VERSION, min: store.formatMin, dataset: store.datasetId, site: store.siteId, sentAt: new Date(store.now()).toISOString(), ...(name ? { name } : {}) };
 }
 

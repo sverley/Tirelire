@@ -143,6 +143,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      `apps/web/test/navigateur/groupe-925-harnais.test.ts`, sous I7, et
      `packages/core/test/groupe-925-cli-harnais.test.ts`, sous C8), mettre à jour des appareils reliés par la `v0.5`
      (`packages/core/test/avant-groupe-942-harnais.test.ts`, au registre sous I7, I8 et C8),
+     entrer par une passkey, au cœur (`packages/core/test/passkey-944-harnais.test.ts`, au registre sous I7 et I8, et
+     `packages/core/test/passkey-944-document-harnais.test.ts`, sous I8),
      revenir en arrière sur ce qu'un LLM a changé (`packages/core/test/assistant-924-harnais.test.ts` et
      `packages/core/test/assistant-924-document-harnais.test.ts`, au registre sous I8, I10 et C8 ; #921) ;
   2. **les données réelles**, hors du dépôt : l'année du porteur, reçue sur un second appareil,

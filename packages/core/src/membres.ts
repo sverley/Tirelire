@@ -9,7 +9,7 @@
  */
 import { datasetKey, noKey } from './enveloppe.js';
 import { deviceName } from './echange.js';
-import { estUnId, estUneSignature, idOfKeys, instanceIdentity, signatureTient, signer } from './identite.js';
+import { estUnId, estUneSignature, idOfKeys, instanceIdentity, signatureTient, signer, type PasskeyIdentity, type PublicIdentity } from './identite.js';
 import { enc } from './chiffrement.js';
 import { CLE_AUTEURS_INCONNUS, CLE_MEMBRES, CLE_PASSAGES, CLE_RELAIS_MEMBRES } from './sauvegarde.js';
 import { FormatRefused, type LedgerStore } from './store.js';
@@ -82,7 +82,7 @@ const compare = (a: string | number, b: string | number) => (a < b ? -1 : a > b 
 const dans = (...ecarts: number[]) => ecarts.find((e) => e !== 0) ?? 0;
 
 /** La même valeur, les champs de chaque objet dans l'ordre alphabétique : deux valeurs égales s'écrivent de même. */
-function rangee(v: unknown): unknown {
+export function rangee(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(rangee);
   if (!estUnObjet(v)) return v;
   return Object.fromEntries(Object.keys(v).sort().map((k) => [k, rangee(v[k])]));
@@ -288,12 +288,15 @@ export const holdsMemberList = (store: LedgerStore): boolean => store.getLocal(C
 
 /** Retient cette liste. Si un auteur dont un dépôt avait été passé est maintenant connu, ce qu'il portait se demande de nouveau. */
 function garder(store: LedgerStore, list: MemberList): void {
+  const avant = memberList(store);
   store.setLocal(CLE_MEMBRES, JSON.stringify(list));
   const passes = passedAuthors(store);
   const connus = passes.filter((p) => estConnu(list, p));
   const restent = passes.filter((p) => !connus.includes(p) && !estRadie(list, p.by));
   if (restent.length < passes.length) store.setLocal(CLE_AUTEURS_INCONNUS, restent.length ? JSON.stringify(restent) : undefined);
-  if (connus.length) askAgain(store);
+  // Une passkey que l'instance vient de connaître a pu faire entrer l'un des autres : qui en a gardé la preuve répondra (#944).
+  const passkeyNeuve = restent.length > 0 && list.members.some((m) => m.kind === KIND_PASSKEY && !(avant && entre(avant, m.id)));
+  if (connus.length || passkeyNeuve) askAgain(store);
 }
 
 /**
@@ -416,6 +419,22 @@ export function addMember(store: LedgerStore, { sign, seal, site, name, kind }: 
   });
 }
 
+/**
+ * Fait entrer cette passkey dans la liste de l'instance (#944). Déjà entrée, rien ne change ; radiée, elle ne revient pas. `name` : le nom sous lequel
+ * la montrer.
+ */
+export function addPasskeyMember(store: LedgerStore, { id, sign, seal }: PublicIdentity, name: string): MemberList {
+  const list = memberList(store);
+  if (list && estRadie(list, id)) throw new Error('Cette passkey a été radiée du groupe : elle n’y revient pas. Une passkey neuve peut y entrer. Rien n’a changé.');
+  if (!list || !isTrustedDevice(store)) throw new Error('Seul un appareil de confiance de ce groupe peut y faire entrer une passkey. Rien n’a changé.');
+  return entre(list, id)?.kind === KIND_PASSKEY ? list : addMember(store, { sign, seal, name: name.trim(), kind: KIND_PASSKEY });
+}
+
+/** L'entrée d'un `appareil` que fait entrer une passkey, et qu'elle signe (#944). */
+export function entryByPasskey(passkey: PasskeyIdentity, dataset: string, { id, sign, seal }: PublicIdentity, { site, name, at }: { site: string; name: string; at: number }): Member {
+  return lireEntre({ id, site, sign, seal, name, kind: KIND_DEVICE, at, by: passkey.id, updated: at, admission: passkey.signer(admissionSignee(dataset, id, KIND_DEVICE, at)) })!;
+}
+
 /** Entre dans un groupe avec la liste que donne qui a approuvé cette instance ; refuse une liste où elle n'est pas. */
 export function enterGroup(store: LedgerStore, received: unknown): MemberList {
   if (!datasetKey(store)) throw noKey();
@@ -437,6 +456,18 @@ const admissionSignee = (dataset: string, id: string, kind: string, at: number) 
 /** L'entrée de ce membre, encore là ou radié. */
 export const admissionOf = (list: MemberList, id: string): Admission | undefined => entre(list, id) ?? list.removed.find((r) => r.id === id)?.was;
 
+/**
+ * Cette entrée prouve-t-elle qu'une passkey de cette liste, encore entrée, a fait entrer cet `appareil` (#944) ? La rend, ou rien. `without` : des passkeys dont
+ * on vient d'apprendre la radiation. Un assistant que la liste ne porte plus n'en devient pas un appareil.
+ */
+export function enteredByPasskey(list: MemberList, dataset: unknown, id: string, entry: unknown, without?: ReadonlySet<string>): Member | undefined {
+  if (!list.members.some((m) => m.kind === KIND_PASSKEY) || typeof dataset !== 'string') return undefined;
+  const m = lireEntre(entry);
+  if (m?.id !== id || m.kind !== KIND_DEVICE || !m.admission || entre(list, id) || estRadie(list, id) || list.former?.some((f) => f.id === id) || without?.has(m.by)) return undefined;
+  const par = entre(list, m.by);
+  return par?.kind === KIND_PASSKEY && signatureTient(par.sign, m.admission, admissionSignee(dataset, id, m.kind, m.at)) ? m : undefined;
+}
+
 /** Les entrées qui mènent d'un membre à qui a commencé le groupe, lui d'abord : chacun a fait entrer le précédent. */
 export function admissionChain(list: MemberList, id: string): Admission[] {
   const chaine: Admission[] = [];
@@ -453,7 +484,8 @@ export function admissionChain(list: MemberList, id: string): Admission[] {
 
 /**
  * La clé de signature de ce membre, s'il est un `appareil` d'après cette liste ; ou, s'il n'y est pas, si ces entrées prouvent qu'il a été admis
- * comme `appareil`, de proche en proche, par un `appareil` que la liste connaît. Rien s'il est radié, si l'un de ceux qui l'ont fait entrer l'est, ou s'il est autre chose.
+ * comme `appareil`, de proche en proche, par un `appareil` que la liste connaît. Une `passkey` peut y avoir fait entrer un `appareil`, et rien d'autre (#944). Rien s'il est
+ * radié, si l'un de ceux qui l'ont fait entrer l'est, ou s'il est autre chose.
  */
 export function trustedSignKey(list: MemberList, dataset: string, id: string, chain: unknown): string | undefined {
   const par = new Map<string, Admission>();
@@ -467,12 +499,12 @@ export function trustedSignKey(list: MemberList, dataset: string, id: string, ch
   let connu = entre(list, cur);
   while (!connu) {
     const a = par.get(cur);
-    if (!a || estRadie(list, cur) || a.kind !== KIND_DEVICE || !a.admission || suite.some((x) => x.id === cur)) return undefined;
+    if (!a || estRadie(list, cur) || !a.admission || suite.some((x) => x.id === cur) || !(a.kind === KIND_DEVICE || (a.kind === KIND_PASSKEY && faitEntrerUnAppareil(suite)))) return undefined;
     suite.push({ id: cur, a });
     cur = a.by;
     connu = entre(list, cur);
   }
-  if (connu.kind !== KIND_DEVICE) return undefined;
+  if (!(connu.kind === KIND_DEVICE || (connu.kind === KIND_PASSKEY && faitEntrerUnAppareil(suite)))) return undefined;
   let sign = connu.sign;
   for (const { id: admis, a } of suite.reverse()) {
     if (!signatureTient(sign, a.admission!, admissionSignee(dataset, admis, a.kind, a.at))) return undefined;
@@ -480,6 +512,9 @@ export function trustedSignKey(list: MemberList, dataset: string, id: string, ch
   }
   return sign;
 }
+
+/** Le dernier de cette suite, que l'on remonte de l'auteur vers qui l'a fait entrer, est-il un `appareil` ? C'est tout ce qu'une passkey peut faire entrer. */
+const faitEntrerUnAppareil = (suite: ReadonlyArray<{ a: Admission }>) => suite.at(-1)?.a.kind === KIND_DEVICE;
 
 /**
  * Qui répond à une demande d'entrer peut-il faire entrer (#924) ? Sa propre liste le dit `appareil`, celle d'ici, s'il y en a une, ne le dit pas assistant, et
@@ -526,13 +561,15 @@ export interface SignedMessage {
 
 /**
  * Ce que l'instance croit d'un message : `known`, son auteur est un membre qui écrit, et `members` est la liste
- * qu'il porte, si elle se lit ; `unknown` ; `removed` ; ou `damaged`, il n'est plus tel que son auteur l'a fait.
+ * qu'il porte, si elle se lit ; `through`, la passkey qui l'a fait entrer, si la liste ne le connaissait pas et que son message le prouve (#944) ; `unknown` ; `removed` ; ou `damaged`, il n'est plus tel que son auteur l'a fait.
  */
-export type Trust = { status: 'known'; message: unknown; members?: MemberList } | { status: 'unknown'; site?: string } | { status: 'removed' } | { status: 'damaged' };
+export type Trust = { status: 'known'; message: unknown; members?: MemberList; through?: string } | { status: 'unknown'; site?: string } | { status: 'removed' } | { status: 'damaged' };
 
-export function trust(list: MemberList, s: SignedMessage): Trust {
+/** `without` : des passkeys radiées, dont l'instance ne croit plus la preuve. */
+export function trust(list: MemberList, s: SignedMessage, without?: ReadonlySet<string>): Trust {
   if (estRadie(list, s.by)) return { status: 'removed' };
-  const auteur = ecrivain(list, s.by);
+  const connu = ecrivain(list, s.by);
+  const auteur = connu ?? entreeQuIlPorte(list, s, without);
   if (!auteur) return { status: 'unknown' };
   if (!(s.checked ??= signatureTient(auteur.sign, s.sig, s.signed))) return { status: 'damaged' };
   let message: unknown;
@@ -548,7 +585,21 @@ export function trust(list: MemberList, s: SignedMessage): Trust {
   if (estRadie(lue, s.by)) return { status: 'removed' };
   // Une réponse de mise en relation ne dit pas de `site`.
   if (typeof site === 'string' && ownerOf(lue, site)?.id !== s.by) return { status: 'unknown', site };
-  return { status: 'known', message, ...(members ? { members } : {}) };
+  return { status: 'known', message, ...(members ? { members } : {}), ...(connu ? {} : { through: auteur.by }) };
+}
+
+/** L'entrée que l'auteur d'un message y porte pour lui-même, si une passkey de cette liste l'a signée. */
+function entreeQuIlPorte(list: MemberList, s: SignedMessage, without?: ReadonlySet<string>): Member | undefined {
+  // Le message ne se lit que si une passkey peut avoir fait entrer son auteur.
+  if (!list.members.some((m) => m.kind === KIND_PASSKEY && !without?.has(m.id) && (s.message.includes(m.id) || s.message.includes('\\u')))) return undefined;
+  try {
+    const m: unknown = JSON.parse(s.message);
+    const membres = estUnObjet(m) && estUnObjet(m['appareils']) ? m['appareils']['members'] : undefined;
+    const entree: unknown = Array.isArray(membres) ? membres.find((x) => estUnObjet(x) && x['id'] === s.by) : undefined;
+    return estUnObjet(m) ? enteredByPasskey(list, m['dataset'], s.by, entree, without) : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 // ── Le dernier passage connu (#941) ───────────────────────────────────────────────────────────

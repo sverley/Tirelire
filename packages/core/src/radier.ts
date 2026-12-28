@@ -13,14 +13,15 @@
 import { requireGroup } from './avant-groupe.js';
 import { auHasard, chiffrerSync, dechiffrerSync, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, needsNewInvitation, newDatasetKey, noteKeyReplaced, noteReplacedFingerprints, openSigned, replacedKeys, roomAt, sealSigned, type Envelope } from './enveloppe.js';
-import { askingIdentity, instanceIdentity, pairKey, sealingKeyFor, signatureTient, signer } from './identite.js';
+import { askingIdentity, instanceIdentity, pairKey, sealingKeyFor, signatureTient, signer, type AskingIdentity } from './identite.js';
 import { relayAddress } from './relais-choisi.js';
-import { admissionChain, admissionOf, enteredThrough, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, noteSeen, readMemberList, removalOf, removedAmong, replaceMembers, trustedSignKey, type Member, type MemberList, type RemovedMember, type SignedMessage } from './membres.js';
+import { admissionChain, admissionOf, enteredThrough, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, KIND_PASSKEY, memberList, membersField, mergeMemberLists, noteSeen, readMemberList, removalOf, removedAmong, replaceMembers, trustedSignKey, type Member, type MemberList, type RemovedMember, type SignedMessage } from './membres.js';
 import { roomCursor, roomGeneration } from './salons.js';
 import { CLE_CLES_GARDEES, CLE_IDENTITE_RADIEE, CLE_REMISES, CLE_SALONS_A_PREVENIR, CLE_SORT_DU_GROUPE } from './sauvegarde.js';
 import { FormatRefused, type LedgerStore } from './store.js';
 import { checkSyncFormat, keyReplacedMessage, readRequest, writeRequest, type KeyReplacedMessage } from './sync.js';
 import { decoder, enTexte, KEY_HASH, quelTexte } from './texte-code.js';
+import { noteKeyringOutdated } from './trousseau.js';
 
 type Objet = Record<string, unknown>;
 const estUnObjet = (v: unknown): v is Objet => !!v && typeof v === 'object' && !Array.isArray(v);
@@ -181,7 +182,7 @@ export function pendingCuts(store: LedgerStore): PendingCut[] {
   const list = memberList(store);
   if (!list || !isTrustedDevice(store) || groupStanding(store)?.status === 'removed') return [];
   return quittedRooms(store).map(({ relay, list: avant }) => {
-    const removed = avant.members.filter((m) => estRadie(list, m.id)).map((m) => m.name || 'un appareil sans nom');
+    const removed = avant.members.filter((m) => estRadie(list, m.id)).map((m) => m.name || (m.kind === KIND_PASSKEY ? 'une passkey sans nom' : 'un appareil sans nom'));
     const qui = removed.map((n) => `« ${n} »`).join(', ');
     const text = removed.length
       ? `La coupure n’est pas finie : ${qui} ${removed.length > 1 ? 'peuvent' : 'peut'} encore lire ce que garde l’ancien salon au relais ${relay}, et y déposer. Elle se fera à une prochaine synchronisation.`
@@ -281,10 +282,12 @@ function aCouper(store: LedgerStore, relay: string | undefined, list: MemberList
 
 /**
  * Prend cette clé et cette liste à la place des siennes ; `toutOuRien` autour. Le salon quitté reste à couper, sauf s'il l'est déjà (`cut`, ou ce que l'instance en sait) ; la
- * clé quittée se garde ; ce qui manquait se demande au salon neuf, où tout l'état se dépose. Un assistant ne coupe rien et ne garde rien.
+ * clé quittée se garde ; ce qui manquait se demande au salon neuf, où tout l'état se dépose. Un assistant ne coupe rien et ne garde rien. `at` : quand l'annonce
+ * qui mène à cette clé a été faite, au plus tôt : une passkey dont le trousseau a l'ancienne la suit tant que le relais garde cette annonce (#944).
  */
-function prendre(store: LedgerStore, key: string, list: MemberList, relay: string | undefined, cut = false, avant = memberList(store)!): void {
+function prendre(store: LedgerStore, key: string, list: MemberList, relay: string | undefined, cut = false, avant = memberList(store)!, at = store.now()): void {
   const old = datasetKey(store)!;
+  noteKeyringOutdated(store, old, at);
   const { wanted, missing, passed } = readRequest(store);
   if (!cut) aCouper(store, relay, avant);
   store.joinDataset(store.datasetId, key);
@@ -389,16 +392,18 @@ export interface Carried {
   replaced: string[];
 }
 
-/** Ce que l'instance lit d'une annonce : `removed`, elle y est radiée ; `ignored`, elle n'y est pas ; `damaged` ; ou ce qu'elle porte. */
-function lireAnnonce(store: LedgerStore, { by, kid, message }: Announcement): { removed: SortGarde } | { ignored: RemovedMember[] } | { damaged: true } | { carried: Carried } {
-  const moi = askingIdentity(store, false);
+/** Ce que l'instance lit d'une annonce. */
+const lireAnnonce = (store: LedgerStore, a: Announcement) => readAnnouncement(askingIdentity(store, false), memberList(store), a);
+
+/** Ce qu'un membre lit d'une annonce, l'instance ou une passkey (#944) : `removed`, il y est radié ; `ignored`, il n'y est pas ; `damaged` ; ou ce qu'elle porte. `mine` : la liste qu'il a. */
+export function readAnnouncement(moi: AskingIdentity, mine: MemberList | undefined, { by, kid, message }: Announcement): { removed: SortGarde } | { ignored: RemovedMember[] } | { damaged: true } | { carried: Carried } {
   const boites = estUnObjet(message['boxes']) ? message['boxes'] : {};
   const boite = Object.hasOwn(boites, moi.id) ? boites[moi.id] : undefined;
   const contenu = estUnObjet(boite) ? ouvre(moi.received(boite['epk'], kid), autourDUneBoite(kid, by, moi.id), boite) : undefined;
   const { removed } = readMemberList({ removed: message['removed'] });
   const radiation = removed.find((r) => r.id === moi.id);
   if (radiation) {
-    const name = estUnTexte(contenu?.['name']) ? contenu['name'] : nomDe(memberList(store), radiation.by);
+    const name = estUnTexte(contenu?.['name']) ? contenu['name'] : nomDe(mine, radiation.by);
     return { removed: { status: 'removed', by: radiation.by, ...(name ? { name } : {}) } };
   }
   if (boite === undefined) return Array.isArray(message['removed']) && estUnObjet(message['boxes']) ? { ignored: removed } : { damaged: true };
@@ -457,7 +462,8 @@ export function followAnnouncement(store: LedgerStore, a: Announcement, where?: 
     const neuve = mergeMemberLists(list, { ...connus, members: [...connus.members, ...ignores] });
     const depuis = quitte ? mienne.removed.filter((r) => !estRadie(quitte.list, r.id) && !estRadie(list, r.id)) : [];
     const ecartes = inconnusDUnRadie(list, mienne);
-    prendre(store, key, neuve, relaisDIci, ferme);
+    const envoi = Date.parse(String(a.message.sentAt));
+    prendre(store, key, neuve, relaisDIci, ferme, mienne, envoi < store.now() ? envoi : store.now());
     noteReplacedFingerprints(store, replaced);
     keepFormerKeys(store, keys);
     if (!isTrustedDevice(store)) return 'followed';
@@ -476,7 +482,8 @@ function sortDeLIgnore(store: LedgerStore, removed: RemovedMember[]): SortGarde 
   const list = memberList(store)!;
   const { id } = instanceIdentity(store);
   const by = admissionOf(list, id)?.by;
-  if (by === undefined || by === id || !entre(list, by) || removed.some((r) => r.id === by)) return { status: 'approve' };
+  // Une passkey n'écrit rien : elle ne remettra pas la clé (#944).
+  if (by === undefined || by === id || !entre(list, by) || entre(list, by)?.kind === KIND_PASSKEY || removed.some((r) => r.id === by)) return { status: 'approve' };
   const name = nomDe(list, by);
   return { status: 'waiting', by, ...(name ? { name } : {}) };
 }

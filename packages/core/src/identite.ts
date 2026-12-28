@@ -13,7 +13,7 @@ import { auHasard, deriver, fromBase64Url, TAILLE_CLE, toBase64Url } from './chi
 import { CLE_SECRET_DEMANDE, CLE_SECRET_IDENTITE } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 
-const ETIQUETTES = { signature: 'tirelire/signature/v1', reception: 'tirelire/reception/v1', accueil: 'tirelire/accueil/v1', paire: 'tirelire/paire/v1' } as const;
+const ETIQUETTES = { signature: 'tirelire/signature/v1', reception: 'tirelire/reception/v1', accueil: 'tirelire/accueil/v1', paire: 'tirelire/paire/v1', passkey: 'tirelire/trousseau/identite/v1' } as const;
 
 /** La taille d'un `id`, en octets. */
 const TAILLE_ID = 16;
@@ -90,6 +90,20 @@ export const estUneSignature = (v: unknown): v is string => octetsDe(v, TAILLE_S
 /** L'instance a-t-elle déjà une identité pour ce jeu ? */
 export const hasIdentity = (store: LedgerStore): boolean => store.getLocal(CLE_SECRET_IDENTITE) !== undefined;
 
+// ── L'identité d'une passkey (#944) ───────────────────────────────────────────────────────────
+
+/** L'identité d'une passkey dans un jeu : ce qu'elle signe, et ce qui se ferme pour elle. Rien ne s'en garde ; son secret ne sort pas d'ici. */
+export interface PasskeyIdentity extends AskingIdentity {
+  /** Ce qu'elle partage avec ce membre (`pairKey`). */
+  pairKey(other: Pick<PublicIdentity, 'id' | 'seal'>): string | undefined;
+}
+
+/** L'identité, dans ce jeu, de la passkey qui a donné ces 32 octets : la même depuis tout appareil, et sans rapport d'un jeu à l'autre. */
+export function passkeyIdentity(given: Uint8Array, dataset: string): PasskeyIdentity {
+  const secret = deriver(given, `${ETIQUETTES.passkey}\n${dataset}`, TAILLE_CLE);
+  return { ...identiteDuSecret(secret), pairKey: (autre) => clePartagee(secret, autre) };
+}
+
 // ── Demander à entrer (#933) ──────────────────────────────────────────────────────────────────
 
 /** L'identité avec laquelle l'instance demande à entrer : la sienne, ou une neuve, qui ne le devient qu'à l'accueil. Son secret ne sort pas d'ici. */
@@ -99,13 +113,17 @@ export interface AskingIdentity extends PublicIdentity {
   received(epk: unknown, kid: string): Uint8Array | undefined;
 }
 
-/** Tire au sort l'identité neuve d'une demande. */
-export const drawAskingIdentity = (store: LedgerStore): void => store.setLocal(CLE_SECRET_DEMANDE, toBase64Url(auHasard(TAILLE_CLE)));
+/** Tire au sort l'identité neuve d'une demande ; `cle` : où elle attend, celle d'une entrée par une passkey ayant sa place à elle (#944). */
+export const drawAskingIdentity = (store: LedgerStore, cle = CLE_SECRET_DEMANDE): void => store.setLocal(cle, toBase64Url(auHasard(TAILLE_CLE)));
 
 /** `fresh` : l'identité neuve de la demande en cours ; sinon, celle de l'instance. */
-export function askingIdentity(store: LedgerStore, fresh: boolean): AskingIdentity {
-  const garde = fresh ? octetsDe(store.getLocal(CLE_SECRET_DEMANDE), TAILLE_CLE) : secretDe(store);
+export function askingIdentity(store: LedgerStore, fresh: boolean, cle = CLE_SECRET_DEMANDE): AskingIdentity {
+  const garde = fresh ? octetsDe(store.getLocal(cle), TAILLE_CLE) : secretDe(store);
   if (!garde) throw new Error('Aucune demande d’entrer n’est en cours sur cet appareil. Rien n’a changé.');
+  return identiteDuSecret(garde);
+}
+
+function identiteDuSecret(garde: Uint8Array): AskingIdentity {
   const moi = publique(garde);
   return {
     ...moi,
@@ -115,8 +133,8 @@ export function askingIdentity(store: LedgerStore, fresh: boolean): AskingIdenti
 }
 
 /** L'instance prend l'identité neuve avec laquelle elle a demandé : `toutOuRien` autour, une fois le jeu rejoint. */
-export function takeAskingIdentity(store: LedgerStore): () => void {
-  const secret = store.getLocal(CLE_SECRET_DEMANDE);
+export function takeAskingIdentity(store: LedgerStore, cle = CLE_SECRET_DEMANDE): () => void {
+  const secret = store.getLocal(cle);
   return () => store.setLocal(CLE_SECRET_IDENTITE, secret);
 }
 
@@ -145,7 +163,10 @@ export function sealingKeyFor(seal: string, kid: string): { epk: string; key: Ui
  * salon et un chiffrement à eux deux. Rien si `seal` n'en est pas un.
  */
 export function pairKey(store: LedgerStore, other: Pick<PublicIdentity, 'id' | 'seal'>): string | undefined {
-  const secret = secretDe(store);
+  return clePartagee(secretDe(store), other);
+}
+
+function clePartagee(secret: Uint8Array, other: Pick<PublicIdentity, 'id' | 'seal'>): string | undefined {
   const commun = partage(deriver(secret, ETIQUETTES.reception, TAILLE_CLE), other.seal);
   return commun && toBase64Url(deriver(commun, [ETIQUETTES.paire, ...[publique(secret).id, other.id].sort()].join('\n'), TAILLE_CLE));
 }
