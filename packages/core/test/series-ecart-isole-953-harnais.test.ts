@@ -150,6 +150,22 @@ describe('[niveau 2] #953 · 2 et 5. plusieurs charges majorées à la même dat
     expect(parMontant([...contrat(40, 40, { tard: 12 }), ...contrat(45)])).toEqual({ series: ['13 × -40 ; 2025-07-12 -40', '8 × -45'], stopped: ['4 × -45'] });
     // La paie avancée de l'exemple D, quand un autre versement de l'employeur a pris fin en novembre.
     expect(parMontant([...D(), ...mois(2025, 3, 9, 25).map((d) => op(d, PAIE, 1500))])).toEqual({ series: ['13 × 2000 ; 2025-12-19 2000'], stopped: ['9 × 1500'] });
+    // À la date attendue d'une charge de 60 € le 12, qui manque en juillet, elle est encore à celle dont elle porte le montant.
+    const soixante = mois(2025, 3, 13, 12).filter((_, i) => i !== 4).map((d) => op(d, PRET, -60));
+    expect(parMontant([...contrat(40, 40, { tard: 12 }), ...soixante])).toEqual({ series: ['13 × -40 ; 2025-07-12 -40', '8 × -60'], stopped: ['4 × -60'] });
+  });
+  it('L : deux ou trois contrats passés ensemble en retard, chacun à son montant habituel, gardent chacun leur série', () => {
+    const ecart = (e: number, le = '2025-07-12', pour = '2025-07-05') => [13, e, 0, [[le, pour, undefined]]];
+    const tard = (e: number, jour = 12, rang = 4) => contrat(e, e, { tard: jour, rang });
+    const enCours = (attendu: unknown[], ops: Operation[]) => {
+      const r = lu(ops);
+      expect(r.series).toHaveLength(attendu.length);
+      expect(r).toEqual({ series: expect.arrayContaining(attendu), stopped: [] });
+    };
+    enCours([ecart(-40), ecart(-45)], [...tard(40), ...tard(45)]);
+    enCours([ecart(-40), ecart(-45), ecart(-55)], [...tard(40), ...tard(45), ...tard(55)]);
+    enCours([ecart(-40), ecart(-45, '2025-07-14')], [...tard(40), ...tard(45, 14)]);
+    enCours([ecart(-40, '2026-03-12', '2026-03-05'), ecart(-45, '2026-03-12', '2026-03-05')], [...tard(40, 12, 12), ...tard(45, 12, 12)]);
   });
 });
 
@@ -163,7 +179,7 @@ describe('[niveau 2] #953 · 4, 5 et 6. ce qui reste une exception, un changemen
     expect(lu(montants.slice(0, 12))).toMatchObject({ series: [[12, expect.any(Number), 30, []]] });
     expect(tailles(pret([3, '2025-06-12', 40], [4, '2025-07-12', 40]))).toEqual([[8], [3]]);
   });
-  it('trois occurrences habituelles, deux à l’année ; quatre quand l’écart est de montant', () => {
+  it('trois occurrences habituelles, deux à l’année ; quatre quand les montants diffèrent', () => {
     expect(lu(A().slice(3, 6))).toMatchObject({ stopped: [], series: [[3, expect.any(Number), expect.any(Number), []]] });
     expect(lu(B().slice(3, 6)).series).toEqual([]);
     expect(lu(B().slice(2, 6))).toEqual({ series: [], stopped: [] });
@@ -179,6 +195,13 @@ describe('[niveau 2] #953 · 4, 5 et 6. ce qui reste une exception, un changemen
   it('K avec un versement de plus : une série mensuelle de cinq', () => {
     const [s, ...reste] = detectSeries(base([op('2024-12-05', 'VIR RECU DE: CAISSE BETA', 17.5), ...versements()]), '2025-04-30');
     expect([s!.operations.length, s!.gap, s!.deviations.map((d) => [d.operation.date, d.expectedDate, d.usualAmount]), reste]).toEqual([5, { interval: 1, unit: 'month' }, [['2025-02-20', '2025-02-05', 1750]], []]);
+  });
+  it('O et P : des montants tous différents et un écart de date seule ne font aucune série ; cinq occurrences habituelles et l’écart, si', () => {
+    expect(lu([op('2023-10-25', 'PRLV DGFIP PONCTUEL', -116), op('2024-11-04', 'PRLV DGFIP PONCTUEL', -120), op('2025-10-26', 'PRLV DGFIP PONCTUEL', -1106)])).toEqual({ series: [], stopped: [] });
+    const caisse = ([['2025-01-05', 17.5], ['2025-02-03', 26.07], ['2025-03-18', 19.2], ['2025-04-06', 30]] as const).map(([d, e]) => op(d, 'VIR RECU DE: CAISSE BETA', e));
+    expect(lu(caisse)).toEqual({ series: [], stopped: [] });
+    const { series, stopped } = parMontant(mois(2025, 9, 6, 25).map((d, i) => op(i === 3 ? '2025-12-19' : d, PAIE, 2000 + 13 * i)));
+    expect([series, stopped]).toEqual([[expect.stringMatching(/^6 × \S+ variable ; 2025-12-19 2039$/)], []]);
   });
   it('un changement durable de montant ou de date se lit comme avant', () => {
     const change = () => mois(2025, 3, 13).map((d, i) => op(d, PRET, i < 6 ? -40 : -46.5));
@@ -212,6 +235,17 @@ describe('[niveau 2] #953 · 7. la carte', () => {
     const achats = (nb: number) => Array.from({ length: nb }, (_, i) => new Date(Date.UTC(2026, 0, 6 + 7 * i)).toISOString().slice(0, 10)).map((d) => op(d, 'BOULANGERIE DU PORT', -3.3, { details: `PAIEMENT CARTE DU ${d.slice(8)}/${d.slice(5, 7)} BOULANGERIE DU PORT` }));
     expect(lu(achats(3))).toEqual({ series: [], stopped: [] });
     expect(detectSeries(base(achats(9)), LECTURE).map((s) => s.operations.length)).toEqual([9]);
+  });
+  it('N : un abonnement que son libellé complet dit par carte reste une série variable quand son prix change, sans jamais porter ni tenir un écart', () => {
+    const notes = { details: 'PAIEMENT CARTE DU 05/08 STREAMING DELTA' };
+    const delta = (label: string, o: Partial<Operation> = {}) => mois(2025, 8, 8).map((d, i) => op(d, label, i < 6 ? -9.99 : -11.99, o));
+    for (const ops of [delta('STREAMING DELTA', notes), delta('PAIEMENT PAR CARTE STREAMING DELTA')]) expect(parMontant(ops)).toEqual({ series: [expect.stringMatching(/^8 × \S+ variable$/)], stopped: [] });
+    expect(parMontant(delta('CARTE STREAMING DELTA'))).toEqual({ series: [], stopped: ['6 × -9.99'] });
+    const treize = (quatrieme: Partial<Operation>, o: Partial<Operation> = notes) => mois(2025, 3, 13).map((d, i) => ({ ...op(d, 'STREAMING DELTA', -9.99, i === 4 ? notes : o), ...(i === 4 ? quatrieme : {}) }));
+    expect(parMontant(treize({ amount: -1199 }))).toEqual({ series: [expect.stringMatching(/^13 × \S+ variable$/)], stopped: [] });
+    expect(parMontant(treize({ date: '2025-07-12' }))).toEqual({ series: ['8 × -9.99'], stopped: ['4 × -9.99'] });
+    // Parmi des prélèvements, une seule opération par carte ne tient pas lieu de l'échéance.
+    expect(parMontant(treize({ date: '2025-07-12' }, {}))).toEqual({ series: ['8 × -9.99'], stopped: ['4 × -9.99'] });
   });
   it('les formes d’une carte, et ce qui n’en est pas', () => {
     const carte = (label: string, details?: string) => isCardOperation(op('2026-01-05', label, -9, details ? { details } : {}));
@@ -258,6 +292,8 @@ describe('[niveau 2] #953 · 9 et 11. garder la série, et la stabilité', () =>
     }
     const deux = [...H(), ...second()];
     for (const ordre of [[...deux].reverse(), deux.map((o, i) => ({ ...o, id: `z${String((i * 17) % 41).padStart(2, '0')}` }))]) expect(parMontant(ordre)).toEqual(parMontant(deux));
+    const retards = [...contrat(40, 40, { tard: 12 }), ...contrat(45, 45, { tard: 12 }), ...contrat(60)];
+    for (const ordre of [[...retards].reverse(), retards.map((o, i) => ({ ...o, id: `z${String((i * 17) % 41).padStart(2, '0')}` }))]) expect(parMontant(ordre)).toEqual(parMontant(retards));
   });
 });
 
