@@ -949,6 +949,8 @@ jobs:
           tag_name: ${{ needs.etiquette.outputs.nom }}
           name: ${{ steps.titre.outputs.nom }}
           generate_release_notes: true
+          # Les versions `v0.x`, forcées comprises, sont des bêtas (`docs/versions.md`).
+          prerelease: ${{ startsWith(needs.etiquette.outputs.nom, 'v0.') }}
           files: |
             ${{ runner.temp }}/publication/tirelire-hebergement.zip
             ${{ runner.temp }}/publication/tirelire-ligne-de-commande.zip
