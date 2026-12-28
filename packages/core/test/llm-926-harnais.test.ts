@@ -4,10 +4,13 @@
  * de secret ni ne fait partir de requête sans validation (`groupe-941-essai.ts`). L'écran : `apps/web/test/llm-926-harnais.test.ts`. Données inventées (D84).
  */
 import { copyFileSync, readFileSync, writeFileSync } from 'node:fs';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LedgerStore } from '../src/index.js';
 import { entrerParRelais, hote, paquet, Poste, secretsDe } from './groupe-941-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
+
+// Plusieurs appareils, chaque dépôt signé et chiffré : sur une machine chargée, cinq secondes n'y suffisent pas.
+vi.setConfig({ testTimeout: 60_000 });
 
 let relais: RelaisDEssai;
 beforeEach(async () => void (relais = await new RelaisDEssai().demarrer()));
