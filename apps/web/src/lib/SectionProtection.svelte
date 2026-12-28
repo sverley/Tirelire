@@ -1,26 +1,39 @@
 <script lang="ts">
-  /** « Protection », dans Réglages (D107, #906) : par quoi l'appareil s'ouvre, quand la page se verrouille, et refaire la protection. */
+  /** « Protection », dans Réglages (D107, #906) : par quoi l'appareil s'ouvre, quand la page se verrouille, refaire la protection, la retirer, ou protéger un appareil qui ne l'est pas (#983). */
   import { onDestroy, onMount } from 'svelte';
   import { revealed } from './actions';
+  import CeQueVeutDireSans from './CeQueVeutDireSans.svelte';
   import ChoixDeLaPasskey from './ChoixDeLaPasskey.svelte';
   import CodeNeuf from './CodeNeuf.svelte';
+  import Confirmer from './Confirmer.svelte';
   import { DELAIS, type Delai } from './profil';
   import { app } from './state.svelte';
+  import Protection from '../views/Protection.svelte';
 
   const r = app.refaire;
+  const v = app.verrou;
   const occupe = $derived(r.occupe !== '');
   const duree = (d: Delai) => (d === 0 ? 'Seulement à l’ouverture' : d === 1 ? 'Après 1 minute sans geste' : `Après ${d} minutes sans geste`);
 
   // Une autre page a pu la refaire, ou changer le délai.
   onMount(() => void app.relireLaProtection());
   // Quitter l'écran avant la fin y renonce.
-  onDestroy(() => r.quitter());
+  onDestroy(() => {
+    r.quitter();
+    v.renoncer();
+    app.protectionChangee = '';
+  });
 
   /** La radiation se montre et se confirme là où est la liste (#927). */
   function radierLAncienne() {
     [app.aRadier] = app.passkeys.anciennes;
     app.go('sync');
   }
+
+  // --- Retirer le chiffrement (#983) ---
+  let retrait = $state<'' | 'annonce' | 'confirmer'>('');
+  /** Une passkey de cet appareil est membre du jeu ouvert : elle y reste, à radier à part. */
+  const passkeyMembre = $derived(!!app.passkeys.statut?.member || app.passkeys.anciennes.length > 0);
 
   let refus = $state('');
   let enCours = $state(false);
@@ -52,7 +65,29 @@
       <p>Cet appareil s’ouvre par votre code de secours seul : il n’a pas de passkey.</p>
     {/if}
 
-    {#if r.etape === ''}
+    {#if app.protectionChangee === 'faite'}<p role="status"><strong>Cet appareil est protégé.</strong> Vos données y sont chiffrées, telles que vous les aviez.</p>{/if}
+
+    {#if retrait}
+      {#key retrait}
+        <section aria-label="Retirer le chiffrement" use:revealed>
+          <h3>Retirer le chiffrement</h3>
+          {#if retrait === 'annonce'}
+            <ul>
+              <CeQueVeutDireSans />
+              <li>Vos données ne changent pas, ni vos autres appareils. Tirelire s’ouvrira ici sans rien demander.</li>
+              <li>{app.parPasskey ? 'Votre passkey et votre code n’ouvriront' : 'Votre code n’ouvrira'} plus rien sur cet appareil. Gardez-{app.parPasskey ? 'les' : 'le'} tant que vous gardez des fichiers enregistrés avant : ailleurs, il les faut pour les ouvrir.</li>
+              {#if passkeyMembre}<li>La passkey de cet appareil fera toujours entrer un appareil neuf dans vos données. Pour qu’elle n’y fasse plus entrer, radiez-la : <a href="#top" onclick={(e) => { e.preventDefault(); app.go('sync'); }}>vos appareils, dans Synchronisation</a>.</li>{/if}
+            </ul>
+            <div class="actions" style="margin-bottom:0">
+              <button class="btn primary" onclick={() => (retrait = 'confirmer')}>Continuer</button>
+              <button class="btn" onclick={() => (retrait = '')}>Renoncer</button>
+            </div>
+          {:else}
+            <Confirmer quoi="Retirer le chiffrement de vos données sur cet appareil." faire={() => app.retirerLeChiffrement()} renoncer={() => (retrait = '')} />
+          {/if}
+        </section>
+      {/key}
+    {:else if r.etape === ''}
       <label class="f">Verrouiller Tirelire
         <select value={String(app.delai)} onchange={choisirLeDelai} disabled={enCours}>
           {#each DELAIS as d (d)}<option value={String(d)}>{duree(d)}</option>{/each}
@@ -66,7 +101,8 @@
       {#if refus}<p class="err" role="alert">{refus}</p>{/if}
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.verrouillerPartout()}>Verrouiller maintenant</button>
-        {#if app.protection.etat !== 'recente'}<button class="btn" onclick={() => r.commencer()} disabled={occupe}>Refaire la protection…</button>{/if}
+        {#if app.protection.etat !== 'recente'}<button class="btn" onclick={() => r.commencer()} disabled={occupe}>Refaire la protection…</button>
+          <button class="btn" onclick={() => (retrait = 'annonce')} disabled={occupe}>Retirer le chiffrement…</button>{/if}
       </div>
       {#if r.avis}<p class="err" role="alert">{r.avis}</p>{/if}
     {:else}
@@ -124,6 +160,28 @@
           {#if r.etape !== 'fait'}<div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => r.renoncer()} disabled={r.occupe === 'protection'}>Renoncer</button></div>{/if}
         </section>
       {/key}
+    {/if}
+  </div>
+{:else if app.sansChiffrement}
+  <h2>Protection</h2>
+  <div class="card" data-reglage="protection">
+    {#if v.depuisReglages}
+      <section aria-label="Chiffrer mes données" use:revealed>
+        <Protection />
+        <div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => v.renoncer()} disabled={v.occupe === 'protection'}>Renoncer</button></div>
+      </section>
+    {:else}
+      {#if app.protectionChangee === 'retiree'}<p role="status"><strong>Le chiffrement est retiré de cet appareil.</strong> Vos données sont là, telles que vous les aviez.</p>{/if}
+      <p><strong>Vos données ne sont pas chiffrées sur cet appareil</strong>, mais elles ne sont accessibles que depuis lui. Tirelire s’y ouvre sans rien demander, et les fichiers que vous enregistrez d’ici ne sont pas chiffrés non plus.</p>
+      <p class="small muted">Ce qui s’échange entre vos appareils reste chiffré.</p>
+      {#if app.passkeys.anciennes.length}
+        <div class="card" data-reglage="ancienne-passkey">
+          <p style="margin-top:0"><strong>La passkey qui protégeait cet appareil fait encore entrer un appareil neuf dans vos données.</strong> Pour qu’elle n’y fasse plus entrer, radiez-la.{#if app.nomDuJeu}{' '}Cela vaut pour le jeu ouvert, « {app.nomDuJeu} » : chacun de vos jeux de données a sa liste d’appareils.{/if}</p>
+          <div class="actions" style="margin-bottom:0"><button class="btn" onclick={radierLAncienne}>Radier cette passkey…</button></div>
+        </div>
+      {/if}
+      {#if v.avis}<p class="err" role="alert">{v.avis}</p>{/if}
+      <div class="actions" style="margin-bottom:0"><button class="btn primary" onclick={() => v.protegerDepuisReglages()} disabled={v.occupe !== ''}>Chiffrer mes données…</button></div>
     {/if}
   </div>
 {/if}

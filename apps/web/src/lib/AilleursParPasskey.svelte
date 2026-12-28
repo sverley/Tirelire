@@ -1,13 +1,14 @@
 <script lang="ts">
   /**
    * « J'ai déjà Tirelire ailleurs » (#927) : ce que la passkey va faire, l'adresse du relais et son avertissement (I7), avant le geste qui la demande. Au premier
-   * lancement, elle protégera aussi l'appareil ; sur un appareil déjà protégé, ce qui l'ouvre ne change pas.
+   * lancement, elle protégera aussi l'appareil ; une fois l'application ouverte, ce qui l'ouvre ne change pas.
    */
   import { relayAddressProblem } from '@tirelire/core';
   import ChoixRelais from './ChoixRelais.svelte';
   import { relaisPropose } from './invitation';
+  import { app } from './state.svelte';
 
-  /** `protege` : l'appareil l'est déjà. `donner` : demande la passkey pour cette adresse. `sansDemander` : la prend sans rien demander au relais. `creer` : en créer une à la place, une fois un essai manqué. `manque` : le geste qui vient de manquer ; recommencer le refait, lui et pas un autre. */
+  /** `protege` : l'application est ouverte, l'appareil protégé ou non par choix (#983). `donner` : demande la passkey pour cette adresse. `sansDemander` : la prend sans rien demander au relais. `creer` : en créer une à la place, une fois un essai manqué. `manque` : le geste qui vient de manquer ; recommencer le refait, lui et pas un autre. */
   let { protege, relais, occupe, manque = '', donner, sansDemander, creer, revenir, children }: {
     protege: boolean;
     relais?: string | undefined;
@@ -36,7 +37,7 @@
 {#if protege}
   <p>Donnez la passkey qui ouvre Tirelire sur un autre appareil : les données qu’elle y fait retrouver arriveront ici par le relais, sans qu’un autre appareil ait à vous approuver.</p>
   <ul>
-    <li>Ce qui ouvre cet appareil ne change pas.</li>
+    <li>{app.sansChiffrement ? 'Vos données restent sans chiffrement sur cet appareil : elle ne servira pas à l’ouvrir.' : 'Ce qui ouvre cet appareil ne change pas.'}</li>
     <li>Vos données d’ici ne sont pas remplacées : ce que vous retrouvez se range à côté, ou les rejoint si ce sont les mêmes.</li>
   </ul>
 {:else}

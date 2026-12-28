@@ -97,7 +97,7 @@ async function lireLEtat(lieu: Lieu): Promise<Range> {
       const magasin = db.transaction(STORE, 'readonly').objectStore(STORE);
       const lire = () => {
         const liste = profil && magasin.get(listeDe(profil));
-        const lues = { fichier: magasin.get(lieu.fichier), instance: magasin.get(lieu.instance), ...(recueillis ? { recueillis: magasin.get(recueillis) } : {}), marque: magasin.get(lieu.marque) };
+        const lues = { fichier: magasin.get(lieu.fichier), instance: magasin.get(lieu.instance), recueillis: magasin.get(recueillis), marque: magasin.get(lieu.marque) };
         for (const r of Object.values(lues)) r.onerror = () => reject(r.error);
         lues.marque.onsuccess = () => {
           try {
@@ -105,7 +105,7 @@ async function lireLEtat(lieu: Lieu): Promise<Range> {
           } catch (err) {
             return reject(err);
           }
-          resolve({ fichier: lues.fichier.result, instance: lues.instance.result, marque: lues.marque.result as string | undefined, recueillis: lues.recueillis?.result });
+          resolve({ fichier: lues.fichier.result, instance: lues.instance.result, marque: lues.marque.result as string | undefined, recueillis: lues.recueillis.result });
         };
       };
       entrer(db, magasin, profil, lire, reject);
@@ -206,7 +206,7 @@ export interface OpenedStore {
   /** Le navigateur n'a plus ce que ce dépôt avait enregistré : tout y est de nouveau à enregistrer. */
   oublierLEnregistre: () => void;
   /**
-   * Ce qui n'est pas enregistré passe à ce même jeu, tel qu'un profil vient de le reprendre : mis à l'abri, son ouverture
+   * Ce qui n'est pas enregistré passe à ce même jeu, là où protéger, ou en retirer le chiffrement, vient de le mettre : mis à l'abri, son ouverture
    * le retrouvera. Si le navigateur ne le peut pas, rend cet état, à donner à l'ouverture (`legs`).
    */
   leguer: (lieu: Lieu) => Legs | undefined;
@@ -377,7 +377,7 @@ export async function openStore(
           const ecrire = (octets: Uint8Array, instance: string | Uint8Array) => (magasin: IDBObjectStore) => {
             magasin.put(octets, lieu.fichier);
             magasin.put(instance, lieu.instance);
-            if (lieu.recueillis) magasin.delete(lieu.recueillis);
+            magasin.delete(lieu.recueillis);
           };
           if (!lieu.profil) return ecrire(etat.octets, etat.instance);
           return Promise.all([ranger(lieu.profil, etat.octets), ranger(lieu.profil, etat.instance)]).then((r) => ecrire(...r));
@@ -541,7 +541,7 @@ export async function eraseStore(instanceTenue?: InstanceState, lieu: Lieu = lie
   const { profil } = lieu;
   await ecrireLEtat(lieu, () => (magasin) => {
     magasin.delete(lieu.fichier);
-    if (lieu.recueillis) magasin.delete(lieu.recueillis);
+    magasin.delete(lieu.recueillis);
     if (instanceTenue) return void magasin.put(rangerSync(profil, JSON.stringify(instanceTenue)), lieu.instance);
     if (!profil) return;
     // Un état qui ne se déchiffre pas ne sert plus à rien, et empêcherait d'ouvrir ce qui s'écrira.

@@ -1,11 +1,13 @@
 /**
- * Ce qui passe avant tout le reste (D107, #909) : protéger l'appareil au premier lancement, l'ouvrir ensuite à chaque
- * chargement de la page. Les écrans sont dans `views/Protection.svelte` ; ce qui se garde, dans `protection.ts`.
+ * Ce qui passe avant tout le reste (D107, #909) : protéger l'appareil au premier lancement, ou choisir de s'en passer (#983), et
+ * l'ouvrir ensuite à chaque chargement de la page ; sans chiffrement, il s'ouvre de lui-même. Les écrans sont dans `views/Protection.svelte` ; ce qui se garde, dans `protection.ts`.
  *
  * L'écran verrouillé sert aussi à la page qui s'est verrouillée après avoir ouvert un profil (#906) : elle garde ce qui était
  * en cours, sans rien en montrer, et l'ouvrir de nouveau le rend.
  *
- * Tant que la page n'a ouvert aucun profil, elle n'est que cela : elle ne lit des données que la liste de ce qui peut se
+ * Les mêmes écrans protègent plus tard un appareil qui ne l'est pas, dans Réglages (`depuisReglages`).
+ *
+ * Tant que la page n'a ouvert aucun profil, et que l'utilisateur n'a pas choisi de s'en passer, elle n'est que cela : elle ne lit des données que la liste de ce qui peut se
  * copier, et ne les montre, ne les change ni ne les efface que par les gestes d'ici. Le secret de la passkey et le code
  * ne sont que dans la mémoire de la page, le temps de protéger ou d'ouvrir ; seul le code neuf s'affiche.
  */
@@ -13,13 +15,13 @@ import { nomDeLaCopie, profileOpeners, ProfileRefused, todayISO, type ProfileOpe
 import { AutresPagesOuvertes, PATIENCE } from './base';
 import { demanderLaPasskey, passkeyPossible, proposerAuGestionnaire } from './passkey';
 import { AppareilProtege, lireLesProfils } from './profil';
-import { DejaProtege, lireLesCopies } from './protection';
+import { DejaProtege, lireLesCopies, sansChiffrementChoisie } from './protection';
 import { clesDesSecrets, enregistrerChiffre } from './fichierChiffre';
 import { dire, SecretsNeufs } from './secretsNeufs.svelte';
 import type { Raison } from './veille.svelte';
 
-/** Les écrans : au premier lancement, la passkey — celle de qui a déjà Tirelire ailleurs (`ailleurs`, #927) —, le code, puis la copie s'il y a des données ; ensuite, le verrou. `panne` : la base ne s'ouvre pas. */
-export type Ecran = 'passkey' | 'ailleurs' | 'code' | 'copie' | 'verrouille' | 'panne';
+/** Les écrans : au premier lancement, la passkey — celle de qui a déjà Tirelire ailleurs (`ailleurs`, #927) —, le code, puis la copie s'il y a des données ; ensuite, le verrou. `sans` : ce que veut dire se passer de protection (#983). `panne` : la base ne s'ouvre pas. */
+export type Ecran = 'passkey' | 'ailleurs' | 'code' | 'copie' | 'sans' | 'verrouille' | 'panne';
 
 /** Ce que le verrou demande à l'application. */
 interface Application {
@@ -35,6 +37,12 @@ interface Application {
   ouvertPar(moyen: ProfileOpener): void;
   /** Efface tout ce que l'appareil garde, et ce que la page tenait de lui. */
   effacerLAppareil(): Promise<void>;
+  /** Ouvre l'appareil sans chiffrement ; `choisir` : en retient d'abord le choix. */
+  ouvrirSansChiffrement(choisir?: boolean): Promise<void>;
+  /** Écrit aussitôt ce qui attendait de l'être ; faux si le navigateur le refuse. */
+  ecrireMaintenant(): Promise<boolean>;
+  montrerLaProtection(quoi: 'faite'): void;
+  repartirAuVerrou(): Promise<void>;
 }
 
 const RIEN = 'Rien n’a changé.';
@@ -59,20 +67,27 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
 
   /** Une copie est partie de cette page, que ce code et cette passkey ouvrent, même si elle ne protège rien (#905). */
   private copieFaite = false;
+  /** L'application est ouverte, sans chiffrement, et l'on protège l'appareil depuis Réglages (#983). */
+  depuisReglages = $state(false);
+  /** L'écran où revenir si l'on renonce à se passer de protection. */
+  private avantSans: Ecran = 'passkey';
 
   constructor(private readonly app: Application) {
     super();
   }
 
   protected passerAuCode(): void {
+    // Renoncé, ou parti ailleurs, pendant que la fenêtre du système était ouverte : ce qu'elle rend ne sert à rien.
+    if (this.app.page === 'active' && !this.depuisReglages) return this.oublier();
     this.ecran = 'code';
   }
 
   /** Au chargement de la page : quel écran ? Attend la base aussi longtemps qu'il faut, et le dit. */
   async demarrer(): Promise<void> {
     const attente = setTimeout(() => (this.baseAttendue = true), PATIENCE);
+    let ouvert = false;
     try {
-      await this.situer();
+      ouvert = await this.situer();
     } catch (err) {
       this.ecran = 'panne';
       this.avis = dire(err);
@@ -80,12 +95,17 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
       clearTimeout(attente);
       this.baseAttendue = false;
     }
-    this.app.page = 'protection';
+    if (!ouvert) this.app.page = 'protection';
   }
 
-  /** L'appareil est-il protégé ? Tout ce que la page tenait d'une protection à faire s'en va. */
-  private async situer(avis = ''): Promise<void> {
+  /** L'appareil est-il protégé ? Tout ce que la page tenait d'une protection à faire s'en va. Sans chiffrement par choix, l'application s'ouvre : rend vrai. */
+  private async situer(avis = ''): Promise<boolean> {
     const profils = await lireLesProfils();
+    if (!profils.length && (await sansChiffrementChoisie())) {
+      this.oublier();
+      await this.app.ouvrirSansChiffrement();
+      return true;
+    }
     const copies = profils.length ? [] : (await lireLesCopies()).map(({ id, nom }) => ({ id, nom }));
     this.oublier();
     this.raison = undefined;
@@ -93,6 +113,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
     this.copies = copies;
     this.parPasskey = passkeyPossible() && profils.some(({ closed }) => aUnePasskey(closed));
     this.ecran = profils.length ? 'verrouille' : 'passkey';
+    return false;
   }
 
   private oublier(): void {
@@ -102,7 +123,51 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   }
 
   recommencer(): Promise<void> {
-    return this.faire('ouverture', () => this.situer());
+    return this.faire('ouverture', async () => void (await this.situer()));
+  }
+
+  // ── Sans chiffrement (#983) ──────────────────────────────────────────────────────────────────
+
+  /** Montre ce que se passer de protection veut dire ; rien n'est encore choisi. */
+  versSans(): void {
+    if (this.occupe) return;
+    this.avantSans = this.ecran;
+    this.avis = '';
+    this.ecran = 'sans';
+  }
+
+  /** L'écran d'avant, avec le même code s'il était montré. */
+  quitterSans(): void {
+    this.avis = '';
+    this.ecran = this.avantSans;
+  }
+
+  /** Confirmé : le choix se retient, et l'application s'ouvre. Refusé, l'écran reste. */
+  continuerSans(): Promise<void> {
+    return this.faire('ouverture', () =>
+      this.siEnClair(async () => {
+        await this.app.ouvrirSansChiffrement(true);
+        this.oublier();
+      }),
+    );
+  }
+
+  /** Les écrans du premier lancement, dans Réglages : l'appareil est sans chiffrement, et l'application reste ouverte derrière. */
+  protegerDepuisReglages(): Promise<void> {
+    return this.faire('ouverture', async () => {
+      const copies = (await lireLesCopies()).map(({ id, nom }) => ({ id, nom }));
+      this.oublier();
+      this.copies = copies;
+      this.ecran = 'passkey';
+      this.depuisReglages = true;
+    });
+  }
+
+  /** Renoncer, ou quitter Réglages : l'appareil reste sans chiffrement. Ce qui est déjà en train de se protéger s'achève. */
+  renoncer(): void {
+    if (!this.depuisReglages || this.occupe === 'protection') return;
+    this.oublier();
+    this.depuisReglages = false;
   }
 
   // ── « J'ai déjà Tirelire ailleurs » (#927) ──────────────────────────────────────────────────
@@ -146,6 +211,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   /** Une copie du jeu, tel qu'il s'ouvrirait, chiffrée : le code et la passkey d'ici l'ouvrent, et la clé du jeu. Elle ne se date pas : rien de ce qui est gardé ne change (#818). */
   copier(id: string): Promise<void> {
     return this.faire('copie', async () => {
+      if (this.depuisReglages && !(await this.app.ecrireMaintenant())) throw new Error('Votre navigateur refuse d’enregistrer vos dernières modifications : cette copie ne les aurait pas. Enregistrez plutôt une copie depuis « Données », ci-dessus.');
       const copie = await this.siEnClair(async () => (await lireLesCopies()).find((c) => c.id === id));
       if (!copie) return;
       await enregistrerChiffre(nomDeLaCopie(todayISO(), copie.nom), copie.octets, [...clesDesSecrets(this.secrets), ...copie.cles]);
@@ -161,6 +227,8 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
         await this.app.proteger(this.secrets, this.nomDeLaPasskey);
         proposerAuGestionnaire(nom, code);
         this.oublier();
+        if (this.depuisReglages) this.app.montrerLaProtection('faite');
+        this.depuisReglages = false;
         // Le premier envoi : rien n'est parti avant que l'appareil soit protégé (I7).
         if (passkey && aChercher) void this.app.arrivee.partir(passkey, aChercher);
       });
@@ -173,11 +241,14 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
       return await faire();
     } catch (err) {
       if (!(err instanceof DejaProtege) && !(err instanceof AppareilProtege)) throw err;
+      const { depuisReglages } = this;
       await this.situer(
-        `Tirelire vient d’être protégé depuis une autre page de ce navigateur. Ouvrez-le avec la passkey ou le code que cette autre page vous a donnés : le code que vous venez de voir ici ${
-          this.copieFaite ? 'n’ouvre pas cet appareil, mais il ouvre la copie que vous venez d’enregistrer. Gardez-le pour cette copie.' : 'n’ouvre rien, ne le gardez pas.'
+        `Tirelire vient d’être protégé depuis une autre page de ce navigateur. Ouvrez-le avec la passkey ou le code que cette autre page vous a donnés${
+          !this.code ? '.' : ` : le code que vous venez de voir ici ${this.copieFaite ? 'n’ouvre pas cet appareil, mais il ouvre la copie que vous venez d’enregistrer. Gardez-le pour cette copie.' : 'n’ouvre rien, ne le gardez pas.'}`
         }`,
       );
+      this.depuisReglages = false;
+      if (depuisReglages) await this.app.repartirAuVerrou();
       return undefined;
     }
   }
@@ -224,7 +295,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
       // Verrouillée encore, la page tient toujours ce qu'elle avait ouvert.
       if (err instanceof AutresPagesOuvertes || this.app.verrouillee) throw err;
       const profils = await lireLesProfils().catch(() => undefined);
-      if (profils && !profils.length) return this.situer('Ce que cet appareil gardait a été effacé depuis une autre page de Tirelire. Protégez-le de nouveau pour vous en servir.');
+      if (profils && !profils.length) return void (await this.situer('Ce que cet appareil gardait a été effacé depuis une autre page de Tirelire. Protégez-le de nouveau pour vous en servir.'));
       // Ouvert, puis arrêté par ce qui ne se lit pas : la liste, sans laquelle aucun jeu ne s'ouvre.
       const liste = err instanceof ProfileRefused && err.reason.startsWith('donnee-');
       this.perdu ||= liste;

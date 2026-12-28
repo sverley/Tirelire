@@ -1,16 +1,25 @@
 <script lang="ts">
-  /** Protéger l'appareil au premier lancement, puis l'ouvrir (D107, #909) : ce que la page montre tant qu'aucun profil n'est ouvert, ou quand elle s'est verrouillée (#906). */
+  /**
+   * Protéger l'appareil au premier lancement, ou s'en passer (#983), puis l'ouvrir (D107, #909) : ce que la page montre tant qu'aucun profil n'est ouvert, ou quand
+   * elle s'est verrouillée (#906). Dans Réglages, les écrans du premier lancement protègent un appareil qui ne l'était pas.
+   */
   import { app } from '../lib/state.svelte';
   import AilleursParPasskey from '../lib/AilleursParPasskey.svelte';
   import ChoixDeLaPasskey from '../lib/ChoixDeLaPasskey.svelte';
   import CodeNeuf from '../lib/CodeNeuf.svelte';
   import NouvelleVersion from '../lib/NouvelleVersion.svelte';
+  import CeQueVeutDireSans from '../lib/CeQueVeutDireSans.svelte';
   import SaisieDuCode from '../lib/SaisieDuCode.svelte';
 
   const v = app.verrou;
   const occupe = $derived(v.occupe !== '');
   const donnees = $derived(v.copies.length > 0);
+  const titre = $derived(v.depuisReglages ? 'h3' : 'h1');
 </script>
+
+{#snippet sEnPasser()}
+  {#if !v.depuisReglages}<div class="actions"><button class="btn" onclick={() => v.versSans()} disabled={occupe}>Continuer sans chiffrement…</button></div>{/if}
+{/snippet}
 
 {#if v.ecran === 'verrouille'}
   <NouvelleVersion />
@@ -25,14 +34,29 @@
   <p>Votre navigateur n’a pas donné accès à ce que cet appareil garde. Rien n’a été effacé.</p>
   <div class="actions"><button class="btn primary" onclick={() => v.recommencer()} disabled={occupe}>Recommencer</button></div>
 {:else if v.ecran === 'passkey'}
-  <h1>Protégez Tirelire sur cet appareil</h1>
+  <svelte:element this={titre}>Protégez Tirelire sur cet appareil</svelte:element>
   {#if donnees}
     <div class="card accent">
-      <p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles. Cet écran paraît parce que cette version de Tirelire les protège sur l’appareil, ce que les précédentes ne faisaient pas.</p>
+      <p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles.{#if !v.depuisReglages}{' '}Cet écran paraît parce que cette version de Tirelire peut les chiffrer sur l’appareil, ce que les précédentes ne faisaient pas.{/if}</p>
     </div>
   {/if}
-  <ChoixDeLaPasskey {v} ailleurs={() => v.versAilleurs()}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
-  {#if v.sansPasskey?.raison === 'page'}<p class="small">Vous avez déjà Tirelire ailleurs ? Protégez d’abord cet appareil ; faites-le ensuite approuver par un autre, qui l’invite depuis son écran Synchronisation.</p>{/if}
+  <ChoixDeLaPasskey {v} ailleurs={v.depuisReglages ? undefined : () => v.versAilleurs()}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
+  {#if v.sansPasskey?.raison === 'page' && !v.depuisReglages}<p class="small">Vous avez déjà Tirelire ailleurs ? Ouvrez-le d’abord ici, protégé ou sans chiffrement ; faites-le ensuite approuver par un autre, qui l’invite depuis son écran Synchronisation.</p>{/if}
+  {@render sEnPasser()}
+{:else if v.ecran === 'sans'}
+  <h1>Sans chiffrement sur cet appareil</h1>
+  {#if donnees}<div class="card accent"><p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles.</p></div>{/if}
+  <p>Tirelire s’ouvrira sans rien vous demander, et ne se verrouillera pas.</p>
+  <ul>
+    <CeQueVeutDireSans />
+    <li>Ce choix ne vaut que pour cet appareil.</li>
+  </ul>
+  {#if v.avecPasskey}<p class="small">La passkey que vous venez de donner ne servira pas ici.</p>{/if}
+  {#if v.code}<p class="small">Le code que vous venez de voir n’ouvrira rien : ne le gardez pas.</p>{/if}
+  <div class="actions">
+    <button class="btn primary" onclick={() => v.continuerSans()} disabled={occupe}>Ouvrir sans chiffrement</button>
+    <button class="btn" onclick={() => v.quitterSans()} disabled={occupe}>Revenir</button>
+  </div>
 {:else if v.ecran === 'ailleurs'}
   <h1>Retrouver vos comptes ici</h1>
   {#if donnees}<div class="card accent"><p style="margin:0"><strong>Rien ne sera perdu.</strong> Les données déjà sur cet appareil y restent.</p></div>{/if}
@@ -45,7 +69,7 @@
     </AilleursParPasskey>
   {/if}
 {:else if v.ecran === 'code'}
-  <h1>Gardez votre code de secours</h1>
+  <svelte:element this={titre}>Gardez votre code de secours</svelte:element>
   <p>
     {#if v.avecPasskey}
       Ce code ouvre Tirelire sur cet appareil quand la passkey manque.
@@ -57,9 +81,10 @@
   <CodeNeuf {v}>
     <li>{v.avecPasskey ? 'Passkey et code perdus' : 'Ce code perdu'}, ce que garde cet appareil est perdu, sauf sur un autre appareil relié. Une copie enregistrée d’ici ne s’ouvrirait plus, elle aussi, que sur un autre appareil relié au même jeu de données.</li>
   </CodeNeuf>
+  {@render sEnPasser()}
   {#if v.occupe === 'protection'}<p class="muted" role="status">Tirelire protège cet appareil…</p>{/if}
 {:else if v.ecran === 'copie'}
-  <h1>Protéger vos données</h1>
+  <svelte:element this={titre}>Protéger vos données</svelte:element>
   <p>Rien n’a encore changé sur cet appareil. Avant de protéger vos données, vous pouvez en enregistrer une copie, que Tirelire saura rouvrir.</p>
   <p class="small">Cette copie est chiffrée : {v.avecPasskey ? 'votre passkey et le code que vous venez de garder l’ouvriront' : 'le code que vous venez de garder l’ouvrira'}, même si vous vous arrêtez ici, avant de protéger.</p>
   <div class="actions">
@@ -109,7 +134,7 @@
     <ul>
       <li>un autre appareil relié : il a vos données, et peut inviter celui-ci de nouveau ;</li>
       <li>une copie chiffrée, enregistrée d’ici : sans passkey ni code, elle ne s’ouvre plus que sur un autre appareil relié au même jeu de données ;</li>
-      <li>une copie d’avant, que Tirelire ne chiffrait pas (<span class="nom">.sqlite</span>) : elle se rouvre toujours, ici aussi une fois l’appareil protégé de nouveau.</li>
+      <li>une copie non chiffrée (<span class="nom">.sqlite</span>), enregistrée d’une version d’avant ou d’un appareil sans chiffrement : elle se rouvre toujours, ici aussi une fois cet appareil effacé.</li>
     </ul>
     <p>Pour vous resservir de Tirelire ici, effacez d’abord ce que cet appareil garde. C’est sans retour.</p>
     <div class="actions" style="margin-bottom:0"><button class="btn danger" onclick={() => v.effacer()} disabled={occupe}>Effacer ce que garde cet appareil…</button></div>
@@ -118,6 +143,7 @@
 
 <style>
   h1 { margin-bottom: 12px; }
+  h3 { margin-top: 0; }
   ul { margin: 0 0 12px; padding-left: 20px; }
   li { margin-bottom: 6px; }
   .nom { overflow-wrap: anywhere; }

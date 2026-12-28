@@ -1240,3 +1240,19 @@ secours) ; l'entrée `v0.6` du catalogue des versions. Ce qui relie les appareil
 réponse choisie parmi deux : « Oui, deux lignes reliées ». L'autre voie en faisait une seule opération.
 
 Ce qui en est tiré : D88 amendée ; le glossaire (étiquette).
+
+## 28 décembre 2026 · se servir de Tirelire sans chiffrement
+
+En essayant l'APK de la release candidate de la `v0.6` :
+
+> En s'ouvrant, l'appli apk m'a donné un code de récupération à sauver mais ne m'a pas permis d'utiliser une passkey. De plus, je voulais un mode non encrypté or je n'ai pas pu ne pas utiliser le code fourni. Est-ce normal ?
+
+Le même jour, sur la façon de le dire :
+
+> Attention il faut modérer le message. Les données ne sont pas encryptées sur l'appareil local mais elles ne sont accessibles que depuis l'appareil (apk ou web app)
+
+> Ce n'est pas sans protection, c'est sans encryption qu'il fait dire
+
+Ce qui en est tiré : l'écran dit « sans chiffrement », et le dit sans alarmer ; D107 amendée, où la protection devient un choix, ce qui remplace « la protection est obligatoire pour tous »
+(26 décembre) ; I7, I12 et C5 ; le glossaire (sans chiffrement, fichier chiffré, approuver) ; l'entrée `v0.6` du catalogue des versions. La
+passkey dans l'APK reste à venir (#902).

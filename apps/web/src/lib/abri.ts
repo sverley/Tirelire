@@ -222,7 +222,7 @@ export function reprendre(lieu: Pick<Lieu, 'abri' | 'profil'>, enregistre: EtatE
     if (!etat && cle) perimes.push(cle);
   };
   if (s) for (const cle of cles(s, lieu.abri)) essayer(profil ? ouvrir(profil, depuisTexte(s.getItem(cle) ?? '')) : lireEnClair(s.getItem(cle)), cle);
-  if (profil && Array.isArray(recueillis)) for (const r of recueillis) essayer(ouvrir(profil, r));
+  if (Array.isArray(recueillis)) for (const r of recueillis) essayer(profil ? ouvrir(profil, r) : (r as Abri));
   return { etat: (dernier as { etat: EtatComplet } | undefined)?.etat, illisible, effacerLesPerimes: () => perimes.forEach((cle) => s?.removeItem(cle)) };
 }
 

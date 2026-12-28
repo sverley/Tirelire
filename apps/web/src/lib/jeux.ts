@@ -33,8 +33,8 @@ export interface Lieu {
   verrou: string;
   /** Ce qui précède le nom de ses abris (`abri.ts`). Une version d'avant #299 efface ceux du premier sans regarder : les autres n'y ressemblent pas. */
   abri: string;
-  /** Les abris d'une page restée en clair, recueillis dans la base en protégeant (`protection.ts`). Sous un profil seulement. */
-  recueillis?: string;
+  /** Les abris recueillis dans la base en protégeant, ou en retirant le chiffrement (`protection.ts`) ; le prochain enregistrement les ôte. */
+  recueillis: string;
   /** Ce qui précède les repères du Bilan de ce jeu, dans `localStorage`. */
   reperes: string;
 }
@@ -65,6 +65,7 @@ export function lieuDans(profil: Profil | undefined, id: string): Lieu {
     fichier: `${p}ledger.sqlite`,
     instance: `${p}instance.json`,
     marque: `${p}marque`,
+    recueillis: `${p}abris`,
     verrou: `${DB_NAME}/${p}ledger.sqlite`,
     abri: id === PREMIER ? 'tirelire/abri/' : `tirelire/jeu/${id}/abri/`,
     reperes: id === PREMIER ? 'tirelire.' : `tirelire/jeu/${id}/`,
@@ -330,7 +331,7 @@ export function renommerLeJeu(id: string, nom: string): Promise<void> {
 export function retirerLeJeu(id: string): Promise<void> {
   const lieu = lieuDe(id);
   return changerLaListe(lieu.profil, ({ jeux, dernier }, magasin) => {
-    for (const c of [lieu.fichier, lieu.instance, lieu.marque, lieu.recueillis]) if (c) magasin.delete(c);
+    for (const c of [lieu.fichier, lieu.instance, lieu.marque, lieu.recueillis]) magasin.delete(c);
     return { jeux: jeux.filter((j) => j.id !== id), dernier: dernier === id ? undefined : dernier };
   });
 }
