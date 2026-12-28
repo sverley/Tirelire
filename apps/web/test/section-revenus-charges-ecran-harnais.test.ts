@@ -52,6 +52,12 @@ async function geste(nom: string, libelle: string, i = 0) {
   expect(b, `« ${nom} » : pas de « ${libelle} »`).toBeTruthy();
   await presser(b!);
 }
+/** Répond à la question qui protège le passé : le flux a déjà servi (#721). */
+async function repondre(libelle: string) {
+  const b = tous<HTMLButtonElement>('.question-passe button').find((x) => t(x).startsWith(libelle));
+  expect(b, `pas de réponse « ${libelle} » : ${tous('.question-passe').map(t).join(' ; ')}`).toBeTruthy();
+  await presser(b!);
+}
 const raccourcisSous = (groupe: string): string[] => {
   const h = tous('main h2').find((x) => t(x) === groupe);
   let e = h?.nextElementSibling ?? null;
@@ -101,9 +107,11 @@ describe('[niveau 2] #364 · 3 — les revenus et les charges fixes sont les lig
 
     const avant = lignes().map((l) => l.nom);
     await saisir(ligneDe('Allocations')!.querySelector('input.mt') as HTMLInputElement, '9 000,00');
+    await repondre('Corriger aussi le passé');
     expect(flux().find((f) => f.name === 'Allocations')?.amount).toBe(euros(9000));
     expect(lignes().map((l) => l.nom), 'la ligne corrigée a changé de place').toEqual(avant);
     await saisir(ligneDe('Électricité')!.querySelector('input.mt') as HTMLInputElement, '12,00');
+    await repondre('Corriger aussi le passé');
     expect(flux().find((f) => f.name === 'Électricité')?.amount, 'le signe suit le genre').toBe(-euros(12));
 
     // Le salaire revalorisé est à venir (D51) : éteindre « À venir » le range.
@@ -118,13 +126,17 @@ describe('[niveau 2] #364 · 3 — les revenus et les charges fixes sont les lig
     const avant = window.confirm;
     let question = '';
     try {
+      // Le salaire revalorisé n'a pas encore servi : aucun passé à protéger, la confirmation seule.
+      const salaires = flux().filter((f) => f.name === 'Salaire');
+      const i = salaires.findIndex((f) => f.activeFrom);
+      const aVenir = salaires[i]!.id;
       window.confirm = (m?: string) => ((question = m ?? ''), false);
-      await geste('Allocations', 'Supprimer');
-      expect(question).toContain('Allocations');
-      expect(flux().some((f) => f.name === 'Allocations')).toBe(true);
+      await geste('Salaire', 'Supprimer', i);
+      expect(question).toContain('Salaire');
+      expect(flux().some((f) => f.id === aVenir)).toBe(true);
       window.confirm = () => true;
-      await geste('Allocations', 'Supprimer');
-      expect(flux().some((f) => f.name === 'Allocations')).toBe(false);
+      await geste('Salaire', 'Supprimer', i);
+      expect(flux().some((f) => f.id === aVenir)).toBe(false);
       expect(tous('main .ligne-flux button').map(t)).not.toContain('×');
     } finally {
       window.confirm = avant;
@@ -165,9 +177,11 @@ describe('[niveau 2] #364 · 4 — le panneau des champs avancés', () => {
     const i = flux().filter((f) => f.name === 'Salaire').findIndex((f) => f.id === 'flow-salaire');
     await geste('Salaire', 'Modifier', i);
     await saisir(ligneDe('Salaire', i)!.querySelector('input.mt') as HTMLInputElement, '3 333,00');
+    await repondre('Corriger aussi le passé');
     await saisir(champ('Type').el, 'fixedCharge');
     await saisir(champ('Motif de libellé (expression régulière)').el, 'PAIE');
     expect(await cliquerExactement('Enregistrer')).toBe(true);
+    await repondre('Corriger aussi le passé');
     const apres = flux().find((f) => f.id === 'flow-salaire')!;
     expect(apres.kind).toBe('fixedCharge');
     expect(apres.amount, 'la correction faite sur la ligne, panneau ouvert, s’est perdue').toBe(-euros(3333));
@@ -315,6 +329,7 @@ describe('[niveau 0] #364 · 9 — l’assistant ouvert sur la section', () => {
     app.upsert('plannedFlows', { ...vir, amount: vir.amount - euros(10) });
     const avant = projet();
     await saisir(ligneDe('Allocations')!.querySelector('input.mt') as HTMLInputElement, '150,00');
+    await repondre('Corriger aussi le passé');
     expect(await cliquer('Suivant')).toBe(true);
     expect(await cliquer('Suivant')).toBe(true);
     expect(await cliquerExactement('Valider')).toBe(true);

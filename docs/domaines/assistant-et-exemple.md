@@ -101,7 +101,9 @@ en vigueur se propose). L'avertissement de D41 sur l'absence de compte principal
    une langue, l'hypothèse tomberait.
 3. Les objets se proposent avec leurs liens : une catégorie avec sa tirelire, une échéance avec son
    flux, une tirelire avec son placement. Le sens d'« équivalente » — identifiants, dates décalées
-   au jour du parcours — et la place des automatismes relèvent de la reproduction de l'exemple (intention ci-dessus).
+   au jour du parcours — relève de la reproduction de l'exemple (intention ci-dessus). Une sous-catégorie se
+   propose de même avec sa parente. L'exemple porte des automatismes ; l'assistant ne les propose pas, parce
+   qu'ils ne sont pas du budget (D93, #761, #899).
 4. Hors de l'assistant, une proposition se fait par la section de sa partie du budget, écrite une
    fois, qui sert l'étape de l'assistant et l'écran de Configuration (D94) ; depuis un écran,
    l'assistant s'ouvre sur sa seule section (#363). La question, posée par #215, est tranchée.

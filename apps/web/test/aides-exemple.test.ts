@@ -121,8 +121,8 @@ describe('[niveau 4] #214 · 1 — dans l’assistant, la ligne d’aide est cel
     expect(aideCategorie(restantes, categories)).toMatchObject({ name: 'Alimentation', nature: 'expense' });
   });
 
-  it('comptes : « Livret A » d’abord, avec son type et son solde (4 815,00 €), puis « Carte enfants » quand il est ajouté', () => {
-    expect(aideCompte(s.accounts, s.accounts)).toMatchObject({ name: 'Livret A', kind: 'epargne', balance: 481500 });
+  it('comptes : « Livret A » d’abord, avec son type et son solde (4 315,00 €), puis « Carte enfants » quand il est ajouté', () => {
+    expect(aideCompte(s.accounts, s.accounts)).toMatchObject({ name: 'Livret A', kind: 'epargne', balance: 431500 });
     expect(aideCompte(s.accounts.slice(1), s.accounts)).toMatchObject({ name: 'Carte enfants', kind: 'courant', balance: 0 });
   });
 });

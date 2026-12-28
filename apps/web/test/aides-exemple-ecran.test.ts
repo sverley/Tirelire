@@ -144,7 +144,7 @@ describe('#417 · #214 — dans l’assistant, sur un projet vierge, sans naviga
     await ouvrirLApplication();
     await arriverAuxComptes();
     expect(champ('Nom du compte'), 'comptes : le nom').toMatchObject({ aide: 'Livret A' });
-    expect(champ('Solde initial'), 'comptes : le solde').toMatchObject({ aide: '4 815,00' });
+    expect(champ('Solde initial'), 'comptes : le solde').toMatchObject({ aide: '4 315,00' });
     expect(champ('Type').valeur, 'comptes : le type suit la ligne d’aide, un compte d’épargne').toBe('epargne');
 
     const etapes: Array<[RegExp, string, Record<string, string>]> = [
@@ -334,7 +334,7 @@ describe('#417 · #214 — hors de l’assistant, sur l’exemple chargé, sans 
     expect(await cliquer('Saisir une opération')).toBe(true);
     const attendu: Array<[string, string, number, string]> = [
       ['expense', 'Dentiste (payé par Marie)', 8000, 'Santé'],
-      ['income', 'VIR SALAIRE AOUT', 340000, 'Salaire'],
+      ['income', 'Allocations reçues sur le compte de Marie', 10000, 'Allocations'],
       ['transfer', 'VIR PERM TIRELIRE CARTE ENFANTS', 20000, 'Virement interne'],
     ];
     for (const [nature, libelle, montant, categorie] of attendu) {
