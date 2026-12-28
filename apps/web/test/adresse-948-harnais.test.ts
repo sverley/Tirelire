@@ -3,7 +3,7 @@
 // @vitest-environment jsdom
 /** #948 : la règle du cœur est celle que la page laisse joindre, et le canal direct lit le base64url du cœur. */
 import { readFileSync } from 'node:fs';
-import { Blob } from 'node:buffer';
+import { Blob as BlobDeNode } from 'node:buffer';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addressProblem, MACHINE_MEME, REFUS_IPV6, relayAddress, setRelayAddress, toBase64Url } from '@tirelire/core';
@@ -38,14 +38,14 @@ describe('[niveau 2] #948 · 7. le code du canal direct', () => {
 
   it('une écriture inexacte est refusée avant que rien ne se connecte', async () => {
     // Le Blob de jsdom n'a pas de flux : celui de Node, que le navigateur égale ici.
-    vi.stubGlobal('Blob', Blob);
+    vi.stubGlobal('Blob', BlobDeNode);
     const poses = vi.fn();
     vi.stubGlobal('RTCPeerConnection', class {
       addEventListener = () => undefined;
       createDataChannel = () => ({ addEventListener: () => undefined });
       setRemoteDescription = poses;
     });
-    const flux = new Blob(['v=0']).stream().pipeThrough(new CompressionStream('deflate-raw'));
+    const flux = (new BlobDeNode(['v=0']).stream() as unknown as ReadableStream<Uint8Array<ArrayBuffer>>).pipeThrough(new CompressionStream('deflate-raw'));
     const exact = toBase64Url(new Uint8Array(await new Response(flux).arrayBuffer()));
     const offre = new WebRtcPeer('offer');
     for (const faux of [`${exact}=`, exact.replace(/.$/, '+'), `${exact.slice(0, 2)} ${exact.slice(2)}`]) await expect(offre.acceptAnswer(faux), faux).rejects.toThrow('illisible');
