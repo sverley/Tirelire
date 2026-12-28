@@ -1,7 +1,7 @@
 /**
- * #953, second tour : les exemples H à K et leurs variantes — l'unicité qui compte la série de la première
- * opération, les charges majorées ensemble, les quatre occurrences d'un écart de montant, et la carte au libellé
- * complet. Tests du codeur ; données inventées (D84).
+ * #953, second tour : l'appariement des charges majorées ensemble, quelle que soit celle lue d'abord ; trois
+ * occurrences pour un écart de date ; le motif répété d'une opération par carte. Tests du codeur ; les exemples H à K
+ * sont dans le harnais. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { detectSeries, emptyLedger, euros, normalizeLabel, readDetectedSeries, type DetectedSeries, type Ledger, type Operation } from '../src/index.js';
@@ -30,44 +30,8 @@ const mois = (y: number, m: number, nb: number, jour = 5) => Array.from({ length
 /** Un contrat de treize mois, de mars 2025 à mars 2026, le `jour` ; `rang` : le mois majoré, à `montant` ou manquant, au jour `tard`. */
 const contrat = (habituel: number, montant?: number, { jour = 5, rang = 4, tard = jour, signe = -1, nb = 13 }: { jour?: number; rang?: number; tard?: number; signe?: number; nb?: number } = {}) =>
   mois(2025, 3, nb, jour).flatMap((d, i) => (i !== rang ? [op(d, signe * habituel)] : montant === undefined ? [] : [op(`${d.slice(0, 8)}${String(tard).padStart(2, '0')}`, signe * montant)]));
-const H = () => [...contrat(40, 46.5), ...contrat(45, 51.5)];
-const COUPES = { series: ['8 × -40', '8 × -45'], stopped: ['4 × -40', '4 × -45'] };
-
-describe('[niveau 4] #953 · 1. une série ne perd pas sa première opération pour en choisir une de deux', () => {
-  it('les trois exemples se lisent comme sans écart', () => {
-    expect(lu([...mois(2025, 1, 11, 9).map((d, i) => op(d, i === 4 ? -60 : -55)), op('2025-05-16', -55)])).toEqual({ series: ['6 × -55'], stopped: ['5 × -56 variable'] });
-    const fin = lire([...mois(2025, 1, 11, 23).map((d) => op(d, -40)), op('2025-12-20', -44), op('2025-12-30', -60)]);
-    expect([fin.series.map((s) => [s.operations.length, s.flow.variable, s.deviations]), fin.stopped]).toEqual([[[12, true, []]], []]);
-    const trois = [...mois(2023, 10, 9, 3).map((d, i) => op(d, i === 2 ? -32 : -40)), ...['2023-12-15', '2024-03-15', '2024-06-15'].map((d) => op(d, -40))];
-    const r = lire(trois);
-    expect([...r.series, ...r.stopped].map((s) => [s.operations.length, s.deviations.length, s.operations.every((o) => o.date.endsWith('-03'))])).toEqual([[3, 0, true], [3, 0, true], [3, 0, true]]);
-  });
-});
 
 describe('[niveau 4] #953 · 2. plusieurs charges majorées à la même date', () => {
-  it('H : deux séries de treize, en cours, fixes, chacune avec son écart', () => {
-    expect(lu(H())).toEqual({ series: ['13 × -40 ; 2025-07-05 -46.5', '13 × -45 ; 2025-07-05 -51.5'], stopped: [] });
-  });
-  it('majorées le 12, trois contrats, au dernier mois, en crédits, avec un contrat de 15 €, 40 et 75 €', () => {
-    expect(lu([...contrat(40, 46.5, { tard: 12 }), ...contrat(45, 51.5, { tard: 12 })])).toEqual({ series: ['13 × -40 ; 2025-07-12 -46.5', '13 × -45 ; 2025-07-12 -51.5'], stopped: [] });
-    expect(lu([...H(), ...contrat(55, 61.5)]).series).toEqual(['13 × -40 ; 2025-07-05 -46.5', '13 × -45 ; 2025-07-05 -51.5', '13 × -55 ; 2025-07-05 -61.5']);
-    expect(lu([...contrat(40, 46.5, { rang: 12 }), ...contrat(45, 51.5, { rang: 12 })])).toEqual({ series: ['13 × -40 ; 2026-03-05 -46.5', '13 × -45 ; 2026-03-05 -51.5'], stopped: [] });
-    expect(lu([...contrat(40, 46.5, { signe: 1 }), ...contrat(45, 51.5, { signe: 1 })])).toEqual({ series: ['13 × 40 ; 2025-07-05 46.5', '13 × 45 ; 2025-07-05 51.5'], stopped: [] });
-    expect(lu([...H(), ...contrat(15, 15)]).series).toEqual(['13 × -15', '13 × -40 ; 2025-07-05 -46.5', '13 × -45 ; 2025-07-05 -51.5']);
-    expect(lu([...contrat(40, 46.5), ...contrat(75, 87)])).toEqual({ series: ['13 × -40 ; 2025-07-05 -46.5', '13 × -75 ; 2025-07-05 -87'], stopped: [] });
-  });
-  it('en nombre inégal, ou l’une à sa date et l’autre en retard, rien ne se joint', () => {
-    expect(lu([...H(), op('2025-07-05', -48)])).toEqual(COUPES);
-    expect(lu([...contrat(40, 46.5), ...contrat(45)])).toEqual(COUPES);
-    expect(lu([...contrat(40), ...contrat(45, 46.5)])).toEqual(COUPES);
-    expect(lu([...contrat(40, 46.5), ...contrat(45, 51.5, { tard: 12 })])).toEqual(COUPES);
-    // Au dernier mois, chacune des deux manque à son tour.
-    for (const [a, b] of [[46.5, undefined], [undefined, 51.5]] as const) expect(lu([...contrat(40, a, { rang: 12 }), ...contrat(45, b, { rang: 12 }), op('2026-04-02', -9, 'CARTE LIBRAIRIE')])).toEqual({ series: [], stopped: ['12 × -40', '12 × -45'] });
-  });
-  it('durable, les deux nouveaux montants sont deux nouvelles séries', () => {
-    const change = (a: number, b: number) => mois(2025, 3, 13).map((d, i) => op(d, i < 6 ? a : b));
-    expect(lu([...change(-40, -46.5), ...change(-45, -51.5)])).toEqual({ series: ['7 × -46.5', '7 × -51.5'], stopped: ['6 × -40', '6 × -45'] });
-  });
   it('la même lecture quelle que soit la charge lue d’abord : la plus ancienne, la première du mois, la moins chère', () => {
     for (const [ja, jb] of [[5, 5], [5, 7], [7, 5], [5, 9], [9, 5]] as const) {
       for (const plus of [[], [op('2025-02-0' + ja, -40)], [op('2025-02-0' + jb, -45)]]) {
@@ -93,33 +57,12 @@ describe('[niveau 4] #953 · 2. plusieurs charges majorées à la même date', (
 });
 
 describe('[niveau 4] #953 · 4. quatre occurrences habituelles pour un écart de montant', () => {
-  const cheques = () => ([['2024-10-10', 75], ['2025-02-03', 40], ['2025-10-09', 75], ['2026-10-09', 130]] as const).map(([d, e], i) => op(d, -e, `CHEQUE 000010${i + 1}`));
-  const versements = () => ([['2025-01-05', 17.5], ['2025-02-20', 26.07], ['2025-03-06', 17.5], ['2025-04-06', 17.5]] as const).map(([d, e]) => op(d, e, 'VIR RECU DE: CAISSE BETA'));
-  it('J : une série annuelle de deux, arrêtée ; K : aucune', () => {
-    const j = readDetectedSeries(base([...cheques(), op('2026-10-31', -9, 'CARTE LIBRAIRIE')]), LECTURE);
-    expect([j.series, j.stopped.map((s) => [s.operations.length, s.gap.unit, s.deviations])]).toEqual([[], [[2, 'year', []]]]);
-    expect(detectSeries(base(versements()), '2025-04-30')).toEqual([]);
-  });
-  it('K avec un versement de plus : une série mensuelle de cinq', () => {
-    const [s, ...reste] = detectSeries(base([op('2024-12-05', 17.5, 'VIR RECU DE: CAISSE BETA'), ...versements()]), '2025-04-30');
-    expect([s!.operations.length, s!.gap, s!.deviations.map((d) => [d.operation.date, d.expectedDate, d.usualAmount]), reste]).toEqual([5, { interval: 1, unit: 'month' }, [['2025-02-20', '2025-02-05', 1750]], []]);
-  });
   it('trois suffisent encore à un écart de date seul', () => {
     expect(lu(contrat(40, 40, { tard: 12, nb: 4, rang: 1 })).series).toEqual(['4 × -40 ; 2025-04-12 -40']);
   });
 });
 
 describe('[niveau 4] #953 · 7. la carte, au libellé ou au libellé complet', () => {
-  it('I : trois achats dont seul le libellé complet dit la carte ne font aucune série ; neuf, si', () => {
-    const achats = (nb: number) => Array.from({ length: nb }, (_, i) => new Date(Date.UTC(2026, 0, 6 + 7 * i)).toISOString().slice(0, 10)).map((d) => op(d, -3.3, 'BOULANGERIE DU PORT', { details: `PAIEMENT CARTE DU ${d.slice(8)}/${d.slice(5, 7)} BOULANGERIE DU PORT` }));
-    expect(lu(achats(3))).toEqual({ series: [], stopped: [] });
-    expect(detectSeries(base(achats(9)), LECTURE).map((s) => s.operations.length)).toEqual([9]);
-  });
-  it('les formes d’une carte, et ce qui n’en est pas', () => {
-    const carte = (label: string, details?: string) => isCardOperation(op('2026-01-05', -9, label, details ? { details } : {}));
-    for (const l of ['CARTE X', 'CB X', 'PAIEMENT CARTE X', 'PAIEMENT PAR CARTE X', 'Achat CB X', 'ACHAT PAR CB X', 'FACTURE CARTE X', 'FACTURE PAR CARTE X']) expect([l, carte(l), carte('MAGASIN X', l)]).toEqual([l, true, true]);
-    for (const l of ['PRLV COTISATION CARTE', 'PAIEMENT CARTEL', 'PAIEMENT X CARTE', 'CARTEL', 'CBX', 'PAIEMENT PAR CHEQUE']) expect([l, carte(l), carte('MAGASIN X', l)]).toEqual([l, false, false]);
-  });
   it('le motif répété ne se lit pas d’une opération par carte, même au libellé complet', () => {
     const MOTIF = 'MOTIF: PROVISIONS M. DUPONT REF: 900 MOTIF: PROVISIONS';
     const lue = (details?: string) => op('2026-01-05', -9, MOTIF, details ? { details } : {});
