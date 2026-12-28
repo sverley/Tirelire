@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** #951, à l'écran et sans navigateur : le Bilan dit l'opération arrivée hors de la fenêtre avec le message du cœur, et la rapproche cette fois seulement. Données inventées (D84). */
+/** Harnais d'audit de #951, à l'écran et sans navigateur : le Bilan dit l'opération arrivée hors de la fenêtre avec le message du cœur, et la rapproche cette fois seulement. Données inventées (D84). */
 import { expect, it } from 'vitest';
 import { emptyLedger, euros, readAlerts, type Ledger, type Operation } from '@tirelire/core';
 import { allerAuBilan, app, cliquerExactement, fixerLeJour, ouvrirLApplication, projet, rendu, t, tous } from './ecran';
@@ -16,7 +16,7 @@ function cantine(): Ledger {
 }
 const lignes = () => tous('[data-hors-fenetre]').map(t);
 
-it('[niveau 4] #951 · 1, 2, 7. le message du cœur, un geste par opération, et plus rien après', async () => {
+it('[niveau 2] #951 · 1, 2, 7. le message du cœur, un geste par opération, et plus rien après', async () => {
   await ouvrirLApplication();
   await app.replaceWith(cantine());
   await rendu();

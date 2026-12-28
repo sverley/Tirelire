@@ -1,4 +1,8 @@
-/** #951 : une opération arrivée hors de la fenêtre ne se redit pas « non reçue » (A) ; l'opération d'un autre flux ne passe pas devant (B). Données inventées (D84). */
+/**
+ * Harnais d'audit de #951 : une opération arrivée hors de la fenêtre ne se redit pas « non reçue » (A) ; l'opération d'un
+ * autre flux ne passe pas devant (B, #952). Les tests du codeur, repris et complétés par l'auditeur. Des cas fautifs et
+ * limites, sur des données inventées (D84, D108). L'écran : `apps/web/test/hors-fenetre-951-ecran-harnais.test.ts`.
+ */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -38,7 +42,7 @@ function cantine(montant = -60, avecNovembre = true, plus?: Partial<Operation>):
 }
 const net = (s: string) => s.replace(/\s/g, ' ');
 
-describe('[niveau 4] #951 · A, une opération arrivée hors de la fenêtre', () => {
+describe('[niveau 2] #951 · A, une opération arrivée hors de la fenêtre', () => {
   it('3. au 31 octobre, la proposition de #836 parle seule', () => {
     const l = cantine(-60, false);
     expect(dits(l, FIN_OCT)).toEqual(['flowAdjustment 2026-10-05']);
@@ -122,6 +126,28 @@ describe('[niveau 4] #951 · A, une opération arrivée hors de la fenêtre', ()
     expect(dits(l, '2026-10-20')).toEqual(['outsideWindow 2026-10-05']);
   });
 
+  it('1. quelle que soit la date de lecture ensuite, un revenu comme une charge : jamais « non reçu »', () => {
+    const l = cantine();
+    for (const [i, mois] of (['2026-12', '2027-01'] as const).entries()) {
+      l.operations.push({ ...l.operations[2]!, id: `p${i}`, date: `${mois}-05`, plannedDate: `${mois}-05` }, { ...l.operations[1]!, id: `a${i}`, date: `${mois}-28` });
+      const lus = horsFenetre(l, `${mois}-28`).map((a) => a.expectedDate);
+      expect(dits(l, `${mois}-28`).filter((x) => x.startsWith('missingFlow'))).toEqual([]);
+      // Tant que les alertes remontent jusqu'à octobre, il porte son message.
+      if (mois === '2026-12') expect(lus).toEqual(['2026-10-05']);
+    }
+    const loyer = base([flux({ name: 'Loyer', kind: 'income', amount: euros(500), labelPattern: 'LOYER' })], [['2026-10-15', 500, 'VIR LOYER'], [FIN_OCT, -1, 'ACHAT'], ['2026-11-05', 500, 'VIR LOYER', { plannedFlowId: 'f', plannedDate: '2026-11-05', state: 'reconciled' }], [FIN_NOV, -1, 'ACHAT']]);
+    expect(dits(loyer, FIN_NOV)).toEqual(['outsideWindow 2026-10-05']);
+  });
+
+  it('5. une seule opération pour deux manques : une fois reprise, l’autre se dit « non reçue »', () => {
+    // À égale distance (quinze jours) du 1er septembre et du 1er octobre : elle répond aux deux, mais n'en paie qu'un.
+    const l = base([flux({ periodicity: { interval: 1, unit: 'month', anchorDate: '2026-09-01' } })], [['2026-09-16', -60, 'PRLV CANTINE'], ['2026-10-20', -1, 'ACHAT']]);
+    expect(missingFlows(l, '2026-09-01', '2026-10-20')).toEqual([]);
+    const apres = applyPatchToLedger(l, resumeOccurrenceOnce(l, 'o0', 'f', '2026-09-01'));
+    expect(missingFlows(apres, '2026-09-01', '2026-10-20').map((m) => m.expectedDate)).toEqual(['2026-10-01']);
+    expect(horsFenetre(apres, '2026-10-20')).toEqual([]);
+  });
+
   it('6. rien ne se propose, aucun état, solde ni bloc du rapport ne change ; lire n’écrit rien', () => {
     const l = cantine();
     const avant = structuredClone(l);
@@ -152,7 +178,7 @@ const PLATEFORME = flux({ id: 'plateforme', name: 'Plateforme', kind: 'income', 
 const DURAND: Ligne = ['2026-07-01', 700, 'VIR DE M DURAND'];
 const LOCATION: Ligne = ['2026-07-04', 680, 'VIR PLATEFORME LOCATION'];
 
-describe('[niveau 4] #951 · B, l’opération d’un autre flux ne passe pas devant', () => {
+describe('[niveau 2] #951 · B, l’opération d’un autre flux ne passe pas devant', () => {
   const options = (l: Ledger) => (occurrenceProposals(l).get('garage|2026-07-05') ?? []).map((p) => [p.operationId, p.retained, p.auto]);
 
   it('8, 9. le virement de 700 € est retenu et vient d’abord ; celui de la plateforme reste proposé, second', () => {
@@ -180,10 +206,10 @@ describe('[niveau 4] #951 · B, l’opération d’un autre flux ne passe pas de
   });
 });
 
-describe('[niveau 4] #951 · 7, la ligne de commande', () => {
+describe('[niveau 2] #951 · 7, la ligne de commande', () => {
   it('rend les mêmes messages, et reprend l’opération cette fois seulement', async () => {
     const l = cantine(-40.8);
-    const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-951' });
+    const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'audit-951' });
     for (const [k, v] of Object.entries(l.settings)) store.setSetting(k as never, v as never);
     for (const key of LEDGER_KEYS) for (const row of l[key] as Array<{ id: string }>) store.upsert(key, row as never);
     const cwd = mkdtempSync(join(tmpdir(), 'tirelire-951-'));
