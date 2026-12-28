@@ -2789,8 +2789,7 @@ autre opération du même groupe, qui n'en rapproche aucune autre, ne tombe entr
 dernière — sauf une opération d'un autre montant entre des opérations d'un même montant, au centime
 : celles-ci forment la série qu'elles formeraient seules, et les séries du reste du groupe se
 cherchent ensuite, sans elles, qui n'y sont ni membres ni intrus. Une opération par carte — son
-libellé, ou son libellé complet, commence par `CARTE` ou `CB`, précédé ou non de `PAIEMENT`, `ACHAT` ou `FACTURE`,
-avec ou sans `PAR` (#953) — ne fonde une série qu'avec des opérations par carte du même
+libellé commence par `CARTE` ou `CB` — ne fonde une série qu'avec des opérations par carte du même
 montant, au centime ; elles se cherchent des séries montant par montant, les autres montants ne les
 coupant pas. Les opérations par carte d'un groupe et ses autres opérations ne se coupent pas :
 aucune n'est l'intrus de l'autre. Chaque opération fonde au plus une série ; quand une suite plus
@@ -2836,9 +2835,7 @@ déjà une occurrence d'un flux n'en fondent aucune.
   opérations par carte, ne peut être l'occurrence d'un flux d'opérations qui ne sont pas par carte,
   ni l'inverse : elle ne dit rien de leur rythme. Un `CARTE … NETFLIX` de 3 € entre des `PRLV SEPA
   NETFLIX` ne coupe pas leur série. Une série hebdomadaire par carte compte au moins neuf opérations
-  (#953) : trois achats au même prix, à sept jours, sont des courses avant d'être une charge. Le libellé complet
-  compte : un export peut donner un libellé court, et mettre celui de la banque, qui dit la carte, dans une autre
-  colonne.
+  (#953, ci-dessous) : trois achats au même prix, à sept jours, sont des courses avant d'être une charge.
 - **Un intrus ou un trou coupe la série.** Un écart isolé n'est ni l'un ni l'autre (#953, ci-dessous) :
   une opération y tient lieu de l'occurrence. Le repérage ne dit que ce qu'il constate : une série
   interrompue en donne deux, et le flux de la première reconnaît, par sa sélection, les opérations
@@ -2975,8 +2972,9 @@ relevé donne les mêmes séries, aux mêmes montants, dans le même ordre.
 
 Amendé le 28 décembre 2026 (#953) : un écart isolé ne coupe pas une série. Une échéance majorée un seul mois, ou un
 salaire avancé en décembre, donnait une série arrêtée puis une série en cours amputée, et une charge trimestrielle ou
-annuelle s'y perdait. Aucune de ces règles ne touche les opérations par carte, ni ne s'étend aux opérations que #850
-réunit par-dessus des motifs différents, ni aux dates d'une série qui saute des mois (#513) : un écart de date y coupe.
+annuelle s'y perdait. Aucune opération par carte ne tient lieu d'une occurrence, et leur série ne porte aucun écart ;
+ces règles ne s'étendent pas non plus aux opérations que #850 réunit par-dessus des motifs différents, ni aux dates
+d'une série qui saute des mois (#513) : un écart de date y coupe.
 
 - **Un écart n'est pas un trou.** Dans l'écart, une opération, et une seule, tient lieu de l'occurrence ; dans le trou,
   il n'y en a aucune, et le trou coupe toujours. Rien ne se suppose donc sans opération (principe 1.3), et l'arrêt se
@@ -2985,9 +2983,10 @@ réunit par-dessus des motifs différents, ni aux dates d'une série qui saute d
   est du même groupe, peut fonder une série, n'est d'aucune autre, porte un montant proche — entre la moitié et le
   double de celui de l'occurrence précédente, bornes comprises —, tombe à quinze jours au plus de la date attendue,
   trois pour une semaine, et est la seule dans ce cas pour cette date. Une opération que le relevé lu sans écart range
-  avec la première de la série compte aussi dans ce nombre : une série ne perd pas sa première opération pour en
-  choisir une de deux. L'occurrence suivante revient à la date que fixe
-  la plus ancienne opération ; ou bien l'écart est la dernière occurrence, et aucune opération du groupe, d'un montant
+  avec la première de la série compte aussi dans ce nombre : une série ne perd pas sa première opération pour en choisir
+  une de deux. N'y compte pas une opération au montant habituel d'une autre charge du groupe qui l'attend (« Plusieurs
+  charges majorées ensemble », ci-dessous) : elle est à celle-ci. L'occurrence suivante revient à la date que fixe la
+  plus ancienne opération ; ou bien l'écart est la dernière occurrence, et aucune opération du groupe, d'un montant
   proche, hors des autres séries, ne vient après. Quinze jours sont la demi-période d'un flux mensuel : au-delà,
   l'opération est plus près d'une autre occurrence. La fenêtre du flux proposé reste de 5 jours (#445).
 - **L'écart de montant.** Une opération à la date attendue, d'un autre montant que la précédente et la suivante, égales
@@ -2996,6 +2995,11 @@ réunit par-dessus des motifs différents, ni aux dates d'une série qui saute d
   coupe pas la série, même quand d'autres charges du groupe tombent entre ses opérations ; son montant doit alors être
   proche, sans quoi rien ne dirait qu'il est de cette charge plutôt que d'une autre ; et, faute d'opération au montant
   habituel, une opération à la date attendue passe avant celles qui en sont plus loin.
+- **À qui va une opération que plusieurs charges peuvent prendre** : à celle dont elle est l'occurrence sans écart ; puis
+  à celle dont elle porte le montant habituel ; puis à celle dont elle est à la date attendue ; puis aux autres ; à
+  égalité, à aucune. Une opération au montant habituel d'une charge est la sienne, même en retard : une charge d'un
+  autre montant ne la lui dispute pas, et deux contrats passés ensemble une semaine plus tard, chacun à son montant,
+  gardent chacun leur série.
 - **Plusieurs charges majorées ensemble.** Un créancier qui majore ses contrats le fait le même mois. Une charge attend
   à une date quand aucune opération à portée ne porte son montant, et que ce montant se lit à la date d'avant et à celle
   d'après, au même rythme — aux deux dates d'avant quand il ne revient plus. Les opérations qui peuvent tenir lieu et
@@ -3003,13 +3007,14 @@ réunit par-dessus des motifs différents, ni aux dates d'une série qui saute d
   des montants quand elles sont en même nombre : une charge et une opération en sont le cas le plus simple. Si les nombres
   diffèrent, rien ne dit laquelle manque, et rien ne se joint. L'appariement ne dépend pas de la charge lue d'abord.
 - **Isolé.** La série reprend ensuite à ses dates et à son montant : deux occurrences de suite au même nouveau montant,
-  ou à la même nouvelle date, sont un changement, et deux écarts ne se suivent pas. Une opération qui commence une
-  autre série n'est pas un écart de celle-ci. Hors de ses écarts, une série compte au moins trois occurrences, deux à
-  l'année ; au moins quatre, quel que soit le rythme, dès que l'un d'eux est de montant : l'opération jointe par sa seule
-  date n'a plus son montant pour dire de quelle charge elle est, et trois chèques à un an d'écart feraient une charge en
-  cours. Elle porte au plus un écart, de date ou de montant, par douze occurrences entamées, écarts compris ;
-  au-delà, elle se lit comme s'il n'y avait pas d'écarts. La paie de décembre avancée chaque année reste ainsi une
-  exception ; un montant qui change tous les six mois varie.
+  ou à la même nouvelle date, sont un changement, et deux écarts ne se suivent pas. Une opération qui commence une autre
+  série n'est pas un écart de celle-ci. Hors de ses écarts, une série compte au moins trois occurrences, deux à l'année,
+  quand toutes ses opérations, écarts compris, portent le même montant au centime ; au moins quatre, quel que soit le
+  rythme, dès que ses montants diffèrent, que l'écart soit de montant ou de date seule : l'opération jointe par sa seule
+  date n'a plus son montant pour dire de quelle charge elle est, et trois chèques à un an d'écart, ou des versements
+  sans rythme, feraient une charge en cours. Elle porte au plus un écart, de date ou de montant, par douze occurrences
+  entamées, écarts compris ; au-delà, elle se lit comme s'il n'y avait pas d'écarts. La paie de décembre avancée chaque
+  année reste ainsi une exception ; un montant qui change tous les six mois varie.
 - **À la dernière occurrence, l'écart se joint et se signale**, et le relevé suivant tranche. Un relevé d'une année civile
   finit justement sur la paie avancée de décembre : la couper dirait arrêté un salaire toujours versé.
 - **Ce que l'écart change au flux.** Le montant du flux ne compte pas les écarts de montant : une échéance fixe le reste.
@@ -3018,6 +3023,12 @@ réunit par-dessus des motifs différents, ni aux dates d'une série qui saute d
   l'occurrence dont il tient lieu, même quand une voisine est plus proche en jours.
 - **L'écart se dit**, sans rien demander : la ligne de la série, au Bilan, et `series-reperees` rendent chacun, avec le
   jour de l'opération et, selon le cas, la date attendue, le montant habituel, ou les deux. Il se recalcule (D89).
+- **Les deux lectures de la carte.** La règle du même montant (#511), l'intrus entre carte et hors carte, et la réunion
+  de deux motifs (#850) lisent le libellé seul, commençant par `CARTE` ou `CB`. Les deux règles d'ici — aucun écart,
+  neuf achats à la semaine — lisent aussi le libellé complet, et `CARTE` ou `CB` précédé ou non de `PAIEMENT`, `ACHAT`
+  ou `FACTURE`, avec ou sans `PAR` : un export peut donner un libellé court, et mettre celui de la banque, qui dit la
+  carte, dans une autre colonne. Étendre cette lecture à la règle du même montant couperait un abonnement en cours dont
+  le prix change.
 - **Neuf achats par carte, à la semaine.** C'est deux mois, la durée que demandent déjà trois mensualités. Un abonnement
   par carte se paie au mois ou à l'an, et garde ses minimums ; hors carte, un virement hebdomadaire garde le sien : son
   bénéficiaire et son motif le disent déjà.

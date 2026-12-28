@@ -320,11 +320,17 @@ export function readFieldPatterns(op: Operation): FieldPatterns {
 const CARTE_EN_TETE = /^\s*(?:(?:PAIEMENT|ACHAT|FACTURE)\s+(?:PAR\s+)?)?(?:CARTE|CB)(?![A-Z])/;
 
 /**
- * Point 4 : une opération par carte — son libellé, ou son libellé complet, commence comme la banque l'écrit d'un
- * paiement par carte (#953, point 7) : un relevé peut donner un libellé court, et celui de la banque à part.
+ * Une opération par carte (#953, point 7) : son libellé, ou son libellé complet, commence comme la banque l'écrit d'un
+ * paiement par carte — un relevé peut donner un libellé court, et celui de la banque à part. Elle ne tient lieu
+ * d'aucune occurrence, et ne fait une série hebdomadaire qu'à neuf. La règle du même montant lit `isCardLabel`.
  */
 export function isCardOperation(op: Operation): boolean {
   return CARTE_EN_TETE.test(upper(op.label)) || (!!op.details && CARTE_EN_TETE.test(upper(op.details)));
+}
+
+/** Une opération que son seul libellé dit par carte, commençant par « CARTE » ou « CB » : elle ne fonde une série qu'avec celles du même montant (#511, D95). */
+export function isCardLabel(op: Operation): boolean {
+  return /^\s*(?:CARTE|CB)(?![A-Z])/.test(upper(op.label));
 }
 
 /** Les mots d'un libellé, ce qui varie remplacé par un trou (`null`), qui sépare les parties du motif. */

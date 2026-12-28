@@ -8943,7 +8943,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.smoothingPartsIn, coeur.rolloversWith, coeur.sameRollover, coeur.sameRollovers, coeur.askedRollover, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet, coeur.ecrituresDesAutomatismes,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
-      coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
+      coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation, coeur.isCardLabel,
       coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.readFieldPatterns, coeur.transferOrderPattern, coeur.transfersOrderPattern, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
       coeur.parseCsv, coeur.lireCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,

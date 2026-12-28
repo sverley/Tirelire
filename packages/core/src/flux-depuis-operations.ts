@@ -24,7 +24,7 @@ import { amountWithinTolerance, applyMatch, emptyPatch, labelMatcher, readLabelP
 import { inferSelection, suggestPattern } from './automations.js';
 import { transferTarget, transfersOrderPattern } from './ordre-depuis-virement.js';
 import { serveNearest } from './reprise-occurrence.js';
-import { commonLabelPattern, isCardOperation, nameFromCommonPattern, readCounterpart } from './contrepartie.js';
+import { commonLabelPattern, isCardLabel, isCardOperation, nameFromCommonPattern, readCounterpart } from './contrepartie.js';
 import { liveSubOperations } from './suboperations.js';
 
 // ---------------------------------------------------------------------------
@@ -51,19 +51,21 @@ function gapTolerance(g: SeriesGap): number {
   return g.unit === 'week' ? 1 : 5;
 }
 
-/** Le nombre d'opérations d'une série : trois, deux si l'écart est d'un an ; par carte, neuf si c'est une semaine (#953, point 7). */
-function gapMinimum(g: SeriesGap, card = false): number {
-  if (g.unit === 'year') return 2;
-  return card && g.unit === 'week' ? 9 : 3;
+/** Le nombre d'opérations d'une série : trois, deux si l'écart est d'un an. */
+function gapMinimum(g: SeriesGap): number {
+  return g.unit === 'year' ? 2 : 3;
 }
+
+/** Les opérations d'une série hebdomadaire par carte (#953, point 7) ; trois qui ne sont pas par carte suffisent, comme sans elles. */
+const WEEKLY_CARD_MINIMUM = 9;
 
 /** À combien de jours de sa date une opération peut encore tenir lieu d'une occurrence, par un écart isolé (#953) : quinze, trois pour une semaine. */
 function deviationReach(g: SeriesGap): number {
   return g.unit === 'week' ? 3 : 15;
 }
 
-/** Les occurrences habituelles que demande une série dont un écart est de montant, quel que soit son rythme (#953, point 4). */
-const AMOUNT_DEVIATION_MINIMUM = 4;
+/** Les occurrences habituelles que demande une série qui porte un écart et dont les montants diffèrent, quel que soit son rythme (#953, point 4). */
+const MIXED_AMOUNTS_MINIMUM = 4;
 
 /** Les écarts isolés que porte au plus une série de `n` occurrences, écarts compris : un par douze entamées (#953, point 4). */
 const deviationsAllowed = (n: number) => Math.ceil(n / 12);
@@ -252,8 +254,10 @@ interface Member {
   /** Peut fonder une série : bancaire, non marquée ponctuelle, et, pour un virement interne, qui peut devenir un ordre. */
   founds: boolean;
   target?: Id;
-  /** Une opération par carte (#511, point 4). */
+  /** Une opération par carte, lue à son libellé : elle ne fonde une série qu'avec celles du même montant (#511, point 4). */
   card: boolean;
+  /** Une opération par carte, lue aussi à son libellé complet : ni écart, ni série hebdomadaire de moins de neuf (#953, point 7). */
+  paidByCard: boolean;
   /** La date de l'opération, lue une fois : son jour compté (`toDayNumber`), et son année, son mois, son jour. */
   day: number;
   ymd: YMD;
@@ -337,7 +341,7 @@ function seriesGroups(ledger: Ledger, principalId: Id | undefined, only?: { acco
     const g = groups.get(key) ?? { ...(counterpart ? { counterpart } : {}), ...(l.payment ? { payment: l.payment } : {}), members: [] };
     const op = l.op;
     const target = op.transferAccountId && principalId ? transferTarget(ledger, op, principalId) : undefined;
-    g.members.push({ op, founds: op.origin === 'imported' && !op.oneOff && (!op.transferAccountId || !!target), ...(target ? { target } : {}), card: isCardOperation(op), day: toDayNumber(op.date), ymd: parseDate(op.date) });
+    g.members.push({ op, founds: op.origin === 'imported' && !op.oneOff && (!op.transferAccountId || !!target), ...(target ? { target } : {}), card: isCardLabel(op), paidByCard: isCardOperation(op), day: toDayNumber(op.date), ymd: parseDate(op.date) });
     groups.set(key, g);
   }
   for (const g of groups.values()) g.members.sort((a, b) => byDate(a.op, b.op));
@@ -468,12 +472,13 @@ function longestFrom(members: Member[], i: number, autres: () => Operation[], jo
       if (!joins(m, start) || Math.abs(expectedDay(start, gap, run.length) - m.day) > gapTolerance(gap)) break;
       run.push(m.op);
     }
-    if (run.length >= gapMinimum(gap, start.card) && (!best || run.length > best.ops.length)) best = { ops: run, gap };
+    const enough = run.length >= gapMinimum(gap) && (gap.unit !== 'week' || run.length >= WEEKLY_CARD_MINIMUM || members.slice(i, i + run.length).filter((m) => !m.paidByCard).length >= gapMinimum(gap));
+    if (enough && (!best || run.length > best.ops.length)) best = { ops: run, gap };
     return { gap, run };
   });
   const saute = runSkippingMonths(members, i, autres);
   if (saute && (!best || saute.run.length > best.ops.length)) best = { ops: saute.run, gap: saute.gap };
-  if (joining && !start.card && i >= joining.asBefore) {
+  if (joining && !start.paidByCard && i >= joining.asBefore) {
     let trop = 0;
     for (const { gap, run } of lues) {
       const j = runOverDeviations(members, i, gap, run, joining);
@@ -501,8 +506,10 @@ function expectedDay(start: Member, gap: SeriesGap, k: number): number {
 
 /** Ce qu'il faut lire du groupe pour qu'une série continue par-dessus un écart isolé (#953). */
 interface Joining {
-  /** Les opérations du groupe, hors carte, dans l'ordre des dates ; pour celles d'un même libellé entier, elles seules (#850). */
+  /** Les opérations du groupe, hors celles que leur libellé dit par carte, dans l'ordre des dates ; pour celles d'un même libellé entier, elles seules (#850). */
   group: Member[];
+  /** Celles du groupe que leur libellé complet dit par carte : aucune ne tient lieu d'une occurrence, et leur série ne porte pas d'écart (point 7). */
+  cards: Set<Operation>;
   /** Les séries que le groupe donne sans joindre aucun écart, par opération. */
   before: Map<Operation, Run>;
   /** Les opérations déjà prises par une série lue à part : au même libellé entier (#850), ou montant par montant quand se lit le reste. */
@@ -521,7 +528,7 @@ interface Joining {
  * lecture apprend sert à la suivante (`seriesByAmount`).
  */
 interface Charges {
-  /** Les opérations de même montant, dans l'ordre des dates, et le rang de chacune. */
+  /** Les opérations de même montant, hors carte, dans l'ordre des dates, et le rang de chacune. */
   rank: Map<Operation, { same: Member[]; i: number }>;
   /** Le montant de la charge dont chaque opération est, à la lecture d'avant. */
   owner: Map<Operation, Cents>;
@@ -531,8 +538,8 @@ interface Charges {
   held: { op: Operation; amount: Cents }[];
 }
 
-/** À quel titre une charge prend une opération, du plus fort au plus faible : elle est à son montant, à sa date, ou plus loin. */
-const CLAIM = { own: 0, atDate: 1, further: 2 };
+/** À quel titre une charge prend une opération, du plus fort au plus faible : sans écart, à son montant habituel, à sa date, ou plus loin. */
+const CLAIM = { own: 0, usualAmount: 1, atDate: 2, further: 3 };
 
 const noCharges = (): Charges => ({ rank: new Map(), owner: new Map(), disputed: new Map(), held: [] });
 
@@ -557,7 +564,7 @@ function firstAt(group: Member[], day: number): number {
  * l'occurrence suivante revient à sa date, ou qu'elle est la dernière, sans rien de proche après elle.
  * `run` : le début de cette suite, sans écart. `end` : le rang de `members` où elle s'arrête ; sans
  * `deviations`, elle porte trop d'écarts pour qu'ils soient isolés (`deviationsOf`). `undefined` quand
- * aucune opération ne tient lieu d'une occurrence.
+ * aucune opération ne tient lieu d'une occurrence, ou qu'une opération de la suite est par carte (point 7).
  */
 function runOverDeviations(members: Member[], i: number, gap: SeriesGap, run: Operation[], joining: Joining): { ops: Operation[]; end: number; deviations?: SeriesDeviation[] } | undefined {
   const start = members[i]!;
@@ -613,7 +620,7 @@ function runOverDeviations(members: Member[], i: number, gap: SeriesGap, run: Op
     j = coupe.j;
     for (const o of ops.splice(coupe.rang)) lues.delete(o);
   }
-  if (!tenues.length) return undefined;
+  if (!tenues.length || ops.some((o) => joining.cards.has(o))) return undefined;
   for (const r of attendues.keys()) if (r >= ops.length) attendues.delete(r);
   const n = ops.length;
   const jointe = tenues[tenues.length - 1]!.rang === n - 1;
@@ -629,10 +636,11 @@ const sameGap = (a: SeriesGap, b: SeriesGap) => a.unit === b.unit && a.interval 
  * `start`. Elle peut fonder cette série, n'est d'aucune autre, son montant est proche de celui de l'occurrence
  * précédente, elle est à quinze jours au plus (trois pour une semaine), et elle est la seule dans ce cas ; une
  * opération que la lecture sans écart range avec `start` compte aussi, sans pouvoir être choisie : une série ne
- * perd pas sa première opération pour en choisir une de deux. Dans une suite d'un seul montant, quand aucune ne
- * porte ce montant, les charges du groupe qui attendent à la même date se partagent les opérations
- * (`shareOut`) : `others`, celles des autres. Sinon, c'est la suivante de la suite, `next`, ou aucune : une
- * opération de la suite qui tombe avant elle est en trop, et coupe.
+ * perd pas sa première opération pour en choisir une de deux. Une opération au montant habituel d'une autre charge
+ * qui l'attend (`awaitedElsewhere`) n'y compte pas ; une opération par carte ne tient lieu d'aucune (point 7). Dans
+ * une suite d'un seul montant, quand aucune ne porte ce montant, les charges du groupe qui attendent à la même date
+ * se partagent les opérations (`shareOut`) : `others`, celles des autres. Sinon, c'est la suivante de la suite,
+ * `next`, ou aucune : une opération de la suite qui tombe avant elle est en trop, et coupe.
  */
 function standIn(next: Member | undefined, start: Member, previous: Operation, gap: SeriesGap, k: number, dans: Set<Operation>, joining: Joining): { member: Member; others?: Set<Operation> } | undefined {
   const portee = deviationReach(gap);
@@ -646,8 +654,8 @@ function standIn(next: Member | undefined, start: Member, previous: Operation, g
   for (let r = firstAt(joining.group, jour - portee); r < joining.group.length; r++) {
     const m = joining.group[r]!;
     if (m.day > jour + portee) break;
-    if (!joins(m, start) || !closeAmount(m.op, previous) || dans.has(m.op) || taken.has(m.op) || (charges.owner.get(m.op) ?? amount) !== amount) continue;
-    if ((sienne && before.get(m.op) === sienne) || free(m, start, gap, suivant, dans, joining)) proches.push(m);
+    if (!joins(m, start) || m.paidByCard || !closeAmount(m.op, previous) || dans.has(m.op) || taken.has(m.op) || (charges.owner.get(m.op) ?? amount) !== amount) continue;
+    if (((sienne && before.get(m.op) === sienne) || free(m, start, gap, suivant, dans, joining)) && !awaitedElsewhere(m, start, gap, k, joining)) proches.push(m);
   }
   if (!proches.length) return undefined;
   const part = oneAmount && !proches.some((m) => m.op.amount === amount) ? shareOut(proches, start, previous, gap, k, joining) : proches.length === 1 ? { member: proches[0]! } : undefined;
@@ -657,9 +665,30 @@ function standIn(next: Member | undefined, start: Member, previous: Operation, g
   }
   const x = part.member;
   if (!free(x, start, gap, suivant, dans, joining)) return undefined;
-  if ((Math.abs(x.day - jour) <= gapTolerance(gap) ? CLAIM.atDate : CLAIM.further) >= (charges.disputed.get(x.op) ?? Infinity)) return undefined;
+  const claim = x.op.amount === amount ? CLAIM.usualAmount : Math.abs(x.day - jour) <= gapTolerance(gap) ? CLAIM.atDate : CLAIM.further;
+  if (claim >= (charges.disputed.get(x.op) ?? Infinity)) return undefined;
   if (x === next) return part;
   return oneAmount && x.op.amount !== amount && (!next || next.day > x.day) ? part : undefined;
+}
+
+/**
+ * #953, point 1 : `m`, d'un autre montant que la charge de `start`, est-elle au montant habituel d'une autre charge du
+ * groupe qui l'attend à la `k`-ième date ? Ce montant se lit à la date d'avant et à celle d'après, au même rythme,
+ * ou, quand il ne revient plus ensuite, aux deux dates d'avant ; ces dates sont celles de `start`, ou celles que fixe
+ * l'opération d'avant de cette charge, qui peut tomber un autre jour.
+ */
+function awaitedElsewhere(m: Member, start: Member, gap: SeriesGap, k: number, joining: Joining): boolean {
+  const lu = joining.charges.rank.get(m.op);
+  if (!lu || m.op.amount === start.op.amount) return false;
+  const avant = lu.same[lu.i - 1];
+  const temoin = lu.same[lu.i + 1] ?? lu.same[lu.i - 2];
+  if (!avant || !temoin || avant.target !== m.target || temoin.target !== m.target) return false;
+  const pas = temoin === lu.same[lu.i + 1] ? 1 : -2;
+  const at = (x: Member, jour: number, portee = gapTolerance(gap)) => Math.abs(x.day - jour) <= portee;
+  return (
+    (at(avant, expectedDay(start, gap, k - 1)) && at(temoin, expectedDay(start, gap, k + pas))) ||
+    (at(m, expectedDay(avant, gap, 1), deviationReach(gap)) && at(temoin, expectedDay(avant, gap, 1 + pas)))
+  );
 }
 
 /** Une charge qui attend une occurrence, et les opérations qui peuvent en tenir lieu. */
@@ -719,7 +748,7 @@ function othersWaiting(start: Member, gap: SeriesGap, k: number, joining: Joinin
   const avant = expectedDay(start, gap, k - 1);
   for (let r = firstAt(joining.group, avant - tolerance); r < joining.group.length && joining.group[r]!.day <= avant + tolerance; r++) {
     const m = joining.group[r]!;
-    if (!joins(m, start) || m.op.amount === start.op.amount || joining.taken.has(m.op)) continue;
+    if (!joins(m, start) || m.paidByCard || m.op.amount === start.op.amount || joining.taken.has(m.op)) continue;
     const lu = rank.get(m.op);
     if (!lu) continue;
     const apres = lu.same[lu.i + 1];
@@ -738,9 +767,10 @@ function reachable(c: Member, jour: number, gap: SeriesGap, joining: Joining): M
     const m = group[r]!;
     const owner = charges.owner.get(m.op);
     if (owner === amount) return [];
-    if (owner !== undefined || !joins(m, c) || !closeAmount(m.op, c.op) || taken.has(m.op)) continue;
+    if (owner !== undefined || !joins(m, c) || m.paidByCard || !closeAmount(m.op, c.op) || taken.has(m.op)) continue;
     const s = before.get(m.op);
     if (s && s !== before.get(c.op) && !(sameGap(s.gap, gap) && s.ops.every((o) => o === m.op || o.amount === amount))) continue;
+    if (awaitedElsewhere(m, c, gap, 1, joining)) continue;
     out.push(m);
   }
   return out;
@@ -776,7 +806,7 @@ function comesAfter(x: Member, previous: Operation, start: Member, joining: Join
  * celui d'une opération d'un autre montant que la précédente et la suivante, égales entre elles ; à la
  * dernière, que les deux précédentes, égales entre elles, si rien de proche ne vient après (`followed`).
  * `undefined` quand ils ne sont pas isolés : deux de suite, plus d'un par douze occurrences entamées, ou trop
- * peu d'occurrences habituelles — quatre, quel que soit le rythme, dès qu'un écart est de montant.
+ * peu d'occurrences habituelles — quatre, quel que soit le rythme, dès que les montants de la série diffèrent.
  */
 function deviationsOf(ops: Operation[], gap: SeriesGap, attendues: Map<number, ISODate>, followed: () => boolean): SeriesDeviation[] | undefined {
   const out: SeriesDeviation[] = [];
@@ -793,7 +823,7 @@ function deviationsOf(ops: Operation[], gap: SeriesGap, attendues: Map<number, I
     dernier = r;
     out.push({ operation: ops[r]!, ...(date ? { expectedDate: date } : {}), ...(montant ? { usualAmount: habituel } : {}) });
   }
-  const minimum = out.some((d) => d.usualAmount !== undefined) ? AMOUNT_DEVIATION_MINIMUM : gapMinimum(gap);
+  const minimum = ops.some((o) => o.amount !== ops[0]!.amount) ? MIXED_AMOUNTS_MINIMUM : gapMinimum(gap);
   return out.length <= deviationsAllowed(ops.length) && (!out.length || ops.length - out.length >= minimum) ? out : undefined;
 }
 
@@ -942,9 +972,10 @@ function seriesOfGroup(g: Group): FoundSeries[] {
     if (joining) joining.taken = prises;
     return [...parLibelle, ...seriesByAmount(autres.filter((m) => !prises.has(m.op)), joining)];
   };
+  const cards = new Set(autres.filter((m) => m.paidByCard).map((m) => m.op));
   let lues = lire();
   if (autres.length > 2 && lues[0]?.ops.length !== autres.length)
-    lues = lire({ group: autres, before: new Map(lues.flatMap((s) => s.ops.map((o) => [o, s] as const))), taken: new Set(), charges: noCharges(), oneAmount: false, asBefore: 0 });
+    lues = lire({ group: autres, before: new Map(lues.flatMap((s) => s.ops.map((o) => [o, s] as const))), cards, taken: new Set(), charges: noCharges(), oneAmount: false, asBefore: 0 });
   found.push(...lues);
   /** Une opération du groupe, d'un montant proche et d'aucune série, vient après la dernière de `s`. */
   const suivie = (s: Run) => {
@@ -952,7 +983,7 @@ function seriesOfGroup(g: Group): FoundSeries[] {
     const [avant, derniere] = s.ops.slice(-2) as [Operation, Operation];
     return autres.slice(firstAt(autres, toDayNumber(derniere.date) + 1)).some((m) => !enSerie.has(m.op) && closeAmount(m.op, avant));
   };
-  return found.map((s) => ({ ...s, deviations: s.deviations ?? deviationsOf(s.ops, s.gap, new Map(), () => suivie(s)) ?? [], ...(g.counterpart ? { counterpart: g.counterpart } : {}) }));
+  return found.map((s) => ({ ...s, deviations: s.deviations ?? (s.ops.some(isCardOperation) ? [] : deviationsOf(s.ops, s.gap, new Map(), () => suivie(s))) ?? [], ...(g.counterpart ? { counterpart: g.counterpart } : {}) }));
 }
 
 /**
@@ -966,7 +997,7 @@ function seriesOfGroup(g: Group): FoundSeries[] {
  * occurrence (#953).
  *
  * Avec des écarts, tous les montants se lisent sans rien savoir l'un de l'autre, puis encore quand il le faut :
- * quand deux charges ont pris la même opération — la plus proche d'elle la garde, aucune à égalité —, ou quand
+ * quand deux charges ont pris la même opération — celle qui la prend au meilleur titre (`CLAIM`) la garde, aucune à égalité —, ou quand
  * une opération qui a retenu une charge se révèle être d'une autre. L'ordre des montants n'y décide de rien.
  */
 function seriesByAmount(autres: Member[], joining?: Joining): Run[] {
@@ -984,7 +1015,7 @@ function seriesByAmount(autres: Member[], joining?: Joining): Run[] {
   let found: Run[] | undefined;
   let finie = !joining;
   const charges = noCharges();
-  if (joining) for (const same of montants.map((meme) => meme.filter((m) => m.founds))) for (const [i, m] of same.entries()) charges.rank.set(m.op, { same, i });
+  if (joining) for (const same of montants.map((meme) => meme.filter((m) => m.founds && !m.paidByCard))) for (const [i, m] of same.entries()) charges.rank.set(m.op, { same, i });
   for (let lecture = 0; joining && !finie && lecture < READINGS; lecture++) {
     charges.held = [];
     const lues = lire({ ...joining, charges });
@@ -1008,13 +1039,13 @@ const READINGS = 12;
 
 /**
  * Les opérations que deux de ces séries ont prises, et à partir de quelle distance (`CLAIM`) aucune ne peut plus
- * s'y joindre : la série dont elle est la plus proche la garde, aucune quand deux le sont autant.
+ * s'y joindre : la série qui la prend au meilleur titre la garde, aucune quand deux la prennent au même.
  */
 function disputes(series: Run[]): Map<Operation, number> {
   const vues = new Map<Operation, number>();
   const out = new Map<Operation, number>();
   for (const s of series) {
-    const ecarts = new Map(s.deviations?.map((d) => [d.operation, d.expectedDate ? CLAIM.further : CLAIM.atDate]));
+    const ecarts = new Map(s.deviations?.map((d) => [d.operation, d.usualAmount === undefined && d.operation.amount === s.ops[0]!.amount ? CLAIM.usualAmount : d.expectedDate ? CLAIM.further : CLAIM.atDate]));
     for (const o of s.ops) {
       const titre = ecarts.get(o) ?? CLAIM.own;
       const autre = vues.get(o);
