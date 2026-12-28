@@ -5,7 +5,7 @@
  * inventé ; la redirection, que seul un navigateur suit ou non, est dans `navigateur/copilote-614-harnais.test.ts`.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createInvitation, exportBundle, sendToCopilot, tryCopilot } from '@tirelire/core';
+import { exportBundle, inviteToGroup, sendToCopilot, tryCopilot } from '@tirelire/core';
 import { app, ecran, rouvrirLApplication, saisir } from './ecran';
 import { accepter, ADRESSE, APPELEE, bouton, champ, CLE, envois, garde, geste, ici, leServiceRepond, ouvrir, renseigner, reponse } from './copilote-614';
 
@@ -95,8 +95,8 @@ describe('[niveau 0] I7 · #614 · le réglage du copilote', () => {
     await renseigner();
     await accepter();
     verifierSansCopilote('le fichier', texte(await app.exportBytes()));
+    const invitation = inviteToGroup(app.store, { kind: 'appareil' });
     verifierSansCopilote('un paquet', JSON.stringify(exportBundle(app.store)));
-    const invitation = createInvitation(app.store);
     verifierSansCopilote('une invitation', `${invitation}\n${decodeURIComponent(invitation)}\n${Buffer.from(invitation.split(/[#=.]/).at(-1)!, 'base64url').toString('latin1')}`);
   });
 

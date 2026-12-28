@@ -15,9 +15,10 @@ import { exampleLedger, LedgerStore, openSealedFile, readFileKind, sealFile, typ
 import * as schema from '../src/schema.js';
 import { AUTRE_JEU, autreCode, change, CLAIR, code, gate, jeu, octets, passkey, raison, TOUTES } from './fichier-chiffre-940-essai.js';
 import { PUBLIES } from './formats-publies/publies.js';
+import { recevoirLePaquet } from './formats-publies/paquet.js';
 import { FICHIERS, fichierDe, surLeDisque, verifierLesReferences, type Code, type Lecteur } from './formats-publies/verifier.js';
 
-const ICI: Code = { coeur, schema, formes, executer: commandes.executer };
+const ICI: Code = { coeur, schema, formes, executer: commandes.executer, recevoirLePaquet };
 const avec = (changes: Record<string, Uint8Array | undefined>): Lecteur => (nom) => (nom in changes ? changes[nom] : surLeDisque(nom));
 let sqlJs: SqlJsStatic;
 let dossier: string;

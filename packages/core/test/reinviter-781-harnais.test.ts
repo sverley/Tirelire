@@ -6,8 +6,13 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
-import { changeDatasetKey, createInvitation, inviteToGroup, KEY_REPLACEMENT_WARNING, LedgerStore, readInvitation, joinWithInvitation } from '@tirelire/core';
+import { inviteToGroup, LedgerStore } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { invitationDAvant } from './entree-933-essai.js';
+import { donnerLaCle } from './jeu-d-essai.js';
+
+/** Ce qui se disait avant de remplacer une clé, quand l'invitation la portait. */
+const CLE_REMPLACEE = /remplace.{0,40}clé|clé.{0,40}remplac/i;
 
 let dossier: string;
 beforeAll(() => void (dossier = mkdtempSync(join(tmpdir(), 'tirelire-781-'))));
@@ -25,31 +30,17 @@ describe('[niveau 2] #781 · rejoindre par la ligne de commande', () => {
     };
     writeFileSync(join(dossier, 'c.sqlite'), a.export());
     for (const fichier of ['b.sqlite', 'c.sqlite']) {
-      const refus = await jouer(fichier, createInvitation(a));
+      const refus = await jouer(fichier, invitationDAvant(donnerLaCle(a, a.datasetId)));
       expect(refus).toMatchObject({ code: 1, sortie: expect.stringMatching(/mettez à jour Tirelire sur l’appareil qui invite/) });
-      expect(refus.sortie).not.toContain(KEY_REPLACEMENT_WARNING);
+      expect(refus.sortie).not.toMatch(CLE_REMPLACEE);
     }
     const invitation = inviteToGroup(a, { kind: 'appareil' });
     for (const fichier of ['b.sqlite', 'c.sqlite']) {
       const p = await jouer(fichier, invitation);
       expect(p.code, p.sortie).toBe(0);
-      expect(p.sortie).not.toContain(KEY_REPLACEMENT_WARNING);
+      expect(p.sortie).not.toMatch(CLE_REMPLACEE);
     }
     expect(readdirSync(dossier).sort()).toEqual(['c.sqlite', 'invitation.txt']);
     a.close();
-  });
-
-  it('rien ne s’ajoute quand la clé qu’avait l’instance est sue remplacée', async () => {
-    const sqlJs = await initSqlJs();
-    const a = await LedgerStore.create({ sqlJs, siteId: 'a' });
-    const b = await LedgerStore.create({ sqlJs, siteId: 'b' });
-    joinWithInvitation(b, readInvitation(createInvitation(a)));
-    const { noteKeyReplaced, datasetKey } = await import('../src/enveloppe.js');
-    noteKeyReplaced(b, datasetKey(b)!);
-    changeDatasetKey(a);
-    const { replacesKey } = await import('@tirelire/core');
-    expect(replacesKey(b, readInvitation(createInvitation(a)))).toBe(false);
-    a.close();
-    b.close();
   });
 });

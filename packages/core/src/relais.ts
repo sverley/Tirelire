@@ -7,11 +7,11 @@
  * arrête l'échange avant que rien n'en soit écrit.
  */
 import { waitingField } from './assistants.js';
-import { pendingKeyNotices } from './changer-cle.js';
+import { pendingKeyNotices, requireGroup } from './avant-groupe.js';
 import { nextDeposit, openDeposits, openQuittedDeposits, receiveDeposits, receiveQuittedDeposits, type DepositsResult, type QuittedResult } from './depots.js';
 import { hasDatasetKey, keyFingerprint, keyId, needsNewInvitation, openSigned, relayRoomAt, roomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
-import { relayAddressProblem, setRelayAddress } from './invitation.js';
-import { holdsMemberList, memberList } from './membres.js';
+import { relayAddressProblem, setRelayAddress } from './relais-choisi.js';
+import { memberList } from './membres.js';
 import { followAnnouncement, groupStanding, handoverMade, handovers, judgeAnnouncement, keyWith, noteStanding, pendingCuts, quittedRooms, roomCut, sealAnnouncement, type Announcement, type PendingCut, type QuittedRoom } from './radier.js';
 import { newSiteId } from './sauvegarde.js';
 import { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
@@ -33,7 +33,7 @@ export interface RelayResult extends Omit<DepositsResult, 'bundles'> {
   /** Lignes déposées, nos réponses aux demandes des autres comprises. */
   pushed: number;
   pulledBundles: number;
-  /** Dans un groupe, les coupures qui ne sont pas finies (#923). */
+  /** Les coupures qui ne sont pas finies (#923). */
   cuts?: PendingCut[];
   /** Ceux qu'un radié avait fait entrer sans que cette instance les connaisse, par leurs noms : ils sont à approuver de nouveau (#923). */
   toApproveAgain?: string[];
@@ -277,7 +277,7 @@ export async function announceKeyChange(store: LedgerStore, deviceName?: string,
 export async function eraseRelayDeposits(store: LedgerStore, { url, redirect, beforeSending }: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
   if (!hasDatasetKey(store) || needsNewInvitation(store)) return false;
   await announceKeyChange(store, deviceName, arret, redirect);
-  // Dans un groupe, couper lit et dépose d'abord (#923).
+  // Couper lit et dépose d'abord (#923).
   if (quittedRooms(store).length || handovers(store).length) await relaySync(store, { url, redirect, beforeSending }, deviceName, arret).catch(() => undefined);
   if (needsNewInvitation(store)) return false;
   try {
@@ -287,17 +287,27 @@ export async function eraseRelayDeposits(store: LedgerStore, { url, redirect, be
   }
 }
 
-/** Lit ce que les autres ont déposé dans un salon du jeu, depuis le début si `change`, et écrit ce qu'il apporte. `continuer` lève s'il ne faut plus rien écrire. */
-export async function tirerDuSalon(store: LedgerStore, salon: RelayRoom, change: boolean, init: Reglage, recevoir: ReturnType<typeof showingConflicts>, continuer: () => void): Promise<DepositsResult> {
+/** Ouvre des dépôts, sans rien écrire, et rend de quoi écrire ce qu'ils apportent. */
+type Ouvrir = (store: LedgerStore, records: Lecture['records']) => Promise<(reading: RoomReading & { restart: boolean }) => DepositsResult>;
+const ouvrirDuGroupe: Ouvrir = async (store, records) => {
+  const deposits = await openDeposits(store, records);
+  return (reading) => receiveDeposits(store, deposits, reading);
+};
+
+/**
+ * Lit ce que les autres ont déposé dans un salon du jeu, depuis le début si `change`, et écrit ce qu'il apporte. `continuer` lève s'il ne faut plus rien écrire.
+ * `ouvrir` : comment s'ouvrent ses dépôts ; l'ancien salon d'un jeu d'avant le groupe a sa façon (`avant-groupe.ts`).
+ */
+export async function tirerDuSalon(store: LedgerStore, salon: RelayRoom, change: boolean, init: Reglage, recevoir: ReturnType<typeof showingConflicts>, continuer: () => void, ouvrir = ouvrirDuGroupe): Promise<DepositsResult> {
   const curseur = change ? 0 : roomCursor(store, salon.url);
   let lu = await lire(salon, curseur, init);
   continuer();
   const restart = change || roomRestarted(store, lu);
   if (restart && curseur > 0) lu = await lire(salon, 0, init);
-  const deposits = await openDeposits(store, lu.records);
+  const ecrire = await ouvrir(store, lu.records);
   return recevoir(() => {
     continuer();
-    return receiveDeposits(store, deposits, { ...lu, restart });
+    return ecrire({ ...lu, restart });
   });
 }
 
@@ -307,7 +317,7 @@ const TOURS = 3;
 /**
  * Un aller-retour complet : tirer et appliquer les dépôts des autres, puis déposer nos nouveautés, notre
  * demande s'il nous manque quelque chose, et nos réponses aux leurs. `arret` l'interrompt : plus rien ne se
- * reçoit ni ne se dépose, et un prochain échange le reprend. Sans la clé du jeu, rien ne part ; si elle a été
+ * reçoit ni ne se dépose, et un prochain échange le reprend. Hors d'un groupe, rien ne part ; si la clé a été
  * remplacée, plus rien ne se lit ni ne se dépose dans son salon (#742).
  *
  * Un salon vidé, ou remis à une copie plus ancienne, se relit depuis le début, et tout notre état s'y redépose, même s'il
@@ -317,14 +327,14 @@ const TOURS = 3;
  * chaque message que le relais a accepté dans ce salon. `montrer` montre les conflits avant que rien de ce qui est
  * reçu ne s'écrive, ni que rien d'autre ne se dépose (#224) ; sans lui, ils se rendent avec ce qui est écrit.
  *
- * Dans un groupe (#923), avec `annoncer`, l'instance coupe les salons qu'elle a quittés, chacun dans cet ordre : lire ce qui y attend, déposer tout son état dans le
+ * Avec `annoncer`, l'instance coupe aussi (#923) les salons qu'elle a quittés, chacun dans cet ordre : lire ce qui y attend, déposer tout son état dans le
  * salon neuf, fermer. Une annonce, où qu'elle se trouve, se suit dans le même échange, qui reprend sous la clé neuve. Ce qui reste à couper, et ce qui tient l'instance hors du
  * groupe, se rendent.
  */
 export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true, depose?: (message: DataMessage) => void, montrer?: ShowConflicts): Promise<RelayResult> {
   const refus = relayAddressProblem(cfg.url);
   if (refus) throw new Error(refus);
-  relayRoomAt(store, cfg.url);
+  requireGroup(store);
   const init = reglage(arret, cfg.redirect, cfg.beforeSending);
   if (annoncer) await announceKeyChange(store, deviceName, arret, cfg.redirect);
   const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: true, skipped: 0, tooRecent: false };
@@ -395,11 +405,9 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
         return await pousser();
       } catch (err) {
         if (!(err instanceof RelayRoomClosed)) throw err;
-        const groupe = holdsMemberList(store);
         // L'annonce peut être celle de l'instance même, que le relais ne lui rendrait pas sous son nom.
-        await tirer(true, groupe ? { url: salon.url, site: newSiteId() } : salon);
+        await tirer(true, { url: salon.url, site: newSiteId() });
         if (total.keyReplaced || !memeCle()) return true;
-        if (!groupe) throw err;
         noteStanding(store, { status: 'closed' });
         return (total.keyReplaced = true);
       }
@@ -462,7 +470,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   return rendre();
 }
 
-// ── Couper, dans un groupe (#923) ─────────────────────────────────────────────────────────────
+// ── Couper (#923) ─────────────────────────────────────────────────────────────
 
 /** Les dépôts d'un salon quitté que l'instance n'avait pas lus. Lus sous un nom tiré au sort : les siens y sont, dont une annonce dont la réponse s'est perdue. */
 async function lireUnSalonQuitte(q: QuittedRoom, init: Reglage): Promise<{ deposits: Awaited<ReturnType<typeof openQuittedDeposits>>; oldest: number }> {

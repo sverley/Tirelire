@@ -9,8 +9,8 @@ import { writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
-  createInvitation, currentEntryRequest, currentInvitation, enterDirect, entryRequestText, FIRST_INVITATION_WARNING, groupStanding, INVITATION_LIFE_MS, inviteThroughRelay, inviteToGroup, joinWithInvitation, keyAnnouncementText,
-  makeBundleFile, memberList, memoryTransportPair, readEntryInvitation, readEntryReply, readInvitation, receiveBundleFile, removeMembers, requestEntry, setDeviceName, setRelayAddress, syncGroup,
+  currentEntryRequest, currentInvitation, enterDirect, entryRequestText, FIRST_INVITATION_WARNING, groupStanding, INVITATION_LIFE_MS, inviteThroughRelay, inviteToGroup, keyAnnouncementText,
+  makeBundleFile, memberList, memoryTransportPair, readEntryInvitation, readEntryReply, receiveBundleFile, removeMembers, requestEntry, setDeviceName, setRelayAddress, syncGroup,
   type LedgerStore, type Transport,
 } from '@tirelire/core';
 // En premier : l'écran donne à sql.js son binaire, qu'emploie aussi la ligne de commande.
@@ -22,6 +22,7 @@ import { approuverIci, bouton, champ, confirmer, inviterPar, inviterSansRelais, 
 import { avecPasskey } from './fichiersChiffresDEssai';
 import { demandes, fenetre, installerLesPasskeys, passkeys, retirerLesPasskeys, secretDe } from './passkeyDEssai';
 import { approuver, approuverQuandIlVient, commencer, copie, demander, deposes, ecrire, faireEntrer, lignes, neuf, relais, RELAIS, sync } from './salonDEssai';
+import { apprendre, deposerDAvant, depotDAvant, donnerLaCle, invitationDAvant, lireCode, lireDAvant, reponseDAvant } from './jeuDAvant';
 import { nommerLAppareil } from '../src/lib/nomDeLAppareil';
 
 vi.setConfig({ testTimeout: 60_000 });
@@ -641,17 +642,19 @@ describe('[niveau 0] I7 · #925 · rien ne s’approuve ni ne se radie sans conf
 /** Un appareil de la version d'avant, relié à deux autres : l'application, mise à jour. Chacun a saisi quelque chose que les autres n'ont pas. */
 async function davant() {
   await ouvrir();
-  createInvitation(app.store);
+  donnerLaCle(app.store, app.store.datasetId);
   setRelayAddress(app.store, RELAIS.url);
+  await deposerDAvant(app.store);
   const autres = [await neuf('bbbbbbbbbbbb'), await neuf('cccccccccccc')];
   for (const [i, s] of autres.entries()) {
-    joinWithInvitation(s, readInvitation(createInvitation(app.store)));
+    donnerLaCle(s, app.store.datasetId);
     setRelayAddress(s, RELAIS.url);
     setDeviceName(s, ['Portable', 'Tablette'][i]!);
   }
-  for (let i = 0; i < 3; i++) for (const s of [app.store, ...autres]) await sync(s);
+  await lireDAvant(...autres);
+  for (const s of autres) expect(ids(s)).toEqual(ids(app.store));
   for (const [s, id] of [[app.store, 'd-ici'], [autres[0]!, 'de-b'], [autres[1]!, 'de-c']] as const) ecrire(s, id);
-  await sync(autres[0]!); // B a déposé le sien, C non
+  await deposerDAvant(autres[0]!); // B a déposé le sien, C non
   app.reload();
   await rendu();
   relais.requetes = [];
@@ -686,8 +689,8 @@ async function miseAJourAvant(perdre = false) {
   expect(ids(app.store)).toEqual(['d-ici', 'de-b', 'ici']); // lu avant de commencer
   const texte = montree()!;
   // 4 : les appareils d'avant l'apprennent de l'ancien salon, et ne lisent pas l'invitation ; leur invitation se refuse ici.
-  expect(() => readInvitation(texte)).toThrow(/mettez à jour/i);
-  for (const s of [b, c]) expect((await sync(s)).keyReplaced).toBe(true);
+  expect([lireCode(texte)['v'], 'key' in lireCode(texte)]).toEqual([2, false]);
+  for (const s of [b, c]) await apprendre(s);
   // Mis à jour, puis approuvés, ils apportent tout.
   let suite = texte;
   const c2 = perdre ? await neuf('dddddddddddd') : c;
@@ -712,7 +715,7 @@ describe('[niveau 0] C8 · #925 · un appareil d’avant le groupe, relié à de
     await rejoindre(invitation);
     await approuverQuandIlVient(b);
     await vienne('Relié avec Portable');
-    await sync(c);
+    await apprendre(c);
     requestEntry(c, readEntryInvitation(await inviteThroughRelay(b, RELAIS.url, { kind: 'appareil', name: 'Portable' })), { name: 'Tablette', relay: true });
     const { pursueEntryThroughRelay } = await import('@tirelire/core');
     await pursueEntryThroughRelay(c);
@@ -729,17 +732,16 @@ describe('[niveau 0] C8 · #925 · un appareil d’avant le groupe, relié à de
     await presser('Continuer');
     await attendre(() => !!montree(), 'l’invitation');
     const avant = lignes(app.store);
-    await expect(receiveBundleFile(app.store, (await makeBundleFile(vieux)).text)).rejects.toThrow(/mett(ez|re) à jour/i);
-    const { createAnswer } = await import('@tirelire/core');
+    await expect(receiveBundleFile(app.store, JSON.stringify(await depotDAvant(vieux)))).rejects.toThrow(/mett(ez|re) à jour/i);
     await presser('Annuler l’invitation');
     fil = memoryTransportPair()[0];
     app.refuserLeRelais();
     await inviterSansRelais();
-    await remplir('Réponse de l\'autre', await createAnswer(vieux, 'offre', 'r'));
+    await remplir('Réponse de l\'autre', await reponseDAvant(vieux));
     await presser('Relier');
     await attendre(() => /mett(ez|re) à jour/i.test(document.querySelector('[role="alert"]')?.textContent ?? ''), 'la mise à jour');
     await presser('Annuler l’invitation');
-    app.invitationRecue = createInvitation(vieux, { name: 'Portable' });
+    app.invitationRecue = invitationDAvant(vieux, { name: 'Portable' });
     await rendu();
     expect([/mett(ez|re) à jour/i.test(page()), bouton('Rejoindre')?.disabled]).toEqual([true, true]);
     expect([lignes(app.store), membres()?.length]).toEqual([avant, 1]);

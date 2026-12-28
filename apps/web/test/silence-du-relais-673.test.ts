@@ -2,8 +2,9 @@
  * l'écran, quand la demande satisfaite a été effacée : `contrat-du-relais-673-ecran-harnais.test.ts`. Données inventées (D84). */
 import initSqlJs from 'sql.js';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { awaitingRest, createInvitation, exportBundle, importBundle, joinWithInvitation, LedgerStore, readInvitation, relayRoomAt, requestUnanswered } from '@tirelire/core';
+import { awaitingRest, exportBundle, importBundle, LedgerStore, relayRoomAt, requestUnanswered } from '@tirelire/core';
 import { relaySync } from '@tirelire/core';
+import { rejoint } from './jeuDEssai';
 import { RelaisEnMemoire } from './relaisEnMemoire';
 
 const UN = 'https://relais.exemple.invalid/un';
@@ -32,7 +33,7 @@ async function demande(): Promise<[LedgerStore, LedgerStore]> {
   const a = await LedgerStore.create({ sqlJs, siteId: 'aaaaaaaaaaaa' });
   ecrire(a, 'commune');
   const b = await LedgerStore.create({ sqlJs, siteId: 'bbbbbbbbbbbb' });
-  joinWithInvitation(b, readInvitation(createInvitation(a)));
+  rejoint(a, b);
   await sync(UN, b);
   expect(awaitingRest(b)).toBe(true);
   return [a, b];
@@ -70,11 +71,12 @@ it('[niveau 4] satisfaite en direct, toujours au relais : ce qui manque à nouve
   passer(80);
   // Déposée par B après un dépôt qu'elle n'a pas lu, effacé avant sa demande.
   const salon = relais.salon(relayRoomAt(b, UN).url)!;
-  expect(salon.depots).toHaveLength(1);
+  expect(salon.depots).toHaveLength(2);
+  salon.depots.shift(); // la liste des membres
   b.setLocal('relay_pulled_after', '0');
-  b.setLocal('relay_request', JSON.stringify({ ...JSON.parse(b.getLocal('relay_request')!), id: 2 }));
-  salon.depots[0]!.id = 2;
-  salon.latest = 2;
+  b.setLocal('relay_request', JSON.stringify({ ...JSON.parse(b.getLocal('relay_request')!), id: 3 }));
+  salon.depots[0]!.id = 3;
+  salon.latest = 3;
   await sync(UN, b);
   await compteDIci(b);
 });

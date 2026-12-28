@@ -10,28 +10,30 @@
  * (deflate-raw) puis chiffré en AES-256-GCM, avec `format`, `v` et `kid` authentifiés. L'écriture exacte
  * de chaque valeur est dans `docs/synchronisation.md`.
  *
- * Une instance qui tient la liste d'un groupe (`membres.ts`, #932) échange en `v: 2`, et seulement ainsi : le contenu
- * chiffré est `{ by, sig, message }`, signé par son auteur, et ce qui ne vient pas d'un membre se refuse.
+ * On n'échange que dans un groupe (`membres.ts`, #932, #942), en `v: 2` : le contenu chiffré est `{ by, sig, message }`, signé par son
+ * auteur, et ce qui ne vient pas d'un membre se refuse. La forme `v: 1`, sans signature, ne sert plus qu'à la mise à jour d'un jeu d'avant
+ * le groupe (`avant-groupe.ts`) ; reçue ailleurs, elle se reconnaît, pour dire de mettre à jour l'autre appareil.
  */
 import { LIEU } from '#lieu';
+import { requireGroup } from './avant-groupe.js';
 import { auHasard, chiffrer, compresser, dechiffrer, decompresser, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { estUneSignature, instanceIdentity, signer } from './identite.js';
-import { holdsMemberList, memberList, trust, type MemberList, type SignedMessage } from './membres.js';
+import { memberList, trust, type MemberList, type SignedMessage } from './membres.js';
 import { outdatedKeys } from './radier.js';
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU } from './sauvegarde.js';
 import { FormatRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
 
 /** Marqueur des enveloppes. */
 export const ENVELOPE_FORMAT = 'tirelire-enveloppe';
-/** Version de l'enveloppe d'une instance sans liste de membres. */
-export const ENVELOPE_VERSION = 1;
+/** Version de l'enveloppe d'avant le groupe, sans signature. */
+export const FORMER_ENVELOPE_VERSION = 1;
 /** Version de l'enveloppe signée, entre membres d'un groupe (#932). */
 export const SIGNED_ENVELOPE_VERSION = 2;
 
 /** Ce qui voyage, par les trois voies. */
 export interface Envelope {
   format: typeof ENVELOPE_FORMAT;
-  v: typeof ENVELOPE_VERSION | typeof SIGNED_ENVELOPE_VERSION;
+  v: typeof FORMER_ENVELOPE_VERSION | typeof SIGNED_ENVELOPE_VERSION;
   /** L'empreinte de la clé qui l'a fermée. */
   kid: string;
   iv: string;
@@ -167,19 +169,15 @@ const authentifie = (v: Envelope['v'], kid: string) => enc.encode(`${ENVELOPE_FO
 /** Ce que signe un auteur : la même chose, puis son `id`, puis les octets exacts du message, un par ligne. */
 const signe = (kid: string, by: string, message: string) => enc.encode(`${ENVELOPE_FORMAT}\n${SIGNED_ENVELOPE_VERSION}\n${kid}\n${by}\n${message}`);
 
-/** Met un message sous enveloppe, avec la clé du jeu ; refuse sans clé. */
+/** Met un message sous enveloppe, avec la clé du jeu, signé par l'instance ; refuse hors d'un groupe. */
 export async function sealMessage(store: LedgerStore, message: unknown): Promise<Envelope> {
-  return sealWithKey(store, requireKey(store), message);
+  requireGroup(store);
+  return sealSigned(requireKey(store), { by: instanceIdentity(store).id, sign: (octets) => signer(store, octets) }, JSON.stringify(message));
 }
 
-/**
- * Met un message sous enveloppe, avec cette clé ; signé par l'instance si elle tient une liste de membres, ou si `signed` le
- * dit : l'ancien salon d'un jeu d'avant le groupe n'est lu que par des appareils qui ne lisent que `v: 1` (#933).
- */
-export async function sealWithKey(store: LedgerStore, cle: string, message: unknown, signed = holdsMemberList(store)): Promise<Envelope> {
-  const contenu = JSON.stringify(message);
-  if (!signed) return fermerContenu(cle, ENVELOPE_VERSION, contenu);
-  return sealSigned(cle, { by: instanceIdentity(store).id, sign: (octets) => signer(store, octets) }, contenu);
+/** Met un message sous enveloppe `v: 1`, avec cette clé : seul l'ancien salon d'un jeu d'avant le groupe en reçoit une (#933). */
+export function sealFormer(cle: string, message: unknown): Promise<Envelope> {
+  return fermerContenu(cle, FORMER_ENVELOPE_VERSION, JSON.stringify(message));
 }
 
 /** Qui signe : son `id`, et sa signature d'octets. */
@@ -214,12 +212,14 @@ async function lireMessage(cle: string, v: Envelope['v'], iv: unknown, blob: unk
   }
 }
 
-/** Une enveloppe ouverte : son message ; ou, entre membres, ce que son auteur a signé, à juger (`readOpened`). */
-export type Opened = { message: unknown; signed?: undefined } | { signed: SignedMessage; message?: undefined };
+/** Une enveloppe ouverte : ce que son auteur a signé, à juger (`readOpened`). */
+export interface Opened {
+  signed: SignedMessage;
+}
 
 /**
  * Le message que porte une enveloppe reçue. Tout ce qui n'est pas une enveloppe intacte, fermée avec la
- * clé d'ici et, dans un groupe, signée par un de ses membres, se refuse en disant pourquoi et quoi faire
+ * clé d'ici et signée par un membre du groupe, se refuse en disant pourquoi et quoi faire
  * (`FormatRefused`), avant toute écriture.
  */
 export async function openMessage(store: LedgerStore, recu: unknown): Promise<unknown> {
@@ -227,13 +227,11 @@ export async function openMessage(store: LedgerStore, recu: unknown): Promise<un
 }
 
 /** Le message d'une enveloppe ouverte, si l'instance croit son auteur ; `members`, la liste qu'il porte et qui se lit. Rien ne s'en retient. */
-export function readOpened(store: LedgerStore, opened: Opened): { message: unknown; members?: MemberList } {
+export function readOpened(store: LedgerStore, { signed }: Opened): { message: unknown; members?: MemberList } {
   const list = memberList(store);
-  if (!list && !opened.signed) return opened;
-  // La liste est née, ou s'est oubliée, pendant que l'enveloppe s'ouvrait.
-  if (!list || !opened.signed) throw list ? sansSignature() : abimee();
-  const t = trust(list, opened.signed);
-  if (t.status === 'damaged') throw abimee();
+  const t = list && trust(list, signed);
+  // Sans liste : elle s'est oubliée pendant que l'enveloppe s'ouvrait.
+  if (!t || t.status === 'damaged') throw abimee();
   if (t.status !== 'known') throw new FormatRefused('inconnu', REFUSAL_MESSAGES.inconnu);
   return t;
 }
@@ -265,9 +263,19 @@ function lireSigne(kid: string, contenu: unknown): SignedMessage {
 
 /** Ouvre une enveloppe reçue. Refuse comme `openMessage`, sans juger encore l'auteur : au relais, un autre dépôt peut le faire connaître. */
 export async function openEnvelope(store: LedgerStore, recu: unknown): Promise<Opened> {
+  requireGroup(store);
   const cle = requireKey(store);
-  const groupe = holdsMemberList(store);
-  const version = groupe ? SIGNED_ENVELOPE_VERSION : ENVELOPE_VERSION;
+  return { signed: lireSigne(keyFingerprint(cle), await contenuDe(cle, recu, SIGNED_ENVELOPE_VERSION, () => outdatedKeys(store))) };
+}
+
+/** Le message d'une enveloppe `v: 1` de l'ancien salon d'un jeu d'avant le groupe ; refuse le reste, comme `openEnvelope`. */
+export function openFormer(cle: string, recu: unknown): Promise<unknown> {
+  return contenuDe(cle, recu, FORMER_ENVELOPE_VERSION);
+}
+
+/** Ce que porte une enveloppe de cette version, fermée avec cette clé ; `remplacees` : les empreintes des clés dont on sait qu'elles ne servent plus. */
+async function contenuDe(cle: string, recu: unknown, version: Envelope['v'], remplacees: () => string[] = () => []): Promise<unknown> {
+  const signee = version === SIGNED_ENVELOPE_VERSION;
   const refus = (r: 'abime' | 'autre-cle' | 'etranger') => new FormatRefused(r, r === 'etranger' ? ETRANGER : REFUSAL_MESSAGES[r]);
   if (!recu || typeof recu !== 'object' || Array.isArray(recu)) throw refus('etranger');
   const e = recu as Record<string, unknown>;
@@ -280,20 +288,19 @@ export async function openEnvelope(store: LedgerStore, recu: unknown): Promise<O
   }
   const kid = keyFingerprint(cle);
   // Ce que la clé d'ici a fermé se reconnaît au chiffrement : si l'en-tête dit autre chose, il a été changé.
-  for (const v of groupe ? [SIGNED_ENVELOPE_VERSION, ENVELOPE_VERSION] as const : [ENVELOPE_VERSION] as const) {
+  for (const v of signee ? ([version, FORMER_ENVELOPE_VERSION] as const) : ([version] as const)) {
     const ouvert = await lireMessage(cle, v, e['iv'], e['blob']);
     if (!ouvert) continue;
     if (e['format'] !== ENVELOPE_FORMAT || e['v'] !== v || e['kid'] !== kid) throw refus('abime');
-    if (!groupe) return ouvert;
-    if (v === ENVELOPE_VERSION) throw sansSignature();
-    return { signed: lireSigne(kid, ouvert.message) };
+    if (v !== version) throw sansSignature();
+    return ouvert.message;
   }
   if (e['format'] !== ENVELOPE_FORMAT) throw refus(e['kid'] === kid ? 'abime' : 'etranger');
   if (typeof e['v'] === 'number' && e['v'] > version) throw new FormatRefused('recent', PLUS_RECENTE);
   // Avec une autre clé, une enveloppe d'avant le groupe se dit de même.
-  if (groupe && e['v'] === ENVELOPE_VERSION && typeof e['kid'] === 'string' && e['kid'] !== kid) throw sansSignature();
+  if (signee && e['v'] === FORMER_ENVELOPE_VERSION && typeof e['kid'] === 'string' && e['kid'] !== kid) throw sansSignature();
   if (e['v'] !== version || typeof e['kid'] !== 'string' || e['kid'] === kid) throw refus('abime');
-  if (groupe && outdatedKeys(store).includes(e['kid'])) throw new FormatRefused('autre-cle', CLE_D_AVANT);
+  if (remplacees().includes(e['kid'])) throw new FormatRefused('autre-cle', CLE_D_AVANT);
   throw refus('autre-cle');
 }
 

@@ -17,6 +17,7 @@ import * as schema from '../src/schema.js';
 import {
   aadDe, AUTRE_JEU, autreCode, b64, change, chiffre as chiffrer, CLAIR, CODE, code, dechiffre, derive, enClair, EXEMPLAIRE, jeu, JEU, KID, lire, octets, passkey, PASSKEY, raison, SECRETS, TOUTES,
 } from './fichier-chiffre-940-essai.js';
+import { recevoirLePaquet } from './formats-publies/paquet.js';
 import { fichierDe, jsonDe, relireLesFichiersChiffres, surLeDisque, type ClesDeReference, type Code, type Lecteur } from './formats-publies/verifier.js';
 import { CLE, relierLeFichier } from './jeu-d-essai.js';
 import { fichierV04 } from './version-precedente/projet.js';
@@ -116,7 +117,7 @@ async function reprisCommeEnClair(clair: string, scelle: string): Promise<Record
   return chiffre.ecrit;
 }
 
-const ICI: Code = { coeur, schema, formes, executer };
+const ICI: Code = { coeur, schema, formes, executer, recevoirLePaquet };
 const avec = (changes: Record<string, Uint8Array | undefined>): Lecteur => (nom) => (nom in changes ? changes[nom] : surLeDisque(nom));
 
 describe('[niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce que la ligne de commande ne redit pas', () => {

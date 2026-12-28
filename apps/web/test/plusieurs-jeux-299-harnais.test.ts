@@ -6,13 +6,14 @@
  * refuse est dans `plusieurs-jeux-299-ecran-harnais.test.ts`, hors registre. Données inventées (D84).
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { approveEntry, changeDatasetKey, createInvitation, currentInvitation, entryReplyText, readEntryRequest, relayRoom, setRelayAddress } from '@tirelire/core';
+import { approveEntry, changeDatasetKey, currentInvitation, entryReplyText, readEntryRequest, relayRoom, setRelayAddress } from '@tirelire/core';
 import { app, attendre, ecran, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication, saisir } from './ecran';
 import { contenu } from './baseEnMemoire';
 import { abrisGardes, lieuGarde, poserLeJeu, poserLeJeuDeLaPage, remettreUnAbri } from './garde';
 import { vienne } from './groupeDEssai';
 import { aLaCategorie, bouton, categorie, champ, cleDe, deuxJeux, duPremier, garde, invite, ouvrir, page, presser, retenu } from './jeuxDEssai';
 import { approuverQuandIlVient, commencer, ecrire, neuf, relais, RELAIS, sync } from './salonDEssai';
+import { deposerDAvant, donnerLaCle } from './jeuDAvant';
 
 const jour = () => projet().settings.periodStartDay;
 /** « N'a pas changé » (l'issue) : le même fichier, octet pour octet, et le même état gardé à côté. Partagée avec le témoin rouge. */
@@ -187,9 +188,9 @@ describe('[niveau 0] C4 · #299 · 2, 6, 8 · ce que le navigateur tenait s’ou
     // Écrites comme elles l'étaient, aux noms qu'une version précédente connaît : ils sont donc en toutes lettres.
     const s = await neuf('site-d-avant');
     ecrire(s, 'foyer');
-    createInvitation(s);
+    donnerLaCle(s, s.datasetId);
     setRelayAddress(s, RELAIS.url);
-    await sync(s);
+    await deposerDAvant(s);
     s.setLocal('derniere_sauvegarde', JSON.stringify({ date: '2026-01-02', marque: 'x' }));
     s.setLocal('derniere_synchronisation', JSON.stringify({ date: '2026-01-03', moyen: 'relais' }));
     const instance = s.instanceState();

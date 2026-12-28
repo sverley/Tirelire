@@ -5,7 +5,7 @@
  * l'auditeur du test du codeur, complété. Relevés inventés (D84).
  */
 import { describe, expect, it, vi } from 'vitest';
-import { exportBundle, LedgerStore } from '@tirelire/core';
+import { LedgerStore } from '@tirelire/core';
 import { allerA, app, attendre, cliquer, ouvrirLApplication, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
 
 const CONSTAT = 'Date;Libellé;Montant\n05/11/2026;ACHAT UN;-1,00\n31/02/2026;ACHAT DEUX;-2,00\n06/11/2026;ACHAT TROIS;-3,00\n';
@@ -26,7 +26,7 @@ async function jusquAuxDoublons(releve = CONSTAT) {
   await rendu();
 }
 
-const etat = () => ({ projet: projet(), instance: app.store.instanceState(), paquet: exportBundle(app.store).rows });
+const etat = () => ({ projet: projet(), instance: app.store.instanceState(), lignes: app.store.rowsNewerThan({}) });
 
 describe('[niveau 0] l’écran Import, un import en entier ou pas du tout (#599)', () => {
   it('points 1, 2, 4, 5 et 6', async () => {
@@ -61,7 +61,7 @@ describe('[niveau 0] l’écran Import, un import en entier ou pas du tout (#599
     expect(copie.load().operations).toEqual(avant.projet.operations);
     expect(avant.projet.operations.length).toBeGreaterThan(0);
     await rouvrirLApplication();
-    expect(etat().paquet).toEqual(avant.paquet);
+    expect(etat().lignes).toEqual(avant.lignes);
 
     await jusquAuxDoublons();
     await cliquer('Vérifier les doublons');

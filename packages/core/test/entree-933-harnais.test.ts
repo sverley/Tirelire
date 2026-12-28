@@ -3,12 +3,12 @@
 // Le nom de chaque test commence par le point du « Fait quand » qu'il tranche. Données et clés inventées (D84).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  approveEntry, beginGroup, beginGroupThroughRelay, cancelEntryRequest, cancelInvitation, createEntryAnswer, createInvitation, currentEntryRequest, currentInvitation, ecrireBudgetJson, enterDirect, entryNumber, entryReplyText, entryRequestText, instanceIdentity, INVITATION_LIFE_MS, inviteThroughRelay, inviteToGroup, joinWithInvitation,  makeBundleFile, memberList, needsNewInvitation, pendingEntryReplies, pursueEntryThroughRelay, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, readInvitation, receiveBundleFile, refused, refuseEntry, relayAddress, relayRoom, relaySync, requestEntry, serveEntryThroughRelay, setRelayAddress, welcomeDirect,
+  approveEntry, beginGroup, beginGroupThroughRelay, cancelEntryRequest, cancelInvitation, createEntryAnswer, currentEntryRequest, currentInvitation, ecrireBudgetJson, enterDirect, entryNumber, entryReplyText, entryRequestText, instanceIdentity, INVITATION_LIFE_MS, inviteThroughRelay, inviteToGroup, makeBundleFile, memberList, needsNewInvitation, pendingEntryReplies, pursueEntryThroughRelay, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, receiveBundleFile, refused, refuseEntry, relayAddress, relayRoom, relaySync, requestEntry, serveEntryThroughRelay, setRelayAddress, welcomeDirect,
   type LedgerStore, type MemberList,
 } from '../src/index.js';
 import { openSigned, roomOfKey, sealSigned } from '../src/enveloppe.js';
 import { signer } from '../src/identite.js';
-import { approuver, calmer, canal, changeDatasetKey, dAvant, demander, enCode, inviter, lireCode, parRelais, parTexte, paquets, reponse, restaurer, rouvrir, vierge } from './entree-933-essai.js';
+import { apprendre, approuver, calmer, canal, changeDatasetKey, dAvant, demander, deposerDAvant, enCode, invitationDAvant, inviter, lireCode, parRelais, parTexte, paquets, reponse, restaurer, rouvrir, vierge } from './entree-933-essai.js';
 import { CLE, JEU } from './jeu-d-essai.js';
 import { ecrire, groupe, instance, lignes, noms, tout } from './membres-932-essai.js';
 import { RelaisDEssai, type Requete } from './relais-d-essai.js';
@@ -124,7 +124,7 @@ async function sansLeRelais(casse = false) {
   if (casse) a.setLocal('rooms_to_notify', JSON.stringify([{ ...(JSON.parse(a.getLocal('rooms_to_notify')!) as object[])[0], signed: true }]));
   await relaySync(a, { url: relais.adresse });
   expect(relais.salons.get(salonDe(CLE))!.depots.map((d) => (d.envelope as { v: number }).v)).toEqual([1]);
-  expect((await relaySync(b, { url: relais.adresse })).keyReplaced).toBe(true);
+  await apprendre(b);
   expect(relayRoom(a)).toBe(roomOfKey(cle(a)));
 }
 
@@ -551,7 +551,7 @@ describe('[niveau 0] #933 · I8 · entrer par chaque voie, sans perte', () => {
   it('30, 33. trois instances d’avant, modifiées chacune de son côté, convergent sans perte ; l’annonce est en v 1', async () => {
     const [a, b, c] = (await dAvant(relais, 'a', 'b', 'c')) as [LedgerStore, LedgerStore, LedgerStore];
     ecrire(b, 'b déposé');
-    await relaySync(b, { url: relais.adresse });
+    await deposerDAvant(relais, b);
     ecrire(b, 'b gardé');
     ecrire(c, 'c gardé');
     ecrire(a, 'a gardé');
@@ -559,10 +559,7 @@ describe('[niveau 0] #933 · I8 · entrer par chaque voie, sans perte', () => {
     expect(noms(a)).toContain('b déposé');
     const ancien = relais.salons.get(salonDe(CLE))!;
     expect([ancien.ferme, ancien.depots.map((d) => (d.envelope as { v: number }).v)]).toEqual([true, [1]]);
-    for (const s of [b, c]) {
-      expect((await relaySync(s, { url: relais.adresse })).keyReplaced).toBe(true);
-      expect(needsNewInvitation(s)).toBe(true);
-    }
+    for (const s of [b, c]) await apprendre(s);
     expect(await parRelais(a, b, invitation)).toMatchObject({ effect: 'key' });
     expect((await parTexte(b, c)).accepted).toBe(true); // approuvé par un autre, sans relais
     await calmer(relais, a, b, c);
@@ -592,7 +589,7 @@ describe('[niveau 0] #933 · I8 · entrer par chaque voie, sans perte', () => {
   it('30, 31. un dépôt trop récent, ou un conflit pas encore vu : rien ne commence ; ce qui a été lu reste acquis', async () => {
     const [a, b] = (await dAvant(relais, 'a', 'b')) as [LedgerStore, LedgerStore];
     ecrire(b, 'commun', 'b');
-    await relaySync(b, { url: relais.adresse });
+    await deposerDAvant(relais, b);
     ecrire(a, 'commun', 'a');
     let vus = 0;
     await expect(inviteThroughRelay(a, relais.adresse, { kind: 'appareil', show: async (x) => ((vus += x.conflicts.length), Promise.reject(new Error('quitté'))) })).rejects.toThrow('quitté');
@@ -658,15 +655,12 @@ describe('[niveau 0] #933 · I8 · entrer par chaque voie, sans perte', () => {
 describe('[niveau 1] #933 · C8 · les deux versions de l’invitation, et l’annonce que lit un appareil d’avant', () => {
   it('1, 2. l’application d’aujourd’hui demande sa mise à jour devant v 2 ; le nouveau parcours, celle de l’autre devant v 1, et la sienne au-delà', async () => {
     const h = await instance('h');
-    const v1 = createInvitation(h);
+    const v1 = invitationDAvant(h);
     const v2 = inviter(h);
-    expect(() => readInvitation(v2)).toThrow(/plus récente.*mettez à jour Tirelire sur cet appareil/);
+    // Une application d'avant lit la version avant le reste, et demande sa mise à jour au-delà de 1 ; elle n'y trouve de toute façon pas de clé.
+    expect([lireCode(v2)['v'], 'key' in lireCode(v2)]).toEqual([2, false]);
     expect(() => readEntryInvitation(v1)).toThrow(/mettez à jour Tirelire sur l’appareil qui invite/);
     expect(() => readEntryInvitation(enCode('#rejoindre=', { ...lireCode(v2), v: 3 }))).toThrow(/mettez à jour Tirelire sur cet appareil/);
-    const avant = tout(h);
-    expect(() => createInvitation(h)).toThrow(/approuvant/);
-    expect(() => joinWithInvitation(h, { dataset: JEU, key: CLE })).toThrow(/approuvant/);
-    expect(tout(h)).toBe(avant);
   });
 
   it('[niveau 0] 30, 32, 33. commencé sans le relais : rien ne part ; l’ancien salon se ferme à la synchronisation suivante, en v 1, et l’appareil d’avant le lit', () => sansLeRelais());

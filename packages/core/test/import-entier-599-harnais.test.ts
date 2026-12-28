@@ -30,6 +30,7 @@ import {
   type ImportProfile,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { CLE, relie, relier } from './jeu-d-essai.js';
 import { exempleSansReleve } from './exemple-sans-releve.js';
 
 // L'heure est fixe : deux essais du même geste s'écrivent au même instant.
@@ -49,6 +50,8 @@ async function magasin(): Promise<LedgerStore> {
   const ex = exempleSansReleve();
   for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) for (const row of ex[key] as never[]) store.upsert(key, row);
+  store.setLocal('identity_secret', CLE); // une identité fixe, comme l'horloge
+  relier(store);
   store.notePeer('autre', store.getKnowledge(), 'Autre');
   store.setLocal('curseur', '12');
   return store;
@@ -205,8 +208,8 @@ describe('[niveau 0] un import s’écrit en entier ou pas du tout (#599)', () =
       pieges.forEach((p) => p.mockRestore());
       expect(tout(s), `appel ${k}`).toEqual(avant);
       expect(prevenus).toBe(0);
-      const relu = await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), siteId: 'fabrique' });
-      const origine = await LedgerStore.create({ sqlJs: SQL, bytes: fichier, siteId: 'fabrique' });
+      const relu = await relie({ sqlJs: SQL, bytes: s.export(), siteId: 'fabrique' });
+      const origine = await relie({ sqlJs: SQL, bytes: fichier, siteId: 'fabrique' });
       expect(exportBundle(relu).rows).toEqual(exportBundle(origine).rows);
       expect(ecrireImport(s, await composer(s, ENCHAINE, deuxComptes))).toEqual(bilan);
       expect(tout(s)).toEqual(attendu);

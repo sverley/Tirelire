@@ -5,7 +5,8 @@
  * L'application montée sans navigateur face à un service inventé, composé en partie des tests du codeur.
  */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createInvitation, exportBundle, removeCopilot, saveCopilot, setDeviceName, setRelayAddress } from '@tirelire/core';
+import { exportBundle, removeCopilot, saveCopilot, setDeviceName, setRelayAddress } from '@tirelire/core';
+import { dansSonJeu } from './jeuDEssai';
 import { datasetKey } from '../../../packages/core/src/enveloppe';
 import { allerA, app, attendre, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
 import { garde } from './copilote-614';
@@ -98,7 +99,7 @@ describe('[niveau 0] I7 · #616 · ce qui part au copilote', () => {
   it('6. un échange ne porte que la consigne, la liste, les messages, la date, ce qui a été lu et répondu, le modèle et la clé', async () => {
     setDeviceName(app.store, 'Appareil-essai-616');
     setRelayAddress(app.store, 'https://relais-616.exemple');
-    createInvitation(app.store);
+    dansSonJeu(app.store);
     expect(datasetKey(app.store), 'le jeu a une clé').toBeTruthy();
     await preparer(ADRESSE, 'modele-616');
     await converser();
@@ -151,6 +152,7 @@ describe('[niveau 0] I7 · #616 · ce qui part au copilote', () => {
     await rendu();
     await app.ecrireMaintenant();
     verifierSansTrace('le fichier', Buffer.from(await app.exportBytes()).toString('latin1'));
+    dansSonJeu(app.store);
     verifierSansTrace('un paquet', JSON.stringify(exportBundle(app.store)));
     verifierSansTrace('le navigateur', (await garde()) + JSON.stringify([{ ...localStorage }, { ...sessionStorage }, history.state, location.href, document.cookie, app.store.instanceState()]));
     await rouvrirLApplication();

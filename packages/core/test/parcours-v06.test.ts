@@ -3,7 +3,7 @@
  * rouge. L'année de la v0.5 (#819, `parcours-annee.ts`), tenue par le même utilisateur sur deux appareils.
  *
  * « Téléphone » a tenu ses comptes jusqu'au 30 juin 2026 ; « Ordinateur », vide, le rejoint par une
- * invitation. Hors ligne, chacun fait ses gestes ; puis ils se synchronisent, et se lisent le 31 août.
+ * invitation, et « Téléphone » l'approuve. Hors ligne, chacun fait ses gestes ; puis ils se synchronisent, et se lisent le 31 août.
  *
  * Chaque voie est celle de l'application (D89) : le relais par `relaySync`, contre un serveur HTTP de la
  * machine ; en direct par `runSync`, sur un transport en mémoire qui tient lieu de WebRTC ; le fichier par
@@ -19,15 +19,12 @@ import {
   IncomeChargesSection,
   TirelireSection,
   alive,
-  createInvitation,
   durationPeriods,
   euros,
-  joinThroughRelay,
-  joinWithoutRelay,
+  inviteThroughRelay,
   makeBundleFile,
   memoryTransportPair,
   readAlerts,
-  readInvitation,
   readReport,
   receiveBundleFile,
   relaySync,
@@ -60,6 +57,7 @@ import {
   tenirLeMois,
   type Figée,
 } from './parcours-annee.js';
+import { parRelais, parTexte } from './entree-933-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 
 // ─── Les deux appareils ────────────────────────────────────────────────────────────────────────
@@ -108,9 +106,8 @@ const parLeRelais: Voie = {
   async relier([téléphone, ordinateur]) {
     if (!relais.salons.size) await relais.demarrer();
     setRelayAddress(téléphone.store, relais.adresse);
-    const invitation = readInvitation(createInvitation(téléphone.store, { name: NOMS[0] }));
-    await relaySync(téléphone.store, { url: relais.adresse }, NOMS[0]);
-    expect(joinThroughRelay(ordinateur.store, { ...invitation, relay: invitation.relay! })).toBe('join');
+    const invitation = await inviteThroughRelay(téléphone.store, relais.adresse, { kind: 'appareil', name: NOMS[0] });
+    expect(await parRelais(téléphone.store, ordinateur.store, invitation)).toMatchObject({ accepted: true, effect: 'join' });
     await relaySync(ordinateur.store, { url: relais.adresse }, NOMS[1]);
     await relaySync(téléphone.store, { url: relais.adresse }, NOMS[0]);
   },
@@ -136,7 +133,7 @@ const parLeRelais: Voie = {
 
 const enDirect: Voie = {
   async relier(a) {
-    expect(joinWithoutRelay(a[1].store, readInvitation(createInvitation(a[0].store, { name: NOMS[0] })))).toBe('join');
+    expect(await parTexte(a[0].store, a[1].store, { name: NOMS[0] })).toMatchObject({ accepted: true, effect: 'join' });
     // Dans l'application, l'appareil qui invite reçoit la réponse, et ouvre l'échange.
     await enDirect.échanger(...a);
   },
@@ -168,7 +165,7 @@ const enDirect: Voie = {
 
 const parFichier: Voie = {
   async relier(a) {
-    expect(joinWithoutRelay(a[1].store, readInvitation(createInvitation(a[0].store, { name: NOMS[0] })))).toBe('join');
+    expect(await parTexte(a[0].store, a[1].store, { name: NOMS[0] })).toMatchObject({ accepted: true, effect: 'join' });
     await parFichier.échanger(...a);
   },
   async échanger(premier, second, coupée) {

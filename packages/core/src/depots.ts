@@ -29,7 +29,7 @@
  * Un `cle_remplacee` ferme le salon (#742) : ce qui le précède s'applique, rien de ce qui le suit, et
  * l'instance n'y lit ni n'y dépose plus rien, jusqu'à une nouvelle invitation.
  *
- * Dans un groupe (#932, `membres.ts`), un dépôt ne compte que si son auteur en est. Les dépôts lus ensemble se jugent
+ * Un dépôt ne compte que si son auteur est du groupe (#932, `membres.ts`). Les dépôts lus ensemble se jugent
  * ensemble : la liste que porte l'un fait lire ce qu'un nouveau venu a déposé avant ou après lui. Celui d'un auteur
  * inconnu se passe, à part des illisibles : l'instance demande ce qu'il portait la première fois qu'elle le voit, puis
  * quand elle le connaît, et pas entre les deux : il ne ferait que répondre, sans être lu, à chaque demande.
@@ -39,26 +39,28 @@
  */
 import { LIEU } from '#lieu';
 import { askForWaiting, assistantAuthor, coveredTogether, knowledgeOf, noteWaiting, rowsToSend, teaches, waitingField } from './assistants.js';
+import { requireGroup } from './avant-groupe.js';
 import { bearsCopy, copyDue, copyToSend, noteRoomCopy, Reception } from './copie.js';
 import { datasetKey, keyFingerprint, needsNewInvitation, noteKeyReplaced, openEnvelope, openSigned } from './enveloppe.js';
 import { clockOwners, enteredThrough, entre, estRadie, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, noteSeen, onlyDevice, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
 import { followAnnouncement, groupStanding, judgeAnnouncement, noteStanding, quittedRooms, relayOfRoom, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
+import { RELAY_RETENTION_DAYS } from './relais-choisi.js';
 import { enterRoom, forgetRoom, noteReading, roomCopies, roomDeposited, roomMembers, roomRequest, type RoomReading } from './salons.js';
 import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_COPIES, CLE_RELAIS_DEPOSE, CLE_RELAIS_MEMBRES, CLE_RELAIS_RETIRE } from './sauvegarde.js';
 import { FormatRefused, knowledgeCovers, knowledgeUnion, REFUSAL_MESSAGES, type Conflict, type Knowledge, type LedgerStore } from './store.js';
 import { answersRequest, applyBundle, bundleCovered, checkDataMessage, checkSameDataset, checkSyncFormat, clockOf, exportBundle, exportRequest, isKeyReplacedMessage, JOUR_MS, readRequest, restNeeded, writeRequest, type AssistantsField, type ClockAhead, type DataMessage, type KeyReplacedMessage, type PendingRequest, type StateBundle } from './sync.js';
 
-/** Un dépôt lu : son numéro, et le message qu'il porte, ou pourquoi son enveloppe ne s'ouvre pas. */
+/** Un dépôt lu : son numéro, et ce que porte son enveloppe, ou pourquoi elle ne s'ouvre pas. */
 export interface Deposit {
   id: number;
-  message?: unknown;
+  /** Le message que son auteur a signé, à juger avec les autres (#932). */
+  signed?: SignedMessage;
   refused?: FormatRefused;
-  /** Dans un groupe (#932), le message que son auteur a signé, à juger avec les autres. */
-  signed?: SignedMessage | undefined;
 }
 
-/** Ouvre les enveloppes de dépôts, sans rien écrire. Refuse sans la clé du jeu. */
+/** Ouvre les enveloppes de dépôts, sans rien écrire. Refuse hors d'un groupe. */
 export async function openDeposits(store: LedgerStore, records: Array<{ id: number; envelope: unknown }>): Promise<Deposit[]> {
+  requireGroup(store);
   const deposits: Deposit[] = [];
   for (const { id, envelope } of records) {
     try {
@@ -102,7 +104,7 @@ export interface DepositsResult extends AssistantsField {
   skipped: number;
   /** Un dépôt a arrêté la lecture : cet appareil est à mettre à jour (#673). */
   tooRecent: boolean;
-  /** Dans un groupe, combien de dépôts d'un auteur inconnu ont été passés, à part des illisibles ; absent s'il n'y en a pas (#932). */
+  /** Combien de dépôts d'un auteur inconnu ont été passés, à part des illisibles ; absent s'il n'y en a pas (#932). */
   unknownAuthors?: number;
   /** Ce qui tient l'instance hors du groupe, si une annonce vient de le lui apprendre ou le lui avait appris (#923). */
   standing?: GroupStanding;
@@ -120,7 +122,7 @@ export const TOO_RECENT_DEPOSIT_TEXT =
   `Un autre appareil a une version plus récente de Tirelire : ${LIEU.mettezAJour} pour recevoir la suite. Elle attend, et rien n’en est perdu.`;
 
 /** Ce qu'une lecture retient des dépôts, avant d'en rien écrire. */
-interface Sorted {
+export interface Sorted {
   read: Array<{ id: number; message: DataMessage | KeyReplacedMessage; by?: string }>;
   /** Les numéros des dépôts illisibles, passés. */
   skipped: Set<number>;
@@ -132,7 +134,7 @@ interface Sorted {
   lists: MemberList[];
   tooRecent?: number;
   keyReplaced: boolean;
-  /** Dans un groupe, l'annonce qui a arrêté la lecture. */
+  /** L'annonce d'un membre du groupe qui a arrêté la lecture. */
   announcement?: Announcement;
 }
 
@@ -144,7 +146,7 @@ interface Quitted {
 }
 
 /** Le message d'un dépôt que cette instance sait lire, de son jeu ; refuse (`FormatRefused`) tout autre. */
-function checkDeposit(store: LedgerStore, message: unknown): DataMessage | KeyReplacedMessage {
+export function checkDeposit(store: LedgerStore, message: unknown): DataMessage | KeyReplacedMessage {
   if (isKeyReplacedMessage(message)) checkSyncFormat(message);
   else checkDataMessage(message);
   const lu = message as DataMessage | KeyReplacedMessage;
@@ -154,21 +156,20 @@ function checkDeposit(store: LedgerStore, message: unknown): DataMessage | KeyRe
 
 /**
  * Trie des dépôts, dans l'ordre. Un dépôt trop récent, ou l'annonce d'une clé remplacée, arrête la lecture : rien
- * de ce qui le suit ne compte. Dans un groupe, chaque liste lue peut faire connaître l'auteur d'un autre dépôt : le tri
- * recommence jusqu'à ce que plus rien ne change. Un auteur que l'un d'eux dit radié n'aura rien appris à personne. L'annonce n'arrête la lecture, dans
- * un groupe, que si elle est d'un `appareil` (#923).
+ * de ce qui le suit ne compte. Chaque liste lue peut faire connaître l'auteur d'un autre dépôt : le tri
+ * recommence jusqu'à ce que plus rien ne change. Un auteur que l'un d'eux dit radié n'aura rien appris à personne. L'annonce n'arrête la lecture
+ * que si elle est d'un `appareil` (#923).
  */
 function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted): Sorted {
-  const known = quitted?.list ?? memberList(store);
-  const ici = datasetKey(store);
-  const kid = quitted?.kid ?? (ici ? keyFingerprint(ici) : '');
+  const known = quitted?.list ?? memberList(store)!;
+  const kid = quitted?.kid ?? keyFingerprint(datasetKey(store)!);
   const inOrder = [...deposits].sort((a, b) => a.id - b.id);
   /** Ce qui arrête la lecture, une fois trouvé, et les dépôts d'auteurs radiés entre-temps : ils ne font que croître. */
-  let end: { id: number; closing?: DataMessage | KeyReplacedMessage; announcement?: Announcement } | undefined;
+  let end: { id: number; announcement?: Announcement } | undefined;
   const silenced = new Set<number>();
   for (;;) {
     const before = inOrder.filter((d) => !end || d.id < end.id);
-    const sorted: Sorted = { read: [], skipped: new Set(), unknown: [], last: end?.closing ? end.id : 0, lists: [], ...(end && !end.closing ? { tooRecent: end.id } : {}), keyReplaced: !!end?.closing, ...(end?.announcement ? { announcement: end.announcement } : {}) };
+    const sorted: Sorted = { read: [], skipped: new Set(), unknown: [], last: end?.announcement ? end.id : 0, lists: [], ...(end && !end.announcement ? { tooRecent: end.id } : {}), keyReplaced: !!end?.announcement, ...(end?.announcement ? { announcement: end.announcement } : {}) };
     let members = known;
     let again = false;
     let left = before;
@@ -179,44 +180,34 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
         if (again) return true;
         try {
           if (d.refused) throw d.refused;
-          let message = d.message;
-          let list: MemberList | undefined;
-          if (members) {
-            if (!d.signed) throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
-            const a = judgeAnnouncement(members, store.datasetId, kid, d.signed);
-            if (a === 'invalid') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
-            if (a === 'unknown') {
-              if (estRadie(members, d.signed.by)) return false;
-              sorted.unknown.push({ by: d.signed.by });
-              return true;
-            }
-            if (a) {
-              end = { id: d.id, closing: a.message, announcement: a };
-              again = true;
-              return true;
-            }
-            const t = silenced.has(d.id) ? ({ status: 'removed' } as const) : trust(members, d.signed);
-            if (t.status === 'damaged') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
-            if (t.status === 'removed') return false;
-            if (t.status === 'unknown') {
-              sorted.unknown.push({ by: d.signed.by, ...(t.site !== undefined ? { site: t.site } : {}) });
-              return true;
-            }
-            ({ message, members: list } = t);
-          } else if (d.signed) throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
-          const lu = checkDeposit(store, message);
-          // Dans un groupe, seule une annonce jugée ci-dessus arrête la lecture (#923).
-          if (members && lu.type === 'cle_remplacee') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
-          if (lu.type === 'cle_remplacee') {
-            end = { id: d.id, closing: lu };
+          const signed = d.signed!;
+          const a = judgeAnnouncement(members, store.datasetId, kid, signed);
+          if (a === 'invalid') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
+          if (a === 'unknown') {
+            if (estRadie(members, signed.by)) return false;
+            sorted.unknown.push({ by: signed.by });
+            return true;
+          }
+          if (a) {
+            end = { id: d.id, announcement: a };
             again = true;
             return true;
           }
-          if (members && list) {
-            if (!quitted?.removed.has(d.signed!.by)) members = mergeMemberLists(members, list);
-            sorted.lists.push(list);
+          const t = silenced.has(d.id) ? ({ status: 'removed' } as const) : trust(members, signed);
+          if (t.status === 'damaged') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
+          if (t.status === 'removed') return false;
+          if (t.status === 'unknown') {
+            sorted.unknown.push({ by: signed.by, ...(t.site !== undefined ? { site: t.site } : {}) });
+            return true;
           }
-          sorted.read.push({ id: d.id, message: lu, ...(d.signed ? { by: d.signed.by } : {}) });
+          const lu = checkDeposit(store, t.message);
+          // Seule une annonce jugée ci-dessus arrête la lecture (#923).
+          if (lu.type === 'cle_remplacee') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
+          if (t.members) {
+            if (!quitted?.removed.has(signed.by)) members = mergeMemberLists(members, t.members);
+            sorted.lists.push(t.members);
+          }
+          sorted.read.push({ id: d.id, message: lu, by: signed.by });
         } catch (err) {
           if (!(err instanceof FormatRefused)) throw err;
           if (err.reason === 'recent' && !quitted) {
@@ -229,17 +220,16 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
         return false;
       });
     }
-    if (!again && members && !quitted) {
+    if (!again && !quitted) {
       for (const d of sorted.read) {
-        const by = before.find((x) => x.id === d.id)!.signed!.by;
-        if (members.removed.some((r) => r.id === by)) {
+        if (members.removed.some((r) => r.id === d.by)) {
           silenced.add(d.id);
           again = true;
         }
       }
     }
     if (again) continue;
-    if (end?.closing) sorted.read.push({ id: end.id, message: end.closing });
+    if (end?.announcement) sorted.read.push({ id: end.id, message: end.announcement.message });
     sorted.read = sorted.read.sort((a, b) => a.id - b.id);
     sorted.last = Math.max(sorted.last, ...before.map((d) => d.id));
     return sorted;
@@ -275,13 +265,6 @@ export function awaitingRest(store: LedgerStore): boolean {
   const d = readRequest(store);
   return restNeeded(d) && d.id !== undefined && !needsNewInvitation(store);
 }
-
-/**
- * La durée de garde du relais, en jours (#673), la même dans `apps/relay/server.mjs` et
- * `apps/hebergement/serveur/relais.php`. Une demande restée sans réponse plus longtemps a pu être
- * effacée, comme l'annonce d'une clé remplacée.
- */
-export const RELAY_RETENTION_DAYS = 90;
 
 /** Ce qui se dit quand une demande attend depuis plus longtemps que la durée de garde. */
 export const UNANSWERED_REQUEST_TEXT = `Aucun autre appareil n’a répondu depuis ${RELAY_RETENTION_DAYS} jours. Si les autres se synchronisent encore, demandez-leur une nouvelle invitation.`;
@@ -348,12 +331,17 @@ function waitForAssistants(store: LedgerStore, waiting: ReadonlyArray<{ message:
 /**
  * Reçoit les dépôts lus depuis `lastDepositRead`, ou depuis le début avec `restart` (`roomRestarted`), d'un trait.
  * `reading` : ce que le relais a dit du salon. Un dépôt qui ne sera jamais lisible se passe ; un dépôt trop
- * récent arrête la lecture.
+ * récent arrête la lecture. Refuse hors d'un groupe.
  */
 export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading?: RoomReading & { restart?: boolean }): DepositsResult {
+  requireGroup(store);
+  return receiveSorted(store, sortDeposits(store, needsNewInvitation(store) ? [] : deposits), reading);
+}
+
+/** Écrit d'un trait ce que des dépôts triés apportent, et retient où en est le salon ; l'ancien salon d'un jeu d'avant le groupe se reçoit de même (`avant-groupe.ts`). */
+export function receiveSorted(store: LedgerStore, sorted: Sorted, reading?: RoomReading & { restart?: boolean }): DepositsResult {
   const avant = groupStanding(store);
   const already = needsNewInvitation(store);
-  const sorted = sortDeposits(store, already ? [] : deposits);
   const { skipped, tooRecent, lists, unknown } = sorted;
   const keyReplaced = already || sorted.keyReplaced;
   // Les siens, retrouvés dans un salon rejoint par une autre adresse, ne lui apprennent rien.
@@ -560,9 +548,10 @@ export function depositsDue(store: LedgerStore, room: string, name?: string): { 
 
 /**
  * Le prochain dépôt à faire, s'il en reste : d'abord les changements, des lignes, de la liste des membres ou de la copie d'avant, que les
- * dépôts ordinaires n'ont pas encore portés, puis la demande, puis les réponses aux demandes des autres. Rien dans le salon d'une clé remplacée.
+ * dépôts ordinaires n'ont pas encore portés, puis la demande, puis les réponses aux demandes des autres. Rien dans le salon d'une clé remplacée. Refuse hors d'un groupe.
  */
 export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | undefined {
+  requireGroup(store);
   if (needsNewInvitation(store)) return undefined;
   const toAnswer = readJson<ToAnswer[]>(store, CLE_RELAIS_A_REPONDRE, []);
   const unAssistant = ({ site }: ToAnswer) => clockOwners(memberList(store))(site)?.kind === KIND_ASSISTANT;

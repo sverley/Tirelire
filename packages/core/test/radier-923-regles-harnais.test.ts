@@ -2,8 +2,10 @@
 // Tests du codeur retenus par l'auditeur. Données et clés inventées (D84).
 // Le nom de chaque test commence par les points du « Fait quand » qu'il tranche.
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { changeDatasetKey, datasetKeys, enteredThroughMembers, eraseRelayDeposits, groupStanding, keyAnnouncementText, removeMembers, type LedgerStore } from '../src/index.js';
+import { beginGroup, changeDatasetKey, datasetKeys, enteredThroughMembers, eraseRelayDeposits, groupStanding, keyAnnouncementText, removeMembers, type LedgerStore } from '../src/index.js';
 import { Cercle, cle, ecrire, entrer, gardees, id, instance, lignes, radier } from './radier-923-essai.js';
+import { CLE } from './jeu-d-essai.js';
+import { tout } from './membres-932-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
 
 let relais: RelaisDEssai;
@@ -41,15 +43,19 @@ describe('[niveau 2] #923 · les règles du geste', () => {
     expect(gardees(a)).toEqual([k, neuve]);
   });
 
-  it('1. sans liste, changer la clé reste ce qu’il était : rien n’est rendu, et l’annonce est en v 1', async () => {
+  it('1. sans liste, la clé ne se change pas ; elle se remplace en commençant le groupe, et l’annonce est en v 1', async () => {
     const a = await instance('a');
     a.setLocal('relay_address', 'https://relais.exemple');
-    expect(changeDatasetKey(a)).toBeUndefined();
+    const avant = tout(a);
+    expect(() => changeDatasetKey(a)).toThrow(/ne sont pas approuvés/);
+    expect(() => removeMembers(a, ['x'])).toThrow(/ne sont pas approuvés/);
+    await expect(keyAnnouncementText(a)).rejects.toThrow(/ne sont pas approuvés/);
+    expect(tout(a)).toBe(avant);
+    beginGroup(a);
     const [reste] = JSON.parse(a.getLocal('rooms_to_notify')!) as Array<Record<string, unknown>>;
     expect(reste).not.toHaveProperty('signed');
-    expect([a.getLocal('former_keys'), datasetKeys(a).length, groupStanding(a), enteredThroughMembers(a, ['x'])]).toEqual([undefined, 1, undefined, []]);
-    expect(() => removeMembers(a, ['x'])).toThrow(/Rien n’a changé/);
-    await expect(keyAnnouncementText(a)).rejects.toThrow(/Rien n’a changé/);
+    // L'ancienne clé se garde, pour les fichiers qu'elle ferme (#940).
+    expect([gardees(a), datasetKeys(a).length, groupStanding(a), enteredThroughMembers(a, ['x'])]).toEqual([[CLE], 2, undefined, []]);
   });
 
   it('6. cesser de se servir du relais coupe d’abord', async () => {

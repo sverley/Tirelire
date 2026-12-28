@@ -443,6 +443,10 @@ Radier change la clé et ferme l'ancien salon comme ci-dessus, et l'annonce port
 nouvelle invitation. Chaque message est signé, et ne se lit que d'un membre. Un jeu relié avant n'échange plus tant que ses appareils ne
 sont pas approuvés, une fois chacun : garder l'ancien échange laisserait deux protocoles côte à côte, et des appareils qu'on ne pourrait pas radier.
 
+Amendé le 27 décembre 2026 (#942) : le cœur n'a plus que cet échange, dans un groupe. De l'ancien ne restent que ce que lit et écrit la mise à jour
+d'un jeu relié avant — les dépôts qui attendent dans son salon, l'annonce qui le ferme, le fichier fermé avec sa clé — et de quoi reconnaître une
+application d'avant, pour dire de la mettre à jour (`docs/synchronisation.md`, « La mise à jour d'un jeu d'avant le groupe »).
+
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
 passe par lui, et non par un direct mis en relation par le salon : une fois approuvé, qui rejoint a tout, même si l'autre s'est fermé.
 Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en

@@ -23,7 +23,7 @@ partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du je
    clé d'un groupe »).
 
 Un jeu qui n'a jamais été relié n'a ni clé ni groupe, et n'échange rien. Un jeu **d'avant le groupe** a une clé, et pas de liste : il n'échange plus
-rien tant que ses appareils ne sont pas approuvés (« L'échange d'avant le groupe »).
+rien tant que ses appareils ne sont pas approuvés (« La mise à jour d'un jeu d'avant le groupe »).
 
 ## Protocole
 
@@ -58,8 +58,8 @@ contrat et n'en font qu'un. Chaque message porte l'en-tête :
 - **`lignes`** `{ base, knowledge, rows }` : voici les lignes au-delà de `base`, et ce que je sais.
 - **`bye`**, en direct seulement et sans donnée : j'ai reçu ce que j'attendais ; ou, avec `refused`,
   pourquoi j'arrête l'échange.
-- **`cle_remplacee`**, sans donnée : la clé de ce jeu a été remplacée. Dans un groupe, c'est l'annonce,
-  qui porte de quoi suivre la clé neuve (« L'annonce »), et que le direct et un texte portent aussi.
+- **`cle_remplacee`** : la clé de ce jeu a été remplacée. C'est l'annonce, qui porte de quoi suivre la clé neuve
+  (« L'annonce »), et que le direct et un texte portent aussi.
 
 Un champ inconnu s'ignore, et un message d'un type inconnu se passe. Une version plus grande que celle de
 l'application ne refuse rien à elle seule. Un `min` au-delà de la version de l'application demande la mise à jour de cet
@@ -245,7 +245,7 @@ sans signal. Elle ne se garde pas.
 ### La clé
 
 Un jeu de données a une clé : 32 octets aléatoires. La première invitation du jeu la tire, en commençant le groupe
-(« Commencer une liste, et la mise à jour ») ; radier un membre, ou la commande `changer-cle`, en tire une autre ; inviter de
+(« Commencer un groupe ») ; radier un membre, ou la commande `changer-cle`, en tire une autre ; inviter de
 nouveau garde la même. Aucun écran n'en parle, et aucune invitation ne la porte : seul l'accueil d'un nouveau, fermé pour lui, la donne.
 Sans elle, aucun des transports ne synchronise : rien ne part, rien ne
 s'écrit, et l'application dit d'inviter ou de rejoindre.
@@ -351,19 +351,39 @@ première réponse ou à une nouvelle entrée. Si elle garde la même clé, la d
 
 ### L'enveloppe
 
-Tout message direct, tout paquet par fichier et tout dépôt au relais voyage dans une enveloppe. Celles d'un groupe sont signées, et ne
-diffèrent de celle-ci que par ce que dit « L'enveloppe signée » ; la forme `v: 1`, sans signature, ne sert plus qu'à prévenir un ancien salon
-(« Commencer une liste, et la mise à jour ») :
+Tout message direct, tout paquet par fichier et tout dépôt au relais voyage dans une enveloppe, signée par le membre qui l'envoie
+(« Les membres d'un groupe ») :
 
-`{ "format": "tirelire-enveloppe", "v": 1, "kid": …, "iv": …, "blob": … }`
+`{ "format": "tirelire-enveloppe", "v": 2, "kid": …, "iv": …, "blob": … }`
 
 - `kid` : l'empreinte de la clé qui l'a fermée.
 - `iv` : 12 octets, tirés au sort pour chaque enveloppe, en base64url (16 caractères).
-- `blob`, en base64url : le message en JSON (UTF-8), compressé en deflate-raw (RFC 1951, sans en-tête),
+- `blob`, en base64url : le contenu en JSON (UTF-8), compressé en deflate-raw (RFC 1951, sans en-tête),
   puis chiffré en AES-256-GCM avec la clé de chiffrement et l'`iv` ; l'étiquette de 16 octets est à la
   fin.
 - Les données authentifiées (AAD) sont, en UTF-8, `format`, `v` et `kid` séparés par un saut de ligne
-  (U+000A), sans rien à la fin : `tirelire-enveloppe\n1\n<kid>`.
+  (U+000A), sans rien à la fin : `tirelire-enveloppe\n2\n<kid>`.
+
+Le contenu :
+
+| Champ | Sens |
+|---|---|
+| `by` | l'`id` de l'auteur |
+| `sig` | sa signature : 64 octets en base64url, 86 caractères |
+| `message` | le message, en JSON, **dans un texte** : ses caractères exacts sont ceux qui sont signés |
+
+La signature est celle d'Ed25519 (RFC 8032, sans contexte ni hachage préalable), sur ces octets, en UTF-8, sans rien à la fin :
+
+`tirelire-enveloppe\n2\n<kid>\n<by>\n<message>`
+
+Exemple, avec le secret inventé des octets `20` à `3f`, `ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8`, et la clé du jeu de
+l'exemple de « La clé », dont le `kid` est `yXg5hrdg2NB4lGBIC9Yq6w` :
+
+- `sign` : `DbKpaddf1aCXJIm7sq6AAxnH3lSqvYeLaWPi5mKWFwA`
+- `seal` : `7mbJImM5phedNdcmT1s6xpTNLUp0DQ7aGJUIPL4FdDw`
+- `id` : `uiS0HD5y-ksMqM36DrTDHA`
+- la signature du message `{"type":"bye"}` :
+  `Pej3Pghhn_ICoG_U-JGbbjKgvdCnoiTpxpvzHuJG38xKNLIlVnqyGyP6ZF5DEusqMqaMl_EJdf-hdj0ZZoj2AA`
 
 En direct, l'enveloppe est le message que porte le canal ; par fichier, elle est tout le contenu du
 fichier, en JSON ; au relais, elle est entière dans le dépôt.
@@ -371,8 +391,8 @@ fichier, en JSON ; au relais, elle est entière dans le dépôt.
 Ce qui ne s'ouvre pas se refuse avant toute écriture, en disant quoi faire : pas de clé ici (inviter, ou
 rejoindre avec une invitation) ; une autre clé (se faire approuver de nouveau) ; un paquet abîmé, dès
 qu'un de ses champs ou de ses octets a changé ; une enveloppe d'un `v` plus grand (mettre à jour cet
-appareil) ; un paquet ou un message en clair, d'avant l'enveloppe (mettre à jour l'autre). En direct,
-l'instance qui refuse le dit à l'autre.
+appareil) ; une enveloppe `v: 1`, ou un paquet ou un message en clair (mettre à jour l'autre : « La mise à jour d'un jeu d'avant le groupe »).
+Au relais, il se passe (« Retrouver ce qui manque »). En direct, l'instance qui refuse le dit à l'autre.
 
 ### L'identité du jeu de données
 
@@ -412,37 +432,6 @@ le jeu change, et une neuve la remplace quand l'instance, radiée, est approuvé
   22 caractères.
 
 Ces calculs ne passent pas par le chiffrement du navigateur, qui ne connaît pas partout ces deux courbes (C2).
-
-### L'enveloppe signée
-
-`{ "format": "tirelire-enveloppe", "v": 2, "kid": …, "iv": …, "blob": … }`
-
-Elle se fait comme « L'enveloppe », à deux différences près : les données authentifiées portent la version 2,
-`tirelire-enveloppe\n2\n<kid>` ; et ce qui est compressé puis chiffré est, en JSON (UTF-8) :
-
-| Champ | Sens |
-|---|---|
-| `by` | l'`id` de l'auteur |
-| `sig` | sa signature : 64 octets en base64url, 86 caractères |
-| `message` | le message, en JSON, **dans un texte** : ses caractères exacts sont ceux qui sont signés |
-
-La signature est celle d'Ed25519 (RFC 8032, sans contexte ni hachage préalable), sur ces octets, en UTF-8, sans rien à la fin :
-
-`tirelire-enveloppe\n2\n<kid>\n<by>\n<message>`
-
-Exemple, avec le secret inventé des octets `20` à `3f`, `ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8`, et la clé du jeu de
-l'exemple de « La clé », dont le `kid` est `yXg5hrdg2NB4lGBIC9Yq6w` :
-
-- `sign` : `DbKpaddf1aCXJIm7sq6AAxnH3lSqvYeLaWPi5mKWFwA`
-- `seal` : `7mbJImM5phedNdcmT1s6xpTNLUp0DQ7aGJUIPL4FdDw`
-- `id` : `uiS0HD5y-ksMqM36DrTDHA`
-- la signature du message `{"type":"bye"}` :
-  `Pej3Pghhn_ICoG_U-JGbbjKgvdCnoiTpxpvzHuJG38xKNLIlVnqyGyP6ZF5DEusqMqaMl_EJdf-hdj0ZZoj2AA`
-
-**Une instance qui tient une liste échange ainsi, et seulement ainsi**, en direct, par le relais et par fichier, réponse d'une
-mise en relation directe et annonce d'une clé remplacée comprises ; une exception, pour l'ancien salon d'un jeu d'avant le groupe, est dans « Commencer une liste ». Un message `v: 1`, même fermé avec la clé du jeu, se refuse
-avant toute écriture, en disant que l'autre appareil doit se mettre à jour ou se faire approuver ; au relais, il se
-passe comme un dépôt illisible.
 
 ### La liste
 
@@ -567,12 +556,11 @@ s'ignore, et un `relay` qui ne peut pas servir (« L'adresse d'un relais ») s'�
   (« Hors du groupe »). Il choisit la nature : `appareil` ou `assistant`.
 - **Elle vaut dix minutes** à l'heure de l'hôte, et pour une seule entrée. Une seule est en cours : en refaire une, l'annuler,
   restaurer une copie ou changer de jeu la périme. Une fois finie, son secret s'oublie, sauf s'il reste un accueil à remettre.
-- Une invitation `v: 1`, d'une version antérieure, se refuse sans rien changer, en demandant la mise à jour de l'hôte ; une `v` plus grande que `2`, en
-  demandant celle d'ici.
+- Une `v` plus grande que `2` se refuse sans rien changer, en demandant la mise à jour de cet appareil ; plus petite, celle de l'hôte.
 
 ### La demande et la réponse
 
-Chaque message est une enveloppe signée (« L'enveloppe signée ») dont la clé est le `secret` de l'invitation : le `kid` qui y est
+Chaque message est une enveloppe signée (« L'enveloppe ») dont la clé est le `secret` de l'invitation : le `kid` qui y est
 signé est donc le sien, et un message ne vaut que pour cette invitation. Le `message` porte les clés publiques de son auteur,
 `sign` et `seal` : elles doivent donner son `by`, et `sign` vérifie la signature. Il porte aussi `type` et :
 
@@ -627,7 +615,7 @@ Huit chiffres, que les deux montrent. Il se tire de scrypt (RFC 7914) :
 | la longueur | 8 octets |
 
 Les 8 octets se lisent comme un entier, le plus fort d'abord ; le nombre est son reste par 100 000 000, sur huit chiffres, zéros
-de tête compris. Exemple, avec le `sign` et le `seal` de l'exemple de « L'enveloppe signée », et pour secret la clé de l'exemple
+de tête compris. Exemple, avec le `sign` et le `seal` de l'exemple de « L'enveloppe », et pour secret la clé de l'exemple
 de « La clé » : `dfce3e3c9ea57abf`, donc `40929727`.
 
 **Ce que coûte la recherche.** Qui tient l'invitation peut chercher une identité qui donne le même nombre que le nouveau : il lui
@@ -697,33 +685,18 @@ demande et la réponse codent en JSON (UTF-8) l'enveloppe du message, et se lise
 une invitation qui porte un relais ; le nouveau ne prend alors pas ce relais, et la réponse se remet par texte. Un texte tronqué,
 étranger, pris pour un autre, ou fait pour une autre invitation ou un autre appareil se refuse, en disant lequel coller.
 
-### Commencer une liste, et la mise à jour
+### Commencer un groupe
 
-**La première invitation d'un jeu sans liste** en commence une, avec l'hôte seul, et tire une clé neuve, que le jeu en ait eu une
-ou non. Ses données et son identité ne changent pas. Les suivantes gardent la liste et la clé.
-
-**Avec une clé et un relais**, dans cet ordre : l'hôte lit ce qui attend dans l'ancien salon, en montrant les conflits avant de
-les écrire ; il le ferme avec l'annonce `cle_remplacee` (« L'échange d'avant le groupe ») ; il prend la clé neuve et la liste. **Cette annonce
-est une enveloppe `v: 1`, sous l'ancienne clé**, la seule exception à « L'enveloppe signée » : cet ancien salon n'est lu que par
-des appareils d'avant, qui ne lisent qu'elle.
-
-- Si le relais ne répond pas, si un dépôt demande la mise à jour de cet appareil, ou si le salon dit que la clé a déjà été
-  remplacée, rien ne commence ; ce qui a été lu reste acquis. On peut réessayer. Si le salon se trouve fermé, l'hôte relit
-  l'annonce : elle est de lui si elle porte son `site`, et il continue ; sinon une autre instance l'a fermé la première, et il se
-  fait approuver par elle.
-- **Sans joindre le relais**, l'hôte peut commencer quand même, en le disant (« Continuer sans relais », `--sans-relais`) : l'ancien salon reste à prévenir, à la première synchronisation
-  suivante par un relais, par la même annonce `v: 1`.
-
-**Les autres appareils** l'apprennent comme d'une clé changée : il leur faut une nouvelle invitation. Chacun garde ses données et
-se fait approuver une fois, par l'une des voies. Tout ce qu'il avait écrit, déposé ou non dans l'ancien salon, entre alors dans le
-jeu, et il reçoit le reste.
+**La première invitation d'un jeu** en commence le groupe : elle tire la clé, et une liste où l'hôte est seul. Ses données et son
+identité ne changent pas. Les suivantes gardent la liste et la clé. Un jeu qui a déjà une clé, sans liste, est d'avant le groupe : sa
+première invitation fait de plus ce que dit « La mise à jour d'un jeu d'avant le groupe ».
 
 **Deux appareils ont chacun commencé une liste** : l'un se fait approuver par l'autre, et prend sa clé et sa liste (« Approuver ou
 refuser »). Une fois approuvés de nouveau ceux qu'il avait fait entrer, tous convergent.
 
 ### Par la ligne de commande
 
-La même entrée, par des commandes (#941, #925). Sans groupe, un jeu ne connaît qu'`inviter`, qui en commence un, et `rejoindre` ; sur un jeu d'avant, `changer-cle`,
+La même entrée, par des commandes (#941, #925). Sans groupe, un jeu ne connaît qu'`inviter`, qui en commence un, et `rejoindre` ; `changer-cle`,
 `synchroniser` et les paquets se refusent en le disant. Ce que ces commandes ont en commun avec l'écran est dans `packages/core/src/groupe.ts`.
 
 - **`inviter`** écrit dans un fichier une invitation sans clé. Avec un relais, celui du jeu ou celui que donne `--relais`, elle propose, puis, validée, dépose d'abord l'état. Sans
@@ -780,7 +753,7 @@ Rien ne vient de la chaîne que l'on n'ait vérifié ainsi : ni un assistant, ni
 
 ### L'annonce
 
-Le message `cle_remplacee` d'un groupe est dans une enveloppe `v: 2`, signée (« L'enveloppe signée »), fermée avec **la clé sous
+Le message `cle_remplacee` est dans une enveloppe signée (« L'enveloppe »), fermée avec **la clé sous
 laquelle elle se remet** : celle du salon quitté, celle de deux membres, ou celle d'un texte. `kid` est, dans ce qui suit, celui de
 cette enveloppe, et `by` son auteur. Aux champs de l'en-tête, sans `name`, elle ajoute :
 
@@ -1045,7 +1018,7 @@ gagne, le conflit se montre, et l'on peut y revenir aussi. Un relevé qu'il avai
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
 inutilisé pour le moment ». La clé, l'invitation et l'enveloppe (#740), les deux messages (#741), le
 changement de clé (#742), le contrat du relais (#673), la mise en relation (#31), la tolérance
-entre versions (#43, D100) et le groupe (#921, #925) sont en place.
+entre versions (#43, D100) et le groupe (#921, #925), hors duquel rien ne s'échange (#942), sont en place.
 
 ## Conflits
 
@@ -1127,28 +1100,49 @@ Un groupe est fait d'appareils de confiance, tous égaux : il n'y a pas de droit
 s'il sert encore, et l'écran dit son dernier passage connu d'ici. Rien n'y dit à quelle personne est un appareil. Sans nom, il se montre comme « un appareil sans
 nom ». Chaque ligne du fichier porte l'instance de sa dernière écriture.
 
-## L'échange d'avant le groupe
+## La mise à jour d'un jeu d'avant le groupe
 
-Jusqu'à la `v0.5`, l'invitation portait la clé, et qui l'avait était relié. **L'application et la ligne de commande ne s'en servent plus** (#925) ; le
-cœur en garde les fonctions jusqu'à #942. Un **jeu d'avant** a une clé, et pas de liste.
+Jusqu'à la `v0.5`, l'invitation portait la clé, et qui l'avait était relié. Un **jeu d'avant** a une clé, et pas de liste. Cette partie est à
+part : tout le reste du document vaut sans elle, et un programme écrit aujourd'hui entre toujours dans un groupe.
 
-- **Il n'échange plus** : synchroniser, faire ou recevoir un paquet se refusent, sans rien écrire ni envoyer, en disant pourquoi et quoi
-  faire. Ses données restent et se modifient.
-- **Une première invitation le reprend** : elle commence le groupe (« Commencer une liste, et la mise à jour »), et chaque appareil s'y fait
-  approuver une fois. Rien n'est perdu, ce qui a été écrit entre-temps non plus.
-- **Une application d'avant** demande sa mise à jour devant une invitation `v: 2`, et apprend de l'ancien salon qu'il lui faut une nouvelle
-  invitation. Son invitation, sa réponse et son paquet se refusent ici, en demandant de la mettre à jour.
+- **Il n'échange plus rien** : synchroniser, faire ou recevoir un paquet se refusent, sans rien écrire ni envoyer, en disant pourquoi et quoi
+  faire. Ses données restent et se modifient. Un fichier `.tirelire` fermé avec sa clé s'ouvre encore.
+- **Une première invitation le reprend** : elle commence le groupe, et chaque appareil s'y fait approuver une fois, par l'une des voies.
+- **Rien n'est perdu** : tout ce qu'un appareil avait écrit, déposé ou non dans l'ancien salon, entre dans le jeu quand il est approuvé, et il
+  reçoit le reste.
 
-Ce qui suit dit ce que cet appareil peut encore rencontrer.
+### Commencer le groupe d'un jeu d'avant
 
-**L'invitation `v: 1`** est le même texte `#rejoindre=`, qui code `{ "v": 1, "dataset", "name", "key", "relay", "offer" }` ; `key` est la clé
-du jeu : 32 octets en base64url. **Qui l'a encore lit ce que garde l'ancien salon, tant qu'il n'est pas fermé** ; il n'entre dans aucun
-groupe avec elle, et la première invitation tire une clé neuve.
+La clé d'avant donne l'**ancien salon**. Avec un relais, dans cet ordre : l'hôte lit ce qui y attend, en montrant les conflits avant de
+les écrire ; il le ferme avec l'annonce `v: 1` ; il prend une clé neuve et la liste. La clé d'avant se garde à côté du fichier, avec son
+empreinte (« La clé », « Les clés gardées »).
 
-**L'ancien salon** est celui que donne la clé d'avant. L'annonce qui le ferme est un `cle_remplacee` sans autre donnée que son en-tête, dans une enveloppe `v: 1`
-fermée avec cette clé. Qui la lit applique ce qui la précède, rien de ce qui la suit, ne dépose rien, et dit qu'il lui faut une nouvelle invitation.
-Un relais qui ne sait pas fermer la reçoit comme un dépôt ordinaire. Un appareil dont la clé a ainsi été remplacée ne commence pas de groupe : il se fait
-inviter par celui qui l'a commencé.
+- Si le relais ne répond pas, si un dépôt demande la mise à jour de cet appareil, ou si le salon dit que la clé a déjà été
+  remplacée, rien ne commence ; ce qui a été lu reste acquis. On peut réessayer. Si le salon se trouve fermé, l'hôte relit
+  l'annonce : elle est de lui si elle porte son `site`, et il continue ; sinon une autre instance l'a fermé la première, et il se
+  fait approuver par elle.
+- **Sans joindre le relais**, l'hôte peut commencer quand même, en le disant (« Continuer sans relais », `--sans-relais`) : l'ancien salon reste à
+  prévenir, à la première synchronisation suivante par un relais, par la même annonce.
+- **Une annonce restée à déposer** quand l'application a été mise à jour, d'une clé changée avant le groupe, se dépose de même.
+- **Un appareil dont la clé a été remplacée ailleurs** ne commence pas de groupe : il se fait inviter par celui qui l'a commencé.
+
+### Ce qui s'y lit et s'y écrit encore
+
+**L'enveloppe `v: 1`** diffère de « L'enveloppe » en ceci : ses données authentifiées sont `tirelire-enveloppe\n1\n<kid>`, et son contenu est
+le message lui-même, sans auteur ni signature. Les messages y sont ceux de « Protocole », sans liste. Cet appareil n'en ouvre que dans l'ancien
+salon, avant de le fermer, et n'en écrit qu'une :
+
+**l'annonce qui le ferme**, un `cle_remplacee` sans autre donnée que son en-tête, fermée avec la clé d'avant, la seule forme que lisent
+les applications d'avant. Qui la lit applique ce qui la précède, rien de ce qui la suit, ne dépose rien, et dit qu'il lui faut une nouvelle
+invitation. Un relais qui ne sait pas fermer un salon la reçoit comme un dépôt ordinaire.
+
+### Devant une application d'avant
+
+- **Elle** demande sa mise à jour devant une invitation d'aujourd'hui, et apprend de l'ancien salon qu'il lui faut une nouvelle invitation.
+- **Son invitation, sa réponse, son paquet et son message** se reconnaissent ici, et se refusent avant toute écriture, en demandant de la mettre à jour.
+  Son invitation est le même texte `#rejoindre=`, qui code `{ "v": 1, "dataset", "name", "key", "relay", "offer" }`, où `key` est la clé du jeu.
+  **Qui en garde une lit ce que porte l'ancien salon tant qu'il n'est pas fermé** ; elle ne fait entrer dans aucun groupe.
+- **Au relais**, dans le salon d'un groupe, une enveloppe `v: 1` se passe comme un dépôt illisible.
 
 ## Limites connues
 

@@ -6,10 +6,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   addMember, changeDatasetKey, createEntryAnswer, currentInvitation, datasetKeys, depositsDue, ecrireBudgetJson, enterDirect, enteredThroughMembers, eraseRelayDeposits, groupStanding, instanceIdentity, inviteThroughRelay, inviteToGroup, keyAnnouncementText, LedgerStore, makeBundleFile, memberList, needsNewInvitation, pendingCuts, pursueEntryThroughRelay, readEntryAnswer, readEntryInvitation, readKeyAnnouncement, receiveBundleFile, relayRoomAt, relaySync, removeMembers, requestEntry, serveEntryThroughRelay, setRelayAddress, welcomeDirect,
 } from '../src/index.js';
-import { keyFingerprint, newDatasetKey, openMessage, openSigned, roomAt, sealMessage, sealSigned } from '../src/enveloppe.js';
+import { keyFingerprint, newDatasetKey, openFormer, openMessage, openSigned, roomAt, sealMessage, sealSigned } from '../src/enveloppe.js';
 import { signer } from '../src/identite.js';
 import { keyReplacedMessage } from '../src/sync.js';
-import { approuver, canal, enCode, lireCode, paquets, parRelais, parTexte, restaurer, vierge } from './entree-933-essai.js';
+import { approuver, canal, depotDAvant, enCode, lireCode, paquets, parRelais, parTexte, restaurer, vierge } from './entree-933-essai.js';
 import { Cercle, accordes, cle, ecrire, entrer, entres, gardees, groupe, id, instance, lignes, noms, radier, radies, rouvrir } from './radier-923-essai.js';
 import { direct } from './membres-932-essai.js';
 import { cheminInstance } from '../bin/commandes.js';
@@ -379,7 +379,7 @@ describe('[niveau 0] #923 · I7 · ce que lisent le radié, l’assistant et le 
     const a = await instance('a');
     ecrire(a, 'de a');
     const k0 = cle(a);
-    const vieux = JSON.parse((await makeBundleFile(a)).text) as unknown;
+    const vieux = await depotDAvant(a);
     const [b, z] = [await vierge('b'), await vierge('z')];
     await parTexte(a, b);
     changeDatasetKey(a);
@@ -397,7 +397,7 @@ describe('[niveau 0] #923 · I7 · ce que lisent le radié, l’assistant et le 
     expect(key).toBe(k0);
     const lecteur = await vierge('l');
     lecteur.joinDataset(a.datasetId, key);
-    expect(await openMessage(lecteur, vieux)).toMatchObject({ type: 'lignes' });
+    expect(await openFormer(key, vieux)).toMatchObject({ type: 'lignes' });
     // Elles n'ouvrent pour autant aucun échange de données.
     await expect(receiveBundleFile(n, JSON.stringify(vieux))).rejects.toThrow(/Rien n’a été écrit/);
     // Et s'oublient avec le jeu.

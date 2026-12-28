@@ -2,44 +2,43 @@
 // Harnais d'audit de #742, hors registre : l'écran Synchronisation (points 1, 2, 3, 7 et 11), la demande sans réponse (7), et
 // les cas limites de l'annonce. Le reste : `changer-la-cle-742-harnais.test.ts`, et le cœur pour la ligne de commande.
 /** Tests du codeur retenus. */
-import { randomBytes } from 'node:crypto';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  changeDatasetKey, createInvitation, instanceApresRemplacement, joinWithInvitation, keyId, LedgerStore, memberList, pendingKeyNotices, relayRoom, removeMembers, requestUnanswered, setRelayAddress,
+  changeDatasetKey, instanceApresRemplacement, keyId, LedgerStore, memberList, pendingCuts, relayRoom, removeMembers, requestUnanswered, setRelayAddress,
 } from '@tirelire/core';
 import { relaySync } from '@tirelire/core';
 import { app, ouvrirLApplication, rendu, rouvrirLApplication, t } from './ecran';
 import { bouton, confirmer, presser } from './groupeDEssai';
-import { commencer, copie, deposes, ecrire, faireEntrer, groupe, invite, lignes, neuf, relais, RELAIS, sqlJs, sync } from './salonDEssai';
+import { commencer, copie, deposes, ecrire, enGroupe, faireEntrer, lignes, neuf, relais, RELAIS, sqlJs, sync } from './salonDEssai';
 
 const SILENCE = 'Aucun autre appareil n’a répondu depuis 90 jours. Si les autres se synchronisent encore, demandez-leur une nouvelle invitation.';
 const MANQUE = 'Il manque des données à cet appareil.';
 
 describe('[niveau 2] #742 · 1 et 2. l’annonce et la clé', () => {
   it('l’annonce part à l’adresse d’alors, et un ancien relais mort n’empêche pas la synchronisation', async () => {
-    const [a] = await groupe('b');
+    const [a] = await enGroupe('b');
     changeDatasetKey(a!);
     const vrai = globalThis.fetch;
     vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => (url.startsWith(RELAIS.url) ? Promise.reject(new TypeError('mort')) : vrai(url, init)));
     expect((await relaySync(a!, { url: 'https://autre.exemple.invalid/' })).pushed).toBeGreaterThan(0);
-    expect(pendingKeyNotices(a!)).toHaveLength(1);
+    expect(pendingCuts(a!)).toHaveLength(1);
   });
 
   it('la clé remplacée et l’annonce due s’oublient avec un autre jeu, et suivent une restauration du même', async () => {
-    const [a] = await groupe('b');
+    const [a] = await enGroupe('b');
     changeDatasetKey(a!);
     const restaure = await LedgerStore.create({ sqlJs, bytes: a!.export(), verifier: true, instance: instanceApresRemplacement(a!.instanceState()) });
-    expect(pendingKeyNotices(restaure)).toHaveLength(1);
+    expect(pendingCuts(restaure)).toHaveLength(1);
     const autre = await neuf('z');
     ecrire(autre, 'autre');
     const efface = await LedgerStore.create({ sqlJs, bytes: autre.export(), verifier: true, instance: instanceApresRemplacement(a!.instanceState()) });
-    expect(pendingKeyNotices(efface)).toEqual([]);
+    expect(pendingCuts(efface)).toEqual([]);
     expect(Object.keys(efface.instanceState().local ?? {}).filter((k) => /key|room|relay/.test(k))).toEqual([]);
   });
 
   it('la clé neuve n’est pas dérivée de l’ancienne', async () => {
     const s = await neuf('a');
-    joinWithInvitation(s, { dataset: s.datasetId, key: randomBytes(32).toString('base64url') });
+    commencer(s);
     const c = await copie(s);
     changeDatasetKey(s);
     changeDatasetKey(c);
@@ -54,9 +53,9 @@ describe('[niveau 2] · #742 · 7. une demande sans réponse', () => {
     const now = () => maintenant;
     const a = await neuf('a', { now });
     ecrire(a, 'un');
-    createInvitation(a);
+    commencer(a);
     const b = await neuf('b', { now });
-    invite(a, b);
+    await faireEntrer(a, b);
     expect(requestUnanswered(b)).toBe(false);
     await sync(b);
     maintenant += 90 * JOUR;
@@ -67,7 +66,7 @@ describe('[niveau 2] · #742 · 7. une demande sans réponse', () => {
     expect(requestUnanswered(await LedgerStore.create({ sqlJs, bytes: b.export(), instance: b.instanceState(), now }))).toBe(true);
     // Une nouvelle invitation, même avec la même clé.
     const depots = deposes(relayRoom(b)).length;
-    invite(a, b);
+    await faireEntrer(a, b);
     expect(requestUnanswered(b)).toBe(false);
     await sync(b);
     expect(deposes(relayRoom(b))).toHaveLength(depots + 1);

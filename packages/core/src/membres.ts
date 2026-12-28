@@ -1,8 +1,7 @@
 /**
  * La liste des membres du groupe d'un jeu de données (#932, conception #921) : les entrés, les radiés, et ce que
  * l'instance croit d'un message d'après elle. Elle se tient à côté du fichier (D58), jamais dedans, et voyage dans le
- * champ `appareils` de `demande` et de `lignes`. Une instance qui en tient une échange en `v: 2` (`enveloppe.ts`),
- * et seulement ainsi. L'application et la ligne de commande n'échangent rien sans elle (#925).
+ * champ `appareils` de `demande` et de `lignes`. Rien ne s'échange sans elle (#925, #942).
  *
  * Fondre deux listes donne la même dans n'importe quel ordre : chaque partie d'une ligne est un maximum, un minimum
  * ou une réunion. Rien ne s'y perd pour autant : un `site` que deux membres diraient leur reste écrit chez les deux,
@@ -284,7 +283,7 @@ function lireTexte(texte: string | undefined): MemberList {
   }
 }
 
-/** L'instance tient-elle une liste ? Elle échange alors en `v: 2`, et seulement ainsi. */
+/** L'instance tient-elle une liste ? Sans elle, elle n'échange rien. */
 export const holdsMemberList = (store: LedgerStore): boolean => store.getLocal(CLE_MEMBRES) !== undefined;
 
 /** Retient cette liste. Si un auteur dont un dépôt avait été passé est maintenant connu, ce qu'il portait se demande de nouveau. */
@@ -314,19 +313,18 @@ export const removedAmong = (list: MemberList, other: MemberList): boolean => li
  * La liste telle que l'instance l'annonce : si son `site` ou son nom a changé, sa ligne est récrite. Seul un `appareil`
  * récrit la sienne : personne ne lirait celle d'un autre, et les listes ne seraient plus les mêmes.
  */
-function aAnnoncer(store: LedgerStore, name: string | undefined): MemberList | undefined {
-  const list = memberList(store);
-  const moi = list && entre(list, instanceIdentity(store).id);
-  if (!list || moi?.kind !== KIND_DEVICE) return list;
+function aAnnoncer(store: LedgerStore, name: string | undefined): MemberList {
+  const list = memberList(store)!;
+  const moi = entre(list, instanceIdentity(store).id);
+  if (moi?.kind !== KIND_DEVICE) return list;
   const nom = deviceName(store) ?? (name?.trim() || moi.name);
   if (moi.site === store.siteId && moi.name === nom) return list;
   return mergeMemberLists(list, { members: [{ ...moi, site: store.siteId, name: nom, left: sitesDe(moi), updated: Math.max(store.now(), moi.updated + 1) }].flatMap((m) => lireEntre(m) ?? []), removed: [] });
 }
 
-/** Ce que `demande` et `lignes` portent de la liste : rien sans liste. La ligne de l'instance y est à jour, et retenue. */
-export function membersField(store: LedgerStore, name: string | undefined): { appareils?: MemberList } {
+/** Ce que `demande` et `lignes` portent de la liste : la ligne de l'instance y est à jour, et retenue. */
+export function membersField(store: LedgerStore, name: string | undefined): { appareils: MemberList } {
   const list = aAnnoncer(store, name);
-  if (!list) return {};
   garder(store, list);
   return { appareils: list };
 }

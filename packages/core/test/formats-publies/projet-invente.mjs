@@ -2,6 +2,8 @@
  * Le projet inventé (D84) des références de formats (#821), écrit par les fonctions du cœur donné. Il porte tout ce que le
  * format a : quand le format gagne une table, une colonne, une valeur, un champ ou un réglage, il s'ajoute ici.
  */
+import { lecteur } from './paquet.ts';
+
 export const LU_LE = '2026-03-20';
 /** La clé du jeu, inventée : elle n'ouvre que le paquet d'à côté. */
 export const CLE = 'Zm9ybWF0cy1wdWJsaWVzLWNsZS1pbnZlbnRlZS04MjE';
@@ -9,6 +11,17 @@ export const CLE = 'Zm9ybWF0cy1wdWJsaWVzLWNsZS1pbnZlbnRlZS04MjE';
 export const SECRETS = { code: 'TJRK-9QXV-4HWC-M7ZE-2NBD-YF6S-P3GA', passkey: Uint8Array.from({ length: 32 }, (_, i) => (i * 73 + 11) % 256) };
 const JEU = '8d21c0de-0821-4821-8821-0123456789ab';
 const SITE = 'aaaaaaaaaaaa';
+
+/** Le paquet de ce projet. D'une version qui n'échange que dans un groupe (#942), il vient d'un double entré dans un groupe, avec le lecteur de `paquet.ts`. */
+async function ecrireLePaquet(c, SQL, garantie) {
+  const nom = 'Appareil inventé';
+  if (!c.startGroup) return (await c.makeBundleFile(garantie, undefined, nom)).text;
+  const membre = await c.LedgerStore.create({ sqlJs: SQL, bytes: garantie.export(), instance: garantie.instanceState() });
+  const { sign, seal } = c.instanceIdentity(lecteur(await c.LedgerStore.create({ sqlJs: SQL }), membre.datasetId, CLE));
+  c.startGroup(membre, nom);
+  c.addMember(membre, { sign, seal, site: 'cccccccccccc', name: 'Lecteur inventé', kind: 'appareil' });
+  return (await c.makeBundleFile(membre, undefined, nom)).text;
+}
 
 /** Les lectures gardées : l'usage de la ligne de commande, et le rapport de chaque patron, ceux du projet compris. */
 export async function COMMANDES(octets, c, sqlJs) {
@@ -260,6 +273,5 @@ async function projet(c, SQL, now) {
   garantie.setLocal('dataset_key', CLE);
   garantie.setLocal('derniere_sauvegarde', JSON.stringify({ date: LU_LE, marque: c.marqueDesDonnees(garantie) }));
 
-  const paquet = (await c.makeBundleFile(garantie, undefined, 'Appareil inventé')).text;
-  return { octets: garantie.export(), instance: garantie.instanceState(), paquet, budget: c.ecrireBudgetJson(garantie.load()) };
+  return { octets: garantie.export(), instance: garantie.instanceState(), paquet: await ecrireLePaquet(c, SQL, garantie), budget: c.ecrireBudgetJson(garantie.load()) };
 }

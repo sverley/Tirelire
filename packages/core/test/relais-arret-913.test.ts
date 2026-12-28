@@ -1,6 +1,7 @@
 /** #913, R2 (#851, I7) — la fermeture de l'ancien salon échoue faute de réseau : si l'échange est arrêté, ou le relais quitté, rien ne le relit. Données inventées (D84). */
 import { afterEach, expect, it, vi } from 'vitest';
-import { announceKeyChange, changeDatasetKey, createInvitation, LedgerStore, pendingKeyNotices, setRelayAddress } from '../src/index.js';
+import { announceKeyChange, beginGroup, LedgerStore, pendingKeyNotices, setRelayAddress } from '../src/index.js';
+import { donnerLaCle } from './jeu-d-essai.js';
 import { sqlJs } from './synchroniser-562-essai.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -11,9 +12,9 @@ it.each([
   ['rien d’arrêté : le relais se lit, puis reçoit l’annonce', undefined, ['DELETE', 'GET', 'POST']],
 ] as const)('[niveau 4] R2 · %s', async (_, lequel, attendu) => {
   const store = await LedgerStore.create({ sqlJs, siteId: 'aaaaaaaaaaaa' });
-  createInvitation(store);
+  donnerLaCle(store);
   setRelayAddress(store, 'https://relais.exemple.invalid');
-  changeDatasetKey(store);
+  beginGroup(store);
   expect(pendingKeyNotices(store)).toHaveLength(1);
   const signaux = [new AbortController(), new AbortController()];
   const parties: string[] = [];
