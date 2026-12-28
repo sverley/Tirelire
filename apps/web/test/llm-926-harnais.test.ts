@@ -243,5 +243,7 @@ describe('[niveau 0] #926 · I7 · à l’écran, aucune invitation de LLM sans 
     await presser('Synchroniser en direct, sans le relais');
     await attendre(() => !!montree(), 'l’invitation');
     expect(currentInvitation(app.store)).toMatchObject({ status: 'waiting', kind: 'appareil' });
+    // Le QR code se fait ensuite : sans l'attendre, il se dessinerait une fois le test fini.
+    await attendre(() => !!document.querySelector('img[alt="QR code de l\'invitation"]'), 'le QR code');
   });
 });

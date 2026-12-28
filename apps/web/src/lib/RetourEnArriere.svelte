@@ -29,7 +29,7 @@
   let dit = $state('');
   let refus = $state('');
   let occupe = $state(false);
-  let fait = $state<{ remis: number; retire: number; laisse: number } | undefined>(undefined);
+  let fait = $state<{ remises: number; retirees: number; laissees: number } | undefined>(undefined);
   let quitte = false;
   onDestroy(() => (quitte = true));
 
@@ -63,7 +63,7 @@
         dit = 'Ces données ont changé depuis : rien n’est écrit. Voici le retour tel qu’il serait maintenant.';
         return;
       }
-      fait = { remis: r.plan.restored.length, retire: r.plan.removed.length, laisse: r.plan.kept.length };
+      fait = { remises: r.plan.restored.length, retirees: r.plan.removed.length, laissees: r.plan.kept.length };
       plan = undefined;
       app.reload();
     });
@@ -77,7 +77,7 @@
 <section class="card warn" aria-label={`Revenir en arrière sur ${nom}`} use:revealed>
   <p style="margin-top:0;overflow-wrap:anywhere"><strong>Revenir en arrière sur « {nom} »</strong></p>
   {#if fait}
-    <p role="status"><strong>C’est fait : {lignes(fait.remis)} {fait.remis > 1 ? 'remises' : 'remise'}, {fait.retire} {fait.retire > 1 ? 'retirées' : 'retirée'}, {fait.laisse} {fait.laisse > 1 ? 'laissées' : 'laissée'}.</strong></p>
+    <p role="status"><strong>C’est fait : {lignes(fait.remises)} {fait.remises > 1 ? 'remises' : 'remise'}, {fait.retirees} {fait.retirees > 1 ? 'retirées' : 'retirée'}, {fait.laissees} {fait.laissees > 1 ? 'laissées' : 'laissée'}.</strong></p>
     <p class="small">{ROLLBACK_NEXT}</p>
     <div class="actions" style="margin-bottom:0">
       {#if synchroniser}<button class="btn primary" onclick={synchroniser}>Synchroniser les autres appareils</button>{:else if (app.groupe.members?.length ?? 0) > 1}<button class="btn" onclick={() => app.go('settings')}>Faire un paquet, dans Réglages</button>{/if}
