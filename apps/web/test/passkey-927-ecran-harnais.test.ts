@@ -4,18 +4,17 @@
  * Chaque titre dit les points du « Fait quand » qu'il tranche. Les niveaux 0 et 1 sont dans `passkey-927-harnais.test.ts`.
  * La passkey est remplacée par ce qu'elle rend. Données inventées (D84).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memberList } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, rouvrirLApplication } from './ecran';
 import { bouton, lire, page, presser } from './groupeDEssai';
-import { categorie, deuxJeux } from './jeuxDEssai';
+import { categorie, deuxJeux, retenu } from './jeuxDEssai';
 import { demandes, fenetre, passkeys, retirerLesPasskeys } from './passkeyDEssai';
 import { adresse, ailleurs, carte, cocher, entrerDAilleurs, leCodeDIci, nature, parLeCode, parSynchronisation, passkeyDAilleurs, prete, protege, relie, secretTire, synchroniser, trouves } from './passkey927';
 import { appuyer, chaqueTestSurUnAppareilNeuf, h1, ouverte, PASSKEY, primaires, taper } from './protectionDEssai';
 import { RELAIS, relais } from './salonDEssai';
 import { appuyerIci, refaire, remettreLHeure } from './verrouillerDEssai';
 
-vi.setConfig({ testTimeout: 60_000 });
 chaqueTestSurUnAppareilNeuf();
 afterEach(remettreLHeure);
 beforeEach(() => ouvrirLApplication('/', 'auVerrou'));
@@ -113,12 +112,14 @@ describe('[niveau 2] #927 · la liste, l’annonce et radier', () => {
     categorie('vacances');
     await relie();
     expect(await app.ouvrirJeu('premier')).toBe(true);
+    await retenu();
     await relie();
     await presser(`Radier ${passkeys[0]!.nom}`);
     await parLeCode('Radier cette passkey');
     await lire('fait encore entrer dans un autre');
     await presser('Ouvrir « Jeu 2 »');
     await attendre(() => app.jeu === second && app.view === 'sync', 'l’autre jeu');
+    await retenu();
     expect(nature('passkey')).toHaveLength(1);
   });
 });
@@ -147,10 +148,12 @@ describe('[niveau 2] #927 · refaire la protection', () => {
     categorie('vacances');
     await relie();
     await app.ouvrirJeu('premier');
+    await retenu();
     await relie();
     await refaire();
     await attendre(() => nature('passkey').length === 2 && !!app.passkeys.statut?.upToDate, 'la neuve, ici');
     await app.ouvrirJeu(second);
+    await retenu();
     await attendre(() => nature('passkey').length === 2 && !!app.passkeys.statut?.upToDate, 'la neuve');
     app.go('sync');
     await rendu();

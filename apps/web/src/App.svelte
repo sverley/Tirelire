@@ -8,7 +8,7 @@
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { installation } from './lib/installation.svelte';
-  import { alive, BETA, FORMAT_11_ORIGIN, FORMAT_VERSION, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { alive, BETA, FORMAT_11_ORIGIN, FORMAT_VERSION, llmReceiptText, llmSetAsideText, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -313,6 +313,19 @@
         {/snippet}
         {#snippet detail()}
           <p>Cela vient de la synchronisation. Une version a été retenue, l'autre écartée : voyez lesquelles.</p>
+        {/snippet}
+      </Signal>
+    {/if}
+    {#if app.view !== 'sync' && (app.llmRecu.receipts.length || app.llmRecu.setAside)}
+      {@const { receipts, setAside } = app.llmRecu}
+      <Signal>
+        {#snippet titre()}{receipts.length === 1 ? 'Un LLM a changé vos données' : receipts.length ? `${receipts.length} LLM ont changé vos données` : 'Des lignes d’un LLM sont écartées'}{/snippet}
+        {#snippet geste()}
+          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+        {/snippet}
+        {#snippet detail()}
+          {#each receipts as r (r.id)}<p>{llmReceiptText(r)}</p>{/each}
+          {#if setAside}<p>{llmSetAsideText(setAside)}</p>{/if}
         {/snippet}
       </Signal>
     {/if}

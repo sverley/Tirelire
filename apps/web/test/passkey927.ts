@@ -2,8 +2,9 @@
 import { expect } from 'vitest';
 import { addPasskey, ecrireLeProjet, exampleLedger, enterByPasskey, findByPasskey, lireSynchronisation, memberList, relaySync, setRelayAddress, updateKeyring, type LedgerStore } from '@tirelire/core';
 import { app, attendre, rendu, t, tous } from './ecran';
+import { suivreLeProfil } from './garde';
 import { bouton, confirmer, inviterPar, page, presser } from './groupeDEssai';
-import { categorie } from './jeuxDEssai';
+import { categorie, retenu } from './jeuxDEssai';
 import { fenetre, passkeys, secretDe } from './passkeyDEssai';
 import { appuyer, proteger } from './protectionDEssai';
 import { commencer, ecrire, neuf, RELAIS, relais } from './salonDEssai';
@@ -50,6 +51,7 @@ export async function arriverPar(url = RELAIS.url): Promise<string> {
   const code = t(document.querySelector('main .code'));
   await presser('J’ai gardé ce code');
   await attendre(() => app.page === 'active' && app.ready, 'l’application');
+  await suivreLeProfil({ code });
   return code;
 }
 export async function adresse(url: string): Promise<void> {
@@ -113,3 +115,9 @@ export async function parSynchronisation() {
 export const donneesExpirees = () => {
   for (const s of relais.salons.values()) if (!s.depots.some((d) => d.envelope['format'] === 'tirelire-trousseau')) s.depots = [];
 };
+/** Ouvre ce jeu, s'il ne l'est pas, et attend que l'application l'ait retenu : elle l'écrirait sinon dans le stockage du test suivant. */
+export async function allerAuJeu(id: string) {
+  if (id === app.jeu) return;
+  expect(await app.ouvrirJeu(id)).toBe(true);
+  await retenu();
+}

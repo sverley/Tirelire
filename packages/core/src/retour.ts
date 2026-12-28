@@ -10,7 +10,7 @@ import { todayISO } from './dates.js';
 import { estUnReglage, referencesDe } from './formes.js';
 import { parseTimestamp } from './hlc.js';
 import { isDeleted, lineOf, PARTS_TABLE, SETTINGS_TABLE } from './lignes.js';
-import { isTrustedDevice, KIND_ASSISTANT, memberList } from './membres.js';
+import { holdsMemberList, isTrustedDevice, KIND_ASSISTANT, memberList, memberName } from './membres.js';
 import { DEFAULT_SETTINGS, type ISODate, type Settings } from './model.js';
 import { refuseRemoved } from './radier.js';
 import { ranger } from './rangement.js';
@@ -122,10 +122,11 @@ function touchedLines(store: LedgerStore, copy: Copy, assistant: AssistantOf): A
 /** La même ligne, ou aucune des deux n'est vivante. */
 const nothingToDo = (a: LineValue, b: LineValue) => (!isLiving(a) && !isLiving(b)) || sameValue(a, b);
 
-/** Refuse à qui n'est pas un appareil du groupe. */
-function refuseOthers(store: LedgerStore): void {
+/** Refuse à qui n'est pas un appareil du groupe : un LLM, un radié, une instance sans groupe. Rien ne change. */
+export function refuseRollback(store: LedgerStore): void {
   refuseRemoved(store);
-  if (!isTrustedDevice(store)) throw new FormatRefused('inconnu', 'Seul un appareil de confiance du groupe revient sur ce qu’un assistant a changé. Rien n’a changé.');
+  if (!holdsMemberList(store)) throw new FormatRefused('inconnu', 'Ces données n’ont pas de groupe : aucun LLM n’y est entré, et il n’y a rien sur quoi revenir. Rien n’a changé.');
+  if (!isTrustedDevice(store)) throw new FormatRefused('inconnu', 'Seul un appareil de confiance du groupe dit ce qu’un LLM a changé, et peut y revenir ; un LLM ne le peut pas. Rien n’a changé.');
 }
 
 /** Les assistants du groupe, encore là ou non. */
@@ -142,8 +143,10 @@ function assistants(store: LedgerStore): Array<{ id: string; name: string; gone?
 /** Pour chaque assistant, encore là ou radié, ce qu'il a changé et que l'on n'a pas récrit depuis. Vide hors d'un groupe, et pour un assistant. */
 export function assistantChanges(store: LedgerStore): AssistantChanges[] {
   if (!isTrustedDevice(store)) return [];
+  const tous = assistants(store);
+  if (!tous.length) return [];
   const lines = touchedLines(store, readCopy(store), assistantOf(store));
-  return assistants(store).map((a) => {
+  return tous.map((a) => {
     let oldest: ISODate | undefined;
     const siennes = lines.flatMap(({ key, versions, now }): AssistantChange[] => {
       const last = versions.at(-1)!;
@@ -295,9 +298,9 @@ function newProblems(store: LedgerStore, undoing: Iterable<[string, Undoing]>, k
 }
 
 function prepare(store: LedgerStore, { assistant, since }: RollbackChoice): Prepared {
-  refuseOthers(store);
+  refuseRollback(store);
   const a = assistants(store).find((x) => x.id === assistant);
-  if (!a) throw new Error('Cet assistant n’est pas connu de cet appareil. Rien n’a changé.');
+  if (!a) throw new Error('Ce LLM n’est pas connu de cet appareil. Rien n’a changé.');
   if (since !== undefined && !/^\d{4}-\d{2}-\d{2}$/.test(since)) throw new Error('Le jour depuis lequel revenir s’écrit AAAA-MM-JJ. Rien n’a changé.');
   const undoing = new Map<string, Undoing>();
   const undone = new Map<string, string[]>();
@@ -313,7 +316,7 @@ function prepare(store: LedgerStore, { assistant, since }: RollbackChoice): Prep
     const siennes = versions.filter((d) => d.who?.id === a.id && inScope(d, since) && (d === last || !d.undone));
     if (!siennes.length) continue;
     if (last.who?.id !== a.id) {
-      keep(key, now, 'rewritten', last.who ? `L’assistant « ${last.who.name} » l’a changée depuis.` : 'Elle a été changée depuis sur un appareil.');
+      keep(key, now, 'rewritten', last.who ? `Le LLM « ${memberName(last.who.name, KIND_ASSISTANT)} » l’a changée depuis.` : 'Elle a été changée depuis sur un appareil.');
       // Revenir ensuite sur l'autre assistant ne ramènera pas ce qui est défait ici.
       if (last.who) undone.set(key, siennes.map((d) => d.hlc));
       continue;

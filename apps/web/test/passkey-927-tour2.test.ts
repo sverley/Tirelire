@@ -3,7 +3,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { app, attendre, ouvrirLApplication, pause, rendu } from './ecran';
 import { presser } from './groupeDEssai';
-import { categorie } from './jeuxDEssai';
+import { categorie, retenu } from './jeuxDEssai';
 import { ailleurs, arrivee, finie, leCodeDIci, parSynchronisation, passkeyDAilleurs, protege, versLaPasskey } from './passkey927';
 import { chaqueTestSurUnAppareilNeuf, taper } from './protectionDEssai';
 import { lignes, relais } from './salonDEssai';
@@ -25,9 +25,11 @@ async function echouer(faire: () => Promise<unknown>) {
 async function ecrireDans(id: string, quoi: string) {
   const ici = app.jeu;
   await app.ouvrirJeu(id);
+  await retenu();
   categorie(quoi);
   await app.ecrireMaintenant();
   await app.ouvrirJeu(ici);
+  await retenu();
   await rendu();
 }
 
@@ -64,9 +66,11 @@ describe('[niveau 4] #927 · second tour', () => {
     expect(app.jeux.map((j) => j.id).sort()).toEqual([...connus, arrive].sort());
     for (const [id, quoi] of [[connus[1]!, 'un'], [connus[2]!, 'deux']] as const) {
       expect(await app.ouvrirJeu(id)).toBe(true);
+      await retenu();
       expect(app.ledger.categories.map((c) => c.id)).toContain(quoi);
     }
     await app.ouvrirJeu(arrive);
+    await retenu();
     expect(lignes(app.store)).toEqual(lignes(a));
   });
 

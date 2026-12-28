@@ -305,7 +305,7 @@ describe('[niveau 0] #923 · I7 · ce que lisent le radié, l’assistant et le 
     accordes(a, z);
     expect([gardees(z), JSON.stringify(z.instanceState()).includes(k), datasetKeys(z).length]).toEqual([[], false, 1]);
     const { hote, nouveau } = await relier(b, z);
-    for (const r of [hote, nouveau]) expect(dit(r)).toMatch(/assistant a la nouvelle clé/);
+    for (const r of [hote, nouveau]) expect(dit(r)).toMatch(/LLM a la nouvelle clé/);
     expect([cle(b), needsNewInvitation(b)]).toEqual([k, false]);
   });
 
