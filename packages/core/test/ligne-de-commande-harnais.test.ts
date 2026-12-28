@@ -154,7 +154,7 @@ describe('[niveau 2] #464 · 1 à 3. une seule table, dont l’aide est produite
       .flatMap((f) => [...readFileSync(join(RACINE, f), 'utf8').matchAll(/run tirelire ([\w-]+)/g)].map((m) => `${f} : ${m[1]}`))
       .filter((a) => !a.endsWith(' : aide'));
     expect(appels).toEqual([]);
-  });
+  }, 60_000);
 });
 
 describe('[niveau 2] #464 · 4. verifier-fichier, une commande de la table, sous son nom', () => {

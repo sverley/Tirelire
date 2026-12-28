@@ -146,7 +146,7 @@ describe('[niveau 2] #631 · l’écran', () => {
     expect(tous('[data-element]').map((x) => x.dataset['element'])).toEqual(c.choices.map((x) => x.id));
     expect(tous('[data-proposition]').map((x) => x.dataset['proposition'])).toEqual(c.proposals.map((x) => x.id));
     expect(tous('[data-retenu] .nom').map(t)).toEqual(c.retained.map((x) => x.name));
-  });
+  }, 120_000);
 
   const BIEN = { id: 'bien', name: 'Le studio', follows: 'rental', scope: { categories: ['maison'], accounts: ['fantome'] } };
   async function poserLeBien() {

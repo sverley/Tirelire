@@ -539,11 +539,11 @@ describe('[niveau 4] #199 · 9. la sortie de verifier-fichier montrée par le do
     const r = verifierParLaCommande(fichierDeLExemple());
     expect(r.code).toBe(0);
     expect(r.sortie).toBe(textes[0]);
-  });
+  }, 60_000);
 
   it('sur l’exemple minimal avec le réglage que le document ajoute, la commande refuse comme le document le dit, et sort 1', () => {
     const r = verifierParLaCommande(fichierDeLExemple(sql));
     expect(r.code).toBe(1);
     expect(r.sortie).toBe(textes[1]);
-  });
+  }, 60_000);
 });

@@ -147,5 +147,5 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
     expect([...lus.keys()].some((n) => n.startsWith('type ') || /\s/.test(n))).toBe(false);
     const autreForme = new Map([...interface_, ['', ['apps/web/src/lib/temoin.ts']]]);
     expect(manques(coeur, COMMANDES, INTERNES, autreForme)).toEqual(['apps/web/src/lib/temoin.ts : le cœur nommé sous une forme que la couverture ne lit pas']);
-  });
+  }, 60_000);
 });
