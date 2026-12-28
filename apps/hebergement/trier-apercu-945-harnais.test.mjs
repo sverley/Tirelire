@@ -1,4 +1,5 @@
-// Ce qu'un aperçu dépose de l'archive de sa PR (#945) : `trier-apercu.sh`, joué hors ligne sur des
+// Harnais d'audit de #945, hors registre : niveaux 0, 2 et 4. Tests du codeur retenus et complétés.
+// Ce qu'un aperçu dépose de l'archive de sa PR : `trier-apercu.sh`, joué hors ligne sur des
 // archives inventées et sur le site réellement assemblé. Le dépôt lui-même se joue contre un vrai serveur
 // FTP local, sauté si `lftp` ou `pyftpdlib` manquent, sauf avec `TIRELIRE_STRICT` (#59).
 import assert from 'node:assert/strict';
@@ -68,7 +69,7 @@ function trierAvec(ajouts, preparer = () => {}) {
 
 const fichiers = (d) => readdirSync(d, { recursive: true }).filter((f) => statSync(path.join(d, f)).isFile()).sort();
 
-describe('[niveau 4] #945 · un aperçu ne dépose aucun fichier exécuté par le serveur venu de la PR', () => {
+describe('[niveau 0] #945 · un aperçu ne dépose aucun fichier exécuté par le serveur venu de la PR', () => {
   test('le PHP et les réglages modifiés par la PR sont remplacés par ceux de main, le reste passe tel quel', () => {
     const { code, erreur, site } = trierAvec({});
     assert.equal(code, 0, erreur);
@@ -87,7 +88,7 @@ describe('[niveau 4] #945 · un aperçu ne dépose aucun fichier exécuté par l
     ...['assets/porte.php', 'porte.PHP', 'porte.phtml', 'porte.phar', 'porte.cgi', 'porte.php.', 'assets/relais.php', 'relais.config.php'],
     ...['.user.ini', 'assets/.user.ini', 'assets/.htaccess', 'assets/.ovhconfig', '.cache.js'],
     ...['donnees/salon.jsonl', 'note.txt', 'LICENSE'],
-    ...['x.php.js', 'x.PHP5.min.js', 'assets/x.phtml.css', 'x.cgi.html'],
+    ...['x.php.js', 'x.PHP5.min.js', 'assets/x.phtml.css', 'x.cgi.html', 'Relais.php', 'donnees/relais.php', 'donnees/.user.ini'],
   ].map((f) => [f, f]);
   REFUSES.push(['porte.php/index.html', 'porte.php'], ['.cache/index.js', '.cache']);
   for (const [f, nomme] of REFUSES) {
@@ -113,35 +114,6 @@ describe('[niveau 4] #945 · un aperçu ne dépose aucun fichier exécuté par l
     const faux = path.join(nouveauBac(), 'faux.zip');
     writeFileSync(faux, 'rien');
     assert.equal(trier(faux).code, 1);
-  });
-
-  test('un nom qui porte un retour à la ligne n’écrit pas de ligne à lui dans le journal', () => {
-    const { code, erreur } = trierAvec({ 'a\n::warning::b.php': 'x' });
-    assert.equal(code, 1);
-    assert.doesNotMatch(erreur, /^::/m);
-  });
-
-  test('le site réellement assemblé passe', { timeout: 300_000 }, () => {
-    // Une copie du dépôt : l'assemblage écrit dans `dist/`.
-    const copie = nouveauBac();
-    const suivis = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: RACINE, encoding: 'utf8', maxBuffer: 1 << 26 });
-    for (const f of suivis.split('\0').filter((f) => f && existsSync(path.join(RACINE, f)))) {
-      mkdirSync(path.dirname(path.join(copie, f)), { recursive: true });
-      copyFileSync(path.join(RACINE, f), path.join(copie, f));
-    }
-    for (const d of ['.', 'apps/web', 'packages/core']) symlinkSync(path.join(RACINE, d, 'node_modules'), path.join(copie, d, 'node_modules'));
-    const commit = 'a'.repeat(40);
-    const r = spawnSync('node', ['assembler.mjs'], {
-      cwd: path.join(copie, 'apps/hebergement'),
-      env: { ...process.env, NODE_OPTIONS: '', TIRELIRE_BASE: '/pr-12/', TIRELIRE_COMMIT: commit },
-      encoding: 'utf8',
-    });
-    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
-    const { code, erreur, site } = trier(path.join(copie, 'apps/hebergement/tirelire-hebergement.zip'));
-    assert.equal(code, 0, erreur);
-    assert.deepEqual(fichiers(site), fichiers(path.join(copie, 'apps/hebergement/dist')));
-    assert.match(readFileSync(path.join(site, 'index.html'), 'utf8'), new RegExp(`tirelire-commit" content="${commit}"`));
-    for (const f of SERVEUR) assert.equal(readFileSync(path.join(site, f), 'utf8'), lireDuServeur(f), f);
   });
 
   test('trié puis déposé, l’aperçu sert le relais de main, même sur celui qu’une PR y avait posé', { skip: !strict && raison }, async () => {
@@ -186,5 +158,38 @@ describe('[niveau 4] #945 · un aperçu ne dépose aucun fichier exécuté par l
     assert.ok(tri > 0 && depot > tri, 'le dépôt de l’aperçu n’est pas précédé du tri');
     assert.match(yaml, /site="\$RUNNER_TEMP\/site"/);
     assert.doesNotMatch(yaml, /\bunzip\b/, 'l’archive de la PR s’ouvre hors du tri');
+  });
+});
+
+describe('[niveau 2] #945 · un aperçu ordinaire se dépose comme avant', () => {
+  test('le site réellement assemblé passe', { timeout: 300_000 }, () => {
+    // Une copie du dépôt : l'assemblage écrit dans `dist/`.
+    const copie = nouveauBac();
+    const suivis = execFileSync('git', ['ls-files', '-co', '--exclude-standard', '-z'], { cwd: RACINE, encoding: 'utf8', maxBuffer: 1 << 26 });
+    for (const f of suivis.split('\0').filter((f) => f && existsSync(path.join(RACINE, f)))) {
+      mkdirSync(path.dirname(path.join(copie, f)), { recursive: true });
+      copyFileSync(path.join(RACINE, f), path.join(copie, f));
+    }
+    for (const d of ['.', 'apps/web', 'packages/core']) symlinkSync(path.join(RACINE, d, 'node_modules'), path.join(copie, d, 'node_modules'));
+    const commit = 'a'.repeat(40);
+    const r = spawnSync('node', ['assembler.mjs'], {
+      cwd: path.join(copie, 'apps/hebergement'),
+      env: { ...process.env, NODE_OPTIONS: '', TIRELIRE_BASE: '/pr-12/', TIRELIRE_COMMIT: commit },
+      encoding: 'utf8',
+    });
+    assert.equal(r.status, 0, `${r.stdout}${r.stderr}`);
+    const { code, erreur, site } = trier(path.join(copie, 'apps/hebergement/tirelire-hebergement.zip'));
+    assert.equal(code, 0, erreur);
+    assert.deepEqual(fichiers(site), fichiers(path.join(copie, 'apps/hebergement/dist')));
+    assert.match(readFileSync(path.join(site, 'index.html'), 'utf8'), new RegExp(`tirelire-commit" content="${commit}"`));
+    for (const f of SERVEUR) assert.equal(readFileSync(path.join(site, f), 'utf8'), lireDuServeur(f), f);
+  });
+});
+
+describe('[niveau 4] #945 · le journal du tri', () => {
+  test('un nom qui porte un retour à la ligne n’écrit pas de ligne à lui dans le journal', () => {
+    const { code, erreur } = trierAvec({ 'a\n::warning::b.php': 'x' });
+    assert.equal(code, 1);
+    assert.doesNotMatch(erreur, /^::/m);
   });
 });

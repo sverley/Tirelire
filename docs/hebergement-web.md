@@ -30,7 +30,7 @@ Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
 | `verifier.sh` | vérifie un site en ligne (accueil, relais, protections, commit servi) ; la CI de production publie son diagnostic |
 | `apercu.sh` | l'instance de recette : aperçu d'une PR, déposé dans `<dossier>/pr-<numéro>` et retiré à la fermeture ; à sa racine, la version de développement |
 | `trier-apercu.sh` | ce qu'un aperçu dépose de l'archive de sa PR : ses fichiers statiques, avec le relais et les réglages du serveur de `main` (#945) |
-| `trier-apercu.test.mjs` | vérifie ce tri, sur des archives inventées et sur le site réellement assemblé |
+| `trier-apercu-945-harnais.test.mjs` | vérifie ce tri, sur des archives inventées et sur le site réellement assemblé |
 | `case-apercu.sh` | la case de l'aperçu dans la description d'une PR : son état, et ce qu'elle dit du commit en ligne (#175) |
 
 ## Installer
