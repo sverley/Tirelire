@@ -14,7 +14,7 @@ import * as coeur from '../src/index.js';
 import { exampleLedger, LedgerStore, openSealedFile, readFileKind, sealFile, type FileKey, type SealedFileRefused } from '../src/index.js';
 import * as schema from '../src/schema.js';
 import { AUTRE_JEU, autreCode, change, CLAIR, code, gate, jeu, octets, passkey, raison, TOUTES } from './fichier-chiffre-940-essai.js';
-import { PUBLIES } from './formats-publies/publies.js';
+import { PUBLIES, type Publies } from './formats-publies/publies.js';
 import { recevoirLePaquet } from './formats-publies/paquet.js';
 import { FICHIERS, fichierDe, surLeDisque, verifierLesReferences, type Code, type Lecteur } from './formats-publies/verifier.js';
 
@@ -120,13 +120,18 @@ describe('[niveau 2] #940 · les cas d’un fichier chiffré', () => {
     expect(PUBLIES.versions.filter((v) => ['v0.0', 'v0.1', 'v0.2', 'v0.3', 'v0.4', 'v0.5'].includes(v.nom)).map((v) => v.enveloppe)).toEqual(Array.from({ length: 6 }, () => undefined));
     const verifier = (lecteur = surLeDisque, publies = PUBLIES) => verifierLesReferences(ICI, sqlJs, { publies, lecteur });
     expect(await verifier()).toEqual([]);
-    // Rien ne l'a encore publiée : elle peut se réécrire, pas manquer.
+    // Tant qu'aucune version ne l'a publiée : elle peut se réécrire, pas manquer.
+    const sans: Publies = {
+      ...PUBLIES,
+      versions: PUBLIES.versions.filter((v) => v.enveloppe === undefined),
+      empreintes: Object.fromEntries(Object.entries(PUBLIES.empreintes).filter(([nom]) => !nom.startsWith('enveloppe-'))),
+    };
     const reecrite = octets(`${new TextDecoder().decode(surLeDisque('enveloppe-1/jeu.tirelire'))} `);
-    expect(await verifier(avec({ 'enveloppe-1/jeu.tirelire': reecrite }))).toEqual([]);
-    expect(await verifier(avec({ 'enveloppe-1/jeu.tirelire': undefined }))).toEqual([expect.stringMatching(/enveloppe-1\/jeu\.tirelire manque : SEALED_FILE_VERSION/)]);
-    const publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.6', fichier: 17, budget: 11, enveloppe: 1 }] };
+    expect(await verifier(avec({ 'enveloppe-1/jeu.tirelire': reecrite }), sans)).toEqual([]);
+    expect(await verifier(avec({ 'enveloppe-1/jeu.tirelire': undefined }), sans)).toEqual([expect.stringMatching(/enveloppe-1\/jeu\.tirelire manque : SEALED_FILE_VERSION/)]);
+    const publies = { ...sans, versions: [...sans.versions, { nom: 'v0.6', fichier: 17, budget: 11, enveloppe: 1 }] };
     expect(await verifier(surLeDisque, publies)).toEqual(FICHIERS.enveloppe.map((f) => expect.stringContaining(`enveloppe-1/${f} n’a pas d’empreinte : la v0.6`)));
-    const empreintes = { ...PUBLIES.empreintes, ...Object.fromEntries(FICHIERS.enveloppe.map((f) => [`enveloppe-1/${f}`, createHash('sha256').update(surLeDisque(`enveloppe-1/${f}`)!).digest('hex')])) };
+    const empreintes = { ...sans.empreintes, ...Object.fromEntries(FICHIERS.enveloppe.map((f) => [`enveloppe-1/${f}`, createHash('sha256').update(surLeDisque(`enveloppe-1/${f}`)!).digest('hex')])) };
     expect(await verifier(surLeDisque, { ...publies, empreintes })).toEqual([]);
     expect(await verifier(avec({ 'enveloppe-1/jeu.tirelire': reecrite }), { ...publies, empreintes })).toEqual([expect.stringContaining('enveloppe-1/jeu.tirelire a changé')]);
   }, 60_000);
