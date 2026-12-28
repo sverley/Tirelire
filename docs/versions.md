@@ -133,7 +133,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      chiffrés, au cœur et par la ligne de commande (`packages/core/test/fichier-chiffre-940-harnais.test.ts`,
      au registre sous I7, C8 et I12) et par l'application
      (`apps/web/test/fichiers-chiffres-905-harnais.test.ts`, au registre sous I7, C5 et C8), et celui de la page qui se
-     verrouille et de la protection refaite (`apps/web/test/verrouiller-906-harnais.test.ts`, au registre sous I7, C4 et C5) ; ceux des appareils et des LLM de confiance :
+     verrouille et de la protection refaite (`apps/web/test/verrouiller-906-harnais.test.ts`, au registre sous I7, C4 et C5), et celui de l'appareil sans
+     chiffrement (`apps/web/test/sans-chiffrement-983-harnais.test.ts`, au registre sous I7, I12, C4 et C5) ; ceux des appareils et des LLM de confiance :
      entrer (`packages/core/test/entree-933-harnais.test.ts` et
      `packages/core/test/entree-933-document-harnais.test.ts`, au registre sous I7, I8 et C8), radier
      (`packages/core/test/radier-923-harnais.test.ts` et

@@ -1,14 +1,14 @@
 /**
- * Se passer de protection (#983), dans un vrai navigateur, de bout en bout, sur les données de l'exemple (D108) : sans chiffrement,
+ * Harnais d'audit de #983, dans le navigateur, hors registre. Se servir de Tirelire sans chiffrement, dans un vrai navigateur, de bout en bout, sur les données de l'exemple (D108) : sans chiffrement,
  * recharger, protéger depuis Réglages, retirer, recharger. Le stockage est en clair, chiffré, puis en clair, et les soldes ne bougent
- * pas. Le reste est dans `../sans-chiffrement-983*.test.ts`, sans navigateur. Données inventées (D84).
+ * pas. Le reste est dans `../sans-chiffrement-983*harnais.test.ts`, sans navigateur. Données inventées (D84).
  */
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { navigateur, ouvrirLeSite, type Site } from '../harnais';
 import { stockageBrut } from './garde';
 
-describe.skipIf(!navigateur)('[niveau 4] #983 · sans chiffrement, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 2] #983 · sans chiffrement, dans le navigateur', () => {
   let site: Site;
   let chrome: Browser;
   beforeAll(async () => {

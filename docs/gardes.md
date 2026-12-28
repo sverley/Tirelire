@@ -443,6 +443,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   cet instant ; un autre profil, ou un profil effacé, ne laisse rien voir du premier ; refaite, l'ancienne passkey et l'ancien code n'ouvrent
   plus l'appareil, et aucun secret n'est gardé en clair ni ne passe entre deux pages (D107, #906).
   Témoin rouge : « témoin rouge · une page dont le délai est écoulé et qui montre encore ses réglages »
+- **Harnais** · `apps/web/test/sans-chiffrement-983-harnais.test.ts` — « [niveau 0] I7 · #983 · sans ce choix, rien ne s’ouvre, ne s’écrit ni ne sort en clair » :
+  se servir de l'appareil sans chiffrement se choisit ; le choix refusé par le navigateur, ou devancé par une autre page qui protège, rien ne s'ouvre ; une clé
+  de profil absente ou abîmée ne le vaut jamais, et un appareil protégé n'enregistre aucun fichier en clair ; protégé depuis une autre page, plus rien n'y
+  reste en clair ; des données retrouvées par une passkey ne laissent ni profil ni secret (D107, #983).
+  Témoin rouge : « témoin rouge · un appareil protégé qui garde encore un jeu en clair »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
@@ -791,6 +796,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   clair ; sinon, ou donnés l'un pour l'autre, ou comme fichier de travail, ils se refusent en disant quoi faire ; le fichier
   chiffré ne change pas d'un octet (D105, D107, #940).
   Témoin rouge : « témoin rouge · un fichier chiffré qui rend un autre jeu que le fichier en clair »
+- **Harnais** · `apps/web/test/sans-chiffrement-983-harnais.test.ts` — « [niveau 1] C5 · I12 · #983 · une copie en clair se rouvre partout » :
+  d'un appareil sans chiffrement, une copie sort en clair, se rouvre avec tout, et la ligne de commande y lit les soldes, le plan et les opérations de la
+  référence publiée (D107, #983).
+  Témoin rouge : « témoin rouge · une copie qui resterait chiffrée »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun
@@ -932,6 +941,11 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
   nouveau si le navigateur a tout effacé ; refusée ou devancée par une autre page, l'ancienne protection vaut entière, et une page
   restée ouverte ne la remet jamais (D107, #906).
   Témoin rouge : « témoin rouge · une protection refaite en deux écritures, interrompue entre les deux »
+- **Harnais** · `apps/web/test/sans-chiffrement-983-harnais.test.ts` — « [niveau 0] C4 · #983 · choisir, protéger et retirer ne perdent aucune donnée ni saisie » :
+  choisir de se passer de chiffrement ne change pas un octet, format plus ancien et saisie à l'abri compris ; protéger ensuite, retirer le chiffrement, puis
+  protéger de nouveau gardent chaque jeu, ses saisies à l'abri, son identité et son groupe ; refusé à n'importe quelle écriture, devant un jeu abîmé, des données en
+  clair à côté ou une page figée, rien ne change ; une autre page enregistre d'abord, puis n'écrit plus sous l'ancien profil (D107, #983).
+  Témoin rouge : « témoin rouge · un retrait qui perd le jeu qui n’était pas ouvert »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater
@@ -964,6 +978,10 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packa
   qui l'a enregistrée, avec les mêmes données ; celle d'avant de protéger s'ouvre par le code et la passkey reçus, même si une autre page a protégé
   l'appareil ; l'écran du code et l'écran verrouillé disent ce qui ouvre une copie (D107, #905).
   Témoin rouge : « témoin rouge · une copie que le code reçu n’ouvre pas »
+- **Harnais** · `apps/web/test/sans-chiffrement-983-harnais.test.ts` — « [niveau 1] C5 · I12 · #983 · une copie en clair se rouvre partout » :
+  d'un appareil sans chiffrement, une copie sort en clair, se rouvre avec tout, et la ligne de commande y lit les soldes, le plan et les opérations de la
+  référence publiée (D107, #983).
+  Témoin rouge : « témoin rouge · une copie qui resterait chiffrée »
 - **Harnais** · `apps/web/test/verrouiller-906-harnais.test.ts` — « [niveau 1] C5 · #906 · les fichiers d’avant et d’après s’ouvrent par ce que l’écran en dit » :
   la protection refaite, un fichier d'après s'ouvre par les nouveaux et plus par les anciens ; un fichier d'avant s'ouvre ici sans rien demander,
   même après deux fois, et ailleurs par les anciens ; clés gardées ou protection abîmées, un fichier s'enregistre encore (D107, #906).
