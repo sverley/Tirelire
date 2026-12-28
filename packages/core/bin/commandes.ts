@@ -8565,13 +8565,13 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'series-reperees',
     portee: { dit: 'Les dépenses et revenus réguliers repérés dans les opérations, à garder comme flux prévus' },
     rend:
-      'les séries que le Bilan propose dans « À ajuster » (#458, #473), dans son ordre, dans « series » : pour chacune, « key », ce qui l’identifie tant que ses opérations ne changent pas, « flow », le flux qu’elle propose, celui que le panneau du Bilan montre pour la garder, et « operationIds », ses opérations ; « stopped » : à part, les séries arrêtées que le Bilan propose (#532), dans son ordre, chacune avec les mêmes champs, son flux portant pour date de fin (« activeTo ») sa fin présumée, la plus tardive de la date de sa dernière opération et de celle de l’occurrence qu’elle réalise ; « history », la profondeur de l’historique importé : « first », sa première date, « last », sa dernière, et « tooShortFor », les rythmes pour lesquels il est trop court (weekly, monthly, quarterly, yearly). Garder une série, c’est faire-flux sur ses opérations ; l’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
+      'les séries que le Bilan propose dans « À ajuster » (#458, #473), dans son ordre, dans « series » : pour chacune, « key », ce qui l’identifie tant que ses opérations ne changent pas, « flow », le flux qu’elle propose, celui que le panneau du Bilan montre pour la garder, « operationIds », ses opérations, et « deviations », ses écarts isolés (#953), vide sans écart, chacun avec son opération (« operationId »), sa date et son montant, et, selon le cas, « expectedDate », la date attendue, quand elle tombe hors de la tolérance de la série, et « usualAmount », le montant habituel, quand elle en porte un autre ; « stopped » : à part, les séries arrêtées que le Bilan propose (#532), dans son ordre, chacune avec les mêmes champs, son flux portant pour date de fin (« activeTo ») sa fin présumée, la plus tardive de la date de sa dernière opération et de celle de l’occurrence qu’elle réalise ; « history », la profondeur de l’historique importé : « first », sa première date, « last », sa dernière, et « tooShortFor », les rythmes pour lesquels il est trop court (weekly, monthly, quarterly, yearly). Garder une série, c’est faire-flux sur ses opérations ; l’écarter ne s’enregistre pas. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readDetectedSeries, seriesKey],
     lancer: lecture([], ({ ledger }, _lu, today) => {
       const r = readDetectedSeries(ledger, today);
-      const rendue = (s: (typeof r.series)[number]) => ({ key: seriesKey(s), flow: s.flow, operationIds: s.operations.map((o) => o.id) });
+      const rendue = (s: (typeof r.series)[number]) => ({ key: seriesKey(s), flow: s.flow, operationIds: s.operations.map((o) => o.id), deviations: s.deviations.map(({ operation: o, ...d }) => ({ operationId: o.id, date: o.date, amount: o.amount, ...d })) });
       return {
         series: r.series.map(rendue),
         stopped: r.stopped.map(rendue),
@@ -8943,7 +8943,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.smoothingPartsIn, coeur.rolloversWith, coeur.sameRollover, coeur.sameRollovers, coeur.askedRollover, coeur.wipesDeficit, coeur.deficitWiped, coeur.spentInPeriod, coeur.tirelireComponents, coeur.tirelireTimeline,
       coeur.unallocatedAmount, coeur.wantedComponents, coeur.differenceVide, coeur.etatLuDuProjet, coeur.ecrituresDesAutomatismes,
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
-      coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation,
+      coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.isCardOperation, coeur.isCardLabel,
       coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.readFieldPatterns, coeur.transferOrderPattern, coeur.transfersOrderPattern, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
       coeur.parseCsv, coeur.lireCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,

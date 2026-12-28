@@ -316,8 +316,20 @@ export function readFieldPatterns(op: Operation): FieldPatterns {
   return out;
 }
 
-/** Point 4 : une opération par carte — son libellé de la banque commence par « CARTE » ou « CB ». */
+/** « CARTE » ou « CB » en tête, précédé ou non de « PAIEMENT », « ACHAT » ou « FACTURE », avec ou sans « PAR » ; ni « CARTEL », ni « PRLV COTISATION CARTE ». */
+const CARTE_EN_TETE = /^\s*(?:(?:PAIEMENT|ACHAT|FACTURE)\s+(?:PAR\s+)?)?(?:CARTE|CB)(?![A-Z])/;
+
+/**
+ * Une opération par carte (#953, point 7) : son libellé, ou son libellé complet, commence comme la banque l'écrit d'un
+ * paiement par carte — un relevé peut donner un libellé court, et celui de la banque à part. Elle ne tient lieu
+ * d'aucune occurrence, et ne fait une série hebdomadaire qu'à neuf. La règle du même montant lit `isCardLabel`.
+ */
 export function isCardOperation(op: Operation): boolean {
+  return CARTE_EN_TETE.test(upper(op.label)) || (!!op.details && CARTE_EN_TETE.test(upper(op.details)));
+}
+
+/** Une opération que son seul libellé dit par carte, commençant par « CARTE » ou « CB » : elle ne fonde une série qu'avec celles du même montant (#511, D95). */
+export function isCardLabel(op: Operation): boolean {
   return /^\s*(?:CARTE|CB)(?![A-Z])/.test(upper(op.label));
 }
 

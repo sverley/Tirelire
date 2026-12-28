@@ -253,7 +253,7 @@ describe('[niveau 2] #456 · 3. la périodicité proposée par constat', () => {
   });
 
   it('fondé par une série, le flux en prend le rythme et la fenêtre ; sans série, rythme inconnu et 5 jours ; un ordre, mensuel', () => {
-    const hebdo = avec(comptes(), ...['2026-03-02', '2026-03-09', '2026-03-16'].map((d, i) => op(`h${i}`, d, 'CARTE X1234 BOULANGERIE DUPAIN', -euros(12))));
+    const hebdo = avec(comptes(), ...['2026-03-02', '2026-03-09', '2026-03-16'].map((d, i) => op(`h${i}`, d, 'PRLV BOULANGERIE DUPAIN', -euros(12))));
     const f = proposer(hebdo, ['h1'])!.flow;
     expect([f.periodicity, f.dateWindowDays]).toEqual([{ interval: 1, unit: 'week', anchorDate: '2026-03-02' }, 1]);
     const seule = proposer(avec(comptes(), op('a', '2026-03-05', EDF, -euros(80))), ['a'])!.flow;
@@ -334,11 +334,10 @@ function paies(): Ledger {
 }
 
 describe('[niveau 2] #456 · 6. les occurrences', () => {
-  it('la série interrompue : le flux de la première reconnaît, avant comme après, ce qui tombe sur ses dates ; la paie du 19 décembre n’en est pas', () => {
+  it('la série que coupe un intrus : son flux reconnaît, avant comme après, ce qui tombe sur ses dates ; la paie du 19 décembre en est l’écart (#953)', () => {
     const l = paies();
     expect(detectSeries(l, LECTURE).map((s) => ids(s.operations))).toEqual([
-      ['p2', 'p3', 'p4', 'p5'],
-      ['p7', 'p8', 'p9'],
+      ['p2', 'p3', 'p4', 'p5', 'p6', 'p7', 'p8', 'p9'],
     ]);
     const { flow } = proposer(l, ['p3'])!;
     const occ = historyOccurrences(l, flow, ['p3']);
