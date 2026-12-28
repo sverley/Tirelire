@@ -11,7 +11,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, groupNeededText, knownPeers, makeBundleFile, FORMAT_11_ORIGIN, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
+  import { bundleFileName, groupNeededText, knownPeers, llmReceiptText, llmSetAsideText, makeBundleFile, FORMAT_11_ORIGIN, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -50,8 +50,9 @@
       app.reload();
       app.noteSynchronisation('paquet');
       app.showConflicts(r.conflicts);
+      app.noteLlm(r);
       app.noteClock(r.site, r.clockAhead);
-      msg = `Paquet de ${r.name ?? r.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.`;
+      msg = `Paquet de ${r.name ?? r.site} : ${r.applied} lignes mises à jour, ${r.ignored} déjà connues, ${r.stale} plus anciennes que les nôtres${r.conflicts.length ? `, ${r.conflicts.length} modifiées des deux côtés (voir Synchronisation)` : ''}.${(r.assistants ?? []).map((a) => ` ${llmReceiptText(a)}`).join('')}${r.setAside ? ` ${llmSetAsideText(r.setAside)}` : ''}${r.assistants ? ' Voyez lesquelles dans Synchronisation.' : ''}`;
       if (quitte) app.direLaFin(msg);
     } catch (err) {
       if (err instanceof LectureInterrompue && app.aLire) return; // un autre paquet attend à sa place, et le message en parle

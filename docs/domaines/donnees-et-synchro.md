@@ -27,6 +27,10 @@ les autres appareils l'apprennent à l'écran, là où cela se défait. Cela vau
 gestionnaire où elle se synchronise, entre. Radier un appareil demande donc s'il peut encore en donner une. Elle ne vaut que pour l'adresse où elle a été créée ;
 elle ne retrouve rien d'un jeu sans relais, ni quand aucun appareil ne s'est synchronisé depuis 90 jours : ce n'est pas une sauvegarde (C5).
 
+**Un LLM dans le groupe** (D100, D105, #926). Il entre approuvé, comme un LLM, et modifie sans accord sur un appareil ; ce qui le borne vient après : chaque
+réception dit ce qu'il a changé, on y revient pendant 90 jours, on le radie. Cela ne reprend rien de ce qu'il a lu, que son fournisseur et la conversation
+gardent, et ne vaut que s'il est entré par « Autoriser un LLM » : approuvé comme un appareil, ce qu'il écrit ne se distingue pas de ce qu'écrit l'utilisateur.
+
 **La protection de l'appareil** est dans D107. Elle se fait au premier lancement, et chaque
 chargement de la page demande la passkey ou le code, comme un délai sans geste ; les fichiers que l'application enregistre sont chiffrés.
 Elle vise un appareil volé, éteint ou verrouillé, et un profil de navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
@@ -53,7 +57,7 @@ se rencontrent.
 
 > Il faut chercher la bonne solution en comparant et en se projetant sur un usage de 2 modification du plan par ans, un import par mois des opérations avec les classifications et un calcul des écarts et virements à réaliser (sans écriture je pense). Et une synchronisation ou 2 par mois entre 2 ou 3 appareils
 
-Un foyer partage la clé ; ses appareils sont égaux : chacun approuve et radie (#921). Un assistant approuvé, lui, n'est
+Un foyer partage la clé ; ses appareils sont égaux : chacun approuve et radie (#921). Un LLM autorisé, lui, n'est
 pas leur égal : il modifie, mais ne fait entrer ni ne radie personne, et chaque appareil peut revenir sur ce qu'il a changé
 (`docs/synchronisation.md`). Le 30 septembre 2026 (#291), des
 groupes différents — un couple, une colocation, des amis en vacances —, chacun avec ses clés, et un

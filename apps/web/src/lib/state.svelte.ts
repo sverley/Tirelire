@@ -3,6 +3,7 @@
  * la date de calcul, et le plan dérivé.
  */
 import {
+  addReceipts,
   computePlan,
   datasetFileKeys,
   datasetOpeningKeys,
@@ -97,7 +98,7 @@ import {
   writeEcriture,
   reportPatterns,
 } from '@tirelire/core';
-import type { LedgerKey } from '@tirelire/core';
+import type { AssistantReceipt, LedgerKey } from '@tirelire/core';
 import { flushSync, tick } from 'svelte';
 import {
   brouillonDeLEcran,
@@ -138,6 +139,13 @@ import { adressePorteUnBudget, budgetDeLAdresse } from './importBudget';
 import { adresseDeLApplication, adressePorteUneInvitation } from './invitation';
 import { perimerLesAdresses } from './retourNavigateur';
 import { nomDeLAppareil } from './nomDeLAppareil';
+
+/** Ce que des réceptions ont apporté de LLM, et que l'utilisateur n'a pas encore vu (#926). */
+export interface LlmRecu {
+  receipts: AssistantReceipt[];
+  setAside: number;
+}
+const RIEN_D_UN_LLM: LlmRecu = { receipts: [], setAside: 0 };
 import { Conversation } from './conversation.svelte';
 import { propositionsEcartees } from './propositionsEcartees.svelte';
 import { seriesEcartees } from './seriesEcartees.svelte';
@@ -240,6 +248,10 @@ class AppState {
    * ne vit que le temps de la session.
    */
   conflicts = $state<Conflict[]>([]);
+  /** Ce que chaque LLM a changé dans ce qui a été reçu, et combien de lignes en ont été écartées (#926) : comme les conflits, le temps de la session. */
+  llmRecu = $state.raw<LlmRecu>(RIEN_D_UN_LLM);
+  /** Le LLM dont on demande ce qu'il a changé, d'un signal : Synchronisation l'ouvre dans la liste. */
+  llmAMontrer = $state<string | undefined>(undefined);
   /**
    * Les lignes modifiées des deux côtés qu'un échange a reçues, et n'écrit pas avant « Continuer » (#224). Elles ne
    * sont gardées nulle part : l'échange interrompu, le suivant les retrouve.
@@ -1433,6 +1445,7 @@ class AppState {
     if (!this.tient(store)) return;
     this.reload();
     this.showConflicts(lu.conflicts);
+    this.noteLlm(lu);
     for (const h of lu.heard) this.noteClock(h.site, h.clockAhead);
   }
 
@@ -1449,6 +1462,16 @@ class AppState {
   /** Montre les conflits qu'une synchronisation vient de rendre. */
   showConflicts(conflicts: Conflict[]): void {
     if (conflicts.length) this.conflicts = [...this.conflicts, ...conflicts];
+  }
+
+  /** Une réception vient d'apporter ce que des LLM ont changé, ou d'en écarter des lignes : cela s'ajoute à ce qui n'est pas encore vu. */
+  noteLlm({ assistants = [], setAside = 0 }: { assistants?: AssistantReceipt[]; setAside?: number }): void {
+    if (assistants.length || setAside) this.llmRecu = { receipts: addReceipts(this.llmRecu.receipts, assistants), setAside: this.llmRecu.setAside + setAside };
+  }
+
+  /** L'utilisateur l'a vu. */
+  dismissLlm(): void {
+    this.llmRecu = RIEN_D_UN_LLM;
   }
 
   /**
@@ -2069,6 +2092,8 @@ class AppState {
     this.asOf = todayISO();
     this.switchTab('plan');
     this.conflicts = [];
+    this.llmRecu = RIEN_D_UN_LLM;
+    this.llmAMontrer = undefined;
     this.aLire?.abandonner();
     this.finDeLEchange = '';
     this.clocksAhead = [];

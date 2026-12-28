@@ -69,8 +69,8 @@ son en-tête, et là seulement (D78).
   `chiffrement.ts` : les messages, les dépôts au relais, l'enveloppe chiffrée (`docs/synchronisation.md`).
 - **Le groupe** · `identite.ts`, `membres.ts`, `entree.ts`, `entree-passkey.ts`, `trousseau.ts`,
   `radier.ts`, `groupe.ts`, `avant-groupe.ts` : qui en est, y entrer, en sortir.
-- **Les assistants d'un groupe** · `assistants.ts`, `copie.ts`, `retour.ts` : ce qu'un LLM a changé, et le
-  retour en arrière.
+- **Les LLM d'un groupe** · `assistants.ts`, `copie.ts`, `retour.ts`, `llm.ts` : en autoriser un, ce qu'il a
+  changé, et le retour en arrière.
 - **La protection** · `cle-profil.ts`, `fichier-chiffre.ts` : la clé d'un profil, le code de secours, les
   fichiers enregistrés (`docs/format-fichier-chiffre.md`).
 - **Le copilote** · `copilote.ts` (D103) : la seule fonction qui parle au service que l'utilisateur
@@ -253,9 +253,10 @@ sans lui, ou restauré, donne une nouvelle instance (`instanceApresRemplacement`
 `sync.ts` : delta d'état par deux messages, `demande` et `lignes`, transport abstrait ; `depots.ts` : quand
 un relais les reçoit et les rend, ce qui s'applique, attend, se demande et se répond ; `relais.ts` : le client qui lui parle, pour l'application
 et pour la commande `synchroniser` ; sous l'enveloppe chiffrée
-d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) ou par une passkey (`trousseau.ts`, `entree-passkey.ts`), et que l'on quitte radié (`radier.ts`), où un assistant n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`) ; l'application et la ligne de commande passent
+d'`enveloppe.ts`, avec la clé du jeu, et signée (`identite.ts`, `membres.ts`), dans un groupe, où l'on entre par approbation (`entree.ts`, `relais-entree.ts`) ou par une passkey (`trousseau.ts`, `entree-passkey.ts`), et que l'on quitte radié (`radier.ts`), où un LLM n'est cru que de ce qu'il écrit (`assistants.ts`) et où l'on y revient (`copie.ts`, `retour.ts`, et `llm.ts` pour les mots) ; l'application et la ligne de commande passent
 toutes deux par `groupe.ts` (#941, #925), qui refuse d'échanger un jeu relié avant le groupe ; `AppareilsDuGroupe.svelte` montre la liste et radie, `Confirmer.svelte`
-demande la passkey ou le code avant d'approuver ou de radier ; `passkeyDIci.svelte.ts` fait entrer la passkey de l'appareil dans ses jeux reliés, et `arrivee.svelte.ts` les fait retrouver par elle (#927) ; fichier JSON, WebRTC,
+demande la passkey ou le code avant d'approuver ou de radier ; `RecuDUnLlm.svelte` dit ce qu'une réception apporte d'un LLM, `LignesChangees.svelte` le détail,
+`RetourEnArriere.svelte` le retour (#926) ; `passkeyDIci.svelte.ts` fait entrer la passkey de l'appareil dans ses jeux reliés, et `arrivee.svelte.ts` les fait retrouver par elle (#927) ; fichier JSON, WebRTC,
 relais Node (`apps/relay`) et relais PHP servi avec la PWA (`apps/hebergement`). Détail :
 `docs/synchronisation.md`.
 

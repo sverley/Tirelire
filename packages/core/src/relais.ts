@@ -7,6 +7,7 @@
  * arrête l'échange avant que rien n'en soit écrit.
  */
 import { waitingField } from './assistants.js';
+import { addReceipts } from './copie.js';
 import { pendingKeyNotices, requireGroup } from './avant-groupe.js';
 import { nextDeposit, openDeposits, openQuittedDeposits, receiveDeposits, receiveQuittedDeposits, type DepositsResult, type QuittedResult } from './depots.js';
 import { hasDatasetKey, keyFingerprint, keyId, needsNewInvitation, openSigned, relayRoomAt, roomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
@@ -348,11 +349,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     total.asking.push(...r.asking);
     total.skipped += r.skipped;
     if (r.setAside) total.setAside = (total.setAside ?? 0) + r.setAside;
-    for (const a of r.assistants ?? []) {
-      const deja = (total.assistants ??= []).find((x) => x.id === a.id);
-      if (!deja) total.assistants.push({ ...a });
-      else for (const k of ['added', 'modified', 'deleted'] as const) deja[k] += a[k];
-    }
+    if (r.assistants) total.assistants = addReceipts(total.assistants ?? [], r.assistants);
     if (r.unknownAuthors) total.unknownAuthors = (total.unknownAuthors ?? 0) + r.unknownAuthors;
     total.keyReplaced = r.keyReplaced;
     total.tooRecent = r.tooRecent;
