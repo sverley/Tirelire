@@ -60,7 +60,7 @@
       {#if a.etape === 'cherche'}
         <h2 style="margin-top:0">Vos comptes se cherchent…</h2>
         <p style="margin-bottom:0;overflow-wrap:anywhere" role="status">Tirelire demande au relais {a.adresse} ce que votre passkey fait retrouver. Gardez cette page ouverte.</p>
-      {:else if a.etape === 'entre'}
+      {:else if a.etape === 'entree'}
         <h2 style="margin-top:0">Vos comptes arrivent…</h2>
         <p role="status">{a.compte.sur > 1 ? `${a.compte.sur} jeux de données sont retrouvés : le ${a.compte.rang === 1 ? '1er' : `${a.compte.rang}e`} arrive.` : 'Un jeu de données est retrouvé : il arrive.'} Gardez cette page ouverte.</p>
         {#if app.aLire && app.view !== 'sync'}<Conflits />{/if}

@@ -74,7 +74,7 @@ const IL_MANQUE = 'Le relais n’a plus toutes ces données : ouvrez Tirelire su
 
 export class Arrivee {
   /** Rien ; il cherche ; il entre ; ce qui est arrivé ; rien trouvé ; arrêté en chemin. */
-  etape = $state<'' | 'cherche' | 'entre' | 'fait' | 'rien' | 'interrompue'>('');
+  etape = $state<'' | 'cherche' | 'entree' | 'fait' | 'rien' | 'interrompue'>('');
   adresse = $state('');
   /** Combien de jeux sont trouvés, et le rang de celui où l'on entre. */
   compte = $state.raw({ rang: 0, sur: 0 });
@@ -196,7 +196,7 @@ export class Arrivee {
       signal.throwIfAborted();
       [this.statut, this.dit] = [trouve.status, trouve.text];
       if (trouve.status !== 'found') return void (this.etape = 'rien');
-      this.etape = 'entre';
+      this.etape = 'entree';
       // Le plus récemment servi d'abord : c'est lui qui prend la place du jeu ouvert, s'il est vierge.
       const jeux = [...trouve.datasets].sort((a, b) => ((a.lastDeposit ?? '') < (b.lastDeposit ?? '') ? 1 : -1));
       const commences = tenus.map(({ jeu, etat }) => ({ jeu, dataset: entreeInterrompue(etat) }));
