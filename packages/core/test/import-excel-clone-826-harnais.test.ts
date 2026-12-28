@@ -49,7 +49,7 @@ describe('[niveau 1] I12 · import d’un classeur par la ligne de commande du c
   beforeAll(() => {
     const p = clone('remplacer-donnees', 'b.sqlite', '--par-exemple');
     clone('remplacer-donnees', 'b.sqlite', '--par-exemple', '--valider', p.proposal);
-  });
+  }, 60_000);
 
   for (const ext of ['xlsx', 'xls'])
     for (const date1904 of [false, true]) {
@@ -66,6 +66,8 @@ describe('[niveau 1] I12 · import d’un classeur par la ligne de commande du c
       }, 60_000);
     }
 
+  // Délai (#946) : la ligne de commande est lancée trois fois ici, près de 1,8 s chacune sur la machine
+  // de l’audit du 27/12 ; 60 s couvrent une machine quatre fois plus lente.
   it('validée, l’opération est au fichier', () => {
     classeur('v.xlsx', [['Date', 'Libellé', 'Montant'], ['17/10/2026', 'CARTE VALIDEE INVENTEE', -7.25]]);
     const p = clone(...importer('v.xlsx'));

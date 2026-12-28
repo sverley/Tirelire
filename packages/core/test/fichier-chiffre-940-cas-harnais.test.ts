@@ -135,7 +135,7 @@ describe('[niveau 2] #940 · les cas d’un fichier chiffré', () => {
     const ignore = (chemin: string) => spawnSync('git', ['check-ignore', '--no-index', '-q', chemin], { cwd: resolve(import.meta.dirname, '../../..') }).status === 0;
     expect(['budget.tirelire', 'packages/core/test/mon-jeu.tirelire', 'apps/web/x.tirelire'].map(ignore)).toEqual([true, true, true]);
     expect(ignore('packages/core/test/formats-publies/enveloppe-1/jeu.tirelire')).toBe(false);
-  });
+  }, 60_000);
 
   it('[niveau 3] 18. l’aide et la consigne disent d’où vient un fichier chiffré, comment il s’ouvre, et que le code ne se demande jamais', async () => {
     const { sortie } = await lancer('aide');
