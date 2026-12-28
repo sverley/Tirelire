@@ -7,7 +7,7 @@
  *
  * Aucun calcul propre (point 4) : chaque genre vient du calcul du cœur qui le fait — le plan de chaque
  * période lue (`readBudgetPeriod`, lu comme l'écran Plan le lit), les échéances en manque
- * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), les reprises proposées
+ * (`dueDateShortfalls`), les attendus non reçus (`missingFlows`), ceux auxquels une opération répond hors de la fenêtre (`outsideWindowFlows`, #951), les reprises proposées
  * (`proposeMatches`), les paires de virement interne à confirmer (`proposeInternalTransfers`), les
  * virements qui peuvent devenir un ordre (`transfersToOrder`), ceux à répartir entre les tirelires de leur
  * compte (`transferSplits`, #817), les propositions que le réel tire du
@@ -29,7 +29,7 @@ import { PLAN_WARNING_CODES, type Plan, type PlanWarning } from './plan.js';
 import type { ClosedAccountRef, ClosedAccountRemainder } from './comptes-clos.js';
 import { readBudgetPeriod, shortfallsWithin, type BudgetPeriodReading } from './lecture-budget.js';
 import { dueDateShortfalls, shortfallsForPeriod, type DueDateShortfall } from './shortfall.js';
-import { doubtedOccurrences, missingFlows, occurrenceKey, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal } from './matching.js';
+import { doubtedOccurrences, missingFlows, notReceivedFlows, occurrenceKey, outsideWindowFlows, proposeInternalTransfers, proposeMatches, type MatchProposal, type MissingFlow, type OccurrenceProposal, type OutsideWindowFlow } from './matching.js';
 import { sameOperationPairs, type SamePair } from './paires.js';
 import { countedLines, liveSubOperations } from './suboperations.js';
 import { transfersToOrder } from './ordre-depuis-virement.js';
@@ -431,6 +431,20 @@ export interface MissingFlowAlert extends Said, MissingFlow {
   proposals?: MissingFlowOption[];
 }
 
+/** Le geste qu'offre une occurrence à laquelle une opération répond hors de la fenêtre : la reprendre cette fois seulement (`resumeOccurrenceOnce`). */
+export interface OutsideWindowOption {
+  gesture: 'once';
+  operationId: Id;
+  /** Son nom à l'écran ; il dit laquelle, quand plusieurs répondent. */
+  label: string;
+}
+
+/** Une occurrence à laquelle une opération répond hors de la fenêtre (#951, D12) : elle ne se dit pas « non reçue ». */
+export interface OutsideWindowAlert extends Said, OutsideWindowFlow {
+  code: 'outsideWindow';
+  options: OutsideWindowOption[];
+}
+
 export type Alert =
   | StaleHistoryAlert
   | OrphanTirelireAlert
@@ -458,7 +472,8 @@ export type Alert =
   | PlanWarningAlert
   | ForecastShortfallAlert
   | CushionCutAlert
-  | MissingFlowAlert;
+  | MissingFlowAlert
+  | OutsideWindowAlert;
 
 export type AlertCode = Alert['code'];
 
@@ -494,6 +509,7 @@ export const ALERT_CODES = [
   'forecastShortfall',
   'cushionCut',
   'missingFlow',
+  'outsideWindow',
 ] as const satisfies readonly AlertCode[];
 /** Rougit à la compilation si un genre d'alerte manque à `ALERT_CODES`. */
 const _tousLesGenres: Exclude<AlertCode, (typeof ALERT_CODES)[number]> extends never ? true : never = true;
@@ -569,23 +585,30 @@ function lireLesAlertes<C extends AlertCode = AlertCode>(ledger: Ledger, reading
       if (voulu('forecastShortfall')) out.push(...forecastShortfalls(plan, reserves!));
       if (voulu('cushionCut')) out.push(...cushionCutAlerts(plan, reponses));
     }
-  if (voulu('missingFlow')) {
+  if (voulu('missingFlow') || voulu('outsideWindow')) {
     // La correction qui nomme la seule opération reconnue dit déjà l'occurrence : un seul message (#836).
     const dites = new Set(flowAdjustments(ledger, today).flatMap((x) => (x.once ? [occurrenceKey(x.flowId, x.occurrenceDate)] : [])));
-    out.push(...missingFlowAlerts(ledger, today, periods[0]!.start).filter((m) => !dites.has(occurrenceKey(m.flowId, m.expectedDate))));
+    const parle = (m: { flowId: Id; expectedDate: ISODate }) => !dites.has(occurrenceKey(m.flowId, m.expectedDate));
+    const depuis = addDays(periods[0]!.start, -ATTENDUS_AVANT);
+    if (voulu('missingFlow')) out.push(...sayMissing(ledger, missingFlows(ledger, depuis, today).filter(parle)));
+    if (voulu('outsideWindow')) out.push(...sayOutsideWindow(outsideWindowFlows(ledger, depuis, today).filter(parle)));
   }
   return out as Array<Extract<Alert, { code: C }>>;
 }
 
 /**
  * Chaque occurrence attendue, non reçue, depuis `ATTENDUS_AVANT` jours avant `periodStart`, y compris celle dont une
- * correction du flux parle seule dans `readAlerts` : pour le bloc « Attendu, pas reconnu » du rapport, qui ne change
+ * correction du flux parle seule dans `readAlerts`, et celle à laquelle une opération répond hors de la fenêtre (#951) : pour le bloc « Attendu, pas reconnu » du rapport, qui ne change
  * pas, et pour les gestes qui y répondent (#836).
  */
 export function missingFlowAlerts(ledger: Ledger, today: ISODate, periodStart: ISODate): MissingFlowAlert[] {
+  return sayMissing(ledger, notReceivedFlows(ledger, addDays(periodStart, -ATTENDUS_AVANT), today));
+}
+
+function sayMissing(ledger: Ledger, missing: MissingFlow[]): MissingFlowAlert[] {
   const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
   const charges = chargeFlowIds(ledger);
-  return missingFlows(ledger, addDays(periodStart, -ATTENDUS_AVANT), today).map(({ proposals, ...m }) => {
+  return missing.map(({ proposals, ...m }) => {
     const n = proposals?.length ?? 0;
     return {
       code: 'missingFlow',
@@ -594,6 +617,29 @@ export function missingFlowAlerts(ledger: Ledger, today: ISODate, periodStart: I
       message:
         `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)}, ${missingWords(charges.has(m.flowId))} : sa fenêtre s’est close le ${shortDate(m.windowEnd)}.` +
         (n ? ` ${n > 1 ? `${n} opérations se proposent` : '1 opération se propose'} encore pour lui.` : ''),
+    };
+  });
+}
+
+/** Le seul message d'une occurrence à laquelle une opération répond hors de la fenêtre, et son geste (#951). */
+function sayOutsideWindow(flows: OutsideWindowFlow[]): OutsideWindowAlert[] {
+  return flows.map((m) => {
+    const plusieurs = m.operations.length > 1;
+    const dites = m.operations.map((o) => {
+      const ecart = Math.abs(o.operationAmount) - Math.abs(m.amount);
+      return `« ${o.operationLabel} » le ${shortDate(o.operationDate)}, de ${formatCents(o.operationAmount)}${o.gap === undefined ? '' : ` (${formatCents(Math.abs(ecart))} de ${ecart > 0 ? 'plus' : 'moins'} que prévu)`}`;
+    });
+    return {
+      code: 'outsideWindow',
+      ...m,
+      options: m.operations.map((o) => ({
+        gesture: 'once' as const,
+        operationId: o.operationId,
+        label: plusieurs ? `Rapprocher « ${o.operationLabel} » du ${shortDate(o.operationDate)} cette fois seulement` : 'Rapprocher cette fois seulement',
+      })),
+      message:
+        `« ${m.name} », attendu le ${shortDate(m.expectedDate)} pour ${formatCents(m.amount)} : ${plusieurs ? `${m.operations.length} opérations sont arrivées` : 'une opération est arrivée'} hors de la fenêtre, ${dites.join(' ; ')}. ` +
+        `Si ${plusieurs ? 'l’une d’elles est la bonne' : 'c’est elle'}, rapprochez-la cette fois seulement : le flux ne change pas.`,
     };
   });
 }

@@ -32,7 +32,7 @@ import { occurrencesBetween, budgetPeriodContaining, nextOccurrence, previousPer
 import { addDays, addMonths, diffDays, longDate, parseDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
 import { occurrenceDatesById } from './correspondance.js';
-import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, type FlowOccurrence } from './matching.js';
+import { flowOccurrences, flowOccurrencesThatCount, knownUntil, occurrenceProposals, readLabelPattern, tracksOperations, unknownBalanceAccounts, withOutsideWindow, type FlowOccurrence } from './matching.js';
 import { computeForecast, tirelirePath, withPlannedOperations, type Forecast } from './forecast.js';
 import { readReserves } from './reserves.js';
 import { seasonShareDates, seasonalIncome } from './saison.js';
@@ -668,7 +668,7 @@ function calculerPlan(ledger: Ledger, asOf: ISODate, today: ISODate): Plan {
     const suivis = ordres.filter((f) => tracksOperations(ledger, f.accountId));
     const occurrences = suivis.length
       ? suivis
-          .flatMap((f) => flowOccurrences(ledger, f, period.start, period.end, today).map((o) => ({ ...o, flowId: f.id, flowName: f.name })))
+          .flatMap((f) => withOutsideWindow(ledger, f, flowOccurrences(ledger, f, period.start, period.end, today), today).map((o) => ({ ...o, flowId: f.id, flowName: f.name })))
           .sort((x, y) => x.date.localeCompare(y.date) || x.flowName.localeCompare(y.flowName, 'fr') || x.flowId.localeCompare(y.flowId))
       : undefined;
     const parOrdre = {
