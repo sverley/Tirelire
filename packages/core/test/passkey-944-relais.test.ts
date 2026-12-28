@@ -3,8 +3,10 @@
  * vérifie. Données et clés inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { addPasskey, beginGroup, changeDatasetKey, enterByPasskey, groupStanding, groupView, instanceIdentity, memberList, removeMembers, setRelayAddress, syncGroup, updateKeyring } from '../src/index.js';
+import { addPasskey, beginGroup, changeDatasetKey, datasetFileKeys, datasetOpeningKeys, depositsDue, enterByPasskey, groupStanding, groupView, instanceIdentity, memberList, openSealedFile, relayRoomAt, removeMembers, sealFile, setRelayAddress, syncGroup, updateKeyring } from '../src/index.js';
 import { roomOfKey } from '../src/enveloppe.js';
+import { handovers } from '../src/radier.js';
+import { awaitingRest } from '../src/depots.js';
 import { accordes, cle, ecrire, entres, id, noms, radier } from './radier-923-essai.js';
 import { restaurer, tout } from './membres-932-essai.js';
 import { essai, idPasskey, JOUR, kinds, neuf, secret, SECRET } from './passkey-944-essai.js';
@@ -31,6 +33,24 @@ describe('[niveau 4] #944 · entrer par une passkey, par un relais', () => {
     accordes(a!, b!, n);
     expect(kinds(a!)).toEqual({ a: 'appareil', b: 'appareil', iCloud: 'passkey', neuf: 'appareil' });
     expect(noms(a!)).toEqual(['de a', 'de b', 'de n']);
+  });
+
+  it('2. la passkey n’a ni horloge ni passage, et rien ne reste en suspens à cause d’elle', async () => {
+    const [a, b] = await e().groupe('a', 'b');
+    const lignes = () => JSON.stringify([a!.rowsNewerThan({}), a!.getKnowledge()]);
+    const avant = lignes();
+    await e().passkey(a!, b!);
+    expect(lignes()).toBe(avant);
+    for (const s of [a!, b!]) {
+      expect(groupView(s)).toMatchObject({ cuts: [], replies: [] });
+      expect(groupView(s).members!.find((m) => m.kind === 'passkey')).not.toHaveProperty('lastSeen');
+      expect(depositsDue(s, relayRoomAt(s, e().relais.adresse).url)).toEqual({ rows: 0, request: false });
+    }
+    // La clé change, tous la suivent, et la passkey n'attend rien.
+    changeDatasetKey(b!);
+    await e().calmer(b!, a!);
+    accordes(a!, b!);
+    for (const s of [a!, b!]) expect([groupView(s).cuts, handovers(s), awaitingRest(s)]).toEqual([[], [], false]);
   });
 
   it('4. qui ne connaît pas encore la passkey le passe comme un auteur inconnu, puis retrouve tout', async () => {
@@ -443,16 +463,17 @@ describe('[niveau 4] #944 · entrer par une passkey, par un relais', () => {
     expect((await e().trouver())).toMatchObject({ status: 'unreachable', datasets: [] });
   });
 
-  it('15. le nouveau tient les clés d’avant, et connaît les radiés', async () => {
+  it('15. le nouveau ouvre un fichier `.tirelire` fermé avec une clé d’avant, et connaît les radiés', async () => {
     const [a, b] = await e().groupe('a', 'b');
     await e().passkey(a!, b!);
-    const vieille = cle(a!);
+    const octets = new TextEncoder().encode('un fichier d’avant');
+    const ferme = await sealFile(octets, datasetFileKeys(a!));
     radier(a!, b!);
     await e().syncer(a!);
     await updateKeyring(a!, SECRET);
     const n = await neuf('n');
     await e().entrer(n);
-    expect(n.getLocal('former_keys')).toContain(vieille);
+    expect((await openSealedFile(ferme, datasetOpeningKeys(n))).bytes).toEqual(octets);
     expect(memberList(n)!.removed.map((r) => r.id)).toEqual([id(b!)]);
   });
 
