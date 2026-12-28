@@ -14,8 +14,13 @@ serviceNeuf();
 
 /** Les fichiers de ce dossier qui portent la clé du copilote ou l'adresse du service, en clair ou en base64url. */
 function portent(cwd: string): string[] {
-  const cherches = ['sk-inventee', new URL(service.adresse).host].flatMap((t) => [t, Buffer.from(t).toString('base64url').slice(0, -2)]);
-  return readdirSync(cwd).filter((f) => cherches.some((c) => readFileSync(join(cwd, f)).includes(c)));
+  const cherches = ['sk-inventee', new URL(service.adresse).host];
+  return readdirSync(cwd).filter((f) => {
+    const brut = readFileSync(join(cwd, f)).toString('latin1');
+    // Chaque suite de base64url se décode : le même mot s'y écrit de trois façons, selon sa place.
+    const textes = [brut, ...(brut.match(/[\w-]{16,}/g) ?? []).map((t) => Buffer.from(t, 'base64url').toString('latin1'))];
+    return cherches.some((c) => textes.some((t) => t.includes(c)));
+  });
 }
 
 async function renseignerIci(p: Poste): Promise<void> {

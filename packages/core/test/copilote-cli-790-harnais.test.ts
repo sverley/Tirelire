@@ -7,7 +7,7 @@ import type { ServerResponse } from 'node:http';
 import { join } from 'node:path';
 import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { cheminInstance, COMMANDES, type Commande } from '../bin/commandes.js';
-import { copilotAddressProblem, copilotTrialText, copilotWarning, exampleLedger, exportBundleFor, LedgerStore, tryCopilot, type CopilotTrial } from '../src/index.js';
+import { copilotAddressProblem, copilotTrialText, copilotWarning, exampleLedger, exportBundleFor, HLC, LedgerStore, tryCopilot, type CopilotTrial } from '../src/index.js';
 import { CLE, RACINE, renseigne, service, serviceNeuf, sqlJs, terminal, type Terminal } from './copilote-cli-790-essai.js';
 import { ServiceDEssai } from './service-d-essai.js';
 
@@ -77,6 +77,32 @@ describe('[niveau 0] I7 · #790 · 6 à 8. rien ne part sans validation, ni aill
     writeFileSync(t.fichier, autre.export());
     expect((await t.essayer()).code).toBe(0);
     expect(service.requetes).toHaveLength(3);
+  });
+
+  it('7 · ce qui change pendant la validation, une fois lu, la refuse aussi : rien ne part, et rien ne s’écrit par-dessus', async () => {
+    const t = await renseigne();
+    const instance = cheminInstance(t.fichier);
+    for (const [chemin, change] of [
+      [instance, () => readFileSync(instance, 'utf8').replace('"m1"', '"m2"').replace('\\"m1\\"', '\\"m2\\"')],
+      [t.fichier, () => Buffer.concat([readFileSync(t.fichier), Buffer.alloc(1)])],
+    ] as const) {
+      const p = (await t.proposer())['proposal'] as string;
+      // L'horloge de l'instance avance après la dernière lecture, juste avant que l'accord s'écrive.
+      const tick = HLC.prototype.tick;
+      let apres: ReturnType<Terminal['contenu']> | undefined;
+      const espion = vi.spyOn(HLC.prototype, 'tick').mockImplementation(function (this: HLC) {
+        if (!apres) {
+          writeFileSync(chemin, change());
+          apres = t.contenu();
+        }
+        return tick.call(this);
+      });
+      const r = await t.jouer('essayer-copilote', '--valider', p);
+      espion.mockRestore();
+      expect(r).toMatchObject({ code: 1, sortie: '', erreur: expect.stringMatching(/ne correspond plus.*Rien n’est parti/) });
+      expect(apres).toBeDefined();
+      expect([service.requetes, t.contenu()]).toEqual([[], apres]);
+    }
   });
 
   it('7 · l’accord qui ne peut pas s’écrire : rien ne part ; aucun copilote : code 1', async () => {
