@@ -14,7 +14,7 @@ import { build } from 'vite';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 // @ts-ignore — module JavaScript sans déclaration de types
 import { demarrerServeurNode } from '../../../../packages/gardes/serveur-d-essai.mjs';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, RACINE, siteDuLancement, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLExemple, ouvrirParLeCode, RACINE, type Site, siteDuLancement } from '../harnais.js';
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
 const ENTETES = Object.fromEntries([...readFileSync(resolve(RACINE, '../hebergement/serveur/.htaccess'), 'utf8').matchAll(/^\s*Header always set (\S+) "(.*)"$/gm)].map((m) => [m[1]!, m[2]!]));
@@ -94,7 +94,7 @@ describe.skipIf(!navigateur)('[niveau 2] #912 · les règles de la page', () => 
     writeFileSync(join(autre, 'intrus.js'), 'window.intrus = "ailleurs";');
     ailleurs = await servir(autre, false);
     relais = await demarrerServeurNode(resolve(RACINE, '../relay/server.mjs'), { env: { ...process.env, PORT: '0', TIRELIRE_RELAY_DATA: join(essai, 'relais') } });
-    chrome = await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    chrome = ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] }));
   }, 300_000);
   afterAll(async () => {
     await chrome?.close();
@@ -174,8 +174,8 @@ describe.skipIf(!navigateur)('[niveau 2] #912 · les règles de la page', () => 
     });
     await allerÀ(page, 'Plus');
     await cliquer(page, 'Réglages');
-    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Exporter le fichier SQLite')!.click());
-    const copie = join(essai, 'copie.sqlite');
+    await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent === 'Enregistrer une copie')!.click());
+    const copie = join(essai, 'copie.tirelire');
     cpSync(await fini, copie);
     page.on('dialog', (d) => void d.accept());
     await deposer(page, '.sqlite', copie);

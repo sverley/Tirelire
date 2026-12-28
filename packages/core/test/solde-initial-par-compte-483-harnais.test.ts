@@ -115,10 +115,13 @@ describe('[niveau 2] #483 — le compte par défaut, et la saisie d’un seul mo
 });
 
 describe('[niveau 2] #483 · 5 — l’exemple embarqué et les propositions', () => {
-  it('chaque tirelire de l’exemple porte son solde initial sur le compte par défaut de son placement', () => {
+  it('chaque tirelire de l’exemple porte son solde initial sur le compte par défaut de son placement ; placée sur deux comptes, un montant sur chacun', () => {
     const l = exampleLedger();
-    for (const t of l.tirelires) for (const o of t.openingBalances) expect(o.accountId, t.name).toBe(defaultOpeningAccount(t.placement, P));
-    expect(l.tirelires.find((t) => t.id === 'env-vac')!.openingBalances).toEqual([{ accountId: L, amount: euros(400) }]);
+    for (const t of l.tirelires.filter((x) => x.placement.length === 1)) for (const o of t.openingBalances) expect(o.accountId, t.name).toBe(defaultOpeningAccount(t.placement, P));
+    const deux = l.tirelires.filter((t) => t.placement.length > 1);
+    expect(deux.map((t) => t.name)).toEqual(['Épargne de précaution']);
+    for (const t of deux) expect(t.openingBalances.map((o) => o.accountId)).toEqual(t.placement.map((p) => p.accountId));
+    expect(l.tirelires.find((t) => t.id === 'env-vac')!.openingBalances).toEqual([{ accountId: L, amount: euros(1200) }]);
   });
 
   it('une tirelire qu’une proposition crée : sur le livret si elle y est placée, sur le compte principal sinon', () => {

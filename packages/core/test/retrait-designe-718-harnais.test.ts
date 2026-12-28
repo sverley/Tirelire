@@ -59,6 +59,9 @@ function projet(): Ledger {
   return l;
 }
 async function depot(l: Ledger = projet()): Promise<LedgerStore> {
+  // Rend la main à Vitest : sans elle, le fichier calcule d'une traite, et au-delà de 60 s Vitest
+  // croit son processus perdu (« Timeout calling "onTaskUpdate" »), tous les tests étant verts.
+  await new Promise((r) => setImmediate(r));
   const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
   for (const k of LEDGER_KEYS) for (const r of l[k]) s.upsert(k, r as never);
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') s.setSetting(k as never, v as never);
@@ -122,7 +125,12 @@ describe('[niveau 0] #718 · 3 — retirer ne touche ni les opérations ni ce qu
       const s = await depot();
       const avant = s.load();
       const { b, refus } = brouillonSans(avant, key, id, undefined, 'supprimer');
-      if (refus) geste(cibleDuBrouillon(avant, b, LECTURE, compteur()), key, id);
+      if (refus) {
+        const cible = cibleDuBrouillon(avant, b, LECTURE, compteur());
+        // Une catégorie parente ne se retire qu'après ses sous-catégories.
+        if (key === 'categories') for (const fille of alive(avant.categories).filter((c) => c.parentId === id)) geste(cible, key, fille.id);
+        geste(cible, key, id);
+      }
       validerLeBrouillon(s, avant, b);
       const apres = s.load();
       expect(lignes(apres, key).find((x) => x.id === id)!.deletedAt, id).toBeTruthy();
@@ -191,20 +199,26 @@ describe('[niveau 2] #718 · 1, 2, 4 — l’assistant retire ce que l’écran 
 
 describe('[niveau 2] #718 · 6 — ce qui désigne encore chaque ligne retirée', () => {
   const dit = (key: Retirable, id: string, l: Ledger = REFERENCE) => {
-    const { b } = brouillonSans(l, key, id);
+    // Un besoin qui a déjà servi demande une réponse : « supprimer ».
+    const { b } = brouillonSans(l, key, id, undefined, key === 'needs' ? 'supprimer' : undefined);
     const d = resumeDeLAssistant(l, b, LECTURE).difference;
     const x = d.parties.find((p) => p.cle === key)!.encoreDesignees.find((e) => e.id === id);
     return x && { operations: x.operations, automatismes: x.automatismes, lignes: x.lignes.map((y) => y.ligne.id).sort() };
   };
+  /** Les opérations vivantes de l'exemple qui désignent une ligne : elles-mêmes, ou une de leurs parts. */
+  const designent = (...champs: Array<(x: Record<string, unknown>) => boolean>) =>
+    alive(REFERENCE.operations).filter((o) => [o, ...alive(REFERENCE.subOperations).filter((s) => s.operationId === o.id)].some((x) => champs.some((c) => c(x as never)))).length;
+  const tirelire = (id: string) => designent((x) => x['tirelireId'] === id);
+  const compte = (id: string) => designent((x) => x['accountId'] === id || x['transferAccountId'] === id);
   it('opérations et automatismes comptés une fois, lignes du budget nommées ; ni ce qui est supprimé, ni ce que le même budget retire, ni les réponses, ni les profils', () => {
     expect(dit('categories', 'cat-enfants')).toEqual({ operations: 2, automatismes: 2, lignes: ['f-parts'] });
-    expect(dit('tirelires', 'env-enfants')).toEqual({ operations: 3, automatismes: 2, lignes: ['f-parts'] }); // ses besoins partent avec elle
-    expect(dit('accounts', 'acc-enfants')).toEqual({ operations: 3, automatismes: 1, lignes: ['f-virement'] });
-    expect(dit('accounts', 'acc-marie')).toEqual({ operations: 2, automatismes: 0, lignes: ['f-marie', 'f-virement'] });
-    expect(dit('tirelires', 'env-tf')).toEqual({ operations: 1, automatismes: 0, lignes: [] }); // deux parts d'une même opération, et l'ordre a sa phrase
+    expect(dit('tirelires', 'env-enfants')).toEqual({ operations: tirelire('env-enfants'), automatismes: 2, lignes: ['f-parts'] }); // ses besoins partent avec elle
+    expect(dit('accounts', 'acc-enfants')).toEqual({ operations: compte('acc-enfants'), automatismes: 1, lignes: ['f-virement'] });
+    expect(dit('accounts', 'acc-marie')).toEqual({ operations: compte('acc-marie'), automatismes: 0, lignes: ['f-marie', 'f-virement'] });
+    expect(dit('tirelires', 'env-tf')).toEqual({ operations: tirelire('env-tf'), automatismes: 0, lignes: [] }); // deux parts d'une même opération, et l'ordre a sa phrase
     expect(dit('needs', 'need-tf')).toBeUndefined(); // seule une réponse le vise
     // Les soldes initiaux y restent (#483) ; l'ordre a sa phrase (#407), le profil ne se dit pas.
-    expect(dit('accounts', 'acc-livret')).toEqual({ operations: 0, automatismes: 0, lignes: ['env-auto', 'env-precaution', 'env-tf', 'env-vac'] });
+    expect(dit('accounts', 'acc-livret')).toEqual({ operations: compte('acc-livret'), automatismes: 0, lignes: ['env-auto', 'env-precaution', 'env-tf', 'env-vac'] });
     const sansOperation = { ...REFERENCE, operations: REFERENCE.operations.map((o) => (o.id === 'op-enfants-1' ? { ...o, deletedAt: '2026-09-05T00:00:00.000Z' } : o)) };
     expect(dit('categories', 'cat-enfants', sansOperation)?.operations).toBe(1);
   });
@@ -216,8 +230,8 @@ describe('[niveau 2] #718 · 5, 7 — le budget JSON et la ligne de commande', (
     const cas = [
       { partie: 'categories', table: 'categories', garde: (id: string) => id !== 'cat-enfants', dit: ['cat-enfants', 2, 2, ['Cantine']] },
       { partie: 'categories', table: 'categories', garde: (id: string) => id !== 'cat-enfants', marquee: true, dit: ['cat-enfants', 2, 2, ['Cantine']] },
-      { partie: 'plannedFlows', table: 'planned_flows', garde: (id: string) => id !== 'flow-salaire', dit: ['flow-salaire', 1, 0, []] },
-      { partie: 'accounts', table: 'accounts', garde: (id: string) => id !== 'acc-livret', dit: ['acc-livret', 0, 0, ['Assurance auto', 'Épargne de précaution', 'Taxe foncière', 'Vacances']] },
+      { partie: 'plannedFlows', table: 'planned_flows', garde: (id: string) => id !== 'flow-salaire', dit: ['flow-salaire', alive(REFERENCE.operations).filter((o) => o.plannedFlowId === 'flow-salaire').length, 0, []] },
+      { partie: 'accounts', table: 'accounts', garde: (id: string) => id !== 'acc-livret', dit: ['acc-livret', alive(REFERENCE.operations).filter((o) => o.accountId === 'acc-livret' || o.transferAccountId === 'acc-livret').length, 0, ['Assurance auto', 'Épargne de précaution', 'Taxe foncière', 'Vacances']] },
     ] as const;
     for (const [i, c] of cas.entries()) {
       const fichier = join(dossier, `${i}.sqlite`);

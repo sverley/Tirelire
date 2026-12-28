@@ -155,7 +155,7 @@ describe('[niveau 0] I7 · harnais du registre', () => {
       await allerÀ(page, 'Plus');
       await cliquer(page, 'Réglages');
       await pause(150);
-      await cliquer(page, 'Exporter le fichier SQLite');
+      await cliquer(page, 'Enregistrer une copie');
       await pause(300);
 
       await page.close();

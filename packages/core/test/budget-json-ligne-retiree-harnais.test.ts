@@ -46,9 +46,9 @@ const LECTURE = '2026-09-06';
 const RETIRE = '2026-09-02T10:00:00.000Z';
 const ORDRE = 'flow-vir-livret';
 
-/** L'exemple, sans ses opérations, `retirer` appliqué : des lignes retirées, avec leur date de suppression ; une tirelire retirée l'est avec ses besoins. */
+/** L'exemple, sans ses opérations ni ses automatismes, `retirer` appliqué : des lignes retirées, avec leur date de suppression ; une tirelire retirée l'est avec ses besoins. */
 function exemple(retirer: { tirelires?: string[]; comptes?: string[]; categories?: string[] } = {}): Ledger {
-  const l: Ledger = { ...exampleLedger(), operations: [], subOperations: [], shortfallAnswers: [] };
+  const l: Ledger = { ...exampleLedger(), operations: [], subOperations: [], shortfallAnswers: [], automations: [] };
   l.tirelires = l.tirelires.map((t) => (retirer.tirelires?.includes(t.id) ? { ...t, deletedAt: RETIRE } : t));
   l.needs = l.needs.map((n) => (retirer.tirelires?.includes(n.tirelireId) ? { ...n, deletedAt: RETIRE } : n));
   l.accounts = l.accounts.map((a) => (retirer.comptes?.includes(a.id) ? { ...a, deletedAt: RETIRE } : a));
@@ -77,7 +77,7 @@ describe('[niveau 2] #409 · 1 — le fichier écrit porte la ligne retirée dé
     const j = ecrireBudgetJson(l);
     expect(retirees(j, 'tirelires')).toEqual(['env-auto']);
     const auto = lignes(j, 'tirelires').find((t) => t['id'] === 'env-auto')!;
-    expect(auto).toMatchObject({ name: 'Assurance auto', opening_balances: [{ accountId: 'acc-livret', amount: 30000 }], deleted_at: RETIRE });
+    expect(auto).toMatchObject({ name: 'Assurance auto', opening_balances: l.tirelires.find((t) => t.id === 'env-auto')!.openingBalances, deleted_at: RETIRE });
     expect(ids(j, 'tirelires')).not.toContain('env-sante');
   });
 

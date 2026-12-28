@@ -65,14 +65,14 @@ describe('[niveau 3] #675 · rien d’autre ne change', () => {
 
   it('5 · un gros import : la confirmation, puis plus rien une fois enregistré', async () => {
     const modele = exampleLedger().operations[0]!;
-    app.applyPatch({ operations: Array.from({ length: 40_000 }, (_, i) => ({ ...modele, id: `op-${i}`, label: `Achat inventé ${i}` })), subOperations: [] });
+    app.applyPatch({ operations: Array.from({ length: 70_000 }, (_, i) => ({ ...modele, id: `op-${i}`, label: `Achat inventé ${i}` })), subOperations: [] });
     expect(fermer()).toBe(false);
     await app.ecrireMaintenant();
     expect(fermer()).toBe(true);
     app.setSetting('periodStartDay', 8);
     expect(fermer(), 'une saisie ordinaire, même dans ce gros fichier').toBe(true);
     await rouvrirLApplication();
-    expect(projet().operations).toHaveLength(40_000);
+    expect(projet().operations).toHaveLength(70_000);
   });
 
   it('9 · une saisie dans un gros fichier tient en peu de place, et vite', async () => {

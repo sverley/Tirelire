@@ -12,19 +12,14 @@
  * hors du compilateur Svelte, ce que ce fichier, qui rend l'application, ne peut pas.
  */
 import { describe, expect, it } from 'vitest';
-import { exampleLedger, type Ledger } from '@tirelire/core';
+import type { Ledger } from '@tirelire/core';
+import { exempleLivretAuSoldeInconnu } from '../../../packages/core/test/exemple-sans-releve';
 import { allerA, allerAuBilan, app, attendre, ecran, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
 
 const LECTURE = '2026-09-06';
 
-/** L'exemple, le solde du « Livret A » non saisi. */
-function exempleSansSoldeDuLivret(): Ledger {
-  const l = structuredClone(exampleLedger());
-  const livret = l.accounts.find((a) => a.id === 'acc-livret')!;
-  delete livret.openingBalance;
-  delete livret.openingDate;
-  return l;
-}
+/** L'exemple, le solde du « Livret A » non saisi, ni son relevé importé (#899). */
+const exempleSansSoldeDuLivret = exempleLivretAuSoldeInconnu;
 
 async function ouvrir(l: Ledger): Promise<void> {
   fixerLeJour(LECTURE);

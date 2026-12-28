@@ -7,7 +7,9 @@
  * de l'accueil (point 8), hors registre, dans les deux fichiers `enregistrement-refuse-594-ecran-harnais.test.ts`.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { app, attendre, cliquer, ecran, allerA, ouvrirLApplication, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
+import { surLesTransactions } from './baseEnMemoire';
+import { ouvrirLeFichierRemis } from './fichierDEssai';
+import { app, attendre, cliquer, codeDeSecours, ecran, allerA, ouvrirLApplication, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
 
 type Refus = 'erreur' | 'abandon' | 'exception';
 let refus: Refus | undefined;
@@ -26,21 +28,11 @@ interface Tx {
   abort(): void;
   objectStore(): { get(c: string): unknown; put(): void; delete(): void };
 }
-interface Base {
-  transaction(nom: string, mode?: string): Tx;
-}
-const vraie = (globalThis as unknown as { indexedDB: { open(n: string): { result?: Base; onsuccess: (() => void) | null } } }).indexedDB;
-const ouvrir = vraie.open.bind(vraie);
-vraie.open = (nom) => {
-  const r = ouvrir(nom);
-  let base: Base | undefined;
-  Object.defineProperty(r, 'result', { configurable: true, get: () => base, set: (b: Base) => void (base = { ...b, transaction: (n, mode) => {
-    if (mode !== 'readwrite') return lent ? lecture(() => b.transaction(n, mode)) : b.transaction(n, mode);
-    if (refus) return refusee(b.transaction(n, mode), refus);
-    return lent ? ralentie(() => b.transaction(n, mode)) : b.transaction(n, mode);
-  } }) });
-  return r;
-};
+surLesTransactions<Tx>((ouvrir, mode) => {
+  if (mode !== 'readwrite') return lent ? lecture(ouvrir) : ouvrir();
+  if (refus) return refusee(ouvrir(), refus);
+  return lent ? ralentie(ouvrir) : ouvrir();
+});
 /** Une lecture attend, comme dans le navigateur, l'écriture commencée avant elle. */
 let ecriture = Promise.resolve();
 function lecture(ouvrirReelle: () => Tx): Tx {
@@ -110,11 +102,12 @@ const confirmation = () => !window.dispatchEvent(new Event('beforeunload', { can
 let remis: Blob[] = [];
 async function fichierRemis(): Promise<Uint8Array> {
   const b = remis.at(-1)!;
-  return new Promise((fin) => {
+  const octets = await new Promise<ArrayBuffer>((fin) => {
     const l = new FileReader();
-    l.onload = () => fin(new Uint8Array(l.result as ArrayBuffer));
+    l.onload = () => fin(l.result as ArrayBuffer);
     l.readAsArrayBuffer(b);
   });
+  return ouvrirLeFichierRemis(octets, codeDeSecours);
 }
 
 /** Une modification que le navigateur refuse : le message est là. */
@@ -210,7 +203,8 @@ describe('[niveau 0] C4 · #594 · un enregistrement refusé se dit, se copie et
     app.setSetting('orderRounding', 300);
     const attendu = app.store.load();
     await ecran('Réglages');
-    expect(await cliquer('Exporter le fichier SQLite')).toBe(true);
+    tous<HTMLButtonElement>('main button').find((b) => t(b) === 'Enregistrer une copie')!.click();
+    await attendre(() => remis.length > 1, 'la seconde copie');
     expect(remis).toHaveLength(2);
     const octets = await fichierRemis();
     await ouvrirLApplication((refus = undefined, '/'));

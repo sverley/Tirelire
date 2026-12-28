@@ -24,7 +24,7 @@ import { promisify } from 'node:util';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 // @ts-ignore — module JavaScript sans déclaration de types
 import { interpoler, jobs, étapes } from '../../../../packages/gardes/workflow-a-blanc.mjs';
-import { allerÀ, cliquer, navigateur, RACINE } from '../harnais.js';
+import { allerÀ, cliquer, codeDe, navigateur, ouvrirParLeCode, RACINE, retenirLeCode } from '../harnais.js';
 
 const TYPES: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };
 const NUMERO = 'main .principal input[placeholder^="FR76"]';
@@ -73,10 +73,12 @@ interface Ouverture {
   /** Les phrases qui n'ont pas à paraître dans l'interface d'un APK, vues à n'importe quel moment. */
   vues: () => Promise<string[]>;
 }
+/** Le code de secours de l'appareil, d'un lancement à l'autre. */
+let code: string | undefined;
 async function lancer(version: string): Promise<Ouverture> {
   await chrome?.close();
   installé = contenus[version]!;
-  chrome = await puppeteer.launch({ executablePath: navigateur!, headless: true, userDataDir: join(essai, 'profil'), args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+  chrome = ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur!, headless: true, userDataDir: join(essai, 'profil'), args: ['--no-sandbox', '--disable-dev-shm-usage'] }));
   const page = await chrome.newPage();
   await page.setViewport({ width: 375, height: 812 });
   const o: Ouverture = { page, chargements: 0, dialogues: [], vues: () => page.evaluate(() => (window as unknown as { vues: string[] }).vues) };
@@ -93,7 +95,9 @@ async function lancer(version: string): Promise<Ouverture> {
       for (const p of ['nouvelle version', 'mise à jour', 'déjà ouvert ailleurs']) if (t.includes(p) && !vues.includes(p)) vues.push(p);
     }).observe(document, { subtree: true, childList: true, characterData: true });
   });
+  if (code) retenirLeCode(page, url, code);
   await page.goto(url, { waitUntil: 'load' });
+  code = codeDe(page);
   return o;
 }
 const prête = (p: Page) => p.waitForFunction(() => !!document.querySelector('.tabbar button') && !document.body.textContent?.includes('Ouverture de la base'), { timeout: 10_000 });

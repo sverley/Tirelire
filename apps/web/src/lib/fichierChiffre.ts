@@ -1,0 +1,59 @@
+/**
+ * Ce que l'application enregistre d'un jeu de données ou d'un budget sort chiffré, dans l'enveloppe `.tirelire` du cœur
+ * (D107, #905). C'est la seule voie : `saveFile` (`platform.ts`) ne reçoit d'elle que l'enveloppe, et sans clé rien ne sort.
+ * Un paquet entre appareils, déjà chiffré, n'y passe pas. Ouvrir ce que l'utilisateur donne est dans `fichierDonne.svelte.ts`.
+ */
+import { fileKeyFromSecret, profileOpeners, sealFile, type FileKey, type ProfileOpener, type ProfileSecrets } from '@tirelire/core';
+import { saveFile } from './platform';
+import { clesDeFichier, profilOuvert, type CleDeFichier } from './profil';
+
+const enCle = ({ par, cle }: CleDeFichier): FileKey => (par === 'code' ? { code: cle } : { passkey: cle });
+
+/** Les clés de fichier du profil ouvert ; aucune si elles ne se lisent pas : un fichier se ferme et s'ouvre alors par celles qui restent. */
+function duProfil(): CleDeFichier[] {
+  const profil = profilOuvert();
+  try {
+    return profil ? clesDeFichier(profil) : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Toutes celles que le profil a gardées : un fichier d'avant peut n'en connaître qu'une ancienne. */
+export const clesDuProfilPourOuvrir = (): FileKey[] => duProfil().map(enCle);
+
+/** Celle de chaque moyen qui ouvre le profil aujourd'hui, la première gardée de sa sorte : le code et, s'il en a une, la passkey. */
+export function clesDuProfilPourFermer(): FileKey[] {
+  const gardees = duProfil();
+  if (!gardees.length) return [];
+  return moyensDuProfil().flatMap((par) => gardees.find((c) => c.par === par) ?? []).map(enCle);
+}
+
+/**
+ * Par quoi le profil s'ouvre aujourd'hui. Sa protection abîmée ne le dit plus (#906) : l'ordre de ses clés de
+ * fichier le dit, celle du code d'aujourd'hui en tête, et juste après celle de sa passkey, s'il en a une.
+ */
+function moyensDuProfil(): ProfileOpener[] {
+  try {
+    return profileOpeners(profilOuvert()!.fermee);
+  } catch {
+    const [premiere, seconde] = duProfil();
+    return seconde?.par === 'passkey' ? ['code', 'passkey'] : premiere ? [premiere.par] : [];
+  }
+}
+
+/** Celles que donnent un code et une passkey qui n'ont encore rien protégé. */
+export const clesDesSecrets = ({ code, passkey }: ProfileSecrets): FileKey[] => [
+  ...(code === undefined ? [] : [{ code: fileKeyFromSecret({ code }) }]),
+  ...(passkey === undefined ? [] : [{ passkey: fileKeyFromSecret({ passkey }) }]),
+];
+
+/** Remet à l'utilisateur ce fichier, chiffré : `nom`, terminé par `.tirelire`. Refuse (`SealedFileRefused`), sans rien remettre, si aucune clé ne peut le fermer. */
+export async function enregistrerChiffre(nom: string, octets: Uint8Array, cles: readonly FileKey[]): Promise<void> {
+  const ferme = await sealFile(octets, cles);
+  // Un type que rien ne connaît : un autre ferait changer la fin du nom sur un téléphone.
+  await saveFile(nomChiffre(nom), new TextEncoder().encode(ferme), 'application/octet-stream');
+}
+
+/** Le nom de ce fichier, une fois chiffré. */
+export const nomChiffre = (nom: string): string => nom.replace(/\.(?:sqlite|json)$/, '') + '.tirelire';
