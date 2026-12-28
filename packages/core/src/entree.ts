@@ -884,7 +884,7 @@ function entreeParPasskey(store: LedgerStore): Member | undefined {
 /** Le message qui la porte, sous l'enveloppe de l'invitation. */
 const motDEntree = (store: LedgerStore, secret: string, entree: Member) => {
   const { sign, seal } = instanceIdentity(store);
-  return sealSigned(secret, moiSigne(store), JSON.stringify({ type: 'entre', sign, seal, entree }));
+  return sealSigned(secret, moiSigne(store), JSON.stringify({ type: 'entree_passkey', sign, seal, entree }));
 };
 /** Lit ce message ; vrai si la preuve tient : son auteur est désormais de la liste. */
 function apprendreLEntree(store: LedgerStore, { by, message }: MessageDEntree): boolean {
@@ -989,7 +989,7 @@ export async function welcomeDirect(store: LedgerStore, transport: Transport, { 
       continue;
     }
     const lu = await ouvrir(inv.secret, recu);
-    if (lu.type === 'entre') {
+    if (lu.type === 'entree_passkey') {
       // Qui ne prouve rien se présentera ensuite, et devra demander à entrer.
       apprendreLEntree(store, lu);
       continue;
@@ -1044,7 +1044,7 @@ export async function enterDirect(store: LedgerStore, transport: Transport, { as
   await transport.send(await sealEntryRequest(store, d));
   let recu = await canal.prochain(reste(), opts.signal);
   const presentation = !d.fresh && estUnObjet(recu) && recu['kid'] === keyFingerprint(d.secret) ? await ouvrir(d.secret, recu) : undefined;
-  if (presentation?.type === 'entre') {
+  if (presentation?.type === 'entree_passkey') {
     // L'hôte est entré par une passkey, et l'instance ne le savait pas encore (#944).
     const deja = presentation.by === d.by && apprendreLEntree(store, presentation) && (await membre());
     if (deja) return deja;

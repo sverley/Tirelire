@@ -119,7 +119,7 @@ import { adopter, delaiDe, etatDuProfil, garderLeDelai, lireLesProfils, retenirL
 import { effacerLeSeulProfil, ouvrirLeProfil, PATIENCE, proteger, refaireLaProtection } from './protection';
 import { entrePages, type EntrePages } from './entrePages';
 import { passkeyPossible } from './passkey';
-import { Arrivee } from './arrivee.svelte';
+import { Arrivee, vierge } from './arrivee.svelte';
 import { AUCUNE_PASSKEY, PasskeyDIci, type VueDesPasskeys } from './passkeyDIci.svelte';
 import { Refaire } from './refaire.svelte';
 import { veille, type Raison } from './veille.svelte';
@@ -2161,7 +2161,25 @@ class AppState {
     return this.enBloc(() => this.retirer(id));
   }
 
-  private async retirer(id: string): Promise<void> {
+  /** Retire un jeu créé pour une entrée par la passkey qui n'a pas abouti (#927), s'il est encore vierge, et que la page ne le montre pas. */
+  retirerJeuVierge(id: string): Promise<void> {
+    return this.enBloc(async () => {
+      if (id !== this.jeu) await this.retirer(id, true);
+    });
+  }
+
+  /** Ce jeu, dont la page a la main, est-il encore vierge ? Une saisie à l'abri qui ne se lit pas compte pour une saisie. */
+  private async estVierge(id: string): Promise<boolean> {
+    const ouvert = await openStore(undefined, undefined, undefined, undefined, lieuDe(id));
+    try {
+      await ouvert.vider();
+      return !ouvert.abriIllisible && vierge(ouvert.store);
+    } finally {
+      ouvert.fermer();
+    }
+  }
+
+  private async retirer(id: string, siVierge = false): Promise<void> {
     if (id === this.jeu) {
       if (this.opened || !this.jeux.find((j) => j.id === id)?.abime) throw new JeuRefuse('Ce jeu de données est ouvert : ouvrez-en un autre d’abord. Rien n’a été effacé.');
       if (this.jeux.length === 1) {
@@ -2176,6 +2194,7 @@ class AppState {
     const main = new UneSeulePage(lieuDe(id).verrou);
     try {
       if (!(await main.ouvrir())) throw new JeuRefuse('Ce jeu de données est ouvert dans une autre page de ce navigateur : fermez-la, ou ouvrez-y un autre jeu, puis recommencez. Rien n’a été effacé.');
+      if (siVierge && !(await this.estVierge(id))) return;
       try {
         await retirerLeJeu(id);
       } catch (err) {

@@ -841,7 +841,7 @@ un assistant, ni celle d'un assistant ou d'une passkey que signerait une passkey
 Qui n'a pas encore la passkey dans sa liste le traite en auteur inconnu. Quand il l'apprend, il redemande ce que portaient les auteurs passés (« Ce qu'un message vaut »).
 
 **En direct**, deux membres dont l'un est entré par une passkey peuvent ne pas se connaître. Il se présente alors sous l'enveloppe de l'invitation, par un message
-`{ "type": "entre", "sign", "seal", "entree" }`, où `entree` est son entrée : le nouveau l'envoie avant de se présenter, l'hôte, en réponse à l'`entree` d'un membre
+`{ "type": "entree_passkey", "sign", "seal", "entree" }`, où `entree` est son entrée : le nouveau l'envoie avant de se présenter, l'hôte, en réponse à l'`entree` d'un membre
 qui ne le connaissait pas. Si la preuve vaut, la suite est celle de deux membres (« Deux membres, en direct ») ; sinon il se fait approuver.
 
 ### Un exemple
