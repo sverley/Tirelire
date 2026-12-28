@@ -220,6 +220,8 @@ describe('#418 · #210 point 1 — rien de ce que l’assistant montre n’entre
     await saisir(tous<HTMLInputElement>('main input.nom').find((i) => i.value.trim() === corrigee)!, corrigeeEn);
     const ligne = tous<HTMLInputElement>('main input.nom').find((i) => i.value.trim() === retiree)!.closest('.ligne-flux, .row, .card')!;
     await presser(ligne.querySelector('button.danger') as HTMLButtonElement);
+    // La rentrée a déjà compté : le retrait demande s'il touche le passé (#721).
+    await presser(tous<HTMLButtonElement>('.question-passe button').find((b) => t(b) === 'Supprimer, passé compris')!);
     expect(noms()).toContain(corrigeeEn);
     expect(noms()).not.toContain(retiree);
 
@@ -357,7 +359,9 @@ describe('#418 · #210 point 4 — projet vierge : une ligne retirée ne revient
       const etape = lire().h2;
       const arrivee = noms();
       expect(arrivee.length, `l’étape « ${etape} » ne propose rien d’office à l’arrivée`).toBeGreaterThanOrEqual(1);
-      await presser(document.querySelector('main button.danger') as HTMLButtonElement);
+      // À l'étape des catégories, une ligne qui n'a pas de sous-catégorie : « Alimentation » en a depuis #899, et ne se retire pas.
+      const champ = /classer/i.test(etape) ? tous<HTMLInputElement>('main .ligne-categorie input.nom').find((c) => c.value === 'Santé') : undefined;
+      await presser((champ?.closest('.ligne-categorie') ?? document).querySelector(champ ? 'button.danger' : 'main button.danger') as HTMLButtonElement);
       const restantes = noms();
       expect(restantes, `« ${etape} » : le retrait n’a retiré qu’une ligne`).toHaveLength(arrivee.length - 1);
       apresRetrait.set(etape, restantes);

@@ -160,7 +160,7 @@ describe('[niveau 1] #615 · ce qui est rendu au copilote', () => {
     }
     expect(etat(s)).toBe(avant);
     expect(notifie).toBe(0);
-  });
+  }, 30_000); // toutes les lectures, par les deux voies : près de cinq secondes sur une machine de la CI
 
   it('9 · une proposition mise en JSON ne montre rien d’elle-même', async () => {
     const s = await page();

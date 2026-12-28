@@ -425,13 +425,19 @@ describe('[niveau 0] point 7 — calculer le solde prévu ne modifie rien, et au
 
 describe('[niveau 2] point 9 (ajouté par l’auditeur) — une libération de reliquat compte dans le solde prévu d’une tirelire, avec son origine (D29)', () => {
   it('l’exemple, octobre : « Alimentation », à remise à zéro et sans réserve, rend son solde le dernier jour de sa période, puis reçoit sa dotation', () => {
-    const octobre = àVenir(exampleLedger(), LECTURE_EXEMPLE)[0]!;
+    const l = exampleLedger();
+    const octobre = àVenir(l, LECTURE_EXEMPLE)[0]!;
     const t = tirelire(octobre, 'env-alim');
+    // Ce qui reste au jour de la lecture, courses du relevé déduites.
+    const idx = indexLedger(l);
+    const reste = tirelireBalance(idx.tireliresById.get('env-alim')!, idx, LECTURE_EXEMPLE);
+    expect(reste).toBeGreaterThan(0);
+    expect(reste).toBeLessThan(euros(900));
     expect(t.movements.map((m) => [m.date, m.origin, m.amount])).toEqual([
-      ['2026-09-27', 'liberation', -euros(900)],
+      ['2026-09-27', 'liberation', -reste],
       ['2026-09-28', 'dotation', euros(900)],
     ]);
-    expect([t.start, t.end]).toEqual([euros(900), euros(900)]);
+    expect([t.start, t.end]).toEqual([reste, euros(900)]);
   });
 });
 
