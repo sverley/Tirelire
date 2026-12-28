@@ -22,6 +22,10 @@ export interface RelayConfig {
   url: string;
   /** Ce que devient une redirection ; sans lui, elle se suit. `manual` : rien ne part à une autre adresse, le relais n'a pas accepté la demande. */
   redirect?: 'manual' | undefined;
+  /** Attendu avant chaque requête qui dépose, efface ou ferme (#941) : qui tient l'instance dans un fichier la garde d'abord, pour que rien ne parte sous une clé que lui seul tiendrait en mémoire. */
+  beforeSending?: (() => Promise<void>) | undefined;
+  /** Un échange de passage (#941) : ce relais n'est pas retenu pour celui des données, même s'il répond jusqu'au bout. */
+  passing?: boolean | undefined;
 }
 
 /** Ce qu'a donné l'échange ; d'une lecture interrompue, `recu` a déjà rendu le détail. */
@@ -65,8 +69,11 @@ class SansReponse extends Error {}
  */
 const adresseAppelee = (url: string) => (typeof document === 'undefined' ? url : url.replace(/^http:\/\/\[::1\](?=[:/]|$)/i, 'http://localhost'));
 
+/** Ce que toutes les requêtes d'un échange ont en commun, avec ce qui précède chacune de celles qui envoient. */
+export type Reglage = RequestInit & Pick<RelayConfig, 'beforeSending'>;
+
 /** La réponse à une requête et son texte. `delai` : le temps laissé au relais pour commencer à répondre. */
-async function appeler(url: string, init: RequestInit, delai: number): Promise<{ res: Response; texte: string }> {
+async function appeler(url: string, init: Reglage, delai: number): Promise<{ res: Response; texte: string }> {
   const coupe = new AbortController();
   const arreter = () => coupe.abort(init.signal!.reason);
   let minuteur: ReturnType<typeof setTimeout> | undefined;
@@ -78,10 +85,12 @@ async function appeler(url: string, init: RequestInit, delai: number): Promise<{
   };
   const coupure = new Promise<never>((_, non) => coupe.signal.addEventListener('abort', () => non(coupe.signal.reason)));
   coupure.catch(() => undefined);
+  const { beforeSending, ...requete } = init;
+  if (requete.method) await beforeSending?.();
   init.signal?.addEventListener('abort', arreter);
   if (init.signal?.aborted) arreter();
   try {
-    const res = await attendre(fetch(adresseAppelee(url), { ...init, signal: coupe.signal }), delai);
+    const res = await attendre(fetch(adresseAppelee(url), { ...requete, signal: coupe.signal }), delai);
     if (!res.ok || !res.body) return { res, texte: '' };
     // Une longue réponse sur une connexion lente se lit jusqu'au bout : seul un silence l'arrête.
     const lecteur = res.body.getReader();
@@ -99,7 +108,7 @@ async function appeler(url: string, init: RequestInit, delai: number): Promise<{
 }
 
 /** Une réponse JSON du relais ; un refus, une page web ou un silence se disent. `suite` : ce qui vaut alors. */
-async function demander(url: string, init: RequestInit, suite: string, delai = SILENCE): Promise<Record<string, unknown>> {
+async function demander(url: string, init: Reglage, suite: string, delai = SILENCE): Promise<Record<string, unknown>> {
   let res: Response;
   let texte: string;
   try {
@@ -128,7 +137,7 @@ const estUneGeneration = (v: unknown): v is string => typeof v === 'string' && v
 type Lecture = RoomReading & { records: Array<{ id: number; envelope: unknown }> };
 
 /** Les dépôts des autres au-delà de `after`. Une réponse qui ne tient pas le contrat se refuse en entier. */
-export async function lire({ url, site }: RelayRoom, after: number, init: RequestInit): Promise<Lecture> {
+export async function lire({ url, site }: RelayRoom, after: number, init: Reglage): Promise<Lecture> {
   const suite = 'Rien n’a été écrit ni déposé.';
   const { generation, oldest, latest, records } = await demander(`${url}?site=${encodeURIComponent(site)}&after=${after}`, init, suite);
   const vide = latest === 0 && generation === undefined && oldest === undefined;
@@ -149,7 +158,7 @@ export async function lire({ url, site }: RelayRoom, after: number, init: Reques
 const corpsDuDepot = ({ site }: RelayRoom, envelope: Envelope) => ({ headers: { 'content-type': 'application/json' }, body: JSON.stringify({ site, envelope }) });
 
 /** Dépose une enveloppe ; rend le numéro et la génération qu'elle a reçus. */
-export async function deposer(room: RelayRoom, envelope: Envelope, init: RequestInit): Promise<{ id: number; generation: string }> {
+export async function deposer(room: RelayRoom, envelope: Envelope, init: Reglage): Promise<{ id: number; generation: string }> {
   const suite = 'Ce qui restait à déposer partira à la prochaine synchronisation.';
   const corps = corpsDuDepot(room, envelope);
   const { id, generation } = await demander(room.url, { ...init, ...corps, method: 'POST' }, suite, delaiDuDepot(corps.body.length));
@@ -162,7 +171,7 @@ export async function deposer(room: RelayRoom, envelope: Envelope, init: Request
  * si le relais répond, mais ne sait pas le faire. Lève s'il ne répond pas, ou remet à plus tard. `poursuivre` lève
  * s'il ne faut plus rien demander à ce relais, la première demande partie (#851).
  */
-async function supprimer(room: RelayRoom, init: RequestInit, corps: RequestInit = {}, poursuivre?: () => void): Promise<Record<string, unknown> | 'ferme' | undefined> {
+async function supprimer(room: RelayRoom, init: Reglage, corps: RequestInit = {}, poursuivre?: () => void): Promise<Record<string, unknown> | 'ferme' | undefined> {
   let appel: Awaited<ReturnType<typeof appeler>>;
   try {
     appel = await appeler(room.url, { ...init, ...corps, method: 'DELETE' }, SILENCE);
@@ -189,7 +198,7 @@ async function supprimer(room: RelayRoom, init: RequestInit, corps: RequestInit 
 }
 
 /** Fait effacer tous les dépôts d'un salon. Rend faux si le relais répond, mais ne l'a pas fait. */
-async function effacer(room: RelayRoom, init: RequestInit): Promise<boolean> {
+async function effacer(room: RelayRoom, init: Reglage): Promise<boolean> {
   const r = await supprimer(room, init);
   if (!r || r === 'ferme') return false;
   return r['generation'] === undefined ? r['latest'] === 0 : estUneGeneration(r['generation']) && estUnNumero(r['latest']);
@@ -199,7 +208,7 @@ async function effacer(room: RelayRoom, init: RequestInit): Promise<boolean> {
  * Ferme un salon : tout s'y efface, `envelope` y reste seule, et plus rien ne s'y dépose. Rend `deja` s'il l'était
  * déjà ; faux si le relais répond, mais ne sait pas le faire, ou a effacé sans ranger l'enveloppe.
  */
-async function fermer(room: RelayRoom, envelope: Envelope, init: RequestInit, poursuivre: () => void): Promise<boolean | 'deja'> {
+async function fermer(room: RelayRoom, envelope: Envelope, init: Reglage, poursuivre: () => void): Promise<boolean | 'deja'> {
   const r = await supprimer(room, init, corpsDuDepot(room, envelope), poursuivre);
   return r === 'ferme' ? 'deja' : r !== undefined && estUnNumero(r['id']) && estUneGeneration(r['generation']);
 }
@@ -208,7 +217,7 @@ async function fermer(room: RelayRoom, envelope: Envelope, init: RequestInit, po
  * Laisse cette enveloppe pour dernier dépôt d'un salon : il se ferme avec elle ; un relais qui ne sait pas fermer la reçoit
  * comme un dépôt. Rend `deja`, sans rien y laisser, si le salon était déjà fermé. Lève, en le disant, si le relais ne répond pas (#933).
  */
-export async function fermerAvec(room: RelayRoom, envelope: Envelope, init: RequestInit, suite: string): Promise<'fait' | 'deja'> {
+export async function fermerAvec(room: RelayRoom, envelope: Envelope, init: Reglage, suite: string): Promise<'fait' | 'deja'> {
   const poursuivre = () => init.signal?.throwIfAborted();
   try {
     const r = await fermer(room, envelope, init, poursuivre);
@@ -225,7 +234,7 @@ export async function fermerAvec(room: RelayRoom, envelope: Envelope, init: Requ
 }
 
 /** Ce que toutes les requêtes d'un échange ont en commun. */
-export const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirect']): RequestInit => ({ signal: signal ?? null, ...(redirect ? { redirect } : {}) });
+export const reglage = (signal: AbortSignal | undefined, redirect: RelayConfig['redirect'], beforeSending?: RelayConfig['beforeSending']): Reglage => ({ signal: signal ?? null, ...(redirect ? { redirect } : {}), ...(beforeSending ? { beforeSending } : {}) });
 
 /**
  * Ferme les anciens salons qui restent à prévenir que la clé a été remplacée (#742, #913) : tout s'y efface, l'annonce
@@ -265,21 +274,21 @@ export async function announceKeyChange(store: LedgerStore, deviceName?: string,
  * l'instance n'a pas la clé en service. Ce que l'instance retient du salon ne change pas : elle, comme les autres,
  * y reprendrait comme après des dépôts expirés.
  */
-export async function eraseRelayDeposits(store: LedgerStore, { url, redirect }: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
+export async function eraseRelayDeposits(store: LedgerStore, { url, redirect, beforeSending }: RelayConfig, deviceName?: string, arret?: AbortSignal): Promise<boolean> {
   if (!hasDatasetKey(store) || needsNewInvitation(store)) return false;
   await announceKeyChange(store, deviceName, arret, redirect);
   // Dans un groupe, couper lit et dépose d'abord (#923).
-  if (quittedRooms(store).length || handovers(store).length) await relaySync(store, { url, redirect }, deviceName, arret).catch(() => undefined);
+  if (quittedRooms(store).length || handovers(store).length) await relaySync(store, { url, redirect, beforeSending }, deviceName, arret).catch(() => undefined);
   if (needsNewInvitation(store)) return false;
   try {
-    return (await effacer(relayRoomAt(store, url), reglage(arret, redirect))) && ![...pendingKeyNotices(store), ...quittedRooms(store)].some((n) => n.relay === url);
+    return (await effacer(relayRoomAt(store, url), reglage(arret, redirect, beforeSending))) && ![...pendingKeyNotices(store), ...quittedRooms(store)].some((n) => n.relay === url);
   } catch {
     return false;
   }
 }
 
 /** Lit ce que les autres ont déposé dans un salon du jeu, depuis le début si `change`, et écrit ce qu'il apporte. `continuer` lève s'il ne faut plus rien écrire. */
-export async function tirerDuSalon(store: LedgerStore, salon: RelayRoom, change: boolean, init: RequestInit, recevoir: ReturnType<typeof showingConflicts>, continuer: () => void): Promise<DepositsResult> {
+export async function tirerDuSalon(store: LedgerStore, salon: RelayRoom, change: boolean, init: Reglage, recevoir: ReturnType<typeof showingConflicts>, continuer: () => void): Promise<DepositsResult> {
   const curseur = change ? 0 : roomCursor(store, salon.url);
   let lu = await lire(salon, curseur, init);
   continuer();
@@ -316,7 +325,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   const refus = relayAddressProblem(cfg.url);
   if (refus) throw new Error(refus);
   relayRoomAt(store, cfg.url);
-  const init = reglage(arret, cfg.redirect);
+  const init = reglage(arret, cfg.redirect, cfg.beforeSending);
   if (annoncer) await announceKeyChange(store, deviceName, arret, cfg.redirect);
   const total: RelayResult = { pushed: 0, pulledBundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: true, skipped: 0, tooRecent: false };
   const recevoir = showingConflicts(store, montrer, arret);
@@ -449,14 +458,14 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   };
 
   while (!(await echanger()));
-  if (joint) setRelayAddress(store, cfg.url);
+  if (joint && !cfg.passing) setRelayAddress(store, cfg.url);
   return rendre();
 }
 
 // ── Couper, dans un groupe (#923) ─────────────────────────────────────────────────────────────
 
 /** Les dépôts d'un salon quitté que l'instance n'avait pas lus. Lus sous un nom tiré au sort : les siens y sont, dont une annonce dont la réponse s'est perdue. */
-async function lireUnSalonQuitte(q: QuittedRoom, init: RequestInit): Promise<{ deposits: Awaited<ReturnType<typeof openQuittedDeposits>>; oldest: number }> {
+async function lireUnSalonQuitte(q: QuittedRoom, init: Reglage): Promise<{ deposits: Awaited<ReturnType<typeof openQuittedDeposits>>; oldest: number }> {
   const salon = { url: roomAt(q.relay, q.key, '').url, site: newSiteId() };
   let lu = await lire(salon, q.after, init);
   if (q.after > 0 && (lu.latest < q.after || lu.generation !== q.generation)) lu = await lire(salon, 0, init);
@@ -467,7 +476,7 @@ async function lireUnSalonQuitte(q: QuittedRoom, init: RequestInit): Promise<{ d
  * Ferme un salon quitté avec l'annonce. Un relais qui ne sait pas fermer la reçoit comme un dépôt. S'il était déjà fermé, ou si une autre annonce y est la première, c'est
  * elle qui compte : elle se suit. Un relais qui ne répond pas n'est pas une erreur : la coupure reste à finir.
  */
-async function couper(store: LedgerStore, q: QuittedRoom, init: RequestInit, continuer: () => void, recevoir: ReturnType<typeof showingConflicts>): Promise<void> {
+async function couper(store: LedgerStore, q: QuittedRoom, init: Reglage, continuer: () => void, recevoir: ReturnType<typeof showingConflicts>): Promise<void> {
   let deposits: Awaited<ReturnType<typeof openQuittedDeposits>> | undefined;
   try {
     const salon = roomAt(q.relay, q.key, store.siteId);
@@ -491,7 +500,7 @@ async function couper(store: LedgerStore, q: QuittedRoom, init: RequestInit, con
 }
 
 /** Remet la clé à ceux que l'instance avait fait entrer et qu'une annonce ignorait, ou leur dit qu'ils sont radiés, chacun au salon qu'ils ont à eux deux : la liste qui les porte est déjà au salon du jeu. */
-async function remettreLaCle(store: LedgerStore, init: RequestInit, continuer: () => void): Promise<void> {
+async function remettreLaCle(store: LedgerStore, init: Reglage, continuer: () => void): Promise<void> {
   for (const r of handovers(store))
     try {
       const cle = keyWith(store, r.to);
@@ -507,7 +516,7 @@ async function remettreLaCle(store: LedgerStore, init: RequestInit, continuer: (
 }
 
 /** Lit la clé que lui aurait remise celui qui l'avait fait entrer. Rend vrai si l'instance l'a prise. */
-async function lireLaRemise(store: LedgerStore, relais: string, init: RequestInit, continuer: () => void): Promise<boolean> {
+async function lireLaRemise(store: LedgerStore, relais: string, init: Reglage, continuer: () => void): Promise<boolean> {
   const { by } = groupStanding(store) ?? {};
   const cle = by === undefined ? undefined : keyWith(store, by);
   if (!cle) return false;

@@ -139,10 +139,9 @@ describe('[niveau 0] #932 · I7 · le secret de l’identité ne sort pas', () =
     for (const args of [['faire-paquet'], ['synchroniser', '--relais', 'http://127.0.0.1:9'], ['inviter'], ['changer-cle']]) {
       const [commande, ...plus] = args as [string, ...string[]];
       const p = await t.jouer(commande, 'budget.sqlite', ...plus);
-      // Dans un groupe, plus d'invitation qui porte la clé : ces deux commandes refusent (#933, point 2).
-      const refusee = ['inviter', 'changer-cle'].includes(commande);
-      expect(p.code !== 0, p.erreur).toBe(refusee);
-      const proposition = refusee ? undefined : (p.json()['proposal'] as string | undefined);
+      // `inviter` et `changer-cle` y valent aussi : l'invitation d'un groupe ne porte pas la clé (#941).
+      expect(p.code, p.erreur).toBe(0);
+      const proposition = p.json()['proposal'] as string | undefined;
       const r = proposition ? await t.jouer(commande, 'budget.sqlite', ...plus, '--valider', proposition) : p;
       for (const x of [p, r]) expect(x.sortie + x.erreur).not.toContain(secret);
       expect(t.instance().local['identity_secret']).toBe(secret);

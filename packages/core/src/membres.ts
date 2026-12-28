@@ -13,7 +13,7 @@ import { datasetKey, noKey } from './enveloppe.js';
 import { deviceName } from './echange.js';
 import { estUnId, estUneSignature, idOfKeys, instanceIdentity, signatureTient, signer } from './identite.js';
 import { enc } from './chiffrement.js';
-import { CLE_AUTEURS_INCONNUS, CLE_MEMBRES, CLE_RELAIS_MEMBRES } from './sauvegarde.js';
+import { CLE_AUTEURS_INCONNUS, CLE_MEMBRES, CLE_PASSAGES, CLE_RELAIS_MEMBRES } from './sauvegarde.js';
 import { FormatRefused, type LedgerStore } from './store.js';
 import { askAgain } from './sync.js';
 
@@ -552,6 +552,46 @@ export function trust(list: MemberList, s: SignedMessage): Trust {
   // Une réponse de mise en relation ne dit pas de `site`.
   if (typeof site === 'string' && ownerOf(lue, site)?.id !== s.by) return { status: 'unknown', site };
   return { status: 'known', message, ...(members ? { members } : {}) };
+}
+
+// ── Le dernier passage connu (#941) ───────────────────────────────────────────────────────────
+
+/** Le passage gardé d'un membre, en millisecondes ; `ahead` : l'heure de son message, quand elle dépassait celle d'ici. */
+interface Seen {
+  at: number;
+  ahead?: number;
+}
+
+function passages(store: LedgerStore): Record<string, Seen> {
+  try {
+    const v: unknown = JSON.parse(store.getLocal(CLE_PASSAGES) ?? '');
+    return estUnObjet(v) ? (Object.fromEntries(Object.entries(v).filter(([, p]) => estUnObjet(p) && estUneHeure(p['at']))) as unknown as Record<string, Seen>) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Retient l'heure d'envoi de ce message, lu de ce membre et dont la signature tient : son passage est la plus tardive, jamais après
+ * l'heure d'ici. Une heure en avance vaut l'heure de sa lecture ; le même message, ou un d'avant lui, relu plus tard, ne l'avance pas.
+ */
+export function noteSeen(store: LedgerStore, id: string | undefined, message: unknown): void {
+  const sentAt = estUnObjet(message) ? message['sentAt'] : undefined;
+  const envoi = typeof sentAt === 'string' ? Date.parse(sentAt) : NaN;
+  if (id === undefined || !estUneHeure(envoi) || new Date(envoi).toISOString() !== sentAt || !holdsMemberList(store) || id === instanceIdentity(store).id) return;
+  const tous = passages(store);
+  const connu = tous[id];
+  const now = store.now();
+  if (connu?.ahead !== undefined && (envoi === connu.ahead || (envoi > now && envoi < connu.ahead))) return;
+  const at = Math.max(connu?.at ?? 0, Math.min(envoi, now));
+  const ahead = Math.max(connu?.ahead ?? 0, envoi > now ? envoi : 0);
+  store.setLocal(CLE_PASSAGES, JSON.stringify({ ...tous, [id]: { at, ...(ahead ? { ahead } : {}) } }));
+}
+
+/** Le dernier passage connu de ce membre, en millisecondes, jamais après l'heure d'ici ; rien si cette instance n'a jamais lu de message de lui. */
+export function lastSeen(store: LedgerStore, id: string): number | undefined {
+  const p = Object.hasOwn(passages(store), id) ? passages(store)[id] : undefined;
+  return p && Math.min(p.at, store.now());
 }
 
 // ── Au relais ─────────────────────────────────────────────────────────────────────────────────

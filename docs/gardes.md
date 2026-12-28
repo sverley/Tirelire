@@ -398,6 +398,11 @@ Chemins : `packages/core/src/sync.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/l
   donnée ; celui qu'il avait fait entrer n'a pas la clé neuve sans être approuvé ; seule l'annonce d'un `appareil` vaut ; aucune clé
   d'avant ne va à un assistant, dans un fichier, une erreur ni la sortie d'une commande (#923).
   Témoin rouge : « témoin rouge · une clé d’avant écrite dans le fichier »
+- **Harnais** · `packages/core/test/groupe-cli-941-harnais.test.ts` — « [niveau 0] #941 · I7 · rien ne sort qui n’ait été demandé et validé » :
+  par les commandes d'un groupe, au relais, par fichier et devant un relais qui refuse, aucune clé ni aucun secret dans une sortie, une
+  erreur, une requête ou un fichier non demandé, et aucune requête sans validation ; un relais quitté ou arrêté où une réponse attendait ne
+  redevient pas celui des données, même si la commande est tuée (#941).
+  Témoin rouge : « témoin rouge · une commande qui pose la clé dans un fichier non demandé »
 - **Harnais** · `packages/core/test/fichier-chiffre-940-harnais.test.ts` — « [niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce que la ligne de commande ne redit pas » :
   un fichier chiffré ne laisse lire que son format, sa version, ses sortes de serrures et l'empreinte de la clé du jeu ; sans clé,
   rien n'est rendu ; aucune clé ni aucun `iv` ne se répète ; un code de secours donné à la ligne de commande se refuse sans être
@@ -562,6 +567,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/depots.ts`, `packages/
   requête, absent pendant plusieurs changements, ignoré de l'annonce, ou après deux gestes à la fois ; rien de ce que dépose un radié
   n'empêche de le couper ; un salon fermé sans rien dire de la clé se dit et se répare (#923).
   Témoin rouge : « témoin rouge · une annonce effacée avant que l’absent la lise »
+- **Harnais** · `packages/core/test/groupe-cli-941-harnais.test.ts` — « [niveau 0] #941 · I8 · par les seules commandes, entrer, échanger et radier sans perte » :
+  au relais et par fichier, deux entrent, chacun modifie, l'un est radié, les autres convergent sans geste ; de même après deux radiations
+  chacune de son côté ; tuée à chaque requête, ou entre le fichier et ce qui décrit l'instance, ou devant un fichier changé, une commande
+  reprend sans ligne perdue ni appareil coupé (#941).
+  Témoin rouge : « témoin rouge · un fichier réécrit sans ce qui décrit son instance »
 - **Harnais** · `packages/core/test/radier-923-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, lit une annonce et en vérifie l'auteur, qu'il ne connaissait pas (#923).
   Témoin rouge : « témoin rouge · un programme qui écrit autrement ce que signe une admission »

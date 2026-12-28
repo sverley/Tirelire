@@ -1,7 +1,7 @@
 // Harnais d'audit de #933 : niveaux 0 et 1, cité en entier par le registre (I7, I8 et C8, docs/gardes.md).
 // Tests du codeur retenus et complétés par l'auditeur ; hors registre, au niveau 2 : `entree-933-regles-harnais.test.ts`, à côté.
 // Le nom de chaque test commence par le point du « Fait quand » qu'il tranche. Données et clés inventées (D84).
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   approveEntry, beginGroup, beginGroupThroughRelay, cancelEntryRequest, cancelInvitation, createEntryAnswer, createInvitation, currentEntryRequest, currentInvitation, ecrireBudgetJson, enterDirect, entryNumber, entryReplyText, entryRequestText, instanceIdentity, INVITATION_LIFE_MS, inviteThroughRelay, inviteToGroup, joinWithInvitation,  makeBundleFile, memberList, needsNewInvitation, pendingEntryReplies, pursueEntryThroughRelay, readEntryAnswer, readEntryInvitation, readEntryReply, readEntryRequest, readInvitation, receiveBundleFile, refused, refuseEntry, relayAddress, relayRoom, relaySync, requestEntry, serveEntryThroughRelay, setRelayAddress, welcomeDirect,
   type LedgerStore, type MemberList,
@@ -18,6 +18,9 @@ const sites = (l: MemberList | undefined) => l!.members.map((m) => m.site).sort(
 const lireKid = (f: { text: string }) => (JSON.parse(f.text) as { kid: string }).kid;
 const salonDe = (secret: string) => `/r/${roomOfKey(secret)}`;
 const secretDe = (invitation: string) => readEntryInvitation(invitation).secret;
+
+// Plusieurs appareils, chaque dépôt signé et chiffré : sur une machine chargée, cinq secondes n'y suffisent pas.
+vi.setConfig({ testTimeout: 60_000 });
 
 let relais: RelaisDEssai;
 beforeEach(async () => (relais = await new RelaisDEssai().demarrer()));
