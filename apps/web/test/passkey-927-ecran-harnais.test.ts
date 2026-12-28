@@ -4,7 +4,7 @@
  * Chaque titre dit les points du « Fait quand » qu'il tranche. Les niveaux 0 et 1 sont dans `passkey-927-harnais.test.ts`.
  * La passkey est remplacée par ce qu'elle rend. Données inventées (D84).
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { memberList } from '@tirelire/core';
 import { app, attendre, ouvrirLApplication, rendu, rouvrirLApplication } from './ecran';
 import { bouton, lire, page, presser } from './groupeDEssai';
@@ -15,7 +15,6 @@ import { appuyer, chaqueTestSurUnAppareilNeuf, h1, ouverte, PASSKEY, primaires, 
 import { RELAIS, relais } from './salonDEssai';
 import { appuyerIci, refaire, remettreLHeure } from './verrouillerDEssai';
 
-vi.setConfig({ testTimeout: 60_000 });
 chaqueTestSurUnAppareilNeuf();
 afterEach(remettreLHeure);
 beforeEach(() => ouvrirLApplication('/', 'auVerrou'));
