@@ -105,7 +105,10 @@ describe('[niveau 2] #615 · la portée, la liste, l’aide et les refus', () =>
     expect(propose.changes.map((c: any) => c.id)).toEqual(['periodStartDay']);
   });
 
-  it('[niveau 4] 11 · l’aide de la ligne de commande ne parle pas du copilote', () => {
-    expect(aide()).not.toMatch(/copilote/i);
+  it('[niveau 4] 11 · l’aide de la ligne de commande ne parle du copilote que pour les commandes qui le règlent, l’essaient ou le retirent (#790)', () => {
+    // Celles de #790 règlent et essaient le copilote de la ligne de commande, et « Tout effacer » le retire : elles le nomment.
+    const autres = COMMANDES.filter((c) => c.nom !== 'remplacer-donnees' && !/copilote$/.test(c.nom));
+    expect(autres).toHaveLength(COMMANDES.length - 5);
+    expect(aide(autres).split('Les commandes :')[1]).not.toMatch(/copilote/i);
   });
 });
