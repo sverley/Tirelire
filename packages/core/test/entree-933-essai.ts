@@ -64,7 +64,7 @@ export async function calmer(relais: Adresse, ...tous: LedgerStore[]) {
 export async function depotDAvant(s: LedgerStore): Promise<Envelope> {
   const copie = await rouvrir(s);
   startGroup(copie);
-  const { members: _, ...etat } = exportBundle(copie) as unknown as Record<string, unknown>;
+  const { appareils: _, ...etat } = exportBundle(copie) as unknown as Record<string, unknown>;
   copie.close();
   return sealFormer(s.getLocal('dataset_key')!, etat);
 }

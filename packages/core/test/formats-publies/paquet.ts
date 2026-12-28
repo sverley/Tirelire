@@ -23,9 +23,9 @@ export async function recevoirLePaquet(vierge: LedgerStore, dataset: string, cle
   lecteur(vierge, dataset, cle);
   if (enveloppe.v !== 1) {
     const { message } = await openSigned(cle, enveloppe);
-    const { members } = JSON.parse(message) as { members: MemberList };
-    if (!members.members.some((m) => m.id === instanceIdentity(vierge).id)) throw new Error('Le paquet ne compte pas le lecteur parmi les membres.');
-    enterGroup(vierge, members);
+    const { appareils } = JSON.parse(message) as { appareils: MemberList };
+    if (!appareils.members.some((m) => m.id === instanceIdentity(vierge).id)) throw new Error('Le paquet ne compte pas le lecteur parmi les membres.');
+    enterGroup(vierge, appareils);
     await receiveBundleFile(vierge, texte);
     return;
   }
