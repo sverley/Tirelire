@@ -115,10 +115,11 @@ describe('[niveau 2] #953 · 4, 5 et 6. ce qui reste une exception, un changemen
     expect(lu(montants.slice(0, 12))).toMatchObject({ series: [[12, expect.any(Number), 30, []]] });
     expect(tailles(pret([3, '2025-06-12', 40], [4, '2025-07-12', 40]))).toEqual([[8], [3]]);
   });
-  it('trois occurrences habituelles, deux à l’année', () => {
+  it('trois occurrences habituelles, deux à l’année ; quatre quand l’écart est de montant', () => {
     expect(lu(A().slice(3, 6))).toMatchObject({ stopped: [], series: [[3, expect.any(Number), expect.any(Number), []]] });
     expect(lu(B().slice(3, 6)).series).toEqual([]);
-    expect(lu(B().slice(2, 6)).series).toMatchObject([[4, -40, 0, [{}]]]);
+    expect(lu(B().slice(2, 6))).toEqual({ series: [], stopped: [] });
+    expect(lu(B().slice(1, 6)).series).toMatchObject([[5, -40, 0, [{}]]]);
   });
   it('un changement durable de montant ou de date se lit comme avant', () => {
     const change = () => mois(2025, 3, 13).map((d, i) => op(d, PRET, i < 6 ? -40 : -46.5));
