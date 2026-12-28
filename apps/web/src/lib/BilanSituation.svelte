@@ -2,7 +2,7 @@
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
   cours, ou l'une des trois suivantes —, le solde réel et le solde prévu des comptes et des tirelires,
   leur manque et les virements qui le couvrent (#590), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
-  date de lecture ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus ; l'état des occurrences des ordres. Ce que le Plan montrait,
+  date de lecture ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus, et ceux qu'une opération paie hors de la fenêtre (#951) ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
 
   Le choix de la période est un curseur de ce groupe : il ne déplace pas la date de lecture (D52).
@@ -19,7 +19,7 @@
   import BilanMatelas from './BilanMatelas.svelte';
   import RemedeManque from './RemedeManque.svelte';
   import { supprimerOperations } from './suppression';
-  import { alive, applyMatch, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
+  import { alive, applyMatch, resumeOccurrenceOnce, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
 
   const periodes = $derived(bilanPeriods(app.ledger, app.asOf));
   let choisie = $state<string | undefined>(undefined);
@@ -274,6 +274,23 @@
 
 <AttendusNonRecus missing={situation.missing} />
 
+{#if situation.outsideWindow.length}
+  <!-- Hors de la fenêtre (#951) : ni non reçu, ni à confirmer ; le message et le geste viennent du cœur. -->
+  <h2>Attendus, arrivés hors de la fenêtre</h2>
+  <div class="card">
+    {#each situation.outsideWindow as m (`${m.flowId}|${m.expectedDate}`)}
+      <div class="row" data-hors-fenetre="{m.flowId}|{m.expectedDate}">
+        <div class="label" style="flex-basis:100%">{m.message}</div>
+      </div>
+      <div class="actions" style="margin:0 0 6px">
+        {#each m.options as o (o.operationId)}
+          <button class="btn small" type="button" onclick={() => app.applyPatch(resumeOccurrenceOnce(app.ledger, o.operationId, m.flowId, m.expectedDate))}>{o.label}</button>
+        {/each}
+      </div>
+    {/each}
+  </div>
+{/if}
+
 {#if situation.toConfirm.length}
   <!-- À confirmer (#836) : la fenêtre est close, et la seule proposition tient lieu de paiement tant qu'on n'a pas répondu. -->
   <h2>Attendus, à confirmer</h2>
@@ -297,7 +314,7 @@
 
 {#if ordres.length}
   <h2>Ordres permanents</h2>
-  <p class="muted small">Chaque occurrence des ordres vers un compte suivi, dans la période : rapprochée d’une opération du relevé, attendue, ou attendue et non reçue.{#if ordres.some((t) => (t.occurrences ?? []).some((o) => o.status === 'aConfirmer'))} Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.{/if}</p>
+  <p class="muted small">Chaque occurrence des ordres vers un compte suivi, dans la période : rapprochée d’une opération du relevé, attendue, ou attendue et non reçue ; une opération peut aussi être arrivée hors de la fenêtre.{#if ordres.some((t) => (t.occurrences ?? []).some((o) => o.status === 'aConfirmer'))} Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.{/if}</p>
   {#each ordres as t (t.accountId)}
     <div class="card" data-ordres-compte={t.accountId}>
       <div class="row"><div class="label"><strong>{t.accountName}</strong></div></div>
@@ -326,9 +343,11 @@
                   ? o.knownUntil
                     ? `attendu : relevé importé jusqu'au ${shortDate(o.knownUntil)}`
                     : `attendu, jusqu'au ${shortDate(o.windowEnd)}`
-                  : `attendu, non reçu : fenêtre close le ${shortDate(o.windowEnd)}`}</span>
+                  : o.outsideWindow
+                    ? `arrivé hors de la fenêtre : l’opération du ${o.outsideWindow.map((x) => shortDate(x.operationDate)).join(', ou celle du ')} y répond`
+                    : `attendu, non reçu : fenêtre close le ${shortDate(o.windowEnd)}`}</span>
             </div>
-            <div class="num {o.status === 'nonRecue' ? 'neg' : ''}">{o.status === 'pointee' ? '✓' : o.status === 'attendue' ? '…' : '!'}</div>
+            <div class="num {o.status === 'nonRecue' && !o.outsideWindow ? 'neg' : ''}">{o.status === 'pointee' ? '✓' : o.status === 'attendue' ? '…' : '!'}</div>
           </div>
         {/if}
       {/each}

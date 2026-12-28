@@ -324,6 +324,7 @@ const GENRES: Record<AlertCode, 'montré' | { absent: string }> = {
   forecastShortfall: 'montré',
   cushionCut: { absent: 'la marge reste au-dessus du coussin' },
   missingFlow: { absent: 'aucune occurrence attendue n’a manqué' },
+  outsideWindow: { absent: 'aucune occurrence attendue n’a manqué' },
 };
 
 describe('[niveau 2] chaque genre d’alerte est montré par l’exemple, ou absent avec sa raison (D53, #899)', () => {
