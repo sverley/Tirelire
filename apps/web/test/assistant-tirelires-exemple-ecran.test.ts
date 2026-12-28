@@ -156,7 +156,7 @@ describe('#417 · #336 — un projet vierge parcouru sans rien changer, sans nav
       'Taxe foncière': 'Livret A',
       'Assurance auto': 'Livret A',
       Vacances: 'Livret A',
-      'Épargne de précaution': 'Livret A',
+      'Épargne de précaution': 'Livret A et Compte courant',
       Alimentation: 'Compte courant',
       Essence: 'Compte courant',
       'Divers et sorties': 'Compte courant',

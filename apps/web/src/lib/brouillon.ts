@@ -14,6 +14,7 @@ import {
   type BudgetDefini,
   type Brouillon as BrouillonCoeur,
   type Ledger,
+  type PlacementDOrigine,
   type SectionAssistant,
 } from '@tirelire/core';
 
@@ -65,6 +66,8 @@ export interface Brouillon extends BrouillonCoeur {
   etape: string;
   /** Les étapes dont les propositions ont déjà été présentées : une fois par étape (D46). */
   semees: string[];
+  /** Le placement sur plusieurs comptes qu'une réponse de « Où dort chaque tirelire ? » a remplacé, par tirelire (#955) : de quoi y revenir avant de valider. */
+  placementsDorigine?: Record<string, PlacementDOrigine>;
 }
 
 /** Un brouillon neuf : l'ouverture de l'assistant sur ce projet, complet ou sur une section (#363), au cœur. */
