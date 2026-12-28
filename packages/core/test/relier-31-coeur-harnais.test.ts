@@ -54,7 +54,7 @@ describe('[niveau 2] #31 · 5 et 14. le choix du relais et son adresse', () => {
   });
 
   it('http:// se refuse, sauf sur cette machine ; une adresse illisible aussi ; l’avertissement dit la durée de garde', () => {
-    for (const bonne of [RELAIS, ` ${RELAIS}/x/ `, 'http://localhost:8787', 'http://127.0.0.1', 'http://[::1]:8787/r']) expect(relayAddressProblem(bonne), bonne).toBeUndefined();
+    for (const bonne of [RELAIS, ` ${RELAIS}/x/ `, 'http://localhost:8787', 'http://127.0.0.1']) expect(relayAddressProblem(bonne), bonne).toBeUndefined();
     const http = 'Cette adresse commence par http:// : le navigateur bloquerait l’échange. Utilisez une adresse en https://.';
     for (const m of ['http://relais.exemple.invalid', 'HTTP://192.168.1.2', 'http://localhost.exemple.invalid', 'http://[::2]']) expect(relayAddressProblem(m), m).toBe(http);
     for (const m of ['', 'relais', 'localhost:8787', 'ftp://x', 'javascript:alert(1)']) expect(relayAddressProblem(m), m).toMatch(/n’est pas celle d’un site/);

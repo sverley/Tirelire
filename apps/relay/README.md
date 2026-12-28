@@ -14,7 +14,7 @@ porte l'invitation, qui n'est jamais envoyée au serveur. Chaque appareil dépos
 autres.
 
 Il lui faut une adresse en HTTPS, par un reverse proxy (Caddy, nginx) : l'application refuse une adresse en
-`http://`, que le navigateur bloquerait, sauf sur la machine même (`localhost`, `127.0.0.1`, `[::1]`). Aucun compte : le salon,
+`http://`, que le navigateur bloquerait, sauf sur la machine même (`localhost` ou `127.0.0.1` ; pas `[::1]`, qu'une page ne peut pas joindre). Aucun compte : le salon,
 que personne ne devine, donne accès au dépôt ; la clé, que le serveur n'a pas, permet de le lire.
 
 Le contrat — `POST /r/<salon>`, `GET /r/<salon>?site=&after=` et `DELETE /r/<salon>` — est le même que celui du relais PHP

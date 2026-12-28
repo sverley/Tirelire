@@ -147,7 +147,7 @@ describe('[niveau 1] I8 · #31 · une seule invitation, par le relais, relie deu
 /** Aucune adresse en HTTP hors de la machine ne passe `juger` ; celles de la machine, et en HTTPS, passent. */
 function refuseHttp(juger: typeof relayAddressProblem) {
   for (const m of ['http://relais.exemple.invalid', ' HTTP://192.168.1.2/x ', 'http://localhost.exemple.invalid', 'http://127.0.0.1@exemple.invalid', 'http://[::2]']) expect(juger(m), m).toMatch(/commence par http:\/\/.*Utilisez une adresse en https:\/\//);
-  for (const bonne of [RELAIS.url, 'http://localhost:8787', 'http://127.0.0.1', 'http://[::1]:8787/r']) expect(juger(bonne), bonne).toBeUndefined();
+  for (const bonne of [RELAIS.url, 'http://localhost:8787', 'http://127.0.0.1']) expect(juger(bonne), bonne).toBeUndefined();
 }
 const HTTP = 'http://relais.exemple.invalid';
 
