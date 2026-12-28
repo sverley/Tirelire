@@ -18,12 +18,16 @@ et se code dans la première version qui l'exerce (D87). Ce que le fichier doit 
 porte de vraies données, pour qu'elle vienne sans migration cassante, est dans D58 ; ce que plusieurs appareils, plusieurs personnes et un pot commun lui demanderont,
 dans D100.
 
-**La protection de l'appareil** est dans D107. Aucun écran ne la fait encore : ce que l'appareil garde reste en
-clair (dette : #909), comme les fichiers que l'on enregistre (dette : #905). Une fois faite, elle vise un appareil volé, éteint ou verrouillé, et un profil de
-navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
-fichiers enregistrés en clair ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
+**La protection de l'appareil** est dans D107. Elle se fait au premier lancement, et chaque
+chargement de la page demande la passkey ou le code, comme un délai sans geste ; les fichiers que l'application enregistre sont chiffrés.
+Elle vise un appareil volé, éteint ou verrouillé, et un profil de navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
+fichiers enregistrés en clair avant elle ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
 disque. Entre deux profils d'un même appareil, elle vaut ce que vaut l'endroit où chacun garde sa passkey et son code :
 qui déverrouille le téléphone peut se servir des passkeys qu'il garde.
+Verrouillée après son délai, la page n'affiche rien, mais sa mémoire garde ce qui était ouvert ; seule la fermeture
+l'efface. Refaire la protection ne reprend pas une copie du stockage faite avant : les anciens l'ouvrent encore, et ce
+qu'ils en tirent lirait aussi une copie faite après. Qui craint une telle copie, avec son ancien code, efface l'appareil
+et repart d'un appareil relié ou d'un fichier.
 
 **Contraintes.** I7 : rien ne sort sans relais ni copilote, et seulement chiffré
 avec un relais ; ce que le copilote fait partir est dans D103. I8 : les instances qui
@@ -52,7 +56,7 @@ Le relais Node et les autres cibles viendront sans changer le fichier.
 **Usages.** Aucun n'exige la synchronisation ; tous la portent, par les mêmes lignes et les mêmes
 règles. U5 importe le même relevé sur deux appareils ; U1 et U2 construisent le budget sur l'un et le
 lisent sur l'autre ; U3 et U4 lient des opérations et des flux venus d'un autre appareil ; tous
-restaurent une sauvegarde, parfois sur un appareil neuf. Protéger ajoutera à chacun un geste à l'ouverture, et deux
-écrans au premier lancement (D107). U6 à U8 partagent chacun un jeu de
+restaurent une sauvegarde, parfois sur un appareil neuf. Protéger ajoute à chacun un geste à l'ouverture, et deux
+écrans au premier lancement, trois quand des données sont déjà là (D107). U6 à U8 partagent chacun un jeu de
 données entre les personnes qui en ont les clés ; sur un même appareil, celles qui se cachent des comptes auront chacune
 leur profil (D107).

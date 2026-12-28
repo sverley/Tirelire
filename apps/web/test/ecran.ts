@@ -14,6 +14,11 @@
  * la page se ferme (son `beforeunload` écrit ce qui attendait de l'être, comme dans le navigateur), puis
  * l'application se rouvre sur ce qu'elle a enregistré.
  *
+ * Ouvrir passe par la protection (D107, #909), au premier lancement comme à chaque rechargement, par les écrans et le
+ * code de secours : jsdom n'a pas de passkey. C'est la seule entrée ; un test dont l'objet est la protection elle-même
+ * s'arrête à ses écrans (`auVerrou`), ou, pour ce qui se gardait en clair avant elle (#908), les laisse de côté
+ * (`sansEcrans`), par des méthodes privées qu'aucun geste n'appelle.
+ *
  * Ce qui diffère du site servi, et seulement cela :
  * - le stockage du navigateur (IndexedDB) est en mémoire (`baseEnMemoire.ts`) : son écriture sur l'appareil est une capacité
  *   du navigateur (C4, D83), qui ne se vérifie pas ici ; ce que l'application y lit et y écrit (`src/lib/db.ts`),
@@ -33,6 +38,7 @@ import { vi } from 'vitest';
 import initSqlJs from 'sql.js';
 import type { Ledger } from '@tirelire/core';
 import { fermerLesConnexions, installerLaBase, toutOublier } from './baseEnMemoire';
+import { suivreLeProfil } from './garde';
 import { JOUR_DES_TESTS } from './jour-des-tests';
 
 /** La date de lecture que le jour des tests donne à l'application. */
@@ -106,8 +112,43 @@ async function fermerLaPage(): Promise<void> {
   monte = undefined;
 }
 
+/** Le code de secours de l'appareil des tests, celui que l'écran a montré en dernier. */
+export let codeDeSecours = '';
+
+/** Où s'arrête l'ouverture d'une page : dans l'application, à ses écrans de protection, ou sans eux. */
+export type Ouverture = 'application' | 'auVerrou' | 'sansEcrans';
+
+/** La page a fini d'ouvrir ce qu'elle a à montrer. */
+const etablie = () => !app.verrouillee && (app.page === 'attente' || (app.page === 'active' && (app.ready || !!app.error || !!app.refused || !!app.aReprendre)));
+
+const boutonDuVerrou = (texte: string) => {
+  const b = tous<HTMLButtonElement>('main button').find((x) => t(x) === texte);
+  if (!b) throw new Error(`le verrou n’a pas de bouton « ${texte} » : ${t(document.querySelector('main'))}`);
+  return b;
+};
+
+/** Tape ce code sur l'écran verrouillé, et l'envoie. */
+export async function donnerLeCode(code: string): Promise<void> {
+  await saisir(tous<HTMLInputElement>('main input[autocomplete="current-password"]')[0]!, code);
+  await presser(boutonDuVerrou('Ouvrir avec le code'));
+}
+
+/** Protège l'appareil par le code seul s'il ne l'est pas, l'ouvre sinon, page verrouillée après son délai comprise (#906) ; la page est alors dans l'application, et `garde.ts` lit sous son profil. */
+export async function passerLeVerrou(): Promise<void> {
+  if (app.verrou.ecran === 'verrouille') await donnerLeCode(codeDeSecours);
+  else {
+    await presser(boutonDuVerrou('Continuer avec un code'));
+    codeDeSecours = t(document.querySelector('main .code'));
+    await presser(boutonDuVerrou('J’ai gardé ce code'));
+    if (app.verrou.ecran === 'copie') await presser(boutonDuVerrou('Protéger mes données'));
+  }
+  await attendre(() => etablie() || (!!app.verrou.avis && !app.verrou.occupe), 'l’ouverture de l’application');
+  if (!etablie()) throw new Error(`le verrou ne s’est pas ouvert : ${app.verrou.avis}`);
+  await suivreLeProfil({ code: codeDeSecours });
+}
+
 /** Ouvre une page neuve à cette adresse (« / », ou une adresse qui porte un budget) : comme `main.ts`. */
-async function ouvrirUnePage(adresse: string): Promise<void> {
+async function ouvrirUnePage(adresse: string, jusque: Ouverture): Promise<void> {
   window.history.replaceState(null, '', adresse);
   vi.resetModules();
   svelte = await import('svelte');
@@ -119,23 +160,32 @@ async function ouvrirUnePage(adresse: string): Promise<void> {
   monte = svelte.mount(App, { target: cible });
   await pret;
   await rendu();
+  if (jusque === 'application' && app.page === 'protection') await passerLeVerrou();
+  if (jusque === 'sansEcrans') {
+    const page = app as unknown as { page: string; choisirLeJeu(): Promise<void>; entrer(): Promise<void> };
+    page.page = 'ouverture';
+    await page.choisirLeJeu();
+    await page.entrer();
+  }
+  await rendu();
 }
 
 /**
  * Ouvre l'application pour la première fois, sur un stockage vide — un projet vierge —, sur l'écran Plan, comme
  * une page neuve de `harnais.ts`. `adresse` est l'adresse d'ouverture : `/` sans rien, ou `/#budget=…`.
  */
-export async function ouvrirLApplication(adresse = '/'): Promise<void> {
+export async function ouvrirLApplication(adresse = '/', jusque: Ouverture = 'application'): Promise<void> {
   await fermerLaPage();
   toutOublier();
   localStorage.clear();
-  await ouvrirUnePage(adresse);
+  await suivreLeProfil();
+  await ouvrirUnePage(adresse, jusque);
 }
 
 /** Recharge l'application : la page se ferme, et l'application se rouvre sur ce qu'elle a enregistré. */
-export async function rouvrirLApplication(adresse = '/'): Promise<void> {
+export async function rouvrirLApplication(adresse = '/', jusque: Ouverture = 'application'): Promise<void> {
   await fermerLaPage();
-  await ouvrirUnePage(adresse);
+  await ouvrirUnePage(adresse, jusque);
 }
 
 /** Laisse l'application rendre ce qui vient de changer. */

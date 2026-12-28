@@ -324,7 +324,7 @@ D100, D107).
 Ce qu'une personne tient dans l'application, sur un appareil : ses **jeux de données**, leur liste, la **clé du
 profil**, la **passkey** et le **code de secours** qui l'ouvrent (D107). Il n'existe que sur l'appareil : aucun serveur ne
 le connaît, et ni un fichier ni un échange ne le dit. L'application n'en tient qu'un et n'en parle pas (dette : le
-deuxième, avec les versions d'U6 à U8, #300) ; elle ne le fait pas encore protéger (dette : #909). À ne pas confondre
+deuxième, avec les versions d'U6 à U8, #300). À ne pas confondre
 avec le profil d'import, qui dit comment lire un relevé (D18), avec le profil d'un navigateur, ni avec une **personne**,
 qui est une donnée du jeu.
 
@@ -338,15 +338,20 @@ données, qui se partage.
 
 La clé d'accès que garde un téléphone, un ordinateur ou un gestionnaire de mots de passe, et que l'on donne en
 déverrouillant l'appareil. Tirelire en tire un secret qui ouvre le **profil** (D107) ; celle qui n'en donne pas ne convient
-pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée. L'application ne la
-demande pas encore (dette : #909).
+pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée.
 
 ## Code de secours
 
 Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, et les fichiers chiffrés qu'on y enregistre,
 sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
-LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5). L'application ne le donne pas encore (dette :
-#909), et aucun fichier ne s'ouvre encore avec lui (dette : #905).
+LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5).
+
+## Verrouiller l'application
+
+Cacher tout ce qu'une page de l'application montre, jusqu'à ce que la **passkey** ou le **code de secours** ouvre de
+nouveau le **profil** : après un délai sans geste, ou sur demande (D107). Ce qui était en cours se retrouve ensuite ; une
+page qui se charge, elle, n'a encore rien ouvert. Les textes disent « Tirelire est verrouillé ». À ne pas confondre avec
+une opération *verrouillée*, que l'utilisateur a classée ou rapprochée lui-même (D22).
 
 ## Jeu de données
 
@@ -358,7 +363,15 @@ seule clé : qui l'a y lit et y modifie tout. Un fichier en est une copie. Deux 
 
 Le secret d'un jeu de données : 32 octets tirés au sort. Qui l'a lit et modifie tout le jeu ; qui ne l'a
 pas ne synchronise par aucune voie. Elle reste à côté du fichier, jamais dedans, et se transmet par une
-invitation (D100, `docs/synchronisation.md`). À ne pas confondre avec la **clé du profil**, qui ne se partage pas.
+invitation (D100, `docs/synchronisation.md`). Elle ouvre aussi les **fichiers chiffrés** enregistrés de ce jeu. À ne pas
+confondre avec la **clé du profil**, qui ne se partage pas.
+
+## Fichier chiffré
+
+Un fichier `.tirelire` : un jeu de données ou un budget JSON que l'on a enregistré, chiffré avec une clé tirée au sort pour lui
+seul (D107, `docs/format-fichier-chiffre.md`). L'ouvrent le **code de secours** ou la **passkey** du profil qui l'a enregistré, ou
+la **clé** du jeu ; la ligne de commande ne l'ouvre que par celle-ci. À ne pas confondre avec un paquet, qui s'échange et
+que seule la clé du jeu ouvre.
 
 ## Invitation
 

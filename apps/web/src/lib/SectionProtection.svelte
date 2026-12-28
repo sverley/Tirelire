@@ -1,0 +1,118 @@
+<script lang="ts">
+  /** « Protection », dans Réglages (D107, #906) : par quoi l'appareil s'ouvre, quand la page se verrouille, et refaire la protection. */
+  import { onDestroy, onMount } from 'svelte';
+  import { revealed } from './actions';
+  import ChoixDeLaPasskey from './ChoixDeLaPasskey.svelte';
+  import CodeNeuf from './CodeNeuf.svelte';
+  import { DELAIS, type Delai } from './profil';
+  import { app } from './state.svelte';
+
+  const r = app.refaire;
+  const occupe = $derived(r.occupe !== '');
+  const duree = (d: Delai) => (d === 0 ? 'Seulement à l’ouverture' : d === 1 ? 'Après 1 minute sans geste' : `Après ${d} minutes sans geste`);
+
+  // Une autre page a pu la refaire, ou changer le délai.
+  onMount(() => void app.relireLaProtection());
+  // Quitter l'écran avant la fin y renonce.
+  onDestroy(() => r.quitter());
+
+  let refus = $state('');
+  let enCours = $state(false);
+  async function choisirLeDelai(e: Event & { currentTarget: HTMLSelectElement }) {
+    const { currentTarget: liste } = e;
+    refus = '';
+    enCours = true;
+    try {
+      await app.changerLeDelai(Number(liste.value) as Delai);
+    } catch (err) {
+      refus = err instanceof Error ? err.message : String(err);
+    } finally {
+      enCours = false;
+      liste.value = String(app.delai); // refusé, l'ancien vaut
+    }
+  }
+</script>
+
+{#if app.protection}
+  <h2>Protection</h2>
+  <div class="card" data-reglage="protection">
+    {#if app.protection.etat === 'abimee'}
+      <p><strong>Ce qui protège cet appareil est abîmé.</strong> Il s’est ouvert cette fois ; la passkey ou le code, l’un des deux, pourrait ne plus l’ouvrir. Refaites la protection : vos données ne changent pas, et elle sera intacte.</p>
+    {:else if app.protection.etat === 'recente'}
+      <p>Une version plus récente de Tirelire a refait la protection de cet appareil : mettez Tirelire à jour pour la voir ou la refaire d’ici.</p>
+    {:else if app.protection.par.includes('passkey')}
+      <p>Cet appareil s’ouvre par votre passkey, ou par votre code de secours.</p>
+    {:else}
+      <p>Cet appareil s’ouvre par votre code de secours seul : il n’a pas de passkey.</p>
+    {/if}
+
+    {#if r.etape === ''}
+      <label class="f">Verrouiller Tirelire
+        <select value={String(app.delai)} onchange={choisirLeDelai} disabled={enCours}>
+          {#each DELAIS as d (d)}<option value={String(d)}>{duree(d)}</option>{/each}
+        </select>
+      </label>
+      {#if app.delai === 0}
+        <p class="small">Une application restée en arrière-plan se rouvre alors sans rien demander, même longtemps après.</p>
+      {:else}
+        <p class="small muted">Il faut alors votre passkey ou votre code pour continuer, et vous retrouvez tout où vous l’aviez laissé, ce que vous étiez en train de saisir compris. Le temps passé hors de Tirelire compte.</p>
+      {/if}
+      {#if refus}<p class="err" role="alert">{refus}</p>{/if}
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn" onclick={() => app.verrouillerPartout()}>Verrouiller maintenant</button>
+        {#if app.protection.etat !== 'recente'}<button class="btn" onclick={() => r.commencer()} disabled={occupe}>Refaire la protection…</button>{/if}
+      </div>
+      {#if r.avis}<p class="err" role="alert">{r.avis}</p>{/if}
+    {:else}
+      {#key r.etape}
+        <section aria-label="Refaire la protection" use:revealed>
+          {#if r.avis}<div class="card warn" role="alert"><p style="margin:0">{r.avis}</p></div>{/if}
+          {#if r.etape === 'annonce'}
+            <h3>Refaire la protection</h3>
+            <ul>
+              <li>Vous aurez une nouvelle passkey et un nouveau code de secours pour cet appareil.</li>
+              <li>Les anciens ne l’ouvriront plus. Ils ouvriront toujours les fichiers que vous avez enregistrés avant.</li>
+              <li>Vos données ne changent pas.</li>
+              <li>Aucun autre appareil, ni aucun LLM, n’est écarté de ces données, et la protection des autres appareils ne change pas.</li>
+            </ul>
+            <div class="actions"><button class="btn primary" onclick={() => r.continuer()}>Continuer</button></div>
+          {:else if r.etape === 'passkey'}
+            <h3>Votre nouvelle passkey</h3>
+            <ChoixDeLaPasskey v={r}>Rien ne change avant que vous ayez gardé le nouveau code. Pour ouvrir cet appareil, il faudra ce que vous donnez maintenant.</ChoixDeLaPasskey>
+          {:else if r.etape === 'code'}
+            <h3>Gardez votre nouveau code de secours</h3>
+            <p>
+              {#if r.avecPasskey}
+                Ce code ouvrira Tirelire sur cet appareil quand la nouvelle passkey manque.
+              {:else}
+                Ce code ouvrira Tirelire sur cet appareil. <strong>Sans passkey, il sera l’unique moyen de l’ouvrir.</strong>
+              {/if}
+              <strong>Il ne se montrera plus.</strong> L’ancienne protection vaut jusqu’à ce que vous disiez l’avoir gardé.
+            </p>
+            <CodeNeuf v={r}>
+              <li>Ne jetez pas l’ancien code : il ouvre toujours les fichiers enregistrés avant.</li>
+              <li>{r.avecPasskey ? 'Passkey et code perdus' : 'Ce code perdu'}, ce que garde cet appareil est perdu, sauf sur un autre appareil relié.</li>
+            </CodeNeuf>
+            {#if r.occupe === 'protection'}<p class="muted" role="status">Tirelire refait la protection…</p>{/if}
+          {:else}
+            <h3>La protection est refaite</h3>
+            <p role="status">Dès maintenant, {app.protection.par.includes('passkey') ? 'la nouvelle passkey et le nouveau code ouvrent' : 'le nouveau code ouvre'} cet appareil, et les anciens ne l’ouvrent plus.</p>
+            <p>Gardez l’ancien code, et l’ancienne passkey s’il y en avait une, tant que vous gardez des fichiers enregistrés avant : ailleurs qu’ici, eux seuls les ouvrent. Vous pouvez en enregistrer dès maintenant une copie neuve, que les nouveaux ouvriront.</p>
+            {#if app.jeux.length > 1}<p>Cette copie porte le jeu ouvert, « {app.nomDuJeu} ». Pour vos autres jeux de données, ouvrez chacun, puis enregistrez-en une copie.</p>{/if}
+            <div class="actions">
+              <button class="btn primary" onclick={() => app.saveBackup()}>Enregistrer une copie neuve</button>
+              <button class="btn" onclick={() => r.renoncer()}>Terminer</button>
+            </div>
+          {/if}
+          {#if r.etape !== 'fait'}<div class="actions" style="margin-bottom:0"><button class="btn" onclick={() => r.renoncer()} disabled={r.occupe === 'protection'}>Renoncer</button></div>{/if}
+        </section>
+      {/key}
+    {/if}
+  </div>
+{/if}
+
+<style>
+  h3 { margin-top: 0; }
+  ul { margin: 0 0 12px; padding-left: 20px; }
+  li { margin-bottom: 6px; }
+</style>

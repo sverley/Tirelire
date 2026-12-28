@@ -17,6 +17,14 @@
   }
 </script>
 
+{#if app.effaceAilleurs}
+  <!-- Tout ce que cette page tenait a été effacé de l'appareil, depuis l'écran verrouillé d'une autre (#909). -->
+  <div class="card warn" role="alert">
+    <h2 style="margin-top:0">Ces données ont été effacées de cet appareil</h2>
+    <p>Une autre page de Tirelire vient de les effacer : rien ne s’enregistre plus ici.</p>
+    <div class="actions" style="margin-bottom:0"><button class="btn primary" onclick={() => window.location.reload()}>Repartir</button></div>
+  </div>
+{:else}
 <div class="card warn" role="alert">
   <h2 style="margin-top:0">Tirelire est déjà ouvert ailleurs dans ce navigateur</h2>
   {#if app.nomDuJeu}<p>Une autre page se sert de votre jeu de données « {app.nomDuJeu} ».</p>{/if}
@@ -56,3 +64,4 @@
     {#if refus}<p class="err" role="alert">{refus}</p>{/if}
   {/if}
 </div>
+{/if}

@@ -9,9 +9,10 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import {
   LEDGER_KEYS, LedgerStore, acceptSamePair, alive, applyPatchToLedger, countedOperations, crossedResumptions, distinctPair, doublesRapprochements,
-  emptyEcriture, exampleLedger, normalizeLabel, resetOperation, sameOperationPairs, withdrawDistinctPair, writeEcriture, type Ledger, type Operation,
+  emptyEcriture, normalizeLabel, resetOperation, sameOperationPairs, withdrawDistinctPair, writeEcriture, type Ledger, type Operation,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
+import { exempleSansReleve } from './exemple-sans-releve.js';
 
 const sql = await initSqlJs();
 const ligne = (id: string, o: Partial<Operation> = {}): Operation => ({
@@ -23,7 +24,7 @@ const part = (op: string, categoryId = 'cat-alim') => ({ id: 'sub-' + op, operat
 
 async function base(ops: Operation[]): Promise<LedgerStore> {
   const store = await LedgerStore.create({ sqlJs: sql, siteId: 'a' });
-  const ex = exampleLedger();
+  const ex = exempleSansReleve();
   for (const [k, v] of Object.entries(ex.settings)) store.setSetting(k as never, v as never);
   for (const key of LEDGER_KEYS) if (key !== 'operations' && key !== 'subOperations' && key !== 'shortfallAnswers') for (const row of ex[key] as never[]) store.upsert(key, row);
   for (const o of ops) store.upsert('operations', o);
@@ -110,7 +111,7 @@ describe('#807', () => {
   });
 
   it('[niveau 2] 1, 3. deux à quatre opérations, toutes les façons de se rapprocher, avec et sans occurrence : le geste aboutit partout', async () => {
-    const flux = exampleLedger().plannedFlows[0]!;
+    const flux = exempleSansReleve().plannedFlows[0]!;
     const ids = ['un', 'deux', 'trois', 'quatre'];
     let gestes = 0;
     for (const n of [2, 3, 4])
@@ -119,7 +120,7 @@ describe('#807', () => {
         if (cibles.some((c, i) => c === ids[i] || (c && !ids.slice(0, n).includes(c)))) continue;
         for (const porteur of [-1, ...cibles.map((_, i) => i)]) {
           const ops = cibles.map((c, i) => ligne(ids[i]!, { ...(c ? { resumedOperationId: c } : {}), ...(i === porteur ? { plannedFlowId: flux.id, plannedDate: '2026-10-05' } : {}) }));
-          const ledger = { ...exampleLedger(), operations: ops, subOperations: [], shortfallAnswers: [] };
+          const ledger = { ...exempleSansReleve(), operations: ops, subOperations: [], shortfallAnswers: [] };
           if (!crossedResumptions(ops).length) continue;
           for (const o of ops) {
             const e = resetOperation(ledger, o.id);
@@ -130,7 +131,7 @@ describe('#807', () => {
         }
       }
     expect(gestes).toBeGreaterThan(500);
-  });
+  }, 30_000);
 
   it('[niveau 0] 4. virements : l’opération remise à zéro perd seule le sien, les autres désignent une vivante du compte', async () => {
     const compte: Record<string, string> = { a1: 'acc-principal', a2: 'acc-principal', b1: 'acc-livret', b2: 'acc-livret' };

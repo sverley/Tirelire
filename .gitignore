@@ -6,6 +6,9 @@ dist/
 coverage/
 *.csv
 *.sqlite
+# Les fichiers chiffrés (D84), sauf les références inventées des formats publiés (#821).
+*.tirelire
+!packages/core/test/formats-publies/**/*.tirelire
 # Dossiers jetables de tests (#232, #302), créés dans un paquet pour que vitest s'y résolve : hors du
 # contenu joué, ils ne changent aucune empreinte pendant un lancement (#302).
 .niveaux-232-*/

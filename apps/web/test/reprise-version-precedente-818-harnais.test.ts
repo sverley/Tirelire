@@ -5,8 +5,10 @@
  */
 import { describe, expect, it } from 'vitest';
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
-import { app, attendre, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
-import { poserLeJeu } from './garde';
+import { ouvrirLeFichierRemis } from './fichierDEssai';
+import { app, attendre, codeDeSecours, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
+import { surLesTransactions } from './baseEnMemoire';
+import { lieuGarde, poserLeJeu } from './garde';
 import { bouton, categorie, deuxJeux, garde, page, presser, retenu } from './jeuxDEssai';
 import { ANNONCE, apresLaV04, base64, demanderLOuverture, demandes, formatGarde, INSTANCE, remis, toutCeQuiEstGarde, V04 } from './reprise-818-scene';
 
@@ -30,8 +32,9 @@ describe('[niveau 0] #818 · point 4 — l’écran qui précède l’ouverture'
     const saisi = fichierV04((db) => void db.run(`UPDATE operations SET label = 'Dernière saisie' WHERE id = 's-especes'`));
     const avant = await apresLaV04({ abrite: saisi });
     await presser('Enregistrer une copie');
-    expect(remis.map((r) => r.nom)).toEqual(['tirelire-v0.4-2026-03-20.sqlite']);
-    expect(base64(new Uint8Array(await remis[0]!.octets))).toBe(base64(saisi));
+    await attendre(() => remis.length > 0, 'la copie');
+    expect(remis.map((r) => r.nom)).toEqual(['tirelire-v0.4-2026-03-20.tirelire']);
+    expect(base64(await ouvrirLeFichierRemis(await remis[0]!.octets, codeDeSecours))).toBe(base64(saisi));
     expect(await toutCeQuiEstGarde()).toEqual(avant);
     await demanderLOuverture();
     expect(projet().operations.find((o) => o.id === 's-especes')?.label).toBe('Dernière saisie');
@@ -87,35 +90,23 @@ describe('[niveau 0] #818 · point 8 — interrompue ou refusée, la reprise ne 
 
   it('le fichier, l’instance et la marque s’écrivent ensemble : une seule transaction, ou rien', async () => {
     await apresLaV04();
-    const ouvrir = indexedDB.open.bind(indexedDB);
     const ecrites: string[][] = [];
-    indexedDB.open = ((nom: string) => {
-      const r = ouvrir(nom);
-      queueMicrotask(() => {
-        const suite = r.onsuccess as unknown as () => void;
-        r.onsuccess = () => {
-          const { transaction } = r.result;
-          r.result.transaction = ((...args: Parameters<typeof transaction>) => {
-            const tx = transaction(...args);
-            const cles: string[] = [];
-            if (args[1] === 'readwrite') ecrites.push(cles);
-            const magasin = tx.objectStore('files');
-            const { put, delete: oter } = magasin;
-            magasin.put = ((v: unknown, cle: string) => (cles.push(cle), put(v, cle))) as typeof put;
-            magasin.delete = ((cle: string) => (cles.push(`${cle} ôté`), oter(cle))) as typeof oter;
-            return tx;
-          }) as typeof transaction;
-          suite();
-        };
-      });
-      return r;
-    }) as typeof indexedDB.open;
+    surLesTransactions<IDBTransaction>((ouvrir, mode) => {
+      const tx = ouvrir();
+      const cles: string[] = [];
+      if (mode === 'readwrite') ecrites.push(cles);
+      const magasin = tx.objectStore('files');
+      const { put, delete: oter } = magasin;
+      magasin.put = ((v: unknown, cle: string) => (cles.push(cle), put(v, cle))) as typeof put;
+      magasin.delete = ((cle: string) => (cles.push(`${cle} ôté`), oter(cle))) as typeof oter;
+      return tx;
+    });
     try {
       await demanderLOuverture();
     } finally {
-      indexedDB.open = ouvrir;
+      surLesTransactions<IDBTransaction>((ouvrir) => ouvrir());
     }
-    expect(ecrites.map((cles) => cles.sort())).toEqual([['instance.json', 'ledger.sqlite', 'marque']]);
+    expect(ecrites.map((cles) => cles.sort())).toEqual([[`${lieuGarde().recueillis} ôté`, lieuGarde().fichier, lieuGarde().instance, lieuGarde().marque].sort()]);
   });
 });
 

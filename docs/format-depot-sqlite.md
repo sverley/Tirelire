@@ -116,9 +116,14 @@ test relit chaque référence due avec le code du moment, et rougit au premier �
   l'instance qui le tenait, un paquet et sa clé inventée, les chiffres (`lectures.json`) et la description du format
   (`format.json`) ;
 - `budget-<n>/`, pour la version du budget JSON : le budget, les chiffres d'une base vide où il est appliqué, et la
-  description de ce qu'il porte.
+  description de ce qu'il porte ;
+- `enveloppe-<n>/`, pour la version du fichier chiffré (`format-fichier-chiffre.md`, #940) : un jeu (`jeu.tirelire`) et un budget
+  (`budget.tirelire`), ceux des deux autres références, fermés chacun par un code, une passkey et une clé de jeu inventés, et ces
+  trois secrets (`cles.json`), qui dit aussi de quels formats ils sont. Le test les ouvre par chacune des trois serrures, et y
+  retrouve les lignes et les chiffres des références en clair. Ce sont les seuls `*.tirelire` qui se versionnent (D84).
 
-`publies.ts` dit, et lui seul, quel format chaque version numérotée a publié, à partir de laquelle une référence reste due, à
+`publies.ts` dit, et lui seul, quel format chaque version numérotée a publié — celui du fichier, du budget JSON et, depuis qu'il y
+en a une, de l'enveloppe des fichiers chiffrés ; la `v0.5` et les précédentes n'en ont publié aucune —, à partir de laquelle une référence reste due, à
 partir de laquelle rien ne se retire, et l'empreinte de chaque fichier publié.
 
 **Quand le format change**, dans la même PR :
@@ -136,7 +141,11 @@ partir de laquelle rien ne se retire, et l'empreinte de chaque fichier publié.
    Tant qu'aucune version n'a publié ce format, elle se réécrit de même ;
 4. faire ouvrir au code les fichiers des références dues : un test rougit tant que la conversion manque.
 
-**Quand une version se publie**, la PR qui la prépare ajoute à `publies.ts` sa ligne et, si son format est nouveau, les
+**Quand l'enveloppe des fichiers chiffrés change**, c'est de même : monter `SEALED_FILE_VERSION` (`src/fichier-chiffre.ts`), et
+écrire sa référence avec le même outil.
+
+**Quand une version se publie**, la PR qui la prépare ajoute à `publies.ts` sa ligne, version de l'enveloppe (`enveloppe`)
+comprise, et, si un de ses formats est nouveau, les
 empreintes que l'outil affiche. La référence ne change plus alors d'un seul octet. Une règle de calcul changée exprès ne
 réécrit pas les chiffres d'alors : l'écart s'inscrit dans `ecarts.ts`, avec l'issue qui l'a voulu.
 

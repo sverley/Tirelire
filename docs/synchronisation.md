@@ -238,6 +238,9 @@ quand le jeu du fichier change. L'instance garde de même les empreintes (`kid`)
 ont été remplacées, et une ancienne clé, le temps de prévenir son salon. Perdue partout, une nouvelle invitation en tire une autre, que chaque appareil
 prend en rejoignant.
 
+Elle ouvre aussi les fichiers chiffrés que l'on a enregistrés de ce jeu (`docs/format-fichier-chiffre.md`) : ils n'en portent
+que l'empreinte, jamais la clé.
+
 Quatre valeurs en dérivent par HKDF-SHA-256 (RFC 5869). La matière de départ est les 32 octets de la clé,
 sans sel ; `info` est l'étiquette, en UTF-8 :
 
@@ -247,6 +250,8 @@ sans sel ; `info` est l'étiquette, en UTF-8 :
 | La clé de chiffrement (AES-256) | `tirelire/chiffrement/v1` | 32 octets | ne s'écrit nulle part |
 | L'empreinte de la clé, `kid` | `tirelire/empreinte/v1` | 16 octets | base64url, 22 caractères |
 | Le pseudonyme d'une instance dans un salon, `site` | `tirelire/pseudonyme/v1`, l'adresse du salon et l'identité de l'instance, séparés par un saut de ligne (U+000A) | 16 octets | base64url, 22 caractères |
+
+Une cinquième, sous sa propre étiquette, ferme et ouvre un fichier chiffré : `docs/format-fichier-chiffre.md`, « Les clés ».
 
 Partout ici, **base64url** est celui de la RFC 4648 (§ 5) : `A`–`Z`, `a`–`z`, `0`–`9`, `-` et `_`, sans
 `=` à la fin. Exemple, avec la clé inventée des octets `00` à `1f`,

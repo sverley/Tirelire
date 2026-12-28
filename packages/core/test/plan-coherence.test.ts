@@ -25,6 +25,14 @@ function demande(p: Plan, accountId: string): number {
   return p.lines.filter((l) => l.accountId === accountId).reduce((s, l) => s + l.requested, 0);
 }
 
+/** Ce que l'ordre permanent a déjà viré vers ce compte dans la période lue : l'opération qui le rapproche. */
+function dejaVire(p: Plan, accountId: string): number {
+  const l = exampleLedger();
+  const flux = new Set(l.plannedFlows.filter((f) => f.kind === 'transfer' && f.counterpartAccountId === accountId).map((f) => f.id));
+  if (AUJOURD_HUI < p.period.start || AUJOURD_HUI > p.period.end) return 0;
+  return -l.operations.filter((o) => o.plannedFlowId && flux.has(o.plannedFlowId) && o.date >= p.period.start && o.date <= AUJOURD_HUI && o.amount < 0).reduce((s, o) => s + o.amount, 0);
+}
+
 /** Somme des virements proposés vers ce compte, part permanente et complément exceptionnel. */
 function vire(p: Plan, accountId: string): number {
   const t = p.transfers.find((x) => x.accountId === accountId);
@@ -41,7 +49,9 @@ describe('[niveau 2] les deux blocs du plan découlent du même calcul (D52)', (
     expect(p.period.label).toBe('septembre 2026');
     // Épargne de précaution 300 + Vacances 200 + Taxe foncière 150 + Assurance auto 50, et son matelas 5.
     expect(demande(p, 'acc-livret')).toBe(euros(705));
-    expect(vire(p, 'acc-livret')).toBe(euros(705));
+    // L'ordre permanent, exécuté depuis, en a viré une part : seul le reste est à virer.
+    expect(dejaVire(p, 'acc-livret')).toBe(euros(600));
+    expect(vire(p, 'acc-livret')).toBe(euros(705 - 600));
   });
 
   it('octobre 2026 : le virement ne redemande plus la dotation de septembre', () => {
@@ -79,12 +89,12 @@ describe('[niveau 2] les deux blocs du plan découlent du même calcul (D52)', (
     expect(plan(NOVEMBRE).lines.find((l) => l.needId === 'need-tf')!.held).toBe(0);
   });
 
-  it('le total net à sortir suit : demandé moins ce qu’on rapatrie du non affecté, dans la période où l’on lit', () => {
+  it('le total net à sortir suit : demandé moins ce que l’ordre a déjà viré et ce qu’on rapatrie du non affecté, dans la période où l’on lit', () => {
     const p = plan(SEPTEMBRE);
     const t = p.transfers.find((x) => x.accountId === 'acc-livret')!;
     // 15 € dorment sur le livret sans appartenir à personne : ils reviennent au compte principal.
     expect(t.surplus).toBe(euros(15));
-    expect(t.net).toBe(demande(p, 'acc-livret') - t.surplus);
+    expect(t.net).toBe(demande(p, 'acc-livret') - dejaVire(p, 'acc-livret') - t.surplus);
   });
 
   it('[niveau 4] une période à venir ne redemande pas le non affecté : aucune position de compte n’y entre (#183, redondant avec le harnais, points 3 et 4)', () => {
@@ -103,6 +113,8 @@ describe('[niveau 2] les deux blocs du plan découlent du même calcul (D52)', (
   it('garde : l’égalité tient sur toutes les périodes de la fenêtre de navigation', () => {
     const ledger = exampleLedger();
     for (const p of periodsAround(ledger, AUJOURD_HUI, 1, 4)) {
+      // Une période close se lit sur son relevé : ce qu'elle demandait y est déjà viré.
+      if (p.end < AUJOURD_HUI) continue;
       const asOf = p.start <= AUJOURD_HUI ? AUJOURD_HUI : p.start;
       const courant = computePlan(ledger, asOf, AUJOURD_HUI);
       for (const t of courant.transfers) {
@@ -112,7 +124,7 @@ describe('[niveau 2] les deux blocs du plan découlent du même calcul (D52)', (
         expect({ periode: p.label, compte: t.accountName, montant: t.standing + t.exceptional }).toEqual({
           periode: p.label,
           compte: t.accountName,
-          montant: demande(courant, t.accountId),
+          montant: demande(courant, t.accountId) - dejaVire(courant, t.accountId),
         });
       }
     }

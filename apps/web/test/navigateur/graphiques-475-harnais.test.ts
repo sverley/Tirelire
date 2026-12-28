@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { build, preview, type Plugin, type PreviewServer } from 'vite';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { exampleLedger, type Ledger } from '@tirelire/core';
-import { RACINE, allerÀ, cliquer, navigateur, choisirLecture } from '../harnais.js';
+import { allerÀ, choisirLecture, cliquer, navigateur, ouvrirParLeCode, RACINE } from '../harnais.js';
 import { JOUR, completEtLong } from '../graphiques-475-donnees.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
@@ -68,7 +68,7 @@ describe.skipIf(!navigateur)('[niveau 1] #475 · les graphiques sur un télépho
   beforeAll(async () => {
     await build({ root: RACINE, logLevel: 'error', plugins: [ATTEINDRE], build: { outDir: sortie, emptyOutDir: true } });
     serveur = await preview({ root: RACINE, logLevel: 'error', build: { outDir: sortie }, preview: { port: 0 } });
-    chrome = await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    chrome = ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] }));
   }, 120_000);
   afterAll(async () => {
     await chrome?.close();
@@ -125,9 +125,9 @@ describe.skipIf(!navigateur)('[niveau 1] #475 · les graphiques sur un télépho
       const lignes = [...document.querySelectorAll('main .ligne-bilan')].filter((x) => x.querySelector('.barre-de-ligne'));
       lignes.sort((a, b) => Number(b.getAttribute('data-niveau')) - Number(a.getAttribute('data-niveau')))[0]?.querySelector<HTMLButtonElement>('button.row')!.click();
     });
-    await mesures('Ce qui a été dépensé', jour === JOUR ? 10 : 0);
+    await mesures('Ce qui a été dépensé', jour === JOUR ? 10 : 1);
     const pistes = await page.evaluate(() => [...document.querySelectorAll('main .barre-de-ligne .piste')].map((p) => { const r = p.getBoundingClientRect(); return `${Math.round(r.left)}-${Math.round(r.right)}`; }));
-    expect(new Set(pistes).size, 'une seule échelle').toBe(jour === JOUR ? 1 : 0);
+    expect(new Set(pistes).size, 'une seule échelle').toBe(1);
     await page.close();
   });
 });

@@ -13,12 +13,35 @@ const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let site: Site;
 
 /**
- * Le stockage de l'origine est plein : son quota tombe à presque rien. Chromium retient un
- * moment la place qu'il a constatée sous une base ouverte : le quota se réduit donc avant d'ouvrir l'application.
+ * Le stockage de l'origine est plein : son quota se réduit. Chromium retient un
+ * moment la place qu'il a constatée sous une base ouverte : le quota se réduit donc avant d'ouvrir l'application, qui
+ * demande de quoi protéger l'appareil, puis ce qui reste est pris (`remplir`).
  */
 async function quota(cdp: CDPSession, octets: number): Promise<void> {
   await cdp.send('Storage.overrideQuotaForOrigin', { origin: new URL(site.url).origin, quotaSize: octets });
 }
+/** De quoi protéger un appareil vide (D107), et guère plus. */
+const PLACE = 3_000_000;
+/** Prend toute la place qui reste à l'origine, dans une base à part, jusqu'au dernier refus. */
+const remplir = (p: Page) =>
+  p.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((oui, non) => {
+      const r = indexedDB.open('lest', 1);
+      r.onupgradeneeded = () => r.result.createObjectStore('lest', { autoIncrement: true });
+      r.onsuccess = () => oui(r.result);
+      r.onerror = () => non(r.error);
+    });
+    for (let taille = 1 << 20; taille >= 64; ) {
+      const pris = await new Promise<boolean>((fin) => {
+        const tx = db.transaction('lest', 'readwrite');
+        tx.objectStore('lest').add(new Uint8Array(taille));
+        tx.oncomplete = () => fin(true);
+        tx.onabort = () => fin(false);
+      });
+      if (!pris) taille >>= 1;
+    }
+    db.close();
+  });
 const ouverte = (p: Page) => p.waitForFunction(() => !!document.querySelector('.tabbar') && !document.body.textContent?.includes('Ouverture de la base'));
 
 /** L’écran Comptes. */
@@ -38,9 +61,10 @@ describe.skipIf(!navigateur)('[niveau 2] #594 · le message ne recouvre rien', (
 
   it.each([812, 420])('2. à 375 × %i px, le message ne recouvre ni le champ qu’on atteint, ni la barre d’onglets, et se voit au bas de la page', async (hauteur) => {
     const p = await nouvellePage(site, 375, hauteur);
-    await quota(await p.createCDPSession(), 1);
+    await quota(await p.createCDPSession(), PLACE);
     await p.goto(site.url, { waitUntil: 'load' });
     await ouverte(p);
+    await remplir(p);
     await p.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent?.includes("Charger l'exemple"))!.click());
     await p.waitForSelector(MESSAGE);
     await p.click('.tabbar button[aria-label="Plus"]');
@@ -78,9 +102,10 @@ describe.skipIf(!navigateur)('[niveau 2] #594 · le message ne recouvre rien', (
 
   it('2. le message qui paraît par-dessus le champ où l’on écrit le laisse visible', async () => {
     const p = await nouvellePage(site);
-    await quota(await p.createCDPSession(), 1);
+    await quota(await p.createCDPSession(), PLACE);
     await p.goto(site.url, { waitUntil: 'load' });
     await ouverte(p);
+    await remplir(p);
     await comptes(p);
     // Le champ, juste au-dessus des onglets : là où le message va paraître.
     await p.evaluate((s) => {

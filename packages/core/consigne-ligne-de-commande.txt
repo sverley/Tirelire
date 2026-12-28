@@ -11,7 +11,9 @@ recopie rien : affiche-la avant de te servir des commandes. Elle dit aussi comme
 
 ## D'où viennent les données
 
-- Le fichier que l'application exporte (Réglages, « Exporter le fichier SQLite »).
+- Un fichier chiffré, `.tirelire`, un jeu de données ou un budget que l'application a enregistré (Réglages,
+  « Enregistrer une copie » ; l'assistant, « Enregistrer ce brouillon (JSON) ») : voir « Reprendre un fichier chiffré ».
+- Un fichier en clair, `.sqlite`, que la ligne de commande ou une version d'avant de l'application a enregistré : il se lit tel quel.
 - Ou l'exemple de l'application, inventé, qui se lit sans aucun fichier : pour essayer sans aucune
   donnée réelle.
 
@@ -114,6 +116,22 @@ Avant de valider, dis à l'utilisateur :
 - que ce que tu as écrit sans l'avoir rapporté par un paquet sera perdu ;
 - si les données d'aujourd'hui n'ont pas de copie, telle que la proposition le rend, propose-lui d'en
   faire une d'abord.
+
+## Reprendre un fichier chiffré
+
+Un fichier `.tirelire` vient de l'application, qui chiffre ce qu'elle enregistre. Il ne dit pas s'il porte un jeu de
+données ou un budget : demande-le à l'utilisateur, ou essaie ; la commande le dit une fois ouvert.
+
+- Il ne s'ouvre ici que dans un fichier de travail relié au même jeu de données. Si tu n'en as pas, relie-en un d'abord
+  (« Relier la ligne de commande à l'application ») : `rejoindre` sur un chemin où il n'y a pas encore de fichier en crée un.
+- Un jeu se reprend par `remplacer-donnees <fichier de travail> --par-fichier <fichier.tirelire>` (« Remplacer les
+  données » vaut aussi) ; un budget, par `appliquer-budget <fichier de travail> --budget <fichier.tirelire>`.
+- **Ne demande jamais le code de secours, ni la passkey** : ils ouvrent l'appareil de l'utilisateur, ne se donnent à
+  personne, et la ligne de commande les refuse. Si l'utilisateur colle quand même son code dans la conversation, ne le
+  recopie nulle part, ni dans une commande, ni dans un fichier, ni dans ta réponse, et dis-lui que la conversation le garde.
+- Si tu ne peux pas relier de fichier de travail, le fichier chiffré s'ouvre dans l'application, et là seulement.
+- Il ne change pas ; mais ce que la commande écrit, le fichier de travail et ses copies compris, est en clair. Dis-le à
+  l'utilisateur avant de valider.
 
 ## Hors du fichier
 
@@ -225,14 +243,14 @@ Dis-le à l'utilisateur avant de faire le premier paquet :
   donne-le à l'utilisateur : il l'importe dans son application, Réglages, « Importer un paquet… ». Ce qu'il a
   fait dans l'application entre-temps est gardé.
 - Ne fais jamais revenir le fichier par « Importer un fichier… » : il remplace toutes les données, et
-  perdrait ce que l'application a fait depuis l'export.
+  perdrait ce que l'application a fait depuis la copie.
 - Les lignes modifiées des deux côtés, l'application les montre à l'import, écran Synchronisation.
 - Un paquet fait avec `--pour` suppose connu ce que l'autre avait au dernier échange. Si l'application le
   refuse parce qu'il lui manque des données, fais-en un de toutes les données, sans `--pour`.
 
-## L'aller : ce que l'application a fait depuis l'export
+## L'aller : ce que l'application a fait depuis la copie
 
-Ce que l'utilisateur a fait dans l'application depuis l'export arrive par un paquet : il l'exporte,
+Ce que l'utilisateur a fait dans l'application depuis la copie arrive par un paquet : il l'exporte,
 Réglages, « Exporter un paquet », et le pose à côté du fichier. Le recevoir est une écriture : il se
 propose, avec ce qui s'appliquerait et les lignes modifiées des deux côtés, avant de s'appliquer. S'il est
 refusé parce qu'il suppose connues des données que le fichier n'a pas, demande à l'utilisateur un paquet

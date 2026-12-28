@@ -11,7 +11,7 @@ import { join } from 'node:path';
 import { build, preview, type Plugin, type PreviewServer } from 'vite';
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { REPORT_BLOCKS, REPORT_PATTERNS, exampleLedger, type Ledger, type ReportPattern } from '@tirelire/core';
-import { RACINE, allerÀ, navigateur } from '../harnais.js';
+import { allerÀ, navigateur, ouvrirParLeCode, RACINE } from '../harnais.js';
 import { JOUR, patron, pireCas } from '../rapport-629-donnees.js';
 import { mesurer, mesurerLeTexte, mesurerLesCibles } from './mesures.js';
 
@@ -76,7 +76,7 @@ describe.skipIf(!navigateur)('[niveau 1] #629 · le rapport sur un téléphone (
   beforeAll(async () => {
     await build({ root: RACINE, logLevel: 'error', plugins: [ATTEINDRE], build: { outDir: sortie, emptyOutDir: true } });
     serveur = await preview({ root: RACINE, logLevel: 'error', build: { outDir: sortie }, preview: { port: 0 } });
-    chrome = await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] });
+    chrome = ouvrirParLeCode(await puppeteer.launch({ executablePath: navigateur!, headless: true, args: ['--no-sandbox', '--disable-dev-shm-usage'] }));
   }, 120_000);
   afterAll(async () => {
     await chrome?.close();

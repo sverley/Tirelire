@@ -14,7 +14,7 @@
  * chiffré est `{ by, sig, message }`, signé par son auteur, et ce qui ne vient pas d'un membre se refuse.
  */
 import { LIEU } from '#lieu';
-import { auHasard, chiffrer, dechiffrer, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
+import { auHasard, chiffrer, compresser, dechiffrer, decompresser, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { estUneSignature, instanceIdentity, signer } from './identite.js';
 import { holdsMemberList, memberList, trust, type MemberList, type SignedMessage } from './membres.js';
 import { outdatedKeys } from './radier.js';
@@ -55,7 +55,7 @@ export function newDatasetKey(): string {
 }
 
 /** La clé que l'instance tient pour le jeu de données de son fichier, s'il en a une. */
-export function datasetKey(store: LedgerStore): string | undefined {
+export function datasetKey(store: Pick<LedgerStore, 'getLocal'>): string | undefined {
   const cle = store.getLocal(CLE_DU_JEU);
   return isDatasetKey(cle) ? cle : undefined;
 }
@@ -167,24 +167,6 @@ const authentifie = (v: Envelope['v'], kid: string) => enc.encode(`${ENVELOPE_FO
 /** Ce que signe un auteur : la même chose, puis son `id`, puis les octets exacts du message, un par ligne. */
 const signe = (kid: string, by: string, message: string) => enc.encode(`${ENVELOPE_FORMAT}\n${SIGNED_ENVELOPE_VERSION}\n${kid}\n${by}\n${message}`);
 
-/** Fait passer des octets dans une compression ou une décompression. */
-async function passer(octets: Uint8Array, par: CompressionStream | DecompressionStream): Promise<Uint8Array> {
-  const sortie = par.writable.getWriter();
-  const ecrit = sortie.write(octets as BufferSource).then(() => sortie.close());
-  ecrit.catch(() => undefined); // la lecture ci-dessous rend la même erreur
-  const morceaux: Uint8Array[] = [];
-  const lecture = par.readable.getReader();
-  for (let r = await lecture.read(); !r.done; r = await lecture.read()) morceaux.push(r.value);
-  await ecrit;
-  const tout = new Uint8Array(morceaux.reduce((n, m) => n + m.length, 0));
-  let i = 0;
-  for (const m of morceaux) {
-    tout.set(m, i);
-    i += m.length;
-  }
-  return tout;
-}
-
 /** Met un message sous enveloppe, avec la clé du jeu ; refuse sans clé. */
 export async function sealMessage(store: LedgerStore, message: unknown): Promise<Envelope> {
   return sealWithKey(store, requireKey(store), message);
@@ -214,7 +196,7 @@ export function sealSigned(cle: string, { by, sign }: Author, message: string): 
 /** Ferme un contenu dans cette version de l'enveloppe. L'`iv` est neuf à chaque fois. */
 async function fermerContenu(cle: string, v: Envelope['v'], contenu: string): Promise<Envelope> {
   const kid = keyFingerprint(cle);
-  const clair = await passer(enc.encode(contenu), new CompressionStream('deflate-raw'));
+  const clair = await compresser(enc.encode(contenu));
   const { iv, blob } = await chiffrer(cleDeChiffrement(cle), authentifie(v, kid), clair);
   return { format: ENVELOPE_FORMAT, v, kid, iv: toBase64Url(iv), blob: toBase64Url(blob) };
 }
@@ -226,7 +208,7 @@ async function lireMessage(cle: string, v: Envelope['v'], iv: unknown, blob: unk
   const clair = await dechiffrer(cleDeChiffrement(cle), authentifie(v, keyFingerprint(cle)), { iv: i, blob: b });
   if (!clair) return undefined;
   try {
-    return { message: JSON.parse(dec.decode(await passer(clair, new DecompressionStream('deflate-raw')))) as unknown };
+    return { message: JSON.parse(dec.decode(await decompresser(clair))) as unknown };
   } catch {
     return undefined;
   }

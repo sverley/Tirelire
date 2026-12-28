@@ -76,14 +76,14 @@ describe('[niveau 4] #213 · 2 — chaque flux arrive avec ce que l’exemple en
 
   it('les premières occurrences sont aux dates de l’exemple, sans décalage au jour de lecture, et le jour du mois s’en déduit', () => {
     expect(propositions.map(([p]) => [p.name, p.anchorDate, p.day, p.interval, p.unit])).toEqual([
-      ['Salaire', '2026-08-28', 28, 1, 'month'],
+      ['Salaire', '2026-01-28', 28, 1, 'month'],
       ['Salaire', '2026-10-28', 28, 1, 'month'],
-      ['Loyer locatif', '2026-09-05', 5, 1, 'month'],
-      ['Allocations', '2026-09-05', 5, 1, 'month'],
-      ['Crédit immobilier', '2026-09-05', 5, 1, 'month'],
-      ['Assurance habitation', '2026-09-10', 10, 1, 'month'],
-      ['Internet et mobiles', '2026-09-12', 12, 1, 'month'],
-      ['Électricité', '2026-09-15', 15, 1, 'month'],
+      ['Loyer locatif', '2026-02-05', 5, 1, 'month'],
+      ['Allocations', '2026-02-05', 5, 1, 'month'],
+      ['Crédit immobilier', '2026-02-05', 5, 1, 'month'],
+      ['Assurance habitation', '2026-02-10', 10, 1, 'month'],
+      ['Internet et mobiles', '2026-02-12', 12, 1, 'month'],
+      ['Électricité', '2026-02-15', 15, 1, 'month'],
     ]);
   });
 
