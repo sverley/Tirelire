@@ -17,7 +17,8 @@ partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du je
 1. **Un groupe est la liste de ses membres**, que chacun tient à côté de son fichier (« Les membres d'un groupe »). Chaque instance y a une
    identité, dont le secret ne la quitte pas, et signe ce qu'elle envoie. Tous ont la même clé, qui ferme les messages (« La clé »).
 2. **On y entre approuvé** par un appareil qui en est déjà : il invite, l'autre demande, les deux montrent un même nombre, et la clé ne
-   part qu'après « Approuver » (« Entrer dans un groupe »). La première invitation commence le groupe.
+   part qu'après « Approuver » (« Entrer dans un groupe »). La première invitation commence le groupe. Le cœur sait aussi y faire entrer par une
+   passkey qui en est membre (« Entrer par une passkey ») ; l'application ne s'en sert pas encore (#927).
 3. **On s'y synchronise** par le relais, en direct ou par fichier, avec les deux mêmes messages (« Protocole »), dans l'enveloppe signée.
 4. **On en sort radié** : la clé change, ceux qui restent la reçoivent sans geste, et le radié n'a plus rien (« Radier un membre, changer la
    clé d'un groupe »).
@@ -412,7 +413,7 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 ## Les membres d'un groupe
 
 Le cœur en porte les règles (`packages/core/src/membres.ts`, #932, conception #921). Comment on entre par approbation est dans « Entrer dans un
-groupe » (#933) ; comment on radie, et comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; ce qui se lit d'un
+groupe » (#933), et par une passkey, dans « Entrer par une passkey » (#944) ; comment on radie, et comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; ce qui se lit d'un
 assistant, et comment on revient sur ce qu'il a changé, dans « Un assistant » (#924).
 
 ### L'identité d'une instance
@@ -459,7 +460,8 @@ annonce ou d'un accueil, qui remplace celle de l'instance, ne les portait pas. I
 1er janvier 1970 UTC, en nombres entiers.
 
 - **Qui l'écrit.** Commencer un groupe demande la clé du jeu, et y met l'instance seule, de nature `appareil`. Un `appareil` y
-  ajoute un membre d'après ses clés publiques, son `site`, son nom et sa nature. Ensuite, un `appareil` récrit seul sa ligne, à
+  ajoute un membre d'après ses clés publiques, son `site`, son nom et sa nature. Une `passkey` de la liste y ajoute un `appareil`, dont le premier message porte
+  l'entrée (« Entrer par une passkey »). Ensuite, un `appareil` récrit seul sa ligne, à
   l'échange qui suit : son `site` après une restauration, son nom s'il change. Un assistant ne récrit pas la sienne :
   personne ne la lirait.
 - **Qui la lit.** Elle ne se lit que d'un `appareil`, avant les lignes, et même quand elles attendent (`base` non couvert).
@@ -488,6 +490,7 @@ de tous ceux qui disent leur ce `site`. Le `site` d'une instance qu'aucun ne dit
 |---|---|
 | est un `appareil` ou un `assistant` de la liste, et la signature est la sienne | le message se lit |
 | est de la liste, mais la signature n'est pas la sienne : message, auteur ou signature changés | un paquet abîmé |
+| n'est pas de la liste, mais le message porte son entrée d'`appareil`, qu'a signée une passkey de la liste, et la signature est la sienne | le message se lit, et l'entrée se retient (« Reconnaître le nouveau ») |
 | n'est pas de la liste, est une passkey ou d'une nature inconnue, ou le `site` de l'en-tête n'est pas à lui une fois lue la liste que porte ce message | un auteur **inconnu** |
 | est radié | un auteur **radié** |
 
@@ -509,7 +512,7 @@ lui, et les deux le disent.
   réponse : qui a répondu pouvait ne pas le connaître non plus. Seul un `lignes` du salon qui répond à cette dernière demande
   l'éteint : un échange direct ou un paquet par fichier, dont celui qui a fait connaître l'auteur, peut ne pas apporter ces
   lignes, et rien ne le dirait. Entre les deux, ses autres dépôts ne font rien demander : il répondrait à chaque demande, et
-  personne ne le lirait.
+  personne ne le lirait. Elle redemande aussi quand elle apprend une passkey : ces auteurs ont pu entrer par elle.
 - **Une `demande` d'un membre qui sait plus** que l'instance, une fois tout lu, fait demander ce qu'il a de plus : il a pu
   passer la demande de l'instance, tant qu'il ne la connaissait pas.
 - **Un dépôt d'un auteur radié se passe**, sans rien écrire, apprendre ni demander pour lui ; une seule exception, ce qui attendait
@@ -709,15 +712,154 @@ La même entrée, par des commandes (#941, #925). Sans groupe, un jeu ne connaî
 - **`approuver`** et **`refuser`** répondent à un demandeur nommé, sans rien envoyer : la réponse part à la synchronisation suivante, ou
   dans un fichier. `--demande` lit la demande dans un fichier ; `--sortie` y écrit la réponse ; `remettre-reponse` écrit dans un fichier
   une réponse déjà décidée.
-- **`groupe`** montre les membres, leur rôle, qui les a fait entrer, leur dernier passage connu et ce qui est en cours.
+- **`groupe`** montre les membres, passkeys comprises, leur rôle, qui les a fait entrer, ceux qu'une passkey a fait entrer, leur dernier passage connu et ce qui est en cours.
 - **`radier`** et **`changer-cle`** valent aussitôt ici ; la suite, au relais, se fait à la synchronisation suivante. `annoncer-cle` écrit
-  l'annonce dans un fichier, et `suivre-cle` la lit : c'est « Par texte ».
+  l'annonce dans un fichier, et `suivre-cle` la lit : c'est « Par texte ». `radier` radie une passkey comme un autre membre ; pour un appareil, elle nomme
+  les passkeys du groupe par lesquelles il pourrait rentrer.
 
 L'invitation, la demande, la réponse et l'annonce passent chacune par un fichier que seul son propriétaire peut lire, jamais par la
 sortie ni par un argument.
 
 La commande coupée ou tuée laisse le fichier et l'état d'avant, ou ceux d'après, et la suivante reprend, avec la même demande et le
 même nombre.
+
+## Entrer par une passkey
+
+**L'application ne s'en sert pas encore** : les écrans viennent avec #927. Le cœur en porte les règles (`packages/core/src/trousseau.ts` et
+`packages/core/src/entree-passkey.ts`, #944, conception #921). La ligne de commande montre et radie les passkeys d'un groupe, et reconnaît qui est entré par elles ;
+elle n'en demande, n'en accepte et n'en dépose aucune.
+
+Un appareil neuf entre sans autre appareil ouvert et sans approbation, avec une passkey que le groupe a pour membre. Un **trousseau**, déposé au
+relais et fermé par la passkey seule, lui donne de chaque jeu la clé et la liste. Il ne porte aucune donnée d'un jeu : ce n'est pas une sauvegarde (C5).
+**Qui a la passkey entre** : un appareil radié qui la porte encore rentre, sous une identité neuve, tant qu'elle n'est pas radiée aussi.
+
+### Ce que donne une passkey
+
+**Son secret** est les 32 octets qu'elle rend. Il se donne à chaque geste qui en a besoin ; ni lui, ni ce qui en dérive, hors l'identité publique de la
+passkey et le nom du salon où le trousseau se redépose, ne se garde, ne s'envoie ni ne se montre. En dérivent, par HKDF-SHA-256, sans sel, sur 32 octets, `info` en UTF-8 :
+
+| Valeur | Étiquette (`info`) | Écriture |
+|---|---|---|
+| Le salon du trousseau, au rang `n` | `tirelire/trousseau/salon/v1\n<n>`, `n` en décimal, à partir de 0 | base64url, 43 caractères |
+| La clé qui ferme le trousseau (AES-256) | `tirelire/trousseau/chiffrement/v1` | ne s'écrit nulle part |
+| L'identité de la passkey dans un jeu | `tirelire/trousseau/identite/v1\n<dataset>` | ne s'écrit nulle part |
+
+La dernière tient lieu du secret d'une instance : `sign`, `seal` et `id` en viennent de même (« L'identité d'une instance »). Une passkey est donc le même membre
+depuis tout appareil, et un autre, sans rapport visible, dans chaque jeu.
+
+### La passkey, membre du groupe
+
+- **Un `appareil` la fait entrer**, comme un autre membre : `kind` `passkey`, un nom, l'`admission` signée par lui, et aucun `site`. Deux appareils qui la font
+  entrer chacun de son côté n'en font qu'une (« Fondre deux listes »). Radiée, elle ne revient jamais dans ce groupe.
+- **Elle n'écrit rien** : ni message, ni horloge, ni dernier passage, et rien ne l'attend.
+- **Elle fait entrer un `appareil`, et rien d'autre.** L'entrée a le `kind` `appareil`, la passkey pour `by`, et sa signature pour `admission`.
+- Une annonce lui ferme une boîte comme à un autre entré ; elle ne la lit que lorsqu'un nouveau entre par elle.
+- **Radiée**, elle ne fait plus entrer personne ; ceux qu'elle avait fait entrer restent. Celui qui entre par elle au même moment, et que l'instance découvre en
+  coupant l'ancien salon, se rend par son nom, à approuver, et n'a pas la clé neuve.
+
+### Le trousseau
+
+`{ "format": "tirelire-trousseau", "v": 1, "iv": …, "blob": … }`
+
+`iv` est de 12 octets tirés au sort, et `blob`, le contenu en JSON (UTF-8), compressé en deflate-raw puis chiffré en AES-256-GCM, l'étiquette de 16 octets à la
+fin ; les deux en base64url. Données authentifiées : `tirelire-trousseau\n1\n<n>`, `n` étant le rang. Il n'est pas signé : qui peut le fermer a le secret.
+
+Le contenu est `{ "jeux": [ … ] }`, une entrée par jeu qui passe par ce relais :
+
+| Champ | Sens |
+|---|---|
+| `dataset` | l'identité du jeu |
+| `key` | sa clé, en base64url |
+| `appareils` | la liste de ses membres (« La liste ») |
+| `keys`, `replaced` | les clés d'avant, et les `kid` des clés remplacées, comme dans l'accueil (« La demande et la réponse ») |
+| `at` | l'heure de cette entrée, en millisecondes, toujours plus que la précédente |
+
+**Au relais**, le trousseau se dépose et se lit comme une autre enveloppe, au salon de son rang, sous un pseudonyme de 16 octets tirés au sort à chaque requête : le relais voit un salon de plus,
+sans clé, `kid` ni pseudonyme commun avec un autre.
+
+**Lire** : tous les dépôts des rangs 0, 1, 2…, jusqu'au premier salon où rien n'a jamais été déposé (`latest` à 0). Ceux qui s'ouvrent se fondent : de chaque jeu,
+l'entrée au plus grand `at` ; à égalité, celle dont l'écriture, champs rangés, vient la dernière. Les autres dépôts se passent. Un champ inconnu se garde et repart. Un `v` plus grand
+demande de mettre l'application à jour.
+
+**Écrire**, le secret donné, un relais retenu et l'instance du groupe : lire, fondre, y mettre l'entrée du jeu ouvert si elle a changé, et déposer le tout au
+dernier rang. Rien de changé : rien ne se dépose. Les entrées des autres jeux ne changent pas. Un appareil qui n'a pas encore suivi la clé que dit le trousseau n'y remet pas la sienne.
+
+**Changer de rang.** Un radié connaît le salon du trousseau : il peut l'effacer, le remplir ou le fermer, mais ne peut ni le lire ni en faire un. Le secret donné, l'instance passe donc au rang
+suivant quand sa liste porte un `appareil` radié que l'entrée du trousseau ne dit pas, ou quand la passkey y est radiée ; et quand le salon du dernier rang est
+fermé ou plein. Elle dépose le trousseau au rang suivant, puis ferme le salon d'avant par une enveloppe de même forme, sans jeu (« Le contrat du relais »). Interrompue, elle laisse deux
+rangs lisibles, et reprend la fois suivante.
+
+- L'entrée d'un jeu où la passkey est radiée ne passe pas au rang suivant. S'il n'en reste aucune, l'instance ferme sans rien déposer.
+- À un relais neuf, ou qui a tout perdu, qui dépose au rang `n` ferme d'abord de même les rangs d'avant où rien n'a jamais été déposé.
+- Un trousseau d'avant, redéposé par le radié, ne l'emporte pas : son `at` est plus petit.
+
+**Sans le secret**, un appareil le garde vivant. Il retient à côté du fichier, pour le relais du jeu et le dernier rang qu'il connaît, le nom du salon et la dernière enveloppe, telle quelle. À chaque
+synchronisation, il la redépose si elle a disparu, ou si son dépôt a 30 jours ou plus. Le trousseau ne s'efface donc pas tant qu'un appareil qui l'a se synchronise au moins
+une fois tous les 60 jours. Un relais qui refuse ou se tait n'empêche pas la synchronisation. Il cesse quand la passkey est radiée ici, ou qu'il est hors du groupe.
+
+**Ce qui attend la passkey** : une clé changée, un autre relais, un salon fermé. D'ici à ce qu'elle soit donnée, un nouveau part de l'ancienne clé et suit les annonces, tant que
+le relais les garde ; l'instance dit jusqu'à quel jour, quand elle le sait. Un relais que le jeu a quitté ne reçoit plus rien, et ce qu'il gardait du trousseau s'y éteint.
+
+### Suivre, puis entrer
+
+**Chercher** n'écrit et ne dépose rien. De chaque jeu du trousseau, le nouveau lit le salon que donne `key`, et y cherche une annonce qui vaut d'après la liste qu'il a
+(« L'annonce »), en y fondant celles des dépôts qui valent. Il y lit la boîte de la passkey, prend la clé et la liste de l'annonce, et recommence sous cette clé, jusqu'à un salon sans
+annonce. Si l'annonce ignore la passkey, il la cherche au salon que donne la clé de la passkey et du membre qui l'a fait entrer (« Couper, au relais »).
+
+| Ce qui se trouve | Ce que devient le jeu |
+|---|---|
+| l'instance ne le tient pas | une instance vierge y entre, et en prend l'identité, la clé, la liste et ce relais |
+| elle en est déjà membre | rien ne change |
+| elle le tient hors du groupe, ou radiée | elle y entre avec ses données, qui se fondent ; radiée, sous une identité neuve |
+| la passkey y est radiée ; une annonce à suivre a expiré ou est abîmée ; la passkey n'est pas de la liste | on n'y entre pas : il faut se faire approuver |
+
+**Aucun trousseau ne s'ouvre** se dit de quatre façons : rien n'a jamais été déposé au rang 0 ; quelque chose l'a été, et a expiré, a été effacé ou fermé ; ce qui y est a un `v` plus grand ; le
+relais ne répond pas.
+
+**Entrer** se fait jeu par jeu :
+
+1. Le nouveau garde son identité si elle vaut encore dans ce jeu ; sinon il en tire une neuve, avec un `site` neuf, comme qui demande à entrer (« Demander »). Il la retient à côté du
+   fichier avant tout envoi : interrompu, il reprend sous la même, et n'entre pas deux fois.
+2. Il fait son entrée, que signe la passkey, et dépose au salon du jeu une `demande` ordinaire (« Deux messages de données »), qu'il signe et dont
+   `appareils` la porte. Une instance vierge dit ne rien savoir.
+3. **Le relais l'accepte** : l'instance prend le groupe d'un trait, puis synchronise. **Le salon est fermé** : la clé a changé. Le nouveau suit l'annonce ; s'il n'y en a plus, il n'entre pas, et rien n'a changé.
+
+Le relais ne dit pas à la lecture qu'un salon est fermé : si l'annonce y a expiré, chercher montre un jeu dont le relais n'a plus rien, et c'est entrer qui se refuse.
+
+**Ce que le relais n'a plus** se demande aux autres : l'instance est entrée, et dit qu'un autre appareil doit s'ouvrir. Elle rend aussi le jour du dernier dépôt d'un autre, d'après son
+heure d'envoi : ancien, le jeu a pu passer à un autre relais, que ce trousseau ne nomme pas.
+
+### Reconnaître le nouveau
+
+Un auteur absent de la liste vaut si le message porte, dans `appareils`, **son entrée** : de nature `appareil`, dont `admission` est la signature d'une
+`passkey` entrée et non radiée de cette liste, pour ce jeu. Le message se lit alors comme celui d'un membre, et l'entrée se retient. Rien d'autre n'y suffit : ni la clé du jeu, ni l'entrée que signe
+un assistant, ni celle d'un assistant ou d'une passkey que signerait une passkey, ni celle d'un radié ou d'un assistant qui ne serait plus de la liste.
+
+Qui n'a pas encore la passkey dans sa liste le traite en auteur inconnu. Quand il l'apprend, il redemande ce que portaient les auteurs passés (« Ce qu'un message vaut »).
+
+**En direct**, deux membres dont l'un est entré par une passkey peuvent ne pas se connaître. Il se présente alors sous l'enveloppe de l'invitation, par un message
+`{ "type": "entre", "sign", "seal", "entree" }`, où `entree` est son entrée : le nouveau l'envoie avant de se présenter, l'hôte, en réponse à l'`entree` d'un membre
+qui ne le connaissait pas. Si la preuve vaut, la suite est celle de deux membres (« Deux membres, en direct ») ; sinon il se fait approuver.
+
+### Un exemple
+
+Avec le secret inventé des octets `40` à `5f`, `QEFCQ0RFRkdISUpLTE1OT1BRUlNUVVZXWFlaW1xdXl8` :
+
+- le salon du rang 0 : `EFJ_43HGS045DmvyXD3kNBFn0v-QxnlIZnmy1LSmvhA`
+- le salon du rang 1 : `pAFkgOYy2oQhtRQXrHBbSkZdVr54cneBbdrGpl2Z9cI`
+
+Dans le jeu `5b0c8f3e-2d41-4a6b-9c7d-1e2f3a4b5c6d`, la passkey est :
+
+- `sign` : `6UflqsYwn9S3TvtOJQQSKu7Kr5csGlZnAaf7lFnEqsQ`
+- `seal` : `ovrpFiwPZTZgSAzfMBP8y_iTu6fNssdiq0HvFA5oklY`
+- `id` : `1xMAWfAIgk5oW31iQLLkjw`
+
+Ce trousseau, fermé au rang 0, porte ce seul jeu, avec la clé de l'exemple de « La clé » ; sa liste a l'instance de l'exemple de « L'enveloppe », nommée « Téléphone », qui a commencé le groupe, et la passkey,
+nommée « Trousseau », qu'elle a fait entrer. Son `at` est `1790000002000`.
+
+```json
+{ "format": "tirelire-trousseau", "v": 1, "iv": "YGFiY2RlZmdoaWpr", "blob": "ldlW2D9dwVMNW30n-3EFJps59ky5W-CpRAy1kSNHPyCOShIAgve47MQWmhzrEBw4_m8L0GzvuJMtPy61y66RqAqr0XbEDOLnFMbzOvDfonb2NpH-k2JrHq7rDLp5acei0a35jymm2RB-8PFFDHzf6WMXwk_-3AMnqXXwPLpHmNp7KbiBU7_Q2BW88sTJr4PwKr5TlmTOPaJ-_FKGP4DyzeD4MWJlmVcDGym9O8UQNIVzOc4beS6kVjH7V4-R82mwAaHNmTC5eLoSLI50jYg7zA7fe54GabfyN5gFZ0nnBNb3py5uM0e-N9TfzJ5A9U97Au7kkj9LWklpCu3cxIl9UekzBfimOemfeepein0_V92tCW_CxI33wGnN2i-PfJEL3iVpbW-0W63zUWs58POmSvSlrIYmXpteyM62GqIarRBxIIKqAosaH6AOSGFla8B8CJpes1NIP3GuH-Z3XiMMBM37QAYpDCj5KW4GBeJ8viwFI1N-nOGguMBZzJIsgApntcuQNHcfDzh28iyNQVOjLYovG6sGvHjiOT2XgUBcSeNSRl1Po6Xdnkcwbvkrhw5kTpwclp6GlpivhOYwBFo5Gq1HqbBQdL4NWjzkzG3w4fUKB1Y-oizLoOMEUCkwGvirFOI7Xoh_VVrPIsemwBMcvBrRHXaBDhMgJOOxDcrP7okGZM6_TGYRdkGX_PZvezIZiuiFTfPoaH5DAbKuYDq3Je64" }
+```
 
 ## Radier un membre, changer la clé d'un groupe
 
@@ -740,13 +882,14 @@ ces octets, en UTF-8, sans rien à la fin :
 
 `tirelire-admission\n1\n<dataset>\n<id>\n<kind>\n<at>`
 
-`dataset` est l'identité du jeu ; `id`, `kind` et `at`, ceux de l'entrée ; `at` s'écrit en décimal. Seul un `appareil` fait entrer :
-une entrée vaut donc si l'on connaît comme `appareil` celui qui l'a signée. **Une `chain`** est une liste
+`dataset` est l'identité du jeu ; `id`, `kind` et `at`, ceux de l'entrée ; `at` s'écrit en décimal. Seuls font entrer un `appareil`, et une
+`passkey`, qui ne fait entrer qu'un `appareil` : une entrée vaut donc si l'on connaît comme tel celui qui l'a signée. **Une `chain`** est une liste
 d'entrées `{ sign, seal, kind, at, by, admission }` ; l'`id` de chacune se tire de `sign` et `seal`. Qui ne
 connaît pas un auteur l'y cherche, puis son `by`, et ainsi de suite, jusqu'à un membre de sa propre liste. L'auteur vaut si :
 
-- ce membre de la liste est un `appareil` ;
-- chaque entrée de la suite est de nature `appareil`, et sa signature est celle de son `by` ;
+- l'auteur est un `appareil` ;
+- ce membre de la liste, et chacun de la suite, est un `appareil`, ou une `passkey` si celui qu'elle a fait entrer dans cette suite est un `appareil` ;
+- la signature de chaque entrée est celle de son `by` ;
 - aucun de ceux que l'on traverse, l'auteur compris, n'est un radié de cette liste.
 
 Rien ne vient de la chaîne que l'on n'ait vérifié ainsi : ni un assistant, ni qui tient seulement la clé, ne peut la faire.
@@ -817,7 +960,8 @@ depuis qu'elle a quitté ce salon, que l'annonce ne dit pas. La clé qu'elle vie
 
 1. L'instance **lit** ce qui y attend, avec l'ancienne clé, et le juge d'après **la liste d'avant**. Ce qu'un radié y avait déposé
    entre donc dans le jeu, conflits montrés d'abord ; la liste qu'il porte, non, et ceux qu'il a fait entrer et que l'instance ne connaissait
-   pas se rendent par leurs noms, à approuver. Ce qui est illisible, trop récent ou d'un inconnu se passe, et se redemande sous la
+   pas se rendent par leurs noms, à approuver. Celui qu'a fait entrer une passkey encore du groupe entre dans la liste, et la clé neuve lui vient par
+   l'annonce ; celui d'une passkey radiée se rend par son nom. Ce qui est illisible, trop récent ou d'un inconnu se passe, et se redemande sous la
    clé neuve.
 2. Elle **dépose** tout son état dans le salon neuf. Un relais plein n'empêche pas la suite.
 3. Elle **ferme** le salon quitté avec l'annonce (« Le contrat du relais »).
@@ -848,8 +992,8 @@ salon, un chiffrement et un `kid`. Celui qui l'avait fait entrer y dépose l'ann
 L'instance garde ses données, et dit ce qu'elle attend :
 
 - **radiée** : par qui. Elle ne lit, ne dépose, ne reçoit ni n'invite plus rien. Elle revient approuvée, sous une identité neuve ;
-- **ignorée par l'annonce**, et entrée par un membre qui y est encore : la clé lui viendra de lui, sans geste. Sinon, elle est à approuver de
-  nouveau, avec la même identité ;
+- **ignorée par l'annonce**, et entrée par un membre qui y est encore : la clé lui viendra de lui, sans geste. Sinon, ou si c'est une passkey qui l'a fait
+  entrer, elle est à approuver de nouveau, avec la même identité, ou rentre par une passkey du groupe ;
 - **le salon est fermé et rien n'y vaut** — l'annonce a expiré, est abîmée, ou vient de qui n'est pas un `appareil` : il faut demander
   une invitation à un autre. Un `appareil` peut aussi inviter lui-même : il change d'abord la clé.
 
@@ -1072,7 +1216,7 @@ de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans l
 l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. L'invitation et la demande d'entrer en cours (« Entrer dans un
 groupe ») s'y gardent de même, et une restauration les oublie. Ce qu'il lui reste à demander et à
 répondre s'y garde aussi. Dans un groupe, s'y gardent encore les clés d'avant, les salons à couper et ce qui tient l'instance hors du groupe (« Radier
-un membre, changer la clé d'un groupe ») : une restauration du même jeu les conserve, et ils s'oublient avec la clé quand le jeu
+un membre, changer la clé d'un groupe »), et, de chaque passkey qui lui a été donnée, la dernière enveloppe du trousseau, son salon et son dépôt (« Entrer par une passkey ») : une restauration du même jeu les conserve, et ils s'oublient avec la clé quand le jeu
 change. Le **dernier passage** de chaque membre s'y garde aussi : l'heure d'envoi du plus récent de ses messages lus ici, par
 toute voie, ou l'heure de lecture si l'envoi est en avance sur elle. Il ne voyage pas : chacun ne dit que ce qu'il a lu lui-même. Une
 restauration du même jeu le conserve ; il s'oublie quand le jeu change. Il en va de même de la copie d'avant et de ce qui attend d'un assistant (« Un assistant »). Rouvrir l'application n'y change rien.

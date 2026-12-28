@@ -182,8 +182,15 @@ export const CLE_SECRET_DEMANDE = 'requested_identity_secret';
 export const CLE_IDENTITE_RADIEE = 'removed_identity';
 /** Clé, dans l'état de l'instance, du jeu qui était ouvert quand une demande d'entrer a ajouté celui-ci à l'application : refusée ou annulée, il se rouvre, et celui-ci s'en va (#925). */
 export const CLE_JEU_D_AVANT = 'dataset_before_entry';
-/** Ce qui ne vaut que pour cette instance et cette fois : une invitation, une demande d'entrée, leurs réponses (#933). */
-export const CLES_DE_L_ENTREE: readonly string[] = [CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_DEMANDE_ENTREE, CLE_SECRET_DEMANDE, CLE_JEU_D_AVANT];
+/** Clé, dans l'état de l'instance, de l'entrée par une passkey qu'elle a commencée (#944, `entree-passkey.ts`) : interrompue, elle se reprend sous la même identité. */
+export const CLE_ENTREE_PASSKEY = 'passkey_entry';
+/** Clé, dans l'état de l'instance, du secret de l'identité neuve avec laquelle elle entre par une passkey : pas celui de la passkey (#944). */
+export const CLE_SECRET_ENTREE_PASSKEY = 'passkey_entry_identity_secret';
+/** Ce qui ne vaut que pour cette instance et cette fois : une invitation, une demande d'entrée, leurs réponses (#933), une entrée par une passkey (#944). */
+export const CLES_DE_L_ENTREE: readonly string[] = [CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_DEMANDE_ENTREE, CLE_SECRET_DEMANDE, CLE_JEU_D_AVANT, CLE_ENTREE_PASSKEY, CLE_SECRET_ENTREE_PASSKEY];
+
+/** Clé, dans l'état de l'instance, du trousseau de chaque passkey tel qu'elle le garde (#944, `trousseau.ts`) : fermé, avec le salon où le redéposer. */
+export const CLE_TROUSSEAU = 'passkey_keyrings';
 
 /** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `format-11.ts`). */
 export const CLE_REPRISE = 'taken_over';

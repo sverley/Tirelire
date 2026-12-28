@@ -17,6 +17,7 @@ import { newSiteId } from './sauvegarde.js';
 import { noteDeposit, roomCursor, roomRestarted, type RoomReading } from './salons.js';
 import { FormatRefused, type LedgerStore } from './store.js';
 import { showingConflicts, type DataMessage, type ShowConflicts } from './sync.js';
+import { keepKeyringsAlive } from './trousseau.js';
 
 export interface RelayConfig {
   url: string;
@@ -329,7 +330,7 @@ const TOURS = 3;
  *
  * Avec `annoncer`, l'instance coupe aussi (#923) les salons qu'elle a quittés, chacun dans cet ordre : lire ce qui y attend, déposer tout son état dans le
  * salon neuf, fermer. Une annonce, où qu'elle se trouve, se suit dans le même échange, qui reprend sous la clé neuve. Ce qui reste à couper, et ce qui tient l'instance hors du
- * groupe, se rendent.
+ * groupe, se rendent. Elle y garde aussi vivant, sans la passkey, le trousseau qu'elle tient (#944).
  */
 export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName?: string, arret?: AbortSignal, recu?: (lecture: DepositsResult) => void, annoncer = true, depose?: (message: DataMessage) => void, montrer?: ShowConflicts): Promise<RelayResult> {
   const refus = relayAddressProblem(cfg.url);
@@ -467,6 +468,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
 
   while (!(await echanger()));
   if (joint && !cfg.passing) setRelayAddress(store, cfg.url);
+  if (joint && annoncer) await keepKeyringsAlive(store, cfg.url, init);
   return rendre();
 }
 

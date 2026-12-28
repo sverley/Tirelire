@@ -42,7 +42,7 @@ import { askForWaiting, assistantAuthor, coveredTogether, knowledgeOf, noteWaiti
 import { requireGroup } from './avant-groupe.js';
 import { bearsCopy, copyDue, copyToSend, noteRoomCopy, Reception } from './copie.js';
 import { datasetKey, keyFingerprint, needsNewInvitation, noteKeyReplaced, openEnvelope, openSigned } from './enveloppe.js';
-import { clockOwners, enteredThrough, entre, estRadie, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, noteSeen, onlyDevice, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
+import { clockOwners, enteredByPasskey, enteredThrough, entre, estRadie, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, noteSeen, onlyDevice, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
 import { followAnnouncement, groupStanding, judgeAnnouncement, noteStanding, quittedRooms, relayOfRoom, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
 import { RELAY_RETENTION_DAYS } from './relais-choisi.js';
 import { enterRoom, forgetRoom, noteReading, roomCopies, roomDeposited, roomMembers, roomRequest, type RoomReading } from './salons.js';
@@ -167,12 +167,15 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
   /** Ce qui arrête la lecture, une fois trouvé, et les dépôts d'auteurs radiés entre-temps : ils ne font que croître. */
   let end: { id: number; announcement?: Announcement } | undefined;
   const silenced = new Set<number>();
+  /** Les passkeys que l'un de ces dépôts dit radiées : qui n'a que leur preuve n'est plus connu, dans quelque ordre qu'on les lise (#944). */
+  const revoked = new Set<string>();
   for (;;) {
     const before = inOrder.filter((d) => !end || d.id < end.id);
     const sorted: Sorted = { read: [], skipped: new Set(), unknown: [], last: end?.announcement ? end.id : 0, lists: [], ...(end && !end.announcement ? { tooRecent: end.id } : {}), keyReplaced: !!end?.announcement, ...(end?.announcement ? { announcement: end.announcement } : {}) };
     let members = known;
     let again = false;
     let left = before;
+    const through = new Set<string>();
     for (let count = -1; left.length !== count && !again; ) {
       count = left.length;
       sorted.unknown = [];
@@ -193,7 +196,7 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
             again = true;
             return true;
           }
-          const t = silenced.has(d.id) ? ({ status: 'removed' } as const) : trust(members, signed);
+          const t = silenced.has(d.id) ? ({ status: 'removed' } as const) : trust(members, signed, revoked);
           if (t.status === 'damaged') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
           if (t.status === 'removed') return false;
           if (t.status === 'unknown') {
@@ -201,6 +204,7 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
             return true;
           }
           const lu = checkDeposit(store, t.message);
+          if (t.through !== undefined) through.add(t.through);
           // Seule une annonce jugée ci-dessus arrête la lecture (#923).
           if (lu.type === 'cle_remplacee') throw new FormatRefused('abime', REFUSAL_MESSAGES.abime);
           if (t.members) {
@@ -228,6 +232,12 @@ function sortDeposits(store: LedgerStore, deposits: Deposit[], quitted?: Quitted
         }
       }
     }
+    if (!again && !quitted)
+      for (const p of through)
+        if (estRadie(members, p)) {
+          revoked.add(p);
+          again = true;
+        }
     if (again) continue;
     if (end?.announcement) sorted.read.push({ id: end.id, message: end.announcement.message });
     sorted.read = sorted.read.sort((a, b) => a.id - b.id);
@@ -514,8 +524,11 @@ export function receiveQuittedDeposits(store: LedgerStore, room: QuittedRoom, de
     }
     const vues = lists.reduce(mergeMemberLists, room.list);
     const radies = new Set(tenue.removed.map((r) => r.id));
+    // Une passkey encore entrée l'a fait entrer pendant que la clé changeait : l'annonce le portera (#944).
+    const entresParPasskey = room.past ? [] : vues.members.filter((m) => enteredByPasskey(tenue, store.datasetId, m.id, m));
+    if (entresParPasskey.length) learnMembers(store, { members: entresParPasskey, removed: [] });
     result.toApproveAgain = vues.members
-      .filter((m) => !entre(tenue, m.id) && !radies.has(m.id) && enteredThrough(vues, m.id, radies, (id) => entre(tenue, id) !== undefined))
+      .filter((m) => !entre(tenue, m.id) && !entresParPasskey.includes(m) && !radies.has(m.id) && enteredThrough(vues, m.id, radies, (id) => entre(tenue, id) !== undefined))
       .map((m) => m.name);
     if (announcement) result.outcome = followAnnouncement(store, announcement, room);
     const standing = groupStanding(store);
