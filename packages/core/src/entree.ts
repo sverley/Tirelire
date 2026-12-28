@@ -13,17 +13,18 @@
 import { LIEU } from '#lieu';
 import { auHasard, chiffrer, dechiffrer, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { replaceKey } from './changer-cle.js';
+import { forgetQuittedGroup, groupStanding, inconnusDUnRadie, judgeAnnouncement, keepFormerKeys, keyWith, datasetKeys, meetAnnouncement, outdatedKeys, refuseRemoved, renewKey, sealAnnouncement, without } from './radier.js';
 import { requestUnanswered } from './depots.js';
 import { deviceName } from './echange.js';
-import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, needsNewInvitation, openEnvelope, openSigned, readOpened, roomAt, sealMessage, sealSigned, type Envelope, type RelayRoom } from './enveloppe.js';
+import { datasetKey, isDatasetKey, isKeyReplaced, keyFingerprint, keyId, needsNewInvitation, noteReplacedFingerprints, openSigned, roomAt, sealSigned, type Envelope, type RelayRoom } from './enveloppe.js';
 import { askingIdentity, drawAskingIdentity, estUnId, hasIdentity, idOfKeys, instanceIdentity, sealingKeyFor, signatureTient, signer, takeAskingIdentity, type AskingIdentity } from './identite.js';
 import { estIdentiteDeJeu } from './ids.js';
 import { datasetEffect, relayAddress, relayAddressProblem, setRelayAddress, type Invitation, type InvitationEffect } from './invitation.js';
-import { addMember, ecrivain, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, ownerOf, readMemberList, replaceMembers, startGroup, type MemberList } from './membres.js';
+import { addMember, ecrivain, entre, estRadie, holdsMemberList, isTrustedDevice, KIND_ASSISTANT, KIND_DEVICE, memberList, membersField, mergeMemberLists, ownerOf, readMemberList, removedAmong, replaceMembers, startGroup, type MemberList } from './membres.js';
 import { entryNumber } from './nombre.js';
-import { CLE_DEMANDE_ENTREE, CLE_IDENTITE_RADIEE, CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_SECRET_DEMANDE, newSiteId } from './sauvegarde.js';
+import { CLE_DEMANDE_ENTREE, CLE_IDENTITE_RADIEE, CLE_INVITATION, CLE_REPONSES_A_REMETTRE, CLE_SECRET_DEMANDE, CLE_SORT_DU_GROUPE, newSiteId } from './sauvegarde.js';
 import { FormatRefused, OtherDatasetRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
-import { checkDataMessage, checkSameDataset, exportRequest, noteArrival, renewRequest, runSync, type SyncOptions, type SyncResult, type Transport } from './sync.js';
+import { noteArrival, renewRequest, runSync, type SyncOptions, type SyncResult, type Transport } from './sync.js';
 import { ANSWER_HASH, decoder, empreinteDe, ENTRY_HASH, enTexte, INVITATION_HASH, quelTexte, WELCOME_HASH } from './texte-code.js';
 
 /** Version de l'invitation sans clé. */
@@ -147,8 +148,13 @@ function enCours(store: LedgerStore): EnCours | undefined {
   return invitations(store).current;
 }
 
-/** Refuse à qui ne peut pas inviter : le groupe ne tient pas à lui, ou sa clé a été remplacée ailleurs. */
-function peutInviter(store: LedgerStore): void {
+/**
+ * Refuse à qui ne peut pas inviter : le groupe ne tient pas à lui, il en a été radié, ou sa clé a été remplacée ailleurs. Devant un salon fermé sans rien dire de la clé neuve,
+ * un appareil change d'abord la clé (#923) : personne d'autre ne la lui donnera.
+ */
+export function peutInviter(store: LedgerStore): void {
+  refuseRemoved(store);
+  if (groupStanding(store)?.status === 'closed' && isTrustedDevice(store)) return store.toutOuRien(() => renewKey(store));
   if (needsNewInvitation(store)) throw new FormatRefused('cle-remplacee', REFUSAL_MESSAGES['cle-remplacee']);
   if (holdsMemberList(store) && !isTrustedDevice(store)) throw refus('inconnu', PAS_DE_CONFIANCE);
 }
@@ -158,8 +164,10 @@ export function beginGroup(store: LedgerStore, { name, closed = false }: { name?
   if (holdsMemberList(store)) return;
   peutInviter(store);
   store.toutOuRien(() => {
+    const old = datasetKey(store);
     replaceKey(store, closed);
     startGroup(store, name);
+    if (old) keepFormerKeys(store, [old]);
   });
 }
 
@@ -407,7 +415,9 @@ export async function sealReply(store: LedgerStore, r: ARemettre): Promise<Envel
   if (!accepted) return sealSigned(r.secret, moiSigne(store), JSON.stringify({ type: 'refus', ...commun, reason: r.reason ?? (list && estRadie(list, r.to) ? 'radie' : 'refuse') }));
   const kid = keyFingerprint(r.secret);
   const { epk, key } = sealingKeyFor(r.seal, kid)!;
-  const { iv, blob } = await chiffrer(key, autourDeLAccueil(kid, by, r.to), enc.encode(JSON.stringify({ dataset: store.datasetId, key: datasetKey(store), ...membersField(store, undefined) })));
+  // Les clés d'avant ouvrent les fichiers `.tirelire` d'avant : un `appareil` les reçoit, jamais un assistant (#923).
+  const keys = entre(list, r.to)!.kind === KIND_DEVICE ? { keys: datasetKeys(store).slice(1).map((k) => k.key) } : {};
+  const { iv, blob } = await chiffrer(key, autourDeLAccueil(kid, by, r.to), enc.encode(JSON.stringify({ dataset: store.datasetId, key: datasetKey(store), ...keys, replaced: outdatedKeys(store), ...membersField(store, undefined) })));
   return sealSigned(r.secret, moiSigne(store), JSON.stringify({ type: 'accueil', ...commun, epk, iv: toBase64Url(iv), blob: toBase64Url(blob) }));
 }
 
@@ -516,7 +526,9 @@ export function requestEntry(store: LedgerStore, invitation: EntryInvitation, { 
   const { dataset, by, secret, name: host, offer } = invitation;
   if (datasetEffect(store, dataset) === 'refused') throw new OtherDatasetRefused();
   const list = dataset === store.datasetId ? memberList(store) : undefined;
-  if (list && estRadie(list, by)) throw refus('inconnu', 'L’appareil qui invite a été radié du groupe : il ne peut plus y faire entrer personne. Demandez une invitation à un autre.');
+  // En direct, un membre le lui dit avant de refuser (`enterDirect`).
+  const parler = !!offer && !relay && !!list && hasIdentity(store) && !!ecrivain(list, instanceIdentity(store).id) && !!datasetKey(store) && groupStanding(store)?.status !== 'removed';
+  if (list && estRadie(list, by) && !(parler && isTrustedDevice(store) && keyWith(store, by))) throw refus('inconnu', HOTE_RADIE);
   if (dataset === store.datasetId && hasIdentity(store) && instanceIdentity(store).id === by) throw refus('etranger', 'Cette invitation vient de cet appareil même : ouvrez-la sur l’autre.');
   if (relay && !invitation.relay) throw refus('etranger', invitation.relayRefused ?? 'Cette invitation ne porte pas de relais.');
   const voie = relay ? { relay: invitation.relay! } : {};
@@ -530,14 +542,16 @@ export function requestEntry(store: LedgerStore, invitation: EntryInvitation, { 
     cancelEntryRequest(store);
     const fresh = identiteNeuve(store, dataset);
     if (fresh) drawAskingIdentity(store);
-    const { id, sign, seal } = askingIdentity(store, fresh);
+    const { sign, seal } = askingIdentity(store, fresh);
     // Une identité neuve prend un `site` neuf : l'ancien a pu être donné à une identité que l'instance n'a plus, et ne serait lu de personne.
     const message = JSON.stringify({ type: 'entree', sign, seal, site: fresh ? newSiteId() : store.siteId, name: deviceName(store) ?? name?.trim() ?? '' });
-    const member = !!offer && !fresh && !!list && !!ecrivain(list, id) && !!ecrivain(list, by) && !!datasetKey(store) && !needsNewInvitation(store);
+    const member = parler && !fresh && (!!ecrivain(list, by) || estRadie(list, by));
     garder(store, CLE_DEMANDE_ENTREE, { secret, dataset, by, ...(host ? { host } : {}), ...voie, ...(offer ? { offer: empreinteDe(offer) } : {}), message, fresh, at: store.now(), ...(member ? { member } : {}) } satisfies Demande);
   });
   return currentEntryRequest(store)!;
 }
+
+const HOTE_RADIE = 'L’appareil qui invite a été radié du groupe : il ne peut plus y faire entrer personne. Demandez une invitation à un autre.';
 
 /** La demande, sous l'enveloppe de l'invitation. */
 export function sealEntryRequest(store: LedgerStore, d: Demande): Promise<Envelope> {
@@ -568,7 +582,7 @@ export type EntryReply =
       effect: InvitationEffect;
       /** Le nom de l'hôte. */
       host?: string;
-      /** Ceux que la liste d'ici tenait et que celle de l'hôte ne porte pas, par leurs noms : ils sont à approuver de nouveau. */
+      /** Ceux que la liste d'ici tenait et que celle de l'hôte ne porte pas, et ceux de l'hôte qu'un radié d'ici avait fait entrer, par leurs noms : ils sont à approuver de nouveau. */
       toApproveAgain: string[];
     }
   | { accepted: false; host?: string; reason: EntryRefusal; text: string };
@@ -584,6 +598,9 @@ interface ReponseLue {
   reason?: EntryRefusal;
   key?: string;
   list?: MemberList;
+  /** Les clés d'avant, si l'hôte fait entrer un `appareil`, et les empreintes de toutes celles qui ne servent plus (#923). */
+  keys?: string[];
+  replaced?: string[];
 }
 
 /** Vérifie une réponse, avec le seul `by` de l'invitation. Refuse (`FormatRefused`) toute autre, sans rien changer. */
@@ -610,7 +627,8 @@ export async function openReply(store: LedgerStore, recu: unknown): Promise<Repo
   if (!estUnObjet(porte) || porte['dataset'] !== d.dataset || !isDatasetKey(porte['key'])) throw refus('abime', ABIMEE_ICI);
   const list = readMemberList(porte['appareils']);
   if (!ecrivain(list, moi.id) || !ecrivain(list, by)) throw refus('abime', ABIMEE_ICI);
-  return { d, key: porte['key'], list };
+  const textes = (v: unknown) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
+  return { d, key: porte['key'], list, keys: textes(porte['keys']).filter(isDatasetKey), replaced: textes(porte['replaced']) };
 }
 
 /**
@@ -620,7 +638,7 @@ export async function openReply(store: LedgerStore, recu: unknown): Promise<Repo
  * Sous une autre clé que la sienne, la liste de l'hôte remplace celle d'ici : ceux qu'elle ne porte pas n'ont pas la clé, et
  * passeraient pour approuvés. Sous la même, ils l'ont : les deux se fondent. Les radiés que l'instance connaissait le restent.
  */
-export function applyReply(store: LedgerStore, { d, reason, key, list }: ReponseLue): EntryReply {
+export function applyReply(store: LedgerStore, { d, reason, key, list, keys = [], replaced = [] }: ReponseLue): EntryReply {
   if (demandeEnCours(store)?.secret !== d.secret) throw refus('etranger', SANS_DEMANDE);
   const nom = d.host ? { host: d.host } : {};
   if (!key || !list) {
@@ -641,10 +659,14 @@ export function applyReply(store: LedgerStore, { d, reason, key, list }: Reponse
     if (estRadie(tous, d.by)) throw refus('inconnu', 'L’appareil qui a répondu a été radié du groupe entre-temps. Demandez une invitation à un autre.');
     if (!ecrivain(tous, id)) throw refus('inconnu', 'Cet appareil a été radié du groupe entre-temps. Demandez une nouvelle invitation.');
     const ancien = tenue && hasIdentity(store) ? instanceIdentity(store).id : undefined;
-    const toApproveAgain = (tenue?.members ?? []).filter((m) => m.id !== ancien && !entre(tous, m.id) && !estRadie(tous, m.id)).map((m) => m.name);
+    // L'hôte vient d'être approuvé par qui a suivi son invitation, et ceux qu'il a fait entrer avec lui.
+    const ecartes = tenue ? inconnusDUnRadie(list, { ...tenue, members: [...tenue.members, entre(list, d.by)!] }) : [];
+    const oublies = (tenue?.members ?? []).filter((m) => m.id !== ancien && !entre(tous, m.id) && !estRadie(tous, m.id));
     const { site } = JSON.parse(d.message) as { site: string };
     const prendre = d.fresh ? takeAskingIdentity(store) : undefined;
-    if (datasetKey(store) !== key) {
+    const quittee = datasetKey(store);
+    if (quittee !== key) {
+      if (effect === 'key') forgetQuittedGroup(store);
       // L'invitation de l'instance, et ce qu'elle avait à répondre, étaient pour la clé qu'elle quitte.
       garder(store, CLE_INVITATION, undefined);
       garder(store, CLE_REPONSES_A_REMETTRE, undefined);
@@ -654,13 +676,19 @@ export function applyReply(store: LedgerStore, { d, reason, key, list }: Reponse
     if (site !== store.siteId) store.takeSite(site);
     replaceMembers(store, tous);
     store.setLocal(CLE_IDENTITE_RADIEE, undefined);
+    store.setLocal(CLE_SORT_DU_GROUPE, undefined);
+    noteReplacedFingerprints(store, replaced);
+    keepFormerKeys(store, [...(effect === 'key' && quittee ? [quittee] : []), ...keys]);
     cancelEntryRequest(store);
     if (requestUnanswered(store)) renewRequest(store);
     if (d.relay) {
       setRelayAddress(store, d.relay);
       noteArrival(store);
     }
-    return { accepted: true, effect, ...nom, toApproveAgain };
+    // Un radié d'ici, ou un inconnu qu'il a fait entrer, tient cette clé : elle change dans le même trait, sans cet inconnu (#923).
+    const change = !!tenue && isTrustedDevice(store) && (ecartes.length > 0 || removedAmong(list, tenue));
+    if (change) renewKey(store, without(memberList(store)!, ecartes));
+    return { accepted: true, effect, ...nom, toApproveAgain: [...oublies, ...(change ? ecartes : [])].map((m) => m.name) };
   });
 }
 
@@ -767,11 +795,74 @@ function aLaFile(transport: Transport) {
   };
 }
 
-/** Un message de l'hôte, en direct, qui n'est ni un accueil ni un refus : `reconnu`, l'autre est un membre ; `a-approuver`, il doit demander à entrer. */
+/** Un message de l'hôte, en direct, qui n'est ni un accueil ni un refus : `reconnu`, l'autre est un membre sous la même clé ; `a-approuver`, il doit demander à entrer. */
 const motDeLHote = (store: LedgerStore, secret: string, type: 'reconnu' | 'a-approuver') => {
   const { sign, seal } = instanceIdentity(store);
   return sealSigned(secret, moiSigne(store), JSON.stringify({ type, sign, seal }));
 };
+
+// Entre deux membres (#923) : ce qui suit voyage sous la clé qu'ils partagent (`pairKey`), que l'invitation ne donne pas.
+
+/** Un membre se présente : l'empreinte de sa clé, et celles qu'il sait remplacées. L'hôte peut demander l'annonce que l'autre tient, et dit avoir lu celle qui le radie. */
+const motEntreMembres = (store: LedgerStore, paire: string, type: 'membre' | 'annonce-voulue' | 'entendu') =>
+  sealSigned(paire, moiSigne(store), JSON.stringify(type === 'membre' ? { type, key: keyId(store), replaced: outdatedKeys(store) } : { type }));
+
+/** Un message sous la clé de deux membres, de l'autre : ce qu'il dit, ou l'annonce qu'il porte ; `refuse` : une annonce qui ne vaut pas. */
+async function entreMembres(store: LedgerStore, autre: string, paire: string, recu: unknown) {
+  const s = await openSigned(paire, recu);
+  const list = memberList(store) ?? readMemberList(undefined);
+  const a = judgeAnnouncement(list, store.datasetId, keyFingerprint(paire), s);
+  if (a) return typeof a === 'object' && a.by === autre ? { annonce: a } : { refuse: true as const };
+  const m = [...list.members, ...list.removed.flatMap((r) => (r.was ? { id: r.id, ...r.was } : []))].find((x) => x.id === autre);
+  if (!m || s.by !== autre || !signatureTient(m.sign, s.sig, s.signed)) throw refus('abime', ABIMEE_ICI);
+  const lu: unknown = JSON.parse(s.message);
+  return { mot: estUnObjet(lu) ? lu : {} };
+}
+
+/** Le membre, encore là ou radié, à qui l'instance parle sous cette empreinte. */
+function membreSous(store: LedgerStore, kid: unknown): { id: string; name: string; paire: string } | undefined {
+  const list = memberList(store);
+  for (const { id } of [...(list?.members ?? []), ...(list?.removed ?? [])]) {
+    const paire = keyWith(store, id);
+    if (paire && keyFingerprint(paire) === kid) return { id, name: entre(list!, id)?.name ?? '', paire };
+  }
+  return undefined;
+}
+
+const radieLa = (name: string) => refus('inconnu', `${name ? `« ${name} »` : 'L’autre appareil'} a été radié du groupe : aucune donnée n’est partie vers lui, ni venue de lui. S’il doit y revenir, invitez-le de nouveau : il s’y présentera sous une identité neuve.`);
+const CLE_D_UN_ASSISTANT = 'L’assistant a la nouvelle clé de ces données, et ne peut pas la donner : synchronisez d’abord l’appareil qui ne l’a pas avec un appareil de confiance.';
+
+/** L'hôte face à un membre : si leurs clés diffèrent, celui à qui la neuve manque la reçoit ; changées des deux côtés, elles se réunissent. Aboutit sous la même clé. */
+async function accorder(store: LedgerStore, canal: ReturnType<typeof aLaFile>, premier: unknown, { id, name, paire }: { id: string; name: string; paire: string }, attente: () => Promise<unknown>): Promise<void> {
+  for (let recu = premier; ; recu = await attente()) {
+    const { mot, annonce } = await entreMembres(store, id, paire, recu);
+    const radie = estRadie(memberList(store)!, id);
+    if (annonce && !radie) {
+      meetAnnouncement(store, annonce, false);
+      await canal.transport.send(await motEntreMembres(store, paire, 'entendu'));
+      refuseRemoved(store);
+      continue;
+    }
+    if (radie) {
+      await canal.transport.send(await sealAnnouncement(store, paire));
+      throw radieLa(name);
+    }
+    if (mot?.['type'] !== 'membre') throw refus('etranger', 'L’autre appareil n’a pas répondu comme il faut.');
+    if (mot['key'] === keyId(store)) return;
+    const { key, replaced } = mot;
+    const iciPerimee = Array.isArray(replaced) && replaced.includes(keyId(store));
+    if (outdatedKeys(store).includes(key as string) && !iciPerimee) {
+      await canal.transport.send(await sealAnnouncement(store, paire));
+      continue;
+    }
+    await canal.transport.send(await motEntreMembres(store, paire, 'annonce-voulue'));
+    if (entre(memberList(store)!, id)?.kind !== KIND_DEVICE) throw refus('inconnu', CLE_D_UN_ASSISTANT);
+    const reponse = await entreMembres(store, id, paire, await attente());
+    if (!reponse.annonce) throw refus('etranger', 'L’autre appareil n’a pas répondu comme il faut.');
+    meetAnnouncement(store, reponse.annonce, !iciPerimee || outdatedKeys(store).includes(key as string));
+    refuseRemoved(store);
+  }
+}
 
 /** Ce qu'a donné une rencontre directe. `entry` : l'approbation, absente entre deux membres ; `sync` : l'échange, absent après un refus. */
 export interface DirectWelcome {
@@ -780,7 +871,7 @@ export interface DirectWelcome {
 }
 
 /**
- * L'hôte, une fois relié en direct. Un membre qui parle sous la clé d'ici se synchronise aussitôt ; tout autre demande à entrer, et
+ * L'hôte, une fois relié en direct. Un membre se synchronise aussitôt, même si leurs clés diffèrent (#923) ; tout autre demande à entrer, et
  * `decide` le montre et aboutit une fois appelé `approveEntry` ou `refuseEntry`. Le canal attend jusqu'à la fin de l'invitation. Rien du
  * jeu ne part avant l'accueil ; coupé après l'approbation, l'accueil reste à remettre, par texte.
  */
@@ -792,11 +883,12 @@ export async function welcomeDirect(store: LedgerStore, transport: Transport, { 
   for (;;) {
     const recu = await canal.prochain(reste(), opts.signal);
     if (!estUnObjet(recu) || recu['kid'] !== keyFingerprint(inv.secret)) {
-      const membre = await membreQuiParle(store, recu);
+      const membre = membreSous(store, estUnObjet(recu) ? recu['kid'] : undefined);
       if (membre) {
+        await accorder(store, canal, recu, membre, () => canal.prochain(reste(), opts.signal));
         finir(store, 'served');
         // Il parle sous la clé d'ici : l'accueil qui lui restait à remettre, il l'a.
-        for (const r of aRemettre(store)) if (r.to === membre) handedOver(store, r);
+        for (const r of aRemettre(store)) if (r.to === membre.id) handedOver(store, r);
         await transport.send(await motDeLHote(store, inv.secret, 'reconnu'));
         return { sync: await runSync(store, canal.transport, opts) };
       }
@@ -818,20 +910,6 @@ export async function welcomeDirect(store: LedgerStore, transport: Transport, { 
   }
 }
 
-/** L'`id` du membre du groupe dont est ce message, sous la clé d'ici ; rien sinon. Rien ne s'en retient. */
-async function membreQuiParle(store: LedgerStore, recu: unknown): Promise<string | undefined> {
-  try {
-    const opened = await openEnvelope(store, recu);
-    const { message } = readOpened(store, opened);
-    checkDataMessage(message);
-    checkSameDataset(store, message);
-    return opened.signed?.by;
-  } catch (err) {
-    if (err instanceof FormatRefused || err instanceof OtherDatasetRefused) return undefined;
-    throw err;
-  }
-}
-
 /** Ce qu'a donné une entrée directe : la réponse, absente entre deux membres, et l'échange, absent après un refus. */
 export interface DirectEntry {
   entry?: EntryReply;
@@ -847,14 +925,10 @@ export async function enterDirect(store: LedgerStore, transport: Transport, { as
   const canal = aLaFile(transport);
   const reste = () => d.at + INVITATION_LIFE_MS - store.now();
   if (d.member) {
-    await transport.send(await sealMessage(store, exportRequest(store, opts.name)));
-    const { by, type } = await ouvrir(d.secret, await canal.prochain(reste(), opts.signal));
-    if (by !== d.by) throw refus('etranger', 'Cette réponse ne vient pas de l’appareil qui a invité.');
-    if (type === 'reconnu') {
+    if (await reconnuParLHote(store, canal, d, () => canal.prochain(reste(), opts.signal))) {
       cancelEntryRequest(store);
       return { sync: await runSync(store, canal.transport, opts) };
     }
-    if (type !== 'a-approuver') throw refus('etranger', 'L’autre appareil n’a pas répondu comme il faut.');
     noterDemande(store, d, { member: undefined });
   }
   asked?.(currentEntryRequest(store)!);
@@ -863,4 +937,37 @@ export async function enterDirect(store: LedgerStore, transport: Transport, { as
   entered?.(entry);
   if (!entry.accepted) return { entry };
   return { entry, sync: await runSync(store, canal.transport, opts) };
+}
+
+/** Le nouveau qui se croit membre se présente, et prend ou donne la clé s'il le faut, jusqu'à ce que l'hôte le reconnaisse ; faux s'il doit se faire approuver. */
+async function reconnuParLHote(store: LedgerStore, canal: ReturnType<typeof aLaFile>, d: Demande, attente: () => Promise<unknown>): Promise<boolean> {
+  const paire = keyWith(store, d.by);
+  if (!paire) return false;
+  const hoteRadie = () => estRadie(memberList(store)!, d.by);
+  if (hoteRadie()) {
+    await canal.transport.send(await sealAnnouncement(store, paire));
+    // Le temps qu'il la lise ; s'il a lui aussi radié cette instance, il répond par la sienne, qui ne vaut plus ici.
+    await attente().catch(() => undefined);
+    throw refus('inconnu', HOTE_RADIE);
+  }
+  for (;;) {
+    await canal.transport.send(await motEntreMembres(store, paire, 'membre'));
+    let recu = await attente();
+    if (estUnObjet(recu) && recu['kid'] === keyFingerprint(d.secret)) {
+      const { by, type } = await ouvrir(d.secret, recu);
+      if (by !== d.by) throw refus('etranger', 'Cette réponse ne vient pas de l’appareil qui a invité.');
+      if (type !== 'reconnu' && type !== 'a-approuver') throw refus('etranger', 'L’autre appareil n’a pas répondu comme il faut.');
+      return type === 'reconnu';
+    }
+    const { annonce, mot } = await entreMembres(store, d.by, paire, recu);
+    if (annonce) {
+      if (meetAnnouncement(store, annonce, false) === 'known') throw refus('etranger', 'L’autre appareil n’a pas donné la clé qui manque ici.');
+      refuseRemoved(store);
+      if (needsNewInvitation(store)) throw refus('cle-remplacee', groupStanding(store)?.text ?? REFUSAL_MESSAGES['cle-remplacee']);
+      if (hoteRadie()) throw refus('inconnu', HOTE_RADIE);
+    } else if (mot?.['type'] === 'annonce-voulue') {
+      if (!isTrustedDevice(store)) throw refus('inconnu', CLE_D_UN_ASSISTANT);
+      await canal.transport.send(await sealAnnouncement(store, paire));
+    } else throw refus('etranger', 'L’autre appareil n’a pas répondu comme il faut.');
+  }
 }

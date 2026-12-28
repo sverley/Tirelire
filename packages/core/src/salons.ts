@@ -48,6 +48,11 @@ export function roomCursor(store: LedgerStore, room: string): number {
   return Number(duSalon(store, room, CLE_RELAIS_RETIRE) ?? 0) || 0;
 }
 
+/** La génération que l'instance connaît de ce salon, sans y entrer. */
+export function roomGeneration(store: LedgerStore, room: string): string | undefined {
+  return duSalon(store, room, CLE_RELAIS_GENERATION);
+}
+
 /** Ce que les dépôts ordinaires de l'instance ont déjà porté dans ce salon, sans y entrer. */
 export function roomDeposited(store: LedgerStore, room: string): string | undefined {
   return duSalon(store, room, CLE_RELAIS_DEPOSE);

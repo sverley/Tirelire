@@ -9,6 +9,7 @@
 import { datasetKey, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, roomAt, sealWithKey, type Envelope, type RelayRoom } from './enveloppe.js';
 import { relayAddress } from './invitation.js';
 import { holdsMemberList } from './membres.js';
+import { changeGroupKey, type KeyChange } from './radier.js';
 import { CLE_DU_JEU, CLE_SALONS_A_PREVENIR } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 import { keyReplacedMessage, readRequest, writeRequest } from './sync.js';
@@ -21,7 +22,7 @@ export const KEY_CHANGE_WARNING =
 interface RoomToNotify {
   key: string;
   relay: string;
-  /** Qui le lit parle `v: 2` : la clé a changé dans un groupe. Sinon l'annonce reste en `v: 1`, que les appareils d'avant lisent (#933). */
+  /** Le salon d'un groupe, qui se coupe autrement (#923, `radier.ts`). Les autres reçoivent une annonce en `v: 1`, que les appareils d'avant lisent (#933). */
   signed?: true;
 }
 
@@ -33,15 +34,18 @@ function roomsToNotify(store: LedgerStore): RoomToNotify[] {
  * Donne au jeu une clé neuve, tirée au sort ; ses données et son identité ne changent pas. Refuse s'il n'a pas
  * de clé. Au relais, l'instance déposera tout son état dans le nouveau salon ; ce qui lui manquait reste à
  * demander. L'annonce à l'ancien salon attend d'être déposée (`pendingKeyNotices`), si un relais est enregistré
- * et que l'ancien salon ne l'a pas déjà reçue d'une autre instance.
+ * et que l'ancien salon ne l'a pas déjà reçue d'une autre instance. Dans un groupe, ceux qui restent reçoivent la clé neuve sans geste : c'est radier, sans radié
+ * (#923), et ce qui reste à couper se rend.
  */
-export function changeDatasetKey(store: LedgerStore): void {
+export function changeDatasetKey(store: LedgerStore): KeyChange | undefined {
   if (!datasetKey(store)) throw noKey();
+  if (holdsMemberList(store)) return changeGroupKey(store);
   replaceKey(store);
+  return undefined;
 }
 
 /**
- * Donne au jeu une clé neuve, qu'il en ait une ou non. `closed` : son ancien salon porte déjà l'annonce (#933). Ni commande ni
+ * Donne au jeu une clé neuve, qu'il en ait une ou non, hors d'un groupe. `closed` : son ancien salon porte déjà l'annonce (#933). Ni commande ni
  * écran ne l'appelle : `changeDatasetKey`, et le début d'un groupe.
  */
 export function replaceKey(store: LedgerStore, closed = false): void {
@@ -54,7 +58,7 @@ export function replaceKey(store: LedgerStore, closed = false): void {
     store.joinDataset(store.datasetId, newDatasetKey());
     writeRequest(store, { wanted, ...(missing ? { missing } : {}) });
     noteKeyReplaced(store, old);
-    if (relay && !told && !closed) store.setLocal(CLE_SALONS_A_PREVENIR, JSON.stringify([...roomsToNotify(store), { key: old, relay, ...(holdsMemberList(store) ? { signed: true } : {}) }]));
+    if (relay && !told && !closed) store.setLocal(CLE_SALONS_A_PREVENIR, JSON.stringify([...roomsToNotify(store), { key: old, relay }]));
   });
 }
 
@@ -69,12 +73,12 @@ export interface KeyNotice {
   accepted(): void;
 }
 
-/** Les annonces qui restent à déposer : une par ancienne clé, la plus ancienne d'abord. */
+/** Les annonces `v: 1` qui restent à déposer : une par ancienne clé, la plus ancienne d'abord. Dans un groupe, voir `pendingCuts`. */
 export function pendingKeyNotices(store: LedgerStore, name?: string): KeyNotice[] {
-  return roomsToNotify(store).map(({ key, relay, signed }) => ({
+  return roomsToNotify(store).filter((r) => !r.signed).map(({ key, relay }) => ({
     relay,
     room: roomAt(relay, key, store.siteId),
-    seal: () => sealWithKey(store, key, keyReplacedMessage(store, name), signed === true),
+    seal: () => sealWithKey(store, key, keyReplacedMessage(store, name), false),
     accepted: () => {
       const left = roomsToNotify(store).filter((r) => r.key !== key);
       store.setLocal(CLE_SALONS_A_PREVENIR, left.length ? JSON.stringify(left) : undefined);

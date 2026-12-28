@@ -241,6 +241,8 @@ describe('[niveau 0] #932 · I8 · ce qui ne vient pas d’un membre n’écrit 
     const c1 = instanceIdentity(c).id;
     enterGroup(b, { ...memberList(b), removed: [{ id: c1, at: 1, by: instanceIdentity(b).id }] });
     await salon.deposer(b);
+    // Connu ici, il en tiendrait la clé, qui changerait aussitôt (#923) : A ne le connaît que radié.
+    a.setLocal('members', JSON.stringify({ ...memberList(a), members: memberList(a)!.members.filter((x) => x.id !== c1) }));
     const lu = await salon.synchroniser(a);
     expect(lu).toMatchObject({ applied: 0, skipped: 0, deposes: [], heard: [{ site: 'b' }] });
     expect(lu.unknownAuthors).toBeUndefined();
@@ -253,7 +255,10 @@ describe('[niveau 0] #932 · I8 · ce qui ne vient pas d’un membre n’écrit 
     const avant = tout(a);
     await expect(receiveBundleFile(a, await fichier(c))).rejects.toMatchObject(pasDeConfiance);
     expect(tout(a)).toBe(avant);
-    for (const r of await direct(a, c)) expect(r).toMatchObject({ status: 'rejected', reason: { message: expect.stringMatching(PAS_DE_CONFIANCE) } });
+    // Le radié l'apprend, puisqu'il lit la liste d'un appareil qu'il connaît (#923).
+    const [d, e] = await direct(a, c);
+    expect(d).toMatchObject({ status: 'rejected', reason: { message: expect.stringMatching(PAS_DE_CONFIANCE) } });
+    expect(e).toMatchObject({ status: 'rejected', reason: { reason: 'radie', message: expect.stringContaining('radié du groupe par « b »') } });
   });
 
   it('19. un inconnu en direct : refusé, aucune ligne ne part vers lui, rien n’est appris, les deux le disent ; connu de l’un seulement aussi', () => inconnuRefuse());

@@ -712,7 +712,7 @@ import {
   readArbitration,
   withProposalsKept,
   readPeriodBudget,
-  datasetFileKeys,
+  datasetOpeningKeys,
   isRescueCode,
   openSealedFile,
   readFileKind,
@@ -937,7 +937,7 @@ async function ouvrirLaSource(chemin: string, octets: Uint8Array, travail: strin
   const lu = readFileKind(octets);
   if (lu.kind !== 'sealed') return { kind: lu.kind, bytes: octets, sealed: false };
   try {
-    return { ...(await openSealedFile(octets, store ? datasetFileKeys(store) : [])), sealed: true };
+    return { ...(await openSealedFile(octets, store ? datasetOpeningKeys(store) : [])), sealed: true };
   } catch (err) {
     if (!(err instanceof SealedFileRefused)) throw err;
     if (err.reason !== 'aucune-cle') throw new Arret(1, `${chemin} : ${err.message}`);
@@ -5469,7 +5469,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier, sauf chiffré, dont rien ne se redit ; ou il est chiffré, et le fichier de travail n’est pas relié au même jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, readFileKind, datasetFileKeys, openSealedFile, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
+    fait: [verifierFichier, decrireProbleme, LedgerStore, readFileKind, datasetOpeningKeys, openSealedFile, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -7122,7 +7122,7 @@ export const COMMANDES: readonly Commande[] = [
       verifierFichier,
       LedgerStore,
       readFileKind,
-      datasetFileKeys,
+      datasetOpeningKeys,
       openSealedFile,
       lireBudgetJson,
       importerBudgetJson,
@@ -7857,7 +7857,7 @@ export const INTERNES: readonly Interne[] = [
   {
     raison: 'exception',
     dit: 'enregistrer un fichier chiffré (D107), l’exception d’I12 : la ligne de commande enregistre en clair, et n’ouvre un fichier chiffré que par la clé de son jeu',
-    fonctions: [coeur.sealFile],
+    fonctions: [coeur.sealFile, coeur.datasetFileKeys],
   },
   {
     raison: 'autre',
@@ -7872,6 +7872,11 @@ export const INTERNES: readonly Interne[] = [
       coeur.datasetEffect, coeur.requestEntry, coeur.currentEntryRequest, coeur.cancelEntryRequest, coeur.entryRequestText, coeur.readEntryRequest, coeur.pursueEntryThroughRelay, coeur.serveEntryThroughRelay,
       coeur.approveEntry, coeur.refuseEntry, coeur.pendingEntryReplies, coeur.entryReplyText, coeur.readEntryReply, coeur.createEntryAnswer, coeur.readEntryAnswer, coeur.enterDirect, coeur.welcomeDirect, coeur.entryNumber,
     ],
+  },
+  {
+    raison: 'autre',
+    dit: 'radier un membre d’un groupe, dire ce qui reste à couper, et suivre une clé changée ailleurs (#923) : aucun écran ne les appelle, et aucune commande ne commence de groupe avant que l’application et la ligne de commande n’en prennent l’échange ensemble (#925)',
+    fonctions: [coeur.removeMembers, coeur.enteredThroughMembers, coeur.pendingCuts, coeur.groupStanding, coeur.keyAnnouncementText, coeur.readKeyAnnouncement, coeur.datasetKeys],
   },
   {
     raison: 'autre',

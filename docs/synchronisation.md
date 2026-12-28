@@ -442,8 +442,8 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 
 **Rien ne s'en sert encore** : ni l'application, ni la ligne de commande ne commencent de groupe avant #925. Le cœur en porte
 les règles (#932, conception #921). Une instance sans liste échange comme il est dit plus haut ; devant une enveloppe
-`v: 2`, elle demande sa mise à jour. Comment on entre par approbation est dans « Entrer dans un groupe » (#933) ; comment on radie (#923) et les autres limites d'un
-assistant (#924) viennent ensuite.
+`v: 2`, elle demande sa mise à jour. Comment on entre par approbation est dans « Entrer dans un groupe » (#933) ; comment on radie, et
+comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; les autres limites d'un assistant (#924) viennent ensuite.
 
 ### L'identité d'une instance
 
@@ -509,8 +509,10 @@ Un entré, dans `members` :
 | `at`, `by` | quand il est entré, et l'`id` de qui l'a fait entrer ; de qui commence le groupe, lui-même |
 | `updated` | quand il a écrit cette ligne : toujours plus que la fois d'avant, même si l'heure de l'appareil recule |
 | `left` | facultatif : les `site` qu'il a quittés, dans l'ordre alphabétique |
+| `admission` | la signature de cette entrée par qui l'a fait entrer (« La preuve d'admission ») ; qui commence le groupe n'en a pas |
 
-Un radié, dans `removed` : `{ id, at, by }`, qui est écarté, quand, et par qui. Les heures sont en millisecondes depuis le
+Un radié, dans `removed` : `{ id, at, by, was }`, qui est écarté, quand, et par qui ; `was`, facultatif, est ce qu'était son entrée :
+ses `sign`, `seal`, `kind`, `at`, `by` et `admission`. Les heures sont en millisecondes depuis le
 1er janvier 1970 UTC, en nombres entiers.
 
 - **Qui l'écrit.** Commencer un groupe demande la clé du jeu, et y met l'instance seule, de nature `appareil`. Un `appareil` y
@@ -528,7 +530,7 @@ Un radié, dans `removed` : `{ id, at, by }`, qui est écarté, quand, et par qu
 - du même entré, la ligne au plus grand `updated` donne le `site`, le nom et les champs inconnus ; à égalité, le plus grand
   `site`, puis le plus grand nom, puis la ligne qui porte le plus de champs inconnus, puis l'ordre de leur écriture. Une ligne
   sans `site` ne l'emporte jamais sur une ligne qui en a un. Tous les `site` des deux lignes, hors celui-là, vont dans `left` ;
-- `at`, `by` et la nature sont ceux de l'entrée la plus ancienne (`at`, puis `by`, puis la nature) ; mais il est un
+- `at`, `by`, `admission` et la nature sont ceux de l'entrée la plus ancienne (`at`, puis `by`, puis la nature) ; il en va de même du `was` de deux radiations du même ; mais il est un
   assistant si l'un des deux l'a dit assistant.
 
 Un `site` que deux membres disent leur, courant ou quitté, reste écrit chez les deux ; il n'est qu'au plus ancien entré (`at`,
@@ -564,7 +566,8 @@ lui, et les deux le disent.
   personne ne le lirait.
 - **Une `demande` d'un membre qui sait plus** que l'instance, une fois tout lu, fait demander ce qu'il a de plus : il a pu
   passer la demande de l'instance, tant qu'il ne la connaissait pas.
-- **Un dépôt d'un auteur radié se passe**, sans rien écrire, apprendre ni demander pour lui.
+- **Un dépôt d'un auteur radié se passe**, sans rien écrire, apprendre ni demander pour lui ; une seule exception, ce qui attendait
+  dans un salon quitté (« Couper, au relais »).
 
 ### Après une restauration
 
@@ -603,7 +606,8 @@ Le même texte que « L'invitation », `<adresse de l'application>#rejoindre=<ba
 - **Du `secret`** dérivent, comme d'une clé du jeu (« La clé », mêmes étiquettes), le **salon de rencontre**, la clé de
   chiffrement et le `kid` de ce qui s'échange avant l'accueil. Dans ce salon, le pseudonyme se tire de l'`id` de qui dépose, et
   non de son `site`.
-- **Seul un `appareil` invite**, dont la clé n'a pas été remplacée ailleurs. Il choisit la nature : `appareil` ou `assistant`.
+- **Seul un `appareil` invite**, dont la clé n'a pas été remplacée ailleurs ; une exception, quand le salon est fermé sans annonce valable
+  (« Hors du groupe »). Il choisit la nature : `appareil` ou `assistant`.
 - **Elle vaut dix minutes** à l'heure de l'hôte, et pour une seule entrée. Une seule est en cours : en refaire une, l'annuler,
   restaurer une copie ou changer de jeu la périme. Une fois finie, son secret s'oublie, sauf s'il reste un accueil à remettre.
 - Une instance qui tient une liste ne fait plus d'invitation `v: 1`, et n'en accepte plus pour elle. Qui lit une `v: 1` par ce
@@ -633,8 +637,9 @@ le `seal` du nouveau ; `info` est, en UTF-8, `kid` étant celui de l'invitation 
 
 `blob`, en base64url, est chiffré en AES-256-GCM avec elle et l'`iv` (12 octets, 16 caractères), l'étiquette de 16 octets à la
 fin ; les données authentifiées sont `tirelire-accueil\n1\n<kid>\n<by>\n<to>`. En clair, c'est, en JSON (UTF-8), sans
-compression : `{ "dataset", "key", "appareils" }`, l'identité du jeu, la même que celle de l'invitation, sa clé, et la liste (« La
-liste »), où sont l'hôte et le nouveau.
+compression : `{ "dataset", "key", "appareils", "keys", "replaced" }`, l'identité du jeu, la même que celle de l'invitation, sa clé, et la liste (« La
+liste »), où sont l'hôte et le nouveau. `keys`, facultatif, est la liste des clés d'avant (« Les clés gardées ») ; elle n'y est que pour un `appareil`.
+`replaced`, les `kid` des clés que l'hôte sait remplacées.
 
 **Qui tient l'invitation et tous ces messages** lit l'identité du jeu, le nom, l'`id` et les clés publiques de l'hôte, l'adresse
 du relais, la demande, et si la réponse est un refus, avec sa raison. Il ne lit ni la clé, ni la liste, ni une donnée.
@@ -693,7 +698,8 @@ refuse, sans rien changer, si l'instance n'est plus vierge et tient un autre jeu
 
 - **Sous une autre clé que la sienne, la liste de l'hôte remplace celle du nouveau** : ceux que le nouveau avait fait entrer n'ont
   pas cette clé. Ceux que la liste de l'hôte ne porte pas sont rendus par leurs noms : ils sont à approuver de nouveau. Les radiés
-  que le nouveau connaissait le restent. Il ne ferme pas le salon qu'il quitte (« Changer la clé »).
+  que le nouveau connaissait le restent ; si l'un d'eux, ou un inconnu qu'il a fait entrer, est de la liste de l'hôte, la clé
+  change dans le même trait (« La suivre »). Le nouveau ne ferme pas le salon qu'il quitte, sauf ceux qu'il lui restait à couper.
 - **Sous la même clé**, c'est le même groupe : les deux listes se fondent.
 
 ### Les voies
@@ -716,9 +722,9 @@ dit ; la même demande ou la même réponse part à l'essai suivant.
 **En direct.** L'invitation porte `offer`. La réponse du nouveau à l'offre est un texte `#reponse=` (« Se relier »), dont
 l'enveloppe est ici celle de l'invitation, avec `type` `reponse`, `offer`, l'empreinte de l'offre, et `answer`. Sur le canal :
 
-- **Le nouveau qui se croit membre**, comme l'hôte, sous la clé qu'il tient, envoie d'abord une `demande` de synchronisation
-  ordinaire, sous l'enveloppe du jeu. L'hôte répond par un message de l'invitation : `reconnu`, si l'enveloppe s'ouvre et que son
-  auteur est un membre ; l'échange de tous les jours se fait alors (« En direct »), sans nombre à comparer. Sinon `a-approuver`.
+- **Le nouveau qui tient l'hôte pour membre** se présente d'abord, sous la clé qu'ils ont à eux deux (« Deux membres, en direct ») : ni
+  l'un ni l'autre n'a besoin de la même clé du jeu. Une fois sous la même clé, l'hôte répond par un message de l'invitation, `reconnu` :
+  l'échange de tous les jours se fait alors (« En direct »), sans nombre à comparer. S'il ne reconnaît pas l'auteur, il répond `a-approuver`.
 - **Sinon**, ou après `a-approuver`, le nouveau envoie son `entree`. Le canal attend la réponse jusqu'à la fin de l'invitation.
   Après l'`accueil`, l'échange de tous les jours se fait ; refusé, ou coupé avant, aucune donnée n'est partie, ni de l'un ni de
   l'autre.
@@ -752,6 +758,177 @@ jeu, et il reçoit le reste.
 
 **Deux appareils ont chacun commencé une liste** : l'un se fait approuver par l'autre, et prend sa clé et sa liste (« Approuver ou
 refuser »). Une fois approuvés de nouveau ceux qu'il avait fait entrer, tous convergent.
+
+## Radier un membre, changer la clé d'un groupe
+
+**Rien ne s'en sert avant #925** : sans liste, « Changer la clé » reste ce qui est décrit plus haut. Le cœur en porte les règles
+(`packages/core/src/radier.ts` ; au relais, `relais.ts` ; en direct, `entree.ts`).
+
+**Radier et changer la clé sont un même geste**, qu'un `appareil` du groupe fait, sans réseau et d'un trait : la liste dit les
+radiés, s'il y en a, la clé est neuve, l'ancienne se garde, et le salon qu'elle donnait reste à **couper**. Il radie plusieurs
+membres à la fois, jamais lui-même ni un inconnu ; radier un radié est sans effet. Le cœur sait rendre d'abord ceux que ces
+membres ont fait entrer, de proche en proche ; il ne radie que ceux qu'on lui donne. Une instance hors du groupe (« Hors du
+groupe ») ne le fait pas.
+
+**Une radiation et une clé neuve vont toujours ensemble** : une instance qui apprend, par une liste, qu'un membre qui a sa clé
+est radié, change la clé dans le même trait.
+
+### La preuve d'admission
+
+Qui fait entrer un membre signe son entrée. `admission` est la signature d'Ed25519, en base64url, par la clé `sign` de `by`, de
+ces octets, en UTF-8, sans rien à la fin :
+
+`tirelire-admission\n1\n<dataset>\n<id>\n<kind>\n<at>`
+
+`dataset` est l'identité du jeu ; `id`, `kind` et `at`, ceux de l'entrée ; `at` s'écrit en décimal. Seul un `appareil` fait entrer :
+une entrée vaut donc si l'on connaît comme `appareil` celui qui l'a signée. **Une `chain`** est une liste
+d'entrées `{ sign, seal, kind, at, by, admission }` ; l'`id` de chacune se tire de `sign` et `seal`. Qui ne
+connaît pas un auteur l'y cherche, puis son `by`, et ainsi de suite, jusqu'à un membre de sa propre liste. L'auteur vaut si :
+
+- ce membre de la liste est un `appareil` ;
+- chaque entrée de la suite est de nature `appareil`, et sa signature est celle de son `by` ;
+- aucun de ceux que l'on traverse, l'auteur compris, n'est un radié de cette liste.
+
+Rien ne vient de la chaîne que l'on n'ait vérifié ainsi : ni un assistant, ni qui tient seulement la clé, ne peut la faire.
+
+### L'annonce
+
+Le message `cle_remplacee` d'un groupe est dans une enveloppe `v: 2`, signée (« L'enveloppe signée »), fermée avec **la clé sous
+laquelle elle se remet** : celle du salon quitté, celle de deux membres, ou celle d'un texte. `kid` est, dans ce qui suit, celui de
+cette enveloppe, et `by` son auteur. Aux champs de l'en-tête, sans `name`, elle ajoute :
+
+| Champ | Sens |
+|---|---|
+| `type` | `cle_remplacee` |
+| `removed` | les radiés que connaît l'auteur : `{ id, at, by }` |
+| `chain` | les entrées qui mènent de l'auteur à qui a commencé le groupe (« La preuve d'admission »), sans aucun nom |
+| `boxes` | par `id`, ce qui est fermé pour un seul : `{ epk, iv, blob }` |
+| `iv`, `blob` | la liste, fermée avec la clé neuve |
+
+**Ce qui est fermé pour un seul** l'est comme l'accueil (« La demande et la réponse ») : `epk` est la partie publique d'une clé X25519
+qui ne sert qu'une fois ; la clé AES-256 dérive, par la même étiquette `tirelire/accueil/v1\n<kid>\n<epk>\n<seal>`, de ce qu'elle partage avec
+le `seal` du destinataire ; `iv`, 12 octets, et `blob`, l'étiquette de 16 octets à la fin, sont en base64url ; les données authentifiées sont
+`tirelire-annonce\n1\n<kid>\n<by>\n<id du destinataire>`. En clair, en JSON (UTF-8), sans compression :
+
+- pour un entré, `{ "key", "keys" }` : la clé en service **au moment où l'annonce part**, et les clés d'avant ; `keys` n'est que pour
+  un `appareil` ;
+- pour un radié, `{ "name" }` : le nom de qui l'a radié, vide si l'auteur ne le connaît plus.
+
+**La liste** se ferme en AES-256-GCM avec la clé que HKDF-SHA-256, sans sel, sur 32 octets, tire des 32 octets de la clé neuve avec
+`info` = `tirelire/annonce/v1` ; données authentifiées : `tirelire-annonce\n1\n<kid>\n<by>`. En clair, en JSON (UTF-8), sans
+compression : `{ "appareils", "replaced" }`, la liste entière et les `kid` des clés remplacées.
+
+**L'auteur** se cherche dans la liste que l'on a, sinon dans `chain`. L'annonce ne vaut que d'un `appareil`, avec sa signature et pour
+ce jeu ; le `site` de l'en-tête ne se compare pas. Une annonce qui ne vaut pas se passe comme un dépôt illisible, et n'arrête pas la lecture,
+de quelque façon que son `type` soit écrit en JSON.
+
+**Qui tient la clé d'avant** y lit donc les `id` des radiés, par qui et quand, et la suite des clés publiques qui ont fait entrer
+l'auteur. Le radié y lit de plus le nom de qui l'a radié. Il n'y lit ni une clé, ni la liste, ni le nom d'un autre, ni une donnée ; `boxes` lui
+dit combien ils sont, et leurs `id`.
+
+### La suivre
+
+L'instance y cherche d'abord son `id` dans `removed`, puis dans `boxes`. D'un trait :
+
+- **elle y a une clé** : elle la prend, avec la liste, et garde l'ancienne. Son salon quitté est déjà coupé ; elle repart de
+  curseurs neufs, dépose tout son état et demande le reste ;
+- **elle est radiée**, ou l'annonce l'ignore : elle est hors du groupe, avec toutes ses données.
+
+**Sous la clé neuve, la liste est celle de l'annonce.** Du reste de la sienne, l'instance garde les radiés, et, pour ceux que
+l'annonce porte aussi, ce qu'elle en sait (« Fondre deux listes »). Elle y remet ceux **qu'elle avait elle-même fait entrer** et que
+l'annonce ignorait, et leur remettra la clé. Les autres n'y sont plus.
+
+**Celui qu'un radié d'ici avait fait entrer n'y est pas non plus**, si l'instance ne le connaît pas et que l'annonce ne sait pas ce membre radié : de proche en
+proche, personne d'autre ne l'a approuvé. Il tient la clé de l'annonce : elle change donc à son tour, ci-dessous, et il ne reçoit pas la suivante. Il se rend par son
+nom, à approuver, quand l'instance lit le salon qu'elle quitte, ou l'annonce par texte. Il en va de même sous la liste que porte un accueil,
+sauf pour l'hôte, dont on vient de suivre l'invitation, et pour ceux qu'il a fait entrer.
+
+**Une clé remplacée ne revient jamais** : une annonce relue, redonnée ou arrivée en retard, dont la clé est celle d'ici ou l'une de celles que
+l'instance sait remplacées, ne change rien. **Une exception : deux annonces qui se sont croisées**, par texte par exemple. Chacun a pris la clé
+que l'autre venait de quitter : la clé annoncée est de celles que l'instance sait remplacées, et l'annonce dit remplacée celle de l'instance. Un
+`appareil` réunit alors les deux listes sous une clé neuve, comme en direct (« Deux membres, en direct »), et l'autre la suit.
+
+**La clé change à son tour**, dans le même trait, si un radié de l'instance, ou un inconnu qu'il a fait entrer, est de la liste de l'annonce, ou si l'instance en a radié,
+depuis qu'elle a quitté ce salon, que l'annonce ne dit pas. La clé qu'elle vient de recevoir est alors à couper comme l'ancienne.
+
+### Couper, au relais
+
+À chaque synchronisation, tant qu'il en reste, pour chaque salon quitté, à l'adresse où il était :
+
+1. L'instance **lit** ce qui y attend, avec l'ancienne clé, et le juge d'après **la liste d'avant**. Ce qu'un radié y avait déposé
+   entre donc dans le jeu, conflits montrés d'abord ; la liste qu'il porte, non, et ceux qu'il a fait entrer et que l'instance ne connaissait
+   pas se rendent par leurs noms, à approuver. Ce qui est illisible, trop récent ou d'un inconnu se passe, et se redemande sous la
+   clé neuve.
+2. Elle **dépose** tout son état dans le salon neuf. Un relais plein n'empêche pas la suite.
+3. Elle **ferme** le salon quitté avec l'annonce (« Le contrat du relais »).
+
+Interrompue, ou sans réponse du relais, elle reprend à la synchronisation suivante ; d'ici là, le résultat dit que la coupure n'est pas finie,
+de qui et à quel relais. Un relais qui ne sait pas fermer reçoit l'annonce comme un dépôt ; de plusieurs, la première compte.
+
+**Un salon quitté déjà fermé, ou qui porte déjà une annonce**, se lit de même : c'est elle qui compte, et l'instance la suit. L'annonce de
+l'instance même, dont la réponse s'était perdue, se reconnaît à son `by` : la coupure est faite. L'instance relit pour cela le salon quitté
+sous un pseudonyme tiré au sort, le relais ne rendant pas à chacun ses propres dépôts.
+
+**Les autres**, à leur synchronisation, lisent ce qui précède l'annonce, la suivent, et reprennent aussitôt sous la clé neuve. Le salon où cette
+clé mène peut porter lui-même une annonce : ils les suivent d'une traite. Tant que l'annonce est au relais, 90 jours, un absent retrouve tout.
+
+**Deux gestes à la fois.** Le premier à couper l'emporte. Le second suit son annonce, change la clé si l'une de ses radiations n'y
+est pas, et coupe le salon de la clé qu'il abandonne, même si l'annonce l'ignorait : il le fait alors une fois la clé
+neuve reçue. S'ils se radient l'un l'autre, le second apprend qu'il est radié ; approuvé de
+nouveau, ses radiations valent toujours.
+
+**Remettre la clé à un entré que l'annonce ignorait.** Deux membres ont une clé à eux deux, que chacun tire seul : HKDF-SHA-256, sans sel,
+sur 32 octets, de ce que partagent (X25519) la clé privée de l'un et le `seal` de l'autre, avec `info` =
+`tirelire/paire/v1\n<id>\n<id>`, les deux `id` dans l'ordre de leurs octets. Écrite en base64url, elle donne, comme une clé du jeu (« La clé »), un
+salon, un chiffrement et un `kid`. Celui qui l'avait fait entrer y dépose l'annonce, une fois la liste au salon neuf ; l'entré, qui a lu l'autre annonce, y relit
+à chaque synchronisation, et suit la dernière qui vaut. S'il a été radié entre-temps sans que l'autre annonce le sache, il y lit de même qu'il l'est. Ce salon ne se ferme pas.
+
+### Hors du groupe
+
+L'instance garde ses données, et dit ce qu'elle attend :
+
+- **radiée** : par qui. Elle ne lit, ne dépose, ne reçoit ni n'invite plus rien. Elle revient approuvée, sous une identité neuve ;
+- **ignorée par l'annonce**, et entrée par un membre qui y est encore : la clé lui viendra de lui, sans geste. Sinon, elle est à approuver de
+  nouveau, avec la même identité ;
+- **le salon est fermé et rien n'y vaut** — l'annonce a expiré, est abîmée, ou vient de qui n'est pas un `appareil` : il faut demander
+  une invitation à un autre. Un `appareil` peut aussi inviter lui-même : il change d'abord la clé.
+
+Une invitation montrée, une demande en attente et un accueil à remettre valent encore après un changement de clé ; l'accueil porte la
+clé en service quand il part.
+
+### Deux membres, en direct
+
+Le nouveau et l'hôte qui se tiennent chacun pour membre se parlent dans des enveloppes signées sous **leur clé à eux deux**. Une telle enveloppe porte une
+annonce, ou un message `{ "type", … }` :
+
+| `type` | Sens |
+|---|---|
+| `membre` | du nouveau : `key`, le `kid` de la clé du jeu qu'il tient ; `replaced`, ceux qu'il sait remplacés |
+| `annonce-voulue` | de l'hôte : au nouveau d'envoyer la sienne |
+| `entendu` | de l'hôte : il a lu l'annonce que le nouveau lui a envoyée d'office |
+
+- **Même clé** : l'hôte répond `reconnu`, sous l'enveloppe de l'invitation.
+- **La neuve manque à l'un** : celui dont la clé est parmi les remplacées de l'autre en reçoit l'annonce. Le nouveau se présente ensuite de nouveau.
+- **Aucun ne connaît la clé de l'autre** : l'hôte demande l'annonce du nouveau, réunit les deux listes sous **une clé neuve**, et la lui annonce.
+  Les radiés des deux y sont, et les entrés de chacun, sauf celui qu'un radié de l'autre avait fait entrer, de proche en proche, et que l'autre ne connaît pas.
+- **L'un a radié l'autre** : il envoie l'annonce, que l'autre lit ; aucune donnée ne part, et les deux le disent.
+- **Un assistant** reçoit la clé neuve, sans celles d'avant, et ne l'annonce pas : c'est alors à un `appareil` de le faire.
+
+### Par texte
+
+`#cle=<base64url>`, qui se lit comme une invitation, code en JSON (UTF-8) `{ "v": 1, "envelope", "keys" }`. `envelope` est l'annonce, sous
+une clé de 32 octets tirée au sort pour elle. `keys` la donne à qui tient l'une des clés de l'instance, celle d'aujourd'hui ou d'avant :
+`{ kid, iv, blob }`, `kid` étant celui de cette clé, et `blob` les 32 octets, chiffrés en AES-256-GCM avec la clé que HKDF-SHA-256, sans sel, sur
+32 octets, tire de cette clé avec `info` = `tirelire/annonce-texte/v1` ; données authentifiées : `tirelire-annonce-texte\n1\n<kid>`.
+
+Le même texte vaut donc pour tous. Le radié y apprend qu'il l'est ; tout autre qu'elle ne porte pas la refuse, sans rien changer. Les
+paquets s'échangent ensuite. Un paquet fermé avec une clé remplacée se refuse, en disant de donner d'abord l'annonce à l'autre.
+
+### Les clés gardées
+
+Un `appareil` garde toutes les clés qu'il a eues pour ce jeu, remplacées par lui, par une annonce ou par le début d'un groupe, ou
+quittées en entrant, et celles que l'annonce et l'accueil lui donnent. Elles servent à ouvrir un fichier fermé avec l'une d'elles, à couper leur salon et à lire
+l'annonce par texte ; aucune ne ferme ni n'ouvre un échange de données. Un assistant n'en reçoit ni n'en garde aucune.
 
 ## Le protocole visé
 
@@ -811,7 +988,9 @@ Son identité, son horloge, le nom de l'appareil, ce qu'elle sait des autres, la
 de sa dernière sauvegarde et de sa dernière synchronisation ne sont pas dans le fichier :
 l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. L'invitation et la demande d'entrer en cours (« Entrer dans un
 groupe ») s'y gardent de même, et une restauration les oublie. Ce qu'il lui reste à demander et à
-répondre s'y garde aussi. Rouvrir l'application n'y change rien.
+répondre s'y garde aussi. Dans un groupe, s'y gardent encore les clés d'avant, les salons à couper et ce qui tient l'instance hors du groupe (« Radier
+un membre, changer la clé d'un groupe ») : une restauration du même jeu les conserve, et ils s'oublient avec la clé quand le jeu
+change. Rouvrir l'application n'y change rien.
 
 **Un navigateur tient plusieurs jeux de données** (#299), et garde tout cela pour chacun : son instance, sa clé,
 son relais, ses curseurs, ses dates. Deux jeux n'ont ni la même identité d'instance, ni le même salon ; seul le

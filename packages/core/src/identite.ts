@@ -13,7 +13,7 @@ import { auHasard, deriver, fromBase64Url, TAILLE_CLE, toBase64Url } from './chi
 import { CLE_SECRET_DEMANDE, CLE_SECRET_IDENTITE } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 
-const ETIQUETTES = { signature: 'tirelire/signature/v1', reception: 'tirelire/reception/v1', accueil: 'tirelire/accueil/v1' } as const;
+const ETIQUETTES = { signature: 'tirelire/signature/v1', reception: 'tirelire/reception/v1', accueil: 'tirelire/accueil/v1', paire: 'tirelire/paire/v1' } as const;
 
 /** La taille d'un `id`, en octets. */
 const TAILLE_ID = 16;
@@ -138,4 +138,14 @@ export function sealingKeyFor(seal: string, kid: string): { epk: string; key: Ui
   const epk = toBase64Url(x25519.getPublicKey(ephemere));
   const key = cleDAccueil(partage(ephemere, seal), kid, epk, seal);
   return key && { epk, key };
+}
+
+/**
+ * Ce que deux membres partagent sans se l'être jamais dit, chacun ne tirant que de son secret et du `seal` de l'autre (#923) : 32 octets en base64url, qui donnent, comme une clé du jeu, un
+ * salon et un chiffrement à eux deux. Rien si `seal` n'en est pas un.
+ */
+export function pairKey(store: LedgerStore, other: Pick<PublicIdentity, 'id' | 'seal'>): string | undefined {
+  const secret = secretDe(store);
+  const commun = partage(deriver(secret, ETIQUETTES.reception, TAILLE_CLE), other.seal);
+  return commun && toBase64Url(deriver(commun, [ETIQUETTES.paire, ...[publique(secret).id, other.id].sort()].join('\n'), TAILLE_CLE));
 }

@@ -17,6 +17,7 @@ import { LIEU } from '#lieu';
 import { auHasard, chiffrer, compresser, dechiffrer, decompresser, deriver, enc, fromBase64Url, TAILLE_CLE, toBase64Url } from './chiffrement.js';
 import { estUneSignature, instanceIdentity, signer } from './identite.js';
 import { holdsMemberList, memberList, trust, type MemberList, type SignedMessage } from './membres.js';
+import { outdatedKeys } from './radier.js';
 import { CLE_CLES_REMPLACEES, CLE_DU_JEU } from './sauvegarde.js';
 import { FormatRefused, REFUSAL_MESSAGES, type LedgerStore } from './store.js';
 
@@ -120,7 +121,7 @@ export function keyId(store: LedgerStore): string {
 // ── Les clés remplacées (#742) ────────────────────────────────────────────────────────────────
 
 /** Les empreintes des clés remplacées : le salon d'une telle clé ne se lit plus, et personne n'y invite plus. */
-function replacedKeys(store: LedgerStore): string[] {
+export function replacedKeys(store: LedgerStore): string[] {
   try {
     const v = JSON.parse(store.getLocal(CLE_CLES_REMPLACEES) ?? '') as unknown;
     return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : [];
@@ -138,6 +139,16 @@ export function isKeyReplaced(store: LedgerStore, cle: string): boolean {
 /** Retient que `cle` a été remplacée. */
 export function noteKeyReplaced(store: LedgerStore, cle: string): void {
   if (!isKeyReplaced(store, cle)) store.setLocal(CLE_CLES_REMPLACEES, JSON.stringify([...replacedKeys(store), keyFingerprint(cle)]));
+}
+
+/** Retient les empreintes d'autres clés remplacées, sauf celle de la clé d'ici. */
+export function noteReplacedFingerprints(store: LedgerStore, kids: readonly string[]): void {
+  const cle = datasetKey(store);
+  const ici = cle && keyFingerprint(cle);
+  const [avant, neuves] = [replacedKeys(store), new Set(kids)];
+  neuves.delete(ici ?? '');
+  for (const k of avant) neuves.delete(k);
+  if (neuves.size) store.setLocal(CLE_CLES_REMPLACEES, JSON.stringify([...avant, ...neuves]));
 }
 
 /** La clé que tient l'instance a-t-elle été remplacée ailleurs ? Il lui faut alors une nouvelle invitation. */
@@ -282,8 +293,12 @@ export async function openEnvelope(store: LedgerStore, recu: unknown): Promise<O
   // Avec une autre clé, une enveloppe d'avant le groupe se dit de même.
   if (groupe && e['v'] === ENVELOPE_VERSION && typeof e['kid'] === 'string' && e['kid'] !== kid) throw sansSignature();
   if (e['v'] !== version || typeof e['kid'] !== 'string' || e['kid'] === kid) throw refus('abime');
+  if (groupe && outdatedKeys(store).includes(e['kid'])) throw new FormatRefused('autre-cle', CLE_D_AVANT);
   throw refus('autre-cle');
 }
+
+const CLE_D_AVANT =
+  'Ce paquet est fermé avec une clé remplacée depuis. Donnez d’abord à l’autre appareil l’annonce de la clé changée, puis demandez-lui un nouveau paquet. Rien n’a été écrit.';
 
 const SANS_SIGNATURE =
   'L’autre appareil n’est pas de confiance ici : son message n’est signé par personne. Mettez à jour Tirelire sur l’autre appareil, ou faites-le approuver. Rien n’a été écrit.';

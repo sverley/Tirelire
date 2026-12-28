@@ -11,7 +11,8 @@
  */
 import { datasetKey, noKey } from './enveloppe.js';
 import { deviceName } from './echange.js';
-import { estUnId, idOfKeys, instanceIdentity, signatureTient } from './identite.js';
+import { estUnId, estUneSignature, idOfKeys, instanceIdentity, signatureTient, signer } from './identite.js';
+import { enc } from './chiffrement.js';
 import { CLE_AUTEURS_INCONNUS, CLE_MEMBRES, CLE_RELAIS_MEMBRES } from './sauvegarde.js';
 import type { LedgerStore } from './store.js';
 import { askAgain } from './sync.js';
@@ -35,13 +36,20 @@ export interface Member {
   updated: number;
   /** Les `site` qu'il a quittés, dans l'ordre alphabétique. */
   left?: string[];
+  /** La preuve que `by` l'a fait entrer, sous cette nature et à cette heure (#923) : sa signature. Qui commence le groupe n'en a pas. */
+  admission?: string;
 }
+
+/** Ce qu'une liste garde d'une entrée pour la prouver : assez pour remonter de proche en proche à qui l'on connaît, et aucun nom (#923). */
+export type Admission = Pick<Member, 'sign' | 'seal' | 'kind' | 'at' | 'by' | 'admission'>;
 
 /** Un radié : il l'emporte toujours sur un entré. */
 export interface RemovedMember {
   id: string;
   at: number;
   by: string;
+  /** Son entrée d'avant : ceux qu'il a fait entrer se prouvent par elle, et c'est à lui que l'annonce dit qui l'a radié (#923). */
+  was?: Admission;
 }
 
 /** La liste, telle qu'elle se garde et voyage ; dans l'ordre des `id`. */
@@ -74,8 +82,8 @@ function rangee(v: unknown): unknown {
   return Object.fromEntries(Object.keys(v).sort().map((k) => [k, rangee(v[k])]));
 }
 
-const CHAMPS_ENTRE = ['id', 'site', 'sign', 'seal', 'name', 'kind', 'at', 'by', 'updated', 'left'];
-const CHAMPS_RADIE = ['id', 'at', 'by'];
+const CHAMPS_ENTRE = ['id', 'site', 'sign', 'seal', 'name', 'kind', 'at', 'by', 'updated', 'left', 'admission'];
+const CHAMPS_RADIE = ['id', 'at', 'by', 'was'];
 const CHAMPS_LISTE = ['members', 'removed'];
 
 /** Ce que porte un objet au-delà des champs que cette version connaît. */
@@ -89,22 +97,34 @@ function parLInconnu(a: object, b: object, connus: readonly string[]): number {
 
 function lireEntre(v: unknown): Member | undefined {
   if (!estUnObjet(v)) return undefined;
-  const { id, site, sign, seal, name, kind, at, by, updated, left = [] } = v;
+  const { id, site, sign, seal, name, kind, at, by, updated, left = [], admission } = v;
   const lisible =
     estUnId(id) && idOfKeys(sign, seal) === id && typeof name === 'string' && estUnTexte(kind) && estUneHeure(at) && estUneHeure(updated) && estUnTexte(by) &&
     (site === undefined ? !ECRIVENT.includes(kind) : estUnTexte(site)) && Array.isArray(left) && left.every(estUnTexte);
   if (!lisible) return undefined;
   const quittes = [...new Set(left as string[])].filter((s) => s !== site).sort();
   return {
-    id, ...(site !== undefined ? { site: site as string } : {}), sign: sign as string, seal: seal as string, name, kind, at, by, updated, ...(quittes.length ? { left: quittes } : {}),
+    id, ...(site !== undefined ? { site: site as string } : {}), sign: sign as string, seal: seal as string, name, kind, at, by, updated, ...(quittes.length ? { left: quittes } : {}), ...(estUneSignature(admission) ? { admission } : {}),
     ...inconnus(v, CHAMPS_ENTRE),
   };
+}
+
+/** Ce qu'une entrée porte de sa preuve. */
+const admissionDe = ({ sign, seal, kind, at, by, admission }: Admission): Admission => ({ sign, seal, kind, at, by, ...(admission !== undefined ? { admission } : {}) });
+
+function lireAdmission(v: unknown, id: string): Admission | undefined {
+  if (!estUnObjet(v)) return undefined;
+  const { sign, seal, kind, at, by, admission } = v;
+  if (idOfKeys(sign, seal) !== id || !estUnTexte(kind) || !estUneHeure(at) || !estUnTexte(by)) return undefined;
+  return admissionDe({ sign: sign as string, seal: seal as string, kind, at, by, ...(estUneSignature(admission) ? { admission } : {}) });
 }
 
 function lireRadie(v: unknown): RemovedMember | undefined {
   if (!estUnObjet(v)) return undefined;
   const { id, at, by } = v;
-  return estUnId(id) && estUneHeure(at) && estUnTexte(by) ? { id, at, by, ...inconnus(v, CHAMPS_RADIE) } : undefined;
+  if (!estUnId(id) || !estUneHeure(at) || !estUnTexte(by)) return undefined;
+  const was = lireAdmission(v['was'], id);
+  return { id, at, by, ...(was ? { was } : {}), ...inconnus(v, CHAMPS_RADIE) };
 }
 
 /** La liste que porte cette valeur. Une entrée illisible, ou dont l'`id` ne vient pas de ses clés, s'écarte ; le reste se lit. */
@@ -125,16 +145,23 @@ function derniere(a: Member, b: Member): Member {
   return ecart < 0 ? b : a;
 }
 
-function fondreEntres(a: Member, b: Member): Member {
-  const ligne = derniere(a, b);
-  const entree = dans(a.at - b.at, compare(a.by, b.by), compare(a.kind, b.kind)) <= 0 ? a : b;
-  const kind = [a.kind, b.kind].includes(KIND_ASSISTANT) ? KIND_ASSISTANT : entree.kind;
-  const { left: _left, ...reste } = ligne;
-  return lireEntre({ ...reste, kind, at: entree.at, by: entree.by, left: sitesDe(a).concat(sitesDe(b)) })!;
+/** De deux entrées du même membre, la plus ancienne ; un assistant si l'une des deux l'a dit assistant. À égalité, celle qui porte sa preuve, puis un ordre fixe. */
+function fondreAdmissions(a: Admission, b: Admission): Admission {
+  const entree = dans(a.at - b.at, compare(a.by, b.by), compare(a.kind, b.kind), -compare(a.admission ?? '', b.admission ?? '')) <= 0 ? a : b;
+  return admissionDe({ ...entree, kind: [a.kind, b.kind].includes(KIND_ASSISTANT) ? KIND_ASSISTANT : entree.kind });
 }
 
-/** Du même radié, la radiation la plus ancienne. */
-const fondreRadies = (a: RemovedMember, b: RemovedMember) => (dans(a.at - b.at, compare(a.by, b.by), parLInconnu(b, a, CHAMPS_RADIE)) <= 0 ? a : b);
+function fondreEntres(a: Member, b: Member): Member {
+  const { left: _left, admission: _admission, ...ligne } = derniere(a, b);
+  return lireEntre({ ...ligne, ...fondreAdmissions(a, b), left: sitesDe(a).concat(sitesDe(b)) })!;
+}
+
+/** Du même radié, la radiation la plus ancienne ; et de ce que l'on sait de son entrée, ce que donnerait `fondreEntres`. */
+function fondreRadies(a: RemovedMember, b: RemovedMember): RemovedMember {
+  const { was: _was, ...radiation } = dans(a.at - b.at, compare(a.by, b.by), parLInconnu(b, a, CHAMPS_RADIE)) <= 0 ? a : b;
+  const was = a.was && b.was ? fondreAdmissions(a.was, b.was) : (a.was ?? b.was);
+  return { ...radiation, ...(was ? { was } : {}) };
+}
 
 function fondre(entres: Member[], radies: RemovedMember[], autres: Objet[]): MemberList {
   const removed = new Map<string, RemovedMember>();
@@ -199,10 +226,18 @@ function garder(store: LedgerStore, list: MemberList): void {
   if (connus.length) askAgain(store);
 }
 
-/** Fond dans la liste de l'instance celle qu'un `appareil` lui a envoyée. */
-export function learnMembers(store: LedgerStore, list: MemberList): void {
-  garder(store, mergeMemberLists(memberList(store) ?? readMemberList(undefined), list));
+/**
+ * Fond dans la liste de l'instance celle qu'un `appareil` lui a envoyée. Rend vrai si un entré de l'une est radié dans l'autre : il tient
+ * la clé du jeu, qui doit changer dans le même trait (#923, `radier.ts`).
+ */
+export function learnMembers(store: LedgerStore, list: MemberList): boolean {
+  const avant = memberList(store) ?? readMemberList(undefined);
+  garder(store, mergeMemberLists(avant, list));
+  return removedAmong(avant, list) || removedAmong(list, avant);
 }
+
+/** Un entré de `list` est-il radié dans l'autre ? */
+export const removedAmong = (list: MemberList, other: MemberList): boolean => list.members.some((m) => estRadie(other, m.id));
 
 /**
  * La liste telle que l'instance l'annonce : si son `site` ou son nom a changé, sa ligne est récrite. Seul un `appareil`
@@ -276,7 +311,8 @@ export function addMember(store: LedgerStore, { sign, seal, site, name, kind }: 
   const deja = id === undefined ? undefined : entre(list, id);
   if (deja && deja.site === site && deja.name === name && deja.kind === kind) return list;
   const now = store.now();
-  const nouveau = lireEntre({ id, ...(site !== undefined ? { site } : {}), sign, seal, name, kind, at: now, by: moi, updated: Math.max(now, (deja?.updated ?? -1) + 1), ...(deja ? inconnus(deja, CHAMPS_ENTRE) : {}) });
+  const admission = id && signer(store, admissionSignee(store.datasetId, id, kind, now));
+  const nouveau = lireEntre({ id, ...(site !== undefined ? { site } : {}), sign, seal, name, kind, at: now, by: moi, admission, updated: Math.max(now, (deja?.updated ?? -1) + 1), ...(deja ? inconnus(deja, CHAMPS_ENTRE) : {}) });
   if (!nouveau) throw new Error('Ce que l’autre appareil dit de lui est incomplet ou abîmé. Rien n’a changé.');
   return store.toutOuRien(() => {
     learnMembers(store, { members: [nouveau], removed: [] });
@@ -294,6 +330,74 @@ export function enterGroup(store: LedgerStore, received: unknown): MemberList {
     learnMembers(store, list);
     return memberList(store)!;
   });
+}
+
+// ── Prouver une entrée (#923) ─────────────────────────────────────────────────────────────────
+
+/** Ce que signe qui fait entrer un membre : le jeu, l'`id` du nouveau, sa nature et l'heure, un par ligne. */
+const admissionSignee = (dataset: string, id: string, kind: string, at: number) => enc.encode(`tirelire-admission\n1\n${dataset}\n${id}\n${kind}\n${at}`);
+
+/** L'entrée de ce membre, encore là ou radié. */
+export const admissionOf = (list: MemberList, id: string): Admission | undefined => entre(list, id) ?? list.removed.find((r) => r.id === id)?.was;
+
+/** Les entrées qui mènent d'un membre à qui a commencé le groupe, lui d'abord : chacun a fait entrer le précédent. */
+export function admissionChain(list: MemberList, id: string): Admission[] {
+  const chaine: Admission[] = [];
+  const vus = new Set<string>();
+  for (let cur: string = id; !vus.has(cur); ) {
+    vus.add(cur);
+    const a = admissionOf(list, cur);
+    if (!a) break;
+    chaine.push(admissionDe(a));
+    cur = a.by;
+  }
+  return chaine;
+}
+
+/**
+ * La clé de signature de ce membre, s'il est un `appareil` d'après cette liste ; ou, s'il n'y est pas, si ces entrées prouvent qu'il a été admis
+ * comme `appareil`, de proche en proche, par un `appareil` que la liste connaît. Rien s'il est radié, si l'un de ceux qui l'ont fait entrer l'est, ou s'il est autre chose.
+ */
+export function trustedSignKey(list: MemberList, dataset: string, id: string, chain: unknown): string | undefined {
+  const par = new Map<string, Admission>();
+  for (const v of Array.isArray(chain) ? chain.slice(0, 1000) : []) {
+    const lu = estUnObjet(v) && idOfKeys(v['sign'], v['seal']);
+    const a = lu ? lireAdmission(v, lu) : undefined;
+    if (lu && a) par.set(lu, a);
+  }
+  const suite: Array<{ id: string; a: Admission }> = [];
+  let cur = id;
+  let connu = entre(list, cur);
+  while (!connu) {
+    const a = par.get(cur);
+    if (!a || estRadie(list, cur) || a.kind !== KIND_DEVICE || !a.admission || suite.some((x) => x.id === cur)) return undefined;
+    suite.push({ id: cur, a });
+    cur = a.by;
+    connu = entre(list, cur);
+  }
+  if (connu.kind !== KIND_DEVICE) return undefined;
+  let sign = connu.sign;
+  for (const { id: admis, a } of suite.reverse()) {
+    if (!signatureTient(sign, a.admission!, admissionSignee(dataset, admis, a.kind, a.at))) return undefined;
+    sign = a.sign;
+  }
+  return sign;
+}
+
+/** Ce membre est-il entré, de proche en proche, par l'un de ceux-ci ? La remontée s'arrête à qui fait dire vrai `stop`. */
+export function enteredThrough(list: MemberList, id: string, through: ReadonlySet<string>, stop: (id: string) => boolean = () => false): boolean {
+  const vus = new Set([id]);
+  for (let by = admissionOf(list, id)?.by; by !== undefined && !vus.has(by); by = admissionOf(list, by)?.by) {
+    if (through.has(by)) return true;
+    if (stop(by)) return false;
+    vus.add(by);
+  }
+  return false;
+}
+
+/** La radiation de cet entré, par l'instance. */
+export function removalOf(store: LedgerStore, m: Member): RemovedMember {
+  return { id: m.id, at: store.now(), by: instanceIdentity(store).id, was: admissionDe(m) };
 }
 
 // ── Ce qu'un message signé vaut ───────────────────────────────────────────────────────────────

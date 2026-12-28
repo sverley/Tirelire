@@ -68,6 +68,7 @@ export * from './cle-profil.js';
 export * from './fichier-chiffre.js';
 export { announceKeyChange, delaiDuDepot, eraseRelayDeposits, RELAY_FULL_TEXT, RelayRoomClosed, relaySync, SILENCE, type RelayConfig, type RelayResult } from './relais.js';
 export * from './jeux.js';
+export { datasetKeys, enteredThroughMembers, groupStanding, keyAnnouncementText, pendingCuts, readKeyAnnouncement, removeMembers, type GroupStanding, type KeyAnnouncementResult, type KeyChange, type PendingCut } from './radier.js';
 export { changeDatasetKey, KEY_CHANGE_WARNING, pendingKeyNotices, type KeyNotice } from './changer-cle.js';
 export * from './echange.js';
 export * from './sauvegarde.js';

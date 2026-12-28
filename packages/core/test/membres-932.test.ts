@@ -18,7 +18,7 @@ describe('[niveau 4] #932 · l’échange entier', () => {
       for (const s of [a, b, a]) await relaySync(s, { url: relais.adresse });
       changeDatasetKey(a);
       await relaySync(a, { url: relais.adresse });
-      expect((await relaySync(b, { url: relais.adresse })).keyReplaced).toBe(true);
+      expect((await relaySync(b, { url: relais.adresse })).keyReplaced).toBe(false); // elle se suit (#923)
       expect(relais.requetes.filter((r) => r.corps).every((r) => r.corps!.envelope['v'] === 2)).toBe(true);
     } finally {
       await relais.arreter();
