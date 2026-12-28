@@ -1,5 +1,5 @@
 /**
- * Ce que partagent les tests du codeur de #944 : un relais d'essai, un groupe relié, une passkey et des appareils neufs qui entrent par elle. Secrets, clés et données
+ * Ce que partagent les tests de #944 : un relais d'essai, un groupe relié, une passkey et des appareils neufs qui entrent par elle. Secrets, clés et données
  * inventés (D84).
  */
 import { afterEach, beforeEach, expect } from 'vitest';

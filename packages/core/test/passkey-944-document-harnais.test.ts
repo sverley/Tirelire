@@ -1,12 +1,11 @@
-/**
- * Un programme écrit d'après `docs/synchronisation.md` seul (« Entrer par une passkey », #944, point 20) : il lit l'exemple figé, lit et dépose un trousseau, fait entrer un
- * appareil, et l'application le reconnaît. Il n'emploie que `node:crypto` et `node:zlib` ; le cœur ne sert qu'à l'autre bout. Données inventées (D84).
- */
+// Harnais d'audit de #944 : niveau 1, cité en entier par le registre (I8, docs/gardes.md). Tests du codeur retenus et complétés par l'auditeur.
+// Point 20 du « Fait quand » : un programme écrit d'après `docs/synchronisation.md` seul (« Entrer par une passkey ») lit l'exemple figé, lit et dépose un trousseau, et fait entrer un appareil.
+// À part du reste, parce qu'il n'emploie que `node:crypto` et `node:zlib` ; le cœur ne sert qu'à l'autre bout. Données inventées (D84).
 import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, hkdfSync, randomBytes, randomUUID, sign, type KeyObject } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
-import { FORMAT_VERSION, memberList, syncGroup } from '../src/index.js';
+import { enterByPasskey, findByPasskey, FORMAT_VERSION, memberList, syncGroup } from '../src/index.js';
 import { ecrire, entres, noms } from './radier-923-essai.js';
 import { essai, neuf, SECRET } from './passkey-944-essai.js';
 
@@ -63,7 +62,7 @@ const dit = (motif: RegExp) => exemple.match(motif)![1]!;
 
 const e = essai();
 
-describe('[niveau 4] #944 · un programme écrit d’après le document', () => {
+describe('[niveau 1] #944 · un programme écrit d’après le document', () => {
   it('20. l’exemple figé : les salons des rangs 0 et 1, l’identité de la passkey, et le trousseau fermé', () => {
     const secret = oct(dit(/`40` à `5f`, `([\w-]{43})`/));
     expect([...secret]).toEqual(Array.from({ length: 32 }, (_, i) => 0x40 + i));
@@ -78,8 +77,11 @@ describe('[niveau 4] #944 · un programme écrit d’après le document', () => 
     expect(() => ouvrirTrousseau(secret, 1, ferme)).toThrow();
   });
 
+  it.fails('témoin rouge · un programme qui ferme le trousseau sans en dire le rang', () => {
+    ouvrir(cleDuTrousseau(oct(dit(/`40` à `5f`, `([\w-]{43})`/))), 'tirelire-trousseau\n1', JSON.parse(dit(/```json\n(.*)\n```/)));
+  });
+
   it('20. l’exemple figé s’ouvre de même par le cœur', async () => {
-    const { findByPasskey } = await import('../src/index.js');
     const secret = oct(dit(/`40` à `5f`, `([\w-]{43})`/));
     await deposer(e().relais.adresse, dit(/rang 0 : `([^`]+)`/), JSON.parse(dit(/```json\n(.*)\n```/)));
     expect(await findByPasskey(new Uint8Array(secret), e().relais.adresse)).toMatchObject({ status: 'found', datasets: [{ dataset: dit(/Dans le jeu `([^`]+)`/), effect: 'join', empty: true }] });
@@ -121,7 +123,6 @@ describe('[niveau 4] #944 · un programme écrit d’après le document', () => 
     expect(lus.map((d) => d.dataset).sort()).toEqual([a!.datasetId, autre.dataset].sort());
     expect(lus.find((d) => d.dataset === autre.dataset)).toMatchObject({ effect: 'refused' });
     const n = await neuf('n');
-    const { enterByPasskey } = await import('../src/index.js');
     expect(await enterByPasskey(n, SECRET, lus.find((d) => d.dataset === a!.datasetId)!, { name: 'n' })).toMatchObject({ entered: true, complete: true });
     expect(noms(n)).toEqual(noms(a!));
     expect(memberList(n)!.members.some((m) => m.id === moi.id)).toBe(true);

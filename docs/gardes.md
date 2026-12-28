@@ -408,6 +408,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   erreur, une requête ou un fichier non demandé, et aucune requête sans validation ; un relais quitté ou arrêté où une réponse attendait ne
   redevient pas celui des données, même si la commande est tuée (#941).
   Témoin rouge : « témoin rouge · une commande qui pose la clé dans un fichier non demandé »
+- **Harnais** · `packages/core/test/passkey-944-harnais.test.ts` — « [niveau 0] #944 · I7 · le trousseau ne se lit ni ne se fait sans le secret, et aucun secret ne sort » :
+  le relais n'en voit qu'un salon et une enveloppe, que rien ne relie au jeu ; ni le secret de la passkey ni une clé privée qui en vient n'est dans ce
+  que garde l'instance, une requête, un paquet, une erreur ou le fichier ; un trousseau fait sans lui, ou déplacé d'un rang, s'écarte ; aucune preuve fausse, abîmée, d'un autre
+  jeu, d'un assistant ou d'une passkey radiée ne fait entrer, et une passkey ne fait entrer qu'un `appareil` (#944).
+  Témoin rouge : « témoin rouge · le secret de la passkey gardé à côté du fichier »
 - **Harnais** · `apps/web/test/groupe-925-harnais.test.ts`, `apps/web/test/navigateur/groupe-925-harnais.test.ts` — « [niveau 0] I7 · #925 · rien ne s’approuve ni ne se radie sans confirmer, et rien ne sort » :
   à l'écran, approuver et radier demandent à chaque fois la passkey ou le code du profil ; fenêtre annulée, mauvais code, autre profil ou autre
   demandeur entre-temps, rien ne s'approuve ; confirmer ne fait rien partir et ne garde rien ; ni la clé ni le secret d'une identité ne se voient ni ne
@@ -607,6 +612,18 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `pac
 - **Harnais** · `packages/core/test/assistant-924-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
   seul, sans rien du cœur, range une copie d'avant et propose le même retour en arrière (#924).
   Témoin rouge : « témoin rouge · un programme qui garderait trente jours ce qu’un assistant a remplacé »
+- **Harnais** · `packages/core/test/passkey-944-harnais.test.ts` — « [niveau 0] #944 · I8 · entré par la passkey, un appareil a tout, et tous le reconnaissent » :
+  par le relais, en direct et par fichier, sans geste ; la clé changée une ou plusieurs fois, même par qui ignorait la passkey, il suit les annonces, et n'entre pas si l'une a
+  expiré ; coupée à n'importe quelle requête, l'entrée se reprend sans doublon ; le radié et la copie restaurée rentrent avec ce qu'ils ont écrit ; la passkey radiée
+  ne fait plus entrer, et ceux qu'elle a fait entrer restent (#944).
+  Témoin rouge : « témoin rouge · une annonce effacée avant que le nouveau la suive »
+- **Harnais** · `packages/core/test/passkey-944-harnais.test.ts` — « [niveau 0] #944 · I8 · le trousseau reste vivant sans le secret, et un radié ne le fausse ni ne l’arrête » :
+  un appareil le redépose tel quel, disparu ou vieux de 30 jours, celui qui vient d'entrer compris ; après une radiation il change de rang, et ce que le radié efface, remplit, ferme ou
+  redépose à l'ancien n'y change rien ; coupé à n'importe quelle requête, il s'ouvre ; un relais qui a tout perdu se dit et se répare, le secret donné (#944).
+  Témoin rouge : « témoin rouge · un appareil qui oublie le trousseau »
+- **Harnais** · `packages/core/test/passkey-944-document-harnais.test.ts` — un programme écrit d'après `docs/synchronisation.md`
+  seul, sans rien du cœur, ouvre l'exemple figé, lit et dépose un trousseau, et fait entrer un appareil que l'application reconnaît (#944).
+  Témoin rouge : « témoin rouge · un programme qui ferme le trousseau sans en dire le rang »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   faire entrer un second appareil par QR code, puis une session d'ordinateur sans appareil photo, en
   comparant à chaque fois le nombre des deux écrans avant d'approuver ; modifier des deux côtés :
