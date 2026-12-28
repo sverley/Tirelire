@@ -4,7 +4,7 @@
   import type { SecretsNeufs } from './secretsNeufs.svelte';
 
   /** `ailleurs` : au premier lancement, ce que fait qui a déjà Tirelire sur un autre appareil (#927), à la place de choisir une passkey ici. */
-  let { v, children, ailleurs }: { v: SecretsNeufs<Geste>; children: Snippet; ailleurs?: () => void } = $props();
+  let { v, children, ailleurs }: { v: SecretsNeufs<Geste>; children: Snippet; ailleurs?: (() => void) | undefined } = $props();
   const occupe = $derived(v.occupe !== '');
 </script>
 

@@ -17,23 +17,13 @@
   }
 </script>
 
-{#if app.effaceAilleurs}
-  <!-- Tout ce que cette page tenait a été effacé de l'appareil, depuis l'écran verrouillé d'une autre (#909). -->
-  <div class="card warn" role="alert">
-    <h2 style="margin-top:0">Ces données ont été effacées de cet appareil</h2>
-    <p>Une autre page de Tirelire vient de les effacer : rien ne s’enregistre plus ici.</p>
-    <div class="actions" style="margin-bottom:0"><button class="btn primary" onclick={() => window.location.reload()}>Repartir</button></div>
-  </div>
-{:else}
-<div class="card warn" role="alert">
-  <h2 style="margin-top:0">Tirelire est déjà ouvert ailleurs dans ce navigateur</h2>
-  {#if app.nomDuJeu}<p>Une autre page se sert de votre jeu de données « {app.nomDuJeu} ».</p>{/if}
+{#snippet ceQuiManque()}
   {#if app.copieGardee}
     <!-- Ce que le navigateur avait refusé d'enregistrer avant que la main ne passe (#594) : une copie reste possible. -->
     <p>
       <strong>Vos dernières modifications ici ne sont pas enregistrées</strong> : votre navigateur les a
       refusées avant que Tirelire ne serve ailleurs. Elles ne sont plus que dans cette page, et seront
-      perdues si vous la fermez. Pour les garder, enregistrez-en une copie.
+      perdues si vous la fermez. Pour les garder, enregistrez-en une copie{app.sansProtection ? ', qui sera en clair' : ''}.
     </p>
     <div class="actions">
       <button class="btn primary" onclick={() => app.saveBackup()}>Enregistrer une copie</button>
@@ -44,6 +34,27 @@
       ailleurs entre-temps. Ce qui a été enregistré ailleurs est intact ; il vous faudra ressaisir ce qui manque.
     </p>
   {/if}
+{/snippet}
+
+{#if app.effaceAilleurs}
+  <!-- Tout ce que cette page tenait a été effacé de l'appareil, depuis l'écran verrouillé d'une autre (#909). -->
+  <div class="card warn" role="alert">
+    <h2 style="margin-top:0">Ces données ont été effacées de cet appareil</h2>
+    <p>Une autre page de Tirelire vient de les effacer : rien ne s’enregistre plus ici.</p>
+    <div class="actions" style="margin-bottom:0"><button class="btn primary" onclick={() => window.location.reload()}>Repartir</button></div>
+  </div>
+{:else if app.retireeAilleurs}
+  <div class="card warn" role="alert">
+    <h2 style="margin-top:0">Cet appareil n’est plus protégé</h2>
+    <p>Une autre page de Tirelire vient d’en retirer la protection. Vos données sont toujours là, et s’ouvrent sans passkey ni code.</p>
+    {@render ceQuiManque()}
+    <div class="actions" style="margin-bottom:0"><button class="btn" class:primary={!app.copieGardee} onclick={() => window.location.reload()}>Ouvrir Tirelire</button></div>
+  </div>
+{:else}
+<div class="card warn" role="alert">
+  <h2 style="margin-top:0">Tirelire est déjà ouvert ailleurs dans ce navigateur</h2>
+  {#if app.nomDuJeu}<p>Une autre page se sert de votre jeu de données « {app.nomDuJeu} ».</p>{/if}
+  {@render ceQuiManque()}
   <p>
     On ne s'en sert qu'à un endroit à la fois, pour qu'aucune saisie ne se perde. Continuez dans l'autre
     onglet, l'autre fenêtre ou l'application installée, ou bien ici.

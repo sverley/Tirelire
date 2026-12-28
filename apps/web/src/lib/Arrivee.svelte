@@ -77,7 +77,7 @@
         </div>
       {:else if a.etape === 'interrompue'}
         <h2 style="margin-top:0">L’arrivée de vos données s’est arrêtée</h2>
-        <p role="status">Ce qui est arrivé reste, et cet appareil est protégé. Pour la suite, donnez de nouveau votre passkey : rien n’entrera deux fois.</p>
+        <p role="status">Ce qui est arrivé reste{app.sansProtection ? '' : ', et cet appareil est protégé'}. Pour la suite, donnez de nouveau votre passkey : rien n’entrera deux fois.</p>
         {@render lesJeux()}
         {#if a.avis}<p class="err" role="alert">{a.avis}</p>{/if}
         <div class="actions" style="margin-bottom:0">

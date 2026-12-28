@@ -368,7 +368,7 @@
   let apercuOuvert = $state(false);
 
   /**
-   * Enregistre le brouillon sur l'appareil, en budget JSON version 2, chiffré (#905), nommé avec la date (#379,
+   * Enregistre le brouillon sur l'appareil, en budget JSON version 2, chiffré (#905) si l'appareil est protégé, nommé avec la date (#379,
    * point 5) : rien n'est validé, rien ne quitte l'appareil (I7).
    */
   let enregistrement = $state('');
@@ -378,7 +378,9 @@
     try {
       const remis = await app.remettre(nom, new TextEncoder().encode(JSON.stringify(json, null, 2) + '\n'), await app.clesPourFermer());
       enregistrement = remis
-        ? `Brouillon enregistré sur cet appareil : ${nomChiffre(nom)}. Il est chiffré : votre passkey ou votre code de secours l’ouvre. Rien n’est validé.`
+        ? app.sansProtection
+          ? `Brouillon enregistré sur cet appareil : ${nom}. Il est en clair : qui l’a peut le lire. Rien n’est validé.`
+          : `Brouillon enregistré sur cet appareil : ${nomChiffre(nom)}. Il est chiffré : votre passkey ou votre code de secours l’ouvre. Rien n’est validé.`
         : 'Le brouillon n’a pas été enregistré.';
     } catch {
       enregistrement = 'Le brouillon n’a pas pu être enregistré sur cet appareil.';

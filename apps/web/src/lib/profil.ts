@@ -19,7 +19,11 @@
  * profil, ni que les autres ont la forme de celui-ci : une clé d'entrée qui porte leur préfixe est à eux, quelle qu'elle soit.
  *
  * Effacé, un profil laisse une trace sans donnée : la page qui le tenait encore ouvert sait qu'elle n'a pas à le
- * récrire, alors qu'elle le remet si c'est le navigateur qui a tout effacé.
+ * récrire, alors qu'elle le remet si c'est le navigateur qui a tout effacé. Sa protection retirée (#983), la trace le dit :
+ * ses données sont là, en clair.
+ *
+ * « Sans protection » : l'appareil ne garde aucun profil, et l'utilisateur l'a choisi ici (#983). Ce choix est une entrée de la
+ * base, que protéger ôte ; des données en clair ne le valent pas.
  */
 import { fileKeyFromSecret, openProfileData, openProfileDataSync, openProfileKey, sealProfileData, sealProfileDataSync, type ProfileOpener, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
 import { EtatPlusRecent, JeuRetire, openIdb, STORE } from './base';
@@ -39,6 +43,8 @@ export interface Profil extends Garde {
 
 const RACINE = 'profil/';
 const RACINE_LOCALE = 'tirelire/profil/';
+/** Ce qui ouvre le nom de la trace d'un profil parti. */
+export const EFFACE = 'efface/';
 
 /** Où l'appareil range ce qui est à un profil. */
 export const rangement = (id: string) => ({
@@ -53,7 +59,7 @@ export const rangement = (id: string) => ({
   reglages: `${RACINE}${id}/reglages`,
   /** Il vient de données gardées en clair : ce qu'une page restée ouverte en mettrait encore à l'abri est à lui. */
   venu: `${RACINE}${id}/venu`,
-  efface: `efface/${id}`,
+  efface: `${EFFACE}${id}`,
   effaceLocal: `tirelire/efface/${id}`,
 });
 
@@ -70,14 +76,35 @@ export class ProfilEfface extends JeuRetire {
   override message = 'Ces données ont été effacées de cet appareil depuis une autre page : rien ne s’y enregistre plus. Fermez cette page.';
 }
 
+/** La protection de l'appareil a été retirée (#983) : ce que ce profil gardait y est, en clair, et rien ne s'écrit plus sous lui. */
+export class ProtectionRetiree extends JeuRetire {
+  override message = 'La protection de cet appareil vient d’être retirée depuis une autre page de Tirelire : rien ne s’enregistre plus d’ici. Rechargez cette page pour retrouver vos données.';
+}
+
+/** Le choix de se servir de l'appareil sans protection, dans la base. */
+export const SANS_PROTECTION = 'sans-protection';
+/** Ce que dit la trace d'un profil dont la protection a été retirée ; toute autre dit qu'il a été effacé. */
+export const RETIREE = 'retiree';
+
 let ouvert: Profil | undefined;
+let sans = false;
 
 /** Le profil que cette page a ouvert. */
 export const profilOuvert = (): Profil | undefined => ouvert;
 
+/** Cette page s'est ouverte sans protection, parce que l'utilisateur l'a choisi sur cet appareil. Faux si une clé manque ou ne se lit pas. */
+export const sansProtection = (): boolean => sans;
+
 /** Cette page se sert de ce profil, ou d'aucun. Ce qui a commencé sous le précédent finit sous lui. */
 export function tenirLeProfil(profil: Profil | undefined): void {
   ouvert = profil;
+  sans = false;
+}
+
+/** Cette page se sert de ce que l'appareil garde en clair, par choix. */
+export function tenirSansProtection(): void {
+  ouvert = undefined;
+  sans = true;
 }
 
 // ── Chiffrer ce qui se range ──────────────────────────────────────────────────────────────────
@@ -121,7 +148,7 @@ export function adopter(profil: Profil, { fermee, fichiers, reglages }: Garde): 
 
 /**
  * À l'entrée de chaque transaction, avant d'y rien lire d'autre : cette page peut-elle se servir de ce qui est gardé ?
- * Sans profil, non si l'appareil est protégé ; sous un profil, non s'il a été effacé, et sinon elle en suit la protection
+ * Sans profil, non si l'appareil est protégé ; sous un profil, non s'il a été effacé ou si sa protection a été retirée, et sinon elle en suit la protection
  * et les réglages. `manque` : le navigateur n'a
  * plus rien de ce profil, et ce qui s'y écrit doit remettre sa clé fermée (`remettreLaCle`).
  */
@@ -136,7 +163,7 @@ export function entrer(db: IDBDatabase, magasin: IDBObjectStore, profil: Profil 
   const [cle, fichiers, reglages] = [magasin.get(r.cle), magasin.get(r.fichiers), magasin.get(r.reglages)];
   const traceEffacement = magasin.get(r.efface);
   traceEffacement.onsuccess = () => {
-    if (traceEffacement.result !== undefined) return refuser(new ProfilEfface());
+    if (traceEffacement.result !== undefined) return refuser(traceEffacement.result === RETIREE ? new ProtectionRetiree() : new ProfilEfface());
     if (cle.result !== undefined) adopter(profil, { fermee: cle.result, fichiers: fichiers.result, reglages: reglages.result });
     suite(cle.result === undefined);
   };
@@ -285,12 +312,12 @@ async function garderLesReglages(profil: Profil, neufsReglages: Record<string, u
 }
 
 /** Où en est ce profil sur l'appareil ; `disparu` : il n'y est plus, sans que personne l'ait demandé. */
-export async function etatDuProfil(id: string): Promise<'garde' | 'effacé' | 'disparu'> {
+export async function etatDuProfil(id: string): Promise<'garde' | 'effacé' | 'retiré' | 'disparu'> {
   const db = await openIdb();
   try {
     return await transigerSur(db, 'readonly', (magasin, { rendre }) => {
       const [cle, trace] = [magasin.get(rangement(id).cle), magasin.get(rangement(id).efface)];
-      trace.onsuccess = () => rendre(trace.result !== undefined ? 'effacé' : cle.result === undefined ? 'disparu' : 'garde');
+      trace.onsuccess = () => rendre(trace.result === RETIREE ? 'retiré' : trace.result !== undefined ? 'effacé' : cle.result === undefined ? 'disparu' : 'garde');
     });
   } finally {
     db.close();

@@ -226,8 +226,10 @@
 
 <h2>Données</h2>
 <div class="card">
-  <p class="small muted">Tout est stocké dans ce navigateur. Enregistrez-en une copie régulièrement : c'est votre sauvegarde. Elle est chiffrée : votre passkey ou le code de secours de cet appareil l’ouvre, et un appareil relié à ces données l’ouvre sans rien demander.</p>
-  <p class="small muted">La sauvegarde la plus sûre est un second appareil relié : passkey et code perdus, il est le seul moyen de retrouver vos données, et d'ouvrir vos copies.</p>
+  <p class="small muted">Tout est stocké dans ce navigateur. Enregistrez-en une copie régulièrement : c'est votre sauvegarde. {app.sansProtection
+      ? 'Elle est en clair, parce que cet appareil est sans protection : elle se rouvre partout sans rien demander, et qui l’a peut la lire.'
+      : 'Elle est chiffrée : votre passkey ou le code de secours de cet appareil l’ouvre, et un appareil relié à ces données l’ouvre sans rien demander.'}</p>
+  <p class="small muted">La sauvegarde la plus sûre est un second appareil relié : {app.sansProtection ? 'il garde vos données si vous perdez celui-ci.' : "passkey et code perdus, il est le seul moyen de retrouver vos données, et d'ouvrir vos copies."}</p>
   {#if app.persistance === 'accordee'}
     <p class="small"><strong>Données gardées par le navigateur.</strong> Il a accepté de les conserver, même quand il manque de place. Vider le navigateur ou désinstaller l'application les retire toujours : une copie enregistrée reste votre sauvegarde.</p>
   {:else if app.effacable}
