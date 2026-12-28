@@ -1,0 +1,215 @@
+/**
+ * #953 — un écart isolé ne coupe pas une série, et trois achats par carte ne font pas une charge. Tests du
+ * codeur ; chaque suite dit le point du « Fait quand » qu'elle vérifie. Données inventées (D17).
+ */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
+import { describe, expect, it } from 'vitest';
+import { LEDGER_KEYS, LedgerStore, detectSeries, emptyLedger, euros, flowFromOperations, historyOccurrences, normalizeLabel, readDetectedSeries, readTirelireProposals, recordFlowFromOperations, type DetectedSeries, type Ledger, type Operation } from '../src/index.js';
+import { executer } from '../bin/commandes.js';
+
+const LECTURE = '2026-04-10';
+let n = 0;
+const op = (date: string, label: string, e: number, o: Partial<Operation> = {}): Operation => ({
+  id: `op${String(++n).padStart(5, '0')}`, accountId: 'acc-principal', origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount: euros(e), state: 'untreated', ...o,
+});
+const base = (operations: Operation[]): Ledger => {
+  const l = emptyLedger({ periodStartDay: 1 });
+  l.accounts.push({ id: 'acc-principal', name: 'Compte courant', kind: 'principal', openingBalance: 0, openingDate: '2020-01-01' });
+  return { ...l, operations };
+};
+const lire = (ops: Operation[]) => readDetectedSeries(base(ops), LECTURE);
+const resume = (s: DetectedSeries) => [s.operations.length, s.flow.amount / 100, s.flow.amountTolerance?.pct ?? 0, s.deviations.map((d) => [d.operation.date, d.expectedDate, d.usualAmount === undefined ? undefined : d.usualAmount / 100])];
+const lu = (ops: Operation[]) => {
+  const r = lire(ops);
+  return { series: r.series.map(resume), stopped: r.stopped.map(resume) };
+};
+/** Les nombres d'opérations des séries en cours, et des arrêtées. */
+const tailles = (ops: Operation[]) => {
+  const r = lire(ops);
+  return [r.series, r.stopped].map((l) => l.map((s) => s.operations.length));
+};
+/** `nb` dates mensuelles, le `jour`, depuis le mois `m` de `y`. */
+const mois = (y: number, m: number, nb: number, jour = 5) => Array.from({ length: nb }, (_, i) => `${y + Math.floor((m - 1 + i) / 12)}-${String(((m - 1 + i) % 12) + 1).padStart(2, '0')}-${String(jour).padStart(2, '0')}`);
+const PRET = 'PRLV ASSURANCE PRET';
+/** Treize mois de mars 2025 à mars 2026, `change` en remplaçant certains : [rang, date, montant]. */
+const pret = (...change: [number, string | undefined, number][]) =>
+  mois(2025, 3, 13).map((d, i) => {
+    const c = change.find((x) => x[0] === i);
+    return op(c?.[1] ?? d, PRET, -(c?.[2] ?? 40));
+  });
+const second = (nb = 13) => mois(2025, 3, nb).map((d) => op(d, PRET, -15));
+const PAIE = 'VIR RECU DE: EMPLOYEUR MOTIF: PAIE';
+const paies = (y: number, m: number, nb: number) => mois(y, m, nb, 25).map((d) => op(d.endsWith('-12-25') ? d.replace('-25', '-19') : d, PAIE, 2000));
+
+const A = () => pret([4, undefined, 46.5]);
+const B = () => pret([4, '2025-07-12', 46.5]);
+const C = () => [...A(), ...second()];
+const D = () => paies(2025, 3, 13);
+const E = () => ['2025-01-10', '2025-04-20', '2025-07-10', '2025-10-10'].map((d) => op(d, PRET, -120));
+const F = () => ['2024-05-10', '2025-05-18', '2026-05-10'].map((d) => op(d, PRET, -120));
+const G = () => ['2026-03-03', '2026-03-10', '2026-03-17'].map((d) => op(d, 'CARTE BOULANGERIE DU PORT', -3.3));
+
+describe('[niveau 4] #953 · 1, 2 et 3. une seule série par-dessus l’écart, au montant habituel', () => {
+  it('A, B et C : une série de treize, en cours, à 40,00 € fixes ; dans C, celle de 15,00 € garde les siennes', () => {
+    expect(lu(A())).toEqual({ series: [[13, -40, 0, [['2025-07-05', undefined, -40]]]], stopped: [] });
+    expect(lu(B())).toEqual({ series: [[13, -40, 0, [['2025-07-12', '2025-07-05', -40]]]], stopped: [] });
+    expect(lu(C())).toEqual({ series: [[13, -40, 0, [['2025-07-05', undefined, -40]]], [13, -15, 0, []]], stopped: [] });
+    expect(lu([...B(), ...second()])).toEqual({ series: [[13, -40, 0, [['2025-07-12', '2025-07-05', -40]]], [13, -15, 0, []]], stopped: [] });
+    expect(lire(A()).series[0]!.flow.variable).toBeUndefined();
+  });
+  it('D, E et F ; D arrêté au 31 décembre ; la paie avancée deux années de suite', () => {
+    expect(lu(D())).toEqual({ series: [[13, 2000, 0, [['2025-12-19', '2025-12-25', undefined]]]], stopped: [] });
+    expect(lu([...D().slice(0, 10), op('2025-12-31', 'CARTE LIBRAIRIE', -9)])).toEqual({ series: [[10, 2000, 0, [['2025-12-19', '2025-12-25', undefined]]]], stopped: [] });
+    expect(lu(paies(2024, 2, 26))).toEqual({ series: [[26, 2000, 0, [['2024-12-19', '2024-12-25', undefined], ['2025-12-19', '2025-12-25', undefined]]]], stopped: [] });
+    const [e] = detectSeries(base(E()), LECTURE);
+    expect([e!.operations.length, e!.gap, e!.deviations.map((d) => d.expectedDate)]).toEqual([4, { interval: 3, unit: 'month' }, ['2025-04-10']]);
+    const [f] = detectSeries(base(F()), LECTURE);
+    expect([f!.operations.length, f!.gap, f!.deviations.map((d) => d.expectedDate)]).toEqual([3, { interval: 1, unit: 'year' }, ['2025-05-10']]);
+  });
+  it('quinze jours au plus, trois pour une semaine ; un montant proche ; seule dans ce cas', () => {
+    expect(lu(pret([4, '2025-07-20', 40])).series[0]![0]).toBe(13);
+    expect(tailles(pret([4, '2025-07-21', 40]))).toEqual([[8], [4]]);
+    const semaines = (x: string) => ['2026-01-05', '2026-01-12', x, '2026-01-26', '2026-02-02'].map((d) => op(d, 'VIR DE: LOCATAIRE MOTIF: CHAMBRE', 50));
+    expect(lu(semaines('2026-01-22')).series[0]![0]).toBe(5);
+    expect(lu(semaines('2026-01-23')).series).toEqual([]);
+    expect(lu(pret([4, '2025-07-12', 80])).series[0]![0]).toBe(13);
+    expect(tailles(pret([4, '2025-07-12', 80.01]))).toEqual([[8], [4]]);
+    expect(lu(pret([4, '2025-07-12', 20])).series[0]![0]).toBe(13);
+    expect(tailles([...pret([4, '2025-07-12', 40]), op('2025-07-14', PRET, -40)])).toEqual([[8], [4]]);
+  });
+  it('à la dernière occurrence, l’écart se joint, sauf si une opération proche vient après', () => {
+    expect(lu(A().slice(0, 5))).toMatchObject({ series: [[5, -40, 0, [['2025-07-05', undefined, -40]]]] });
+    expect(lu([...C().slice(0, 5), ...second(5)]).series).toContainEqual([5, -40, 0, [['2025-07-05', undefined, -40]]]);
+    expect(lu(B().slice(0, 5)).series[0]![0]).toBe(5);
+    const suivi = lire([...B().slice(0, 5), op('2025-08-20', PRET, -40)]);
+    expect([...suivi.series, ...suivi.stopped].map((s) => s.operations.length)).toEqual([4]);
+  });
+  it('deux contrats que leur numéro distingue, chacun avec son écart, gardent chacun leur série', () => {
+    const contrat = (num: number, tard: number) => mois(2025, 3, 13).map((d, i) => op(i === tard ? d.replace(/05$/, '12') : d, `PRELEVEMENT DE: ASSUREUR BETA MOTIF: I00001-CONTRAT00000${num}`, -40));
+    expect(lu([...contrat(901, 4), ...contrat(902, 7)]).series.map((s) => s[0])).toEqual([13, 13]);
+  });
+});
+
+describe('[niveau 4] #953 · 4, 5 et 6. ce qui reste une exception, un changement, un trou, un intrus', () => {
+  it('un écart jusqu’à douze occurrences, deux de treize à vingt-quatre ; au-delà, comme avant', () => {
+    expect(lu(pret([3, '2025-06-12', 40], [8, '2025-11-12', 40])).series[0]![0]).toBe(13);
+    const douze = pret([3, '2025-06-12', 40], [8, '2025-11-12', 40]).slice(0, 12);
+    expect(tailles(douze)).toEqual([[3], [4, 3]]);
+    const montants = pret([3, undefined, 46.5], [8, undefined, 50]);
+    expect(lu(montants)).toMatchObject({ series: [[13, -40, 0, [{}, {}]]] });
+    expect(lu(montants.slice(0, 12))).toMatchObject({ series: [[12, expect.any(Number), 30, []]] });
+    expect(tailles(pret([3, '2025-06-12', 40], [4, '2025-07-12', 40]))).toEqual([[8], [3]]);
+  });
+  it('trois occurrences habituelles, deux à l’année', () => {
+    expect(lu(A().slice(3, 6))).toMatchObject({ stopped: [], series: [[3, expect.any(Number), expect.any(Number), []]] });
+    expect(lu(B().slice(3, 6)).series).toEqual([]);
+    expect(lu(B().slice(2, 6)).series).toMatchObject([[4, -40, 0, [{}]]]);
+  });
+  it('un changement durable de montant ou de date se lit comme avant', () => {
+    const change = () => mois(2025, 3, 13).map((d, i) => op(d, PRET, i < 6 ? -40 : -46.5));
+    expect(lu(change())).toMatchObject({ series: [[13, expect.any(Number), 10, []]], stopped: [] });
+    expect(lu([...change(), ...second()])).toMatchObject({ series: [[7, -46.5, 0, []], [13, -15, 0, []]], stopped: [[6, -40, 0, []]] });
+    expect(lu(mois(2025, 3, 13).map((d, i) => op(i < 6 ? d : d.replace(/05$/, '15'), PRET, -40)))).toMatchObject({ series: [[7, -40, 0, []]], stopped: [[6, -40, 0, []]] });
+    expect(lu(pret([0, undefined, 46.5]))).toMatchObject({ series: [[13, expect.any(Number), expect.any(Number), []]], stopped: [] });
+  });
+  it('un trou, un intrus de 300 €, une opération en plus coupent', () => {
+    expect(lu(pret().filter((_, i) => i !== 4))).toMatchObject({ series: [[8, -40, 0, []]], stopped: [[4, -40, 0, []]] });
+    expect(lu(pret([4, '2025-07-12', 300]))).toMatchObject({ series: [[8, -40, 0, []]], stopped: [[4, -40, 0, []]] });
+    expect(lu([...pret(), op('2025-07-14', PRET, -40)])).toMatchObject({ series: [[8, -40, 0, []]], stopped: [[5, -40, 0, []]] });
+  });
+  it('une ponctuelle, une saisie, un virement interne sans ordre ne tiennent lieu de rien', () => {
+    const avec = (o: Partial<Operation>) => B().map((x, i) => (i === 4 ? { ...x, ...o } : x));
+    for (const o of [{ oneOff: true }, { origin: 'manual' as const }, { transferAccountId: 'inconnu' }]) expect(tailles(avec(o))).toEqual([[8], [4]]);
+  });
+});
+
+describe('[niveau 4] #953 · 7. la carte', () => {
+  it('trois achats, ou huit, ne donnent aucune série ; neuf en donnent une ; un abonnement mensuel de trois en reste une', () => {
+    expect(lu([...G(), op('2026-03-20', 'PRLV DIVERS', -1)])).toEqual({ series: [], stopped: [] });
+    const semaines = Array.from({ length: 9 }, (_, i) => op(new Date(Date.UTC(2026, 0, 6 + 7 * i)).toISOString().slice(0, 10), 'CARTE BOULANGERIE DU PORT', -3.3));
+    expect(lu(semaines.slice(1))).toEqual({ series: [], stopped: [] });
+    expect(lu(semaines).series.map((s) => s[0])).toEqual([9]);
+    expect(lu(mois(2026, 1, 3).map((d) => op(d, 'CARTE ABONNEMENT DELTA', -9.99))).series.map((s) => s[0])).toEqual([3]);
+    const tard = mois(2025, 3, 13).map((d, i) => op(i === 4 ? '2025-07-12' : d, 'CARTE ABONNEMENT DELTA', -9.99));
+    expect(tailles(tard)).toEqual([[8], [4]]);
+  });
+});
+
+describe('[niveau 4] #953 · 9 et 11. garder la série, et la stabilité', () => {
+  it('garder rapproche toutes les opérations, l’écart avec l’occurrence qu’il tient, et la série ne se propose plus', () => {
+    const garder = (ops: Operation[]) => {
+      const l = base(ops);
+      const ids = lire(ops).series[0]!.operations.map((o) => o.id);
+      const { flow } = flowFromOperations(l, ids, LECTURE, 'f')!;
+      const vues = historyOccurrences(l, flow, ids);
+      const r = recordFlowFromOperations(l, flow, ids)!;
+      const ecrites = new Map(r.patch.operations.map((o) => [o.id, o]));
+      const apres = { ...l, plannedFlows: [r.flow], operations: l.operations.map((o) => ecrites.get(o.id) ?? o) };
+      expect(l.operations.every((o) => !o.plannedFlowId)).toBe(true);
+      expect(readDetectedSeries(apres, LECTURE).series.filter((s) => s.operations.some((o) => ids.includes(o.id)))).toEqual([]);
+      return { vues: new Map(vues.map((v) => [v.operation.date, v.expectedDate])), ecrites: new Map([...ecrites.values()].map((o) => [o.date, o.plannedDate])) };
+    };
+    const d = garder(D());
+    expect([d.vues.size, d.vues.get('2025-12-19'), d.ecrites.size, d.ecrites.get('2025-12-19')]).toEqual([13, '2025-12-25', 13, '2025-12-25']);
+    const c = garder(C());
+    expect([c.ecrites.size, c.ecrites.get('2025-07-05')]).toEqual([13, '2025-07-05']);
+    // Le 20 février est plus près du 5 mars, libre lui aussi : l'écart garde l'occurrence qu'il tient.
+    const fin = garder(mois(2025, 10, 5).map((x) => op(x === '2026-02-05' ? '2026-02-20' : x, PRET, -40)));
+    expect([fin.vues.get('2026-02-20'), fin.ecrites.get('2026-02-20')]).toEqual(['2026-02-05', '2026-02-05']);
+  });
+  it('depuis une seule opération, même l’écart, le même flux', () => {
+    for (const ops of [B(), D()]) {
+      const l = base(ops);
+      const flux = (ids: string[]) => flowFromOperations(l, ids, LECTURE, 'f')!.flow;
+      expect(new Set([ops.map((o) => o.id), [ops[4]!.id], [ops[9]!.id], [ops[1]!.id]].map((x) => JSON.stringify(flux(x)))).size).toBe(1);
+    }
+  });
+  it('les mêmes séries et les mêmes écarts, quels que soient les identifiants et l’ordre dans la base', () => {
+    const ops = [...B(), ...second(), ...D(), ...G()];
+    const attendu = lu(ops);
+    for (let k = 1; k <= 5; k++) {
+      const melange = ops.map((o, i) => ({ ...o, id: `z${(i * 7919 * k) % 1009}` })).sort((a, b) => (a.id < b.id ? -1 : 1));
+      expect(lu(melange)).toEqual(attendu);
+    }
+  });
+});
+
+describe('[niveau 4] #953 · 8, 9 et 10. la ligne de commande, et les lectures qui suivent', () => {
+  it('series-reperees rend les écarts du cœur, vides sans écart, et faire-flux rapproche tout', async () => {
+    const SQL = await initSqlJs();
+    const s = await LedgerStore.create({ sqlJs: SQL, siteId: 'fabrique' });
+    const l = base([...B(), ...second(), ...D()]);
+    for (const [k, v] of Object.entries(l.settings)) s.setSetting(k as never, v as never);
+    for (const key of LEDGER_KEYS) for (const row of l[key] as never[]) s.upsert(key, row);
+    const dossier = mkdtempSync(join(tmpdir(), 'tirelire-953-'));
+    writeFileSync(join(dossier, 'b.sqlite'), s.export());
+    s.close();
+    const jouer = async (...args: string[]) => {
+      let sortie = '';
+      let erreur = '';
+      const code = await executer([args[0]!, 'b.sqlite', '--date', LECTURE, ...args.slice(1)], { cwd: dossier, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
+      expect(erreur).toBe('');
+      expect(code).toBe(0);
+      return JSON.parse(sortie);
+    };
+    const { series } = await jouer('series-reperees');
+    expect(series.map((x: { deviations: object[] }) => x.deviations)).toMatchObject([
+      [{ operationId: series[0].operationIds[9], date: '2025-12-19', amount: 200000, expectedDate: '2025-12-25' }],
+      [{ operationId: series[1].operationIds[4], date: '2025-07-12', amount: -4650, expectedDate: '2025-07-05', usualAmount: -4000 }],
+      [],
+    ]);
+    const avant = readFileSync(join(dossier, 'b.sqlite'));
+    const flux = await jouer('faire-flux', '--operations', series[0].operationIds.join(','));
+    expect(flux.checkedIds).toHaveLength(13);
+    expect(flux.occurrences.find((o: { date?: string; operationId?: string; expectedDate?: string }) => JSON.stringify(o).includes('2025-12-19'))).toMatchObject({ expectedDate: '2025-12-25' });
+    expect(readFileSync(join(dossier, 'b.sqlite')).equals(avant)).toBe(true);
+  });
+  it('une série de crédit pour D ; E et F parmi les séries à garder d’abord', () => {
+    expect(readTirelireProposals(base(E()), '2025-10-20').seriesToKeep).toHaveLength(1);
+    expect(readTirelireProposals(base(F()), '2026-05-20').seriesToKeep).toHaveLength(1);
+    expect(readDetectedSeries(base(D()), LECTURE).series.filter((s) => s.flow.kind === 'income')).toHaveLength(1);
+  });
+});

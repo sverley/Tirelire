@@ -43,12 +43,12 @@ const contrats = () => [
 ];
 
 describe('[niveau 2] #850 · 1. le versement avancé', () => {
-  it('un seul revenu en cours, du 24 janvier au 25 septembre 2026 ; 2025 reste une série arrêtée, qui sort une fois l’autre gardée', () => {
+  it('un seul revenu en cours, de janvier 2025 au 25 septembre 2026, la paie du 19 décembre comprise (#953), qui sort une fois gardé', () => {
     const ops = salaire();
     const r = lire(ops);
-    expect(r.series.map(dates)).toEqual([paies2026]);
+    expect(r.series.map(dates)).toEqual([ops.map((o) => o.date)]);
     expect(r.series[0]!.flow).toMatchObject({ kind: 'income', amount: euros(2000) });
-    expect(r.stopped.map(dates)).toEqual([mois(1, 11, 25, 2025)]);
+    expect(r.stopped).toEqual([]);
     const l = base([...ops, fin()]);
     l.plannedFlows.push(r.series[0]!.flow);
     expect(readDetectedSeries(l, LECTURE)).toMatchObject({ series: [], stopped: [] });
@@ -62,10 +62,10 @@ describe('[niveau 2] #850 · 1. le versement avancé', () => {
   it('audit : un salaire vraiment arrêté ne se dit pas en cours ; avancé en décembre deux années de suite, il l’est', () => {
     const arrete = lire(salaire().slice(0, -4));
     expect(arrete.series).toEqual([]);
-    expect(arrete.stopped).toHaveLength(2);
+    expect(arrete.stopped.map((s) => s.operations.length)).toEqual([17]);
     const deux = lire([...[...mois(1, 11, 25, 2024), '2024-12-19'].map((d) => op(d, PAIE, 2000)), ...salaire()]);
-    expect(deux.series.map(dates)).toEqual([paies2026]);
-    expect(deux.stopped.map(dates)).toEqual([mois(1, 11, 25, 2024), mois(1, 11, 25, 2025)]);
+    expect(deux.series.map((s) => s.operations.length)).toEqual([33]);
+    expect(deux.stopped).toEqual([]);
   });
   it('par carte, rien ne change : la plus ancienne fixe les dates', () => {
     const ops = ['2025-12-19', ...paies2026].map((d) => op(d, 'CARTE ABONNEMENT DELTA', -9.99));

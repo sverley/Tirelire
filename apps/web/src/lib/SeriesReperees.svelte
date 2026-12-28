@@ -11,7 +11,7 @@
   arrêtée donne un flux clos à la date de fin que le cœur lui donne (`activeTo`, D50).
 -->
 <script lang="ts">
-  import { alive, nextOccurrence, readDetectedSeries, seriesKey, type DetectedSeries, type Id, type Patch, type PlannedFlow, type SeriesRhythm } from '@tirelire/core';
+  import { alive, nextOccurrence, readDetectedSeries, seriesKey, type DetectedSeries, type SeriesDeviation, type Id, type Patch, type PlannedFlow, type SeriesRhythm } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money, periodicityLabel, shortDate } from './format';
   import { seriesEcartees, seriesProposees } from './seriesEcartees.svelte';
@@ -67,6 +67,13 @@
   }
   function montant(f: PlannedFlow): string {
     return f.variable ? `variable : ${money(f.amount)} en moyenne, à ${f.amountTolerance?.pct ?? 0} % près` : `fixe : ${money(f.amount)}`;
+  }
+
+  /** Un écart isolé, tel que le cœur le rend (#953) : ce qui est tombé, au lieu de ce qui était attendu. */
+  function ecart({ operation: o, expectedDate, usualAmount }: SeriesDeviation): string {
+    const somme = (c: number) => money(Math.abs(c));
+    if (usualAmount === undefined) return `Écart : le ${shortDate(o.date)}, au lieu du ${shortDate(expectedDate!)}`;
+    return `Écart : ${somme(o.amount)} le ${shortDate(o.date)}, au lieu de ${somme(usualAmount)}${expectedDate ? ` le ${shortDate(expectedDate)}` : ''}`;
   }
 
   function basculerOperations(cle: string) {
@@ -127,6 +134,9 @@
           {:else}
             <span class="sub">{s.operations.length} opérations · dernière le {shortDate(derniere.date)} · prochaine le {shortDate(nextOccurrence(f.periodicity, app.asOf))}</span>
           {/if}
+          {#each s.deviations as d (d.operation.id)}
+            <span class="sub ecart">{ecart(d)}</span>
+          {/each}
         </div>
         <div class="num {f.amount > 0 ? 'pos' : ''}">{money(f.amount)}</div>
       </div>
