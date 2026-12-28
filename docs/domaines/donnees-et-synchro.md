@@ -57,7 +57,9 @@ se rencontrent.
 
 > Il faut chercher la bonne solution en comparant et en se projetant sur un usage de 2 modification du plan par ans, un import par mois des opérations avec les classifications et un calcul des écarts et virements à réaliser (sans écriture je pense). Et une synchronisation ou 2 par mois entre 2 ou 3 appareils
 
-Un foyer partage la clé ; ses appareils sont égaux : chacun approuve et radie. Le 30 septembre 2026 (#291), des
+Un foyer partage la clé ; ses appareils sont égaux : chacun approuve et radie (#921). Un LLM autorisé, lui, n'est
+pas leur égal : il modifie, mais ne fait entrer ni ne radie personne, et chaque appareil peut revenir sur ce qu'il a changé
+(`docs/synchronisation.md`). Le 30 septembre 2026 (#291), des
 groupes différents — un couple, une colocation, des amis en vacances —, chacun avec ses clés, et un
 navigateur qui en tient plusieurs (D88) :
 
