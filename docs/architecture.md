@@ -31,11 +31,12 @@ Tirelire/
 │   ├── src/sync.ts         synchronisation par delta d'état : les messages, le direct, les paquets par fichier
 │   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
 │   ├── src/relais.ts       le client du relais, le même pour l'application et la ligne de commande : les requêtes, leurs délais, l'enchaînement lire puis déposer
-│   ├── src/chiffrement.ts  le chiffrement, le même pour l'enveloppe et le profil : clés dérivées, AES-256-GCM par deux voies, base64url
+│   ├── src/chiffrement.ts  le chiffrement, le même pour l'enveloppe, le profil et les fichiers chiffrés : clés dérivées, AES-256-GCM par deux voies, compression, base64url
 │   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
 │   ├── src/identite.ts     l'identité d'une instance dans un groupe : ce qui dérive de son secret, signer, vérifier
 │   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle ; rien ne s'en sert avant #925
 │   ├── src/cle-profil.ts   clé d'un profil, code de secours, ce qui se chiffre pour rester sur l'appareil
+│   ├── src/fichier-chiffre.ts  le fichier que l'on enregistre, chiffré : le reconnaître, le fermer, l'ouvrir (`docs/format-fichier-chiffre.md`)
 │   ├── src/invitation.ts   invitation : inviter, lire, rejoindre
 │   ├── src/changer-cle.ts  changer la clé du jeu, et l'annoncer à l'ancien salon
 │   └── src/example.ts      jeu de données de l'analyse
@@ -58,7 +59,7 @@ Tirelire/
 ├── apps/relay/             relais HTTP minimal (Node), paquets chiffrés
 ├── apps/hebergement/       site pour hébergement mutualisé : PWA + relais PHP, .htaccess, .ovhconfig, assembleur, dépôt FTP
 ├── apps/ligne-de-commande/  l'archive livrée à un LLM extérieur (D105) : la ligne de commande en un programme, sa consigne, son assembleur
-├── docs/                   analyse, décisions, formats d'import, format du fichier SQLite (`format-depot-sqlite.md`), synchronisation, hébergement web, reprise
+├── docs/                   analyse, décisions, formats d'import, format du fichier SQLite (`format-depot-sqlite.md`) et du fichier chiffré (`format-fichier-chiffre.md`), synchronisation, hébergement web, reprise
 └── .github/workflows/ci.yml  tests, build web, archive de la ligne de commande, APK, releases
 ```
 

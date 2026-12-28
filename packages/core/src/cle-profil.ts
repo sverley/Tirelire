@@ -98,6 +98,11 @@ function octetsDuCode(code: unknown): Uint8Array | undefined {
   return CODE.test(nu) ? enc.encode(nu) : undefined;
 }
 
+/** Ce texte est-il un code de secours, comme qu'il ait été tapé ? Pour refuser de le prendre, ou de le répéter, là où il ne sert pas (#940). */
+export function isRescueCode(texte: string): boolean {
+  return octetsDuCode(texte) !== undefined;
+}
+
 // ── La clé du profil ──────────────────────────────────────────────────────────────────────────
 
 const estUneCle = (b: unknown): b is Uint8Array => ArrayBuffer.isView(b) && b.byteLength === TAILLE_CLE;

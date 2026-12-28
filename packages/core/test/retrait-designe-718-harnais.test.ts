@@ -59,6 +59,9 @@ function projet(): Ledger {
   return l;
 }
 async function depot(l: Ledger = projet()): Promise<LedgerStore> {
+  // Rend la main à Vitest : sans elle, le fichier calcule d'une traite, et au-delà de 60 s Vitest
+  // croit son processus perdu (« Timeout calling "onTaskUpdate" »), tous les tests étant verts.
+  await new Promise((r) => setImmediate(r));
   const s = await LedgerStore.create({ sqlJs: SQL, siteId: 't' });
   for (const k of LEDGER_KEYS) for (const r of l[k]) s.upsert(k, r as never);
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') s.setSetting(k as never, v as never);

@@ -98,4 +98,5 @@ Décline D89 et le principe 13.
 
 **Valeur** : tout ce qu'un écran fait se fait aussi par la ligne de commande ; la synchronisation
 directe y est remplacée par l'échange par le relais (`synchroniser`) ou par paquets ; protéger et ouvrir ce que
-l'appareil garde (D107) n'ont pas d'équivalent dans la ligne de commande, qui ne l'ouvre pas.
+l'appareil garde (D107) n'ont pas d'équivalent dans la ligne de commande, qui ne l'ouvre pas ; un fichier s'y
+enregistre en clair, et ne s'y ouvre, chiffré, que par la clé de son jeu (D107).
