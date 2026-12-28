@@ -5,54 +5,8 @@
 ```
 Tirelire/
 ├── packages/core/          cœur TypeScript pur (aucune dépendance à l'interface)
-│   ├── src/model.ts        types du modèle, Ledger en mémoire, alive(), états de validité (D56)
-│   ├── src/dates.ts        dates civiles AAAA-MM-JJ sans fuseau
-│   ├── src/periods.ts      périodes de paie, périodicités
-│   ├── src/money.ts        centimes : parsing et formatage français
-│   ├── src/ids.ts          uuidv7, uuidv4 (identité d'un jeu de données), normalizeLabel, operationKey (`op_` + 16 hexadécimaux)
-│   ├── src/balances.ts     positions reconstruites (composantes par compte, besoins, dotations, demande d'une période répartie par placement, non affecté, solde à régler, état d'une tirelire)
-│   ├── src/plan.ts         plan de période : dotation déclarée, lissage décidé, priorités, virements
-│   ├── src/forecast.ts     solde prévu d'une période à venir : opérations prévues en mémoire, mouvements et origines, manque
-│   ├── src/shortfall.ts    manque d'une échéance, proposition de lissage, réponse (lissage retenu ou refus)
-│   ├── src/csv.ts          décodage et parseur CSV
-│   ├── src/importer.ts     profils d'import, lecture des lignes, clés, doublons
-│   ├── src/matching.ts     virements internes, virements par compte, rapprochement (sélection des flux, saisies rapprochées, corrections), pipeline
-│   ├── src/automations.ts  moteur d'automatismes, aperçu, actions groupées
-│   ├── src/suboperations.ts  sous-opérations à tous les niveaux : parts par division, lignes comptées avec ce qui vaut pour elles, sous-opérations vivantes
-│   ├── src/edit.ts         édition manuelle : verrouillage, division à parts d'un niveau, à tout niveau
-│   ├── src/review.ts       bilan par catégorie, calibrage, provisions prévu vs payé
-│   ├── src/charge-variable.ts  charge à montant variable : total de l'année, facture moyenne, l'année payée face au total
-│   ├── src/revenu-reparti.ts  revenu réparti sur l'année : sa réserve, son versement et l'action du revenu, créés, suivis, arrêtés
-│   ├── src/hlc.ts          horloge logique hybride
-│   ├── src/schema.ts       définition des tables aux noms du domaine, colonnes obligatoires et énumérées (une source pour SQL, lecture, écriture, échange), format du fichier, décrit pour qui le fabrique dans `docs/format-depot-sqlite.md`
-│   ├── src/store.ts        dépôt sql.js : état daté par ligne, refus d'une ligne incohérente, réception et conflits, refus d'un autre format et d'un autre jeu de données (D100)
-│   ├── src/adresse.ts      l'adresse d'un service que l'application appelle : HTTPS, ou la machine même (C3)
-│   ├── src/copilote.ts     le copilote (D103) : son réglage et son accord, gardés avec l'état de l'instance ; `sendToCopilot`, la seule fonction qui parle au service, à la seule adresse acceptée ; l'essai, un échange de la conversation, et leurs textes
-│   ├── src/sync.ts         synchronisation par delta d'état : les messages, le direct, les paquets par fichier
-│   ├── src/depots.ts       les règles des dépôts au relais : lire, déposer, demander, répondre
-│   ├── src/relais.ts       le client du relais, le même pour l'application et la ligne de commande : les requêtes, leurs délais, l'enchaînement lire puis déposer
-│   ├── src/chiffrement.ts  le chiffrement, le même pour l'enveloppe, le profil et les fichiers chiffrés : clés dérivées, AES-256-GCM par deux voies, compression, base64url
-│   ├── src/enveloppe.ts    clé du jeu de données, ce qui en dérive, enveloppe chiffrée des trois voies
-│   ├── src/identite.ts     l'identité d'une instance dans un groupe : ce qui dérive de son secret, signer, vérifier
-│   ├── src/membres.ts      la liste des membres d'un groupe : la lire, la fondre, y entrer, et ce que vaut un message d'après elle
-│   ├── src/entree.ts       entrer dans un groupe par approbation : inviter sans la clé, demander, approuver, refuser, commencer une liste, par texte et en direct
-│   ├── src/trousseau.ts    le trousseau d'une passkey, au relais : ses rangs, le mettre à jour, le garder vivant sans la passkey, et où il en est
-│   ├── src/entree-passkey.ts entrer dans un groupe par une passkey : montrer ce qu'elle retrouve, suivre les annonces, puis entrer
-│   ├── src/annonces.ts     les appareils entrés par une passkey, que l'écran n'a pas encore montrés
-│   ├── src/radier.ts       radier un membre ou changer la clé d'un groupe : l'annonce, la suivre, les clés gardées, par texte
-│   ├── src/groupe.ts       ce que l'écran et la ligne de commande ont en commun pour un groupe : ses membres et ce qui est en cours, les mots de chaque geste, la synchronisation entière
-│   ├── src/assistants.ts   ce qui se lit d'un assistant d'un groupe, et ce qui attend de lui ; aucun n'entre encore avant #926
-│   ├── src/copie.ts        la copie d'avant : ce qu'un assistant a remplacé, gardé à côté du fichier, et comment elle voyage
-│   ├── src/retour.ts       dire ce qu'un assistant a changé, montrer un retour en arrière et l'écrire ; aucun geste ne s'en sert avant #926
-│   ├── src/lignes.ts       ce qui se dit d'une ligne telle qu'elle voyage, pour la fusion et pour le retour
-│   ├── src/relais-entree.ts la même chose par le relais : le salon de rencontre, et la liste commencée en prévenant l'ancien salon
-│   ├── src/nombre.ts       les huit chiffres que l'on compare avant d'approuver
-│   ├── src/texte-code.ts   les textes copiés d'un appareil à l'autre : invitation, demande, réponses
-│   ├── src/cle-profil.ts   clé d'un profil, code de secours, ce qui se chiffre pour rester sur l'appareil
-│   ├── src/fichier-chiffre.ts  le fichier que l'on enregistre, chiffré : le reconnaître, le fermer, l'ouvrir (`docs/format-fichier-chiffre.md`)
-│   ├── src/relais-choisi.ts l'adresse du relais d'un jeu, ou le choix de s'en passer
-│   ├── src/avant-groupe.ts un jeu d'avant le groupe : pourquoi il n'échange pas, et ce que sa mise à jour lit et écrit encore en `v: 1`
-│   └── src/example.ts      jeu de données de l'analyse
+│   ├── bin/                la ligne de commande (D89)
+│   └── src/                les familles de modules, ci-dessous
 ├── apps/web/               PWA Svelte 5 + Vite
 │   ├── src/lib/db.ts       ouverture du dépôt, persistance IndexedDB
 │   ├── src/lib/base.ts     la base IndexedDB : l'ouvrir, en changer le numéro, et ce qu'elle refuse
@@ -83,6 +37,44 @@ Tirelire/
 ├── docs/                   analyse, décisions, formats d'import, format du fichier SQLite (`format-depot-sqlite.md`) et du fichier chiffré (`format-fichier-chiffre.md`), synchronisation, hébergement web, reprise
 └── .github/workflows/ci.yml  tests, build web, archive de la ligne de commande, APK, releases
 ```
+
+### Le cœur, par familles
+
+Chaque famille est nommée avec ses modules d'entrée ; la liste n'est pas complète. Ce que fait un fichier se lit dans
+son en-tête, et là seulement (D78).
+
+- **Le modèle** · `model.ts`, `dates.ts`, `periods.ts`, `money.ts`, `ids.ts`, `hlc.ts` : les types et les
+  états de validité (D56), les dates civiles, les périodes, les centimes, les identifiants, l'horloge.
+- **Le fichier** · `schema.ts`, `store.ts`, `sauvegarde.ts`, `rangement.ts`, `format-11.ts` : les tables
+  (une source pour le SQL, la lecture, l'écriture et l'échange), le dépôt sql.js, sa reprise
+  (`docs/format-depot-sqlite.md`).
+- **Le budget** · `balances.ts`, `plan.ts`, `forecast.ts`, `matelas.ts`, `reserves.ts`, `saison.ts`,
+  `shortfall.ts` : les soldes, toujours recalculés, le plan d'une période, le solde prévu, les manques.
+- **Les virements** · `ordre-depuis-virement.ts`, `division-ordres.ts`, `virement-cumule.ts`,
+  `comptes-clos.ts` : les ordres permanents et ce qu'un virement importé répartit.
+- **Les relevés** · `csv.ts`, `ofx.ts`, `importer.ts`, `classement-fichier.ts`, `copies.ts` : lire un
+  export, reconnaître les doublons.
+- **Les opérations** · `matching.ts`, `automations.ts`, `suboperations.ts`, `edit.ts`,
+  `reprise-occurrence.ts` : rapprocher, classer, ventiler.
+- **Ce que le réel dit du budget** · `alertes.ts`, `propositions.ts`, `ajustements.ts`, `contredits.ts`,
+  `flux-contredits.ts`, `series-reperees.ts`, `tirelires-proposees.ts` : signaler et proposer, sans rien
+  écrire (I10).
+- **Le bilan et le rapport** · `review.ts`, `bilan-duree.ts`, `annee-tirelires.ts`, `rapport.ts`,
+  `perimetre.ts`, `patrons-rapport.ts`.
+- **Le budget JSON et l'assistant** · `budget-json.ts`, `assistant-brouillon.ts`, `assistant-resume.ts`,
+  `arbitrage.ts` (`docs/format-budget-json.md`).
+- **Les écrans** · `ecran-*.ts`, `aides.ts` : ce que chaque écran lit et écrit, le même pour la ligne de
+  commande (D89).
+- **L'échange** · `sync.ts`, `depots.ts`, `relais.ts`, `relais-choisi.ts`, `adresse.ts`, `enveloppe.ts`,
+  `chiffrement.ts` : les messages, les dépôts au relais, l'enveloppe chiffrée (`docs/synchronisation.md`).
+- **Le groupe** · `identite.ts`, `membres.ts`, `entree.ts`, `entree-passkey.ts`, `trousseau.ts`,
+  `radier.ts`, `groupe.ts`, `avant-groupe.ts` : qui en est, y entrer, en sortir.
+- **Les assistants d'un groupe** · `assistants.ts`, `copie.ts`, `retour.ts` : ce qu'un LLM a changé, et le
+  retour en arrière.
+- **La protection** · `cle-profil.ts`, `fichier-chiffre.ts` : la clé d'un profil, le code de secours, les
+  fichiers enregistrés (`docs/format-fichier-chiffre.md`).
+- **Le copilote** · `copilote.ts` (D103) : la seule fonction qui parle au service que l'utilisateur
+  renseigne.
 
 ## Modèle (résumé)
 

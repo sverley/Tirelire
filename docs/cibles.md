@@ -135,13 +135,13 @@ aussi (I12), et ce sont les webapps qui garantissent les autres usages.
 | U1 · Budget seul | **prioritaire** | **prioritaire** | sans objet | sans objet |
 | U2 · Budget et virements permanents | **prioritaire** | **prioritaire** | sans objet | sans objet |
 | U3 · Budget sans virements validés, puis import | **prioritaire** | **prioritaire** | sans objet | sans objet |
-| U4 · Budget reconstruit depuis l'historique | à venir | à venir | sans objet | sans objet |
-| U5 · Import seul | à venir | à venir | sans objet | sans objet |
+| U4 · Budget reconstruit depuis l'historique | **prioritaire** | **prioritaire** | sans objet | sans objet |
+| U5 · Import seul | **prioritaire** | **prioritaire** | sans objet | sans objet |
 | U6 · Couple aux revenus inégaux | à venir | à venir | sans objet | sans objet |
 | U7 · Colocation | à venir | à venir | sans objet | sans objet |
 | U8 · Vacances entre amis | à venir | à venir | sans objet | sans objet |
 | U9 · Un LLM se sert du moteur | sans objet | sans objet | sans objet | à venir |
-| U10 · Un LLM aide dans l'application | à venir | à venir | sans objet | sans objet |
+| U10 · Un LLM aide dans l'application | **prioritaire** | **prioritaire** | sans objet | sans objet |
 
 U9 est « à venir » tant que son parcours (I3) n'est pas vert. Il n'a pas de version à lui : la ligne de
 commande avance avec chaque version (porteur, 22/12, #609).
