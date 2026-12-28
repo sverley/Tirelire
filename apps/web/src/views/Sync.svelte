@@ -303,6 +303,7 @@
     confirmation = undefined;
     versLesPaquets = false;
     fermerLeDirect();
+    pourUnLlm = false; // la nature d'une invitation d'avant ne vaut pas pour la suivante (#926)
     etape = 'repos';
   }
   function choisir(autre = false) {
@@ -312,7 +313,6 @@
   }
   async function inviter() {
     await repartir();
-    pourUnLlm = false;
     await inviterMaintenant();
   }
   /** « Autoriser un LLM » : ce que cela entraîne d'abord, avant qu'aucune invitation n'existe. */

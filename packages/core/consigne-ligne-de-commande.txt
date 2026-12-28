@@ -193,8 +193,10 @@ Dis-le à l'utilisateur. Tout passe alors par la conversation :
 - Le code de secours, la passkey, une clé, ni ce qui décrit l'instance (`.instance.json`), qui garde la clé du jeu et ton
   identité : ni `cat`, ni `head`, ni recherche dedans. Tu n'as besoin d'aucun.
 - L'invitation, la demande et la réponse **de ce parcours** peuvent passer par la conversation : elle garde alors le nom de
-  l'appareil et l'adresse du relais, mais aucune donnée des comptes, ni rien qui ouvre. Les textes d'un autre appareil — celle que tu écris
-  par `inviter`, sa demande, sa réponse, une annonce de clé — n'y passent pas : ne les lis ni ne les affiche.
+  l'appareil et l'adresse du relais, mais aucune donnée des comptes, ni rien qui ouvre.
+- Les textes qui font entrer un **autre appareil** — l'invitation qu'écrit `inviter`, la demande de cet appareil, la réponse qu'écrit
+  `approuver` —, et une annonce de clé, n'y passent pas : ne les lis ni ne les affiche. Ceux qui font entrer un LLM
+  (`inviter --llm`), eux, passent par la conversation de ce LLM, où l'utilisateur les colle lui-même.
 - Une invitation d'une application d'avant portait la clé : `rejoindre` la refuse. Dis alors à l'utilisateur que la conversation l'a gardée,
   et que la clé change quand son application, mise à jour, fait sa première invitation.
 
@@ -290,8 +292,9 @@ ensemble.
    fichier sans pouvoir être montré d'avance. Attends sa réponse, à chaque fois : un accord ne vaut que pour
    une synchronisation.
 2. Validée, montre-lui ce qu'elle a rendu : chaque ligne modifiée des deux côtés, l'heure en avance d'un
-   appareil, ce qui est à savoir (« toKnow »), les données qui manquent encore, l'annonce qui reste à faire. Les lignes qui
-   attendent chez l'autre appareil (« llmWaiting ») se disent aussi, avec ce que le résultat en dit.
+   appareil, ce qui est à savoir (« toKnow »), les données qui manquent encore, l'annonce qui reste à faire. Quand des
+   écritures d'un LLM attendent ici, faute de données que ce fichier n'a pas (« llmWaiting »), dis-le aussi, avec ce que
+   « text » dit de faire.
 3. Code 3 : commencée sans aboutir. Dis pourquoi, dans les mots rendus, et propose de relancer.
 
 Rien ne tourne en arrière-plan : pour voir si l'autre appareil est arrivé, ou a répondu, relance
