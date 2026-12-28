@@ -130,9 +130,11 @@ export const CLE_RELAIS_DERNIER = 'relay_latest';
 export const CLE_RELAIS_AUTRES = 'relay_other_rooms';
 /** Clé, dans l'état de l'instance, de la liste des membres que porte ce salon : ce qui y a été lu et déposé (#932). */
 export const CLE_RELAIS_MEMBRES = 'relay_members';
+/** Clé, dans l'état de l'instance, de ce que ce salon porte déjà des copies d'avant (#924) : ce qui y a été lu et déposé. */
+export const CLE_RELAIS_COPIES = 'relay_copies';
 /** Tout ce que l'instance retient de ses échanges par le relais. */
 export const CLES_DU_RELAIS: readonly string[] = [
-  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES, CLE_RELAIS_MEMBRES,
+  CLE_RELAIS_RETIRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_DEMANDE, CLE_RELAIS_A_REPONDRE, CLE_RELAIS_SALON, CLE_RELAIS_GENERATION, CLE_RELAIS_DERNIER, CLE_RELAIS_AUTRES, CLE_RELAIS_MEMBRES, CLE_RELAIS_COPIES,
 ];
 /** La valeur de `CLE_RELAIS_DEMANDE` d'une instance qui doit demander et ne l'a pas encore fait. */
 export const DEMANDE_A_FAIRE = JSON.stringify({ wanted: true });
@@ -160,6 +162,11 @@ export const CLE_SECRET_IDENTITE = 'identity_secret';
 export const CLE_MEMBRES = 'members';
 /** Clé, dans l'état de l'instance, des auteurs inconnus dont un dépôt au relais a été passé (#932). */
 export const CLE_AUTEURS_INCONNUS = 'unknown_authors';
+
+/** Clé, dans l'état de l'instance, des versions qu'un assistant a remplacées (#924, `retour.ts`) : un appareil les garde 90 jours. */
+export const CLE_COPIE = 'replaced_versions';
+/** Clé, dans l'état de l'instance, de ce qui manque ici pour lire ce que des assistants ont écrit (#924). */
+export const CLE_ASSISTANTS_EN_ATTENTE = 'waiting_assistants';
 
 /** Clé, dans l'état de l'instance, de l'invitation en cours qu'elle a faite, et de la précédente (#933, `entree.ts`). */
 export const CLE_INVITATION = 'entry_invitation';

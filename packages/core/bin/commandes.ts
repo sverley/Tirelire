@@ -7880,6 +7880,11 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'autre',
+    dit: 'dire ce qu’un assistant d’un groupe a changé, montrer un retour en arrière et le faire (#924) : aucun écran ne les appelle, et l’application et la ligne de commande les offriront ensemble (#926)',
+    fonctions: [coeur.assistantChanges, coeur.planRollback, coeur.rollBack],
+  },
+  {
+    raison: 'autre',
     dit: 'un outil des calculs du cœur — dates, horloge, identifiants, montants — qui n’est ni une lecture ni un geste d’écran ; aucun écran ne l’appelle',
     fonctions: [
       coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,

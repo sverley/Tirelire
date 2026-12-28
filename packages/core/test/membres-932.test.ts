@@ -82,7 +82,7 @@ describe('[niveau 4] #932 · l’échange entier', () => {
           entrer(s, neuf, un(['appareil', 'assistant']));
           tous.push(neuf);
         } else if (geste === 10) await direct(s, un(tous.filter((x) => x !== s)));
-        else if (geste === 11) await receiveBundleFile(un(tous.filter((x) => x !== s)), await fichier(s)).catch((e: { reason?: string }) => expect(e.reason).toBe('inconnu'));
+        else if (geste === 11) await receiveBundleFile(un(tous.filter((x) => x !== s)), await fichier(s)).catch((e: { reason?: string }) => expect(assistant ? ['inconnu', 'incomplet'] : ['inconnu']).toContain(e.reason));
         else if (geste === 12 && !assistant) tous[j] = await restaurer(s, s.export(), `r${k++}`);
         else if (geste === 13) (alea(3) ? un(salons).expirer(un(salons).latest) : un(salons).vider());
       }

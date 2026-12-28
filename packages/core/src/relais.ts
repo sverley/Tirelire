@@ -6,6 +6,7 @@
  * l'instance. Le contrat du relais est dans `docs/synchronisation.md` (#673) : une réponse qui ne le tient pas
  * arrête l'échange avant que rien n'en soit écrit.
  */
+import { waitingField } from './assistants.js';
 import { pendingKeyNotices } from './changer-cle.js';
 import { nextDeposit, openDeposits, openQuittedDeposits, receiveDeposits, receiveQuittedDeposits, type DepositsResult, type QuittedResult } from './depots.js';
 import { hasDatasetKey, keyFingerprint, keyId, needsNewInvitation, openSigned, relayRoomAt, roomAt, sealMessage, type Envelope, type RelayRoom } from './enveloppe.js';
@@ -326,6 +327,12 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
     total.heard.push(...r.heard);
     total.asking.push(...r.asking);
     total.skipped += r.skipped;
+    if (r.setAside) total.setAside = (total.setAside ?? 0) + r.setAside;
+    for (const a of r.assistants ?? []) {
+      const deja = (total.assistants ??= []).find((x) => x.id === a.id);
+      if (!deja) total.assistants.push({ ...a });
+      else for (const k of ['added', 'modified', 'deleted'] as const) deja[k] += a[k];
+    }
     if (r.unknownAuthors) total.unknownAuthors = (total.unknownAuthors ?? 0) + r.unknownAuthors;
     total.keyReplaced = r.keyReplaced;
     total.tooRecent = r.tooRecent;
@@ -333,7 +340,7 @@ export async function relaySync(store: LedgerStore, cfg: RelayConfig, deviceName
   };
   const rendre = (): RelayResult => {
     const [standing, cuts] = [groupStanding(store), pendingCuts(store)];
-    return { ...total, ...(standing ? { standing } : {}), ...(cuts.length ? { cuts } : {}) };
+    return { ...total, ...waitingField(store), ...(standing ? { standing } : {}), ...(cuts.length ? { cuts } : {}) };
   };
 
   /** Ce relais a répondu jusqu'au bout. */

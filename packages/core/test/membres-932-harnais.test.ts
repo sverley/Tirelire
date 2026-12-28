@@ -353,7 +353,7 @@ describe('[niveau 1] #932 · I8 · la même liste chez tous', () => {
     }
     const seul = (a: Partial<Member>, b: Partial<Member>) => mergeMemberLists(liste({ ...m1, ...a }), liste({ ...m1, ...b })).members[0];
     expect(seul({ site: 'n', name: 'Neuf', updated: 9, at: 5 }, { site: 'v', name: 'Vieux', updated: 3, at: 4, by: 'p', kind: 'assistant' })).toMatchObject({ site: 'n', name: 'Neuf', updated: 9, left: ['v'], at: 4, by: 'p', kind: 'assistant' });
-    expect(mergeMemberLists(liste(m0, m1), { members: [], removed: [{ id: m1.id, at: 1, by: 'p' }] })).toEqual({ members: [m0], removed: [{ id: m1.id, at: 1, by: 'p' }] });
+    expect(mergeMemberLists(liste(m0, m1), { members: [], removed: [{ id: m1.id, at: 1, by: 'p' }] })).toMatchObject({ members: [m0], removed: [{ id: m1.id, at: 1, by: 'p', was: { sign: m1.sign, site: m1.site, name: m1.name } }] });
     const deux = mergeMemberLists(liste({ ...m0, site: 'x', at: 3 }), liste({ ...m1, site: 'x', at: 2 }));
     expect(ownerOf(deux, 'x')!.id).toBe(m1.id);
   });

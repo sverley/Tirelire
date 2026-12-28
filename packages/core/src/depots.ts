@@ -22,6 +22,10 @@
  * trop récent arrête la lecture juste avant lui, jusqu'à la mise à jour de cet appareil. Des dépôts que le relais a effacés avant
  * qu'elle ne les lise se demandent de même ; ce qu'elle retient de chaque salon est dans `salons.ts` (#673).
  *
+ * D'un assistant (#924, `assistants.ts`), un `lignes` ne porte que ce qu'il a écrit. Il ne répond donc à la place de personne, et n'éteint
+ * pas une demande, sauf quand l'instance est le seul appareil du groupe. Ce qu'il suppose connu et qui manque se demande une fois. Un
+ * appareil dépose aussi ce que le salon n'a pas encore de la copie d'avant (`copie.ts`), et la donne entière à qui demande.
+ *
  * Un `cle_remplacee` ferme le salon (#742) : ce qui le précède s'applique, rien de ce qui le suit, et
  * l'instance n'y lit ni n'y dépose plus rien, jusqu'à une nouvelle invitation.
  *
@@ -34,13 +38,15 @@
  * synchronisation suivante.
  */
 import { LIEU } from '#lieu';
+import { askForWaiting, assistantAuthor, coveredTogether, knowledgeOf, noteWaiting, rowsToSend, teaches, waitingField } from './assistants.js';
+import { bearsCopy, copyDue, copyToSend, noteRoomCopy, Reception } from './copie.js';
 import { datasetKey, keyFingerprint, needsNewInvitation, noteKeyReplaced, openEnvelope, openSigned } from './enveloppe.js';
-import { enteredThrough, entre, estRadie, isTrustedDevice, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
+import { clockOwners, enteredThrough, entre, estRadie, isTrustedDevice, KIND_ASSISTANT, learnMembers, memberList, membersDue, mergeMemberLists, notePassedAuthors, noteRoomMembers, onlyDevice, trust, type MemberList, type PassedAuthor, type SignedMessage } from './membres.js';
 import { followAnnouncement, groupStanding, judgeAnnouncement, noteStanding, quittedRooms, relayOfRoom, renewKey, type Announcement, type AnnouncementOutcome, type GroupStanding, type QuittedRoom } from './radier.js';
-import { enterRoom, forgetRoom, noteReading, roomDeposited, roomMembers, roomRequest, type RoomReading } from './salons.js';
-import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_DEPOSE, CLE_RELAIS_MEMBRES, CLE_RELAIS_RETIRE } from './sauvegarde.js';
-import { FormatRefused, knowledgeCovers, knowledgeUnion, REFUSAL_MESSAGES, type Conflict, type Knowledge, type LedgerStore, type ReceiveResult } from './store.js';
-import { applyBundle, bundleCovered, checkDataMessage, checkSameDataset, checkSyncFormat, clockOf, exportBundle, exportRequest, isKeyReplacedMessage, JOUR_MS, readRequest, restNeeded, writeRequest, type ClockAhead, type DataMessage, type KeyReplacedMessage, type PendingRequest, type StateBundle } from './sync.js';
+import { enterRoom, forgetRoom, noteReading, roomCopies, roomDeposited, roomMembers, roomRequest, type RoomReading } from './salons.js';
+import { CLE_RELAIS_A_REPONDRE, CLE_RELAIS_COPIES, CLE_RELAIS_DEPOSE, CLE_RELAIS_MEMBRES, CLE_RELAIS_RETIRE } from './sauvegarde.js';
+import { FormatRefused, knowledgeCovers, knowledgeUnion, REFUSAL_MESSAGES, type Conflict, type Knowledge, type LedgerStore } from './store.js';
+import { answersRequest, applyBundle, bundleCovered, checkDataMessage, checkSameDataset, checkSyncFormat, clockOf, exportBundle, exportRequest, isKeyReplacedMessage, JOUR_MS, readRequest, restNeeded, writeRequest, type AssistantsField, type ClockAhead, type DataMessage, type KeyReplacedMessage, type PendingRequest, type StateBundle } from './sync.js';
 
 /** Un dépôt lu : son numéro, et le message qu'il porte, ou pourquoi son enveloppe ne s'ouvre pas. */
 export interface Deposit {
@@ -80,7 +86,7 @@ export async function openQuittedDeposits(key: string, records: Array<{ id: numb
   );
 }
 
-export interface DepositsResult {
+export interface DepositsResult extends AssistantsField {
   /** Combien de paquets de lignes ont été lus. */
   bundles: number;
   applied: number;
@@ -283,12 +289,60 @@ export const UNANSWERED_REQUEST_TEXT = `Aucun autre appareil n’a répondu depu
 /** Une demande attend-elle depuis plus longtemps que la durée de garde du relais (#742) ? */
 export function requestUnanswered(store: LedgerStore): boolean {
   const { at } = readRequest(store);
-  return at !== undefined && store.now() - at > RELAY_RETENTION_DAYS * JOUR_MS && awaitingRest(store);
+  // Le seul appareil d'un groupe n'attend rien d'un autre (#924).
+  return at !== undefined && !onlyDevice(store) && store.now() - at > RELAY_RETENTION_DAYS * JOUR_MS && awaitingRest(store);
 }
 
 /** Fait demander ce qui manque à la synchronisation. */
 export function requestRest(store: LedgerStore): void {
   writeRequest(store, { ...readRequest(store), wanted: true });
+}
+
+/**
+ * Applique ces paquets, dans l'ordre que leur contenu permet : celui que les autres rendent applicable s'applique, quel que soit le leur, et ceux
+ * d'assistants qui ne le deviennent qu'ensemble s'appliquent ensemble (#924). Rend ceux qui attendent. `refused` : une ligne que le fichier
+ * refuse, et qui le sera toujours ; rien du paquet n'est écrit.
+ */
+function applyInOrder<T extends { id: number; message: StateBundle }>(store: LedgerStore, bundles: T[], apply: (d: T, covered: boolean) => void, refused: (d: T) => void): T[] {
+  let waiting = bundles;
+  for (;;) {
+    for (let before = -1; waiting.length !== before; ) {
+      before = waiting.length;
+      waiting = waiting.filter((d) => {
+        if (!bundleCovered(store, d.message)) return true;
+        try {
+          apply(d, false);
+        } catch {
+          refused(d);
+        }
+        return false;
+      });
+    }
+    let lot = coveredTogether(store, waiting);
+    if (!lot.length) return waiting;
+    waiting = waiting.filter((d) => !lot.includes(d));
+    // L'un peut désigner une ligne qu'un autre apporte : il passe après lui.
+    for (let before = -1; lot.length !== before; ) {
+      before = lot.length;
+      lot = lot.filter((d) => {
+        try {
+          apply(d, true);
+          return false;
+        } catch {
+          return true;
+        }
+      });
+    }
+    lot.forEach(refused);
+  }
+}
+
+/** Ce que l'instance retient de ce qu'un assistant suppose connu, quand elle n'en a pas tout. */
+function waitForAssistants(store: LedgerStore, waiting: ReadonlyArray<{ message: StateBundle }>): void {
+  for (const { message } of waiting) {
+    const a = assistantAuthor(store, message);
+    if (a) noteWaiting(store, a, message);
+  }
 }
 
 /**
@@ -315,29 +369,25 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     const compromised = lists.length > 0 && learnMembers(store, lists.reduce(mergeMemberLists));
     noteRoomMembers(store, lists);
     const asked = readRequest(store).knowledge;
-    // Un paquet que les autres rendent applicable s'applique, quel que soit leur ordre.
-    let waiting = bundles;
-    for (let before = -1; waiting.length !== before; ) {
-      before = waiting.length;
-      waiting = waiting.filter(({ id, message: b }) => {
-        if (!bundleCovered(store, b)) return true;
-        let r: ReceiveResult;
-        try {
-          r = applyBundle(store, b, asked);
-        } catch {
-          // Une ligne que le fichier refuse : elle le sera toujours, et rien du paquet n'est écrit.
-          skipped.add(id);
-          return false;
-        }
-        if (asked && knowledgeCovers(asked, b.base)) {
+    const reception = new Reception(store);
+    const waiting = applyInOrder(
+      store,
+      bundles,
+      ({ message: b }, covered) => {
+        const r = applyBundle(store, b, asked, reception, covered);
+        if (answersRequest(store, b, asked)) {
           const { missing: _repondu, passed: _passe, ...rest } = readRequest(store);
           writeRequest(store, rest);
         }
         result.applied += r.applied;
         result.conflicts.push(...r.conflicts);
-        return false;
-      });
-    }
+        if (r.setAside) result.setAside = (result.setAside ?? 0) + r.setAside;
+        noteRoomCopy(store, b.avant);
+      },
+      ({ id }) => skipped.add(id),
+    );
+    waitForAssistants(store, waiting);
+    Object.assign(result, reception.assistants());
     const known = store.getKnowledge();
     const understood = read.filter((d) => !skipped.has(d.id));
     for (const { message: m } of understood) {
@@ -355,16 +405,35 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     const erased = reading ? (reading.oldest ?? reading.latest + 1) - 1 : 0;
     const request = readRequest(store);
     const { id, knowledge: _asked, at, ...need } = request;
-    const followed = id !== undefined && [...read.map((d) => d.id), ...skipped].some((d) => d > id);
+    // Un assistant ne répond que de ce qu'il a écrit (#924) : un appareil est encore à attendre, s'il y en a un autre que celui-ci.
+    const [seul, ownerOf] = [onlyDevice(store), clockOwners(memberList(store))];
+    const parUnAssistant = (site: string) => ownerOf(site)?.kind === KIND_ASSISTANT;
+    const suivis = read.filter((d) => id !== undefined && d.id > id);
+    const followed = id !== undefined && (suivis.some((d) => seul || !parUnAssistant(d.message.site)) || [...skipped].some((d) => d > id));
+    // Tous ceux qui pouvaient répondre lisent encore cette demande : la déposer de nouveau n'apporterait rien.
+    if (seul && suivis.some((d) => parUnAssistant(d.message.site))) {
+      need.wanted = false;
+      delete need.missing;
+      delete need.passed;
+    }
     // Ce qui a disparu sans être lu, ou ne se lit pas, pouvait porter n'importe quoi.
     // Ce qu'un auteur inconnu portait se demande la première fois qu'on le passe ; quand il est connu, `learnMembers` l'a fait demander.
     if (notePassedAuthors(store, unknown) || erased > cursor || skipped.size) need.wanted = true;
     // Qui arrive et a lu tout ce qui a jamais été déposé ici, dont un état entier, n'attend plus rien (#31).
-    else if (need.arrival && !erased && !waiting.length && !unknown.length && tooRecent === undefined && bundles.some((d) => !Object.keys(d.message.base).length)) need.wanted = false;
+    else if (need.arrival && !erased && !waiting.length && !unknown.length && tooRecent === undefined && bundles.some((d) => !Object.keys(d.message.base).length && !parUnAssistant(d.message.site))) need.wanted = false;
     // Ce qui attend et porte du nouveau manque ; ce qui n'en porte pas n'est pas un manque.
-    for (const { message: b } of waiting) if (!knowledgeCovers(known, b.knowledge)) need.missing = knowledgeUnion(need.missing ?? {}, b.knowledge);
+    for (const { message: b } of waiting) if (!parUnAssistant(b.site) && !knowledgeCovers(known, b.knowledge)) need.missing = knowledgeUnion(need.missing ?? {}, b.knowledge);
+    const manque = askForWaiting(store);
+    if (manque) need.missing = knowledgeUnion(need.missing ?? {}, manque);
+    Object.assign(result, waitingField(store));
     // Dans un groupe, un membre qui dit savoir plus a pu l'avoir d'un auteur dont l'instance passait les dépôts (#932).
-    if (memberList(store)) for (const { message: m } of understood) if (m.type === 'demande' && !knowledgeCovers(known, m.knowledge)) need.missing = knowledgeUnion(need.missing ?? {}, m.knowledge);
+    if (memberList(store))
+      for (const { message: m } of understood) {
+        if (m.type !== 'demande') continue;
+        const a = assistantAuthor(store, m);
+        const dit = a ? knowledgeOf(m.knowledge, a.owns) : m.knowledge;
+        if (!knowledgeCovers(known, dit)) need.missing = knowledgeUnion(need.missing ?? {}, dit);
+      }
     // Une demande effacée est à refaire. Le silence se compte toujours depuis la première, si elle attendait
     // encore (#742) ; sinon, depuis que quelque chose manque à nouveau : ici, ou au prochain dépôt de la demande.
     const gone = id !== undefined && id <= erased;
@@ -373,7 +442,13 @@ export function receiveDeposits(store: LedgerStore, deposits: Deposit[], reading
     else writeRequest(store, { ...request, ...need, ...(id !== undefined ? { at: at ?? store.now() } : {}) });
 
     const requests = [...readJson<ToAnswer[]>(store, CLE_RELAIS_A_REPONDRE, []), ...read.flatMap(({ id, message: m }) => (m.type === 'demande' ? [{ id, site: m.site, knowledge: m.knowledge }] : []))];
-    const answered = (r: ToAnswer) => bundles.some((d) => d.id > r.id && !skipped.has(d.id) && d.message.site !== r.site && knowledgeCovers(r.knowledge, d.message.base) && knowledgeCovers(d.message.knowledge, known));
+    const dit = teaches(store, known);
+    const answered = (r: ToAnswer) =>
+      bundles.some(
+        (d) =>
+          d.id > r.id && !skipped.has(d.id) && d.message.site !== r.site && !parUnAssistant(d.message.site) && knowledgeCovers(r.knowledge, d.message.base) && knowledgeCovers(d.message.knowledge, dit) &&
+          (parUnAssistant(r.site) || bearsCopy(store, d.message.avant)),
+      );
     writeToAnswer(store, requests.filter((r) => !answered(r)));
     const lastRead = Math.max(cursor, sorted.last);
     // Après une lecture complète, le curseur compte aussi ses propres dépôts, que le relais ne lui rend pas.
@@ -414,28 +489,30 @@ export function receiveQuittedDeposits(store: LedgerStore, room: QuittedRoom, de
   const read = lus.flatMap(({ message }) => (message.type !== 'cle_remplacee' && message.site !== store.siteId ? [message] : []));
   const result: QuittedResult = { bundles: 0, applied: 0, conflicts: [], heard: [], asking: [], keyReplaced: false, skipped: skipped.size, tooRecent: false, ...(unknown.length ? { unknownAuthors: unknown.length } : {}), toApproveAgain: [] };
   return store.toutOuRien(() => {
-    let waiting = read.filter((m) => m.type === 'lignes');
-    const bundles = waiting.length;
-    for (let before = -1; waiting.length !== before; ) {
-      before = waiting.length;
-      waiting = waiting.filter((b) => {
-        if (!bundleCovered(store, b)) return true;
-        try {
-          const r = applyBundle(store, b);
-          result.applied += r.applied;
-          result.conflicts.push(...r.conflicts);
-        } catch {
-          result.skipped++;
-        }
-        return false;
-      });
-    }
-    result.bundles = bundles;
+    const bundles = lus.flatMap(({ id, message }) => (message.type === 'lignes' && message.site !== store.siteId ? [{ id, message }] : []));
+    const reception = new Reception(store);
+    const waiting = applyInOrder(
+      store,
+      bundles,
+      ({ message: b }, covered) => {
+        const r = applyBundle(store, b, undefined, reception, covered);
+        result.applied += r.applied;
+        result.conflicts.push(...r.conflicts);
+        if (r.setAside) result.setAside = (result.setAside ?? 0) + r.setAside;
+      },
+      () => result.skipped++,
+    );
+    waitForAssistants(store, waiting);
+    Object.assign(result, reception.assistants());
+    result.bundles = bundles.length;
     for (const m of read) result.heard.push({ site: m.site, ...clockOf(store, m) });
     const request = readRequest(store);
     let { missing } = request;
     const known = store.getKnowledge();
-    for (const b of waiting) if (!knowledgeCovers(known, b.knowledge)) missing = knowledgeUnion(missing ?? {}, b.knowledge);
+    for (const { message: b } of waiting) if (!assistantAuthor(store, b) && !knowledgeCovers(known, b.knowledge)) missing = knowledgeUnion(missing ?? {}, b.knowledge);
+    const manque = askForWaiting(store);
+    if (manque) missing = knowledgeUnion(missing ?? {}, manque);
+    Object.assign(result, waitingField(store));
     const wanted = result.skipped > 0 || oldest - 1 > room.after;
     if (missing !== request.missing || (wanted && !request.wanted)) {
       const { id: _id, knowledge: _knowledge, ...need } = request;
@@ -466,33 +543,36 @@ const requestDue = (request: PendingRequest) => !!request.arrival || (restNeeded
 /**
  * Ce que l'instance a à déposer dans ce salon d'après ce qu'elle en retient, sans rien y lire ni rien changer :
  * les lignes de ses changements, si une demande part et, dans un groupe, si un changement de la liste des membres part
- * (#932), et combien d'anciens salons restent à couper (#923). La lecture qui précède tout dépôt peut encore y changer
+ * (#932), ce que le salon n'a pas de la copie d'avant (#924), et combien d'anciens salons restent à couper (#923). La lecture qui précède tout dépôt peut encore y changer
  * quelque chose. Rien dans le salon d'une clé remplacée. `name` : le nom que `nextDeposit` recevrait.
  */
-export function depositsDue(store: LedgerStore, room: string, name?: string): { rows: number; request: boolean; members?: true; cuts?: number } {
+export function depositsDue(store: LedgerStore, room: string, name?: string): { rows: number; request: boolean; members?: true; copies?: true; cuts?: number } {
   if (needsNewInvitation(store)) return { rows: 0, request: false };
   const cuts = groupStanding(store) ? 0 : quittedRooms(store).length;
-  return { rows: store.rowsNewerThan(JSON.parse(roomDeposited(store, room) ?? '{}') as Knowledge).length, request: requestDue(roomRequest(store, room)), ...(membersDue(store, roomMembers(store, room), name) ? { members: true } : {}), ...(cuts ? { cuts } : {}) };
+  return { rows: rowsToSend(store, JSON.parse(roomDeposited(store, room) ?? '{}') as Knowledge).rows.length, request: requestDue(roomRequest(store, room)), ...(membersDue(store, roomMembers(store, room), name) ? { members: true } : {}), ...(copyDue(store, roomCopies(store, room)).length ? { copies: true } : {}), ...(cuts ? { cuts } : {}) };
 }
 
 /**
- * Le prochain dépôt à faire, s'il en reste : d'abord les changements, des lignes ou de la liste des membres, que les
+ * Le prochain dépôt à faire, s'il en reste : d'abord les changements, des lignes, de la liste des membres ou de la copie d'avant, que les
  * dépôts ordinaires n'ont pas encore portés, puis la demande, puis les réponses aux demandes des autres. Rien dans le salon d'une clé remplacée.
  */
 export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | undefined {
   if (needsNewInvitation(store)) return undefined;
   const toAnswer = readJson<ToAnswer[]>(store, CLE_RELAIS_A_REPONDRE, []);
-  /** Ce que nous déposons après une demande y répond en entier dès qu'elle en couvre la base : c'est tout ce que nous savons. */
-  const answer = (bundle: StateBundle) => writeToAnswer(store, toAnswer.filter((r) => !knowledgeCovers(r.knowledge, bundle.base)));
+  const unAssistant = ({ site }: ToAnswer) => clockOwners(memberList(store))(site)?.kind === KIND_ASSISTANT;
+  /** Ce que nous déposons après une demande y répond en entier dès qu'elle en couvre la base : c'est tout ce que nous savons. À un appareil, il faut aussi toute la copie. */
+  const answer = (bundle: StateBundle) => writeToAnswer(store, toAnswer.filter((r) => !knowledgeCovers(r.knowledge, teaches(store, bundle.base)) || (!unAssistant(r) && !bearsCopy(store, bundle.avant))));
 
-  const ordinary = exportBundle(store, readJson<Knowledge>(store, CLE_RELAIS_DEPOSE, {}), name);
-  if (ordinary.rows.length || membersDue(store, store.getLocal(CLE_RELAIS_MEMBRES), name))
+  const due = copyDue(store, store.getLocal(CLE_RELAIS_COPIES));
+  const ordinary = exportBundle(store, readJson<Knowledge>(store, CLE_RELAIS_DEPOSE, {}), name, toAnswer.some((r) => !unAssistant(r)) ? copyToSend(store) : due);
+  if (ordinary.rows.length || due.length || membersDue(store, store.getLocal(CLE_RELAIS_MEMBRES), name))
     return {
       message: ordinary,
       accepted: () =>
         store.toutOuRien(() => {
           store.setLocal(CLE_RELAIS_DEPOSE, JSON.stringify(ordinary.knowledge));
           noteRoomMembers(store, ordinary.appareils ? [ordinary.appareils] : []);
+          noteRoomCopy(store, ordinary.avant);
           answer(ordinary);
         }),
     };
@@ -509,6 +589,13 @@ export function nextDeposit(store: LedgerStore, name?: string): DepositToMake | 
 
   const first = toAnswer[0];
   if (!first) return undefined;
-  const reply = exportBundle(store, first.knowledge, name);
-  return { message: reply, accepted: () => answer(reply) };
+  const reply = exportBundle(store, first.knowledge, name, unAssistant(first) ? [] : undefined);
+  return {
+    message: reply,
+    accepted: () =>
+      store.toutOuRien(() => {
+        noteRoomCopy(store, reply.avant);
+        answer(reply);
+      }),
+  };
 }

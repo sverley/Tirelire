@@ -443,7 +443,8 @@ l'enveloppe ; sans elle, il est refusé comme illisible.
 **Rien ne s'en sert encore** : ni l'application, ni la ligne de commande ne commencent de groupe avant #925. Le cœur en porte
 les règles (#932, conception #921). Une instance sans liste échange comme il est dit plus haut ; devant une enveloppe
 `v: 2`, elle demande sa mise à jour. Comment on entre par approbation est dans « Entrer dans un groupe » (#933) ; comment on radie, et
-comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; les autres limites d'un assistant (#924) viennent ensuite.
+comment la clé change, dans « Radier un membre, changer la clé d'un groupe » (#923) ; ce qui se lit d'un assistant, et comment on revient sur ce
+qu'il a changé, dans « Un assistant » (#924).
 
 ### L'identité d'une instance
 
@@ -496,7 +497,7 @@ passe comme un dépôt illisible.
 
 ### La liste
 
-`demande` et `lignes` portent un champ de plus, `appareils` : `{ "members": […], "removed": […] }`.
+`demande` et `lignes` portent un champ de plus, `appareils` : `{ "members": […], "removed": […], "former": […] }`.
 
 Un entré, dans `members` :
 
@@ -512,7 +513,11 @@ Un entré, dans `members` :
 | `admission` | la signature de cette entrée par qui l'a fait entrer (« La preuve d'admission ») ; qui commence le groupe n'en a pas |
 
 Un radié, dans `removed` : `{ id, at, by, was }`, qui est écarté, quand, et par qui ; `was`, facultatif, est ce qu'était son entrée :
-ses `sign`, `seal`, `kind`, `at`, `by` et `admission`. Les heures sont en millisecondes depuis le
+ses `sign`, `seal`, `kind`, `at`, `by` et `admission`, et, pour reconnaître encore ce qu'il a écrit (#924), ses `site`, `name`, `updated` et `left`,
+s'ils sont connus. L'annonce n'en porte que l'entrée, sans ces quatre-là.
+
+`former`, facultatif et jamais vide, tient les **assistants** qui ne sont plus entrés sans avoir été radiés, avec les champs d'un entré : la liste d'une
+annonce ou d'un accueil, qui remplace celle de l'instance, ne les portait pas. Ils ne sont pas du groupe : aucun de leurs messages ne se lit. Les heures sont en millisecondes depuis le
 1er janvier 1970 UTC, en nombres entiers.
 
 - **Qui l'écrit.** Commencer un groupe demande la clé du jeu, et y met l'instance seule, de nature `appareil`. Un `appareil` y
@@ -530,11 +535,14 @@ ses `sign`, `seal`, `kind`, `at`, `by` et `admission`. Les heures sont en millis
 - du même entré, la ligne au plus grand `updated` donne le `site`, le nom et les champs inconnus ; à égalité, le plus grand
   `site`, puis le plus grand nom, puis la ligne qui porte le plus de champs inconnus, puis l'ordre de leur écriture. Une ligne
   sans `site` ne l'emporte jamais sur une ligne qui en a un. Tous les `site` des deux lignes, hors celui-là, vont dans `left` ;
+- ce que l'une dit d'un entré, ou de `former`, et que l'autre dit radié, se fond dans le `was` de celui-ci, par ces mêmes règles ; ce que l'une
+  a dans `former` et l'autre dans `members` se fond dans l'entré ;
 - `at`, `by`, `admission` et la nature sont ceux de l'entrée la plus ancienne (`at`, puis `by`, puis la nature) ; il en va de même du `was` de deux radiations du même ; mais il est un
   assistant si l'un des deux l'a dit assistant.
 
 Un `site` que deux membres disent leur, courant ou quitté, reste écrit chez les deux ; il n'est qu'au plus ancien entré (`at`,
-puis `id`), le même pour tous.
+puis `id`), le même pour tous. Pour dire à qui est une **horloge**, on compte aussi les radiés, par leur `was`, et `former` : au plus ancien entré
+de tous ceux qui disent leur ce `site`. Le `site` d'une instance qu'aucun ne dit sien n'est à aucun membre.
 
 ### Ce qu'un message vaut
 
@@ -575,7 +583,7 @@ L'instance restaurée pour le même jeu garde son identité, la liste et la clé
 l'instance »). Un `appareil` l'annonce au premier échange : ce qu'il écrit s'accepte sans nouvelle approbation, et ce qu'il avait
 déposé sous l'ancien se lit encore, même par un membre entré depuis, puisque `left` voyage. La liste d'un assistant ne se lit
 pas : restauré, il est un auteur inconnu jusqu'à ce qu'un `appareil` l'ajoute de nouveau, avec la même identité et son
-`site` neuf. Le même fichier ouvert ailleurs, sans l'état de l'instance, n'a ni identité ni liste.
+`site` neuf ; il garde alors ses données (« Un assistant »). Le même fichier ouvert ailleurs, sans l'état de l'instance, n'a ni identité ni liste.
 
 ## Entrer dans un groupe
 
@@ -654,6 +662,8 @@ du relais, la demande, et si la réponse est un refus, avec sa raison. Il ne lit
   l'ancienne qu'à l'accueil. **Une identité neuve prend un `site` neuf** : l'ancien a pu être donné à une identité que l'instance
   n'a plus, et ce `site` resterait au plus ancien des deux (« La liste »). Ce que l'instance avait écrit garde l'ancien, qu'elle
   sait en entier ; ses écritures à venir le suivent.
+- **Un assistant entre vierge** (#924) : ce qui précède d'un nouveau qui tient déjà des données ne vaut que pour un `appareil`, ou pour l'assistant
+  qui garde une identité encore entrée (« Un assistant »).
 - Un fichier d'un autre jeu refuse l'invitation avant toute requête. Qui sait l'hôte radié ne lui demande rien.
 
 ### Le nombre
@@ -687,14 +697,17 @@ différentes, elles, ne s'approuvent jamais. Le nombre ne protège pas non plus 
 - **Deux identités différentes pour une même invitation**, par quelque voie que ce soit : aucune ne s'approuve, et il faut refaire
   l'invitation. La même demande reçue deux fois n'en fait qu'une.
 - **Approuver** met le nouveau dans la liste de l'hôte, d'un trait avec l'accueil à remettre. Déjà membre, il garde son entrée, et
-  sa nature suit « Fondre deux listes ». Une identité radiée ne peut qu'être refusée.
+  sa nature suit « Fondre deux listes ». Une identité radiée ne peut qu'être refusée. Un `site` qui est à un autre, radié compris, ne s'approuve pas.
 - **Interrompue, l'approbation se reprend.** L'accueil se fait au moment de le remettre, avec la clé et la liste d'alors, même
   après les dix minutes. Radié entre-temps, le nouveau reçoit un refus. Personne n'a donc la clé sans être dans la liste de
   l'hôte. Un refus qui n'a pas pu être remis s'oublie avec l'invitation.
 
 **L'accueil s'applique d'un trait ou pas du tout** : l'identité du jeu si l'instance est vierge, l'identité et le `site` qui ont
 demandé, la clé, la liste, et le relais de l'invitation si le nouveau est passé par lui. Ses données ne sont pas remplacées. Il se
-refuse, sans rien changer, si l'instance n'est plus vierge et tient un autre jeu, ou si elle sait que cette clé a été remplacée.
+refuse, sans rien changer, si l'instance n'est plus vierge et tient un autre jeu, si elle sait que cette clé a été remplacée, si l'hôte n'est pas un
+`appareil` de la liste, ou si l'instance entrerait comme assistant avec des données (« Un assistant »). « N'est pas un
+`appareil` » se juge ainsi : la liste reçue le dit d'une autre nature ; celle d'ici, membres entrés, radiés et partis, le dit assistant ; ou
+l'`admission` de son entrée n'est pas celle qu'a signée le membre de `by`, quand la liste reçue le porte.
 
 - **Sous une autre clé que la sienne, la liste de l'hôte remplace celle du nouveau** : ceux que le nouveau avait fait entrer n'ont
   pas cette clé. Ceux que la liste de l'hôte ne porte pas sont rendus par leurs noms : ils sont à approuver de nouveau. Les radiés
@@ -930,6 +943,129 @@ Un `appareil` garde toutes les clés qu'il a eues pour ce jeu, remplacées par l
 quittées en entrant, et celles que l'annonce et l'accueil lui donnent. Elles servent à ouvrir un fichier fermé avec l'une d'elles, à couper leur salon et à lire
 l'annonce par texte ; aucune ne ferme ni n'ouvre un échange de données. Un assistant n'en reçoit ni n'en garde aucune.
 
+## Un assistant
+
+**Rien ne s'en sert avant #925** : ni l'application, ni la ligne de commande ne commencent de groupe, et sans liste rien de ce qui suit n'a lieu. Le
+cœur en porte les règles (#924, conception #921) ; ses commandes et ses écrans viennent avec #926.
+
+Un assistant modifie le jeu sans accord sur un appareil. Trois choses le bornent : on ne le croit que de ce qu'il a écrit lui-même ; chaque
+`appareil` garde ce qu'il remplace ; un `appareil` peut y revenir. Dans ce qui suit, une horloge est **d'un assistant** si son `site` est à lui
+(« La liste »), courant ou quitté, entré, radié ou de `former` ; toute autre est **de confiance**, celles d'avant le groupe comprises. **Une ligne** est
+une ligne du fichier, un réglage, ou une ventilation, qui compte pour une seule : les parts d'un même niveau d'une opération, à l'horloge
+de la dernière écriture de l'une d'elles, retirée comprise.
+
+### Ce qui se lit d'un assistant
+
+- **Ses lignes seules.** D'un `lignes` d'un assistant, on n'écrit que les lignes à son horloge. Une autre s'écarte ; le résultat la compte, sauf si elle
+  est déjà ici avec la même horloge et les mêmes valeurs. Le reste du message entre.
+- **Ce qu'il sait de lui seul.** On n'apprend de son `knowledge` que ce qui porte sur ses `site`. Le reste n'avance pas l'horloge et ne se demande pas, dans une
+  `demande` comme dans un `lignes`.
+- **Son `base` dit tout ce qu'il savait des autres.** Un assistant fait donc ses `lignes` ainsi : `base` est tout ce qu'il sait des autres, et, de ses
+  `site`, ce que sait le destinataire ; `rows` n'a que ses lignes. On y reconnaît un conflit d'après ce `base`.
+- **Une ventilation est à lui entière** dès que sa dernière écriture est de lui : à la fin du geste ou de la réception, il redate lui-même toutes les parts qu'un autre
+  avait écrites, retirées comprises.
+- **Sa liste, une annonce, une réponse d'entrée ou un `avant` de lui ne changent rien.** Sur sa propre instance, le cœur refuse d'inviter, d'approuver, de
+  radier, de changer la clé et de revenir en arrière.
+
+**Quand son `base` n'est pas couvert**, rien de ce message ne s'écrit, et ce qu'il dit savoir se retient, à côté du fichier, avec ce qui y manque.
+
+- **Par fichier**, il se refuse, et le refus dit de synchroniser d'abord avec un autre appareil, ou de lui demander un paquet.
+- **En direct**, l'échange va à son terme : l'assistant reçoit ce qui lui manque, et les deux résultats disent que ce qu'il a écrit attend.
+- **Au relais**, le `base` et ce qu'il sait de ses `site` manquent, et se demandent ; en direct de même, pour le prochain échange par le relais. Tant que ce qui manque du `base` ne change pas, cela ne se
+  redemande pas. Un appareil qui a tout répond avec tout, l'écriture de l'assistant comprise. Des paquets d'assistants dont chacun suppose ce qu'un
+  autre apporte s'appliquent ensemble, ceux d'un même assistant dans l'ordre de leurs numéros.
+- **Ce que plus aucun appareil n'a** — le seul a restauré une vieille copie — fait attendre ces écritures, et cela se dit. Un assistant neuf reçoit l'état du jeu et peut écrire.
+
+**Une demande et un assistant.** Un `lignes` d'un assistant ne dispense personne de répondre à une `demande`, ne fait pas redéposer celle de l'instance et
+n'éteint que ce qu'il apporte vraiment. L'exception est le seul `appareil` d'un groupe : une fois qu'un assistant a déposé après sa
+demande, elle n'attend plus rien, et ne se dit jamais sans réponse. Les assistants qui n'ont pas encore répondu lisent toujours la demande.
+
+**Un assistant entre vierge.** Son accueil se refuse chez lui, sans rien y changer, si l'instance tient déjà des données : il faut partir d'un fichier neuf. Ce qu'il aurait
+écrit avant, à une horloge qui n'est pas la sienne, ferait attendre pour toujours tout ce qu'il écrit ensuite. Il garde pourtant ses données
+quand sa propre liste porte encore son identité, et que l'accueil est sous la même clé ou lui rend la même entrée (`at`, `by`) : après une restauration. Un assistant radié
+ne ramène donc pas ce qu'il avait écrit.
+
+### La copie d'avant
+
+Chaque `appareil` d'un groupe garde, à côté du fichier, des **versions** des lignes qu'un assistant a changées. Elle n'est ni dans le fichier, ni dans une copie
+de celui-ci, ni dans un budget JSON ; elle survit à la fermeture et à la restauration du même jeu, et s'oublie avec la clé quand le jeu change. Elle voyage dans le champ `avant` d'un `lignes`, une liste d'entrées, une par version :
+
+| Champ | Sens |
+|---|---|
+| `t`, `id` | la ligne : sa table et son identifiant ; un réglage, `settings` et sa clé ; une ventilation, `sub_operations` et l'`id` de l'**opération** |
+| `level` | d'une ventilation seulement : l'`id` de la part qui la contient, ou `null` |
+| `hlc` | l'horloge qui date cette version ; vide, ce qu'il y avait avant toute écriture |
+| `v` | facultatif, sa valeur : les colonnes à plat, sans celles qui sont vides ; d'une ventilation, ses parts vivantes, `[{ "id", "v" }]`, par `id` ; `null`, la ligne n'existait pas |
+| `as` | facultatif : l'horloge que vaut cette version, écrite par un appareil à la suite d'un assistant |
+| `undone` | facultatif, `true` : un retour l'a défaite |
+
+Sans `v`, c'est la version du fichier, ou une version dont il ne reste que l'horloge. Une ligne d'un assistant sans aucune version d'avant dans la copie n'est
+donc pas une ligne qui n'existait pas : sa version d'avant est inconnue.
+
+**De qui est une version** : de celui à qui est l'horloge qu'elle vaut, en suivant `as` autant de fois qu'il le faut ; sans `as`, à qui est la sienne.
+
+**Ce qu'une réception ajoute**, du même trait que ses lignes, ou pas du tout :
+
+- pour chaque ligne reçue qu'un assistant a changée, ou dont la version d'ici ou la copie est d'un assistant : la version reçue, retenue ou non, et celle qu'elle a trouvée ici ;
+- si le message est d'un assistant et que la ligne n'est pas ici, une version d'horloge vide et de `v` `null` : il a dit tout ce qu'il savait. Reçue
+  par un autre appareil, c'est l'`avant` de celui-ci qui le dit ;
+- quand la fusion retire d'elle-même une sous-opération sous un niveau retiré, ou un lissage écarté (« Conflits »), à la suite d'une écriture
+  d'un assistant : `as`, sur l'écriture de la fusion, vaut l'horloge de la dernière écriture de la ventilation où était ce niveau, ou celle de la réponse retenue ;
+- les entrées de l'`avant` du message, s'il est d'un `appareil` encore entré, une fois ses lignes écrites. Chacune se vérifie seule, comme une ligne reçue ; celle qui
+  ne se lit pas se perd seule.
+
+**Fondre et ranger.** Deux copies se réunissent, version par version ; de la même version, ce que l'une sait s'ajoute à ce que sait l'autre, et de deux valeurs différentes d'un
+champ reste celle dont le JSON est le plus grand. Puis, ligne par ligne, d'après l'horloge `H` de la version du fichier, dans l'ordre des horloges, `H` la dernière :
+
+1. la plus récente version de confiance est le **plancher** ; s'il est `H` lui-même, la ligne a été récrite, et sa copie s'oublie, sauf ce que dit le point 2 ;
+2. sous le plancher, il ne reste d'une version à l'horloge d'un assistant que cette horloge et `undone`, pendant 90 jours depuis elle ; les autres s'oublient ;
+3. à partir du plancher, une version s'oublie 90 jours après celle qui la suit, selon l'horloge de celle-ci ; reçue plus vieille, elle ne se garde pas ;
+4. `undone` ôte la valeur ; `H`, si elle est d'un assistant, garde une entrée sans `v`.
+
+Une version plus récente que `H`, après une restauration, attend que la ligne revienne.
+
+**Elle voyage** en entier en direct et par fichier vers un `appareil`, et en réponse à la `demande` de l'un d'eux ; rien n'en part en réponse à un assistant. Un dépôt
+ordinaire ne porte que les entrées que le salon n'a pas : l'instance retient, par salon, l'empreinte de celles qu'elle y a lues et déposées. Des entrées neuves suffisent à faire
+déposer un `lignes` vide ; en oublier n'en fait déposer aucun. Un `lignes` d'un autre ne dispense de répondre à la `demande` d'un `appareil` que s'il porte aussi toute la copie d'ici.
+
+### Dire ce qu'il a changé
+
+**Une réception** rend, par assistant, combien de lignes il a ajoutées, modifiées et supprimées ici, d'après chaque ligne avant et après elle ; une ligne aux
+mêmes valeurs ne compte pas, ni une version qu'un retour lui a rendue.
+
+**À tout moment**, un `appareil` rend, pour chaque assistant, entré, radié ou de `former`, les lignes dont la version du fichier est de lui : la version d'avant si elle
+est connue, la version du fichier et le jour, à l'heure de l'appareil, de l'horloge qu'elle vaut ; et le jour le plus ancien jusqu'où l'on peut revenir, celui de sa plus ancienne version
+gardée et non défaite parmi ces lignes. Une ligne revenue à sa version d'avant n'y est pas. Pour cela, comme pour un retour, une version d'assistant aux mêmes valeurs que la précédente est de l'auteur de la précédente.
+
+### Revenir en arrière
+
+Seul un `appareil` du groupe, qui ne se sait pas radié, revient, sur **un** assistant, sur tout ou depuis un jour compris. Le jour d'une version est celui de l'horloge qu'elle vaut.
+
+**La version que reprend chaque ligne** dont la version du fichier est de cet assistant, et de ce jour ou d'après : en remontant depuis elle, la première gardée qui n'est pas
+`undone`, et qui n'est pas de lui ou date d'avant ce jour. `null`, la ligne se supprime ; un réglage reprend sa valeur par défaut ; le compte principal a toujours une version d'avant, celle de sa naissance.
+Une ventilation reprend ces parts et aucune autre. Si rien ne change, la ligne ne se dit pas.
+
+**Ce qui reste**, dans cet ordre, repris tant que quelque chose change :
+
+1. récrite depuis : la version du fichier est de confiance ou d'un autre assistant, et une version de celui-ci, non défaite, et de ce jour ou d'après, est gardée avant elle ;
+2. sans version d'avant : aucune ne convient, ou celle qui convient n'a plus sa valeur ;
+3. d'une version plus récente : une ligne à supprimer d'une table que cette version ne connaît pas, ou un réglage inconnu ;
+4. remise, elle désignerait une ligne supprimée après la version reprise, et que le retour ne remet pas ;
+5. supprimée ou privée d'une part, elle est encore désignée par une ligne vivante après le retour. Une part ne compte que sous une opération et un niveau vivants,
+   ceux que le retour supprimerait compris ;
+6. le fichier obtenu ne passerait plus la vérification entière.
+
+**Montrer, puis écrire.** Le retour se rend d'abord sans rien écrire : ce qui est remis, retiré et laissé, avec les valeurs. Il se recalcule au moment d'écrire, et n'écrit que s'il est
+le même. Il écrit d'un trait, à des horloges neuves de l'appareil, les seules lignes et parts qui changent, et :
+
+- date une suppression de la milliseconde de l'horloge que valait la version défaite : deux appareils qui font le même retour écrivent les mêmes lignes, sans conflit ;
+- met `as`, sur la nouvelle version, à l'horloge que vaut la version reprise, si elle est d'un assistant : on pourra revenir sur lui aussi ;
+- met `undone` sur les versions défaites de cet assistant, même d'une ligne qui reste parce qu'un autre assistant l'a récrite : revenir ensuite sur celui-là ne les ramène pas. Deux
+  retours donnent ainsi la version d'avant les deux, dans un ordre comme dans l'autre.
+
+Un retour gagne les autres comme toute écriture, et ne s'annule pas. Ce que l'assistant avait écrit sans l'avoir vu suit la règle ordinaire : la plus récente
+gagne, le conflit se montre, et l'on peut y revenir aussi. Un relevé qu'il avait importé, retiré, se réimporte : chaque opération retrouve son identifiant.
+
 ## Le protocole visé
 
 Porteur, 23 décembre 2026 (#667) : le protocole ci-dessus « peut être intégralement repris car
@@ -990,7 +1126,7 @@ l'application les garde à côté, dans IndexedDB ou le stockage du navigateur. 
 groupe ») s'y gardent de même, et une restauration les oublie. Ce qu'il lui reste à demander et à
 répondre s'y garde aussi. Dans un groupe, s'y gardent encore les clés d'avant, les salons à couper et ce qui tient l'instance hors du groupe (« Radier
 un membre, changer la clé d'un groupe ») : une restauration du même jeu les conserve, et ils s'oublient avec la clé quand le jeu
-change. Rouvrir l'application n'y change rien.
+change. Il en va de même de la copie d'avant et de ce qui attend d'un assistant (« Un assistant »). Rouvrir l'application n'y change rien.
 
 **Un navigateur tient plusieurs jeux de données** (#299), et garde tout cela pour chacun : son instance, sa clé,
 son relais, ses curseurs, ses dates. Deux jeux n'ont ni la même identité d'instance, ni le même salon ; seul le
@@ -1022,4 +1158,4 @@ n'y a pas de droits : toutes les instances d'un jeu sont égales.
 - Le scan de QR code repose sur `BarcodeDetector` (Chrome Android) ; ailleurs, copier-coller.
 - Un conflit peut se montrer à tort dans un cas rare : une ligne modifiée avant une sauvegarde, jamais
   échangée, dont l'auteur précédent n'a plus aucune ligne dans le fichier restauré. Rien ne se perd.
-- L'historique des valeurs remplacées n'est pas gardé (D58).
+- L'historique des valeurs remplacées n'est pas gardé (D58), hors ce qu'un assistant remplace dans un groupe (« La copie d'avant »).
