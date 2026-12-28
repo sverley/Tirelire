@@ -23,7 +23,8 @@ describe('[niveau 2] #909 · la passkey, au premier lancement', () => {
     const [creation] = demandes;
     expect(creation!.options['authenticatorSelection']).toMatchObject({ residentKey: 'required', userVerification: 'required' });
     await ouvrirLApplication('/', 'auVerrou');
-    await appuyer('Choisir une passkey déjà faite pour Tirelire');
+    await appuyer('J’ai déjà Tirelire ailleurs');
+    await appuyer('Prendre ma passkey sans rien demander au relais');
     expect(h1()).toBe(CODE);
     const choix = demandes.at(-1)!;
     expect([choix.quoi, choix.options['userVerification'], choix.options['allowCredentials'], passkeys.length]).toEqual(['get', 'required', undefined, 1]);
@@ -46,7 +47,8 @@ describe('[niveau 2] #909 · la passkey, au premier lancement', () => {
     expect(primaires()).toEqual(['Continuer avec un code']);
     await ouvrirLApplication('/', 'auVerrou');
     fenetre.donner = 'sansSecret';
-    await appuyer('Choisir une passkey déjà faite pour Tirelire');
+    await appuyer('J’ai déjà Tirelire ailleurs');
+    await appuyer('Prendre ma passkey sans rien demander au relais');
     expect(page()).toContain('ne donne pas à Tirelire de quoi protéger');
     expect(document.querySelector('main .nom')).toBeNull();
   });
@@ -70,7 +72,8 @@ describe('[niveau 2] #909 · la passkey, au premier lancement', () => {
   it('3, 5 · en choisir une, la fenêtre annulée : recommencer le redemande, et n’en crée pas une autre', async () => {
     passkeys.push({ id: new Uint8Array(16).fill(7), nom: 'Tirelire d’un autre appareil' });
     fenetre.donner = 'annule';
-    await appuyer('Choisir une passkey déjà faite pour Tirelire');
+    await appuyer('J’ai déjà Tirelire ailleurs');
+    await appuyer('Prendre ma passkey sans rien demander au relais');
     expect(avis()).toContain('Recommencez');
     fenetre.donner = 'secret';
     await appuyer('Recommencer');

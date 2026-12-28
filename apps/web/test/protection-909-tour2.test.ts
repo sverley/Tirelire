@@ -16,9 +16,10 @@ beforeEach(() => ouvrirLApplication('/', 'auVerrou'));
 
 describe('[niveau 4] #909 · recommencer refait le geste qui a échoué', () => {
   it('5 · choisir a échoué : recommencer, en créer une ou le code seul se proposent, un seul bouton primaire', async () => {
-    await appuyer('Choisir une passkey déjà faite pour Tirelire'); // il n'y en a aucune
+    await appuyer('J’ai déjà Tirelire ailleurs');
+    await appuyer('Prendre ma passkey sans rien demander au relais'); // il n'y en a aucune
     expect(primaires()).toEqual(['Recommencer']);
-    expect(!!bouton('Choisir une passkey déjà faite pour Tirelire'), 'le même geste ne se propose pas deux fois').toBe(false);
+    expect(!!bouton('Prendre ma passkey sans rien demander au relais'), 'le même geste ne se propose pas deux fois').toBe(false);
     expect(!!bouton('Protéger par un code seul')).toBe(true);
     await appuyer('Créer ma passkey');
     expect([demandes.map((d) => d.quoi), passkeys.length, h1()]).toEqual([['get', 'create'], 1, CODE]);
@@ -27,9 +28,10 @@ describe('[niveau 4] #909 · recommencer refait le geste qui a échoué', () => 
   it('5 · choisir, puis créer, échouent : recommencer suit le dernier geste, et une passkey déjà née se redemande', async () => {
     fenetre.creer = 'apresCoup';
     fenetre.donner = 'annule';
-    await appuyer('Choisir une passkey déjà faite pour Tirelire');
+    await appuyer('J’ai déjà Tirelire ailleurs');
+    await appuyer('Prendre ma passkey sans rien demander au relais');
     await appuyer('Créer ma passkey');
-    await appuyer('Choisir une passkey déjà faite pour Tirelire');
+    await appuyer('Prendre ma passkey sans rien demander au relais');
     await appuyer('Recommencer');
     fenetre.donner = 'secret';
     await appuyer('Créer ma passkey');

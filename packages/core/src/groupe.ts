@@ -144,6 +144,14 @@ export function joinEntryText(effect: InvitationEffect, { host, heldName, member
 /** Ce que radier fait et ne reprend pas, en mots courants, pour l'écran (#925) : une phrase par ligne. */
 export function removalTexts({ name, kind }: { name: string; kind: string }): string[] {
   const nom = `« ${memberName(name, kind)} »`;
+  if (kind === KIND_PASSKEY)
+    return [
+      `${nom} ne fera plus entrer personne dans ces données. Radiée, elle n’y revient jamais.`,
+      'Elle ouvre toujours les appareils et les fichiers qu’elle ouvrait.',
+      'Les appareils qu’elle a fait entrer restent dans le groupe, sauf ceux que vous radiez avec elle.',
+      'Elle reste chez le gestionnaire de mots de passe qui la garde : Tirelire ne peut pas l’en effacer.',
+      'Vos autres appareils continuent : il n’y a rien à y refaire.',
+    ];
   return [
     `${nom} ne recevra plus rien, et plus rien n’en sera reçu, par aucune voie. S’il se synchronise encore, il apprendra qu’il est radié.`,
     'Vos autres appareils continuent : il n’y a rien à y refaire.',

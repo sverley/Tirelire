@@ -25,6 +25,8 @@ export abstract class SecretsNeufs<Geste extends string> {
   nom = $state('');
 
   protected passkey: Uint8Array | undefined;
+  /** Le nom de la passkey chez le gestionnaire, si Tirelire vient de la créer ; rien si elle a été choisie. */
+  protected nomDeLaPasskey: string | undefined;
   /** La passkey vient de naître, et le système n'a pas encore rendu son secret : recommencer la redemande, sans en créer une autre. */
   private aRedemander: Uint8Array | undefined;
 
@@ -50,7 +52,7 @@ export abstract class SecretsNeufs<Geste extends string> {
   }
 
   protected oublierLesSecrets(): void {
-    this.passkey = this.aRedemander = undefined;
+    this.passkey = this.aRedemander = this.nomDeLaPasskey = undefined;
     this.sansPasskey = passkeyPossible() ? undefined : { raison: 'page' };
     this.code = this.nom = this.avis = '';
     this.echoue = '';
@@ -78,6 +80,7 @@ export abstract class SecretsNeufs<Geste extends string> {
         const refus = await this.refuserLaPasskey(r.secret);
         if (refus) return void (this.avis = refus);
         this.passkey = r.secret;
+        this.nomDeLaPasskey = creee;
         this.avecPasskey = true;
         this.montrerLeCode();
       } else if (r.refus === 'sans-secret') {

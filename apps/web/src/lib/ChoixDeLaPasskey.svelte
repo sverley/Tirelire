@@ -3,7 +3,8 @@
   import type { Snippet } from 'svelte';
   import type { SecretsNeufs } from './secretsNeufs.svelte';
 
-  let { v, children }: { v: SecretsNeufs<Geste>; children: Snippet } = $props();
+  /** `ailleurs` : au premier lancement, ce que fait qui a déjà Tirelire sur un autre appareil (#927), à la place de choisir une passkey ici. */
+  let { v, children, ailleurs }: { v: SecretsNeufs<Geste>; children: Snippet; ailleurs?: () => void } = $props();
   const occupe = $derived(v.occupe !== '');
 </script>
 
@@ -27,7 +28,8 @@
       <button class="btn" onclick={() => v.creer()} disabled={occupe}>Créer ma passkey</button>
     {:else}
       <button class="btn primary" onclick={() => v.creer()} disabled={occupe}>{v.echoue ? 'Recommencer' : 'Créer ma passkey'}</button>
-      <button class="btn" onclick={() => v.choisir()} disabled={occupe}>Choisir une passkey déjà faite pour Tirelire</button>
+      {#if ailleurs}<button class="btn" onclick={ailleurs} disabled={occupe}>J’ai déjà Tirelire ailleurs</button>
+      {:else}<button class="btn" onclick={() => v.choisir()} disabled={occupe}>Choisir une passkey déjà faite pour Tirelire</button>{/if}
     {/if}
     {#if v.echoue}<button class="btn" onclick={() => v.montrerLeCode()} disabled={occupe}>Protéger par un code seul</button>{/if}
   </div>

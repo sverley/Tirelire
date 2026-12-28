@@ -192,6 +192,11 @@ export const CLES_DE_L_ENTREE: readonly string[] = [CLE_INVITATION, CLE_REPONSES
 /** Clé, dans l'état de l'instance, du trousseau de chaque passkey tel qu'elle le garde (#944, `trousseau.ts`) : fermé, avec le salon où le redéposer. */
 export const CLE_TROUSSEAU = 'passkey_keyrings';
 
+/** Clé, dans l'état de l'instance, des `id` qu'ont dans ce jeu les passkeys qui ont ouvert l'application ici, chacun sous la marque de sa protection (#927). */
+export const CLE_PASSKEYS_D_ICI = 'own_passkeys';
+/** Clé, dans l'état de l'instance, des membres du groupe dont l'arrivée n'est plus à dire ici (#927, `annonces.ts`). */
+export const CLE_ARRIVEES_VUES = 'seen_arrivals';
+
 /** Clé, dans l'état de l'instance, de ce que l'application a encore à dire d'une reprise (#818, `format-11.ts`). */
 export const CLE_REPRISE = 'taken_over';
 

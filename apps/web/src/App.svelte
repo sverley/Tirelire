@@ -34,6 +34,7 @@
   import OuvertAilleurs from './lib/OuvertAilleurs.svelte';
   import NouvelleVersion from './lib/NouvelleVersion.svelte';
   import Protection from './views/Protection.svelte';
+  import Arrivee from './lib/Arrivee.svelte';
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import Signal from './lib/Signal.svelte';
   import FichierLisible from './lib/FichierLisible.svelte';
@@ -136,6 +137,7 @@
 {#key app.ouverture}
   <NouvelleVersion />
   {@render copieImpossible()}
+  <Arrivee />
   {#if app.view === 'jeux'}
     <Jeux />
   {:else if app.aReprendre}

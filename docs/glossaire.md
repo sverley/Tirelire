@@ -321,9 +321,10 @@ D100, D107).
 
 ## Appareil de confiance
 
-Une instance qu'un appareil du groupe a approuvée, ou celle qui a commencé le groupe : elle lit et modifie tout le jeu, approuve et radie comme les autres.
+Une instance qu'un appareil du groupe a approuvée, qui est entrée par une **passkey** du groupe, ou qui a commencé le groupe : elle lit et modifie tout le jeu, approuve et radie comme les autres.
 Tous sont égaux (D100). Un **groupe** est la liste de ces appareils, que chacun tient à côté de son fichier ; l'écran
-les montre sous « Appareils ». Le même appareil, dans deux jeux, y est deux instances, à approuver dans chacun.
+les montre sous « Appareils », avec les passkeys, qui en sont aussi et ne font rien d'autre qu'y faire entrer. Le même appareil, dans deux jeux, y est
+deux instances, à approuver dans chacun.
 
 ## Approuver
 
@@ -333,7 +334,8 @@ appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'appli
 ## Radier
 
 Écarter une instance du groupe : elle ne reçoit ni n'envoie plus rien, la **clé** change, et ceux qui restent la reçoivent sans geste (D100).
-Cela ne lui reprend ni ce qu'elle a déjà reçu, ni ses copies. Approuvée de nouveau, elle revient.
+Cela ne lui reprend ni ce qu'elle a déjà reçu, ni ses copies. Approuvée de nouveau, elle revient. Une **passkey** du groupe se radie aussi : elle ne fait plus
+entrer personne, et ouvre toujours l'appareil qu'elle protège. Un appareil radié qui peut encore en donner une rentrerait par elle : on la radie avec lui.
 
 ## Profil
 
@@ -354,7 +356,14 @@ données, qui se partage.
 
 La clé d'accès que garde un téléphone, un ordinateur ou un gestionnaire de mots de passe, et que l'on donne en
 déverrouillant l'appareil. Tirelire en tire un secret qui ouvre le **profil** (D107) ; celle qui n'en donne pas ne convient
-pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée.
+pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée. Elle fait aussi entrer un appareil neuf dans les
+groupes dont elle est membre, sans **approuver** (D100) : qui l'a y entre, tant qu'elle n'est pas **radiée**.
+
+## Trousseau
+
+Ce que les appareils d'un groupe déposent au relais, fermé par une **passkey** seule, pour qu'un appareil neuf qui la donne retrouve ses jeux : de chacun, la
+**clé** et la liste des membres, et aucune donnée. Ce n'est pas une sauvegarde (C5). À l'écran, on ne dit pas « trousseau », mais ce qu'il fait :
+« un appareil neuf retrouve ces données » (`docs/synchronisation.md`, « Entrer par une passkey »).
 
 ## Code de secours
 

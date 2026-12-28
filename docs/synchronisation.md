@@ -18,7 +18,7 @@ partout (`packages/core/src/enveloppe.ts`), qui ne s'ouvre qu'avec la clé du je
    identité, dont le secret ne la quitte pas, et signe ce qu'elle envoie. Tous ont la même clé, qui ferme les messages (« La clé »).
 2. **On y entre approuvé** par un appareil qui en est déjà : il invite, l'autre demande, les deux montrent un même nombre, et la clé ne
    part qu'après « Approuver » (« Entrer dans un groupe »). La première invitation commence le groupe. Le cœur sait aussi y faire entrer par une
-   passkey qui en est membre (« Entrer par une passkey ») ; l'application ne s'en sert pas encore (#927).
+   passkey qui en est membre (« Entrer par une passkey »).
 3. **On s'y synchronise** par le relais, en direct ou par fichier, avec les deux mêmes messages (« Protocole »), dans l'enveloppe signée.
 4. **On en sort radié** : la clé change, ceux qui restent la reçoivent sans geste, et le radié n'a plus rien (« Radier un membre, changer la
    clé d'un groupe »).
@@ -725,8 +725,8 @@ même nombre.
 
 ## Entrer par une passkey
 
-**L'application ne s'en sert pas encore** : les écrans viennent avec #927. Le cœur en porte les règles (`packages/core/src/trousseau.ts` et
-`packages/core/src/entree-passkey.ts`, #944, conception #921). La ligne de commande montre et radie les passkeys d'un groupe, et reconnaît qui est entré par elles ;
+Le cœur en porte les règles (`packages/core/src/trousseau.ts` et `packages/core/src/entree-passkey.ts`, #944, conception #921), l'application les
+écrans (#927) : la passkey qui protège l'appareil y est donnée au premier lancement, à l'ouverture ou dans Synchronisation. La ligne de commande montre et radie les passkeys d'un groupe, et reconnaît qui est entré par elles ;
 elle n'en demande, n'en accepte et n'en dépose aucune.
 
 Un appareil neuf entre sans autre appareil ouvert et sans approbation, avec une passkey que le groupe a pour membre. Un **trousseau**, déposé au

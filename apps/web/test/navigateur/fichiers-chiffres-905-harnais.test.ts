@@ -78,8 +78,9 @@ describe.skipIf(!navigateur)('#905 · le fichier chiffré, dans le navigateur', 
     await b!.click();
   }
   /** Protège par ce bouton de l'écran de la passkey ; rend le code reçu. */
-  async function proteger(p: Page, bouton: 'Créer ma passkey' | 'Choisir une passkey déjà faite pour Tirelire'): Promise<string> {
+  async function proteger(p: Page, bouton: 'Créer ma passkey' | 'Prendre ma passkey sans rien demander au relais'): Promise<string> {
     await titre(p, 'Protégez Tirelire sur cet appareil');
+    if (bouton !== 'Créer ma passkey') await presser(p, 'J’ai déjà Tirelire ailleurs');
     await presser(p, bouton);
     await titre(p, 'Gardez votre code de secours');
     const code = await p.$eval('main .code', (e) => e.textContent!.trim());
@@ -139,7 +140,7 @@ describe.skipIf(!navigateur)('#905 · le fichier chiffré, dans le navigateur', 
     expect(new TextDecoder().decode(octets.slice(0, 15))).toBe('SQLite format 3');
 
     await commeNeuf(p);
-    expect(await proteger(p, 'Choisir une passkey déjà faite pour Tirelire')).not.toBe(code);
+    expect(await proteger(p, 'Prendre ma passkey sans rien demander au relais')).not.toBe(code);
     await reglages(p);
     const requetes = await noterLesRequetes(p);
     await presser(p, 'Enregistrer une copie');

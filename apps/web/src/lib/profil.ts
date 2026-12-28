@@ -259,10 +259,25 @@ export function delaiDe(profil: Profil): Delai {
 }
 
 /** Garde ce délai ; ce qu'une version plus récente aurait réglé d'autre reste. Refusé par le navigateur, l'ancien vaut. */
-export async function garderLeDelai(profil: Profil, delai: Delai): Promise<void> {
+export const garderLeDelai = (profil: Profil, delai: Delai): Promise<void> => garderLesReglages(profil, { delai });
+
+/** Ce qui se retient de la passkey de cette protection (#927) : une marque, neuve à chaque protection, et son nom chez le gestionnaire si Tirelire l'a créée. Rien de la passkey elle-même. */
+export interface PasskeyRetenue {
+  marque: string;
+  nom?: string;
+}
+
+export function passkeyRetenue(profil: Profil): PasskeyRetenue {
+  const { passkey } = reglagesDe(profil) as { passkey?: Partial<PasskeyRetenue> };
+  return { marque: typeof passkey?.marque === 'string' ? passkey.marque : '', ...(typeof passkey?.nom === 'string' && passkey.nom ? { nom: passkey.nom } : {}) };
+}
+
+export const retenirLaPasskey = (profil: Profil, passkey: PasskeyRetenue): Promise<void> => garderLesReglages(profil, { passkey });
+
+async function garderLesReglages(profil: Profil, neufsReglages: Record<string, unknown>): Promise<void> {
   const reglages = await transiger<unknown>('readwrite', profil, (magasin, { rendre }, manque) => {
     remettreLaCle(magasin, profil, manque);
-    const neufs = rangerSync(profil, JSON.stringify({ ...reglagesDe(profil), delai }));
+    const neufs = rangerSync(profil, JSON.stringify({ ...reglagesDe(profil), ...neufsReglages }));
     magasin.put(neufs, rangement(profil.id).reglages);
     rendre(neufs);
   });

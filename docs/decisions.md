@@ -447,6 +447,10 @@ Amendé le 27 décembre 2026 (#942) : le cœur n'a plus que cet échange, dans u
 d'un jeu relié avant — les dépôts qui attendent dans son salon, l'annonce qui le ferme, le fichier fermé avec sa clé — et de quoi reconnaître une
 application d'avant, pour dire de la mettre à jour (`docs/synchronisation.md`, « La mise à jour d'un jeu d'avant le groupe »).
 
+Amendé le 28 décembre 2026 (#927) : fait aussi, un appareil neuf entre par une passkey du groupe. Ce qui le lui permet, le trousseau, est déposé
+dans un salon à part, que seule la passkey fait retrouver, par le même contrat du relais, qui l'efface comme le reste (`docs/synchronisation.md`,
+« Entrer par une passkey »).
+
 Une seule invitation relie deux appareils par un relais, proposé à la première avec un avertissement ; l'échange
 passe par lui, et non par un direct mis en relation par le salon : une fois approuvé, qui rejoint a tout, même si l'autre s'est fermé.
 Sans relais, l'invitation porte l'offre du direct, et la réponse revient par un second code ou un texte. Un relais en
@@ -3450,11 +3454,11 @@ l'appareil est un choix de l'instance, gardé à côté du fichier : il ne sert 
 
 **Un groupe est fait d'appareils de confiance** (#921). Chaque instance a une identité, propre au jeu, dont le secret ne la
 quitte pas. Elle entre dans le groupe parce qu'un appareil de confiance l'approuve ; elle en sort quand un appareil de confiance
-la radie : la clé du jeu change, et ceux qui restent la reçoivent sans geste. Tous les appareils de confiance sont égaux. La liste du
+la radie : la clé du jeu change, et ceux qui restent la reçoivent sans geste. Elle entre aussi, sans qu'un autre appareil approuve, par une
+passkey que le groupe a pour membre (#927), et qui se radie de même. Tous les appareils de confiance sont égaux. La liste du
 groupe se tient à côté du fichier, chez chacun, jamais dans le jeu ni dans une copie ; elle ne sait pas si un appareil sert encore, elle
 dit son dernier passage connu. Approuver et radier se font dans l'application (#925) et par la ligne de commande (#941).
 
-- **Dette, la passkey** (#927) : entrer aussi par la passkey d'un membre du groupe, sans qu'un autre appareil approuve.
 - **Dette, les LLM** (#926) : un LLM sera du groupe, mais n'y fera entrer ni n'en radiera personne ; ce qu'il écrira entrera dans le jeu, et
   chaque appareil de confiance gardera 90 jours ce qu'il a remplacé, pour revenir en arrière (porteur, 27 décembre 2026). Le cœur en porte les
   règles (#924) ; ni l'application, ni la ligne de commande n'en font encore entrer.
@@ -3636,6 +3640,10 @@ l'ouverture se fait sur l'appareil, et le code n'y demande aucun réseau (D35).
 - **Plusieurs profils.** Un appareil peut en tenir plusieurs, qui ne se voient pas ; tant qu'il n'y en a qu'un,
   l'application n'en parle pas (I4). Un profil tient de chaque jeu une seule instance ; deux profils qui tiennent le même
   jeu se synchronisent comme deux appareils (D100).
+- **Du secret de la passkey dérivent aussi** un salon au relais et de quoi fermer ce qui y est déposé, le trousseau, pour faire
+  entrer un appareil neuf dans les jeux dont elle est membre (D100, #927). Le nom de ce salon, et des clés publiques qui en
+  viennent aussi, en partent ; le secret, jamais, et rien de ce qui part n'ouvre un appareil ni un fichier. Le code de secours
+  ne fait entrer nulle part.
 - **La clé d'un jeu ne chiffre pas ce que l'appareil garde** : elle sert aux échanges, se partage et se change (D100).
   Celle du profil ne se partage pas : deux profils qui tiennent le même jeu ne s'ouvrent pas l'un l'autre.
 - **Un fichier que l'utilisateur enregistre**, jeu de données ou budget JSON, est chiffré aussi, avec une clé propre au
@@ -3663,8 +3671,11 @@ refait dans Réglages (#906).
 Un appareil s'approuve et se radie (#925), et chacun de ces deux gestes se confirme par la passkey ou le code
 du profil, à chaque fois et sur l'appareil : cela protège d'un appareil laissé ouvert.
 
+La passkey qui protège l'appareil devient membre de chaque jeu relié à un relais, et fait entrer un appareil neuf sans approbation ; elle se
+radie comme un appareil, et radier un appareil demande s'il peut encore en donner une (#927).
+
 **Reste dû** : autoriser et radier un LLM comme tel, et revenir en arrière (#926) : jusque-là, un LLM lit un fichier en clair, que l'application
-n'enregistre plus, ou entre approuvé comme un appareil, avec un fichier de la ligne de commande ; entrer par la passkey d'un membre, et la radier (#927). Le deuxième profil vient avec les versions d'U6 à U8 (#300).
+n'enregistre plus, ou entre approuvé comme un appareil, avec un fichier de la ligne de commande. Le deuxième profil vient avec les versions d'U6 à U8 (#300).
 
 ### D101 · Un rapport suit un modèle, qui est une donnée
 

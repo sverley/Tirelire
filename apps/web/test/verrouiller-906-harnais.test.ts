@@ -285,7 +285,7 @@ describe('[niveau 0] I7 · #906 · la protection refaite, les anciens n’ouvren
     categorie('vacances');
     await app.ecrireMaintenant();
     await retenu();
-    const garder = () => instantane().base.filter(([c]) => !/\/(cle|fichiers)$/.test(String(c)));
+    const garder = () => instantane().base.filter(([c]) => !/\/(cle|fichiers|reglages)$/.test(String(c)));
     await reglages();
     const avant = garder();
     await appuyerIci('Refaire la protection…');

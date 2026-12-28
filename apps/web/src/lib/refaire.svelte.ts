@@ -12,7 +12,7 @@ import { dire, SecretsNeufs } from './secretsNeufs.svelte';
 interface Application {
   /** Relit la protection que l'appareil garde, et la rend. */
   protectionGardee(): Promise<unknown>;
-  refaireLaProtection(secrets: ProfileSecrets, depart: unknown): Promise<void>;
+  refaireLaProtection(secrets: ProfileSecrets, depart: unknown, nomDeLaPasskey?: string): Promise<void>;
 }
 
 export class Refaire extends SecretsNeufs<'protection'> {
@@ -52,7 +52,7 @@ export class Refaire extends SecretsNeufs<'protection'> {
     return this.faire('protection', async () => {
       const { nom, code } = this;
       try {
-        await this.app.refaireLaProtection(this.secrets, this.depart);
+        await this.app.refaireLaProtection(this.secrets, this.depart, this.nomDeLaPasskey);
       } catch (err) {
         if (!(err instanceof ProtectionRefaite)) throw err;
         this.renoncer();

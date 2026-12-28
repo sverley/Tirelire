@@ -81,8 +81,10 @@ export interface GroupStanding {
   /** Qui l'a radiée, ou qui l'avait fait entrer : son `id`, et son nom s'il est connu. */
   by?: string;
   name?: string;
-  /** Ce qui s'en dit. */
+  /** Ce qui s'en dit ; l'approbation y est la voie du retour. */
   text: string;
+  /** L'autre voie, si le groupe compte une passkey : à dire là où l'on peut en demander une (#927). */
+  passkeyText?: string;
 }
 type SortGarde = Pick<GroupStanding, 'status' | 'by' | 'name'>;
 
@@ -102,11 +104,14 @@ function texteDuSort(store: LedgerStore, { status, name }: SortGarde): string {
   }
 }
 
+/** Par une passkey du groupe, l'instance y rentre sans approbation (#944), avec ce qu'elle a écrit. */
+const PAR_UNE_PASSKEY = 'Ou donnez une passkey de ce groupe : cet appareil y rentre sans approbation, et ce que vous y avez saisi vient avec lui.';
+
 /** Ce qui tient l'instance hors du groupe dont elle garde la liste ; rien si elle en est. */
 export function groupStanding(store: LedgerStore): GroupStanding | undefined {
   const list = memberList(store);
   if (!list) return undefined;
-  const dit = (s: SortGarde): GroupStanding => ({ ...s, text: texteDuSort(store, s) });
+  const dit = (s: SortGarde): GroupStanding => ({ ...s, text: texteDuSort(store, s), ...(list.members.some((m) => m.kind === KIND_PASSKEY) ? { passkeyText: PAR_UNE_PASSKEY } : {}) });
   const garde = lire<SortGarde>(store, CLE_SORT_DU_GROUPE);
   const { id } = instanceIdentity(store);
   const radiation = list.removed.find((r) => r.id === id);
