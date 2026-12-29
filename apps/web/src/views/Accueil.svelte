@@ -65,7 +65,7 @@
   {#if banque?.attention.length}
     <div class="card warn" role="status" data-accueil="banque-attend">
       {#each banque.attention as a (a.text)}<p>{a.text}</p>{/each}
-      <div class="actions"><button class="btn small primary" onclick={() => { window.scrollTo(0, 0); app.go('bank'); }}>Lire la banque</button></div>
+      <div class="actions"><button class="btn small primary" onclick={() => { window.scrollTo(0, 0); app.go('bank'); }}>Ouvrir « Lire la banque »</button></div>
     </div>
   {/if}
   {#if aFaire.length}

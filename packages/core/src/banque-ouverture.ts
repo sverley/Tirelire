@@ -298,7 +298,7 @@ function direLArrivee(a: Arrivee, ledger: Ledger, nom: (id: Id) => string): { ti
   return {
     title: `${total === 1 ? 'Une opération nouvelle' : `${total} opérations nouvelles`} de la banque`,
     lines: [
-      a.first === a.last ? `Lue le ${quand(a.last)}, à l’ouverture de Tirelire.` : `Lues à l’ouverture de Tirelire, du ${quand(a.first)} au ${quand(a.last)}.`,
+      a.first === a.last ? `Lecture du ${quand(a.last)}, à l’ouverture de Tirelire.` : `Lectures à l’ouverture de Tirelire, du ${quand(a.first)} au ${quand(a.last)}.`,
       ...a.accounts.map((x) => `${nom(x.accountId)} : ${nouvelles(x.count)}.`),
       ...(attendent ? [`${attendent === 1 ? 'Une ressemble à une opération déjà là et attend' : `${attendent} ressemblent à une opération déjà là et attendent`} votre réponse, dans Opérations : d’ici là, les deux comptent.`] : []),
       ...(a.unreadable.length ? [illisible(a.unreadable.length, a.unreadable.map((u) => u.reason))] : []),
