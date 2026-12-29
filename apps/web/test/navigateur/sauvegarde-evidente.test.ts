@@ -477,7 +477,8 @@ function signauxDansLaPage(clic: string | null): Array<{ texte: string; commande
     return t(c.textContent);
   };
   const parle = (s: string) => /sauvegard/i.test(s) || (/effac/i.test(s) && /navigateur/i.test(s));
-  const blocs = [...(document.querySelector('main')?.children ?? [])].filter((e) => visible(e) && parle(horsCommandes(e)));
+  // À plusieurs signaux (#994), ceux du panneau, quand il est ouvert.
+  const blocs = [...(document.querySelector('main .signaux-corps') ?? document.querySelector('main'))!.children].filter((e) => visible(e) && parle(horsCommandes(e)));
   const lus = blocs.map((b) => ({ b, commandes: [...b.querySelectorAll<HTMLElement>(COMMANDE)].filter(visible) }));
   if (clic !== null) lus[0]?.commandes.find((c) => t(c.textContent) === clic)?.click();
   return lus.map(({ b, commandes }) => ({ texte: (b as HTMLElement).innerText, commandes: commandes.map((c) => t(c.textContent)) }));
@@ -499,6 +500,10 @@ async function lireLAccueil(i: Instance, où: string, attendu: boolean, fermés 
     signaux = await i.page.evaluate(signauxDansLaPage, null);
   }
   if (!fermés && signaux.length) {
+    await i.page.evaluate(() => {
+      if (!document.querySelector('main dialog')) document.querySelector<HTMLElement>('main .signaux-ligne')?.click();
+    });
+    await pause(100);
     await i.page.evaluate(() => document.querySelectorAll<HTMLElement>('main .signal-titre[aria-expanded="false"]').forEach((b) => b.click()));
     await pause(100);
     signaux = await i.page.evaluate(signauxDansLaPage, null);

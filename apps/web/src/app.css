@@ -127,6 +127,17 @@ html:has(.ouvrir-copilote) { --copilote-hauteur: 60px; }
 .signal-detail { border-top: 1px dashed var(--line); margin-top: 4px; padding: 8px 0 4px; font-size: 13px; }
 .signal-detail p { margin: 0 0 6px; }
 .signal-detail .actions { margin: 8px 0 0; }
+/* À plusieurs, la ligne des signaux (#994), d'au plus 56 px à 375 px, et le panneau, par-dessus l'écran : il ne
+   déplace rien ; son titre et « Fermer » restent, et les signaux défilent dessous. */
+.signaux-ligne { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; font-size: 13px; line-height: 1.3; color: inherit; text-align: left; cursor: pointer; }
+.signaux-ligne > strong { flex: 1; min-width: 0; }
+.signaux-repere { flex: none; font-size: 20px; }
+.signaux-panneau[open] { display: flex; flex-direction: column; }
+.signaux-panneau { position: fixed; inset: 0; margin: auto; width: min(560px, 100% - 16px); height: fit-content; max-height: calc(100% - 16px); padding: 0; border: 1px solid var(--line-strong); border-radius: 12px; background: var(--bg); color: var(--ink); overflow: hidden; z-index: 10; }
+.signaux-panneau::backdrop { background: rgb(0 0 0 / 0.45); }
+.signaux-tete { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 8px; border-bottom: 1px solid var(--line); }
+.signaux-tete h2 { margin: 0; }
+.signaux-corps { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 8px 0; }
 .row { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .row:last-child { border-bottom: 0; }
 /* `min-width: 0` autorise la compression, `overflow-wrap: anywhere` la rend effective : sans lui

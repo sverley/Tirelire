@@ -212,8 +212,14 @@ export const t = (e?: Element | null): string => (e?.textContent ?? '').replace(
 export const tous = <E extends Element = HTMLElement>(selecteur: string, dans: ParentNode = document): E[] => [...dans.querySelectorAll<E>(selecteur)];
 
 /** Le projet tel que le dépôt le relit : ce que l'application a enregistré. */
-/** Ouvre chaque signal du haut de l'écran encore fermé (#279) : son détail se lit ensuite. */
+/** À plusieurs signaux (#994), ouvre le panneau qui les montre, s'il ne l'est pas ; avec un seul ou aucun, rien. */
+export async function ouvrirLePanneau(): Promise<void> {
+  if (!document.querySelector('main dialog')) document.querySelector<HTMLButtonElement>('main .signaux-ligne')?.click();
+  await rendu();
+}
+/** Ouvre chaque signal du haut de l'écran encore fermé (#279), dans le panneau s'il le faut : son détail se lit ensuite. */
 export async function ouvrirLesSignaux(): Promise<void> {
+  await ouvrirLePanneau();
   for (const b of tous<HTMLButtonElement>('main .signal-titre[aria-expanded="false"]')) b.click();
   await rendu();
 }
