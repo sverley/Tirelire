@@ -8,7 +8,7 @@ import {
   assistantChanges, currentInvitation, entryRequestText, exportBundle, LLM_AS_DEVICE_WARNING, LLM_WARNINGS, makeBundleFile, readEntryInvitation, readEntryReply, receiveBundleFile, requestEntry, sealMessage,
   inviteThroughRelay, serveEntryThroughRelay, type LedgerStore,
 } from '@tirelire/core';
-import { app, attendre, rendu, rouvrirLApplication, t, tous } from './ecran';
+import { app, attendre, ouvrirLePanneau, rendu, rouvrirLApplication, t, tous } from './ecran';
 import { approuverIci, bouton, confirmer, inviterPar, lire, montree, nombre, ouvrir, page, presser, remplir, valeur, vienne } from './groupeDEssai';
 import { autoriser, carte, llmEntre, nomIci, planMontre, synchroniser } from './llmDEssai';
 import { approuver, demander, ecrire, faireEntrer, neuf, relais, RELAIS, sync } from './salonDEssai';
@@ -154,6 +154,7 @@ describe('[niveau 2] #926 · autoriser, voir et défaire, à l’écran : les au
     expect(nomIci('fausse')).toBeUndefined();
     app.go('plan');
     await rendu();
+    await ouvrirLePanneau();
     expect(page()).toContain('Des lignes d’un LLM sont écartées');
     app.go('sync');
     await rendu();
