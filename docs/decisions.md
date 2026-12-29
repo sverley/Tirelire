@@ -3540,6 +3540,12 @@ interne. Gardé dans le geste, il prend la catégorie du geste, classe sans verr
 la même écriture, puis les automatismes se rejouent. Une sélection qui se propose se dit en clair — ce que le libellé
 contient, le compte, le sens —, sans expression régulière.
 
+Amendé le 29 décembre 2026 (#992) : les opérations qui fondent proposent aussi leur catégorie au classement d'une
+opération sans ventilation de leur groupe, et de ses non traitées réunies. La catégorie que portent le plus d'entre
+elles, chacune en une seule ligne de ventilation, se propose dès qu'une seule la porte, si aucune autre n'est portée
+par autant. Elle ne classe rien : l'utilisateur la prend d'un geste ou en choisit une autre. À défaut, la catégorie de
+la banque se propose de même (D102) ; un automatisme proposé n'apprend toujours ni de l'une ni de l'autre.
+
 **Ce qu'il fait.** Il classe sans verrouiller (D22, D23), dans la catégorie, et dans la tirelire quand
 toutes les opérations qui le fondent portent la même ; sinon, celle de la catégorie s'applique (D32).
 « Garder » l'enregistre tel quel, au dernier rang : les automatismes existants l'emportent sur lui.
@@ -3890,6 +3896,12 @@ rien ne se crée.
 **La proposition du panneau.** Une opération sans ventilation propose la catégorie de l'application que
 nomme la sous-catégorie de la source, sinon celle que nomme sa catégorie. L'accepter écrit aussitôt
 (D97) ce qu'écrirait le choix de cette catégorie dans la liste, et verrouille (D22).
+
+Amendé le 29 décembre 2026 (#992 ; porteur : « Oui, comme simple proposition ») : la proposition vaut aussi pour un
+groupe d'opérations semblables (D99), quand toutes ses non traitées qui portent une catégorie de la source nomment la
+même catégorie de l'application. Elle reste une proposition : le panneau du groupe s'ouvre sur elle, l'utilisateur la
+prend par le geste du groupe ou en choisit une autre, et rien ne s'écrit avant. Pour une opération comme pour un
+groupe, elle ne paraît qu'à défaut d'une catégorie proposée d'après les opérations classées à la main (D99).
 
 ### D103 · Le copilote : un LLM que l'utilisateur renseigne, qui lit le moteur et propose
 
