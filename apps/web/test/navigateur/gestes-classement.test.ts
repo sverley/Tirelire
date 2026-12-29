@@ -16,7 +16,11 @@
  *
  * **Indépendant de l'état de l'exemple.** Chaque mesure part d'une opération que le harnais remet
  * lui-même à zéro (bouton « Tout remettre à zéro »), pour mesurer un vrai classement et non une
- * correction. La sous-catégorie est créée par l'interface : l'exemple n'en porte aucune.
+ * correction. La sous-catégorie est créée par l'interface.
+ *
+ * **Sans, puis avec des semblables non traitées** (#991) : chaque cas se mesure sur la non traitée
+ * « CARTE RESTAURANT EN FAMILLE » de l'exemple, dont aucune semblable n'attend, puis sur l'une de ses deux
+ * « CARTE PHARMACIE » : automatiser y coûte la case en plus, et classe l'autre du même geste.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserContext, Page } from 'puppeteer-core';
@@ -41,6 +45,8 @@ interface Mesure {
   cas: Cas;
   gestes: string[];
   classée: boolean;
+  /** Les semblables non traitées qu'un classement automatisé doit classer du même geste (#991). */
+  semblablesClassées: boolean;
   catégorie: string;
   automatismesAvant: number;
   automatismesAprès: number;
@@ -62,6 +68,7 @@ function vérifierUneMesure(m: Mesure) {
     expect
       .soft(m.automatismesAprès - m.automatismesAvant, `${où} : aucun automatisme créé pour les opérations semblables`)
       .toBe(1);
+    expect.soft(m.semblablesClassées, `${où} : une semblable présente n'est pas classée`).toBe(true);
   }
 }
 
@@ -79,6 +86,7 @@ describe('[niveau 1] I6 · harnais du registre', () => {
       cas: 'automatiser les semblables',
       gestes: ['ouvrir la ligne', 'déplier la ventilation', 'choisir la catégorie', 'cocher un automatisme', 'Enregistrer'],
       classée: true,
+      semblablesClassées: true,
       catégorie: 'Alimentation',
       automatismesAvant: 2,
       automatismesAprès: 2,
@@ -116,44 +124,47 @@ async function filtrer(page: Page, libellé: string) {
   throw new Error(`filtre « ${libellé} » introuvable sur l'écran Opérations — écran vu : ${vu}`);
 }
 
-/**
- * Les opérations affichées, avec leur signe. Une ligne d'opération se reconnaît à sa case à cocher :
- * la carte « Recherche » porte elle aussi un bouton de libellé, et n'est pas une opération.
- */
-const listées = (page: Page) =>
-  page.evaluate(() =>
-    [...document.querySelectorAll('main .card .row')]
-      .filter((r) => r.querySelector(':scope > label.cocher'))
-      .map((r) => ({
-        libellé: (r.querySelector(':scope > button.label strong')?.textContent ?? '').trim(),
-        dépense: !r.querySelector(':scope > .num.pos'),
-      })),
-  );
+/** Les opérations non traitées de ce libellé, réunies en un groupe (#990) ou seules. */
+const nonTraitées = (page: Page, libellé: string) =>
+  page.evaluate(async (l: string) => {
+    const seules = [...document.querySelectorAll('main [data-operation]')]
+      .filter((r) => (r.querySelector(':scope > button.label strong')?.textContent ?? '').trim() === l)
+      .map((r) => r.getAttribute('data-operation')!);
+    if (seules.length) return seules;
+    for (const g of [...document.querySelectorAll<HTMLButtonElement>('main .ligne-groupe')]) {
+      g.click();
+      await new Promise((fin) => setTimeout(fin, 100));
+      const membres = [...document.querySelectorAll('main .panneau-groupe .membre')]
+        .filter((m) => (m.querySelector('.ouvrir-operation')?.textContent ?? '').trim() === l)
+        .map((m) => m.getAttribute('data-membre')!);
+      g.click();
+      await new Promise((fin) => setTimeout(fin, 100));
+      if (membres.length) return membres;
+    }
+    return [];
+  }, libellé);
 
 /** Ouvre la ligne d'une opération : c'est le premier geste de toute mesure. */
-async function ouvrirLaLigne(page: Page, libellé: string) {
-  const ouvert = await page.evaluate((l: string) => {
-    const r = [...document.querySelectorAll('main .card .row')]
-      .filter((x) => x.querySelector(':scope > label.cocher'))
-      .find((x) => (x.querySelector(':scope > button.label strong')?.textContent ?? '').trim() === l);
-    const b = r?.querySelector(':scope > button.label') as HTMLButtonElement | undefined;
+async function ouvrirLaLigne(page: Page, id: string) {
+  const ouvert = await page.evaluate((id: string) => {
+    const b = document.querySelector<HTMLButtonElement>(`main [data-operation="${id}"] > button.label`);
     b?.click();
     return !!b;
-  }, libellé);
+  }, id);
   await pause(200);
   if (ouvert) return true;
   // Réunie à des semblables (#990), l'opération se mesure depuis son groupe ouvert : le geste qui l'ouvre est son libellé.
   const groupes = await page.evaluate(() => document.querySelectorAll('main .ligne-groupe').length);
   for (let i = 0; i < groupes; i++) {
     const trouvée = await page.evaluate(
-      async ({ l, i }: { l: string; i: number }) => {
+      async ({ id, i }: { id: string; i: number }) => {
         (document.querySelectorAll('main .ligne-groupe')[i] as HTMLButtonElement).click();
         await new Promise((fin) => setTimeout(fin, 100));
-        const b = [...document.querySelectorAll<HTMLButtonElement>('main .panneau-groupe .ouvrir-operation')].find((x) => (x.textContent ?? '').trim() === l);
+        const b = document.querySelector<HTMLButtonElement>(`main .panneau-groupe [data-membre="${id}"] .ouvrir-operation`);
         b?.click();
         return !!b;
       },
-      { l: libellé, i },
+      { id, i },
     );
     await pause(200);
     if (trouvée) return true;
@@ -162,9 +173,9 @@ async function ouvrirLaLigne(page: Page, libellé: string) {
 }
 
 /** Remet une opération à zéro : mise en place, pour mesurer un classement et non une correction. */
-async function remettreÀZéro(page: Page, libellé: string) {
+async function remettreÀZéro(page: Page, id: string) {
   await filtrer(page, 'Toutes');
-  if (!(await ouvrirLaLigne(page, libellé))) throw new Error(`opération « ${libellé} » introuvable`);
+  if (!(await ouvrirLaLigne(page, id))) throw new Error(`opération ${id} introuvable`);
   await page.evaluate(() => {
     const f = document.querySelector('form.edit');
     const bouton = (t: string) =>
@@ -201,7 +212,9 @@ const catégoriesProposées = (page: Page) =>
 
 interface Consigne {
   cas: Cas;
-  libellé: string;
+  id: string;
+  /** Ses semblables non traitées, remises à zéro avec elle. */
+  semblables: string[];
   catégorie: string;
   automatiser: boolean;
 }
@@ -214,7 +227,7 @@ async function mesurer(page: Page, c: Consigne): Promise<Mesure> {
   const automatismesAvant = c.automatiser ? await automatismes(page) : 0;
   const gestes: string[] = [];
 
-  if (await ouvrirLaLigne(page, c.libellé)) gestes.push(`ouvrir « ${c.libellé} »`);
+  if (await ouvrirLaLigne(page, c.id)) gestes.push('ouvrir l’opération');
 
   const choisie = await page.evaluate((nom: string) => {
     const f = document.querySelector('form.edit');
@@ -230,15 +243,23 @@ async function mesurer(page: Page, c: Consigne): Promise<Mesure> {
   await pause(150);
 
   if (c.automatiser) {
-    const cochée = await page.evaluate(() => {
-      const f = document.querySelector('form.edit');
-      const l = [...(f?.querySelectorAll('label') ?? [])].find((x) => (x.textContent ?? '').includes('Créer un automatisme'));
-      const i = l?.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
-      if (!i) return false;
-      i.click();
-      return i.checked;
+    // Avec des semblables non traitées, la case de la proposition, puis son bouton ; sans elles, le bouton seul (#991).
+    if (c.semblables.length) {
+      const cochée = await page.evaluate(() => {
+        const i = document.querySelector<HTMLInputElement>('main .semblables label.check input');
+        i?.click();
+        return !!i?.checked;
+      });
+      if (cochée) gestes.push('cocher « Classer de même les prochaines opérations semblables »');
+      await pause(150);
+    }
+    const bouton = await page.evaluate(() => {
+      const b = document.querySelector<HTMLButtonElement>('main .semblables > button.primary');
+      if (!b || b.disabled) return '';
+      b.click();
+      return (b.textContent ?? '').trim();
     });
-    if (cochée) gestes.push('cocher « Créer un automatisme »');
+    if (bouton) gestes.push(`« ${bouton} »`);
     await pause(150);
   }
 
@@ -246,21 +267,23 @@ async function mesurer(page: Page, c: Consigne): Promise<Mesure> {
   await pause(400);
 
   await filtrer(page, 'Toutes');
-  const classée = await page.evaluate(
-    ({ l, cat }: { l: string; cat: string }) => {
-      const r = [...document.querySelectorAll('main .card .row')]
-        .filter((x) => x.querySelector(':scope > label.cocher'))
-        .find((x) => (x.querySelector(':scope > button.label strong')?.textContent ?? '').trim() === l);
-      return (r?.querySelector(':scope > button.label .sub')?.textContent ?? '').includes(cat);
-    },
-    { l: c.libellé, cat: c.catégorie },
+  const portent = await page.evaluate(
+    ({ ids, cat }: { ids: string[]; cat: string }) =>
+      ids.map((id) => (document.querySelector(`main [data-operation="${id}"] > button.label .sub`)?.textContent ?? '').includes(cat)),
+    { ids: [c.id, ...c.semblables], cat: c.catégorie },
   );
+  // Hors mesure : un panneau resté ouvert se refermerait au premier geste de la suivante.
+  await page.evaluate(() => {
+    const f = document.querySelector('form.edit');
+    ([...(f?.querySelectorAll('button') ?? [])] as HTMLButtonElement[]).find((x) => (x.textContent ?? '').trim() === 'Fermer')?.click();
+  });
   await filtrer(page, 'Non traitées');
 
   return {
     cas: c.cas,
     gestes,
-    classée,
+    classée: portent[0]!,
+    semblablesClassées: portent.slice(1).every(Boolean),
     catégorie: c.catégorie,
     automatismesAvant,
     automatismesAprès: c.automatiser ? await automatismes(page) : 0,
@@ -273,7 +296,7 @@ describe('[niveau 1] I6 · harnais du registre', () => {
     let site: Site;
     let contexte: BrowserContext;
     let page: Page;
-    const mesures = new Map<Cas, Mesure>();
+    const mesures: Mesure[] = [];
 
     beforeAll(async () => {
       site = await ouvrirLeSite();
@@ -289,7 +312,7 @@ describe('[niveau 1] I6 · harnais du registre', () => {
       });
       await page.waitForFunction(() => [...document.querySelectorAll('h2')].some((h) => h.textContent === 'Tirelires'));
 
-      // L'exemple ne porte aucune sous-catégorie : le harnais en crée une par l'interface.
+      // Une sous-catégorie de mesure, créée par l'interface.
       await allerÀ(page, 'Plus');
       await page.evaluate(() => {
         const b = [...document.querySelectorAll('main button')].find((x) => (x.textContent ?? '').startsWith('Catégories'));
@@ -326,14 +349,13 @@ describe('[niveau 1] I6 · harnais du registre', () => {
       await pause(400);
 
       await allerÀ(page, 'Opérations');
-      await filtrer(page, 'Toutes');
-      const dépenses = (await listées(page)).filter((o) => o.dépense).map((o) => o.libellé);
       await filtrer(page, 'Non traitées');
-      if (dépenses.length < 3) throw new Error(`l'exemple ne contient que ${dépenses.length} dépense(s) : mesure impossible`);
+      const [seule] = await nonTraitées(page, 'CARTE RESTAURANT EN FAMILLE');
+      const [accompagnée, ...semblables] = await nonTraitées(page, 'CARTE PHARMACIE');
+      if (!seule || !accompagnée || !semblables.length) throw new Error('l’exemple ne porte plus les non traitées de la mesure');
 
       // Une catégorie principale de l'exemple, choisie dans la liste que le panneau propose lui-même.
-      await remettreÀZéro(page, dépenses[0]!);
-      await ouvrirLaLigne(page, dépenses[0]!);
+      await ouvrirLaLigne(page, seule);
       const proposées = await catégoriesProposées(page);
       const principale = proposées.find((c) => c !== sousCatégorie);
       if (!principale) throw new Error('aucune catégorie proposée par le panneau de ventilation');
@@ -346,20 +368,17 @@ describe('[niveau 1] I6 · harnais du registre', () => {
       });
       await pause(200);
 
-      const consignes: Consigne[] = [
-        { cas: 'catégoriser', libellé: dépenses[0]!, catégorie: principale, automatiser: false },
-        { cas: 'catégoriser avec une sous-catégorie', libellé: dépenses[1]!, catégorie: sousCatégorie, automatiser: false },
-        { cas: 'automatiser les semblables', libellé: dépenses[2]!, catégorie: principale, automatiser: true },
-        {
-          cas: 'automatiser les semblables avec une sous-catégorie',
-          libellé: dépenses[0]!,
-          catégorie: sousCatégorie,
-          automatiser: true,
-        },
-      ];
-      for (const c of consignes) {
-        await remettreÀZéro(page, c.libellé);
-        mesures.set(c.cas, await mesurer(page, c));
+      for (const op of [{ id: seule, semblables: [] }, { id: accompagnée, semblables }]) {
+        const consignes: Consigne[] = [
+          { ...op, cas: 'catégoriser', catégorie: principale, automatiser: false },
+          { ...op, cas: 'catégoriser avec une sous-catégorie', catégorie: sousCatégorie, automatiser: false },
+          { ...op, cas: 'automatiser les semblables', catégorie: principale, automatiser: true },
+          { ...op, cas: 'automatiser les semblables avec une sous-catégorie', catégorie: sousCatégorie, automatiser: true },
+        ];
+        for (const c of consignes) {
+          for (const id of [c.id, ...c.semblables]) await remettreÀZéro(page, id);
+          mesures.push(await mesurer(page, c));
+        }
       }
     }, 300_000);
 
@@ -370,10 +389,12 @@ describe('[niveau 1] I6 · harnais du registre', () => {
 
     it('gestes de classement · catégoriser une opération, puis toutes les semblables', () => {
       for (const cas of Object.keys(VISÉE) as Cas[]) {
-        const m = mesures.get(cas);
-        expect(m, `le cas « ${cas} » n’a pas été mesuré`).toBeDefined();
-        console.log(`[gestes] ${cas} : ${m!.gestes.length} (visée ${VISÉE[cas]}, seuil ${seuil(VISÉE[cas])}) — ${m!.gestes.join(' → ')}`);
-        vérifierUneMesure(m!);
+        const deux = mesures.filter((m) => m.cas === cas);
+        expect(deux, `le cas « ${cas} » n’a pas été mesuré sans et avec des semblables`).toHaveLength(2);
+        for (const m of deux) {
+          console.log(`[gestes] ${cas} : ${m.gestes.length} (visée ${VISÉE[cas]}, seuil ${seuil(VISÉE[cas])}) — ${m.gestes.join(' → ')}`);
+          vérifierUneMesure(m);
+        }
       }
     }, 60_000);
   });

@@ -80,22 +80,20 @@ async function importerEtClasser() {
   expect(await cliquerExactement('Enregistrer')).toBe(true);
   expect(alive(projet().categories).find((c) => c.name === 'Salaire')!.nature).toBe('income');
 
-  // Un achat, dans une catégorie créée sur place, avec un automatisme né de la case du panneau.
+  // Un achat, dans une catégorie créée sur place, avec un automatisme gardé en classant de même sa semblable (#991).
   await ouvrirLOperation(operations().find((o) => o.amount === -8540)!.id);
   await saisirQuiCommence('Nouvelle catégorie', 'Épicerie');
   expect(await cliquerExactement('Enregistrer')).toBe(true);
-  // Classée, elle a quitté « Non traitées » : « Toutes » la rend, et son panneau offre la case.
-  await saisir(tous<HTMLSelectElement>('main select').find((x) => [...x.options].some((o) => o.value === 'all'))!, 'all');
-  await ouvrirLOperation(operations().find((o) => o.amount === -8540 && o.state !== 'untreated')!.id);
-  await presser(tous('main form.edit label.check').find((l) => t(l).startsWith('Créer un automatisme'))!.querySelector('input')!);
-  await rendu();
+  // Son panneau reste ouvert sur l'autre achat, que le geste classe avec l'automatisme.
+  await presser(tous('main form.edit label.check').find((l) => t(l).startsWith('Classer de même les prochaines'))!.querySelector('input')!);
+  expect(await cliquerExactement('Classer l’opération')).toBe(true);
   expect(alive(projet().automations)).toHaveLength(1);
+  expect(classees('Épicerie')).toBe(2);
 
-  // Le second relevé : l'automatisme classe son achat, et celui du premier relevé qui ne l'était pas : la case
-  // vaut « pour les prochaines opérations semblables », et s'applique à tout ce qui n'est pas traité à l'import.
+  // Le second relevé : l'automatisme classe son achat ; ceux du premier l'étaient déjà.
   await allerA('Import');
   await importer(SECOND, 1);
-  expect(t(rangee('Classées par un automatisme')?.querySelector('.num'))).toBe('2');
+  expect(t(rangee('Classées par un automatisme')?.querySelector('.num'))).toBe('1');
   expect(classees('Épicerie')).toBe(3);
 }
 
