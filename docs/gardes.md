@@ -915,7 +915,8 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
 - **Harnais** · `apps/web/test/navigateur/stockage-persistant.test.ts` — à chaque ouverture où
   les données ne sont pas persistantes, l'application demande au navigateur de les garder, sans
   geste ; elle distingue accordée, refusée et impossible, et le dit dans Réglages ; refusée ou
-  impossible, l'accueil le signale sans rien bloquer et mène en un geste à une copie du fichier ;
+  impossible, l'accueil le signale sans rien bloquer, par son titre, et mène à une copie du fichier en
+  un geste, deux quand d'autres signaux sont présents ;
   accordée, le signal disparaît ; la demande ne touche pas aux données déjà écrites (#42).
   Témoin rouge : « témoin rouge · une ouverture qui ne demande pas au navigateur de garder les données »
 - **Harnais** · `apps/web/test/navigateur/une-seule-page-593-harnais.test.ts`, `apps/web/test/une-seule-page-593-harnais.test.ts` — deux pages du même navigateur ne s'écrasent
@@ -979,9 +980,10 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packa
   sans le chercher ; exporter, vider le navigateur, réimporter le fichier : tout revient.
 - **Harnais** · `apps/web/test/navigateur/sauvegarde-evidente.test.ts` — Réglages et le signal de
   l'accueil disent la date de la dernière sauvegarde et celle de la dernière synchronisation, avec
-  son moyen, ou « jamais » ; l'accueil rappelle la sauvegarde à faire, en un seul signal qui ne bloque
-  rien et se masque ; un geste l'enregistre et la date aussitôt ; ces dates restent à l'instance, et
-  remplacer les données oublie la sauvegarde (#41).
+  son moyen, ou « jamais » ; l'accueil rappelle la sauvegarde à faire par un seul signal, dont le titre
+  se lit sans geste, qui ne bloque rien et se masque ; un geste, deux quand d'autres signaux sont
+  présents, l'enregistre et la date aussitôt ; ces dates restent à l'instance, et remplacer les données
+  oublie la sauvegarde (#41).
   Témoin rouge : « témoin rouge · des données jamais sauvegardées que l’accueil ne rappelle pas »
 - **Harnais** · `apps/web/test/protection-909-harnais.test.ts` — la copie de chaque jeu se propose, dite chiffrée, avant
   que protéger ne change rien ; l'écran verrouillé dit ce qui reste possible, passkey et code perdus, et n'efface
