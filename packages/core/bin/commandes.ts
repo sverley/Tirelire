@@ -269,6 +269,12 @@ import {
   bulkOccurrenceRefusalMessage,
   bulkOfferedFlows,
   bulkPreview,
+  classifySimilarGroup,
+  proposedSelection,
+  validateGroupClassification,
+  readSimilarGroups,
+  readSimilarTo,
+  selectionEnClair,
   categoryTirelire,
   checkOrderCorrection,
   countedLines,
@@ -4464,6 +4470,12 @@ async function propositionEssai(dossier: string): Promise<string> {
     writeEcriture(store, applyBulkAction(store.load(), ids, { categoryId: 'cat-alim', state: 'lock' }));
     return automationProposals(store.load()).find((p) => p.counterpart === 'EPICERIE ESSAI')!.key;
   });
+  return r!;
+}
+
+/** Pour le test de la table : l'exemple, et le groupe de ses opérations semblables. */
+async function semblablesEssai(dossier: string): Promise<string> {
+  const { r } = await exempleEssai(dossier, (_store, ledger) => readSimilarGroups(ledger).flatMap((e) => (e.kind === 'group' ? [e.key] : []))[0]!);
   return r!;
 }
 
@@ -8737,6 +8749,64 @@ export const COMMANDES: readonly Commande[] = [
         classified: r.proposal.wouldClassify.length,
         preview: r.changes.map((d) => ({ operationId: d.operation.id, label: d.operation.label, before: d.before.state, after: d.after.state })),
       };
+    }),
+  },
+  {
+    nom: 'operations-semblables',
+    portee: { dit: 'Les opérations non traitées, les semblables réunies' },
+    rend:
+      'les opérations non traitées, chacune une fois, dans l’ordre de la liste « Non traitées » de l’écran Opérations, dans « entries » (#989). Des opérations semblables — même compte, même sens, même contrepartie et même motif de paiement stable (D95) — dont au moins deux sont non traitées se lisent en une entrée « kind » group, à la place de la première : « key », ce qui désigne le groupe pour classer-semblables ; « accountId » ; « sense » (expense, income) ; « counterpart », la contrepartie, à défaut le motif de paiement ; « operations », ses non traitées, « count » leur nombre et « total » la somme de leurs montants, en centimes ; « automation », l’automatisme que le groupe propose pour les prochaines — « selection », sa sélection, et « says », la même en clair —, null s’il n’en propose pas. Toute autre opération se lit seule, « kind » single, dans « operation ». Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readSimilarGroups, proposedSelection, selectionEnClair],
+    lancer: lecture([], ({ ledger }) => ({ entries: readSimilarGroups(ledger) })),
+  },
+  {
+    nom: 'semblables',
+    portee: { dit: 'Les opérations non traitées semblables à une opération' },
+    rend:
+      'les opérations non traitées semblables à une opération vivante, quel que soit son état, elle exceptée (#989) : « operations », dans l’ordre de la liste « Non traitées », « count » leur nombre, « total » la somme de leurs montants en centimes ; « group », ce qui désigne le groupe pour classer-semblables (« key »), son compte, son sens, sa contrepartie et l’automatisme qu’il propose (« automation », avec sa sélection et sa phrase « says », null s’il n’en propose pas), null si l’opération n’est d’aucun groupe. Sans semblable, la liste est vide. Une opération inconnue ou supprimée : refusée en le disant. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, { forme: '--operation <id>', dit: 'l’opération' }],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readSimilarTo, proposedSelection, selectionEnClair],
+    lancer: lecture(['--operation'], ({ ledger }, lu) => {
+      const r = readSimilarTo(ledger, operationVivante(ledger, requis(lu, '--operation', 'l’opération')).id);
+      if (!r.ok) throw new Arret(1, r.message);
+      const { ok: _ok, ...lue } = r;
+      return lue;
+    }),
+  },
+  {
+    nom: 'classer-semblables',
+    portee: { dit: 'Classe d’un geste les opérations non traitées d’un groupe de semblables' },
+    rend:
+      'le geste qui classe un groupe d’opérations semblables (#989) : ses non traitées, moins celles que --retirer nomme, reçoivent la catégorie, la tirelire qu’elle propose (D32), et sont verrouillées (D22), comme par l’action groupée (D26). Avec --automatisme avec, l’automatisme que le groupe propose s’enregistre au dernier rang, avec pour action la catégorie et « Classer », et les automatismes se rejouent, le tout en une écriture. « classified » : les opérations qu’il classe, avant et après ; « automation » : l’automatisme (« rule »), sa sélection et sa phrase « says », null sans lui ; « others » : les autres opérations qui changent, les retirées comprises, avant et après. Refusé, sans rien écrire : un groupe qui n’existe pas ou plus, une catégorie inconnue ou supprimée, une opération retirée qui n’est pas une non traitée du groupe, « avec » quand le groupe ne propose pas d’automatisme, « sans » quand il ne reste rien à classer.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--groupe <key>', dit: 'le groupe, par la « key » que rendent operations-semblables et semblables' },
+      { forme: '--categorie <id>', dit: 'la catégorie à poser' },
+      { forme: '--retirer <id,id>', dit: 'les non traitées du groupe à ne pas classer par ce geste' },
+      { forme: '--automatisme avec|sans', dit: 'garder ou non l’automatisme que le groupe propose ; rien ne se choisit d’office' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, classifySimilarGroup, validateGroupClassification, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--groupe', await semblablesEssai(dossier), '--categorie', 'cat-courses', '--automatisme', 'avec'] },
+    lancer: geste(['--groupe', '--categorie', '--retirer', '--automatisme'], ({ store, ledger, lu }) => {
+      const automatisme = parmi(lu, '--automatisme', ['avec', 'sans'] as const);
+      if (!automatisme) throw new MalAppelee('Dites si l’automatisme proposé se garde : --automatisme avec ou --automatisme sans.');
+      vivants(ledger, lu, { '--categorie': 'categorie' });
+      const demande = {
+        key: requis(lu, '--groupe', 'le groupe'),
+        categoryId: requis(lu, '--categorie', 'la catégorie'),
+        excluded: listeIds(lu, '--retirer') ?? [],
+        withAutomation: automatisme === 'avec',
+      };
+      const vu = classifySimilarGroup(ledger, demande);
+      const r = vu.ok ? validateGroupClassification(store, demande, vu) : vu;
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      return { classified: r.classified, automation: r.automation, others: r.others };
     }),
   },
   {
