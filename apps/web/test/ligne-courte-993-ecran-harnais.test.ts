@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 /**
- * #993 — la ligne d'opération courte, points 1 à 3, côté écran sans navigateur, sur l'exemple (D108).
+ * Harnais d'audit de #993 à l'écran, sans navigateur : points 1 à 3 et 5, sur l'exemple (D108). Niveau 2 (où le geste
+ * s'offre, décision du porteur) et 3 (ce que la ligne garde). Les mesures sont dans `navigateur/ligne-courte-993-harnais`.
  */
 import { describe, expect, it } from 'vitest';
 import { allerA, app, cliquer, fixerLeJour, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
@@ -24,7 +25,7 @@ async function ouvrir(): Promise<void> {
   await allerA('Opérations');
 }
 
-describe('[niveau 4] #993 · la ligne d’opération courte', () => {
+describe('[niveau 2] #993 · la ligne d’opération courte', () => {
   it('points 1 à 3 — le geste de la ligne cochée seule, et lui seul ; rien ne s’écrit', async () => {
     await ouvrir();
     const avant = JSON.stringify(app.ledger);
