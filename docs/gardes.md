@@ -463,7 +463,7 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   réglage n'est dans le fichier, une copie, un paquet, un dépôt ni une invitation ; retirer et « Tout effacer » n'en laissent rien, et la réponse d'une requête en cours ne fait rien revenir (D109, #1000).
   Témoin rouge : « témoin rouge · la clé de la banque écrite dans une copie »
 - **Harnais** · `apps/web/test/banque-1004-harnais.test.ts` — « [niveau 0] I7 · #1004 · dans l’application, rien ne part vers la banque sans l’acceptation ni un geste, ni ailleurs, et rien n’en reste » :
-  de l'application web, rien n'y part ; dans l'APK, rien avant l'acceptation ni sans un geste, une adresse reçue d'un lien comprise ; tout passe par l'appel
+  de l'application web, rien n'y part ; dans l'APK, rien avant l'acceptation, qui ne vaut que pour le site de retour qu'elle a nommé, ni sans un geste, une adresse reçue d'un lien comprise ; tout passe par l'appel
   d'Android, à cette seule adresse, sans redirection suivie ni en-tête de présence ; ni la clé, ni un jeton, ni la session, ni le code ne paraissent à l'écran ni dans
   le fichier ; retirer et « Tout effacer » n'en laissent rien, et une réponse en attente ne fait rien écrire ni revenir (D109, #1004).
   Témoin rouge : « témoin rouge · un accord qui se finit dès que le lien arrive »

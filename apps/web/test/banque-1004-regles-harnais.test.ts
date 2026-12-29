@@ -1,11 +1,12 @@
 // @vitest-environment jsdom
 // Harnais d'audit de #1004, hors registre : l'écran « Lire la banque » et l'aperçu, l'application montée comme dans l'APK.
 // Tests du codeur retenus par l'auditeur ; au registre, sous I7 : `banque-1004-harnais.test.ts`. Numéros : ceux du « Fait quand ».
-import { beforeEach, describe, expect, it } from 'vitest';
-import { bankFileAccounts, bankReadingPlan, bankStatement, ecrireImport, ecrireLeProjet, ecritureImport, exampleLedger, LedgerStore, preparerReleve, readBankAccounts, type Operation } from '@tirelire/core';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { bankFileAccounts, bankReadingPlan, bankStatement, ecrireImport, ecrireLeProjet, ecritureImport, exampleLedger, LedgerStore, preparerReleve, readBankAccounts, type BankName, type Operation } from '@tirelire/core';
 import initSqlJs from 'sql.js';
 import { allerA, app, attendre, cliquer, pause, rendu, saisir, t, tous } from './ecran';
 import { toutGarde } from './garde';
+import { adresseDuLien } from '../src/lib/pageDeRetour';
 import { accepter, APP, banque, BanqueSimulee, bouton, champ, CODE, donnerLeFichier, geste, ici, lien, lienDe, natifs, NOM, op, ouvertes, ouvrir, P, PEM, pret, rattacher, refuserDEcrire, renseigner, RETOUR, rouvrirLApplication } from './banque-1004';
 
 const CORPS = PEM.split('\n').slice(1, -2);
@@ -14,8 +15,23 @@ const jour = () => operations().filter((o) => o.accountId === P && o.origin === 
 /** Tout ce que l'appareil garde, déchiffré. */
 const garde = () => JSON.stringify([toutGarde(), { ...localStorage }]);
 
+const AUTRE: BankName = { name: 'Autre banque', country: 'FR' };
+const accords = () => app.banque.reglage?.banks.map((b) => b.name) ?? [];
+async function demanderA(nom: string): Promise<string> {
+  await geste('Voir les banques', 'Nom de la banque');
+  await geste(nom, 'Avant d’aller chez');
+  await geste('Aller chez', 's’est ouverte dans votre navigateur');
+  return lienDe(banque.retour());
+}
+async function finir(l: string): Promise<void> {
+  await lien(l);
+  await attendre(() => ici().includes('Vous revenez de'), 'le retour');
+  await geste('Finir l’accord', 'a donné son accord');
+}
+
 describe('[niveau 2] #1004 · dans l’APK', () => {
   beforeEach(() => ouvrir());
+  afterEach(() => vi.unstubAllGlobals());
 
   it('1, 3 à 5. deux gestes depuis l’accueil ; les étapes ; la clé refusée se dit, gardée ne se remontre pas', async () => {
     await allerA('Import');
@@ -72,6 +88,51 @@ describe('[niveau 2] #1004 · dans l’APK', () => {
     await lien(lienDe(banque.retour()));
     await pause();
     expect(app.view).toBe(vue);
+    expect(app.banque.retour).toBeUndefined();
+  });
+
+  it('9. deux accords, l’application rouverte : ni le premier lien ni le second ne disent ni ne font rien', async () => {
+    await renseigner();
+    await accepter();
+    const premier = await demanderA(NOM);
+    await finir(premier);
+    const second = await demanderA(AUTRE.name);
+    await finir(second);
+    expect(accords()).toEqual([NOM, AUTRE.name]);
+    const n = natifs.length;
+    for (const l of [premier, second]) {
+      await rouvrirLApplication();
+      const vue = app.view;
+      await lien(l);
+      await pause(60);
+      expect(app.view).toBe(vue);
+      expect(app.banque.retour).toBeUndefined();
+    }
+    expect(natifs).toHaveLength(n);
+    expect(JSON.stringify(toutGarde())).not.toContain('retour.invalid/tirelire?state');
+  });
+
+  it('9. se lit sur une WebView dont `URL` ne voit pas d’hôte dans `tirelire://`', () => {
+    const adresse = `${RETOUR}?state=a%20b&code=c+d#x`;
+    vi.stubGlobal('URL', class { hostname = ''; pathname = '//banque'; protocol = 'tirelire:'; });
+    expect(adresseDuLien(lienDe(adresse))).toBe(adresse);
+    expect(adresseDuLien('tirelire://banque')).toBe('');
+    for (const l of ['tirelire://banques?adresse=x', 'tirelire://autre?adresse=x', 'tirelire:banque?adresse=x', `https://banque?adresse=x`, '']) expect(adresseDuLien(l), l).toBeUndefined();
+  });
+
+  it('16. retirer une banque laisse le retour d’une autre ; retirer celle du retour l’efface', async () => {
+    await pret();
+    const autre = await demanderA(AUTRE.name);
+    await lien(autre);
+    await attendre(() => ici().includes(`Vous revenez de ${AUTRE.name}`), 'le retour');
+    await geste('Retirer cette banque', 'C’est effacé de cet appareil');
+    expect(accords()).toEqual([]);
+    expect(ici()).toContain(`Vous revenez de ${AUTRE.name}`);
+    await geste('Abandonner', 'C’est effacé de cet appareil');
+    expect(app.banque.retour).toBeUndefined();
+    await rouvrirLApplication();
+    await lien(autre);
+    await pause(60);
     expect(app.banque.retour).toBeUndefined();
   });
 

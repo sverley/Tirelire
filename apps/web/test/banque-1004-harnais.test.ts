@@ -27,6 +27,12 @@ async function lienSansGeste(seul = false) {
   expect(garde()).not.toContain(CODE);
 }
 
+async function changerLAdresse(adresse: string): Promise<void> {
+  await geste('Modifier', 'Enregistrer ne fait rien partir');
+  await saisir(champ('Adresse de retour'), adresse);
+  await geste('Enregistrer', 'C’est enregistré.');
+}
+
 describe('[niveau 0] I7 · #1004 · dans l’application, rien ne part vers la banque sans l’acceptation ni un geste, ni ailleurs, et rien n’en reste', () => {
   it('2. une phrase, ni bouton ni mise en place, et rien ne part ; l’écran, s’il s’ouvrait, ne dirait pas plus', async () => {
     await ouvrir(false);
@@ -147,6 +153,52 @@ describe('[niveau 0] I7 · #1004 · dans l’application, rien ne part vers la b
       await rouvrirLApplication();
       expect(app.banque.reglage).toBeUndefined();
       expect(garde()).not.toContain(APP);
+    });
+
+    it('6. une adresse d’un autre site redemande l’acceptation, et rien ne part avant', async () => {
+      await renseigner();
+      await accepter();
+      await changerLAdresse(`${RETOUR}/banque.html`); // le même site
+      expect(app.banque.reglage?.accepted).toBe(true);
+      await changerLAdresse('https://ailleurs.invalid/banque.html');
+      expect(ici()).toContain('ailleurs.invalid, verra passer le code');
+      expect(bouton('Voir les banques')).toBeUndefined();
+      await expect(app.banque.lister('FR')).rejects.toThrow('rien n’est parti');
+      expect(natifs).toHaveLength(0);
+      await accepter();
+      await geste('Voir les banques', 'Nom de la banque');
+    });
+
+    it('17. « Tout effacer » efface le retour qui attendait, à l’écran et en mémoire', async () => {
+      await renseigner();
+      await accepter();
+      await demander();
+      await lien(lienDe(banque.retour()));
+      await attendre(() => ici().includes('Vous revenez de'), 'le retour');
+      const n = natifs.length;
+      await app.eraseAll();
+      app.go('bank');
+      await pause(60);
+      expect(app.banque.retour).toBeUndefined();
+      expect(ici()).not.toContain('Vous revenez de');
+      expect(bouton('Finir l’accord')).toBeUndefined();
+      await expect(app.banque.finirLeRetour()).rejects.toThrow('déjà servi');
+      expect(natifs).toHaveLength(n);
+    });
+
+    it('6, 16. sans la nouvelle acceptation, « Tout retirer » efface tout, sans requête, et dit l’accord qui reste', async () => {
+      await pret();
+      await changerLAdresse('https://ailleurs.invalid/banque.html');
+      const n = natifs.length;
+      const demandes: string[] = [];
+      window.confirm = (m) => !!demandes.push(m ?? '');
+      await geste('Tout retirer', `L’accord reste à retirer chez Enable Banking ou à la banque (${NOM}).`);
+      expect(demandes[0]).not.toContain('sera demandée');
+      expect(natifs).toHaveLength(n);
+      expect(app.banque.reglage).toBeUndefined();
+      await rouvrirLApplication();
+      await allerALaBanque();
+      expect(ici()).toContain('Mettre en place');
     });
 
     it('13, 16. quitter le jeu pendant un retrait : la banque retirée ne revient pas', async () => {
