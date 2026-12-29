@@ -1,48 +1,18 @@
-// Tests du codeur de #1011, au niveau 4 : ce que le cœur décide de la lecture à l'ouverture. La banque est simulée, tout y est inventé (D84).
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+// Harnais d'audit de #1011 : niveau 2, hors registre ; au registre, sous I8 : `banque-1011-harnais.test.ts`, et sous I7 celui de l'application.
+// Tests du codeur retenus et complétés par l'auditeur. Les numéros sont ceux du « Fait quand ».
+// La banque est simulée, tout y est inventé (D84).
 import { describe, expect, it } from 'vitest';
 import {
-  acceptBank, acceptBankOpening, addDays, bankAccountRead, bankOpeningPlan, bankOpeningView, bankWarning, computePlan, dismissBankArrivals, importBankOpening, instanceWithoutBanking,
-  JOUR_DE_L_EXEMPLE, linkBankAccount, noteBankImported, noteBankReading, noteBankReadingStart, openBankSession, readBankAccounts, readBanking, removeBank, requestBankAccess, sameOperationPairs, saveBankApp, stopBankOpening,
-  LedgerStore,
+  acceptBank, acceptBankOpening, addDays, bankWarning, dismissBankArrivals, instanceWithoutBanking, linkBankAccount, noteBankReadingStart, openBankSession, readBanking, removeBank, requestBankAccess,
+  sameOperationPairs, saveBankApp, stopBankOpening,
 } from '../src/index.js';
-import { accorder, BANQUE, banqueNeuve, decor, importerCsv, J, lireEtImporter, MAINTENANT, P, plan, pret, solde, SQL, synchroniser } from './banque-1000-essai.js';
+import { accorder, BANQUE, banqueNeuve, importerCsv, J, MAINTENANT, P, solde } from './banque-1000-essai.js';
+import { accepte, aLire, geste, H, jour, lignes, ouverture, vue } from './banque-1011-essai.js';
 import { APP, BanqueSimulee, op, RETOUR } from './banque-simulee-1000.js';
 
-const H = 3_600_000;
-const jour = JOUR_DE_L_EXEMPLE;
-const vue = (s: LedgerStore, t = MAINTENANT) => bankOpeningView(s, s.load(), jour, t);
-const aLire = (s: LedgerStore, t = MAINTENANT) => bankOpeningPlan(s, s.load(), jour, t);
-const lignes = (s: LedgerStore) => JSON.stringify(s.load());
+const AUTRE_COMPTE = 'acc-livret';
 
-/** Ce que fait l'application sur un geste : lire, importer, retenir. */
-async function geste(s: LedgerStore, banque: BanqueSimulee, t: number) {
-  noteBankReadingStart(s, t);
-  const { outcomes } = await readBankAccounts(s, plan(s), { fetch: banque.fetch, now: () => t });
-  noteBankReading(s, outcomes, t);
-  const avant = new Set(s.load().operations.map((o) => o.id));
-  await lireEtImporter(s, banque);
-  noteBankImported(s, outcomes.flatMap((o) => ('reading' in o ? [{ plan: o.plan, ...bankAccountRead(o) }] : [])), s.load().operations.filter((o) => !avant.has(o.id)));
-}
-/** Ce qu'elle fait à son ouverture. */
-async function ouverture(s: LedgerStore, banque: BanqueSimulee, t: number) {
-  const plans = aLire(s, t);
-  if (!plans.length) return undefined;
-  noteBankReadingStart(s, t);
-  const { outcomes } = await readBankAccounts(s, plans, { fetch: banque.fetch, now: () => t });
-  return importBankOpening(s, outcomes, t);
-}
-async function accepte(operations: unknown[]) {
-  const d = await decor(operations);
-  for (const s of [d.a, d.b]) {
-    await accorder(s, d.banque);
-    acceptBank(s);
-  }
-  return d;
-}
-
-describe('[niveau 4] #1011 · lire la banque à l’ouverture', () => {
+describe('[niveau 2] #1011 · lire la banque à l’ouverture : quand, quoi, et ce qui s’en dit', () => {
   banqueNeuve();
 
   it('1, 2, 4. coupée tant qu’elle n’est pas acceptée, et aucun compte ne se lit avant sa première lecture sur un geste', async () => {
@@ -178,44 +148,24 @@ describe('[niveau 4] #1011 · lire la banque à l’ouverture', () => {
     expect(vue(a, fin + 1).attention).toEqual([]);
   });
 
-  it('18. deux appareils qui lisent chacun à son ouverture ont une seule lecture, sans paire ; un doute vu d’un côté se répond de l’autre', async () => {
-    const { banque, a, b } = await accepte([op(J(12), '-5.00', 'DEPART INVENTE')]);
-    for (const s of [a, b]) {
-      acceptBankOpening(s, s.load(), jour, MAINTENANT);
-      await geste(s, banque, MAINTENANT);
-    }
-    synchroniser(a, b);
-    banque.comptes[0]!.operations.push(op(J(2), '-30.00', 'CARTE MARCHE INVENTE'), op(J(1), '-30.00', 'CARTE MARCHE INVENTE BIS'));
-    await ouverture(a, banque, MAINTENANT + 8 * H);
-    const seule = { solde: solde(a.load()), plan: computePlan(a.load(), jour) };
-    banque.comptes[0]!.operations.reverse();
-    await ouverture(b, banque, MAINTENANT + 9 * H);
-    expect(synchroniser(a, b)).toEqual([]);
-    for (const s of [a, b]) {
-      expect(sameOperationPairs(s.load())).toEqual([]);
-      expect(solde(s.load())).toBe(seule.solde);
-      expect(computePlan(s.load(), jour)).toEqual(seule.plan);
-    }
-  });
-
-  it('20. importer --doublons-ouverts : mêmes opérations, même paire ouverte et même solde que l’APK ; sans lui, la case répond', async () => {
-    const lecture = async (...plus: string[]) => {
-      const t = await pret();
-      writeFileSync(join(t.cwd, 'r.csv'), `Date;Libellé;Montant\n${J(2).split('-').reverse().join('/')};LIBRAIRIE INVENTEE;-41,20\n`);
-      expect((await t.valider('importer', '--releve', 'r.csv', '--compte-cible', P)).code).toBe(0);
-      const l = await t.valider('lire-banque', '--vers', 'lecture.json');
-      expect(l.code, l.erreur).toBe(0);
-      const r = await t.valider('importer', '--releve', 'lecture.json', ...plus);
-      expect(r.code, r.erreur).toBe(0);
-      return { t, r: r.json() };
-    };
-    const ferme = await lecture();
-    expect(ferme.r['preview'].same).toBe(1);
-    const { t, r } = await lecture('--doublons-ouverts');
-    expect(r['preview']).toMatchObject({ probable: 1, same: 0, probables: [{ same: false, open: true }] });
-    const refus = await t.jouer('importer', '--releve', 'lecture.json', '--doublons-ouverts', '--doublons', '{}');
-    expect(refus.code).toBe(2);
-    const ecrit = await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(t.fichier) });
-    expect(sameOperationPairs(ecrit.load())).toHaveLength(1);
+  it('8, 10, 13. un compte qui manque n’arrête pas l’autre : l’un s’importe en entier, rien de l’autre, et chacun se dit', async () => {
+    const depart = () => [op(J(12), '-5.00', 'DEPART INVENTE')];
+    const { banque, a } = await accepte(depart());
+    banque.comptes.push({ hash: 'h-livret', operations: depart() });
+    await accorder(a, banque);
+    expect(linkBankAccount(a, a.load(), BANQUE, 'h-livret', AUTRE_COMPTE)).toBeUndefined();
+    acceptBankOpening(a, a.load(), jour, MAINTENANT);
+    await geste(a, banque, MAINTENANT);
+    banque.taillePage = 1;
+    for (const c of banque.comptes) c.operations.push(op(J(2), '-6.00', 'SUITE INVENTEE'), op(J(1), '-7.00', 'FIN INVENTEE'));
+    // Le premier compte rend une page, puis plus rien.
+    const premier = aLire(a, MAINTENANT + 8 * H).find((p) => p.account.key === 'h-courant')!.account.uid!;
+    banque.interception = (x) => (x.chemin.includes(premier) && x.query['continuation_key'] ? BanqueSimulee.erreur('ASPSP_ERROR', 502) : undefined);
+    const { imported } = (await ouverture(a, banque, MAINTENANT + 8 * H))!;
+    expect(imported.map((o) => [o.accountId, o.label]).sort()).toEqual([[AUTRE_COMPTE, 'FIN INVENTEE'], [AUTRE_COMPTE, 'SUITE INVENTEE']]);
+    const dit = vue(a, MAINTENANT + 8 * H);
+    expect(dit.last.filter((l) => l.includes('pas lu.'))).toHaveLength(1);
+    expect(dit.last.filter((l) => l.includes('2 opérations nouvelles'))).toHaveLength(1);
+    expect(dit.arrived!.title).toBe('2 opérations nouvelles de la banque');
   });
 });
