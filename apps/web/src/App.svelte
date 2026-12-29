@@ -15,6 +15,7 @@
    * loin derrière la date de lecture, sa date et le nombre de jours ; l'accueil l'affiche.
    */
   const enRetard = $derived(readAlerts(app.ledger, { today: app.asOf }, ['staleHistory'])[0]);
+  import Accueil from './views/Accueil.svelte';
   import Plan from './views/Plan.svelte';
   import Accounts from './views/Accounts.svelte';
   import Tirelires from './views/Tirelires.svelte';
@@ -65,7 +66,7 @@
       CapacitorApp.addListener('backButton', () => {
         // Verrouillée, l'application quitte l'écran sans rien perdre de ce qui était en cours (#906).
         if (app.verrouillee) void CapacitorApp.minimizeApp();
-        else if (!app.back()) CapacitorApp.exitApp();
+        else if (!app.retourner()) CapacitorApp.exitApp();
       }).then((h) => (handle = h));
     });
     return () => handle?.remove();
@@ -95,6 +96,29 @@
   {/if}
 {/snippet}
 
+{#snippet proposerDInstaller()}
+  {#if installation.proposee}
+    <!-- La proposition d'installer (#194) : sous l'accueil, pas parmi les signaux du haut de
+         l'écran (#279). Elle ne bloque rien ; écartée, elle ne revient plus d'elle-même et
+         reste dans Plus. -->
+    <div class="card accent" role="status">
+      <div class="row">
+        <div class="label">
+          <strong>Installer Tirelire sur cet appareil</strong>
+          <span class="sub">
+            Elle s'ouvrira comme une application, depuis votre écran d'accueil ou votre bureau.
+            Vous pourrez aussi l'installer plus tard, depuis Plus.
+          </span>
+        </div>
+      </div>
+      <div class="actions" style="margin:6px 0 0">
+        <button class="btn small primary" onclick={() => installation.installer()}>Installer</button>
+        <button class="btn small" onclick={() => installation.ecarter()}>Plus tard</button>
+      </div>
+    </div>
+  {/if}
+{/snippet}
+
 <!-- Verrouillée (#906), la page n'a que l'en-tête et l'écran du verrou pour qui regarde, écoute, cherche ou imprime. Ce qui était
      en cours reste monté dans les « ouvert », caché en entier, et revient tel quel. -->
 <header class="topbar">
@@ -103,7 +127,16 @@
       <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
     {/if}
   </div>
-  <div class="brand"><img src="{import.meta.env.BASE_URL}icon.svg" alt="" /> Tirelire</div>
+  <!-- Dès que la base porte des données, la marque mène à l'accueil et le dit (#987, point 2). L'icône reste le même
+       élément : elle ne se redemande pas (#905). -->
+  <div class="brand">
+    <img src="{import.meta.env.BASE_URL}icon.svg" alt="" />
+    {#if app.page === 'active' && app.porteDesDonnees && !app.verrouillee}
+      <button type="button" class="accueil-entree" title="L’état de vos tirelires et de vos comptes, et ce qui attend" aria-current={app.view === 'accueil' ? 'page' : undefined} onclick={() => app.switchTab('accueil')}>Accueil</button>
+    {:else}
+      Tirelire
+    {/if}
+  </div>
   <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
     {#if app.nomDuJeu}<div class="jeu" title={app.nomDuJeu}>{app.nomDuJeu}</div>{/if}
     <div class="spacer"></div>
@@ -255,7 +288,7 @@
         {/snippet}
       </Signal>
     {/if}
-    {#if (app.effacable || app.rappelSauvegarde) && app.view === 'plan' && !app.signalDonneesMasque && !app.enregistrementRefuse}
+    {#if (app.effacable || app.rappelSauvegarde) && app.view === app.racine && !app.signalDonneesMasque && !app.enregistrementRefuse}
       <!-- Un seul signal sur la sûreté des données (#41) : ce que le navigateur peut effacer (C4,
            #42), la sauvegarde à faire et les deux dates (C5). Il ne bloque rien, et se masque
            pour cette ouverture. Il laisse la place au message d'un enregistrement refusé (#594). -->
@@ -355,28 +388,12 @@
         {/snippet}
       </Signal>
     {/if}
-    {#if app.view === 'plan'}
+    {#if app.view === 'accueil'}
+      <Accueil />
+      {@render proposerDInstaller()}
+    {:else if app.view === 'plan'}
       <Plan />
-      {#if installation.proposee}
-        <!-- La proposition d'installer (#194) : sous l'accueil, pas parmi les signaux du haut de
-             l'écran (#279). Elle ne bloque rien ; écartée, elle ne revient plus d'elle-même et
-             reste dans Plus. -->
-        <div class="card accent" role="status">
-          <div class="row">
-            <div class="label">
-              <strong>Installer Tirelire sur cet appareil</strong>
-              <span class="sub">
-                Elle s'ouvrira comme une application, depuis votre écran d'accueil ou votre bureau.
-                Vous pourrez aussi l'installer plus tard, depuis Plus.
-              </span>
-            </div>
-          </div>
-          <div class="actions" style="margin:6px 0 0">
-            <button class="btn small primary" onclick={() => installation.installer()}>Installer</button>
-            <button class="btn small" onclick={() => installation.ecarter()}>Plus tard</button>
-          </div>
-        </div>
-      {/if}
+      {#if !app.porteDesDonnees}{@render proposerDInstaller()}{/if}
     {:else if app.view === 'operations'}
       <Operations />
     {:else if app.view === 'import'}

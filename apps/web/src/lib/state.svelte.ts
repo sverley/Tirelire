@@ -99,6 +99,7 @@ import {
   VentilationProtegee,
   writeEcriture,
   reportPatterns,
+  hasUserData,
 } from '@tirelire/core';
 import type { AssistantReceipt, LedgerKey } from '@tirelire/core';
 import { flushSync, tick } from 'svelte';
@@ -153,7 +154,7 @@ import { propositionsEcartees } from './propositionsEcartees.svelte';
 import { seriesEcartees } from './seriesEcartees.svelte';
 import { automatismesEcartes } from './automatismesProposes.svelte';
 
-export type View = 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'jeux' | 'wizard' | 'importBudget' | 'copilot' | 'conversation';
+export type View = 'accueil' | 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'jeux' | 'wizard' | 'importBudget' | 'copilot' | 'conversation';
 
 /** Les noms que l'utilisateur donne quand un jeu arrive : le sien et, si l'autre était seul, celui de l'autre (#299). */
 export interface NomsDonnes {
@@ -233,6 +234,10 @@ class AppState {
   view = $state<View>('plan');
   /** Vues traversées pour revenir en arrière (geste Android, chevron) sans quitter l'appli. */
   history = $state<View[]>([]);
+  /** La base porte-t-elle des données (#987) ? L'accueil n'existe qu'alors. */
+  get porteDesDonnees(): boolean {
+    return this.ready && hasUserData(this.ledger);
+  }
   ready = $state(false);
   error = $state<string | undefined>(undefined);
   /**
@@ -1232,6 +1237,7 @@ class AppState {
       this.suivreLEnregistrement();
       this.reload();
       this.ready = true;
+      this.ouvrirSurLAccueil();
       if (!rouvert) this.retenirCeJeu();
       this.ouvrirParAdresse();
       if (this.invitationRecue && this.view !== 'sync') this.montrerLInvitation();
@@ -1281,6 +1287,8 @@ class AppState {
     }
     this.lireLeCopilote();
     this.lireDates();
+    // Vidée de ses données, la base n'a plus d'accueil (#987, point 1).
+    if (this.view === 'accueil' && !hasUserData(this.ledger)) this.view = 'plan';
   }
 
   /** Relit le copilote renseigné. Retiré, ou à une autre adresse, la conversation s'efface ; pas prêt, rien n'y ramène. */
@@ -1293,7 +1301,7 @@ class AppState {
     this.history = gardees.map((x) => x.v);
     this.periodesQuittees = gardees.map((x) => x.p);
     this.rapportsQuittes = gardees.map((x) => x.r);
-    if (this.view === 'conversation' && !this.back()) this.view = 'plan';
+    if (this.view === 'conversation' && !this.back()) this.view = this.racine;
   }
 
   /**
@@ -1659,10 +1667,11 @@ class AppState {
   }
 
   /** Change d'onglet principal : repart d'une pile vide (nouveau contexte de navigation). */
-  switchTab(view: View): void {
+  switchTab(view: View, voulu?: { lecture?: Lecture; patron?: string; bloc?: string }): void {
     // Toucher l'onglet Bilan à la racine d'une lecture ne la rouvre pas : la durée lue et les lignes dépliées restent.
-    if (view === 'review' && !this.history.length && this.view === 'review') return;
-    const bilan = view === 'review' ? this.bilanAOuvrir() : undefined;
+    if (view === 'review' && !voulu && !this.history.length && this.view === 'review') return;
+    // `voulu` : le bilan que l'accueil nomme (#987), quel que soit celui que l'appareil ouvrirait.
+    const bilan = view === 'review' ? (voulu ?? this.bilanAOuvrir()) : undefined;
     this.nonClassees = undefined;
     this.bilanAuRetour = undefined;
     this.history = [];
@@ -1671,7 +1680,7 @@ class AppState {
     if (bilan) {
       this.bilanOuvert++;
       this.groupeDuBilan = undefined;
-      this.rapport = bilan.patron ? { patron: bilan.patron } : {};
+      this.rapport = bilan.patron ? { patron: bilan.patron, ...(voulu?.bloc ? { bloc: voulu.bloc } : {}) } : {};
       if (bilan.lecture) this.lecture = bilan.lecture;
       view = bilan.lecture ? 'review' : 'report';
     }
@@ -1744,18 +1753,34 @@ class AppState {
     return true;
   }
 
+  /** L'écran où l'application s'ouvre, et d'où le retour sort (#987) : l'accueil quand la base porte des données. */
+  get racine(): View {
+    return this.porteDesDonnees ? 'accueil' : 'plan';
+  }
+
+  /** Une base qui porte des données s'ouvre sur l'accueil (#987, point 1). */
+  private ouvrirSurLAccueil(): void {
+    if (this.view === 'plan' && !this.history.length && this.porteDesDonnees) this.view = 'accueil';
+  }
+
   /**
    * Combien de retours séparent l'écran affiché de la sortie (#658) : ceux de la pile, puis celui qui ramène
-   * au Plan depuis la racine d'un autre onglet. Aucun tant qu'aucun écran n'est affiché.
+   * à la racine depuis celle d'un onglet. Aucun tant qu'aucun écran n'est affiché.
    */
   get profondeur(): number {
     if (this.page !== 'active' || !this.ready) return 0;
-    return this.history.length + ((this.history[0] ?? this.view) === 'plan' ? 0 : 1);
+    return this.history.length + ((this.history[0] ?? this.view) === this.racine ? 0 : 1);
   }
 
-  /** Le retour du téléphone ou du navigateur (#658) : celui de l'application ; à la racine d'un autre onglet, le Plan. */
-  retourner(): void {
-    if (!this.back() && this.view !== 'plan') this.switchTab('plan');
+  /**
+   * Le retour du téléphone ou du navigateur (#658) : celui de l'application ; à la racine d'un onglet, l'écran où
+   * elle s'ouvre. Faux quand il n'y a plus rien à remonter.
+   */
+  retourner(): boolean {
+    if (this.back()) return true;
+    if (this.view === this.racine) return false;
+    this.switchTab(this.racine);
+    return true;
   }
 
   /** Écrit un patch (opérations + ventilations) d'un seul coup ; faux si le dépôt le refuse (`avisVentilation`). */
@@ -2151,6 +2176,7 @@ class AppState {
         this.suivreLEnregistrement();
         this.reload();
         this.ready = true;
+        this.ouvrirSurLAccueil();
         this.suiteDeRejoindre = suite;
         if (suite && (suite.dit !== '' || suite.offre)) this.montrerLInvitation();
         this.ouvrirParAdresse(); // ce que l'adresse portait attendait encore un jeu ouvert
