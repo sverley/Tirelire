@@ -190,11 +190,10 @@ async function remettreÀZéro(page: Page, id: string) {
 async function automatismes(page: Page) {
   await allerÀ(page, 'Opérations');
   await cliquer(page, 'Automatismes');
+  // Chaque automatisme enregistré porte son identifiant sur son bloc (#1012) ; -1 si l'écran n'est pas atteint.
   const n = await page.evaluate(() => {
     const h = [...document.querySelectorAll('main h1')].find((x) => (x.textContent ?? '').trim() === 'Automatismes');
-    let e = h?.nextElementSibling ?? null;
-    while (e && !e.classList.contains('card')) e = e.nextElementSibling;
-    return e ? e.querySelectorAll(':scope > .row').length : -1;
+    return h ? document.querySelectorAll('main [data-automatisme]').length : -1;
   });
   await allerÀ(page, 'Opérations');
   await pause(150);
