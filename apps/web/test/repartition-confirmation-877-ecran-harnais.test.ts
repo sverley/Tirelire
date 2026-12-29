@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { countedLines, resetOperation, type Ledger } from '@tirelire/core';
-import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, toutesLesOperations } from './ecran';
+import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 import { CHARGES, JOUR, complement, divers, livre, op, recu, retour } from '../../../packages/core/test/repartition-confirmation-877';
 
 fixerLeJour(JOUR);
@@ -15,7 +15,6 @@ async function ouvrir(l: Ledger) {
   await app.replaceWith(l);
   await rendu();
   await allerA('Opérations');
-  await toutesLesOperations();
 }
 const ligne = (id: string) => document.querySelector(`main [data-operation="${id}"]`)!;
 const bouton = (id: string, texte: RegExp) => tous<HTMLButtonElement>('button', ligne(id)).find((b) => texte.test(t(b)))!;

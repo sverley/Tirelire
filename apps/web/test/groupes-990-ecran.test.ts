@@ -163,4 +163,26 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(t(panneau()!.querySelector('.err'))).toBe('Il ne reste aucune opération à classer.');
     expect(primaire().disabled).toBe(true);
   });
+
+  it('[niveau 4] point 1 — une non traitée qui porte une question garde sa ligne sous celle de son groupe, ouvert ou fermé, et reste comptée', async () => {
+    await ouvrirLApplication();
+    expect(await cliquer('Charger l\'exemple')).toBe(true);
+    await attendre(() => alive(app.ledger.operations).length > 0, 'l’exemple');
+    for (const [id, date, label] of [['op-a', '2026-09-02', 'CARTE EPICERIE TEMOIN'], ['op-b', '2026-09-04', 'CB EPICERIE TEMOIN']] as const)
+      app.store.upsert('operations', { id, accountId: 'acc-principal', origin: 'imported', date, label, normalizedLabel: label, details: 'DE: EPICERIE TEMOIN', amount: -5420, state: 'untreated' } as Operation);
+    (app as unknown as { reload(): void }).reload();
+    await allerA('Opérations');
+    const groupe = () => tous<HTMLButtonElement>('main .ligne-groupe').find((x) => t(x).includes('EPICERIE TEMOIN'))!;
+    const sousLeGroupe = () => {
+      const liste = [...groupe().parentElement!.children];
+      const suite = liste.slice(liste.indexOf(groupe()) + 1).filter((x) => !x.classList.contains('panneau-groupe'));
+      return suite.slice(0, 2).map((x) => x.getAttribute('data-operation')).sort();
+    };
+    expect(t(groupe())).toContain('2 opérations semblables');
+    expect(sousLeGroupe()).toEqual(['op-a', 'op-b']);
+    expect(tous('main .proposition-meme')).toHaveLength(2);
+    await presser(groupe());
+    expect(membres()).toHaveLength(2);
+    expect(sousLeGroupe()).toEqual(['op-a', 'op-b']);
+  });
 });

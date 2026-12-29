@@ -396,8 +396,11 @@
   let groupeOuvert = $state<{ key: string; titre: string; categoryId: string; automatisme: boolean; retirees: SvelteSet<string> } | undefined>(undefined);
   let refusGroupe = $state('');
 
-  /** Une opération d'un groupe garde sa ligne le temps qu'on agit sur elle : panneau ouvert, question posée, ou geste du rapport. */
-  const sortie = (id: string) => id === editingId || id === repriseLigne?.id || id === gesteVirement?.ligne || id === operationDemandee;
+  /** Ce que la ligne d'une opération propose ne se cache pas dans un groupe (#990, point 1). */
+  const porteUneProposition = (id: string) =>
+    repartitions.has(id) || repartitionsEnDoute.has(id) || ordresProposes.has(id) || !!comptesProposes.get(id)?.length || pairesProposees.has(id) || memesProposees.has(id) || proposals.has(id);
+  /** Une opération d'un groupe garde aussi sa ligne le temps qu'on agit sur elle : panneau ouvert, question posée, ou geste du rapport. */
+  const sortie = (id: string) => porteUneProposition(id) || id === editingId || id === repriseLigne?.id || id === gesteVirement?.ligne || id === operationDemandee;
 
   /** La liste telle qu'elle se montre : un groupe à la place de la première de ses opérations, les autres à la leur. */
   type Entree = { groupe: SimilarGroup & { key: string } } | { op: Operation };
@@ -410,7 +413,7 @@
       else if (!vus.has(groupe.key)) {
         vus.add(groupe.key);
         liste.push({ groupe });
-        // Celle qu'on a ouverte depuis le groupe prend sa ligne sous lui.
+        // Sous lui, dans l'ordre de la lecture, celles dont la ligne reste, que le groupe soit ouvert ou fermé.
         for (const membre of groupe.operations) if (sortie(membre.operationId)) liste.push({ op: operationParId(membre.operationId) });
       }
     }
