@@ -211,7 +211,6 @@ export const t = (e?: Element | null): string => (e?.textContent ?? '').replace(
 /** Les éléments de l'écran (`main`) qui répondent au sélecteur. */
 export const tous = <E extends Element = HTMLElement>(selecteur: string, dans: ParentNode = document): E[] => [...dans.querySelectorAll<E>(selecteur)];
 
-/** Le projet tel que le dépôt le relit : ce que l'application a enregistré. */
 /** À plusieurs signaux (#994), ouvre le panneau qui les montre, s'il ne l'est pas ; avec un seul ou aucun, rien. */
 export async function ouvrirLePanneau(): Promise<void> {
   if (!document.querySelector('main dialog')) document.querySelector<HTMLButtonElement>('main .signaux-ligne')?.click();
@@ -223,6 +222,7 @@ export async function ouvrirLesSignaux(): Promise<void> {
   for (const b of tous<HTMLButtonElement>('main .signal-titre[aria-expanded="false"]')) b.click();
   await rendu();
 }
+/** Le projet tel que le dépôt le relit : ce que l'application a enregistré. */
 export const projet = (): Ledger => app.store.load();
 
 /** Clique un élément, puis laisse le rendu se faire. */
