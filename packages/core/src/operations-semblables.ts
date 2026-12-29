@@ -3,17 +3,17 @@
  * séries (D95) se lisent réunies, le groupe propose son automatisme, et elles se classent d'un geste.
  * Les lectures n'écrivent rien (I10) et ne s'enregistrent pas : un groupe se recalcule (D89).
  */
-import { alive, type Automation, type AutomationSelection, type Cents, type Id, type ISODate, type Ledger, type Operation } from './model.js';
+import { alive, sourceCategoryText, type Automation, type AutomationSelection, type Cents, type Id, type ISODate, type Ledger, type Operation } from './model.js';
 import { operationListOrder } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank } from './automations.js';
 import { counterpartGroups } from './flux-depuis-operations.js';
-import { proposedSelection, type AutomationProposalOperation } from './automatismes-proposes.js';
+import { decidedCategories, partsByOperation, proposedSelection, type AutomationProposalOperation } from './automatismes-proposes.js';
 import { lectureUnie } from './copies.js';
 import { uuidv7 } from './ids.js';
 import { applyPatchToLedger } from './matching.js';
 import { classementsChanges, type OperationReclassee } from './reclassement.js';
 import { selectionEnClair } from './selection-en-clair.js';
-import { writeEcriture, type Ecriture, type Refused } from './ecran-operations.js';
+import { categoryTirelire, sourceCategoryProposal, writeEcriture, type Ecriture, type Refused } from './ecran-operations.js';
 import type { LedgerStore } from './store.js';
 
 /** L'automatisme qu'un groupe propose : sa sélection, et la même en clair. */
@@ -41,7 +41,15 @@ export interface SimilarOperations {
   total: Cents;
 }
 
-export type SimilarGroup = SimilarGroupIdentity & SimilarOperations;
+/**
+ * La catégorie la plus probable (#992, D99, D102), que rien n'écrit sans le geste de l'utilisateur (I10) : celle
+ * que portent le plus d'opérations du groupe classées à la main (`classified`, `count` d'entre elles), à défaut
+ * celle que nomme la banque (`bank`) ; avec la tirelire qu'elle propose (D32).
+ */
+export type ProposedCategory = { categoryId: Id; name: string; tirelireId?: Id } & ({ from: 'classified'; count: number } | { from: 'bank' });
+
+/** `proposedCategory` : celle du groupe, `null` si rien ne se propose. */
+export type SimilarGroup = SimilarGroupIdentity & SimilarOperations & { proposedCategory: ProposedCategory | null };
 
 export type UntreatedEntry = ({ kind: 'group' } & SimilarGroup) | { kind: 'single'; operation: AutomationProposalOperation };
 
@@ -88,6 +96,45 @@ function automationOf(ledger: Ledger, group: Group): GroupAutomation | null {
 
 const identity = (ledger: Ledger, g: Group): SimilarGroupIdentity => ({ key: g.key, accountId: g.accountId, sense: g.sense, counterpart: g.counterpart, automation: automationOf(ledger, g) });
 
+/** Les catégories proposées d'un grand livre (#992, points 1 et 2), pour qui en lit plusieurs. */
+function categoryProposals(ledger: Ledger) {
+  const allocated = partsByOperation(ledger);
+  const uni = lectureUnie(ledger);
+  const partsOf = uni === ledger ? allocated : partsByOperation(uni);
+  const living = new Map(alive(ledger.categories).map((c) => [c.id, c]));
+  const ids = new Set(living.keys());
+  /** D'après les opérations du groupe classées à la main. */
+  const classified = (g: Group): ProposedCategory | null => {
+    const { leading } = decidedCategories(g.operations, partsOf, ids);
+    if (!leading) return null;
+    const [categoryId, { length: count }] = leading;
+    const tirelireId = categoryTirelire(ledger, categoryId);
+    return { categoryId, name: living.get(categoryId)!.name, ...(tirelireId ? { tirelireId } : {}), from: 'classified', count };
+  };
+  const bank = (o: Operation): ProposedCategory | null => {
+    const p = sourceCategoryProposal(ledger, o, allocated);
+    return p ? { ...p, from: 'bank' } : null;
+  };
+  return {
+    /** Pour ses non traitées réunies : la banque, si toutes celles qu'elle classe nomment la même catégorie. */
+    ofGroup(g: Group, todo: Operation[]): ProposedCategory | null {
+      const fromClassified = classified(g);
+      if (fromClassified) return fromClassified;
+      const [first = null, ...others] = todo.filter(sourceCategoryText).map(bank);
+      return others.every((p) => p?.categoryId === first?.categoryId) ? first : null;
+    },
+    ofOperation(o: Operation, g: Group | undefined): ProposedCategory | null {
+      return allocated.has(o.id) ? null : ((g && classified(g)) ?? bank(o));
+    },
+  };
+}
+
+/** La catégorie proposée pour une opération vivante sans aucune ventilation (#992, point 3) ; `null` si rien ne se propose. */
+export function readProposedCategory(ledger: Ledger, operationId: Id): ProposedCategory | null {
+  const op = alive(ledger.operations).find((o) => o.id === operationId);
+  return op ? categoryProposals(ledger).ofOperation(op, groupsOf(ledger).find((g) => g.operations.some((o) => o.id === operationId))) : null;
+}
+
 /**
  * Les opérations non traitées, chacune une fois, dans l'ordre de la liste « Non traitées » : un groupe qui
  * en a au moins deux se lit en une entrée, à la place de la première ; les autres se lisent seules.
@@ -101,11 +148,12 @@ export function readSimilarGroups(ledger: Ledger): UntreatedEntry[] {
     const g = groups.get(o.id);
     if (g) members.set(g, [...(members.get(g) ?? []), o]);
   }
+  const proposals = categoryProposals(ledger);
   return todo.flatMap((o): UntreatedEntry[] => {
     const g = groups.get(o.id);
     const its = g && members.get(g)!;
     if (!its || its.length < 2) return [{ kind: 'single', operation: named(o) }];
-    return its[0] === o ? [{ kind: 'group', ...identity(ledger, g), ...some(its) }] : [];
+    return its[0] === o ? [{ kind: 'group', ...identity(ledger, g), ...some(its), proposedCategory: proposals.ofGroup(g, its) }] : [];
   });
 }
 

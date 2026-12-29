@@ -80,7 +80,7 @@
     divisionLevel,
     draftAmounts,
     categoryTirelire,
-    sourceCategoryProposal,
+    readProposedCategory,
     sourceCategoryText,
     saveDivision,
     resetOperation,
@@ -97,6 +97,7 @@
     type AutomationProposalOperation,
     type ClassementDOperation,
     type PartDeClassement,
+    type ProposedCategory,
     type SimilarGroup,
   } from '@tirelire/core';
   import { SvelteSet } from 'svelte/reactivity';
@@ -394,7 +395,7 @@
   type ChoixDuGeste = { automatisme: boolean; retirees: SvelteSet<string> };
   const aucunChoix = (): ChoixDuGeste => ({ automatisme: false, retirees: new SvelteSet() });
   /** Le panneau ouvert d'un groupe ; son titre est figé à l'ouverture (D59). Rien ne s'en conserve (I10). */
-  let groupeOuvert = $state<(ChoixDuGeste & { key: string; titre: string; categoryId: string }) | undefined>(undefined);
+  let groupeOuvert = $state<(ChoixDuGeste & { key: string; titre: string; categoryId: string; proposee: ProposedCategory | null }) | undefined>(undefined);
   /** Les choix de la proposition que porte le panneau d'une opération (#991). */
   let choixSemblables = $state<ChoixDuGeste>(aucunChoix());
   let refusGroupe = $state('');
@@ -435,8 +436,11 @@
     editingId = undefined;
     repriseLigne = undefined;
     panneauFlux = undefined;
-    groupeOuvert = { key: g.key, titre: `Classer « ${g.counterpart} » — ${g.count} opérations semblables`, categoryId: '', ...aucunChoix() };
+    groupeOuvert = { key: g.key, titre: `Classer « ${g.counterpart} » — ${g.count} opérations semblables`, categoryId: g.proposedCategory?.categoryId ?? '', proposee: g.proposedCategory, ...aucunChoix() };
   }
+
+  /** Les opérations classées à la main d'où vient une catégorie proposée (#992). */
+  const vosClassements = (n: number) => (n === 1 ? 'une opération semblable que vous avez classée' : `${n} opérations semblables que vous avez classées`);
 
   function retirerDuGeste(choix: ChoixDuGeste, id: string) {
     refusGroupe = '';
@@ -759,7 +763,7 @@
   }
 
   /**
-   * Accepter la catégorie que propose la banque (#487, point 17) : ce qu'écrit le choix de cette catégorie
+   * Accepter la catégorie proposée, d'après les classements ou la banque (#992 ; #487, point 17) : ce qu'écrit le choix de cette catégorie
    * dans la liste de la première ligne, ce que les lignes portent d'autre n'étant pas enregistré.
    */
   function accepterCategorie(op: Operation, categoryId: string) {
@@ -1217,6 +1221,10 @@
           <OptionsCategories />
         </select>
       </label>
+      {#if ouvert.proposee}
+        <!-- D'où vient la catégorie sur laquelle la liste s'est ouverte (#992) ; rien ne s'écrit avant le bouton. -->
+        <p class="small muted" data-categorie-proposee style="margin:0;overflow-wrap:anywhere">Proposée : « {ouvert.proposee.name} », d’après {ouvert.proposee.from === 'classified' ? vosClassements(ouvert.proposee.count) : 'la catégorie de la banque'}.</p>
+      {/if}
       {#if g.automation}{@render caseDeLAutomatisme(g.automation.says, ouvert)}{/if}
       {@render autresEtRefus()}
       <div class="actions" style="margin:0">
@@ -1646,7 +1654,7 @@
 
       {#if editingId === op.id}
         {@const fluxPropose = fluxDe(op)}
-        {@const proposee = sourceCategoryProposal(app.ledger, op)}
+        {@const proposee = readProposedCategory(app.ledger, op.id)}
         {@const fluxOffert = !ordresProposes.has(op.id) ? fluxPropose : undefined}
         {#if fluxPropose && ordresProposes.has(op.id)}
           <!-- Un virement vers un compte où le budget demande un ordre : le panneau, ouvert d'avance (#457, points 1 et 11 ; #435). -->
@@ -1715,8 +1723,8 @@
             <div class="actions" style="margin:0"><button class="btn small" type="button" onclick={() => up(op)}>Remonter d’un niveau</button></div>
           {/if}
           {#if proposee}
-            <div data-categorie-banque>
-              <p class="small" style="overflow-wrap:anywhere">Proposition de la banque : {sourceCategoryText(op)}</p>
+            <div data-categorie-proposee data-categorie-banque={proposee.from === 'bank' ? '' : undefined}>
+              <p class="small" style="overflow-wrap:anywhere">{proposee.from === 'classified' ? `D’après ${vosClassements(proposee.count)}` : `Proposition de la banque : ${sourceCategoryText(op)}`}</p>
               <button class="btn small" type="button" style="max-width:100%;overflow-wrap:anywhere" onclick={() => accepterCategorie(op, proposee.categoryId)}>Classer dans « {proposee.name} »</button>
             </div>
           {/if}

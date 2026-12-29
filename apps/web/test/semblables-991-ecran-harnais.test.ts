@@ -143,9 +143,9 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(t(membres()[0]!.querySelector('.avant-apres'))).toContain('→ Parapharmacie');
   });
 
-  it('[niveau 2] point 1 — la catégorie de la banque acceptée fait paraître la proposition', async () => {
+  it('[niveau 2] point 1 — la catégorie proposée, acceptée, fait paraître la proposition', async () => {
     await ouvrirUnePharmacie();
-    await presser(panneau()!.querySelector<HTMLButtonElement>('[data-categorie-banque] button')!);
+    await presser(panneau()!.querySelector<HTMLButtonElement>('[data-categorie-proposee] button')!);
     expect(t(membres()[0]!.querySelector('.avant-apres'))).toContain('→ Santé');
   });
 
