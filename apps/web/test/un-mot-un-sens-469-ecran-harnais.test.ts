@@ -102,7 +102,9 @@ describe('[niveau 3] #469 · 6, 8 — les libellés', () => {
 });
 
 describe('[niveau 3] #469 · 1, 4, 7 — automatismes, import, Configuration et Plan', () => {
-  it('un automatisme qui classe dit « classe automatiquement »', async () => {
+  // #1012, point 1 : l'écran Automatismes dit l'état que pose un automatisme par le mot de D23, « Classer ». Ce qui
+  // reste affirmé : sa ligne dit la catégorie qu'il pose et qu'il classe, sans « rapprocher », qui ne dit que le lien.
+  it('un automatisme qui classe dit « Classer », jamais « Rapprocher »', async () => {
     const l = budget();
     l.automations.push({ id: 'auto', rank: '1', selection: { labelPattern: 'CINEMA' }, action: { categoryId: 'cat-loyer', state: 'reconcile' } });
     fixerLeJour('2026-10-20');
@@ -110,7 +112,9 @@ describe('[niveau 3] #469 · 1, 4, 7 — automatismes, import, Configuration et 
     await app.replaceWith(l);
     app.go('automations');
     await rendu();
-    expect(main()).toContain('Logement · classe automatiquement');
+    const ligne = t(document.querySelector('main [data-automatisme="auto"]'));
+    expect(ligne).toContain('→ catégorie « Logement » · Classer');
+    expect(ligne).not.toMatch(/rapproch/i);
   });
 
   it('l’import compare au budget ; la description des Tirelires et le Plan ne disent plus « réserve »', async () => {
