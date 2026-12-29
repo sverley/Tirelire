@@ -1,5 +1,5 @@
 <!--
-  L'accueil (#987) : l'état au jour de lecture, en peu de place. Ce qui attend, puis les tirelires, puis les
+  L'accueil (#987) : l'état au jour de lecture, en peu de place. Ce que la banque a donné ou demande (#1011), ce qui attend, puis les tirelires, puis les
   comptes ; un bloc qui n'a rien à dire ne paraît pas (D101). Tout se lit au cœur (`readHome`, D89) ; rien ne
   s'écrit dans le fichier (I10).
 -->
@@ -11,6 +11,7 @@
   import { noterLePatron } from '../lib/rapport/patrons.svelte';
 
   const accueil = $derived(readHome(app.ledger, app.asOf));
+  const banque = $derived(app.banque.vue);
   const aAjuster = $derived(pointsAAjuster(app.ledger, app.asOf).nombre);
 
   function ouvrirBilan(bilan: Parameters<typeof app.switchTab>[1]) {
@@ -50,6 +51,23 @@
 </script>
 
 <div class="accueil">
+  {#if banque?.arrived}
+    <!-- Ce que la lecture à l'ouverture a importé (#1011) : dit jusqu'à ce que l'utilisateur le ferme. -->
+    <div class="card accent" role="status" data-accueil="banque-arrivee">
+      <p><strong>{banque.arrived.title}</strong></p>
+      {#each banque.arrived.lines as ligne (ligne)}<p class="small">{ligne}</p>{/each}
+      <div class="actions">
+        <button class="btn small primary" onclick={() => { window.scrollTo(0, 0); app.switchTab('operations'); }}>Voir les opérations</button>
+        <button class="btn small" onclick={() => void app.banque.fermerLArrivee()}>Fermer</button>
+      </div>
+    </div>
+  {/if}
+  {#if banque?.attention.length}
+    <div class="card warn" role="status" data-accueil="banque-attend">
+      {#each banque.attention as a (a.text)}<p>{a.text}</p>{/each}
+      <div class="actions"><button class="btn small primary" onclick={() => { window.scrollTo(0, 0); app.go('bank'); }}>Ouvrir « Lire la banque »</button></div>
+    </div>
+  {/if}
   {#if aFaire.length}
     <section data-accueil="a-faire">
       <h2>À faire</h2>
@@ -108,6 +126,9 @@
 <style>
   .accueil { display: grid; gap: 10px; margin-bottom: 12px; }
   h2 { margin: 0 0 4px; font-size: 16px; }
+  .card { margin: 0; overflow-wrap: anywhere; }
+  .card p { margin: 0 0 6px; }
+  .card .actions { margin: 0; }
   .titre { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 4px; }
   .titre h2 { margin: 0; min-width: 0; }
   ul { list-style: none; margin: 0; padding: 0 10px; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; }

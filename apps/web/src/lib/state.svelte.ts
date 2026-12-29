@@ -562,6 +562,7 @@ class AppState {
   /** Ce dépôt remplace celui que la page tenait, et le brouillon de l'assistant, qui ne parlait que des données remplacées, s'en va. */
   private installerLeDepot(suivant: OpenedStore): void {
     this.aLire?.abandonner(); // l'échange qui attendait portait sur les données remplacées (#224)
+    this.banque.arreterLOuverture();
     this.opened?.fermer();
     this.opened = suivant;
     this.assistant = undefined;
@@ -1342,6 +1343,22 @@ class AppState {
 
   montrerLaBanque(): void {
     this.go('bank');
+  }
+
+  importerSansEcran<T>(ecrire: (suivre: { relire: () => Ledger; appliquer: (p: Patch) => Ledger }) => T): T {
+    const avant = this.ledger;
+    try {
+      return ecrire({ relire: () => (this.reload(), this.ledger), appliquer: (p) => this.applyPatchQuiet(p) });
+    } catch (err) {
+      this.ledger = avant;
+      throw err;
+    }
+  }
+
+  /** L'application revient au premier plan : verrouillée si son délai est passé, elle ne lit rien (#1011). */
+  revenirAuPremierPlan(): void {
+    if (document.hidden) return this.banque.arreterLOuverture();
+    if (!veille.verifier()) void this.banque.lireALOuverture();
   }
 
   /** Relit ce que l'instance garde à côté du fichier. */

@@ -340,9 +340,9 @@ appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'appli
 
 ## Lire la banque
 
-Demander à Enable Banking, sur un geste, les opérations comptabilisées des comptes que l'utilisateur a rattachés ; elles
-s'importent ensuite comme un relevé (D109). L'**accord** que l'utilisateur donne à sa banque, sur la page de celle-ci, l'ouvre pour un
-temps. À ne pas confondre avec **synchroniser**, qui relie les appareils d'un jeu de données (I8).
+Demander à Enable Banking, sur un geste, ou à l'ouverture de l'APK si l'utilisateur l'a accepté, les opérations comptabilisées des
+comptes que l'utilisateur a rattachés ; elles s'importent ensuite comme un relevé (D109). L'**accord** que l'utilisateur donne à sa
+banque, sur la page de celle-ci, l'ouvre pour un temps. À ne pas confondre avec **synchroniser**, qui relie les appareils d'un jeu de données (I8).
 
 ## Radier
 

@@ -463,10 +463,15 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   réglage n'est dans le fichier, une copie, un paquet, un dépôt ni une invitation ; retirer et « Tout effacer » n'en laissent rien, et la réponse d'une requête en cours ne fait rien revenir (D109, #1000).
   Témoin rouge : « témoin rouge · la clé de la banque écrite dans une copie »
 - **Harnais** · `apps/web/test/banque-1004-harnais.test.ts` — « [niveau 0] I7 · #1004 · dans l’application, rien ne part vers la banque sans l’acceptation ni un geste, ni ailleurs, et rien n’en reste » :
-  de l'application web, rien n'y part ; dans l'APK, rien avant l'acceptation, qui ne vaut que pour le site de retour qu'elle a nommé, ni sans un geste, une adresse reçue d'un lien comprise ; tout passe par l'appel
+  de l'application web, rien n'y part ; dans l'APK, rien avant l'acceptation, qui ne vaut que pour le site de retour qu'elle a nommé, ni sans un geste, une adresse reçue d'un lien comprise, hors la lecture à l'ouverture (#1011) ; tout passe par l'appel
   d'Android, à cette seule adresse, sans redirection suivie ni en-tête de présence ; ni la clé, ni un jeton, ni la session, ni le code ne paraissent à l'écran ni dans
   le fichier ; retirer et « Tout effacer » n'en laissent rien, et une réponse en attente ne fait rien écrire ni revenir (D109, #1004).
   Témoin rouge : « témoin rouge · un accord qui se finit dès que le lien arrive »
+- **Harnais** · `apps/web/test/banque-1011-harnais.test.ts` — « [niveau 0] I7 · #1011 · à l’ouverture, rien ne part vers la banque sans l’accord à part, ni hors de ce qu’il couvre » :
+  dans l'APK, à l'ouverture, rien ne part vers Enable Banking sans l'acceptation à part, ni verrouillé, ni dans l'application web, ni avant le délai, ni pour un
+  compte jamais lu sur un geste, ni pour un autre jeu de données ; n'y part que la demande des opérations ; un geste, un aperçu, l'arrière-plan, le verrou,
+  la coupure, le retrait et « Tout effacer » l'arrêtent sans que rien s'écrive (D109, #1011).
+  Témoin rouge : « témoin rouge · une lecture à l’ouverture qui part »
 - **Harnais** · `apps/web/test/banque-1004-retour-harnais.test.ts` — « [niveau 1] I7 · #1004 · la page de retour ne joint personne, ne garde rien et n’exécute que son script » :
   la page que le site sert après l'accord montre ce que porte son adresse comme du texte, et ne le rend qu'à l'application Android, sur un geste (D109, #1004).
   Témoin rouge : « témoin rouge · une page de retour qui charge un script d’ailleurs »
@@ -683,6 +688,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `pac
   relue, elle ne change rien ; deux instances qui la lisent, chacune par son accord et à des moments différents, convergent sur les opérations,
   les soldes et le plan d'une seule lecture, sans paire proposée (D09, D109, #1000).
   Témoin rouge : « témoin rouge · une référence du service qui entrerait dans le libellé »
+- **Harnais** · `packages/core/test/banque-1011-harnais.test.ts` — « [niveau 0] #1011 · I8 · lue à l’ouverture, la banque ne double rien, et chaque doute reste à l’utilisateur » :
+  un appareil lit seul, un deuxième reçoit, un troisième a importé le fichier des mêmes jours : chaque doute se propose partout, et accepté rend les
+  soldes et le plan d'un seul relevé ; deux appareils qui lisent chacun à leur ouverture ont une seule lecture, sans paire ; la ligne de commande, de la même
+  lecture, rend les mêmes opérations et les mêmes paires ; une écriture qui échoue se défait en entier (D88, D109, #1011).
+  Témoin rouge : « témoin rouge · une lecture à l’ouverture qui répond « deux opérations » au doute »
 - **Vérification manuelle** · `VM-I8-deux-instances` — Si la PR touche l'application ou le relais :
   faire entrer un second appareil par QR code, puis une session d'ordinateur sans appareil photo, en
   comparant à chaque fois le nombre des deux écrans avant d'approuver ; modifier des deux côtés :
