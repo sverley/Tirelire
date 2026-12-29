@@ -58,7 +58,15 @@ async function toutDecocher(): Promise<void> {
 async function lecture(): Promise<{ gestes: string[]; propositions: string[]; flux: string; plan: string }> {
   await allerA('Opérations');
   await toutesLesOperations();
-  const gestes = tous<HTMLElement>('main button.reprendre-occurrence').map((b) => t(b.parentElement));
+  // Le geste paraît sur la ligne cochée seule (#993, point 1) : chaque ligne est cochée, lue, puis décochée.
+  const gestes: string[] = [];
+  for (const id of tous('main [data-operation]').map((r) => r.getAttribute('data-operation'))) {
+    const caseDeLaLigne = () => document.querySelector<HTMLElement>(`main [data-operation="${id}"] label.cocher input`)!;
+    await presser(caseDeLaLigne());
+    const bouton = document.querySelector(`main [data-operation="${id}"] > button.reprendre-occurrence`);
+    await presser(caseDeLaLigne());
+    if (bouton) gestes.push(t(bouton.parentElement));
+  }
   const propositions = tous<HTMLElement>('main .card > .row').map(t).filter((x) => x.includes('Proposition : en faire'));
   expect(await ecran('Flux prévus')).toBe(true);
   const flux = t(document.querySelector('main'));

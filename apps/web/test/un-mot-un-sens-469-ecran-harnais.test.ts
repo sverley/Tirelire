@@ -54,6 +54,8 @@ describe('[niveau 3] #469 · 1, 2 — l’état et le rapprochement, à l’écr
 
   it('le geste de la ligne dit ce qu’il fait, et rapproche', async () => {
     await surLesOperations('untreated');
+    // Il paraît sur la ligne cochée seule (#993, point 1).
+    await presser(ligne('loyer-oct').querySelector<HTMLElement>('label.cocher input')!);
     const b = tous<HTMLButtonElement>('button.reprendre-occurrence', ligne('loyer-oct'))[0]!;
     expect(t(b)).toBe('Rapprocher d’une opération prévue');
     await presser(b);

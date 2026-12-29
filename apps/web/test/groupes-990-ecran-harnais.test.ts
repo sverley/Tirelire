@@ -263,8 +263,9 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(panneau()).toBeNull();
     const rangee = lignesSeules('CARTE PHARMACIE');
     expect(rangee).toHaveLength(1);
-    // Sa ligne est sous celle du groupe, et porte le geste « Rapprocher d’une opération prévue », comme aujourd'hui.
+    // Sa ligne est sous celle du groupe et, cochée seule, porte le geste « Rapprocher d’une opération prévue » (#993, point 1).
     expect(ligne()!.nextElementSibling).toBe(rangee[0]);
+    await presser(rangee[0]!.querySelector<HTMLElement>('label.cocher input')!);
     expect(rangee[0]!.querySelector('.reprendre-occurrence')).not.toBeNull();
     const select = rangee[0]!.querySelector<HTMLSelectElement>('form.edit select')!;
     select.value = catSante();

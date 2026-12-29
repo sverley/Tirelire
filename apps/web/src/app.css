@@ -327,6 +327,35 @@ details.explication > p { margin: 0 0 8px; }
 .card.tirelire .ligne { margin-bottom: 8px; }
 
 .row > .reprendre-occurrence { margin-left: auto; }
+/* La ligne d'une opération est courte (#993) : le montant flotte à côté du libellé, coupé à deux lignes, et le reste
+   prend toute la largeur ; les gestes de la ligne passent dessous. */
+.row[data-operation] { align-items: flex-start; gap: 4px; }
+.row[data-operation] > label.cocher { margin-right: 0; }
+.row[data-operation] > button.label { display: block; flex: 1 1 calc(100% - 56px); min-height: 44px; line-height: 1.4; }
+.row[data-operation] > button.label > .num { float: right; margin-left: 8px; white-space: nowrap; }
+.row[data-operation] > button.label > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
+.row[data-operation] .pill { line-height: 1.35; }
+.entrees-historique > .row { padding: 12px 16px; }
+/* Sur grand écran, ce qui précède la liste se resserre : le groupe et la première opération tiennent au premier écran
+   (#993, point 6). Les deux entrées côte à côte ; la recherche en deux rangs, les critères repliés dessous. */
+@media (min-width: 900px) {
+  .entrees-historique { display: grid; grid-template-columns: 1fr 1fr; }
+  .entrees-historique > .row { padding: 6px 16px; border-bottom: 0; }
+  .entrees-historique > .row + .row { border-left: 1px dashed var(--line); }
+  .card.recherche { padding-block: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: end; }
+  .card.recherche > .row { grid-area: 1 / 1; border-bottom: 0; padding: 0; align-self: center; }
+  .card.recherche > .recherche-gestes { grid-area: 1 / 2; justify-content: flex-end; margin: 0 !important; }
+  .card.recherche > .recherche-libelle { grid-area: 2 / 1; }
+  .card.recherche > .affichage { grid-area: 2 / 2; }
+  .card.recherche > .affichage > .sub { font-size: 13px; }
+  .card.recherche > #autres-criteres { grid-area: 3 / 1 / 4 / -1; }
+}
+/* Sur téléphone, la liste rend au texte de ses lignes un peu de la marge de la carte (#993, point 4). */
+@media (max-width: 640px) {
+  .card.liste-operations { padding-inline: 10px; }
+  .liste-operations .row[data-operation] > label.cocher { margin-left: -6px; }
+}
+.libelle-entier { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 /* Des opérations semblables, au panneau d'un groupe (#990) et à celui d'une opération (#991) : la ligne entière et le libellé d'un membre sont des cibles de 44 px (C9). */
 button.row.ligne-groupe { width: 100%; min-height: 44px; border-width: 0 0 1px; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 :is(.panneau-groupe, .semblables) .membre { align-items: flex-start; gap: 8px; }

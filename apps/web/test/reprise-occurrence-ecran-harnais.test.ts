@@ -79,6 +79,13 @@ const ligne = (libelle: string): HTMLElement | undefined => tous('main .card > .
 const geste = (libelle: string) => tous<HTMLButtonElement>(':scope > button', ligne(libelle)!).find((b) => t(b) === GESTE);
 const ouvrirLOperation = (libelle: string) => presser(ligne(libelle)!.querySelector(':scope > button.label') as HTMLElement);
 const cocher = (libelle: string) => presser(ligne(libelle)!.querySelector('label.cocher input') as HTMLElement);
+/** Le geste de la ligne paraît sur la ligne cochée seule (#993, point 1) : la case cochée, lu, puis décochée. */
+async function gesteSiCochee(libelle: string): Promise<boolean> {
+  await cocher(libelle);
+  const offert = !!geste(libelle);
+  await cocher(libelle);
+  return offert;
+}
 const lu = (id: string) => alive(projet().operations).find((o) => o.id === id)!;
 const partsDe = (id: string) => alive(projet().subOperations).filter((s) => s.operationId === id).map((s) => s.categoryId);
 const instantané = () => JSON.stringify({ ...projet(), settings: undefined });
@@ -127,13 +134,15 @@ async function laRepriseTient(id: string, date: string, fluxAvant: string): Prom
 }
 
 describe('[niveau 1] #445 · 5. (I5) depuis l’accueil, en deux gestes', () => {
-  it('l’onglet Opérations, sur son filtre d’ouverture, puis le geste de la ligne, qui le nomme : le panneau de la reprise s’ouvre', async () => {
+  it('l’onglet Opérations, sur son filtre d’ouverture, puis la case de la ligne, qui fait paraître le geste qui le nomme : le panneau de la reprise s’ouvre', async () => {
     // Une seule paie à traiter : réunie à une semblable, son geste serait dans le groupe ouvert (#990).
     const b = budget();
     b.operations = b.operations.filter((o) => o.id !== 'salaire-jan');
     await ouvrirSur(b, '');
     await allerA('Opérations');
-    expect(geste('SALAIRE-DEC'), 'la ligne ne porte pas le geste').toBeDefined();
+    expect(geste('SALAIRE-DEC'), 'au repos, la ligne ne porte pas le geste').toBeUndefined();
+    await cocher('SALAIRE-DEC');
+    expect(geste('SALAIRE-DEC'), 'cochée seule, la ligne ne porte pas le geste').toBeDefined();
     await presser(geste('SALAIRE-DEC')!);
     expect(t(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne .titre-panneau'))).toBe(`${TITRE} — SALAIRE-DEC`);
     expect(premiereOccurrence(ligne('SALAIRE-DEC')!), 'le panneau n’offre aucune occurrence').toBeTruthy();
@@ -152,6 +161,7 @@ describe('[niveau 0] #445 · 7. la reprise s’écrit, verrouillée, avec la ven
   it('depuis la ligne, sans l’ouvrir (point 5)', async () => {
     await ouvrirSur(budget());
     const fluxAvant = JSON.stringify(projet().plannedFlows);
+    await cocher('SALAIRE-DEC');
     await presser(geste('SALAIRE-DEC')!);
     await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!)!);
     await laRepriseTient('salaire-dec', '2026-12-25', fluxAvant);
@@ -180,11 +190,13 @@ describe('[niveau 0] #445 · 9. rien ne s’écrit avant le geste (I10)', () => 
     expect(tous('h3', form).map(t)).toContain(TITRE);
     await saisir(choixDuFlux(form), 'f-prime');
     await ouvrirLOperation('SALAIRE-DEC');
-    // Le panneau de la ligne, un autre flux choisi, puis « Fermer ».
+    // Le panneau de la ligne cochée, un autre flux choisi, puis « Fermer ».
+    await cocher('SALAIRE-DEC');
     await presser(geste('SALAIRE-DEC')!);
     await saisir(choixDuFlux(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!), 'f-prime');
     await cliquerExactement('Fermer');
     expect(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')).toBeNull();
+    await cocher('SALAIRE-DEC');
     // Le panneau des actions groupées, un flux choisi et son aperçu, puis « Fermer ».
     const { form: groupe, choix } = await actionsSur(['SALAIRE-DEC', 'SALAIRE-JAN']);
     await saisir(choix, 'f-paie');
@@ -221,7 +233,7 @@ describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite',
     await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.edit')!)!);
     // Aussitôt : la ligne, restée à l'écran malgré le filtre « Non traitées », dit ce qu'elle reprend.
     expect(t(ligne('SALAIRE-DEC'))).toContain(`rapprochée de « Paie » prévu le 25 déc. 2026 · écart ${fmt(-euros(20))}`);
-    expect(geste('SALAIRE-DEC'), 'une opération qui reprend ne porte plus le geste').toBeUndefined();
+    expect(await gesteSiCochee('SALAIRE-DEC'), 'une opération qui reprend ne porte plus le geste').toBe(false);
     expect(await attendusNonRecus()).not.toContain(ATTENDU);
     expect(await horsDeLaFenetre()).toBe('');
 
@@ -231,22 +243,23 @@ describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite',
     expect(lu('salaire-dec').plannedFlowId).toBeUndefined();
     expect(lu('salaire-dec').state).toBe('locked');
     expect(partsDe('salaire-dec')).toEqual(['cat-salaire']);
-    expect(geste('SALAIRE-DEC'), 'défaite, l’occurrence s’offre de nouveau').toBeDefined();
+    expect(await gesteSiCochee('SALAIRE-DEC'), 'défaite, l’occurrence s’offre de nouveau').toBe(true);
     // Sa fenêtre est passée au 5 janvier, sur un compte suivi : elle se signale de nouveau, avec la seule paie du 2 — celle du 19 est verrouillée (#951).
     expect(await horsDeLaFenetre()).toContain('une opération est arrivée hors de la fenêtre, « SALAIRE-JAN »');
   });
 });
 
-describe('[niveau 2] #445 · 5. sur la ligne, sans l’ouvrir', () => {
+describe('[niveau 2] #445 · 5. sur la ligne cochée seule, sans l’ouvrir', () => {
   it('le geste, sur les seules lignes concernées ; le panneau qui nomme l’opération ; le choix d’un flux ; la fermeture qui n’écrit rien ; le reste de la ligne inchangé', async () => {
     await ouvrirSur(budget());
     await toutes();
-    expect(geste('SALAIRE-DEC')).toBeDefined();
-    expect(geste('LOYER-DEC')).toBeDefined();
-    expect(geste('SALAIRE-NOV'), 'elle reprend déjà une occurrence').toBeUndefined();
-    expect(geste('COURSES'), 'une saisie').toBeUndefined();
+    expect(await gesteSiCochee('SALAIRE-DEC')).toBe(true);
+    expect(await gesteSiCochee('LOYER-DEC')).toBe(true);
+    expect(await gesteSiCochee('SALAIRE-NOV'), 'elle reprend déjà une occurrence').toBe(false);
+    expect(await gesteSiCochee('COURSES'), 'une saisie').toBe(false);
 
     const avant = instantané();
+    await cocher('SALAIRE-DEC');
     await presser(geste('SALAIRE-DEC')!);
     const panneau = ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!;
     expect(panneau, 'le geste n’ouvre pas de panneau sous la ligne').toBeTruthy();
@@ -263,6 +276,7 @@ describe('[niveau 2] #445 · 5. sur la ligne, sans l’ouvrir', () => {
     await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!)!);
     expect(lu('salaire-dec')).toMatchObject({ plannedFlowId: 'f-paie', plannedDate: '2026-12-25', state: 'locked' });
     expect(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')).toBeNull();
+    await cocher('SALAIRE-DEC');
 
     // Le reste de la ligne ne change pas : sa case se coche, et la toucher ouvre l'opération.
     await cocher('LOYER-DEC');

@@ -70,8 +70,9 @@ describe.skipIf(!navigateur)('[niveau 4] #487 · la proposition de la banque à 
         texte: document.querySelector('[data-categorie-banque] p')!.textContent,
         phrase: boite(document.querySelector('[data-categorie-banque] p')!),
         bouton: { nom: bouton.textContent, g: b.left, d: b.right, h: b.height, dansLeBouton: boite(bouton) },
-        libelle: boite(ligne.querySelector(':scope > button.label')!),
-        montant: boite(ligne.querySelector(':scope > .num')!),
+        // Le montant flotte à côté du libellé, dans le bouton de la ligne (#993).
+        libelle: boite(ligne.querySelector(':scope > button.label strong')!),
+        montant: boite(ligne.querySelector(':scope > button.label > .num')!),
       };
     }, LIBELLE);
     expect(m.fenetre).toBe(375);
