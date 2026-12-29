@@ -1,4 +1,6 @@
 /**
+ * Harnais d'audit de #990 — niveau 3 : la mise en page à 375 px.
+ *
  * #990, point 6 — à 375 px, sur l'exemple : la ligne du groupe fermée, puis son panneau ouvert, catégorie choisie et case
  * cochée. Rien ne défile en largeur, aucun libellé ne recouvre son montant, et les cibles font au moins 44 px (C9, D55).
  */
@@ -48,7 +50,7 @@ describe.skipIf(!navigateur)('#990 · le groupe à 375 px', () => {
     await site?.fermer();
   });
 
-  it('[niveau 4] point 6 — la ligne fermée, puis le panneau ouvert, catégorie choisie et case cochée', async () => {
+  it('[niveau 3] point 6 — la ligne fermée, puis le panneau ouvert, catégorie choisie et case cochée', async () => {
     expect(await mesurer(page)).toMatchObject({ deborde: 0, recouverts: 0, petites: [] });
     await page.click('main .ligne-groupe');
     await page.waitForSelector('main .panneau-groupe');
