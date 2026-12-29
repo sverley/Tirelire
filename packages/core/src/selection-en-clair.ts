@@ -6,9 +6,13 @@ import { formatCents } from './money.js';
 /** Les signes d'une expression régulière. */
 const SPECIAL = /[.*+?^${}()|[\]\\]/;
 
-/** Les textes à trouver dans l'ordre que dit le motif ; `undefined` s'il n'est pas fait que de cela. */
-function textsOf(pattern: string): string[] | undefined {
+/**
+ * Ce que le motif dit sans expression régulière : des textes à trouver dans l'ordre (`.*`), ou l'un de
+ * plusieurs textes (`|`) ; `undefined` s'il n'est pas fait que de l'un ou de l'autre.
+ */
+function textsOf(pattern: string): { texts: string[]; between: 'puis' | 'ou' } | undefined {
   const texts = [''];
+  const separators = new Set<'puis' | 'ou'>();
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]!;
     if (c === '\\') {
@@ -18,18 +22,24 @@ function textsOf(pattern: string): string[] | undefined {
       texts[texts.length - 1] += next;
     } else if (c === '.' && pattern[i + 1] === '*') {
       texts.push('');
+      separators.add('puis');
       i++;
+    } else if (c === '|') {
+      texts.push('');
+      separators.add('ou');
     } else if (SPECIAL.test(c)) return undefined;
     else texts[texts.length - 1] += c;
   }
   const found = texts.filter(Boolean);
-  return found.length ? found : undefined;
+  // Les deux à la fois ne se diraient pas sans doute ; un terme vide d'un « ou » retiendrait tout.
+  if (separators.size > 1 || (separators.has('ou') && found.length < texts.length)) return undefined;
+  return found.length ? { texts: found, between: separators.has('ou') ? 'ou' : 'puis' } : undefined;
 }
 
 export interface SelectionReading {
   /** La phrase française. */
   text: string;
-  /** Le motif n'est pas une suite de textes à trouver dans l'ordre : il est cité tel quel. */
+  /** Le motif ne se dit pas sans expression régulière : il est cité tel quel. */
   regex: boolean;
 }
 
@@ -38,7 +48,7 @@ export function selectionEnClair(selection: AutomationSelection, accounts: reado
   const parts: string[] = [];
   const pattern = readLabelPattern(selection.labelPattern);
   const texts = pattern ? textsOf(pattern) : undefined;
-  if (texts) parts.push(`Le libellé contient ${texts.map((t) => `« ${t} »`).join(' puis ')}`);
+  if (texts) parts.push(`Le libellé contient ${texts.texts.map((t) => `« ${t} »`).join(` ${texts.between} `)}`);
   else if (pattern) parts.push(`Le libellé répond à l’expression régulière « ${pattern} »`);
   const { accountId, amountMin: min, amountMax: max, dateFrom, dateTo } = selection;
   if (accountId) parts.push(`compte « ${accounts.find((a) => a.id === accountId)?.name ?? accountId} »`);
