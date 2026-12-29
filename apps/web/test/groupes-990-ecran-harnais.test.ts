@@ -151,17 +151,19 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(fichier()).toBe(avant);
   });
 
-  it('[niveau 2] points 2 et 3 — le panneau : titre, opérations retirables, catégorie sur « — », case en clair, avant et après, les autres', async () => {
+  it('[niveau 2] points 2 et 3 — le panneau : titre, opérations retirables, case en clair, avant et après, les autres', async () => {
     await ouvrirLesOperations();
     await presser(ligne()!);
     expect(t(panneau()!.querySelector('.titre-panneau'))).toBe('Classer « PHARMACIE » — 2 opérations semblables');
     expect(membres()).toHaveLength(2);
     for (const m of membres()) expect(m.querySelector<HTMLInputElement>('input')!.checked).toBe(true);
     expect(t(membres()[0])).toContain('CARTE PHARMACIE');
-    expect(panneau()!.querySelector('select')!.value).toBe('');
     expect(t(panneau()!.querySelector('select option'))).toBe('—');
     expect(caseAutomatisme().checked).toBe(false);
     expect(t(panneau())).toContain('Le libellé contient « CARTE PHARMACIE » · compte « Compte courant » · dépense');
+    expect(t(primaire())).toBe('Classer les 2 opérations');
+    // Sans catégorie choisie, le geste ne se frappe pas.
+    await choisirCategorie('');
     expect(t(primaire())).toBe('Classer les 2 opérations');
     expect(primaire().disabled).toBe(true);
     await choisirCategorie(catSante());
@@ -284,7 +286,7 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(t(document.querySelector('main'))).toContain('Les données ont changé depuis la proposition');
   });
 
-  it('[niveau 2] points 2 et 3 — un groupe sans automatisme ne montre ni case ni phrase ; tout retiré, le cœur refuse et le bouton ne se frappe pas', async () => {
+  it('[niveau 2] points 2 et 3 — un groupe sans automatisme ne montre ni case ni phrase ; sans catégorie proposée, la liste s’ouvre sur « — » ; tout retiré, le cœur refuse et le bouton ne se frappe pas', async () => {
     await ouvrirLApplication();
     const base = emptyLedger();
     app.store.upsert('accounts', { ...base.accounts[0], id: 'cc', name: 'Courant', kind: 'courant' } as Ledger['accounts'][number]);
@@ -297,6 +299,9 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(g && g.kind === 'group' && g.automation).toBeNull();
     await presser(tous<HTMLButtonElement>('main .ligne-groupe')[0]!);
     expect(t(panneau())).not.toContain('prochaines opérations');
+    expect(panneau()!.querySelector('select')!.value).toBe('');
+    expect(t(primaire())).toBe('Classer les 2 opérations');
+    expect(primaire().disabled).toBe(true);
     await choisirCategorie('cat');
     for (const m of membres()) await presser(m.querySelector<HTMLInputElement>('input')!);
     expect(t(panneau()!.querySelector('.err'))).toBe('Il ne reste aucune opération à classer.');

@@ -60,6 +60,38 @@ function shared<T>(values: T[]): T | undefined {
   return values.every((v) => v === values[0]) ? values[0] : undefined;
 }
 
+/** Les parts vivantes de chaque opération, à tous leurs niveaux. */
+export function partsByOperation(ledger: Ledger): Map<Id, SubOperation[]> {
+  const out = new Map<Id, SubOperation[]>();
+  for (const s of liveSubOperations(ledger.subOperations)) out.set(s.operationId, [...(out.get(s.operationId) ?? []), s]);
+  return out;
+}
+
+/** Ce que montrent les opérations d'un groupe que l'utilisateur a classées (D99, « Ce qui le fonde »). */
+export interface DecidedCategories {
+  /** Celles d'une seule ligne, dans une catégorie vivante, par catégorie, de la plus portée à la moins portée. */
+  ranked: Array<[categoryId: Id, operations: Operation[]]>;
+  /** Celles de plusieurs lignes. */
+  split: Operation[];
+  /** La catégorie que portent le plus d'opérations, si aucune autre n'est portée par autant. */
+  leading?: [categoryId: Id, operations: Operation[]];
+}
+
+/** Les catégories que l'utilisateur a données aux opérations d'un groupe (D22, D99) : pour l'automatisme proposé et pour la catégorie proposée (#992). */
+export function decidedCategories(operations: Operation[], partsOf: ReadonlyMap<Id, SubOperation[]>, categories: ReadonlySet<Id>): DecidedCategories {
+  const byCategory = new Map<Id, Operation[]>();
+  const split: Operation[] = [];
+  for (const o of operations.filter((x) => isLocked(x) && !established(x))) {
+    const ps = partsOf.get(o.id) ?? [];
+    if (ps.length > 1) split.push(o);
+    const categoryId = ps.length === 1 ? ps[0]!.categoryId : undefined;
+    if (categoryId && categories.has(categoryId)) byCategory.set(categoryId, [...(byCategory.get(categoryId) ?? []), o]);
+  }
+  const ranked = [...byCategory].sort((a, b) => b[1].length - a[1].length);
+  const [first, second] = ranked;
+  return { ranked, split, ...(first && second?.[1].length !== first[1].length ? { leading: first } : {}) };
+}
+
 const compareText = (a: string, b: string) => a.localeCompare(b, 'fr');
 
 /**
@@ -90,8 +122,8 @@ export function automationProposals(ledger: Ledger): AutomationProposal[] {
   const tirelires = new Set(alive(ledger.tirelires).map((t) => t.id));
   const accountNames = new Map(ledger.accounts.map((a) => [a.id, a.name]));
   const automations = automationsByRank(ledger);
-  const partsOf = new Map<Id, SubOperation[]>();
-  for (const s of liveSubOperations(ledger.subOperations)) partsOf.set(s.operationId, [...(partsOf.get(s.operationId) ?? []), s]);
+  const living = new Set(categories.keys());
+  const partsOf = partsByOperation(ledger);
   const parts = (o: Operation) => partsOf.get(o.id) ?? [];
   const without = new Map<Id, boolean>();
   /** Les automatismes existants et les flux appliqués, l'opération reste-t-elle sans catégorie ? */
@@ -104,20 +136,9 @@ export function automationProposals(ledger: Ledger): AutomationProposal[] {
   const out: AutomationProposal[] = [];
   for (const g of counterpartGroups(ledger)) {
     // Ne compte que ce que l'utilisateur a décidé (D22).
-    const locked = g.operations.filter((o) => isLocked(o) && !established(o));
-    if (locked.length < FOUNDERS_MIN) continue;
-    const byCategory = new Map<Id, Operation[]>();
-    const split: Operation[] = [];
-    for (const o of locked) {
-      const ps = parts(o);
-      if (ps.length > 1) split.push(o);
-      const categoryId = ps.length === 1 ? ps[0]!.categoryId : undefined;
-      if (categoryId && categories.has(categoryId)) byCategory.set(categoryId, [...(byCategory.get(categoryId) ?? []), o]);
-    }
-    const ranked = [...byCategory].sort((a, b) => b[1].length - a[1].length);
-    const [first, second] = ranked;
-    if (!first || first[1].length < FOUNDERS_MIN || second?.[1].length === first[1].length) continue;
-    const [categoryId, founders] = first;
+    const { ranked, split, leading } = decidedCategories(g.operations, partsOf, living);
+    if (!leading || leading[1].length < FOUNDERS_MIN) continue;
+    const [categoryId, founders] = leading;
 
     const proposed = proposedSelection(ledger, founders);
     if (!proposed) continue;

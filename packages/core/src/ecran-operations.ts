@@ -292,11 +292,12 @@ export function categoryTirelire(ledger: Ledger, categoryId: Id | undefined): Id
 /**
  * La catégorie de l'application que propose la source d'une opération sans aucune ventilation (#487,
  * point 15) : celle que nomme sa sous-catégorie, sinon celle que nomme sa catégorie ; avec la tirelire
- * qu'elle propose (D32). Rien ne s'écrit : l'accepter est un geste de l'utilisateur (D22).
+ * qu'elle propose (D32). Rien ne s'écrit : l'accepter est un geste de l'utilisateur (D22). `allocated`,
+ * pour qui la lit de plusieurs opérations : celles qui portent une ventilation.
  */
-export function sourceCategoryProposal(ledger: Ledger, op: Operation): { categoryId: Id; name: string; tirelireId?: Id } | undefined {
+export function sourceCategoryProposal(ledger: Ledger, op: Operation, allocated?: { has(id: Id): boolean }): { categoryId: Id; name: string; tirelireId?: Id } | undefined {
   const noms = [op.suggestedSubcategory, op.suggestedCategory].filter((n): n is string => !!n);
-  if (!noms.length || liveSubOperations(ledger.subOperations).some((s) => s.operationId === op.id)) return undefined;
+  if (!noms.length || (allocated ? allocated.has(op.id) : liveSubOperations(ledger.subOperations).some((s) => s.operationId === op.id))) return undefined;
   for (const nom of noms) {
     const c = recognizedCategory(ledger.categories, nom, op.amount);
     if (!c) continue;
