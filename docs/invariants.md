@@ -56,7 +56,8 @@ vers un relais renseigné, seuls des paquets chiffrés sortent, et seulement apr
 de l'utilisateur ; vers l'adresse d'un copilote renseigné, et vers elle seule, seuls sortent ses échanges
 (D103), seulement après l'acceptation explicite de l'utilisateur pour cette adresse, et sur son geste :
 un message qu'il envoie, ou l'essai du réglage ; vers Enable Banking, et vers lui seul, seulement quand
-l'utilisateur a renseigné sa banque et accepté, et sur son geste, ne partent que ce qui identifie son application,
+l'utilisateur a renseigné sa banque et accepté, et sur son geste, ou, dans l'APK, à l'ouverture de l'application s'il l'a
+accepté à part, pour la seule demande des opérations, ne partent que ce qui identifie son application,
 le choix de la banque, l'accord et la demande des opérations d'un compte depuis une date (D109), jamais une
 opération, un solde ni un nom de compte de Tirelire ; le retour de l'accord passe, dans le navigateur, par la page de
 retour de l'instance choisie : son serveur y voit un code d'accord, sans donnée des comptes, que rien n'ouvre sans la
@@ -108,5 +109,6 @@ Décline D89 et le principe 13.
 directe y est remplacée par l'échange par le relais (`synchroniser`) ou par paquets ; entrer par une passkey
 s'y remplace par l'approbation ; protéger ce que
 l'appareil garde, s'en passer, refaire ou retirer sa protection, le verrouiller et l'ouvrir (D107) n'ont pas d'équivalent dans la ligne de
-commande, qui ne l'ouvre pas ; un fichier s'y enregistre en clair, et ne s'y ouvre, chiffré, que par la clé de son
+commande, qui ne l'ouvre pas ; la lecture de la banque à l'ouverture de l'APK (D109) n'y en a pas non plus : la banque s'y lit et
+s'y importe sur validation ; un fichier s'y enregistre en clair, et ne s'y ouvre, chiffré, que par la clé de son
 jeu (D107).

@@ -20,14 +20,17 @@ import * as copilote from '../bin/copilote.js';
 
 const RACINE = resolve(import.meta.dirname, '../../..');
 const RAISONS_DE_L_INTERFACE = new Set(['afficher', 'saisir', 'dette', 'exception']);
-/** Les seules fonctions que l'exception d'I12 admet : la synchronisation directe (#564, point 3), la protection de l'appareil (D107, #909), enregistrer un fichier chiffré (D107, #940), et entrer par une passkey (#927). */
+/** Les seules fonctions que l'exception d'I12 admet : la synchronisation directe (#564, point 3), la protection de l'appareil (D107, #909), enregistrer un fichier chiffré (D107, #940), entrer par une passkey (#927), et lire la banque à l'ouverture (D109, #1011). */
 const SYNCHRONISATION_DIRECTE = ['createEntryAnswer', 'enterDirect', 'memoryTransportPair', 'readEntryAnswer', 'runSync', 'welcomeDirect'];
 const PROTECTION_DE_L_APPAREIL = [
   'ProfileRefused', 'closeProfileKey', 'fileKeyFromSecret', 'newProfileKey', 'newRescueCode', 'openProfileData', 'openProfileDataSync', 'openProfileKey', 'profileOpeners', 'sealProfileData', 'sealProfileDataSync',
 ];
 const FICHIER_CHIFFRE = ['datasetFileKeys', 'sealFile'];
 const ENTREE_PAR_PASSKEY = ['addPasskey', 'enterByPasskey', 'findByPasskey', 'keyringStatus', 'updateKeyring'];
-const FONCTIONS_DE_L_EXCEPTION = [...SYNCHRONISATION_DIRECTE, ...PROTECTION_DE_L_APPAREIL, ...FICHIER_CHIFFRE, ...ENTREE_PAR_PASSKEY];
+const BANQUE_A_L_OUVERTURE = [
+  'acceptBankOpening', 'bankOpeningPlan', 'bankOpeningView', 'dismissBankArrivals', 'importBankOpening', 'noteBankImported', 'noteBankOpeningFailure', 'noteBankReading', 'noteBankReadingStart', 'stopBankOpening',
+];
+const FONCTIONS_DE_L_EXCEPTION = [...SYNCHRONISATION_DIRECTE, ...PROTECTION_DE_L_APPAREIL, ...FICHIER_CHIFFRE, ...ENTREE_PAR_PASSKEY, ...BANQUE_A_L_OUVERTURE];
 
 /**
  * Les noms que les fichiers de l'interface importent ou réexportent de `@tirelire/core`, types exclus ;
@@ -73,7 +76,7 @@ function manques(exportees: Record<string, unknown>, table: readonly Commande[],
     for (const f of d.fonctions) {
       declarees.set(f, [...(declarees.get(f) ?? []), d]);
       if (!nomDe.has(f)) out.push(`${(f as { name?: string }).name} : déclarée sans que le cœur l’exporte`);
-      else if (d.raison === 'exception' && !FONCTIONS_DE_L_EXCEPTION.includes(nomDe.get(f)!)) out.push(`${nomDe.get(f)} : déclarée pour l’exception d’I12, réservée à la synchronisation directe, à la protection de l’appareil, aux fichiers chiffrés et à l’entrée par une passkey`);
+      else if (d.raison === 'exception' && !FONCTIONS_DE_L_EXCEPTION.includes(nomDe.get(f)!)) out.push(`${nomDe.get(f)} : déclarée pour l’exception d’I12, réservée à la synchronisation directe, à la protection de l’appareil, aux fichiers chiffrés, à l’entrée par une passkey et à la lecture de la banque à l’ouverture`);
     }
   }
   for (const [n, f] of fonctions) {
@@ -122,7 +125,7 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
     expect(manques(coeur, sansBilan, INTERNES, interface_)).toEqual(['adoptSuggestion : ni faite par une commande, ni déclarée interne']);
   });
 
-  it('#564 · 3, #909, #940, #927. l’exception d’I12 : les fonctions de la synchronisation directe, celles de la protection de l’appareil, celle qui ferme un fichier enregistré et celles de l’entrée par une passkey la portent, sans rester en dette ; une autre, appelée ou non par l’interface, est nommée', () => {
+  it('#564 · 3, #909, #940, #927, #1011. l’exception d’I12 : les fonctions de la synchronisation directe, celles de la protection de l’appareil, celle qui ferme un fichier enregistré, celles de l’entrée par une passkey et celles de la lecture de la banque à l’ouverture la portent, sans rester en dette ; une autre, appelée ou non par l’interface, est nommée', () => {
     const exceptions = INTERNES.filter((d) => d.raison === 'exception');
     const nomDe = new Map(Object.entries(coeur).map(([n, f]) => [f as unknown, n]));
     expect(exceptions.map((d) => [d.dit, d.fonctions.map((f) => nomDe.get(f)).sort()])).toEqual([
@@ -130,12 +133,13 @@ describe('[niveau 1] #530 · I12 : chaque fonction du cœur, faite par une comma
       [expect.stringMatching(/protéger et ouvrir ce que l’appareil garde.*I12 : la ligne de commande ne l’ouvre pas/), PROTECTION_DE_L_APPAREIL],
       [expect.stringMatching(/enregistrer un fichier chiffré.*I12 : la ligne de commande enregistre en clair/), FICHIER_CHIFFRE],
       [expect.stringMatching(/entrer dans un groupe par une passkey.*I12 : aucune commande ne demande ni n’accepte une passkey/), ENTREE_PAR_PASSKEY],
+      [expect.stringMatching(/lecture de la banque à l’ouverture.*I12 : la ligne de commande ne lit rien d’elle-même/), BANQUE_A_L_OUVERTURE],
     ]);
     for (const cinquieme of [coeur.enterGroup, coeur.addDays]) {
       const table = COMMANDES.map((c) => ({ ...c, fait: c.fait.filter((f) => f !== cinquieme) }));
       const internes = INTERNES.map((d) => ({ ...d, fonctions: d.fonctions.filter((f) => f !== cinquieme) }));
       expect(manques(coeur, table, [...internes, { raison: 'exception', dit: 'témoin', fonctions: [cinquieme] }], interface_)).toEqual([
-        `${cinquieme.name} : déclarée pour l’exception d’I12, réservée à la synchronisation directe, à la protection de l’appareil, aux fichiers chiffrés et à l’entrée par une passkey`,
+        `${cinquieme.name} : déclarée pour l’exception d’I12, réservée à la synchronisation directe, à la protection de l’appareil, aux fichiers chiffrés, à l’entrée par une passkey et à la lecture de la banque à l’ouverture`,
       ]);
     }
   });

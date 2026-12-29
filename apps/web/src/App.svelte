@@ -79,11 +79,18 @@
   onMount(() => {
     if (!isNative) return;
     const handles: Array<{ remove(): void }> = [];
+    const revenir = () => app.revenirAuPremierPlan();
+    document.addEventListener('visibilitychange', revenir);
     import('@capacitor/app').then(({ App: CapacitorApp }) => {
       // Le bouton de la page de retour (#1004), application fermée ou non : Android garde le lien jusqu'à cette écoute.
       CapacitorApp.addListener('appUrlOpen', ({ url }) => {
         const adresse = adresseDuLien(url);
         if (adresse !== undefined) app.banque.recevoir(adresse);
+      }).then((h) => handles.push(h));
+      // Le premier et l'arrière-plan (#1011) : Android les dit ici, la page pouvant se croire encore visible quand elle quitte l'écran.
+      CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        app.banque.suivreAndroid(isActive);
+        if (isActive) revenir();
       }).then((h) => handles.push(h));
       CapacitorApp.addListener('backButton', () => {
         // Verrouillée, l'application quitte l'écran sans rien perdre de ce qui était en cours (#906).
@@ -92,12 +99,20 @@
         else if (!(app.porteDesDonnees ? app.retourner() : app.back())) CapacitorApp.exitApp();
       }).then((h) => handles.push(h));
     });
-    return () => handles.forEach((h) => h.remove());
+    return () => {
+      document.removeEventListener('visibilitychange', revenir);
+      handles.forEach((h) => h.remove());
+    };
   });
 
   // Une adresse de retour reçue avant que les données soient montrées, ou verrouillées, attend jusque-là.
   $effect(() => {
     if (app.montree) untrack(() => void app.banque.suivreLeRetour());
+  });
+  // Les données viennent de se montrer : au lancement, au déverrouillage, ou d'un autre jeu (#1011).
+  $effect(() => {
+    void app.ouverture;
+    if (app.montree) untrack(() => void app.banque.lireALOuverture());
   });
 
   // Le même geste dans l'application web (#658) : l'historique du navigateur suit l'écran affiché.

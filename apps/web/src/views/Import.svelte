@@ -154,7 +154,14 @@
       prep = r.prep;
       decisions = r.decisions;
       step = 'preview';
+      // Rien de nouveau : cette lecture est finie, et ses comptes peuvent se lire à l'ouverture (#1011).
+      if (!apercuImport(r.prep, r.decisions).operations.length) void app.banque.retenirLImport(lue, []);
     });
+  });
+  // Rien ne s'importe de soi-même derrière un aperçu (#1011).
+  $effect(() => {
+    app.banque.suivreLApercu(step === 'profile' || step === 'preview');
+    return () => app.banque.suivreLApercu(false);
   });
 
   function memeOperation(line: number, same: boolean) {
@@ -181,6 +188,7 @@
       detailRapproches = false;
       report = r;
       step = 'done';
+      if (banque) void app.banque.retenirLImport(banque, e.operations);
     } catch (err) {
       // L'import s'est défait en entier (#599) : les écrans montrent de nouveau les données d'avant.
       app.ledger = avant;
