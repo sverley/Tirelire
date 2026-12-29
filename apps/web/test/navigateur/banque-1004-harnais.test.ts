@@ -1,7 +1,6 @@
-/**
- * Tests navigateur du codeur de #1004 : les points 8, 22 et 26 du « Fait quand ». Le contenu de l'APK, servi à une page qui porte
- * le pont d'Android, devant la banque simulée de #1000 ; et le site, avec son service worker. Tout y est inventé (D84).
- */
+// Harnais d'audit de #1004, dans le navigateur, hors registre : les points 8, 22 et 26 du « Fait quand », que l'issue nomme à sa ligne
+// « Navigateur ». Tests du codeur retenus par l'auditeur. Le contenu de l'APK, servi à une page qui porte le pont d'Android, devant la
+// banque simulée de #1000 ; et le site, avec son service worker. Tout y est inventé (D84).
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFile } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -56,7 +55,7 @@ async function tient(page: Page, ou: string) {
   expect(m.chevauchements, ou).toEqual([]);
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #1004 · dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 2] #1004 · dans le navigateur', () => {
   let site: Site;
   let dossierDuSite: string;
   let apk: Site;

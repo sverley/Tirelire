@@ -74,7 +74,7 @@ const INVENTAIRE: Fonction[] = [
 
 /**
  * Les écrans que seul l'APK ouvre : le site, visité ici, n'y mène pas. « Lire la banque » (#1004) s'atteint par Import, en deux
- * gestes, ce que `banque-1004.test.ts` joue dans l'APK.
+ * gestes, ce que `banque-1004-harnais.test.ts` joue dans l'APK.
  */
 const DANS_L_APK_SEUL = ['bank'];
 

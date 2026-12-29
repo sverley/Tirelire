@@ -1,7 +1,6 @@
-/**
- * Tests du codeur de #1004 : la page de retour, sans navigateur, telle que la construction du site l'assemble (points 9, 15, 24 à 26),
- * et ce que la construction de l'APK reçoit du site (point 4). Données inventées (D84).
- */
+// Harnais d'audit de #1004 : la page de retour, sans navigateur, telle que la construction du site l'assemble. La première suite est
+// au registre (I7) ; l'autre, au niveau 2, y ajoute ce que la construction de l'APK reçoit du site (point 4). Tests du codeur retenus et
+// complétés par l'auditeur. À part de `banque-1004-harnais.test.ts` : la construction ne se charge pas sous jsdom. Données inventées (D84).
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -67,7 +66,20 @@ afterEach(() => {
   fenetre = undefined;
 });
 
-describe('[niveau 4] #1004 · la page de retour', () => {
+/** La page n'exécute que son script, nommé par son empreinte, et sa règle ne lui laisse joindre personne ; le témoin rouge lui en ajoute un. */
+function seuleAvecSonScript(page: string) {
+  const d = new JSDOM(page).window.document;
+  const regle = d.querySelector('meta[http-equiv="Content-Security-Policy"]').getAttribute('content') as string;
+  const empreinte = (e: string) => `'sha256-${createHash('sha256').update(d.querySelector(e).textContent).digest('base64')}'`;
+  expect(d.querySelectorAll('script')).toHaveLength(1);
+  expect(Object.fromEntries(regle.split('; ').map((r: string) => r.split(/ (.*)/).slice(0, 2)))).toEqual({
+    'default-src': "'none'", 'script-src': empreinte('script'), 'style-src': empreinte('style'), 'img-src': "'self'", 'form-action': "'none'", 'base-uri': "'none'",
+  });
+  expect(d.querySelector('meta[name="referrer"]').getAttribute('content')).toBe('no-referrer');
+  expect([...d.querySelectorAll('[src], link')].map((e: any) => e.getAttribute('href') ?? e.getAttribute('src'))).toEqual(['icon.svg']);
+}
+
+describe('[niveau 1] I7 · #1004 · la page de retour ne joint personne, ne garde rien et n’exécute que son script', () => {
   it('9, 24, 25. l’accord donné : ni « fini » ni le code, et un lien que seule l’application Android ouvre, portant l’adresse entière', () => {
     const suite = `?state=abc&code=${CODE}`;
     const d = ouvrir(suite);
@@ -86,6 +98,19 @@ describe('[niveau 4] #1004 · la page de retour', () => {
     expect(lire('apps/web/android/app/build.gradle')).toContain('applicationId "fr.tirelire.app"');
   });
 
+  it('25. ce qui vient de l’adresse ne s’écrit que comme du texte', () => {
+    const d = ouvrir(`?error=${encodeURIComponent('<img src=x onerror=alert(1)>')}&error_description=${encodeURIComponent('"><script>1</script>')}`);
+    expect(d.querySelectorAll("img")).toHaveLength(0);
+    expect(d.querySelectorAll("script")).toHaveLength(1);
+    expect(vu(d)).toContain('<img src=x onerror=alert(1)>');
+    expect(d.getElementById('revenir').getAttribute('href')).toMatch(/^intent:\/\/banque\?/);
+  });
+
+  it('25. sa règle ne laisse exécuter que son script, nommé par son empreinte, et ne joint personne', () => seuleAvecSonScript(html));
+  it.fails('témoin rouge · une page de retour qui charge un script d’ailleurs', () => seuleAvecSonScript(html.replace('</body>', '<script src="https://ailleurs.invalid/mesure.js"></script></body>')));
+});
+
+describe('[niveau 2] #1004 · la page de retour, et l’adresse que l’APK propose', () => {
   it.each([
     ['refusé', '?state=abc&error=access_denied', 'L’accord n’a pas été donné', 'recommencer'],
     ['non abouti, avec son motif', '?state=abc&error=server_error&error_description=banque+en+panne', 'L’accord n’a pas abouti', 'Motif rendu : server_error : banque en panne'],
@@ -103,14 +128,6 @@ describe('[niveau 4] #1004 · la page de retour', () => {
     expect(vu(d)).not.toContain('Revenir dans Tirelire');
   });
 
-  it('25. ce qui vient de l’adresse ne s’écrit que comme du texte', () => {
-    const d = ouvrir(`?error=${encodeURIComponent('<img src=x onerror=alert(1)>')}&error_description=${encodeURIComponent('"><script>1</script>')}`);
-    expect(d.querySelectorAll("img")).toHaveLength(0);
-    expect(d.querySelectorAll("script")).toHaveLength(1);
-    expect(vu(d)).toContain('<img src=x onerror=alert(1)>');
-    expect(d.getElementById('revenir').getAttribute('href')).toMatch(/^intent:\/\/banque\?/);
-  });
-
   it('25. l’adresse se copie ; refusée au presse-papiers, elle se montre pour être copiée à la main', async () => {
     const suite = `?state=abc&code=${CODE}`;
     let d = ouvrir(suite);
@@ -122,18 +139,6 @@ describe('[niveau 4] #1004 · la page de retour', () => {
     await vi.waitFor(() => expect(vu(d)).toContain('Rien n’a été copié'));
     expect(d.getElementById('adresse').hidden).toBe(false);
     expect(d.getElementById('adresse').value).toBe(PAGE + suite);
-  });
-
-  it('25. sa règle ne laisse exécuter que son script, nommé par son empreinte, et ne joint personne', () => {
-    const d = new JSDOM(html).window.document;
-    const regle = d.querySelector('meta[http-equiv="Content-Security-Policy"]').getAttribute('content') as string;
-    const empreinte = (e: string) => `'sha256-${createHash('sha256').update(d.querySelector(e).textContent).digest('base64')}'`;
-    expect(d.querySelectorAll('script')).toHaveLength(1);
-    expect(Object.fromEntries(regle.split('; ').map((r: string) => r.split(/ (.*)/).slice(0, 2)))).toEqual({
-      'default-src': "'none'", 'script-src': empreinte('script'), 'style-src': empreinte('style'), 'img-src': "'self'", 'form-action': "'none'", 'base-uri': "'none'",
-    });
-    expect(d.querySelector('meta[name="referrer"]').getAttribute('content')).toBe('no-referrer');
-    expect([...d.querySelectorAll('[src], link')].map((e: any) => e.getAttribute('href') ?? e.getAttribute('src'))).toEqual(['icon.svg']);
   });
 
   it('26. ni l’hébergement ni le service worker ne la gardent ; l’APK ne la porte pas', async () => {
