@@ -201,7 +201,9 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   D91).
 - **Cibles** · les cibles actives quand elle se travaille (`docs/cibles.md`).
 - **Fin** · les bêtas `v0.0` à `v0.7` sont publiées, et l'usage inversé (U4), l'import de sources
-  diverses (U3, U5) et la synchronisation entre plateformes ont été exercés ; le signal sur la
+  diverses (U3, U5) et la synchronisation entre plateformes ont été exercés ;
+  la banque se lit par la ligne de commande sans rien doubler entre deux instances, ni rien laisser sortir qui n'ait été validé
+  (`packages/core/test/banque-1000-harnais.test.ts`, au registre sous I7 et I8, #1000) ; le signal sur la
   sûreté des données ne dit plus qu'un fichier peut ne plus s'ouvrir à la version suivante (#41,
   point 10) ; hors du dépôt, les fichiers du porteur enregistrés par la `v0.7` s'ouvrent avec les mêmes
   chiffres ; la référence de son format — un fichier, un paquet, un budget JSON et les chiffres qu'elle en

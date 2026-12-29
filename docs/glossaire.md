@@ -338,6 +338,12 @@ deux instances, à approuver dans chacun.
 Faire entrer une instance dans le groupe d'un jeu : elle a demandé avec une **invitation**, les deux écrans montrent le même nombre, et un
 appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'application, il se confirme par la passkey ou le code de secours, et d'un simple geste sur un appareil **sans chiffrement**.
 
+## Lire la banque
+
+Demander à Enable Banking, sur un geste, les opérations comptabilisées des comptes que l'utilisateur a rattachés ; elles
+s'importent ensuite comme un relevé (D109). L'**accord** que l'utilisateur donne à sa banque, sur la page de celle-ci, l'ouvre pour un
+temps. À ne pas confondre avec **synchroniser**, qui relie les appareils d'un jeu de données (I8).
+
 ## Radier
 
 Écarter une instance du groupe : elle ne reçoit ni n'envoie plus rien, la **clé** change, et ceux qui restent la reçoivent sans geste (D100).

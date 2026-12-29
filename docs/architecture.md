@@ -73,6 +73,8 @@ son en-tête, et là seulement (D78).
   changé, et le retour en arrière.
 - **La protection** · `cle-profil.ts`, `fichier-chiffre.ts` : la clé d'un profil, le code de secours, les
   fichiers enregistrés (`docs/format-fichier-chiffre.md`).
+- **La banque** · `banque.ts` (D109) : la seule fonction qui parle à Enable Banking, l'accord et les comptes gardés à côté du
+  fichier, et la règle qui fait d'une opération de la banque une ligne de relevé.
 - **Le copilote** · `copilote.ts` (D103) : la seule fonction qui parle au service que l'utilisateur
   renseigne.
 
