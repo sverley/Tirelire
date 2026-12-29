@@ -1,4 +1,4 @@
-/** Tests du codeur de #987 : la place de l'accueil, et sa lisibilité sous le doigt (points 9 et 10). */
+/** Harnais d'audit de #987 : la place de l'accueil, et sa lisibilité sous le doigt (points 9 et 10). */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -29,15 +29,29 @@ async function surLeFichier(site: Site, largeur: number, chemin: string): Promis
   return page;
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #987 · l’accueil dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 3] #987 · 9 et 10 — l’accueil dans le navigateur', () => {
   let site: Site;
   const dossier = mkdtempSync(join(tmpdir(), 'tirelire-987-'));
   const chemin = join(dossier, 'invente.sqlite');
 
+  /** Le même fichier, sans rien en manque, les trois lignes de « À faire » comprises : là où vaut la formule. */
+  const sansManque = join(dossier, 'sans-manque.sqlite');
+
   beforeAll(async () => {
-    const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa' });
-    ecrireLeProjet(store, fichierInvente());
-    writeFileSync(chemin, store.export());
+    const l = fichierInvente();
+    for (const [fichier, ledger] of [
+      [chemin, l],
+      [sansManque, {
+        ...l,
+        accounts: l.accounts.map((a) => (a.id === 'c3' ? { ...a, openingBalance: 5_000 } : a)),
+        tirelires: l.tirelires.map((t) => (t.id === 't3' ? { ...t, openingBalances: [{ accountId: 'c2', amount: 12_345 }] } : t)),
+        operations: l.operations.map((o) => (o.id === 'o1' ? { ...o, amount: -100 } : o)),
+      }],
+    ] as const) {
+      const store = await LedgerStore.create({ sqlJs: await initSqlJs(), siteId: 'aaaaaaaaaaaa' });
+      ecrireLeProjet(store, ledger);
+      writeFileSync(fichier, store.export());
+    }
     site = await ouvrirLeSite();
   });
   afterAll(async () => {
@@ -53,12 +67,9 @@ describe.skipIf(!navigateur)('[niveau 4] #987 · l’accueil dans le navigateur'
       const textes = [...document.querySelectorAll('.accueil *')].filter((e) => [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()));
       return {
         hauteurs: lignes.map((e) => ({ h: r(e).height, manque: !!e.querySelector('.neg.sub') })),
-        total: r(lignes.at(-1)!).bottom - r(document.querySelector('.accueil h2')!).top,
         premiere: r(document.querySelector('.accueil [data-tirelire]')!).top + window.scrollY,
-        tirelires: document.querySelectorAll('[data-tirelire]').length,
-        comptes: document.querySelectorAll('[data-compte]').length,
         large: document.documentElement.scrollWidth - document.documentElement.clientWidth,
-        chevauche: [...document.querySelectorAll('.accueil .ligne:not(.geste)')].filter((l) => {
+        chevauche: [...document.querySelectorAll('.accueil .ligne')].filter((l) => {
           const [nom, montant] = [r(l.children[0]!), r(l.children[1]!)];
           return nom.right > montant.left + 0.5 && nom.bottom > montant.top && montant.bottom > nom.top;
         }).length,
@@ -76,33 +87,29 @@ describe.skipIf(!navigateur)('[niveau 4] #987 · l’accueil dans le navigateur'
     }
     if (largeur === 375) {
       for (const l of m.hauteurs) expect(l.h).toBeLessThanOrEqual(l.manque ? 76 : 56);
-      // La formule du point 9 vaut sans rien en manque ; le fichier en a : chaque ligne en manque a 20 px de plus.
-      const enManque = m.hauteurs.filter((l) => l.manque).length;
-      expect(m.total).toBeLessThanOrEqual(320 + 56 * (m.tirelires + m.comptes) + 20 * enManque);
       expect(m.premiere).toBeLessThanOrEqual(400);
     }
     await page.close();
   });
 
-  it('9 — sans rien en manque, l’exemple tient dans la formule', async () => {
-    const page = await nouvellePage(site, 375, 812);
-    await page.goto(site.url, { waitUntil: 'networkidle0' });
-    await cliquer(page, 'Charger l\'exemple');
-    await page.waitForSelector('.topbar .accueil-entree');
-    await page.click('.topbar .accueil-entree');
-    await page.waitForSelector('.accueil [data-tirelire]');
+  it('9 — sans rien en manque, les trois lignes de « À faire » comprises : l’accueil tient dans la formule', async () => {
+    const page = await surLeFichier(site, 375, sansManque);
     const m = await page.evaluate(() => {
       const r = (e: Element) => e.getBoundingClientRect();
       const lignes = [...document.querySelectorAll('.accueil .ligne')];
       return {
         total: r(lignes.at(-1)!).bottom - r(document.querySelector('.accueil h2')!).top,
+        premiere: r(document.querySelector('.accueil [data-tirelire]')!).top + window.scrollY,
         bornes: document.querySelectorAll('[data-tirelire], [data-compte]').length,
+        aFaire: document.querySelectorAll('[data-accueil="a-faire"] .ligne').length,
         manques: lignes.filter((e) => e.querySelector('.neg.sub')).length,
-        hautes: lignes.filter((e) => r(e).height > (e.querySelector('.neg.sub') ? 76 : 56)).length,
+        hautes: lignes.filter((e) => r(e).height > 56).length,
       };
     });
+    expect([m.manques, m.aFaire, m.bornes]).toEqual([0, 3, 6]);
     expect(m.hautes).toBe(0);
-    expect(m.total).toBeLessThanOrEqual(320 + 56 * m.bornes + 20 * m.manques);
+    expect(m.total).toBeLessThanOrEqual(320 + 56 * m.bornes);
+    expect(m.premiere).toBeLessThanOrEqual(400);
     await page.close();
   });
 
@@ -116,9 +123,14 @@ describe.skipIf(!navigateur)('[niveau 4] #987 · l’accueil dans le navigateur'
       if (vu) atteints.add(vu);
     }
     expect(atteints.size).toBe(attendus);
-    await page.focus('[data-accueil="a-faire"] button');
-    await page.keyboard.press('Enter');
-    await page.waitForFunction(() => !document.querySelector('.accueil'));
+    for (let i = 0; i < attendus; i++) {
+      await page.evaluate((n) => (document.querySelectorAll<HTMLElement>('.accueil button')[n]!).focus(), i);
+      await page.keyboard.press(i % 2 ? 'Space' : 'Enter');
+      await page.waitForFunction(() => !document.querySelector('.accueil'));
+      await page.focus('.topbar .accueil-entree');
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('.accueil [data-tirelire]');
+    }
     await page.close();
   });
 });
