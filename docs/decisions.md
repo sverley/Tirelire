@@ -3521,6 +3521,16 @@ Amendé le 24 décembre 2026 (#577) : une opération qui n'en rapproche qu'une i
 elle-même sans flux ni saisie, fonde une proposition et n'en empêche aucune, comme si elle ne
 rapprochait rien ; l'opération rapprochée n'y paraît pas.
 
+Amendé le 29 décembre 2026 (#989) : les opérations non traitées (D22) d'un même groupe se lisent réunies, pour se
+classer d'un geste. Ce geste est une action groupée (D26) sur les non traitées du groupe, moins celles que l'utilisateur
+retire : il les classe dans la catégorie choisie et les verrouille. Le groupe propose son automatisme sans attendre
+trois classements, puisque la catégorie vient du geste même : il retient le compte et le sens du groupe, et un motif de
+libellé formé de même qui reconnaît chacune de ses opérations, quel que soit leur état ; il ne se propose pas quand aucun
+motif ne les reconnaît toutes, ni quand sa sélection retiendrait une opération qui en rapproche une autre ou un virement
+interne. Gardé dans le geste, il prend la catégorie du geste, classe sans verrouiller et s'enregistre au dernier rang, dans
+la même écriture, puis les automatismes se rejouent. Une sélection qui se propose se dit en clair — ce que le libellé
+contient, le compte, le sens —, sans expression régulière.
+
 **Ce qu'il fait.** Il classe sans verrouiller (D22, D23), dans la catégorie, et dans la tirelire quand
 toutes les opérations qui le fondent portent la même ; sinon, celle de la catégorie s'applique (D32).
 « Garder » l'enregistre tel quel, au dernier rang : les automatismes existants l'emportent sur lui.

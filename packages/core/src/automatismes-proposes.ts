@@ -63,13 +63,29 @@ function shared<T>(values: T[]): T | undefined {
 const compareText = (a: string, b: string) => a.localeCompare(b, 'fr');
 
 /**
+ * La sélection que proposent des opérations d'un même groupe (D99, « Ce qu'il retient ») : leur compte, leur
+ * sens pour seule borne de montant, et un motif de libellé formé comme celui d'une série, qui reconnaît
+ * chacune de `founders`. `selected` : les opérations de `ledger`, uni (#577), qu'elle retient. `undefined` quand aucun
+ * motif ne les reconnaît toutes, ou qu'elle retiendrait ce qu'un flux ou un appariement a établi (D33).
+ */
+export function proposedSelection(ledger: Ledger, founders: Operation[]): { selection: AutomationSelection; selected: Operation[] } | undefined {
+  const pattern = seriesPattern(founders, (labelPattern) => (o) => selects({ labelPattern }, o))?.pattern;
+  if (!pattern) return undefined;
+  const { accountId, amount } = founders[0]!;
+  // Le sens est la seule borne de montant : au plus -1 centime, ou au moins 1.
+  const selection: AutomationSelection = { labelPattern: pattern, accountId, ...(amount < 0 ? { amountMax: -1 } : { amountMin: 1 }) };
+  const selected = alive(ledger.operations).filter((o) => selects(selection, o));
+  // Gardé, l'automatisme écrirait par-dessus ce qu'un flux ou un appariement a donné (D33).
+  return selected.some(established) ? undefined : { selection, selected };
+}
+
+/**
  * Les automatismes que le grand livre propose (#537, points 2 à 5), de celui qui classerait le plus
  * d'opérations à celui qui en classerait le moins. Rien ne s'écrit : le même grand livre rend la même
  * liste, dans le même ordre.
  */
 export function automationProposals(ledger: Ledger): AutomationProposal[] {
   ledger = lectureUnie(ledger);
-  const operations = alive(ledger.operations);
   const categories = new Map<Id, Category>(alive(ledger.categories).map((c) => [c.id, c]));
   const tirelires = new Set(alive(ledger.tirelires).map((t) => t.id));
   const accountNames = new Map(ledger.accounts.map((a) => [a.id, a.name]));
@@ -103,15 +119,11 @@ export function automationProposals(ledger: Ledger): AutomationProposal[] {
     if (!first || first[1].length < FOUNDERS_MIN || second?.[1].length === first[1].length) continue;
     const [categoryId, founders] = first;
 
-    const pattern = seriesPattern(founders, (labelPattern) => (o) => selects({ labelPattern }, o))?.pattern;
-    if (!pattern) continue;
+    const proposed = proposedSelection(ledger, founders);
+    if (!proposed) continue;
+    const { selection, selected } = proposed;
     const { accountId, amount } = founders[0]!;
     const sense = amount < 0 ? 'expense' : 'income';
-    // Le sens est la seule borne de montant : au plus -1 centime, ou au moins 1.
-    const selection: AutomationSelection = { labelPattern: pattern, accountId, ...(sense === 'expense' ? { amountMax: -1 } : { amountMin: 1 }) };
-    const selected = operations.filter((o) => selects(selection, o));
-    // Gardé, l'automatisme écrirait par-dessus ce qu'un flux ou un appariement a donné (D33).
-    if (selected.some(established)) continue;
     // Un automatisme de même catégorie qui les retient déjà toutes rend la proposition inutile.
     const sameCategory = (a: Automation) => {
       const lines = actionAllocation(a.action, categories);

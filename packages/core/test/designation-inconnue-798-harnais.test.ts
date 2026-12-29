@@ -28,7 +28,7 @@ const OPTIONS: Record<string, Genre | null> = {
   '--compte': 'compte', '--comptes': 'compte', '--sur-compte': 'compte', '--compte-cible': 'compte', '--contrepartie': 'compte', '--attend-sur': 'compte',
   '--flux': 'flux', '--charges': 'flux', '--ordre': 'flux',
   '--operation': null, '--operations': null, '--autre': null, '--garder': null, '--niveau': null, '--saisie': null, '--debit': null, '--credit': null, '--reprendre': null, '--retours': null,
-  '--besoin': null, '--patron': null, '--profil': null, '--suit': null, '--depuis': null, '--automatisme': null, '--llm': null,
+  '--besoin': null, '--patron': null, '--profil': null, '--suit': null, '--depuis': null, '--automatisme': null, '--llm': null, '--retirer': null,
 };
 const CHAMPS: Record<string, Genre> = { categoryId: 'categorie', tirelireId: 'tirelire', accountId: 'compte' };
 /** Les documents JSON qui ne désignent aucune ligne du projet ; `--budget` et `--lecture` portent les leurs, que le cœur vérifie. */

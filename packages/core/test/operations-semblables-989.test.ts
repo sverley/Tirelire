@@ -1,0 +1,201 @@
+/** Les opérations semblables (#989), sur l'exemple de l'application (D108) et sur des cas limites inventés (D84). */
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import initSqlJs from 'sql.js';
+import { describe, expect, it } from 'vitest';
+import {
+  alive,
+  applyAutomations,
+  applyPatchToLedger,
+  classifySimilarGroup,
+  emptyLedger,
+  exampleLedger,
+  LEDGER_KEYS,
+  LedgerStore,
+  normalizeLabel,
+  readSimilarGroups,
+  readSimilarTo,
+  selectionEnClair,
+  validateGroupClassification,
+  writeEcriture,
+  JOUR_DE_L_EXEMPLE,
+  type Ledger,
+  type Operation,
+  type SimilarGroup,
+} from '../src/index.js';
+import { executer } from '../bin/commandes.js';
+
+const SQL = await initSqlJs();
+const PHARMACIE = 'CARTE PHARMACIE';
+const RESTAURANT = 'CARTE RESTAURANT EN FAMILLE';
+
+async function base(l: Ledger): Promise<LedgerStore> {
+  const s = await LedgerStore.create({ sqlJs: SQL });
+  for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
+  for (const [key, v] of Object.entries(l.settings)) if (key !== 'siteId') s.setSetting(key as never, v as never);
+  return s;
+}
+const exemple = async () => (await base(exampleLedger())).load();
+const groupe = (l: Ledger, label = PHARMACIE) => readSimilarGroups(l).find((e): e is { kind: 'group' } & SimilarGroup => e.kind === 'group' && e.operations[0]!.label === label)!;
+const uneNonTraitee = (l: Ledger, label: string) => alive(l.operations).find((o) => o.label === label && o.state === 'untreated')!;
+
+let n = 0;
+function ajouter(l: Ledger, label: string, plus: Partial<Operation> = {}): Operation {
+  const i = n++;
+  const o: Operation = { id: `op-${String(i).padStart(4, '0')}`, accountId: 'cc', origin: 'imported', date: `2026-0${(i % 9) + 1}-03`, label, normalizedLabel: normalizeLabel(label), amount: -2000, state: 'untreated', ...plus };
+  l.operations.push(o);
+  return o;
+}
+function projet(): Ledger {
+  const l = emptyLedger({ periodStartDay: 1 });
+  l.accounts.push({ id: 'cc', name: 'Compte principal', kind: 'principal', openingBalance: 0, openingDate: '2025-01-01' }, { id: 'aut', name: 'Autre', kind: 'courant', openingBalance: 0, openingDate: '2025-01-01' });
+  l.categories.push({ id: 'courses', name: 'Courses', nature: 'expense' });
+  return l;
+}
+
+describe('[niveau 4] #989 · lectures', () => {
+  it('[niveau 4] les non traitées, chacune une fois, les semblables réunies avec leur total', async () => {
+    const l = await exemple();
+    const entries = readSimilarGroups(l);
+    const lues = entries.flatMap((e) => (e.kind === 'group' ? e.operations : [e.operation])).map((o) => o.operationId);
+    expect(lues.sort()).toEqual(alive(l.operations).filter((o) => o.state === 'untreated').map((o) => o.id).sort());
+    expect(groupe(l)).toMatchObject({ count: 2, total: -3620, sense: 'expense', counterpart: expect.stringContaining('PHARMACIE') });
+    expect(groupe(l).automation).toEqual({ selection: { labelPattern: PHARMACIE, accountId: 'acc-principal', amountMax: -1 }, says: `Le libellé contient « ${PHARMACIE} » · compte « Compte courant » · dépense` });
+    expect(entries.find((e) => e.kind === 'single' && e.operation.label === RESTAURANT)).toBeTruthy();
+  });
+
+  it('[niveau 4] les semblables d’une opération, quel que soit son état ; aucune pour une seule ; inconnue refusée', async () => {
+    const l = await exemple();
+    const a = uneNonTraitee(l, PHARMACIE);
+    expect(readSimilarTo(l, a.id)).toMatchObject({ ok: true, count: 1, group: { key: groupe(l).key } });
+    const verrouillee = alive(l.operations).find((o) => o.label === RESTAURANT && o.state === 'locked')!;
+    expect(readSimilarTo(l, verrouillee.id)).toMatchObject({ ok: true, count: 1, operations: [{ operationId: uneNonTraitee(l, RESTAURANT).id }] });
+    expect(readSimilarTo(l, uneNonTraitee(l, RESTAURANT).id)).toMatchObject({ ok: true, count: 0, operations: [], total: 0 });
+    expect(readSimilarTo(l, 'rien')).toMatchObject({ ok: false });
+  });
+
+  it('[niveau 4] pas d’automatisme sans motif commun, ni s’il retient un virement interne ou une opération rapprochée', () => {
+    const sans = projet();
+    // Même contrepartie, lue au marqueur, et aucun mot commun qui distingue.
+    ajouter(sans, 'ACHAT ALPHA', { details: 'DE: DUPONT' });
+    ajouter(sans, 'REGLEMENT OMEGA', { details: 'DE: DUPONT' });
+    expect(readSimilarGroups(sans)).toMatchObject([{ kind: 'group', automation: null }]);
+    for (const plus of [{ transferAccountId: 'aut', state: 'reconciled' as const }, { resumedOperationId: 'saisie', state: 'reconciled' as const }]) {
+      const l = projet();
+      ajouter(l, 'CARTE MARCHE');
+      ajouter(l, 'CARTE MARCHE');
+      ajouter(l, 'CARTE MARCHE', plus);
+      const [g] = readSimilarGroups(l);
+      expect(g).toMatchObject({ kind: 'group', count: 2, automation: null });
+      expect(classifySimilarGroup(l, { key: (g as SimilarGroup).key, categoryId: 'courses', withAutomation: true })).toMatchObject({ ok: false });
+    }
+  });
+
+  it('[niveau 4] toute sélection se dit en clair, chaque critère et aucun absent', () => {
+    const comptes = projet().accounts;
+    expect(selectionEnClair({}, comptes)).toEqual({ text: 'toutes les opérations', regex: false });
+    expect(selectionEnClair({ labelPattern: 'VIR PERM.*MOTIF', accountId: 'cc', amountMin: 1 }, comptes).text).toBe('Le libellé contient « VIR PERM » puis « MOTIF » · compte « Compte principal » · revenu');
+    expect(selectionEnClair({ labelPattern: 'CAF(E|É)' }, comptes)).toEqual({ text: 'Le libellé répond à l’expression régulière « CAF(E|É) »', regex: true });
+    expect(selectionEnClair({ labelPattern: 'CAFE \\(2\\)' }, comptes).text).toBe('Le libellé contient « CAFE (2) »');
+    expect(selectionEnClair({ amountMin: -5000, amountMax: -1000, dateFrom: '2026-01-02', dateTo: '2026-02-03' }, comptes).text).toMatch(/^montant d’au moins −50,00.*montant d’au plus −10,00.*à partir du 02\/01\/2026 · jusqu’au 03\/02\/2026$/);
+  });
+});
+
+describe('[niveau 4] #989 · le geste', () => {
+  it('[niveau 4] avec l’automatisme : classe, verrouille, garde au dernier rang, et le rejeu ne change plus rien ; les lectures et la proposition n’écrivent rien', async () => {
+    const s = await base(exampleLedger());
+    const avant = s.export();
+    const l = s.load();
+    const request = { key: groupe(l).key, categoryId: 'cat-sante', withAutomation: true };
+    const r = classifySimilarGroup(l, request);
+    if (!r.ok) throw new Error(r.message);
+    readSimilarTo(l, uneNonTraitee(l, PHARMACIE).id);
+    expect(s.export()).toEqual(avant);
+    expect(r.classified.map((c) => [c.before.state, c.after.state, c.after.parts[0]?.categoryId])).toEqual([['untreated', 'locked', 'cat-sante'], ['untreated', 'locked', 'cat-sante']]);
+    expect(r.classified[0]!.after.parts[0]!.tirelireId).toBe('env-sante');
+    expect(r.automation!.rule.action).toEqual({ categoryId: 'cat-sante', state: 'reconcile' });
+    expect(l.automations.every((a) => r.automation!.rule.rank < a.rank)).toBe(true);
+    expect(writeEcriture(s, r.ecriture)).toBe(true);
+    expect(applyAutomations(s.load()).operations).toEqual([]);
+  });
+
+  it('[niveau 4] une retirée que la sélection retient est classée par l’automatisme, sans être verrouillée ; la proposition la montre', async () => {
+    const l = await exemple();
+    const g = groupe(l);
+    const [retiree] = g.operations;
+    const r = classifySimilarGroup(l, { key: g.key, categoryId: 'cat-sante', excluded: [retiree!.operationId], withAutomation: true });
+    if (!r.ok) throw new Error(r.message);
+    expect(r.classified).toHaveLength(1);
+    expect(r.others).toMatchObject([{ operationId: retiree!.operationId, after: { state: 'reconciled' } }]);
+    const sans = classifySimilarGroup(l, { key: g.key, categoryId: 'cat-sante', excluded: [retiree!.operationId], withAutomation: false });
+    expect(sans).toMatchObject({ ok: true, automation: null, others: [] });
+    const toutes = classifySimilarGroup(l, { key: g.key, categoryId: 'cat-sante', excluded: g.operations.map((o) => o.operationId), withAutomation: true });
+    expect(toutes).toMatchObject({ ok: true, classified: [] });
+    expect(toutes.ok && toutes.others).toHaveLength(2);
+  });
+
+  it('[niveau 4] refus, sans rien écrire', async () => {
+    const l = await exemple();
+    const g = groupe(l);
+    const base = { key: g.key, categoryId: 'cat-sante', withAutomation: false };
+    for (const demande of [{ ...base, key: 'x' }, { ...base, categoryId: 'x' }, { ...base, excluded: [uneNonTraitee(l, RESTAURANT).id] }, { ...base, excluded: g.operations.map((o) => o.operationId) }])
+      expect(classifySimilarGroup(l, demande)).toMatchObject({ ok: false, message: expect.any(String) });
+  });
+
+  it('[niveau 4] le geste vaut pour une seule non traitée d’un groupe d’opérations verrouillées', async () => {
+    const l = await exemple();
+    const lue = readSimilarTo(l, uneNonTraitee(l, RESTAURANT).id);
+    if (!lue.ok) throw new Error(lue.message);
+    const r = classifySimilarGroup(l, { key: lue.group!.key, categoryId: 'cat-sorties', withAutomation: false });
+    expect(r.ok && r.classified.map((c) => c.label)).toEqual([RESTAURANT]);
+  });
+
+  it('[niveau 4] valider écrit ce qui a été montré, ou rien si les données ont changé', async () => {
+    const s = await base(exampleLedger());
+    const request = { key: groupe(s.load()).key, categoryId: 'cat-sante', withAutomation: true };
+    const vu = classifySimilarGroup(s.load(), request);
+    if (!vu.ok) throw new Error(vu.message);
+    const o = uneNonTraitee(s.load(), PHARMACIE);
+    s.upsert('operations', { ...o, id: 'op-nouvelle' });
+    const avant = s.export();
+    expect(validateGroupClassification(s, request, vu)).toMatchObject({ ok: false });
+    expect(s.export()).toEqual(avant);
+    s.remove('operations', 'op-nouvelle');
+    expect(validateGroupClassification(s, request, vu)).toMatchObject({ ok: true });
+    expect(alive(s.load().operations).find((x) => x.id === o.id)!.state).toBe('locked');
+  });
+
+  it('[niveau 4] la ligne de commande rend ce que le cœur rend, propose puis écrit', async () => {
+    const dossier = mkdtempSync(join(tmpdir(), 'sem-'));
+    const chemin = join(dossier, 'budget.sqlite');
+    const s = await base(exampleLedger());
+    const octets = s.export();
+    writeFileSync(chemin, octets);
+    const jouer = async (nom: string, ...args: string[]) => {
+      let sortie = '';
+      let erreur = '';
+      const code = await executer([nom, 'budget.sqlite', '--date', JOUR_DE_L_EXEMPLE, ...args], { cwd: dossier, sortie: (t) => (sortie += t), erreur: (t) => (erreur += t) });
+      return { code, erreur, json: () => JSON.parse(sortie) as Record<string, any> };
+    };
+    const l = s.load();
+    const lus = await jouer('operations-semblables');
+    expect(lus.code, lus.erreur).toBe(0);
+    expect(lus.json()['entries']).toMatchObject(readSimilarGroups(l));
+    const a = uneNonTraitee(l, PHARMACIE);
+    const { ok: _ok, ...semblables } = readSimilarTo(l, a.id) as any;
+    expect((await jouer('semblables', '--operation', a.id)).json()).toMatchObject(semblables);
+    expect((await jouer('semblables', '--operation', 'rien')).code).toBe(1);
+    const args = ['--groupe', groupe(l).key, '--categorie', 'cat-sante', '--automatisme', 'avec'];
+    expect((await jouer('classer-semblables', ...args.slice(0, 4))).code).toBe(2);
+    const p = await jouer('classer-semblables', ...args);
+    expect(p.code, p.erreur).toBe(0);
+    expect(p.json()['classified']).toHaveLength(2);
+    expect(new Uint8Array(readFileSync(chemin))).toEqual(octets);
+    const e = await jouer('classer-semblables', ...args, '--valider', p.json()['proposal']);
+    expect(e.code, e.erreur).toBe(0);
+    const ecrit = await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)) });
+    expect(readSimilarGroups(ecrit.load()).some((x) => x.kind === 'group')).toBe(false);
+    expect(applyPatchToLedger(ecrit.load(), applyAutomations(ecrit.load())).operations).toEqual(ecrit.load().operations);
+  });
+});
