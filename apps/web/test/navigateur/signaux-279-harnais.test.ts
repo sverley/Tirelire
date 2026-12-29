@@ -1,9 +1,11 @@
-// Harnais d'audit de #279, second fichier : la place et les seuils (points 2 et 3), dans le navigateur, hors
-// registre. Le premier est apps/web/test/signaux-279-harnais.test.ts.
+// Harnais d'audit de #994, second fichier, dans le navigateur, hors registre : il reprend et amende celui de #279 (points 2
+// et 3) et tranche les points 4, 9, 10 et 11 de #994. Le premier est apps/web/test/signaux-279-harnais.test.ts.
 /**
  * #279, points 2 et 3 : la place des signaux et leurs seuils tactiles, à 375 et 320 px, sur les cinq à la
  * fois. La persistance est refusée par la page, la date de lecture est changée par l'en-tête ; l'appareil
  * en avance et les lignes modifiées des deux côtés viennent d'un paquet importé dans Réglages.
+ *
+ * #994 : à plusieurs, ils se lisent dans le panneau ; au-dessus de l'écran, la ligne des signaux seule.
  */
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -97,7 +99,7 @@ async function cinqSignaux(site: Site, largeur: number, dossier: string): Promis
 
 const lire = (page: Page) =>
   page.evaluate(() => {
-    const signaux = [...document.querySelectorAll<HTMLElement>('main .signal')];
+    const signaux = [...document.querySelectorAll<HTMLElement>('main dialog .signal')];
     return {
       deborde: document.documentElement.scrollWidth - window.innerWidth,
       signaux: signaux.map((s, i) => {
@@ -131,10 +133,63 @@ describe.skipIf(!navigateur)('#279 — la place et les seuils des signaux', () =
     rmSync(dossier, { recursive: true, force: true });
   });
 
+  /** La place de la ligne, du panneau et de ce qui suit, et ce qui recouvre ou déborde. */
+  const lirePlace = (page: Page) =>
+    page.evaluate(() => {
+      const ligne = document.querySelector<HTMLElement>('main .signaux-ligne')!;
+      const boite = document.querySelector<HTMLElement>('main dialog');
+      const rect = (e: Element) => e.getBoundingClientRect().toJSON() as DOMRect;
+      let suivant = ligne.nextElementSibling;
+      while (suivant && suivant.tagName === 'DIALOG') suivant = suivant.nextElementSibling;
+      const texte = ligne.querySelector('strong')!;
+      /** L'élément touché au centre de `e` est-il `e` ? */
+      const atteint = (e: Element) => {
+        const r = e.getBoundingClientRect();
+        return e.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      };
+      const fermer = boite?.querySelector('.signaux-tete button');
+      const titre = boite?.querySelector('h2');
+      const corps = boite?.querySelector('.signaux-corps');
+      return {
+        document: document.documentElement.scrollHeight,
+        deborde: document.documentElement.scrollWidth - window.innerWidth,
+        ligne: rect(ligne),
+        lignesDeTexte: Math.round(texte.getBoundingClientRect().height / parseFloat(getComputedStyle(texte).lineHeight)),
+        police: Math.min(...[ligne, texte, ...(boite ? [titre!, fermer!] : [])].map((e) => parseFloat(getComputedStyle(e).fontSize))),
+        ecart: rect(suivant!).top - rect(ligne).top,
+        panneau: boite && rect(boite),
+        fermer: fermer && { r: rect(fermer), atteint: atteint(fermer) },
+        titreRecouvre: !!(titre && fermer && rect(titre).right > rect(fermer).left + 0.5 && rect(titre).bottom > rect(fermer).top),
+        defile: !!corps && corps.scrollHeight > corps.clientHeight,
+        ligneAtteinte: !boite && atteint(ligne),
+      };
+    });
+
+  const focus = (page: Page) =>
+    page.evaluate(() => {
+      const a = document.activeElement;
+      return a?.classList.contains('signaux-ligne') ? 'ligne' : a?.closest('main dialog') ? 'panneau' : (a?.tagName ?? '');
+    });
+
   for (const largeur of [375, 320]) {
-    it(`[niveau 2] points 2 et 3 : à ${largeur} px, les cinq signaux fermés puis ouverts`, async () => {
+    it(`[niveau 2] #279 points 2 et 3, #994 points 4, 9 et 10 : à ${largeur} px, la ligne des signaux puis le panneau, fermés puis ouverts`, async () => {
       const page = await cinqSignaux(site, largeur, dossier);
       try {
+        expect(await page.$$('main .signal')).toHaveLength(1);
+        const avant = await lirePlace(page);
+        expect(avant.ligne.height).toBeGreaterThanOrEqual(44);
+        expect(avant.ligne.width).toBeGreaterThanOrEqual(44);
+        expect(avant.police).toBeGreaterThanOrEqual(12);
+        expect(avant.deborde).toBeLessThanOrEqual(0);
+        expect(avant.ligneAtteinte).toBe(true);
+        if (largeur === 375) {
+          expect(avant.ligne.height).toBeLessThanOrEqual(56);
+          expect(avant.lignesDeTexte).toBeLessThanOrEqual(2);
+          // La ligne est le premier de ce qui précède l'écran : ce qui la suit n'est descendu que de cet écart.
+          expect(avant.ecart).toBeLessThanOrEqual(64);
+        }
+        await page.click('main .signaux-ligne');
+        await page.waitForSelector('main dialog .signal');
         const fermes = await lire(page);
         expect(fermes.signaux.length).toBe(5);
         if (largeur === 375)
@@ -143,6 +198,7 @@ describe.skipIf(!navigateur)('#279 — la place et les seuils des signaux', () =
             expect(s.ecart, s.titre).toBeLessThanOrEqual(8);
             expect(s.lignes, s.titre).toBeLessThanOrEqual(2);
           }
+        const panneauFerme = await lirePlace(page);
         await page.evaluate(() => document.querySelectorAll<HTMLElement>('main .signal-titre').forEach((b) => b.click()));
         await pause();
         for (const lu of [fermes, await lire(page)]) {
@@ -153,9 +209,77 @@ describe.skipIf(!navigateur)('#279 — la place et les seuils des signaux', () =
             expect(s.police, s.titre).toBeGreaterThanOrEqual(12);
           }
         }
+        // Un écran bas : le panneau, plus haut que lui, défile en lui-même, et « Fermer » reste sous le doigt.
+        await page.setViewport({ ...page.viewport()!, height: 420 });
+        await pause();
+        const bas = await lirePlace(page);
+        expect(bas.defile).toBe(true);
+        for (const lu of [panneauFerme, bas]) {
+          expect(lu.deborde).toBeLessThanOrEqual(0);
+          expect(lu.panneau!.left).toBeGreaterThanOrEqual(0);
+          expect(lu.panneau!.right).toBeLessThanOrEqual(largeur);
+          expect(lu.panneau!.top).toBeGreaterThanOrEqual(0);
+          expect(lu.fermer!.r.width).toBeGreaterThanOrEqual(44);
+          expect(lu.fermer!.r.height).toBeGreaterThanOrEqual(44);
+          expect(lu.fermer!.atteint).toBe(true);
+          expect(lu.titreRecouvre).toBe(false);
+          expect(lu.police).toBeGreaterThanOrEqual(12);
+        }
+        expect(bas.panneau!.bottom).toBeLessThanOrEqual(420);
+        await page.$eval('main .signaux-corps', (e) => (e.scrollTop = e.scrollHeight));
+        expect((await lirePlace(page)).fermer!.atteint).toBe(true);
+        // Ouvert ou fermé, rien de l'écran n'a bougé.
+        await page.setViewport({ ...page.viewport()!, height: 812 });
+        await pause();
+        expect((await lirePlace(page)).document).toBe(avant.document);
+        expect((await lirePlace(page)).ligne).toEqual(avant.ligne);
+        expect((await lirePlace(page)).ecart).toBe(avant.ecart);
+        await page.click('main .signaux-tete button');
+        await pause();
+        const apres = await lirePlace(page);
+        expect([apres.document, apres.ligne, apres.ecart]).toEqual([avant.document, avant.ligne, avant.ecart]);
       } finally {
         await page.close();
       }
-    }, 60_000);
+    }, 90_000);
   }
+
+  it('[niveau 3] #994 point 11 : Entrée et Espace ouvrent le panneau, le clavier n’en sort pas et revient à la ligne', async () => {
+    const page = await cinqSignaux(site, 375, dossier);
+    try {
+      for (const touche of ['Enter', 'Space'] as const) {
+        await page.focus('main .signaux-ligne');
+        await page.keyboard.press(touche);
+        await page.waitForSelector('main dialog');
+        expect(await focus(page)).toBe('panneau');
+        for (let i = 0; i < 20; i++) {
+          await page.keyboard.press('Tab');
+          expect(await focus(page)).toBe('panneau');
+        }
+        await page.keyboard.press('Escape');
+        await pause();
+        expect(await page.$('main dialog')).toBeNull();
+        expect(await focus(page)).toBe('ligne');
+      }
+      // Le geste qui retire le signal qui avait le clavier : la tabulation reste dans le panneau, et Échap le ferme.
+      await page.keyboard.press('Enter');
+      await page.waitForSelector('main dialog');
+      await page.evaluate(() => {
+        const titre = [...document.querySelectorAll<HTMLElement>('main dialog .signal-titre')].find((b) => b.textContent!.includes('effacer'))!;
+        titre.click();
+      });
+      await pause();
+      const masquer = await page.evaluateHandle(() => [...document.querySelectorAll<HTMLElement>('main dialog button')].find((b) => b.textContent!.trim() === 'Masquer')!);
+      await (masquer as ElementHandle<HTMLElement>).focus();
+      await page.keyboard.press('Enter');
+      await pause();
+      await page.keyboard.press('Tab');
+      expect(await focus(page)).toBe('panneau');
+      await page.keyboard.press('Escape');
+      await pause();
+      expect(await focus(page)).toBe('ligne');
+    } finally {
+      await page.close();
+    }
+  }, 90_000);
 });

@@ -38,10 +38,25 @@
   import Arrivee from './lib/Arrivee.svelte';
   import RefusEnregistrement from './lib/RefusEnregistrement.svelte';
   import Signal from './lib/Signal.svelte';
+  import LigneDesSignaux from './lib/LigneDesSignaux.svelte';
   import FichierLisible from './lib/FichierLisible.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
   import Copilote from './views/Copilote.svelte';
   import Conversation from './views/Conversation.svelte';
+
+  /*
+   * Les signaux présents sur l'écran affiché (#279, #994) : leurs conditions, dites une fois, pour les montrer et les
+   * compter.
+   */
+  const surete = $derived((app.effacable || app.rappelSauvegarde) && app.view === app.racine && !app.signalDonneesMasque && !app.enregistrementRefuse);
+  const titreSurete = $derived(app.effacable ? 'Le navigateur peut effacer vos données' : 'Sauvegarde à faire');
+  const horsSynchronisation = $derived(app.view !== 'sync');
+  const synchro = $derived(horsSynchronisation && !!(app.aLire || app.conflicts.length));
+  const llm = $derived(horsSynchronisation && !!(app.llmRecu.receipts.length || app.llmRecu.setAside));
+  const horloges = $derived(horsSynchronisation ? app.clocksAhead : []);
+  const nombreDeSignaux = $derived([app.reprise, enRetard, surete, synchro, llm, !app.readingToday].filter(Boolean).length + horloges.length);
+  /** La ligne des signaux avertit dès qu'un des signaux comptés avertit : la reprise et la date de lecture, non. */
+  const avertit = $derived(!!(enRetard || surete || synchro || llm || horloges.length));
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
     { id: 'plan', label: 'Plan', ico: '▤', group: ['plan'] },
@@ -95,6 +110,138 @@
       <div class="actions" style="margin-bottom:0"><button class="btn small" onclick={() => (app.copieImpossible = '')}>Fermer</button></div>
     </div>
   {/if}
+{/snippet}
+
+{#snippet signaux()}
+    {#if app.reprise}
+      <!-- Les données viennent d'être reprises du format 11 (#818) : dit une fois, jusqu'à « J’ai vu ». -->
+      <Signal avertit={false}>
+        {#snippet titre()}Vos données sont reprises{/snippet}
+        {#snippet geste()}
+          <button class="btn small" onclick={() => app.dismissReprise()}>J’ai vu</button>
+        {/snippet}
+        {#snippet detail()}
+          {#each takeoverTexts(app.reprise!) as texte}<p>{texte}</p>{/each}
+        {/snippet}
+      </Signal>
+    {/if}
+    {#if enRetard}
+      <Signal>
+        {#snippet titre()}Dernière opération le {shortDate(enRetard.lastOperationDate)}{/snippet}
+        {#snippet geste()}
+          <!-- Importer et saisir au même rang (#321) : l'import n'est qu'un des deux moyens (D57). -->
+          <button class="btn small primary" aria-label="Importer un relevé" onclick={() => app.switchTab('import')}>Importer</button>
+          <button class="btn small primary" onclick={() => app.go('entries')}>Saisie manuelle</button>
+        {/snippet}
+        {#snippet detail()}
+          <p>
+            Il y a {enRetard.days} jours. Les soldes s'arrêtent à cette opération{alive(app.ledger.plannedFlows).length ? ', et les opérations prévues depuis restent attendues' : ''} : mettez vos opérations à jour, en important un relevé
+            ou en les saisissant, ou lisez à cette date.
+          </p>
+          <div class="actions">
+            <button class="btn small" onclick={() => (app.asOf = enRetard.lastOperationDate)}>Lire au {shortDate(enRetard.lastOperationDate)}</button>
+          </div>
+        {/snippet}
+      </Signal>
+    {/if}
+    {#if surete}
+      <!-- Un seul signal sur la sûreté des données (#41) : ce que le navigateur peut effacer (C4,
+           #42), la sauvegarde à faire et les deux dates (C5). Il ne bloque rien, et se masque
+           pour cette ouverture. Il laisse la place au message d'un enregistrement refusé (#594). -->
+      <Signal annonce="polite">
+        {#snippet titre()}{titreSurete}{/snippet}
+        {#snippet geste()}
+          <button class="btn small primary" onclick={() => app.saveBackup()}>Enregistrer une copie</button>
+        {/snippet}
+        {#snippet detail()}
+          {#if app.effacable}
+            <p>
+              {app.persistance === 'impossible'
+                ? 'Ce navigateur ne permet pas de les mettre à l’abri'
+                : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il
+              peut les effacer sans prévenir. Une copie{app.sansChiffrement ? '' : ' chiffrée'}, enregistrée sur votre appareil, vous
+              permet de tout retrouver{app.sansChiffrement ? '' : ', avec votre passkey ou votre code de secours'}.
+            </p>
+          {:else}
+            <p>
+              {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
+              appareils : si vous perdez celui-ci, une copie rangée ailleurs vous permet de tout retrouver{app.sansChiffrement
+                ? ' ; elle n’est pas chiffrée'
+                : ', avec votre passkey ou votre code de secours'}.
+            </p>
+          {/if}
+          <div>Dernière sauvegarde : {texteSauvegarde(app.sauvegarde)}</div>
+          <div>Dernière synchronisation : {texteSynchronisation(app.synchronisation)}</div>
+          {#if BETA}
+            <p>
+              Version bêta : la version suivante de Tirelire ouvrira un fichier d'aujourd'hui ; une version
+              plus lointaine peut le refuser. La copie que vous enregistrez garde vos données telles quelles.
+            </p>
+          {/if}
+          <div class="actions">
+            <button class="btn small" onclick={() => (app.signalDonneesMasque = true)}>Masquer</button>
+          </div>
+        {/snippet}
+      </Signal>
+    {/if}
+    {#if synchro && app.aLire}
+      {@const n = app.aLire.conflicts.length}
+      <Signal>
+        {#snippet titre()}La synchronisation attend&nbsp;: {n === 1 ? 'une ligne modifiée' : `${n} lignes modifiées`} des deux côtés{/snippet}
+        {#snippet geste()}
+          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+        {/snippet}
+        {#snippet detail()}
+          <p>Rien de ce qui a été reçu n'est encore écrit : voyez la version qui sera retenue et celle qui sera écartée, puis continuez.</p>
+        {/snippet}
+      </Signal>
+    {:else if synchro}
+      <Signal>
+        {#snippet titre()}{app.conflicts.length === 1 ? 'Une ligne modifiée' : `${app.conflicts.length} lignes modifiées`} des deux côtés{/snippet}
+        {#snippet geste()}
+          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+        {/snippet}
+        {#snippet detail()}
+          <p>Cela vient de la synchronisation. Une version a été retenue, l'autre écartée : voyez lesquelles.</p>
+        {/snippet}
+      </Signal>
+    {/if}
+    {#if llm}
+      {@const { receipts, setAside } = app.llmRecu}
+      <Signal>
+        {#snippet titre()}{receipts.length === 1 ? 'Un LLM a changé vos données' : receipts.length ? `${receipts.length} LLM ont changé vos données` : 'Des lignes d’un LLM sont écartées'}{/snippet}
+        {#snippet geste()}
+          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+        {/snippet}
+        {#snippet detail()}
+          {#each receipts as r (r.id)}<p>{llmReceiptText(r)}</p>{/each}
+          {#if setAside}<p>{llmSetAsideText(setAside)}</p>{/if}
+        {/snippet}
+      </Signal>
+    {/if}
+    {#each horloges as s (s.site)}
+        <Signal>
+          <!-- Seul le nom de l'appareil peut être abrégé ; le détail le donne en entier. -->
+          {#snippet titre()}« <span class="signal-nom">{s.name ?? s.site}</span> »&nbsp;: {s.days} jour{s.days > 1 ? 's' : ''} d'avance{/snippet}
+          {#snippet geste()}
+            <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
+          {/snippet}
+          {#snippet detail()}
+            <p>{direHorlogeEnAvance(s)}</p>
+          {/snippet}
+        </Signal>
+    {/each}
+    {#if !app.readingToday}
+      <Signal avertit={false}>
+        {#snippet titre()}Lecture au {shortDate(app.asOf)}{/snippet}
+        {#snippet geste()}
+          <button class="btn small" onclick={() => app.backToToday()}>Revenir à aujourd'hui</button>
+        {/snippet}
+        {#snippet detail()}
+          <p>Tous les écrans suivent cette date, pas celle d'aujourd'hui.</p>
+        {/snippet}
+      </Signal>
+    {/if}
 {/snippet}
 
 {#snippet proposerDInstaller()}
@@ -218,16 +365,6 @@
         </div>
       </div>
     {/if}
-    {#if app.reprise}
-      <!-- Les données viennent d'être reprises du format 11 (#818) : dit une fois, jusqu'à « J’ai vu ». -->
-      <div class="card accent" role="status">
-        <h2 style="margin-top:0">Vos données sont reprises</h2>
-        {#each takeoverTexts(app.reprise) as texte}<p>{texte}</p>{/each}
-        <div class="actions" style="margin-bottom:0">
-          <button class="btn small" onclick={() => app.dismissReprise()}>J’ai vu</button>
-        </div>
-      </div>
-    {/if}
     {#if app.fichierEnClair && app.view !== 'settings'}<FichierLisible />{/if}
     {#if app.abriIllisible}
       <!-- Une saisie mise à l'abri à la fermeture n'a pas pu être relue (#908) : dit une fois, sans rien bloquer. -->
@@ -268,126 +405,16 @@
         </div>
       </div>
     {/if}
-    <!-- Les signaux (#279) : chacun sur sa ligne, fermé, avec son titre et son geste ; rien n'est
-         regroupé ni caché (I10). -->
-    {#if enRetard}
-      <Signal>
-        {#snippet titre()}Dernière opération le {shortDate(enRetard.lastOperationDate)}{/snippet}
-        {#snippet geste()}
-          <!-- Importer et saisir au même rang (#321) : l'import n'est qu'un des deux moyens (D57). -->
-          <button class="btn small primary" aria-label="Importer un relevé" onclick={() => app.switchTab('import')}>Importer</button>
-          <button class="btn small primary" onclick={() => app.go('entries')}>Saisie manuelle</button>
-        {/snippet}
-        {#snippet detail()}
-          <p>
-            Il y a {enRetard.days} jours. Les soldes s'arrêtent à cette opération{alive(app.ledger.plannedFlows).length ? ', et les opérations prévues depuis restent attendues' : ''} : mettez vos opérations à jour, en important un relevé
-            ou en les saisissant, ou lisez à cette date.
-          </p>
-          <div class="actions">
-            <button class="btn small" onclick={() => (app.asOf = enRetard.lastOperationDate)}>Lire au {shortDate(enRetard.lastOperationDate)}</button>
-          </div>
-        {/snippet}
-      </Signal>
-    {/if}
-    {#if (app.effacable || app.rappelSauvegarde) && app.view === app.racine && !app.signalDonneesMasque && !app.enregistrementRefuse}
-      <!-- Un seul signal sur la sûreté des données (#41) : ce que le navigateur peut effacer (C4,
-           #42), la sauvegarde à faire et les deux dates (C5). Il ne bloque rien, et se masque
-           pour cette ouverture. Il laisse la place au message d'un enregistrement refusé (#594). -->
-      <Signal annonce="polite">
-        {#snippet titre()}{app.effacable ? 'Le navigateur peut effacer vos données' : 'Sauvegarde à faire'}{/snippet}
-        {#snippet geste()}
-          <button class="btn small primary" onclick={() => app.saveBackup()}>Enregistrer une copie</button>
-        {/snippet}
-        {#snippet detail()}
-          {#if app.effacable}
-            <p>
-              {app.persistance === 'impossible'
-                ? 'Ce navigateur ne permet pas de les mettre à l’abri'
-                : 'Votre navigateur n’a pas accepté de les mettre à l’abri'} : s'il manque de place, il
-              peut les effacer sans prévenir. Une copie{app.sansChiffrement ? '' : ' chiffrée'}, enregistrée sur votre appareil, vous
-              permet de tout retrouver{app.sansChiffrement ? '' : ', avec votre passkey ou votre code de secours'}.
-            </p>
-          {:else}
-            <p>
-              {app.rappelSauvegarde && TEXTE_DU_RAPPEL[app.rappelSauvegarde]} Elles ne vivent que sur vos
-              appareils : si vous perdez celui-ci, une copie rangée ailleurs vous permet de tout retrouver{app.sansChiffrement
-                ? ' ; elle n’est pas chiffrée'
-                : ', avec votre passkey ou votre code de secours'}.
-            </p>
-          {/if}
-          <div>Dernière sauvegarde : {texteSauvegarde(app.sauvegarde)}</div>
-          <div>Dernière synchronisation : {texteSynchronisation(app.synchronisation)}</div>
-          {#if BETA}
-            <p>
-              Version bêta : la version suivante de Tirelire ouvrira un fichier d'aujourd'hui ; une version
-              plus lointaine peut le refuser. La copie que vous enregistrez garde vos données telles quelles.
-            </p>
-          {/if}
-          <div class="actions">
-            <button class="btn small" onclick={() => (app.signalDonneesMasque = true)}>Masquer</button>
-          </div>
-        {/snippet}
-      </Signal>
-    {/if}
-    {#if app.aLire && app.view !== 'sync'}
-      {@const n = app.aLire.conflicts.length}
-      <Signal>
-        {#snippet titre()}La synchronisation attend&nbsp;: {n === 1 ? 'une ligne modifiée' : `${n} lignes modifiées`} des deux côtés{/snippet}
-        {#snippet geste()}
-          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
-        {/snippet}
-        {#snippet detail()}
-          <p>Rien de ce qui a été reçu n'est encore écrit : voyez la version qui sera retenue et celle qui sera écartée, puis continuez.</p>
-        {/snippet}
-      </Signal>
-    {:else if app.conflicts.length && app.view !== 'sync'}
-      <Signal>
-        {#snippet titre()}{app.conflicts.length === 1 ? 'Une ligne modifiée' : `${app.conflicts.length} lignes modifiées`} des deux côtés{/snippet}
-        {#snippet geste()}
-          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
-        {/snippet}
-        {#snippet detail()}
-          <p>Cela vient de la synchronisation. Une version a été retenue, l'autre écartée : voyez lesquelles.</p>
-        {/snippet}
-      </Signal>
-    {/if}
-    {#if app.view !== 'sync' && (app.llmRecu.receipts.length || app.llmRecu.setAside)}
-      {@const { receipts, setAside } = app.llmRecu}
-      <Signal>
-        {#snippet titre()}{receipts.length === 1 ? 'Un LLM a changé vos données' : receipts.length ? `${receipts.length} LLM ont changé vos données` : 'Des lignes d’un LLM sont écartées'}{/snippet}
-        {#snippet geste()}
-          <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
-        {/snippet}
-        {#snippet detail()}
-          {#each receipts as r (r.id)}<p>{llmReceiptText(r)}</p>{/each}
-          {#if setAside}<p>{llmSetAsideText(setAside)}</p>{/if}
-        {/snippet}
-      </Signal>
-    {/if}
-    {#if app.view !== 'sync'}
-      {#each app.clocksAhead as s (s.site)}
-        <Signal>
-          <!-- Seul le nom de l'appareil peut être abrégé ; le détail le donne en entier. -->
-          {#snippet titre()}« <span class="signal-nom">{s.name ?? s.site}</span> »&nbsp;: {s.days} jour{s.days > 1 ? 's' : ''} d'avance{/snippet}
-          {#snippet geste()}
-            <button class="btn small primary" onclick={() => app.go('sync')}>Voir</button>
-          {/snippet}
-          {#snippet detail()}
-            <p>{direHorlogeEnAvance(s)}</p>
-          {/snippet}
-        </Signal>
-      {/each}
-    {/if}
-    {#if !app.readingToday}
-      <Signal avertit={false}>
-        {#snippet titre()}Lecture au {shortDate(app.asOf)}{/snippet}
-        {#snippet geste()}
-          <button class="btn small" onclick={() => app.backToToday()}>Revenir à aujourd'hui</button>
-        {/snippet}
-        {#snippet detail()}
-          <p>Tous les écrans suivent cette date, pas celle d'aujourd'hui.</p>
-        {/snippet}
-      </Signal>
+    <!-- Les signaux (#279, #994) : un seul paraît sur sa ligne ; à plusieurs, une seule ligne dit leur nombre et ouvre le
+         panneau qui les montre tous. Rien n'est retiré ni caché (I10). -->
+    {#if nombreDeSignaux > 1}
+      <LigneDesSignaux nombre={nombreDeSignaux} titreNomme={surete ? titreSurete : undefined} {avertit} annonce={surete ? 'polite' : undefined}>
+        <!-- Le refus d'une copie demandée depuis le panneau s'y lit aussi. -->
+        {@render copieImpossible()}
+        {@render signaux()}
+      </LigneDesSignaux>
+    {:else}
+      {@render signaux()}
     {/if}
     {#if app.view === 'accueil'}
       <Accueil />

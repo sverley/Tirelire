@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { exampleLedger } from '@tirelire/core';
 import { fichierV04, viergeV04 } from '../../../packages/core/test/version-precedente/projet';
-import { app, attendre, ecran, ouvrirLApplication, rendu, rouvrirLApplication } from './ecran';
+import { app, attendre, ecran, ouvrirLApplication, ouvrirLesSignaux, rendu, rouvrirLApplication } from './ecran';
 import { bouton, categorie, donner, page, presser, retenu } from './jeuxDEssai';
 import { ANNONCE, apresLaV04, demanderLOuverture, demandes, formatGarde, V04 } from './reprise-818-scene';
 
@@ -14,6 +14,7 @@ describe('[niveau 2] #818 · points 5 et 7 — ce qui se dit d’une reprise', (
   it('dit une fois que les données sont reprises, combien de paires sont dites distinctes et où le défaire, et qu’il faut réinviter les autres appareils', async () => {
     await apresLaV04();
     await demanderLOuverture();
+    await ouvrirLesSignaux();
     for (const dit of ['Vos données sont reprises', '5 paires d’opérations', '« Ne plus les dire différentes »', '« Inviter un autre appareil »']) expect(page(), dit).toContain(dit);
     await presser('J’ai vu');
     expect(page()).not.toContain('Vos données sont reprises');
@@ -50,6 +51,7 @@ describe('[niveau 2] #818 · points 6 et 7 — un fichier de la v0.4 donné à l
     expect(dit).toContain('ne changera pas');
     if (bouton('Remplacer les données ouvertes')) await presser('Remplacer les données ouvertes');
     await attendre(() => app.ledger.operations.length > 20, 'les données');
+    await ouvrirLesSignaux();
     for (const texte of ['Vos données sont reprises', 'Le fichier choisi est au format 11, celui de Tirelire v0.4', '5 paires d’opérations']) expect(page()).toContain(texte);
     expect(page()).not.toContain('Inviter un autre appareil');
   });
@@ -64,6 +66,7 @@ describe('[niveau 2] #818 · points 6 et 7 — un fichier de la v0.4 donné à l
     expect(page()).toContain('Il est au format 11, celui de Tirelire v0.4');
     await presser('Ouvrir à côté');
     await attendre(() => app.jeu !== 'premier' && app.ready, 'le jeu');
+    await ouvrirLesSignaux();
     expect(page()).toContain('Le fichier choisi est au format 11, celui de Tirelire v0.4');
     expect(app.ledger.operations.length).toBeGreaterThan(20);
     await app.ouvrirJeu('premier');
@@ -79,6 +82,7 @@ describe('[niveau 2] #818 · points 6 et 7 — un fichier de la v0.4 donné à l
     await presser('Créer un jeu de données');
     await donner('Créer depuis un fichier', V04);
     await attendre(() => app.jeu !== 'premier' && app.ready, 'le jeu');
+    await ouvrirLesSignaux();
     expect(page()).toContain('Le fichier choisi est au format 11, celui de Tirelire v0.4');
     expect(page()).toContain('5 paires d’opérations');
   });

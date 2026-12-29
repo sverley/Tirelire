@@ -86,6 +86,11 @@ const lireLeBandeau = async (page: Page) => {
 /** Ouvre le signal des opérations anciennes, s'il paraît fermé. */
 const ouvrirLeBandeau = async (page: Page) => {
   await page.evaluate(() => {
+    // À plusieurs signaux (#994), ils se lisent dans le panneau.
+    if (!document.querySelector('main dialog')) document.querySelector<HTMLElement>('main .signaux-ligne')?.click();
+  });
+  await pause(150);
+  await page.evaluate(() => {
     const carte = [...document.querySelectorAll('main .card.warn')].find((c) => c.textContent?.includes('Dernière opération le'));
     carte?.querySelector<HTMLElement>('[aria-expanded="false"]')?.click();
   });
