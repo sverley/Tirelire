@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, alive, emptyLedger, euros, liveSubOperations, shortDate, type Ledger } from '@tirelire/core';
-import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, saisirQuiCommence, t, tous, lectureAffichee } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, saisirQuiCommence, t, tous, toutesLesOperations, lectureAffichee } from './ecran';
 
 const PRINCIPAL = 'acc-principal';
 const TIRELIRE = { id: 'ti', name: 'Vacances', placement: [], openingBalances: [], openingDate: addDays(JOUR, -60) };
@@ -163,8 +163,10 @@ describe('#39 [niveau 3] point 5 : aucun choix de tirelire sans tirelire', () =>
       await allerA('Opérations');
       await presser(tous('main [data-operation="achat"] button.label')[0]!);
       await saisir(tous<HTMLLabelElement>('main label.f').find((x) => t(x).startsWith('Catégorie'))!.querySelector('select')!, 'courses');
-      const caseAutomatisme = () => tous('main form.edit label.check').find((x) => t(x).startsWith('Créer un automatisme'))!.querySelector('input')!;
-      await presser(caseAutomatisme());
+      // L'automatisme se garde par la proposition (#991), qui referme le panneau : l'opération se rouvre pour la diviser.
+      expect(await cliquerExactement('Classer de même les prochaines opérations semblables')).toBe(true);
+      await toutesLesOperations();
+      await presser(tous('main [data-operation="achat"] button.label')[0]!);
       // Diviser : la première ligne à 50 %, une seconde pour le reste.
       const parts = () => tous<HTMLLabelElement>('main form.edit label.f').filter((x) => t(x).startsWith('Part')).map((x) => x.querySelector('select')!);
       await saisir(parts()[0]!, 'percent');

@@ -45,7 +45,6 @@
     subOperationAmount,
     type AutomationSelection,
     inferSelection,
-    suggestPattern,
     unlock,
     type SubOperationDraft,
     type MatchProposal,
@@ -93,6 +92,7 @@
     entryReading,
     readBilanOpening,
     readSimilarGroups,
+    readSimilarTo,
     classifySimilarGroup,
     type AutomationProposalOperation,
     type ClassementDOperation,
@@ -140,12 +140,10 @@
   let lines = $state<LineForm[]>([]);
   let newCategory = $state('');
   let oneOff = $state(false);
-  let makeRule = $state(false);
-  let rulePattern = $state('');
-  /** L'automatisme que la case a créé, tant que le panneau reste ouvert (#81, point 5). */
-  let ruleId = $state<string | undefined>(undefined);
-  /** L'opération dont le panneau a écrit au clic : sa ligne reste listée tant qu'il est ouvert (#81, point 2). */
+  /** L'opération que son panneau a écrite depuis son ouverture : sa ligne reste listée tant qu'il est ouvert (#81, point 2), et ses semblables s'y proposent (#991). */
   let ecrite = $state<string | undefined>(undefined);
+  /** L'opération ouverte depuis les semblables d'une autre (#991) : elle a sa ligne tant que son panneau est ouvert, même hors de ce que la liste montre. */
+  let atteinte = $state<string | undefined>(undefined);
   let error = $state('');
 
   // Sélection pour action groupée (D26) : ne se conserve pas, seuls ses effets restent.
@@ -392,8 +390,13 @@
   const reunies = $derived(filter === 'untreated' && !periodOnly && !selectionActive && !app.nonClassees);
   const groupesLus = $derived(reunies ? readSimilarGroups(app.ledger).flatMap((e) => (e.kind === 'group' ? [e] : [])) : []);
   const groupeDe = $derived(new Map(groupesLus.flatMap((g) => g.operations.map((o) => [o.operationId, g] as const))));
+  /** Ce que l'utilisateur choisit avant le geste, sans rien écrire (I10) : garder l'automatisme, et les opérations qu'il retire. */
+  type ChoixDuGeste = { automatisme: boolean; retirees: SvelteSet<string> };
+  const aucunChoix = (): ChoixDuGeste => ({ automatisme: false, retirees: new SvelteSet() });
   /** Le panneau ouvert d'un groupe ; son titre est figé à l'ouverture (D59). Rien ne s'en conserve (I10). */
-  let groupeOuvert = $state<{ key: string; titre: string; categoryId: string; automatisme: boolean; retirees: SvelteSet<string> } | undefined>(undefined);
+  let groupeOuvert = $state<(ChoixDuGeste & { key: string; titre: string; categoryId: string }) | undefined>(undefined);
+  /** Les choix de la proposition que porte le panneau d'une opération (#991). */
+  let choixSemblables = $state<ChoixDuGeste>(aucunChoix());
   let refusGroupe = $state('');
 
   /** Ce que la ligne d'une opération propose ne se cache pas dans un groupe (#990, point 1). */
@@ -417,6 +420,8 @@
         for (const membre of groupe.operations) if (sortie(membre.operationId)) liste.push({ op: operationParId(membre.operationId) });
       }
     }
+    // En tête quand la recherche, l'affichage ou la tranche ne la montrent pas (#991).
+    if (atteinte && atteinte === editingId && !liste.some((e) => 'op' in e && e.op.id === atteinte)) liste.unshift({ op: operationParId(atteinte) });
     return liste;
   });
 
@@ -430,13 +435,12 @@
     editingId = undefined;
     repriseLigne = undefined;
     panneauFlux = undefined;
-    groupeOuvert = { key: g.key, titre: `Classer « ${g.counterpart} » — ${g.count} opérations semblables`, categoryId: '', automatisme: false, retirees: new SvelteSet() };
+    groupeOuvert = { key: g.key, titre: `Classer « ${g.counterpart} » — ${g.count} opérations semblables`, categoryId: '', ...aucunChoix() };
   }
 
-  function retirerDuGeste(id: string) {
+  function retirerDuGeste(choix: ChoixDuGeste, id: string) {
     refusGroupe = '';
-    const r = groupeOuvert!.retirees;
-    if (!r.delete(id)) r.add(id);
+    if (!choix.retirees.delete(id)) choix.retirees.add(id);
   }
 
   /** Ouvrir une opération depuis son groupe : le même panneau que depuis sa ligne. */
@@ -444,22 +448,52 @@
     startEdit(operationParId(o.operationId));
   }
 
-  /** Ce que le geste demanderait, pour ce qui est choisi à cet instant. */
+  /** De même depuis le panneau d'une semblable (#991) : sa ligne vient à l'écran. */
+  async function ouvrirUneSemblable(o: AutomationProposalOperation) {
+    startEdit(operationParId(o.operationId));
+    atteinte = o.operationId;
+    await tick();
+    montrerLaCible('data-operation', o.operationId);
+  }
+
+  /**
+   * Les semblables de l'opération ouverte (#991) : lues au cœur dès que son panneau l'a écrite en une seule
+   * ligne qui porte une catégorie, celle du geste ; rien quand le groupe n'a ni non traitée ni automatisme.
+   */
+  const semblables = $derived.by(() => {
+    if (!editingId || ecrite !== editingId || level !== undefined || operationsParId.get(editingId)?.state !== 'locked') return undefined;
+    const [ligne, autre] = allocByOp.get(editingId) ?? [];
+    if (!ligne?.categoryId || autre) return undefined;
+    const lue = readSimilarTo(app.ledger, editingId);
+    if (!lue.ok || !lue.group || (!lue.count && !lue.group.automation)) return undefined;
+    return { ...lue.group, operations: lue.operations, count: lue.count, total: lue.total, categoryId: ligne.categoryId };
+  });
+
+  /** Ce que le geste demanderait, pour ce qui est choisi à cet instant : du panneau d'un groupe, ou de celui d'une opération. */
   const demandeGroupe = $derived.by(() => {
     const ouvert = groupeOuvert;
-    const g = ouvert && groupesLus.find((x) => x.key === ouvert.key);
-    if (!ouvert || !g) return undefined;
+    const g = ouvert ? groupesLus.find((x) => x.key === ouvert.key) : semblables;
+    if (!g) return undefined;
+    const choix = ouvert ?? choixSemblables;
     return {
       key: g.key,
-      categoryId: ouvert.categoryId,
-      excluded: g.operations.map((o) => o.operationId).filter((id) => ouvert.retirees.has(id)),
-      withAutomation: ouvert.automatisme && !!g.automation,
-      restantes: g.operations.filter((o) => !ouvert.retirees.has(o.operationId)).length,
+      categoryId: ouvert ? ouvert.categoryId : semblables!.categoryId,
+      excluded: g.operations.map((o) => o.operationId).filter((id) => choix.retirees.has(id)),
+      // Sans semblable à classer, le geste n'est que l'automatisme : son bouton le garde, sans case.
+      withAutomation: !!g.automation && (choix.automatisme || !g.count),
+      restantes: g.operations.filter((o) => !choix.retirees.has(o.operationId)).length,
+      automatismeSeul: !g.count,
     };
   });
   /** La proposition du geste (#989, point 4), refaite à chaque changement ; rien n'est écrit. */
   const propositionGroupe = $derived(demandeGroupe?.categoryId ? classifySimilarGroup(app.ledger, demandeGroupe) : undefined);
   const classees = $derived(new Map(propositionGroupe?.ok ? propositionGroupe.classified.map((c) => [c.operationId, c]) : []));
+
+  /** Le bouton du geste : le nombre d'opérations que sa proposition classe. */
+  const classerDit = $derived.by(() => {
+    const n = propositionGroupe?.ok ? propositionGroupe.classified.length : (demandeGroupe?.restantes ?? 0);
+    return n === 1 ? 'Classer l’opération' : `Classer les ${n} opérations`;
+  });
 
   /** Le classement en mots : catégorie, tirelire s'il y en a une, puis l'état comme à l'aperçu de l'action groupée. */
   function classementDit(c: ClassementDOperation): string {
@@ -472,7 +506,7 @@
     return `${feuilles(c.parts).filter(Boolean).join(' + ') || 'sans catégorie'} · ${stateLabel(c.state)}`;
   }
 
-  /** Le geste du groupe écrit la proposition montrée, ou rien (#989, point 4). */
+  /** Le geste écrit la proposition montrée, ou rien (#989, point 4). */
   function classerGroupe() {
     const demande = demandeGroupe;
     const vu = propositionGroupe;
@@ -487,10 +521,14 @@
     }
     const n = r.classified.length;
     const autres = r.others.length;
-    saved =
-      `${n} opération${n > 1 ? 's classées' : ' classée'} dans « ${categorie} ».` +
-      (r.automation ? ` Automatisme enregistré : ${r.automation.says}.${autres ? ` Il a classé ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}` : '');
+    saved = [
+      demande.automatismeSeul ? '' : `${n} opération${n > 1 ? 's classées' : ' classée'} dans « ${categorie} ».`,
+      r.automation ? `Automatisme enregistré : ${r.automation.says}.${autres ? ` Il a classé ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}` : '',
+    ]
+      .filter(Boolean)
+      .join(' ');
     groupeOuvert = undefined;
+    editingId = undefined;
   }
   const totalOps = $derived(alive(app.ledger.operations).length);
   const nbProposes = $derived(automatismesProposes().length);
@@ -552,10 +590,10 @@
     openLevel(op, undefined);
     newCategory = '';
     oneOff = !!op.oneOff;
-    makeRule = false;
-    rulePattern = suggestPattern(op);
-    ruleId = undefined;
     ecrite = undefined;
+    atteinte = undefined;
+    choixSemblables = aucunChoix();
+    refusGroupe = '';
   }
 
   /** Ouvre la division d'un niveau : celle de l'opération (`undefined`) ou d'une sous-opération. */
@@ -698,30 +736,26 @@
    * Compose par le cœur la division du niveau ouvert, telle que le panneau la montre, et l'écrit ;
    * l'opération se verrouille (#527, D22). Refusée, rien ne s'écrit et le panneau dit pourquoi.
    */
-  function ecrireDivision(op: Operation, newCategoryName: string, pattern: string | undefined): boolean {
+  function ecrireDivision(op: Operation, newCategoryName: string): boolean {
     error = '';
+    refusGroupe = '';
     const r = saveDivision(app.ledger, op.id, drafts(), {
       oneOff,
       ...(level !== undefined ? { level } : {}),
       newCategory: newCategoryName,
-      ...(pattern !== undefined ? { automationPattern: pattern } : {}),
-      ...(ruleId ? { automationId: ruleId } : {}),
     });
     if (!r.ok) {
       error = r.message;
       return false;
     }
     if (!app.applyEcriture(r.ecriture)) return false;
-    if (!ruleId && level === undefined) ruleId = r.ecriture.automations?.[0]?.id;
+    ecrite = op.id;
     return true;
   }
 
   /** Un choix fermé écrit aussitôt ; le panneau reste ouvert au même niveau (#81). Un champ libre attend « Enregistrer ». */
-  function choisir(op: Operation, pattern?: string): boolean {
-    ecrite = op.id;
-    if (!ecrireDivision(op, '', pattern)) return false;
-    openLevel(op, level);
-    return true;
+  function choisir(op: Operation) {
+    if (ecrireDivision(op, '')) openLevel(op, level);
   }
 
   /**
@@ -735,28 +769,17 @@
     choisir(op);
   }
 
-  /** « Enregistrer » : avec la catégorie nouvelle et le motif, puis le panneau se referme au premier niveau. */
+  /** « Enregistrer » : avec la catégorie nouvelle ; au premier niveau, le panneau se referme, sauf quand les semblables s'y proposent (#991). */
   function save(op: Operation) {
-    if (!ecrireDivision(op, newCategory, makeRule ? rulePattern : undefined)) return;
-    if (level === undefined) editingId = undefined;
-    else openLevel(op, level);
-  }
-
-  /** La case crée aussitôt l'automatisme, avec le motif proposé ; décochée, elle le supprime (#81, point 5). */
-  function cocherAutomatisme(op: Operation) {
-    if (makeRule) {
-      if (!choisir(op, rulePattern)) makeRule = false;
-      return;
+    if (!ecrireDivision(op, newCategory)) return;
+    if (level === undefined) {
+      if (!semblables) {
+        editingId = undefined;
+        return;
+      }
+      newCategory = '';
     }
-    if (ruleId) app.remove('automations', ruleId);
-    ruleId = undefined;
-    rulePattern = suggestPattern(op);
-  }
-
-  /** La première ligne écrite porte-t-elle ce qu'un automatisme pose ? */
-  function automatisable(op: Operation): boolean {
-    const premiere = partsMontrees(op, undefined)[0];
-    return !!(premiere?.categoryId || premiere?.tirelireId);
+    openLevel(op, level);
   }
 
   function toggle(id: string) {
@@ -1130,6 +1153,53 @@
   }
 </script>
 
+<!-- Le geste sur des semblables, le même au panneau d'un groupe (#990) et à celui d'une opération (#991). -->
+{#snippet operationsDuGeste(operations: AutomationProposalOperation[], choix: ChoixDuGeste, ouvrir: (o: AutomationProposalOperation) => void)}
+  <div>
+    {#each operations as o (o.operationId)}
+      {@const change = classees.get(o.operationId)}
+      <div class="row membre" data-membre={o.operationId}>
+        <label class="cocher" aria-label="Classer l’opération {o.label} du {shortDate(o.date)}">
+          <input type="checkbox" checked={!choix.retirees.has(o.operationId)} onchange={() => retirerDuGeste(choix, o.operationId)} />
+        </label>
+        <div class="label">
+          <button class="ouvrir-operation" type="button" onclick={() => ouvrir(o)}>{o.label}</button>
+          <span class="sub">{shortDate(o.date)}</span>
+          {#if change}<span class="sub avant-apres">{classementDit(change.before)} → {classementDit(change.after)}</span>{/if}
+        </div>
+        <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
+      </div>
+    {/each}
+  </div>
+{/snippet}
+
+{#snippet phraseDeLAutomatisme(says: string)}
+  <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{says}</p>
+{/snippet}
+
+{#snippet caseDeLAutomatisme(says: string, choix: ChoixDuGeste)}
+  <div>
+    <label class="f check"><input type="checkbox" bind:checked={choix.automatisme} onchange={() => (refusGroupe = '')} /> Classer de même les prochaines opérations semblables</label>
+    {@render phraseDeLAutomatisme(says)}
+  </div>
+{/snippet}
+
+{#snippet autresEtRefus()}
+  {#if propositionGroupe?.ok && propositionGroupe.automation && propositionGroupe.others.length}
+    <div class="autres-classees">
+      <h3 style="margin-top:0">L’automatisme classe aussi, sans les verrouiller</h3>
+      {#each propositionGroupe.others as c (c.operationId)}
+        <div class="row">
+          <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{classementDit(c.before)} → {classementDit(c.after)}</span></div>
+          <div class="num {c.amount > 0 ? 'pos' : ''}">{money(c.amount)}</div>
+        </div>
+      {/each}
+    </div>
+  {/if}
+  {#if propositionGroupe && !propositionGroupe.ok}<div class="err">{propositionGroupe.message}</div>{/if}
+  {#if refusGroupe}<div class="err">{refusGroupe}</div>{/if}
+{/snippet}
+
 {#snippet ligneGroupe(g: SimilarGroup)}
   <!-- Des non traitées semblables, en une ligne (#990) : la frapper ouvre ou referme son panneau. -->
   <button class="row ligne-groupe" type="button" data-groupe={g.key} aria-expanded={groupeOuvert?.key === g.key} onclick={() => basculerGroupe(g)}>
@@ -1138,53 +1208,19 @@
   </button>
   {#if groupeOuvert?.key === g.key && demandeGroupe}
     {@const ouvert = groupeOuvert}
-    {@const refusee = propositionGroupe && !propositionGroupe.ok ? propositionGroupe.message : ''}
-    {@const n = propositionGroupe?.ok ? propositionGroupe.classified.length : demandeGroupe.restantes}
     <form class="edit attached panneau-groupe" use:revealed onsubmit={(e) => { e.preventDefault(); classerGroupe(); }}>
       <p class="titre-panneau">{ouvert.titre}</p>
-      <div>
-        {#each g.operations as o (o.operationId)}
-          {@const change = classees.get(o.operationId)}
-          <div class="row membre" data-membre={o.operationId}>
-            <label class="cocher" aria-label="Classer l’opération {o.label} du {shortDate(o.date)}">
-              <input type="checkbox" checked={!ouvert.retirees.has(o.operationId)} onchange={() => retirerDuGeste(o.operationId)} />
-            </label>
-            <div class="label">
-              <button class="ouvrir-operation" type="button" onclick={() => ouvrirDuGroupe(o)}>{o.label}</button>
-              <span class="sub">{shortDate(o.date)}</span>
-              {#if change}<span class="sub avant-apres">{classementDit(change.before)} → {classementDit(change.after)}</span>{/if}
-            </div>
-            <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
-          </div>
-        {/each}
-      </div>
+      {@render operationsDuGeste(g.operations, ouvert, ouvrirDuGroupe)}
       <label class="f">Catégorie
         <select bind:value={ouvert.categoryId} onchange={() => (refusGroupe = '')}>
           <option value="">—</option>
           <OptionsCategories />
         </select>
       </label>
-      {#if g.automation}
-        <div>
-          <label class="f check"><input type="checkbox" bind:checked={ouvert.automatisme} onchange={() => (refusGroupe = '')} /> Classer de même les prochaines opérations semblables</label>
-          <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{g.automation.says}</p>
-        </div>
-      {/if}
-      {#if propositionGroupe?.ok && propositionGroupe.automation && propositionGroupe.others.length}
-        <div class="autres-classees">
-          <h3 style="margin-top:0">L’automatisme classe aussi, sans les verrouiller</h3>
-          {#each propositionGroupe.others as c (c.operationId)}
-            <div class="row">
-              <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{classementDit(c.before)} → {classementDit(c.after)}</span></div>
-              <div class="num {c.amount > 0 ? 'pos' : ''}">{money(c.amount)}</div>
-            </div>
-          {/each}
-        </div>
-      {/if}
-      {#if refusee}<div class="err">{refusee}</div>{/if}
-      {#if refusGroupe}<div class="err">{refusGroupe}</div>{/if}
+      {#if g.automation}{@render caseDeLAutomatisme(g.automation.says, ouvert)}{/if}
+      {@render autresEtRefus()}
       <div class="actions" style="margin:0">
-        <button class="btn primary" type="submit" disabled={!propositionGroupe?.ok}>{n === 1 ? 'Classer l’opération' : `Classer les ${n} opérations`}</button>
+        <button class="btn primary" type="submit" disabled={!propositionGroupe?.ok}>{classerDit}</button>
         <button class="btn" type="button" onclick={() => (groupeOuvert = undefined)}>Fermer</button>
       </div>
     </form>
@@ -1744,8 +1780,23 @@
             <label class="f">Nouvelle catégorie (si absente) <input bind:value={newCategory} /></label>
             <label class="f check"><input type="checkbox" bind:checked={oneOff} onchange={() => choisir(op)} /> Dépense ponctuelle (hors moyennes de budget)</label>
           </div>
-          {#if level === undefined && (makeRule || automatisable(op))}<label class="f check"><input type="checkbox" bind:checked={makeRule} onchange={() => cocherAutomatisme(op)} /> Créer un automatisme pour les prochaines opérations semblables</label>{/if}
-          {#if level === undefined && makeRule}<label class="f">Motif de libellé (expression régulière) <input bind:value={rulePattern} /></label>{/if}
+          {#if semblables}
+            <!-- L'opération classée, ses semblables et l'automatisme de leur groupe se proposent (#991) ; rien ne s'écrit avant le bouton. -->
+            <div class="semblables">
+              {#if semblables.count}
+                <div class="row">
+                  <h3 class="label" style="margin:0">Classer de même {semblables.count === 1 ? '1 opération semblable' : `les ${semblables.count} opérations semblables`}</h3>
+                  <span class="num {semblables.total > 0 ? 'pos' : ''}">{money(semblables.total)}</span>
+                </div>
+                {@render operationsDuGeste(semblables.operations, choixSemblables, ouvrirUneSemblable)}
+                {#if semblables.automation}{@render caseDeLAutomatisme(semblables.automation.says, choixSemblables)}{/if}
+              {:else if semblables.automation}
+                {@render phraseDeLAutomatisme(semblables.automation.says)}
+              {/if}
+              {@render autresEtRefus()}
+              <button class="btn primary" type="button" disabled={!propositionGroupe?.ok} onclick={classerGroupe}>{semblables.count ? classerDit : 'Classer de même les prochaines opérations semblables'}</button>
+            </div>
+          {/if}
           {#if error}<div class="err">{error}</div>{/if}
           <div class="actions" style="margin:0">
             <button class="btn primary" type="submit">Enregistrer</button>
