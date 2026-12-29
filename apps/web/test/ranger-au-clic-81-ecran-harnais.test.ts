@@ -8,7 +8,7 @@
  * tient par le harnais de #527 (`ventiler` écrit par `saveDivision`) joint aux comparaisons d'ici.
  */
 import { describe, expect, it } from 'vitest';
-import { alive, liveSubOperations, saveDivision, suggestPattern, type Ledger, type SubOperation, type SubOperationDraft } from '@tirelire/core';
+import { alive, liveSubOperations, saveDivision, type Ledger, type SubOperation, type SubOperationDraft } from '@tirelire/core';
 import { allerA, app, attendre, cliquer, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
 
 async function ouvrirLExemple(): Promise<void> {
@@ -241,41 +241,28 @@ describe('[niveau 0] #81 · le panneau d’une opération écrit au clic', () =>
     expect(JSON.stringify(etat(libelle))).toBe(vierge);
   });
 
-  it('point 5 — la case crée l’automatisme, qui suit la première ligne et son motif, et disparaît décochée', async () => {
+  it('point 5, repris par #991 — le panneau ne porte ni case ni motif ; l’automatisme se propose au premier niveau, et rien ne s’en écrit avant son bouton', async () => {
     await ouvrirLExemple();
     const libelle = await ouvrirUneDepense();
     const n = etat(libelle).automatismes.length;
     const connus = new Set(etat(libelle).automatismes.map((a) => a.id));
     const nouveaux = () => etat(libelle).automatismes.filter((a) => !connus.has(a.id));
-    expect(texte()).not.toContain('Créer un automatisme');
+    const garder = 'Classer de même les prochaines opérations semblables';
+    expect(texte()).not.toContain(garder);
     await choisir(0, 'Catégorie', 1);
-    const premiere = partsEcrites(libelle);
-    const commeMain = saveDivision(projet(), etat(libelle).op.id, premiere, { oneOff: false, automationPattern: suggestPattern(etat(libelle).op) });
-    await cocher('Créer un automatisme');
-    expect(nouveaux()).toHaveLength(1);
-    const regle = nouveaux()[0]!;
-    const attendue = commeMain.ok ? commeMain.ecriture.automations![0]! : undefined;
-    expect([regle.selection, regle.action, regle.rank]).toEqual([attendue!.selection, attendue!.action, attendue!.rank]);
+    expect(texte()).toContain(garder);
     const seconde = await choisir(0, 'Catégorie', 2);
-    expect(nouveaux().map((a) => [a.id, a.action.categoryId])).toEqual([[regle.id, seconde]]);
-    const tirelire = await choisir(0, 'Tirelire', 2);
-    expect(nouveaux().map((a) => [a.id, a.action.tirelireId])).toEqual([[regle.id, tirelire]]);
-    await saisir(champLibre('Motif'), 'corrige');
-    expect(nouveaux()[0]!.selection.labelPattern).not.toBe('corrige');
+    await choisir(0, 'Tirelire', 2);
     await bouton('Diviser');
-    expect(texte()).not.toContain('Créer un automatisme');
+    expect(texte()).not.toContain(garder);
     await bouton('Remonter d’un niveau');
-    await bouton('Enregistrer');
+    expect(texte()).not.toMatch(/Créer un automatisme|Motif de libellé/);
+    expect(nouveaux()).toEqual([]);
+    await bouton(garder);
     expect(panneau()).toBeNull();
-    expect(nouveaux().map((a) => [a.id, a.selection.labelPattern])).toEqual([[regle.id, 'corrige']]);
+    // La catégorie de la ligne, sans la tirelire : c'est celle de la catégorie (D32).
+    expect(nouveaux().map((a) => a.action)).toEqual([{ categoryId: seconde, state: 'reconcile' }]);
     expect(etat(libelle).automatismes).toHaveLength(n + 1);
-
-    await rouvrir(libelle);
-    await cocher('Créer un automatisme');
-    expect(etat(libelle).automatismes).toHaveLength(n + 2);
-    await cocher('Créer un automatisme');
-    expect(etat(libelle).automatismes).toHaveLength(n + 1);
-    expect(nouveaux().map((a) => a.id)).toEqual([regle.id]);
   });
 
   it('point 6 — « Fermer » n’écrit rien de ce qu’un champ libre portait', async () => {

@@ -4968,7 +4968,7 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--parts <json>', dit: 'les parts, en tableau JSON : chacune { "kind": "fixed", "amount": centimes signés comme l’opération } ou { "kind": "percent", "pct": n } ou { "kind": "variable" }, avec, s’il y a lieu, « categoryId », « tirelireId », « replenishment » (internal : « De l’argent déjà à vous » ; external : « De l’argent venu d’ailleurs (cadeau, remboursement) ») et « id », celui d’une part existante du niveau, qui garde ce qu’elle contient' },
       { forme: '--ponctuelle oui|non', dit: '« Dépense ponctuelle » ; sans elle, inchangé' },
       { forme: '--nouvelle-categorie <nom>', dit: 'une catégorie nouvelle, nommée' },
-      { forme: '--automatisme <motif>', dit: 'au premier niveau : « Créer un automatisme pour les prochaines opérations semblables », avec ce motif' },
+      { forme: '--automatisme <motif>', dit: 'au premier niveau : crée aussi un automatisme, au premier rang, qui classe dans la catégorie et la tirelire de la première part les opérations dont le libellé répond à ce motif (expression régulière)' },
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,

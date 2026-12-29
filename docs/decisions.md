@@ -3385,9 +3385,14 @@ que le panneau la montre, et l'opération se verrouille au premier choix écrit 
 cœur refuse n'écrit rien. Un champ libre attend « Enregistrer » ; « Fermer » n'a rien à défaire. Ne
 sont pas écrits au clic : « Montant fixe » et « Pourcentage », qui vont avec la valeur à taper, et
 « Ajouter une ligne ». Le compte d'un virement n'y est pas écrit au clic non plus quand une répartition s'y propose, puisqu'elle va
-avec des montants à lire et à corriger (#877, D21). La case « Créer un automatisme » le crée dès qu'elle est cochée, avec le motif
-proposé ; tant que le panneau reste ouvert, il suit la catégorie et la tirelire de la première ligne,
-le motif corrigé s'écrit à « Enregistrer », et décocher la case le supprime.
+avec des montants à lire et à corriger (#877, D21).
+
+Amendé le 29 décembre 2026 (#991) : dès que le panneau a écrit la catégorie de l'opération, il propose
+de classer de même ses semblables encore non traitées et de garder l'automatisme de leur groupe, dit en
+clair (D99). Cette proposition n'écrit ni à l'ouverture, ni au retrait d'une opération, ni à la case :
+elle va avec des opérations à lire et à retirer, et attend son bouton, comme l'action groupée (D26). Le
+panneau ne porte ni case « Créer un automatisme », ni motif de libellé : un automatisme au motif libre se
+crée depuis la recherche (D36, D39).
 
 ### D98 · Un matelas absorbe les aléas des charges
 
