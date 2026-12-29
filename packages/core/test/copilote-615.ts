@@ -9,8 +9,8 @@ import { appeler, type Proposition, type Reponse } from '../bin/copilote.js';
 import { CLE, relier } from './jeu-d-essai.js';
 
 export const SQL = await initSqlJs();
-/** Les commandes hors de portée (point 1) ; les quatre dernières, au réglage du copilote (#790). */
-export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'groupe', 'approuver', 'refuser', 'remettre-reponse', 'radier', 'annoncer-cle', 'suivre-cle', 'changer-cle', 'synchroniser', 'arreter-relais', 'changements-llm', 'revenir-en-arriere', 'copilote', 'renseigner-copilote', 'essayer-copilote', 'retirer-copilote'];
+/** Les commandes hors de portée (point 1) ; les quatre du réglage du copilote (#790), et les huit de la banque (#1000). */
+export const HORS = ['verifier-fichier', 'importer', 'faire-paquet', 'recevoir-paquet', 'sauvegarder', 'remplacer-donnees', 'appareil', 'reglages', 'inviter', 'rejoindre', 'groupe', 'approuver', 'refuser', 'remettre-reponse', 'radier', 'annoncer-cle', 'suivre-cle', 'changer-cle', 'synchroniser', 'arreter-relais', 'changements-llm', 'revenir-en-arriere', 'copilote', 'renseigner-copilote', 'essayer-copilote', 'retirer-copilote', 'banque', 'renseigner-banque', 'banques', 'demander-accord', 'terminer-accord', 'rattacher-compte', 'lire-banque', 'retirer-banque'];
 export const PORTEE = COMMANDES.filter((c) => !HORS.includes(c.nom));
 export const JOUR = JOUR_DE_L_EXEMPLE;
 export const SITE = 'abcdef012345';

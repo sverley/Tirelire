@@ -7,9 +7,10 @@
  * Les lectures ouvrent un fichier comme l'application l'ouvre (D58), ou l'exemple de l'application en
  * mémoire (D89), et rendent en JSON ce que le cœur calcule, à une date de lecture (D52) : la commande ne
  * calcule rien elle-même. Le fichier est lu sur la machine ; rien n'y est écrit, et rien ne sort de la
- * machine (I7). Quatre commandes en sortent, chacune sur validation. Trois vers le relais : `synchroniser` (#562),
- * `arreter-relais` quand elle demande au relais d'effacer (#913), et `inviter` par un relais (#941). La quatrième,
- * `essayer-copilote`, vers l'adresse du copilote, sans aucune donnée (#790).
+ * machine (I7). Neuf commandes en sortent, chacune sur validation. Trois vers le relais : `synchroniser` (#562),
+ * `arreter-relais` quand elle demande au relais d'effacer (#913), et `inviter` par un relais (#941). Une,
+ * `essayer-copilote`, vers l'adresse du copilote, sans aucune donnée (#790). Cinq vers Enable Banking, sans aucune
+ * donnée du fichier : `banques`, `demander-accord`, `terminer-accord`, `lire-banque` et `retirer-banque` (#1000).
  *
  * Le copilote de l'application se sert de la même table, sur les données que la page tient (`Io.page`,
  * `copilote.ts`, D103, #615) : elle se charge donc aussi dans une page, sans module de Node (`#machine`).
@@ -779,7 +780,7 @@ export interface Commande {
    * dossier — ce que le test de la table joue sur chaque commande qui écrit.
    */
   ecrit?: { essai(dossier: string): Promise<readonly string[]> };
-  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. `synchroniser` l'a, `arreter-relais`, pour --effacer (#913), `inviter`, par un relais (#941), et `essayer-copilote` (#790). */
+  /** Présent si la commande fait partir des requêtes (I7, #562) : ce que l'aide dit de ce qu'elle écrit et de ce qui sort. `synchroniser` l'a, `arreter-relais`, pour --effacer (#913), `inviter`, par un relais (#941), `essayer-copilote` (#790), et les cinq commandes qui joignent Enable Banking (#1000). */
   sort?: string;
   /** Présent si la commande propose puis valide sans rien écrire dans le fichier (#941) : ce que l'aide dit de ce qu'elle garde. */
   propose?: string;
@@ -2275,16 +2276,17 @@ const PAS_LA_PREUVE = 'Cela ne prouve pas que l’application pourra l’appeler
  * Les arguments d'une commande du copilote. Un refus n'y répète rien de ce qui a été donné : ce peut être la clé,
  * donnée à une option qui n'existe pas, ou de trop.
  */
-function lireArgumentsDuCopilote(args: readonly string[], options: readonly string[], fichierSeul: string): Lu {
+function lireArgumentsDuCopilote(args: readonly string[], options: readonly string[], fichierSeul: string, renseigner = 'renseigner-copilote', drapeaux: readonly string[] = []): Lu {
   let fichiers = 0;
   for (let i = 0; i < args.length; i++) {
     const a = args[i]!;
+    if (drapeaux.includes(a)) continue;
     if (options.includes(a)) i++;
-    else if (/^--?cle(?![\w-])/i.test(a)) throw new MalAppelee(`La clé ne se donne pas en argument : le terminal en garderait la trace. Posez-la vous-même dans un fichier, ${LIEU.horsCourt}, et donnez son chemin : renseigner-copilote, avec --fichier-cle <chemin>. Rien n’a été écrit.`);
+    else if (/^--?cle(?![\w-])/i.test(a)) throw new MalAppelee(`La clé ne se donne pas en argument : le terminal en garderait la trace. Posez-la vous-même dans un fichier, ${LIEU.horsCourt}, et donnez son chemin : ${renseigner}, avec --fichier-cle <chemin>. Rien n’a été écrit.`);
     else if (a.startsWith('-')) throw new MalAppelee(`Une option est inconnue. ${options.length ? `Celles de cette commande, chacune suivie d’une espace puis de sa valeur : ${options.join(', ')}` : 'Cette commande n’en a aucune'}. Rien n’a été écrit.`);
     else if (++fichiers > 1) throw new MalAppelee('Un argument est de trop : un seul fichier se lit à la fois, et chaque autre valeur suit son option. Rien n’a été écrit.');
   }
-  return lireArguments(args, options, fichierSeul);
+  return lireArguments(args, options, fichierSeul, drapeaux);
 }
 
 /** La clé que porte le fichier de `--fichier-cle` ; un refus (code 2) ne répète ni ce chemin, ni ce que le fichier porte. */
@@ -2322,6 +2324,32 @@ async function garderACote(session: Session, fichier: string): Promise<void> {
   }
 }
 
+/**
+ * Garde, à côté du fichier, qu'une proposition vient de servir, avant que rien ne parte : l'horloge de l'instance passe
+ * l'instant de la proposition, sans quoi rien ne le dirait quand le reste ne change pas. `echec` : ce que dit un échec du
+ * disque. Rend l'horloge gardée.
+ */
+async function servirLaProposition(session: Session, perimee: () => Arret, echec: string): Promise<string> {
+  const { store, at } = session;
+  const { lastHlc } = store.instanceState();
+  const horloge = new coeur.HLC(store.siteId, () => at);
+  if (lastHlc) horloge.receive(lastHlc);
+  const servie = horloge.tick();
+  try {
+    await enregistrerInstance(
+      session,
+      async () => {
+        if (!(await estInchange(session))) throw perimee();
+      },
+      servie,
+    );
+  } catch (err) {
+    if (err instanceof Arret) throw err;
+    throw new Arret(2, `${echec} : ${err instanceof Error ? err.message : String(err)}. Rien n’est parti.`);
+  }
+  return servie;
+}
+
 /** L'essai de l'écran, sans navigateur : une seule requête, et une fin, quoi que fasse le service. */
 async function essayerLeCopilote(s: coeur.CopilotSettings): Promise<coeur.CopilotTrial> {
   const arret = new AbortController();
@@ -2345,6 +2373,135 @@ function texteDeLEssai(essai: coeur.CopilotTrial): { title: string; todo: string
   if (essai.outcome === 'unreadable') return { ...dit, todo: `Plusieurs causes sont possibles : pas de réseau, ou un réseau qui refuse cette adresse ; un service arrêté, ou qui n’a pas répondu en ${MINUTES_DE_L_ESSAI} minutes ; une adresse fausse.` };
   return dit;
 }
+
+// ── La banque (D109, #1000) ───────────────────────────────────────────────────────────────────
+
+/** Les arguments d'une commande de la banque : un refus n'y redit rien de ce qui a été donné, qui peut être la clé ou un code. */
+const lireArgumentsDeLaBanque = (args: readonly string[], options: readonly string[], drapeaux: readonly string[] = []): Lu =>
+  lireArgumentsDuCopilote(args, options, 'Donnez le chemin du fichier de travail.', 'renseigner-banque', drapeaux);
+
+const PAS_DE_BANQUE = 'Aucune banque n’est renseignée ici : renseigner-banque, avec --fichier-cle <chemin du .pem> et --adresse-retour <adresse>. L’import d’un fichier (importer) reste là pour s’en passer.';
+const JAMAIS_DE_LA_BANQUE = 'Ce qui ne part jamais : la clé privée, une opération, un solde, le nom d’un compte de Tirelire, le fichier.';
+
+/** Ce qui est renseigné ; refuse, code 1, sinon. */
+function banqueRenseignee(store: LedgerStore): coeur.BankSettings {
+  const s = coeur.readBanking(store);
+  if (!s) throw new Arret(1, `${PAS_DE_BANQUE} Rien n’est parti.`);
+  return s;
+}
+
+/** La banque que nomme `--banque`, parmi celles qui ont donné un accord ; `--pays` tranche entre deux de même nom. */
+function banqueNommee(s: coeur.BankSettings, lu: Lu): coeur.Bank {
+  const nom = requis(lu, '--banque', 'le nom de la banque, tel que la commande banque le rend');
+  const pays = lu.options.has('--pays') ? paysLu(lu) : undefined;
+  const trouvees = s.banks.filter((b) => b.name === nom && (pays === undefined || b.country === pays));
+  if (trouvees.length === 1) return trouvees[0]!;
+  const connues = s.banks.map((b) => `« ${b.name} » (${b.country})`).join(', ');
+  throw new Arret(1, `${trouvees.length ? 'Deux banques portent ce nom : précisez --pays.' : `Aucune banque de ce nom n’a donné son accord ici${connues ? ` ; celles qui l’ont : ${connues}` : ''}.`} Rien n’est parti, et rien n’a été écrit.`);
+}
+
+/** Le pays donné, en deux lettres. */
+function paysLu(lu: Lu): string {
+  const pays = requis(lu, '--pays', 'le pays de la banque, en deux lettres : FR pour la France').toUpperCase();
+  if (!/^[A-Z]{2}$/.test(pays)) throw new MalAppelee('--pays attend deux lettres : FR pour la France.');
+  return pays;
+}
+
+/** Une banque telle qu'elle se rend, avec ses comptes et leur rattachement : jamais la session. */
+function banqueRendue(b: coeur.Bank, ledger: Ledger, now: number) {
+  const vivants = new Map(alive(ledger.accounts).map((a) => [a.id, a.name]));
+  return {
+    name: b.name,
+    country: b.country,
+    validUntil: b.validUntil,
+    ended: coeur.bankAccessEnded(b, now),
+    accounts: b.accounts.map((c) => {
+      const lien = b.links[c.key];
+      const la = lien ? vivants.get(lien) : undefined;
+      const manque = c.currency !== 'EUR' ? 'currency' : !lien ? 'notLinked' : la === undefined ? 'accountGone' : undefined;
+      return { key: c.key, ...compteDeLaBanque(c), ...(manque ? { accountId: null, note: coeur.bankSkippedText(manque, c) } : { accountId: lien, accountName: la }) };
+    }),
+  };
+}
+
+/** Un compte que la lecture demande ou passe, tel qu'il se rend. */
+function planRendu(p: coeur.BankAccountPlan, ledger: Ledger) {
+  return { bank: p.bank.name, key: p.account.key, ...compteDeLaBanque(p.account), accountId: p.accountId ?? null, ...(p.accountId ? { accountName: ledger.accounts.find((a) => a.id === p.accountId)!.name } : {}) };
+}
+
+/** Un échec du service, et la commande qui le répare ; il sort avec le code 3. */
+const echecDeLaBanque = (err: unknown, suite: string): never => {
+  if (!(err instanceof coeur.BankFailure)) throw err;
+  throw new Arret(3, `${err.message} ${suite}`);
+};
+
+/** Ce qu'une commande qui joint Enable Banking prévoit : ce que la proposition montre, et l'envoi. */
+interface EnvoiPrevu {
+  /** Ce qui partira, en clair. */
+  willSend: string;
+  /** Qui le lira. */
+  readBy: string;
+  rendu?: Record<string, unknown>;
+  /** Fait partir ; rend le résultat et le code de sortie. */
+  envoyer(): Promise<{ rendu: Record<string, unknown>; code?: 0 | 3 }>;
+}
+
+const LU_PAR_EB = 'Enable Banking le lit, et sait par votre clé quelle application le demande.';
+const LU_PAR_EB_ET_LA_BANQUE = 'Enable Banking et la banque le lisent.';
+
+/**
+ * Le geste d'une commande qui joint Enable Banking (I7) : elle propose sans que rien ne parte, puis, validée et si ni le
+ * fichier, ni ce qui se garde à côté, ni les arguments n'ont changé, fait partir ce qu'elle a dit, une fois.
+ */
+function versLaBanque(nom: string, options: readonly string[], prevoir: (g: { session: Session; store: LedgerStore; ledger: Ledger; lu: Lu; io: Io; source: Record<string, unknown> }) => Promise<EnvoiPrevu>, drapeaux: readonly string[] = []) {
+  return async (args: readonly string[], io: Io): Promise<number> => {
+    const lu = lireArgumentsDeLaBanque(args, [...options, '--valider'], drapeaux);
+    const valider = lu.options.get('--valider');
+    const fixe = valider === undefined ? undefined : lireJeton(valider, false);
+    const session = await ouvrirSession(lu.fichier!, io, fixe);
+    const { store, at } = session;
+    try {
+      const donnes = [...lu.options].filter(([o]) => o !== '--valider').sort(([a], [b]) => (a < b ? -1 : 1));
+      const digest = empreinte(JSON.stringify({ commande: nom, chemin: session.chemin, donnes, fichier: empreinte(session.octets), instance: session.instanceLue, at, site: store.siteId }));
+      const perimee = () => new Arret(1, 'La proposition ne correspond plus : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis, ou elle a déjà servi. Rien n’est parti, et rien n’a été écrit ; faites une nouvelle proposition.');
+      if (fixe && fixe.digest !== digest) throw perimee();
+      const source = { file: lu.fichier };
+      const prevu = await prevoir({ session, store, ledger: store.load(), lu, io, source });
+      if (!fixe) {
+        const { willSend, readBy, rendu } = prevu;
+        io.sortie(JSON.stringify({ source, sent: false, proposal: jeton(at, store.siteId, digest), to: coeur.BANK_SERVICE, willSend, readBy, neverSent: JAMAIS_DE_LA_BANQUE, ...rendu }, null, 2));
+        return 0;
+      }
+      const servie = await servirLaProposition(session, perimee, `Rien ne s’écrit à côté de ${lu.fichier}`);
+      const avant = JSON.stringify(store.instanceState());
+      const { rendu, code = 0 } = await prevu.envoyer();
+      if (JSON.stringify(store.instanceState()) !== avant) {
+        try {
+          await enregistrerInstance(session, () => exigerInchange(session, 'ce que le service a répondu n’est pas gardé : refaites la demande', 'pendant l’échange'), servie);
+        } catch (err) {
+          if (err instanceof Arret) throw err;
+          throw new Arret(3, `L’échange est fait, mais ce qu’il change ne s’écrit pas à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)}. Refaites la demande.`);
+        }
+      }
+      io.sortie(JSON.stringify({ source, sent: true, ...rendu }, null, 2));
+      return code;
+    } finally {
+      store.close();
+    }
+  };
+}
+
+const TRAVAIL_DE_LA_BANQUE: Argument = { forme: '<fichier.sqlite>', dit: 'le fichier de travail, à côté duquel se garde ce qui concerne la banque ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' };
+const VALIDER_LA_BANQUE: Argument = { forme: '--valider <proposition>', dit: 'fait partir ce que la commande a proposé sans lui (« proposal ») ; sans lui, rien ne part. Une proposition ne sert qu’une fois' };
+const SORTIES_BANQUE = {
+  0: 'sans --valider : ce qui partirait est proposé, rien n’est parti ; avec : c’est fait',
+  1: 'refusé, sans que rien soit parti : le fichier ou ce qui décrit l’instance est refusé, aucune banque n’est renseignée, ce qui est demandé ne se peut pas, ou la proposition ne correspond plus',
+  2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est parti',
+  3: 'la requête est partie, sans aboutir : le message dit pourquoi',
+};
+const PAYS: Argument = { forme: '--pays <pays>', dit: 'le pays de la banque, en deux lettres : FR pour la France' };
+const PROPOSE_BANQUE = `Proposée, elle ne fait rien partir : « to », l’adresse, la seule où elle envoie ; « willSend », ce qui partira ; « readBy », qui le lira ; « neverSent », ce qui ne part jamais ; à montrer avant de valider.`;
+
 
 /** Où en est la demande d'entrer de cette instance, après un passage au relais. */
 function demandeRendue({ status, request, reply }: coeur.EntryProgress): Record<string, unknown> {
@@ -3100,11 +3257,17 @@ function profilCorrige(profile: ImportProfile, rows: string[][], lu: Lu): Import
   return p;
 }
 
+/** Une lecture de la banque (`lire-banque`), prise comme un relevé (#1000). */
+type ReleveDeLaBanque = { format: 'bank'; parsed: ParseResult } & coeur.BankStatement;
+
+/** Un compte de la banque, tel qu'il se montre. */
+const compteDeLaBanque = ({ name, number, currency }: { name: string; number?: string; currency: string }) => ({ name, number: number ?? null, currency });
+
 /** Ce que la proposition d'un import rend de la lecture : les opérations lisibles, leur nombre, chaque ligne illisible. */
-function lectureRendue(releve: Releve, brut: string, parsed: ParseResult, profile?: ImportProfile) {
+function lectureRendue(releve: Releve | ReleveDeLaBanque, brut: string, parsed: ParseResult, profile?: ImportProfile) {
   // Le « N lignes lues » de l'écran (#838, point 2), pour un CSV ou un Excel : un OFX n'a pas de lignes.
   const lines = profile && 'rows' in releve ? { lines: lignesDOperations(releve.rows, profile) } : {};
-  return { releve: { file: brut, format: releve.format }, ...lines, readable: parsed.rows.length, rows: parsed.rows, unreadable: parsed.errors };
+  return { releve: { file: brut, format: releve.format }, ...lines, readable: parsed.rows.length, rows: parsed.rows, unreadable: parsed.errors, ...(releve.format === 'bank' ? { notBooked: releve.notBooked } : {}) };
 }
 
 /** Pour le test de la table (#526) : un relevé inventé (D84) dans le dossier, et le compte où l'importer. */
@@ -5453,12 +5616,12 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'importer',
     portee: { hors: 'elle demande un relevé, un autre fichier de l’utilisateur ; l’import se fait à l’écran Import' },
     rend:
-      `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro ; à défaut, pour la colonne compte, le seul qui porte ce nom ; sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). « releve » : le relevé et son format (delimited, excel, ofx) ; « lines » : pour un CSV ou un Excel, le nombre de lignes lues que dit l’écran, sous la ligne d’en-tête, les vides non comptées ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX dans une autre devise porte « currency », sans compte ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Opérations ignorées » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
+      `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension ; le fichier que lire-banque a écrit, reconnu de même, sans que rien ne reparte vers la banque. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro ; à défaut, pour la colonne compte, le seul qui porte ce nom ; sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). Une lecture de la banque se prend comme un OFX, à ceci près : chaque compte va à celui que rattacher-compte lui a donné, et aucun numéro ne se mémorise. « releve » : le relevé et son format (delimited, excel, ofx, bank) ; « lines » : pour un CSV ou un Excel, le nombre de lignes lues que dit l’écran, sous la ligne d’en-tête, les vides non comptées ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « notBooked », pour une lecture de la banque : le nombre d’opérations qu’elle n’a pas encore comptabilisées, écartées ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX ou de la banque dans une autre devise porte « currency », sans compte ; « bankAccount », pour une lecture de la banque : le nom, le numéro et la devise du compte de la banque ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Opérations ignorées » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same ») ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
     arguments: [
       FICHIER_ECRIT,
       { forme: '--releve <chemin>', dit: `le relevé à importer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
       { forme: '--profil <json>', dit: 'pour un CSV ou un Excel, les champs du profil à corriger, en objet JSON : « name », « source » (bank, linxo, other), « headerRow » (0 = première ligne), « dateFormat » (DMY, MDY, YMD), « debitPositive » (true, false : « Le débit est écrit en positif ») et « columns », de chaque colonne (date, valueDate, label, fullLabel, amount, debit, credit, account, category, subCategory, tirelire, transferAccount) à un en-tête de la ligne d’en-tête, ou "" pour aucune' },
-      { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
+      { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, ou de chaque compte d’une lecture de la banque (« value »), au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
       { forme: '--compte-cible <id>', dit: 'pour un relevé sans colonne compte : le compte cible' },
       { forme: '--memoriser <json>', dit: 'en objet JSON, de chaque valeur ou numéro à true ou false : mémoriser ce numéro sur le compte choisi (D18) ; sans lui, comme l’écran le coche' },
       { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : la même opération que celle à laquelle il ressemble, ou non, comme sa case à l’écran ; sans lui, comme l’écran le coche. Deux lignes ne rapprochent jamais la même opération : true sur l’une décoche l’autre' },
@@ -5474,6 +5637,10 @@ export const COMMANDES: readonly Commande[] = [
       verifierFichier,
       LedgerStore,
       lireReleve,
+      coeur.readBankFile,
+      coeur.bankFileAccounts,
+      coeur.bankStatement,
+      coeur.bankRow,
       lireExcel,
       profilDuReleve,
       enTetes,
@@ -5499,9 +5666,10 @@ export const COMMANDES: readonly Commande[] = [
     lancer: ecriture(['--releve', '--profil', '--comptes', '--compte-cible', '--memoriser', '--doublons'], async ({ store, lu, io, nouvelId }) => {
       const brut = requis(lu, '--releve', 'le relevé à importer');
       const { chemin, octets } = await octetsDuReleve(brut, io);
-      let releve: Releve;
+      let releve: Releve | ReleveDeLaBanque;
       try {
-        releve = await lireReleve(octets, basename(chemin));
+        const banque = coeur.readBankFile(octets);
+        releve = banque ? { format: 'bank', ...banque, parsed: { rows: banque.lecture.rows, errors: banque.lecture.errors, headers: [] } } : await lireReleve(octets, basename(chemin));
       } catch (err) {
         if (err instanceof ReleveRefuse) throw new Arret(1, `${err.message} Rien n’a été écrit.`);
         throw new Arret(1, `${RELEVE_ILLISIBLE} (${err instanceof Error ? err.message : String(err)}) Rien n’a été écrit.`);
@@ -5529,6 +5697,14 @@ export const COMMANDES: readonly Commande[] = [
         ({ comptes, remember } = comptesOfx(ledger, releve.lecture));
         valeurs = releve.lecture.comptes.filter((c) => c.euro).map((c) => c.numero);
         for (const c of releve.lecture.comptes) if (!c.euro) autresDevises.set(c.numero, c.devise);
+      } else if (releve.format === 'bank') {
+        if (lu.options.has('--profil') || lu.options.has('--compte-cible')) throw new MalAppelee('Une lecture de la banque se lit telle quelle, sans profil ni compte cible : ses comptes se rattachent par rattacher-compte, ou par --comptes pour cet import seul.');
+        if (lu.options.has('--memoriser')) throw new MalAppelee('Une lecture de la banque ne mémorise aucun numéro sur un compte : le lien se garde à part, par rattacher-compte.');
+        parsed = releve.parsed;
+        comptes = coeur.bankFileAccounts(store, ledger, releve.accounts);
+        remember = {};
+        valeurs = releve.lecture.comptes.filter((c) => c.euro).map((c) => c.numero);
+        for (const c of releve.lecture.comptes) if (!c.euro) autresDevises.set(c.numero, c.devise);
       } else {
         const pris = profilDuReleve(ledger, releve.rows, basename(chemin), nouvelId(), releve.valeurs);
         isNew = pris.isNew;
@@ -5545,15 +5721,16 @@ export const COMMANDES: readonly Commande[] = [
       }
       comptes = { ...comptes };
       remember = { ...remember };
+      const sansProfil = releve.format === 'ofx' || releve.format === 'bank';
       for (const [k, v] of Object.entries(demandeComptes)) {
         if (autresDevises.has(k)) {
           if (v) throw new Arret(1, `Le compte ${k} du relevé est en ${autresDevises.get(k)} : il ne s’importe pas, seuls les relevés en euros le sont, et ne se rattache à aucun compte. Rien n’a été écrit.`);
           continue;
         }
-        if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est ${releve.format === 'ofx' ? 'pas un compte du relevé' : 'pas une valeur de la colonne compte du relevé'}${valeurs.length ? ` ; ${releve.format === 'ofx' ? 'ses comptes' : 'ses valeurs'} : ${valeurs.map((x) => `« ${x} »`).join(', ')}` : ''}. Rien n’a été écrit.`);
+        if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est ${sansProfil ? 'pas un compte du relevé' : 'pas une valeur de la colonne compte du relevé'}${valeurs.length ? ` ; ${sansProfil ? 'ses comptes' : 'ses valeurs'} : ${valeurs.map((x) => `« ${x} »`).join(', ')}` : ''}. Rien n’a été écrit.`);
         comptes[k] = v ? vivant(ledger, 'compte', v, `--comptes, pour « ${k} »`) : '';
         // Comme l'écran, quand le compte change : la case d'office suit le compte choisi.
-        if (releve.format !== 'ofx') remember[k] = memoriserDOffice(ledger, comptes[k]!, k);
+        if (!sansProfil) remember[k] = memoriserDOffice(ledger, comptes[k]!, k);
       }
       for (const [k, v] of Object.entries(demandeMemoriser)) {
         if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est pas un numéro du relevé : il ne se mémorise pas. Rien n’a été écrit.`);
@@ -5563,9 +5740,9 @@ export const COMMANDES: readonly Commande[] = [
 
       const classer = lu.options.has('--classer-d-apres-le-fichier');
       if (classer && !fichierClasse(profile))
-        throw new MalAppelee(profile ? 'Le profil ne désigne aucune colonne de catégorie, de tirelire ni de compte de contrepartie : rien ne se classe d’après ce fichier.' : 'Un OFX ne porte aucune catégorie : rien ne se classe d’après lui.');
+        throw new MalAppelee(profile ? 'Le profil ne désigne aucune colonne de catégorie, de tirelire ni de compte de contrepartie : rien ne se classe d’après ce fichier.' : releve.format === 'bank' ? 'Une lecture de la banque ne porte aucune catégorie : rien ne se classe d’après elle.' : 'Un OFX ne porte aucune catégorie : rien ne se classe d’après lui.');
 
-      const prepare = preparerReleve(ledger, profile ? { parsed, profile } : { ofx: (releve as Extract<Releve, { format: 'ofx' }>).lecture, comptes });
+      const prepare = preparerReleve(ledger, profile ? { parsed, profile } : { ofx: (releve as Extract<Releve | ReleveDeLaBanque, { lecture: unknown }>).lecture, comptes });
       if (!prepare.ok) throw new Arret(1, `${prepare.message} Rien n’a été écrit.`);
       const { prep } = prepare;
       let decisions = prepare.decisions;
@@ -5601,10 +5778,12 @@ export const COMMANDES: readonly Commande[] = [
       const accounts = [
         ...valeurs.map((value) => {
           const accountId = comptes[value] ?? '';
+          const banque = releve.format === 'bank' ? releve.accounts.find((a) => a.key === value)! : undefined;
           return {
             value,
+            ...(banque ? { bankAccount: compteDeLaBanque(banque) } : {}),
             ...(accountId ? { accountId } : { ignored: true }),
-            ...(accountId && numeroAMemoriser(ledger, accountId, value) ? { remember: remember[value] === true } : {}),
+            ...(accountId && !banque && numeroAMemoriser(ledger, accountId, value) ? { remember: remember[value] === true } : {}),
           };
         }),
         ...[...autresDevises].map(([value, currency]) => ({ value, currency, ignored: true })),
@@ -5616,7 +5795,7 @@ export const COMMANDES: readonly Commande[] = [
         throw new Arret(1, messageEchecImport(err));
       }
       // Comme l'écran : dit d'un relevé ambigu, avec un profil nouveau seulement (#598).
-      const ambigu = profile && isNew && releve.format !== 'ofx' ? ambiguiteDesDates(releve.rows, profile, releve.valeurs) : undefined;
+      const ambigu = profile && isNew && 'rows' in releve ? ambiguiteDesDates(releve.rows, profile, releve.valeurs) : undefined;
       const rendu = {
         ...lecture,
         ...(ambigu ? { ambiguousDates: { text: ambigu.texte, read: ambigu.lu, other: ambigu.autre } } : {}),
@@ -6319,7 +6498,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'remplacer-donnees',
     portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages' },
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « sealedSource », seulement pour un fichier chiffré : « message » dit qu’il était chiffré et ne change pas, et que le fichier de travail est en clair ; « converted », seulement pour un fichier au format 11, celui de Tirelire v0.4, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; « copilotRemoved », seulement avec --par-rien et quand un copilote est renseigné : son adresse, son modèle, sa clé et l’accord s’effacent aussi, ce que ne font ni un fichier ni l’exemple ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « sealedSource », seulement pour un fichier chiffré : « message » dit qu’il était chiffré et ne change pas, et que le fichier de travail est en clair ; « converted », seulement pour un fichier au format 11, celui de Tirelire v0.4, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; « copilotRemoved », seulement avec --par-rien et quand un copilote est renseigné : son adresse, son modèle, sa clé et l’accord s’effacent aussi, ce que ne font ni un fichier ni l’exemple ; « bankingRemoved », de même, quand une banque est renseignée : la clé et l’identifiant de l’application, les accords et les liens s’effacent, sans qu’aucune requête parte, et le message dit que les accords restent à retirer ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
       { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier ${FORMAT_11_ORIGIN}, se convertit ainsi, dans un autre fichier que lui ; ${AIDE_CHIFFRE}` },
@@ -6328,7 +6507,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: { ...SORTIES_ECRITURE, 1: `${SORTIES_ECRITURE[1]} ; un fichier source refusé l’est avec le verdict de verifier-fichier, sauf chiffré, dont rien ne se redit ; ou il est chiffré, et le fichier de travail n’est pas relié au même jeu de données`, 2: `${SORTIES_ECRITURE[2]} ; ou le fichier est ${LIEU.dans}, ou son dossier n’existe pas` },
-    fait: [verifierFichier, decrireProbleme, LedgerStore, readFileKind, datasetOpeningKeys, openSealedFile, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, coeur.instanceWithoutCopilot, coeur.readCopilot, lireSauvegarde, marqueDesDonnees],
+    fait: [verifierFichier, decrireProbleme, LedgerStore, readFileKind, datasetOpeningKeys, openSealedFile, takenOverPairsText, exampleLedger, ecrireLeProjet, fileEffect, instanceApresRemplacement, coeur.instanceWithoutCopilot, coeur.readCopilot, coeur.instanceWithoutBanking, coeur.readBanking, lireSauvegarde, marqueDesDonnees],
     ecrit: { essai: async () => ['--par-exemple'] },
     lancer: ecriture(
       ['--par-fichier'],
@@ -6347,7 +6526,7 @@ export const COMMANDES: readonly Commande[] = [
         const siteId = empreinte(`${session.at}.${store.siteId}`).slice(0, 12);
         const suite = instanceApresRemplacement(store.instanceState(), siteId);
         const vider = lu.options.has('--par-rien');
-        const neuf = await LedgerStore.create({ sqlJs: await SQL(), ...(bytes ? { bytes, verifier: true } : {}), instance: vider ? coeur.instanceWithoutCopilot(suite) : suite, now: () => session.at });
+        const neuf = await LedgerStore.create({ sqlJs: await SQL(), ...(bytes ? { bytes, verifier: true } : {}), instance: vider ? coeur.instanceWithoutBanking(coeur.instanceWithoutCopilot(suite)) : suite, now: () => session.at });
         session.store = neuf;
         if (exemple) ecrireLeProjet(neuf, exampleLedger());
         const compte = (s: LedgerStore, table: string) => Number(s.query(`SELECT COUNT(*) AS n FROM ${table}`)[0]!['n']);
@@ -6367,6 +6546,9 @@ export const COMMANDES: readonly Commande[] = [
           dataset: fileEffect(store, neuf),
           currentData: { empty: !marque, backedUp: lireSauvegarde(store)?.marque === marque },
           ...(vider && coeur.readCopilot(store) ? { copilotRemoved: 'Le copilote renseigné ici est retiré aussi : son adresse, son modèle, sa clé et votre accord.' } : {}),
+          ...(vider && coeur.readBanking(store)
+            ? { bankingRemoved: `Ce qui concerne la banque est retiré aussi : la clé et l’identifiant de votre application, les accords et les comptes rattachés. Rien ne part pour cela : ${coeur.readBanking(store)!.banks.length ? 'les accords restent à retirer chez Enable Banking ou à la banque ; pour qu’ils prennent fin d’ici, lancez d’abord retirer-banque --tout.' : 'aucun accord n’était donné.'}` }
+            : {}),
           ...(exemple ? { readingDate: JOUR_DE_L_EXEMPLE } : {}),
         };
       },
@@ -6498,22 +6680,7 @@ export const COMMANDES: readonly Commande[] = [
         const perimee = () => new Arret(1, 'La proposition ne correspond plus : le fichier, ce qui décrit l’instance ou les arguments ont changé depuis, ou elle a déjà servi. Rien n’est parti, et rien n’a été écrit ; faites une nouvelle proposition.');
         if (fixe.digest !== digest) throw perimee();
         coeur.acceptCopilot(store);
-        // L'horloge de l'instance passe l'instant de la proposition : l'accord déjà donné, rien d'autre ne dirait qu'elle a servi.
-        const { lastHlc } = store.instanceState();
-        const horloge = new coeur.HLC(store.siteId, () => at);
-        if (lastHlc) horloge.receive(lastHlc);
-        try {
-          await enregistrerInstance(
-            session,
-            async () => {
-              if (!(await estInchange(session))) throw perimee();
-            },
-            horloge.tick(),
-          );
-        } catch (err) {
-          if (err instanceof Arret) throw err;
-          throw new Arret(2, `Votre accord ne s’écrit pas à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)}. Rien n’est parti.`);
-        }
+        await servirLaProposition(session, perimee, `Votre accord ne s’écrit pas à côté de ${lu.fichier}`);
         const accepte = coeur.readCopilot(store)!;
         const essai = await essayerLeCopilote(accepte);
         const ready = essai.outcome === 'ready';
@@ -6554,6 +6721,309 @@ export const COMMANDES: readonly Commande[] = [
         store.close();
       }
     },
+  },
+  // ── La banque, par Enable Banking (#1000) ──
+  {
+    nom: 'banque',
+    portee: { hors: 'elle décrit l’instance ; les banques renseignées ici ne sont pas celles de l’application' },
+    rend:
+      'ce qui est renseigné ici pour lire la banque par Enable Banking : « configured » ; « appId », l’identifiant de l’application déclarée, et « redirectUrl », son adresse de retour ; « request », la banque dont une demande d’accord est en cours, sinon null ; « banks » : chaque banque, son nom, son pays, la fin de son accord (« validUntil »), s’il est fini (« ended »), et ses comptes, chacun avec sa clé (« key »), son nom, son numéro, sa devise et le compte de Tirelire auquel il est rattaché (« accountId », « accountName »), null sinon, avec la raison (« note »). Jamais la clé privée, ni la session. Rien ne part, et rien ne s’écrit.',
+    arguments: [TRAVAIL_DE_LA_BANQUE],
+    sorties: { 0: 'le document JSON est rendu, banque renseignée ou non', 1: 'le fichier, ou ce qui décrit l’instance, est refusé', 2: 'la commande est mal appelée, ou un fichier ne se lit pas' },
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.bankAccessEnded, coeur.bankSkippedText],
+    async lancer(args, io) {
+      const lu = lireArgumentsDeLaBanque(args, []);
+      const { store } = await ouvrirSession(lu.fichier!, io, undefined, false, undefined, true);
+      try {
+        const s = coeur.readBanking(store);
+        const source = { file: lu.fichier };
+        if (!s) {
+          io.sortie(JSON.stringify({ source, configured: false, banks: [], text: PAS_DE_BANQUE }, null, 2));
+          return 0;
+        }
+        const ledger = store.load();
+        const banks = s.banks.map((b) => banqueRendue(b, ledger, Date.now()));
+        const text = s.banks.length ? 'Les opérations se lisent par lire-banque ; un accord fini se renouvelle par demander-accord.' : 'Aucune banque n’a encore donné son accord : banques en rend la liste, demander-accord le demande.';
+        io.sortie(JSON.stringify({ source, configured: true, appId: s.appId, redirectUrl: s.redirectUrl, request: s.request ? { bank: s.request.name, country: s.request.country } : null, banks, text }, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'renseigner-banque',
+    portee: { hors: 'elle décrit l’instance et demande une clé privée' },
+    rend:
+      'l’enregistrement, à côté du fichier, de l’application que l’utilisateur a déclarée chez Enable Banking : son identifiant, sa clé privée et son adresse de retour. Ce qui n’est pas donné reste tel quel. Rien ne part, et rien ne s’écrit dans le fichier, donc rien ne se valide. « appId », « redirectUrl » : ce qui est gardé ; « text » : ce qui a été fait, et que le fichier .pem peut être supprimé.',
+    arguments: [
+      TRAVAIL_DE_LA_BANQUE,
+      { forme: '--fichier-cle <chemin>', dit: `le fichier .pem qu’Enable Banking a déposé, que l’utilisateur a posé lui-même, ${LIEU.hors} ; jamais la clé elle-même. Obligatoire la première fois. La commande ne le supprime pas` },
+      { forme: '--adresse-retour <adresse>', dit: 'l’adresse de retour déclarée chez Enable Banking, en https:// ; obligatoire la première fois' },
+      { forme: '--identifiant <identifiant>', dit: 'l’identifiant de l’application, quand le nom du fichier .pem ne le porte pas' },
+    ],
+    sorties: {
+      0: 'l’application est gardée à côté du fichier',
+      1: 'le fichier, ou ce qui décrit l’instance, est refusé : rien n’est écrit',
+      2: `la commande est mal appelée, l’identifiant ou l’adresse de retour est refusé, le fichier de la clé est introuvable, ne porte pas une clé privée RSA sans mot de passe, ou est ${LIEU.dans}, et n’est alors pas lu, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit`,
+    },
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.readBankKey, coeur.bankAppIdFromFileName, coeur.bankRedirectProblem, coeur.saveBankApp],
+    async lancer(args, io) {
+      const lu = lireArgumentsDeLaBanque(args, ['--fichier-cle', '--adresse-retour', '--identifiant']);
+      const fichierCle = lu.options.get('--fichier-cle');
+      if (!lu.options.size) throw new MalAppelee('Donnez ce qu’il faut enregistrer : --fichier-cle <chemin du .pem>, --adresse-retour <adresse>.');
+      if (lu.options.has('--identifiant') && fichierCle === undefined) throw new MalAppelee('L’identifiant et la clé vont ensemble : donnez aussi --fichier-cle. Rien n’a été écrit.');
+      const session = await ouvrirSession(lu.fichier!, io);
+      const { store } = session;
+      try {
+        const avant = coeur.readBanking(store);
+        const redirectUrl = lu.options.get('--adresse-retour') ?? avant?.redirectUrl;
+        if (redirectUrl === undefined) throw new MalAppelee('Donnez aussi l’adresse de retour que vous avez déclarée chez Enable Banking : --adresse-retour <adresse>. Rien n’a été écrit.');
+        let { appId, key } = avant ?? {};
+        if (fichierCle !== undefined) {
+          const lue = await coeur.readBankKey(await cleDuFichier(fichierCle, io));
+          if (!lue.ok) throw new Arret(2, `${lue.message} Rien n’a été écrit.`);
+          key = lue.key;
+          appId = lu.options.get('--identifiant') ?? coeur.bankAppIdFromFileName(basename(fichierCle));
+          if (appId === undefined) throw new MalAppelee('Le nom de ce fichier ne porte pas l’identifiant de l’application : donnez-le par --identifiant <identifiant>, tel que le montre le panneau d’Enable Banking. Rien n’a été écrit.');
+        }
+        if (appId === undefined || key === undefined) throw new MalAppelee('Donnez aussi la clé de votre application : --fichier-cle <chemin du .pem>. Rien n’a été écrit.');
+        const r = coeur.saveBankApp(store, { appId, key, redirectUrl });
+        if (!r.ok) throw new Arret(2, `${r.message} Rien n’a été écrit.`);
+        await garderACote(session, lu.fichier!);
+        const garde = coeur.readBanking(store)!;
+        const text = [
+          'L’application est enregistrée. Rien n’est parti.',
+          ...(fichierCle === undefined ? [] : [`La clé est désormais gardée à côté du fichier de données, dans ${basename(cheminInstance(session.chemin))} : le fichier .pem peut être supprimé ; la commande ne le supprime pas.`]),
+        ].join(' ');
+        io.sortie(JSON.stringify({ source: { file: lu.fichier }, appId: garde.appId, redirectUrl: garde.redirectUrl, text }, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'banques',
+    portee: { hors: 'elle sort de la machine, vers Enable Banking' },
+    rend: `la liste des banques d’un pays qu’Enable Banking sait joindre pour des comptes de particulier. ${PROPOSE_BANQUE} Validée : « banks », le nom exact de chacune, à donner à demander-accord, et la durée de l’accord le plus long qu’elle admet, en jours (« longestAccessDays »).`,
+    arguments: [TRAVAIL_DE_LA_BANQUE, PAYS, VALIDER_LA_BANQUE],
+    sorties: SORTIES_BANQUE,
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.listBanks, coeur.bankToken, coeur.bankFailureText, coeur.BankFailure],
+    sort: 'jamais — propose sans --valider ; avec, demande la liste à Enable Banking, sans aucune donnée du fichier',
+    lancer: versLaBanque('banques', ['--pays'], async ({ store, lu }) => {
+      banqueRenseignee(store);
+      const country = paysLu(lu);
+      return {
+        willSend: `Une requête : un jeton qui identifie votre application, valable dix minutes, et le pays (${country}).`,
+        readBy: LU_PAR_EB,
+        async envoyer() {
+          const banks = await coeur.listBanks(store, country).catch((err: unknown) => echecDeLaBanque(err, 'Rien n’a changé.'));
+          return { rendu: { country, banks: banks.map((b) => ({ name: b.name, country: b.country, longestAccessDays: Math.floor(b.maximumValiditySeconds / 86_400) })) } };
+        },
+      };
+    }),
+  },
+  {
+    nom: 'demander-accord',
+    portee: { hors: 'elle décrit l’instance et sort de la machine, vers Enable Banking' },
+    rend: `la demande d’accord à une banque : lire les opérations de comptes de particulier, sans leurs soldes, pour la plus longue durée qu’elle admet. ${PROPOSE_BANQUE} Validée : « url », la page de la banque, que l’utilisateur ouvre lui-même et où il donne son accord ; « validUntil », la fin demandée. Le navigateur revient ensuite à l’adresse de retour, qui peut ne rien afficher : cette adresse entière se donne à terminer-accord. La demande remplace celle qui était en cours ; les accords déjà donnés restent.`,
+    arguments: [TRAVAIL_DE_LA_BANQUE, { forme: '--banque <nom>', dit: 'le nom exact de la banque, tel que la commande banques le rend. L’utilisateur la choisit' }, PAYS, VALIDER_LA_BANQUE],
+    sorties: SORTIES_BANQUE,
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.requestBankAccess, coeur.bankToken, coeur.bankFailureText, coeur.BankFailure],
+    sort: 'jamais — propose sans --valider ; avec, demande l’accord à Enable Banking, et garde la demande à côté du fichier',
+    lancer: versLaBanque('demander-accord', ['--banque', '--pays'], async ({ store, lu }) => {
+      const s = banqueRenseignee(store);
+      const bank = { name: requis(lu, '--banque', 'le nom de la banque, tel que la commande banques le rend'), country: paysLu(lu) };
+      return {
+        willSend: `Deux requêtes, chacune avec un jeton qui identifie votre application, valable dix minutes : la liste des banques du pays (${bank.country}), pour la durée que celle-ci admet ; puis la demande d’accord, avec le nom de la banque, « ${bank.name} », votre adresse de retour, ${s.redirectUrl}, la durée, et ce qui est demandé : les opérations de comptes de particulier, sans les soldes.`,
+        readBy: LU_PAR_EB_ET_LA_BANQUE,
+        rendu: { bank, ...(s.banks.some((b) => b.name === bank.name && b.country === bank.country) ? { replaces: 'Cette banque a déjà un accord ici : il reste tant que le nouveau n’est pas donné, puis le nouveau le remplace, lui seul.' } : {}) },
+        async envoyer() {
+          const r = await coeur.requestBankAccess(store, bank).catch((err: unknown) => echecDeLaBanque(err, 'Aucune demande n’est faite ; les accords déjà donnés restent.'));
+          return { rendu: { bank, ...r, text: 'Ouvrez cette page et donnez votre accord à la banque. Le navigateur revient ensuite à votre adresse de retour, qui peut ne rien afficher : recopiez cette adresse en entier depuis la barre du navigateur, et donnez-la à terminer-accord, par --adresse.' } };
+        },
+      };
+    }),
+  },
+  {
+    nom: 'terminer-accord',
+    portee: { hors: 'elle décrit l’instance et sort de la machine, vers Enable Banking' },
+    rend: `la fin de la demande en cours, avec l’adresse de retour que l’utilisateur recopie : l’accord et ses comptes se gardent à côté du fichier. ${PROPOSE_BANQUE} Une adresse qui n’est pas celle de la demande en cours, ou qui dit un refus, est refusée sans que rien parte. Validée : « bank », la banque telle que la commande banque la rend ; un compte se rattache d’avance à celui de Tirelire qui porte son numéro (D18), et retrouve, après un nouvel accord, le lien qu’il avait ; les autres se rattachent par rattacher-compte.`,
+    arguments: [TRAVAIL_DE_LA_BANQUE, { forme: '--adresse <adresse>', dit: 'l’adresse entière où le navigateur est revenu après l’accord, entre guillemets. Elle porte un code, que rien n’ouvre sans la clé' }, VALIDER_LA_BANQUE],
+    sorties: SORTIES_BANQUE,
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.readBankReturn, coeur.openBankSession, coeur.bankToken, coeur.bankAccessEnded, coeur.bankSkippedText, coeur.bankFailureText, coeur.BankFailure],
+    sort: 'jamais — propose sans --valider ; avec, ouvre la session chez Enable Banking, et garde l’accord à côté du fichier',
+    lancer: versLaBanque('terminer-accord', ['--adresse'], async ({ store, ledger, lu }) => {
+      banqueRenseignee(store);
+      const adresse = requis(lu, '--adresse', 'l’adresse où le navigateur est revenu');
+      const retour = coeur.readBankReturn(store, adresse);
+      if (!retour.ok) throw new Arret(1, `${retour.message} Rien n’est parti, et rien n’a changé.`);
+      return {
+        willSend: 'Une requête : un jeton qui identifie votre application, valable dix minutes, et le code que porte l’adresse de retour.',
+        readBy: LU_PAR_EB,
+        rendu: { bank: { name: retour.request.name, country: retour.request.country } },
+        async envoyer() {
+          const { bank, replaced } = await coeur.openBankSession(store, ledger, adresse).catch((err: unknown) => echecDeLaBanque(err, 'Rien n’a changé ici ; un accord déjà donné reste.'));
+          const text = [
+            'L’accord est gardé à côté du fichier. Rattachez chaque compte à lire par rattacher-compte, puis lisez-les par lire-banque.',
+            ...(replaced ? [`L’accord d’avant ne sert plus ici ; il prend fin de lui-même au plus tard le ${replaced.validUntil.slice(0, 10)}, ou se retire chez Enable Banking ou à la banque.`] : []),
+          ].join(' ');
+          return { rendu: { bank: banqueRendue(bank, ledger, Date.now()), text } };
+        },
+      };
+    }),
+  },
+  {
+    nom: 'rattacher-compte',
+    portee: { hors: 'elle décrit l’instance ; les banques renseignées ici ne sont pas celles de l’application' },
+    rend: 'le lien entre un compte de la banque et un compte de Tirelire, gardé à côté du fichier. Il n’écrit aucun numéro sur le compte, et rien dans le fichier : rien ne se valide, et rien ne part. « bank » : la banque et ses comptes, comme la commande banque les rend.',
+    arguments: [
+      TRAVAIL_DE_LA_BANQUE,
+      { forme: '--banque <nom>', dit: 'le nom de la banque, tel que la commande banque le rend' },
+      { ...PAYS, dit: 'le pays de la banque, seulement si deux portent le même nom' },
+      { forme: '--compte-banque <clé>', dit: 'le compte de la banque, par sa clé (« key »)' },
+      { forme: '--compte <id>', dit: 'le compte de Tirelire où ranger ses opérations, ou "" pour ôter le lien. Deux comptes d’une banque ne vont pas au même' },
+    ],
+    sorties: { 0: 'le lien est gardé', 1: 'le fichier ou ce qui décrit l’instance est refusé, ou ce lien ne se peut pas : rien n’est écrit', 2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas : rien n’est écrit' },
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.linkBankAccount, coeur.bankAccessEnded, coeur.bankSkippedText],
+    async lancer(args, io) {
+      const lu = lireArgumentsDeLaBanque(args, ['--banque', '--pays', '--compte-banque', '--compte']);
+      const session = await ouvrirSession(lu.fichier!, io);
+      const { store } = session;
+      try {
+        const b = banqueNommee(banqueRenseignee(store), lu);
+        const cle = requis(lu, '--compte-banque', 'la clé du compte de la banque');
+        const compte = lu.options.get('--compte');
+        if (compte === undefined) throw new MalAppelee('Il manque --compte : le compte de Tirelire, ou "" pour ôter le lien.');
+        const ledger = store.load();
+        const refus = coeur.linkBankAccount(store, ledger, b, cle, compte);
+        if (refus) throw new Arret(1, `${refus} Rien n’a été écrit.`);
+        await garderACote(session, lu.fichier!);
+        const bank = coeur.readBanking(store)!.banks.find((x) => x.name === b.name && x.country === b.country)!;
+        io.sortie(JSON.stringify({ source: { file: lu.fichier }, bank: banqueRendue(bank, ledger, Date.now()) }, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'lire-banque',
+    portee: { hors: 'elle décrit l’instance, sort de la machine, vers Enable Banking, et écrit un fichier' },
+    rend: `la lecture des opérations comptabilisées des comptes rattachés, écrite dans un fichier que importer prend ensuite comme un relevé (--releve) : lire n’importe rien. ${PROPOSE_BANQUE} « toRead » : chaque compte à lire, et depuis quel jour (« from », null pour tout ce que la banque donne) — dix jours avant sa dernière opération importée, sinon la date de son solde initial, sinon tout ; « notRead » : les autres, avec la raison. Validée : « written », le fichier, en clair ; « read » : chaque compte lu en entier, le nombre d’opérations comptabilisées, à venir (« notBooked »), illisibles (« unreadable »), depuis quand la lecture porte (« from »), et, quand la banque a refusé de remonter jusque-là, « shortened », avec le premier jour qu’elle a donné ; « failed » : chaque compte dont la lecture n’a pas abouti, avec la raison ; rien n’en est dans le fichier, un import partiel ferait repartir la lecture suivante après le trou.`,
+    arguments: [
+      TRAVAIL_DE_LA_BANQUE,
+      { forme: '--vers <chemin>', dit: `le fichier où écrire ce qui est lu, en clair, ${LIEU.hors} ; jamais à la place d’un fichier présent` },
+      { forme: '--depuis AAAA-MM-JJ', dit: 'une date plus ancienne que celle proposée, pour combler un trou' },
+      { ...PAYS, dit: 'avec --banque, si deux portent le même nom' },
+      { forme: '--banque <nom>', dit: 'ne lire que cette banque ; sans lui, toutes' },
+      VALIDER_LA_BANQUE,
+    ],
+    sorties: { ...SORTIES_BANQUE, 3: 'au moins un compte n’a pas pu être lu en entier : le résultat est rendu, et dit lesquels et pourquoi ; ceux qui l’ont été sont dans le fichier, qui n’est pas écrit s’il n’y en a aucun' },
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.bankReadingPlan, coeur.bankAccessEnded, coeur.readBankAccounts, coeur.bankStatement, coeur.bankRow, coeur.bankToken, coeur.bankSkippedText, coeur.bankFailureText, coeur.BankFailure],
+    sort: 'jamais — propose sans --valider ; avec, demande les opérations à Enable Banking, et les écrit dans un autre fichier',
+    lancer: versLaBanque('lire-banque', ['--vers', '--depuis', '--banque', '--pays'], async ({ session, store, ledger, lu, io }) => {
+      const s = banqueRenseignee(store);
+      if (!s.banks.length) throw new Arret(1, 'Aucune banque n’a encore donné son accord : banques en rend la liste, demander-accord le demande. Rien n’est parti.');
+      const vers = requis(lu, '--vers', 'le fichier où écrire ce qui est lu');
+      const chemin = resolve(io.cwd, vers);
+      await horsDuDepot(chemin, `${vers} est ${LIEU.dans} : ${LIEU.raison('une lecture de la banque porte des données bancaires réelles')}. Rien n’est parti, et rien n’a été écrit ; donnez un chemin ${LIEU.horsCourt}.`);
+      await pasSurLeFichier(chemin, session.chemin, 'la lecture');
+      const present = () => new Arret(2, `${vers} existe déjà : la lecture ne s’écrit jamais à la place d’un fichier présent. Rien n’est parti, et rien n’a été écrit ; donnez un autre chemin.`);
+      const la = await stat(chemin).then(() => true, (err: NodeJS.ErrnoException) => err.code !== 'ENOENT');
+      if (la) throw present();
+      const today = todayISO(new Date(session.at));
+      const since = lu.options.has('--depuis') ? lireDate(lu, '--depuis', today) : undefined;
+      const seule = lu.options.has('--banque') ? banqueNommee(s, lu) : undefined;
+      const plansPour = (depuis?: ISODate) => coeur.bankReadingPlan(store, ledger, today, Date.now(), depuis).filter((p) => !seule || (p.bank.name === seule.name && p.bank.country === seule.country));
+      const plans = plansPour(since);
+      const aLire = plans.filter((p) => !p.skipped);
+      const notRead = plans.filter((p) => p.skipped).map((p) => ({ ...planRendu(p, ledger), reason: p.skipped, text: `${coeur.bankSkippedText(p.skipped!, p.account)}${p.skipped === 'ended' ? ' (demander-accord)' : p.skipped === 'notLinked' || p.skipped === 'accountGone' ? ' Rattachez-le par rattacher-compte.' : ''}` }));
+      if (!aLire.length) throw new Arret(1, `Aucun compte n’est à lire. ${notRead.map((n) => `${n.bank}, ${n.name} : ${n.text}`).join(' ')} Rien n’est parti.`);
+      if (since !== undefined && JSON.stringify(plansPour()) === JSON.stringify(plans)) throw new Arret(1, `Le ${since} n’est plus ancien, pour aucun compte, que le jour où la lecture commence déjà : --depuis ne sert qu’à remonter plus loin, sans quoi elle laisserait un trou. Rien n’est parti.`);
+      const toRead = aLire.map((p) => ({ ...planRendu(p, ledger), from: p.from ?? null }));
+      return {
+        willSend: `Pour chaque compte à lire, une requête ou plus, selon le nombre d’opérations : un jeton qui identifie votre application, valable dix minutes, le compte de la banque, et la date depuis laquelle lire. Les banques limitent souvent ces lectures à quelques-unes par jour.`,
+        readBy: LU_PAR_EB_ET_LA_BANQUE,
+        rendu: { toRead, notRead, willWrite: chemin },
+        async envoyer() {
+          // Le dossier s'essaie avant : une lecture comptée par la banque ne se perd pas faute de place où l'écrire.
+          const essai = `${chemin}.ecriture-${process.pid}`;
+          try {
+            await writeFile(essai, '', { mode: 0o600, flag: 'wx' });
+            await rm(essai);
+          } catch (err) {
+            throw new Arret(2, `Écriture impossible de ${vers} : ${err instanceof Error ? err.message : String(err)}. Rien n’est parti.`);
+          }
+          const { reading, outcomes } = await coeur.readBankAccounts(store, plans);
+          if (reading.accounts.length) {
+            try {
+              await writeFile(chemin, `${JSON.stringify(reading, null, 1)}\n`, { mode: 0o600, flag: 'wx' });
+            } catch (err) {
+              throw new Arret(3, `La banque est lue, mais ${vers} ne s’écrit pas : ${err instanceof Error ? err.message : String(err)}. Rien n’est importé ; relisez-la, vers un autre chemin.`);
+            }
+          }
+          const read = outcomes.flatMap((o) => {
+            if (!('reading' in o)) return [];
+            const { lecture, notBooked } = coeur.bankStatement([o.reading]);
+            const premier = lecture.rows.map((r) => r.date).sort()[0];
+            const { from, lastImported } = o.plan;
+            const trou = o.reading.shortened && lastImported && (!premier || premier > lastImported);
+            return [{
+              ...planRendu(o.plan, ledger),
+              operations: lecture.rows.length,
+              notBooked,
+              unreadable: lecture.errors.map((e) => e.message),
+              from: from ?? null,
+              ...(o.reading.shortened
+                ? { shortened: { firstDay: premier ?? null, text: `La banque a refusé de remonter jusqu’au ${from}. Elle a donné ce qu’elle garde au plus loin : ${premier ? `la lecture porte depuis le ${premier}` : 'aucune opération'}.${trou ? ` Des opérations peuvent manquer depuis le ${lastImported}, la dernière importée : un relevé de la banque, par importer, les comble.` : ''}` } }
+                : {}),
+            }];
+          });
+          const failed = outcomes.flatMap((o) => ('failure' in o ? [{ ...planRendu(o.plan, ledger), reason: o.failure.reason, text: `${o.failure.message}${o.failure.reason === 'ended' ? ' (demander-accord)' : ''}` }] : []));
+          const text = [
+            ...(reading.accounts.length ? [`${vers} est écrit. Il est en clair : qui l’a lit ces opérations. Importez-le par importer --releve ${vers}, puis supprimez-le ; la commande ne le supprime pas.`] : ['Aucun compte n’a été lu en entier : aucun fichier n’est écrit.']),
+            ...(failed.length ? ['Rien n’est importable d’un compte dont la lecture n’a pas abouti.'] : []),
+          ].join(' ');
+          return { rendu: { written: reading.accounts.length ? chemin : null, read, failed, notRead, text }, code: failed.length ? 3 : 0 };
+        },
+      };
+    }),
+  },
+  {
+    nom: 'retirer-banque',
+    portee: { hors: 'elle décrit l’instance et sort de la machine, vers Enable Banking' },
+    rend: `le retrait d’une banque, ou de tout ce qui les concerne : la fin de chaque accord est demandée à Enable Banking, puis l’accord, ses comptes et leurs liens s’effacent d’à côté du fichier ; --tout efface aussi la clé et l’identifiant. Si le service ne répond pas, tout s’efface quand même. ${PROPOSE_BANQUE} Validée : « removed », les banques retirées ; « stillOpen », celles dont l’accord reste à retirer chez Enable Banking ou à la banque, avec la raison ; « text », la même chose en clair. Les opérations importées restent.`,
+    arguments: [TRAVAIL_DE_LA_BANQUE, { forme: '--banque <nom>', dit: 'la banque à retirer, telle que la commande banque la rend' }, { ...PAYS, dit: 'avec --banque, si deux portent le même nom' }, { forme: '--tout', dit: 'toutes les banques, la clé et l’identifiant' }, VALIDER_LA_BANQUE],
+    sorties: { ...SORTIES_BANQUE, 3: 'tout est effacé d’ici, mais le service n’a pas confirmé la fin d’un accord : le résultat dit lequel reste à retirer ailleurs' },
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.removeBank, coeur.bankToken, coeur.bankFailureText, coeur.BankFailure],
+    sort: 'jamais — propose sans --valider ; avec, demande à Enable Banking la fin de l’accord, puis efface d’à côté du fichier',
+    lancer: versLaBanque(
+      'retirer-banque',
+      ['--banque', '--pays'],
+      async ({ store, lu }) => {
+        const s = banqueRenseignee(store);
+        const tout = lu.options.has('--tout');
+        if (tout === lu.options.has('--banque')) throw new MalAppelee('Donnez ce qu’il faut retirer : --banque <nom>, ou --tout.');
+        const visees = tout ? s.banks : [banqueNommee(s, lu)];
+        const willErase = tout ? 'La clé et l’identifiant de votre application, l’adresse de retour, tous les accords, leurs comptes et leurs liens.' : `L’accord de « ${visees[0]!.name} », ses comptes et leurs liens.`;
+        return {
+          willSend: visees.length ? `Une requête par accord (${visees.map((b) => b.name).join(', ')}) : un jeton qui identifie votre application, valable dix minutes, et la session dont la fin est demandée.` : 'Rien : aucune banque n’a donné d’accord.',
+          readBy: visees.length ? LU_PAR_EB_ET_LA_BANQUE : 'Personne.',
+          rendu: { willErase: `${willErase} Les opérations importées restent.` },
+          async envoyer() {
+            const { removed, stillOpen } = await coeur.removeBank(store, tout ? 'all' : visees[0]!);
+            const text = [
+              'Tout ce qui devait l’être est effacé d’à côté du fichier ; les opérations importées restent.',
+              ...stillOpen.map((b) => `L’accord de « ${b.name} » reste à retirer chez Enable Banking ou à la banque : ${b.failure.message}`),
+            ].join(' ');
+            return { rendu: { removed, stillOpen: stillOpen.map(({ name, country, failure }) => ({ name, country, reason: failure.reason })), text }, code: stillOpen.length ? 3 : 0 };
+          },
+        };
+      },
+      ['--tout'],
+    ),
   },
   // ── La configuration (#544) ──
   {
@@ -9090,15 +9560,15 @@ export const COLONNES_PROPOSEES = 'chaque colonne qui change, avec sa valeur ava
 /** L'aide, produite de la table : chaque commande, ce qu'elle rend, ses arguments et ses codes de sortie. */
 export function aide(commandes: readonly Commande[] = COMMANDES): string {
   const lignes = [
-    'La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Quatre commandes sortent de la machine, chacune seulement sur validation. Trois vers le relais : synchroniser, dont rien ne part qui ne soit chiffré ; arreter-relais avec --effacer, qui ne porte aucune donnée du fichier, mais dépose, s’il en reste, l’annonce chiffrée d’une clé remplacée ; et inviter, seulement dans un groupe qui a un relais, qui y dépose d’abord ces données, chiffrées. La quatrième, essayer-copilote, vers l’adresse du copilote renseigné, en clair et sans aucune donnée. Des autres, rien ne sort de la machine.',
+    `La ligne de commande de Tirelire lit un fichier sur la machine, ou l’exemple de l’application, et rend ce que le cœur calcule. Les lectures n’écrivent rien ; les commandes qui écrivent dans le fichier l’écrivent comme une instance de l’application, et seulement ce qui a été validé. Neuf commandes sortent de la machine, chacune seulement sur validation. Trois vers le relais : synchroniser, dont rien ne part qui ne soit chiffré ; arreter-relais avec --effacer, qui ne porte aucune donnée du fichier, mais dépose, s’il en reste, l’annonce chiffrée d’une clé remplacée ; et inviter, seulement dans un groupe qui a un relais, qui y dépose d’abord ces données, chiffrées. Une, essayer-copilote, vers l’adresse du copilote renseigné, en clair et sans aucune donnée. Cinq vers Enable Banking, à ${coeur.BANK_SERVICE} et nulle part ailleurs, sans aucune donnée du fichier : banques, demander-accord, terminer-accord, lire-banque et retirer-banque. Des autres, rien ne sort de la machine.`,
     '',
     ...LIEU.aide,
     '',
     `Les lectures rendent un document JSON sur la sortie standard : ${VALEURS_RENDUES} « readingDate » : la date de lecture. Les erreurs vont sur la sortie d’erreur.`,
     '',
-    `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu. essayer-copilote aussi, sans rien écrire dans le fichier : la valider est accepter l’adresse, puis faire partir l’essai.`,
+    `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu. essayer-copilote aussi, sans rien écrire dans le fichier : la valider est accepter l’adresse, puis faire partir l’essai. Les cinq qui joignent Enable Banking de même : ce qui change se garde à côté du fichier, et ce que lire-banque a lu s’écrit dans un fichier à part, que importer prend.`,
     '',
-    `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, le réglage du copilote et sa clé, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais, renseigne un copilote ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
+    `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, le réglage du copilote et sa clé, la clé privée et les accords des banques renseignées, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais, renseigne un copilote ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
     `Un fichier ${FORMAT_11_ORIGIN}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier au format ${FORMAT_11.format}>.`,
     `Un fichier .tirelire est un fichier chiffré, un jeu de données ou un budget JSON que l’application a enregistré. Il ne s’ouvre ici que repris dans un fichier de travail relié au même jeu de données (rejoindre), par remplacer-donnees --par-fichier ou appliquer-budget --budget : jamais par un code de secours ni par une passkey, qui restent dans l’application ; un code donné en argument est refusé, code 2. Il reste tel quel ; ce que les commandes écrivent, le fichier de travail et ses copies comprises, est en clair.`,
     '',

@@ -86,6 +86,35 @@ Lu pour ce qu'il contient, quelle que soit l'extension : l'utilisateur ne décri
 - **Identité.** Comme celle d'un CSV : la clé de D09, calculée de la même façon quelle que soit la source. L'identifiant de transaction ne sert pas ; à contenu égal, un OFX et un CSV donnent les mêmes opérations. Une même opération venue de deux sources différentes relève du rapprochement (D88, #577), pas de la clé.
 - **Aucun profil.** L'import d'un OFX n'enregistre aucun profil d'import.
 
+## La banque, lue par Enable Banking
+
+Ce qu'Enable Banking rend des opérations d'un compte devient des lignes de relevé par la règle ci-dessous (D109), écrite au
+cœur (`bankRow`, `packages/core/src/banque.ts`). Elle fait la date et le libellé, donc l'identité (D09) : **une fois publiée,
+elle ne change plus**, sans quoi une instance relirait en double ce qu'une autre a lu.
+
+- **Date** : `transaction_date`, à défaut `booking_date`, à défaut `value_date`.
+- **Date de comptabilisation** : `booking_date`, si elle diffère de la date.
+- **Montant** : `transaction_amount`, au centime ; négatif pour `DBIT`, positif pour `CRDT`, quel que soit le signe écrit.
+- **Libellé** : les lignes non vides de `remittance_information`, sans les blancs autour, jointes par une espace ; sans aucune,
+  le nom de l'autre partie, le créancier d'un débit ou le débiteur d'un crédit ; à défaut, la description de
+  `bank_transaction_code` ; à défaut, « Opération sans libellé ».
+- **Libellé complet** : le libellé suivi du nom de l'autre partie, quand ce nom n'y est pas déjà, sans tenir compte de la casse ni
+  des accents ; sinon, il n'y en a pas.
+- **Ce qui s'ignore** : `entry_reference` et les autres identifiants du service, les soldes, et toute catégorie : aucune n'est
+  suggérée. Rien ne marque l'opération comme venue de la banque.
+- **Ce qui s'écarte** : une opération dont le statut n'est pas `BOOK`, sans être une ligne illisible.
+- **Ce qui ne se lit pas** : une date absente, ou celle que la règle retient et qui n'existe pas au calendrier ; un montant qui
+  n'est pas un nombre au centime ; un sens absent ; un montant dans une autre devise que l'euro. L'opération est comptée et dite
+  comme une ligne illisible, avec sa raison ; les autres s'importent. Une date de comptabilisation illisible, quand la date se lit,
+  n'écarte rien et ne se garde pas.
+- **Un compte dans une autre devise** que l'euro se montre avec sa devise, et ne se rattache à aucun compte.
+- **Un compte** se rattache par un lien gardé à côté du fichier, prérempli par son numéro (D18), qui n'écrit aucun numéro sur le
+  compte.
+
+Par la ligne de commande, une lecture passe par un fichier JSON en clair, que `importer` reconnaît à son premier champ,
+`"format": "tirelire-lecture-banque"`. Il garde de chaque opération ce que la règle lit, tel que le service l'a rendu, et rien
+d'autre : ni clé, ni jeton, ni session.
+
 ## Linxo (historique)
 
 Forme de l'export, sans aucune donnée réelle (D84) :

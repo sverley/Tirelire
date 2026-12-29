@@ -167,9 +167,9 @@ describe('[niveau 2] #562 · 9 à 12. les refus, et les autres commandes', () =>
 });
 
 describe('[niveau 3] #562 · 15. l’aide', () => {
-  it('15 · l’aide dit quelles commandes sortent : synchroniser, arreter-relais avec --effacer, inviter dans un groupe qui a un relais (#941), et essayer-copilote (#790)', () => {
-    expect(COMMANDES.filter((c) => c.sort).map((c) => c.nom)).toEqual(['inviter', 'synchroniser', 'arreter-relais', 'essayer-copilote']);
-    expect(aide()).toMatch(/Quatre commandes sortent de la machine, chacune seulement sur validation. Trois vers le relais : synchroniser.*arreter-relais avec --effacer.*inviter, seulement dans un groupe qui a un relais.*La quatrième, essayer-copilote/);
+  it('15 · l’aide dit quelles commandes sortent : synchroniser, arreter-relais avec --effacer, inviter dans un groupe qui a un relais (#941), essayer-copilote (#790), et cinq vers Enable Banking (#1000)', () => {
+    expect(COMMANDES.filter((c) => c.sort).map((c) => c.nom)).toEqual(['inviter', 'synchroniser', 'arreter-relais', 'essayer-copilote', 'banques', 'demander-accord', 'terminer-accord', 'lire-banque', 'retirer-banque']);
+    expect(aide()).toMatch(/Neuf commandes sortent de la machine, chacune seulement sur validation. Trois vers le relais : synchroniser.*arreter-relais avec --effacer.*inviter, seulement dans un groupe qui a un relais.*Une, essayer-copilote.*Cinq vers Enable Banking.*banques, demander-accord, terminer-accord, lire-banque et retirer-banque/);
     expect(aide()).toMatch(/sa proposition ne montre pas les lignes à recevoir/);
   });
 });

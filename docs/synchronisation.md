@@ -147,7 +147,8 @@ appareil du groupe peut donc être une ligne de commande. Elle sort de la machin
 `inviter` dans un groupe qui a un relais. `arreter-relais --effacer` ne porte aucune donnée du fichier, mais
 dépose, s'il en reste, l'annonce chiffrée d'une clé remplacée (« Couper, au relais »), et le dit avant
 d'être validée. `inviter` dépose d'abord les données (« Par la ligne de commande », à « Entrer dans un groupe »).
-Une quatrième commande sort, vers l'adresse du copilote et non vers le relais, sans aucune donnée : `essayer-copilote` (D103, #790).
+D'autres commandes sortent, qui ne concernent pas le relais : `essayer-copilote`, vers l'adresse du copilote (D103, #790), et celles
+qui lisent la banque, vers Enable Banking (D109) ; aucune ne porte de donnée du fichier.
 
 - Elle propose d'abord, sans aucune requête : l'adresse, l'avertissement de l'écran, ce que l'instance a à déposer
   et où. Ce qui sera reçu ne s'y montre pas : il faudrait interroger le relais. L'échange se fait une fois la

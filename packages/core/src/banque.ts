@@ -1,0 +1,853 @@
+/**
+ * Lire la banque par Enable Banking (D109, #1000) : l'application déclarée, l'accord, les comptes et leurs liens, la
+ * lecture des opérations et ce que chacune devient.
+ *
+ * Tout ce qui se garde ici décrit l'instance (D58) : à côté du fichier, jamais dedans. Rien ne part que par `joindre`,
+ * à la seule adresse `BANK_SERVICE`, sur un geste que l'appelant a fait valider (I7). La clé privée signe ici, et ne
+ * part jamais. Ce que la banque rend devient un relevé (`OfxLecture`), et suit le chemin de tout import.
+ */
+import { fromBase64Url, toBase64Url } from './chiffrement.js';
+import { addDays, jourExistant, minDate } from './dates.js';
+import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
+import { matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
+import { alive, foldName, type Cents, type ISODate, type Id, type Ledger } from './model.js';
+import type { OfxCompte, OfxLecture } from './ofx.js';
+import { sansLaCle, valeurSansSecrets } from './secret-masque.js';
+import type { InstanceState, LedgerStore } from './store.js';
+
+/** La seule adresse où part ce qui concerne la banque ; aucun réglage ne la change. */
+export const BANK_SERVICE = 'https://api.enablebanking.com';
+
+/** Clé, dans l'état de l'instance, de ce qui concerne la banque. */
+const CLE_BANQUE = 'banque';
+
+// ── Ce qui se garde ───────────────────────────────────────────────────────────────────────────
+
+/** Une banque : son nom et son pays, tels qu'Enable Banking les donne. */
+export interface BankName {
+  name: string;
+  country: string;
+}
+
+/** Un compte que l'accord ouvre. */
+export interface BankAccount {
+  /** `identification_hash` : le même d'un accord à l'autre. */
+  key: string;
+  /** L'identifiant du compte dans cette session seulement ; absent quand la banque ne le laisse pas lire. */
+  uid?: string;
+  name: string;
+  /** L'IBAN, ou le numéro que la banque donne. */
+  number?: string;
+  currency: string;
+}
+
+/** Une banque et son accord. */
+export interface Bank extends BankName {
+  sessionId: string;
+  /** La fin de l'accord, horodatage ISO. */
+  validUntil: string;
+  /** Le service a dit l'accord fini avant sa date. */
+  ended?: true;
+  accounts: BankAccount[];
+  /** De chaque compte de la banque, par sa clé, au compte de Tirelire ; vide : le lien a été ôté. */
+  links: Record<string, Id>;
+}
+
+/** La demande d'accord en cours. */
+export interface BankRequest extends BankName {
+  state: string;
+  validUntil: string;
+}
+
+export interface BankSettings {
+  /** L'identifiant de l'application déclarée. */
+  appId: string;
+  /** La clé privée, PKCS#8, en base64url. */
+  key: string;
+  redirectUrl: string;
+  request?: BankRequest;
+  banks: Bank[];
+}
+
+/** Ce qui est renseigné sur cette instance, secrets compris ; rien s'il n'y a rien. */
+export function readBanking(store: LedgerStore): BankSettings | undefined {
+  try {
+    const lu = JSON.parse(store.getLocal(CLE_BANQUE) ?? 'null') as BankSettings | null;
+    return lu && typeof lu.appId === 'string' && typeof lu.key === 'string' && typeof lu.redirectUrl === 'string' && Array.isArray(lu.banks) ? lu : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(CLE_BANQUE, JSON.stringify(s));
+
+const memeBanque = (a: BankName, b: BankName): boolean => a.name === b.name && a.country === b.country;
+
+/** L'état d'une instance sans rien de la banque : « Tout effacer » le retire aussi. */
+export function instanceWithoutBanking(instance: InstanceState): InstanceState {
+  const { [CLE_BANQUE]: _banque, ...local } = instance.local ?? {};
+  return { ...instance, local };
+}
+
+/** L'accord de cette banque est-il fini, à cet instant ? */
+export function bankAccessEnded(bank: Bank, now: number): boolean {
+  return !!bank.ended || !(Date.parse(bank.validUntil) > now);
+}
+
+// ── L'application déclarée ────────────────────────────────────────────────────────────────────
+
+const IDENTIFIANT = /[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}/i;
+
+/** L'identifiant que porte le nom du fichier `.pem`, même renommé « … (1).pem » par un navigateur ; rien sinon. */
+export function bankAppIdFromFileName(name: string): string | undefined {
+  return IDENTIFIANT.exec(name)?.[0].toLowerCase();
+}
+
+/** L'en-tête DER d'un contenu de `n` octets. */
+const der = (tag: number, contenu: number[] | Uint8Array): Uint8Array => {
+  const n = contenu.length;
+  const taille = n < 0x80 ? [n] : n < 0x100 ? [0x81, n] : [0x82, n >> 8, n & 0xff];
+  return Uint8Array.from([tag, ...taille, ...contenu]);
+};
+
+/** Une clé « RSA PRIVATE KEY » (PKCS#1), dans l'enveloppe PKCS#8 que lit WebCrypto. */
+function enPkcs8(pkcs1: Uint8Array): Uint8Array {
+  const rsaEncryption = [0x30, 0x0d, 0x06, 0x09, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x01, 0x01, 0x05, 0x00];
+  return der(0x30, [0x02, 0x01, 0x00, ...rsaEncryption, ...der(0x04, pkcs1)]);
+}
+
+function subtil(): SubtleCrypto {
+  const s = globalThis.crypto?.subtle;
+  if (!s) throw new Error('La signature n’est pas disponible ici : ouvrez Tirelire par une adresse en https://. Rien n’est parti.');
+  return s;
+}
+
+const cleDeSignature = (pkcs8: Uint8Array): Promise<CryptoKey> => subtil().importKey('pkcs8', pkcs8 as BufferSource, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
+
+const CLE_ATTENDUE = 'Il faut la clé privée RSA de votre application, sans mot de passe : le fichier .pem qu’Enable Banking a déposé quand vous l’avez déclarée. Il s’ouvre sur « BEGIN PRIVATE KEY ».';
+
+export type BankKeyRead = { ok: true; key: string } | { ok: false; message: string };
+
+/** Lit le contenu d'un fichier `.pem` : la clé privée, prête à se garder, ou le refus, qui ne redit rien du contenu. */
+export async function readBankKey(pem: string): Promise<BankKeyRead> {
+  if (/BEGIN ENCRYPTED PRIVATE KEY|Proc-Type:\s*4,ENCRYPTED/.test(pem)) return { ok: false, message: `Cette clé est protégée par un mot de passe. ${CLE_ATTENDUE}` };
+  const bloc = /-----BEGIN (RSA )?PRIVATE KEY-----([\sA-Za-z0-9+/=]+)-----END \1?PRIVATE KEY-----/.exec(pem);
+  const refus: BankKeyRead = { ok: false, message: `Ce fichier n’est pas une clé privée RSA lisible. ${CLE_ATTENDUE}` };
+  const s = subtil();
+  const octets = bloc && fromBase64Url(bloc[2]!.replace(/[\s=]/g, '').replace(/\+/g, '-').replace(/\//g, '_'));
+  if (!octets) return refus;
+  const pkcs8 = bloc[1] ? enPkcs8(octets) : octets;
+  try {
+    await s.sign('RSASSA-PKCS1-v1_5', await cleDeSignature(pkcs8), new Uint8Array(1));
+  } catch {
+    return refus;
+  }
+  return { ok: true, key: toBase64Url(pkcs8) };
+}
+
+/** Pourquoi cette adresse ne peut pas être l'adresse de retour ; rien si elle le peut. */
+export function bankRedirectProblem(address: string): string | undefined {
+  let u: URL | undefined;
+  try {
+    u = new URL(address);
+  } catch {
+    /* dit ci-dessous */
+  }
+  if (!u || /\s/.test(address) || u.protocol !== 'https:' || u.username || u.password || u.hash)
+    return 'L’adresse de retour commence par https:// : recopiez exactement celle que vous avez déclarée chez Enable Banking.';
+  return undefined;
+}
+
+export type BankSaved = { ok: true } | { ok: false; field: 'appId' | 'redirectUrl'; message: string };
+
+/** Garde l'application déclarée. Une autre application ne remplace pas la première tant qu'une banque tient par elle : ses accords ne servent qu'à elle. */
+export function saveBankApp(store: LedgerStore, asked: { appId: string; key: string; redirectUrl: string }): BankSaved {
+  const appId = bankAppIdFromFileName(asked.appId);
+  if (!appId || appId.length !== asked.appId.trim().length)
+    return { ok: false, field: 'appId', message: 'L’identifiant de l’application est celui que montre le panneau d’Enable Banking, et que porte le nom du fichier .pem : 36 caractères, de la forme 01234567-89ab-cdef-0123-456789abcdef.' };
+  const redirectUrl = asked.redirectUrl.trim();
+  const message = bankRedirectProblem(redirectUrl);
+  if (message) return { ok: false, field: 'redirectUrl', message };
+  const avant = readBanking(store);
+  const meme = avant?.appId === appId;
+  if (avant?.banks.length && !meme) return { ok: false, field: 'appId', message: 'Une autre application est renseignée, et des banques ont donné leur accord par elle : retirez-les d’abord.' };
+  garder(store, { appId, key: asked.key, redirectUrl, ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
+  return { ok: true };
+}
+
+/** La durée du jeton, en secondes : dix minutes. */
+const DUREE_DU_JETON = 600;
+
+const enJson = (v: unknown): string => toBase64Url(new TextEncoder().encode(JSON.stringify(v)));
+
+/** Un jeton neuf, signé ici : ce qui identifie l'application auprès d'Enable Banking, dix minutes au plus. */
+export async function bankToken(s: Pick<BankSettings, 'appId' | 'key'>, now: number = Date.now()): Promise<string> {
+  const iat = Math.floor(now / 1000);
+  const signe = `${enJson({ typ: 'JWT', alg: 'RS256', kid: s.appId })}.${enJson({ iss: 'enablebanking.com', aud: 'api.enablebanking.com', iat, exp: iat + DUREE_DU_JETON })}`;
+  const signature = await subtil().sign('RSASSA-PKCS1-v1_5', await cleDeSignature(fromBase64Url(s.key)!), new TextEncoder().encode(signe));
+  return `${signe}.${toBase64Url(new Uint8Array(signature))}`;
+}
+
+// ── Joindre le service ────────────────────────────────────────────────────────────────────────
+
+export interface BankSending {
+  signal?: AbortSignal;
+  /** Remplace `fetch`, pour un test. */
+  fetch?: typeof fetch;
+  /** L'heure, pour un test. */
+  now?: () => number;
+}
+
+export type BankFailureReason =
+  | 'ended' // l'accord est fini
+  | 'limit' // la banque ne se laisse plus lire pour l'instant
+  | 'key' // la clé ou l'identifiant est refusé
+  | 'code' // le code du retour est refusé ou périmé
+  | 'noAccount' // aucun compte dans l'accord
+  | 'unknownBank' // la banque n'est pas dans la liste
+  | 'period' // la banque ne remonte pas aussi loin
+  | 'unreachable'
+  | 'redirected'
+  | 'unreadable'
+  | 'refused'; // un autre refus, dit avec son nom
+
+/** Un échec du service, avec ce qu'il y a à en dire. */
+export class BankFailure extends Error {
+  constructor(
+    readonly reason: BankFailureReason,
+    /** Le nom de l'erreur, tel que le service le donne, ou le code HTTP. */
+    readonly service?: string,
+  ) {
+    super(bankFailureText(reason, service));
+  }
+}
+
+/** Ce que dit un échec : le constat, et ce qu'il y a à faire. */
+export function bankFailureText(reason: BankFailureReason, service?: string): string {
+  const nom = service ? ` (${service})` : '';
+  switch (reason) {
+    case 'ended':
+      return 'L’accord donné à cette banque est fini : elle ne se laisse plus lire. Donnez-lui un nouvel accord ; les comptes rattachés le restent.';
+    case 'limit':
+      return 'La banque limite le nombre de lectures, et cette limite est atteinte. Attendez quelques heures, puis recommencez.';
+    case 'key':
+      return `Enable Banking refuse la clé ou l’identifiant de votre application${nom}. Vérifiez dans son panneau que l’application est active, puis renseignez de nouveau son fichier .pem et son identifiant. Vérifiez aussi l’heure de cet appareil.`;
+    case 'code':
+      return 'Le code que porte l’adresse de retour est refusé : il a déjà servi, ou il est périmé. Refaites la demande d’accord.';
+    case 'noAccount':
+      return 'L’accord n’ouvre aucun compte. Les comptes se lient d’abord dans le panneau d’Enable Banking, à votre application ; refaites ensuite la demande d’accord.';
+    case 'unknownBank':
+      return 'Aucune banque de ce nom, pour des comptes de particulier, n’est dans la liste de ce pays. Recopiez le nom exact de la liste des banques.';
+    case 'period':
+      return 'La banque refuse de remonter aussi loin.';
+    case 'unreachable':
+      return 'Enable Banking ne répond pas : pas de réseau, une adresse que le réseau refuse, ou un service arrêté. Recommencez plus tard.';
+    case 'redirected':
+      return 'Enable Banking renvoie vers une autre adresse. La redirection n’a pas été suivie, et rien n’est parti ailleurs.';
+    case 'unreadable':
+      return 'La réponse d’Enable Banking ne se lit pas. Recommencez plus tard.';
+    case 'refused':
+      return `Enable Banking ou la banque refuse${nom}.`;
+  }
+}
+
+/** Ce que veulent dire les erreurs que la référence nomme ; toute autre se dit avec son nom. */
+const ERREURS: Readonly<Record<string, BankFailureReason>> = {
+  EXPIRED_SESSION: 'ended',
+  CLOSED_SESSION: 'ended',
+  REVOKED_SESSION: 'ended',
+  ASPSP_RATE_LIMIT_EXCEEDED: 'limit',
+  WRONG_TRANSACTIONS_PERIOD: 'period',
+  WRONG_AUTHORIZATION_CODE: 'code',
+  EXPIRED_AUTHORIZATION_CODE: 'code',
+  ALREADY_AUTHORIZED: 'code',
+  NO_ACCOUNTS_ADDED: 'noAccount',
+};
+
+const objet = (v: unknown): Record<string, unknown> | undefined => (v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : undefined);
+const texte = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
+/** Le nom d'une erreur, s'il en a la forme : un message du service ne se redit pas. */
+const nomDErreur = (v: unknown): string | undefined => (typeof v === 'string' && /^[A-Za-z][A-Za-z_]{2,60}$/.test(v) ? v : undefined);
+
+/** Ce qu'une requête attend au plus : une banque peut être longue à répondre. */
+const ATTENTE = 120_000;
+
+interface Requete {
+  method?: 'GET' | 'POST' | 'DELETE';
+  query?: Record<string, string | undefined>;
+  body?: unknown;
+}
+
+/** Appelle un chemin du service ; rend son corps, tel quel. Lève `BankFailure`. */
+type Joindre = (chemin: readonly string[], requete?: Requete) => Promise<Record<string, unknown>>;
+
+/**
+ * La seule façon de parler à Enable Banking : à son adresse, sans suivre de redirection, un jeton neuf à chaque requête.
+ * `secrets` : ce qui ne doit paraître nulle part ; les jetons s'y ajoutent.
+ */
+function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler = globalThis.fetch, now = Date.now }: BankSending): Joindre {
+  return async (chemin, { method = 'GET', query = {}, body } = {}) => {
+    signal?.throwIfAborted();
+    const jeton = await bankToken(s, now());
+    for (const x of [jeton, jeton.slice(jeton.lastIndexOf('.') + 1)]) secrets.add(x);
+    const url = new URL(`/${chemin.map(encodeURIComponent).join('/')}`, BANK_SERVICE);
+    for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, v);
+    const arret = new AbortController();
+    const arreter = () => arret.abort();
+    signal?.addEventListener('abort', arreter);
+    const minuterie = setTimeout(arreter, ATTENTE);
+    let res: Response;
+    let brut: string;
+    try {
+      res = await appeler(url.href, {
+        method,
+        headers: { authorization: `Bearer ${jeton}`, ...(body === undefined ? {} : { 'content-type': 'application/json' }) },
+        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
+        credentials: 'omit',
+        redirect: 'manual',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+        signal: arret.signal,
+      });
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) throw new BankFailure('redirected');
+      brut = await res.text();
+    } catch (err) {
+      if (err instanceof BankFailure) throw err;
+      signal?.throwIfAborted();
+      throw new BankFailure('unreachable');
+    } finally {
+      clearTimeout(minuterie);
+      signal?.removeEventListener('abort', arreter);
+    }
+    let lu: Record<string, unknown> | undefined;
+    try {
+      lu = objet(JSON.parse(brut));
+    } catch {
+      /* illisible : dit ci-dessous */
+    }
+    if (!res.ok) {
+      const erreur = objet(valeurSansSecrets(lu ?? {}, secrets))!;
+      const nom = nomDErreur(erreur['error']) ?? nomDErreur(erreur['code']);
+      const connue = nom && Object.hasOwn(ERREURS, nom) ? ERREURS[nom] : undefined;
+      throw new BankFailure(connue ?? (res.status === 401 ? 'key' : res.status === 429 ? 'limit' : 'refused'), nom ?? `code ${res.status}`);
+    }
+    if (!lu) throw new BankFailure('unreadable');
+    return lu;
+  };
+}
+
+/** Ce que l'instance garde et qui ne doit paraître dans aucune sortie. */
+const secretsDe = (s: BankSettings): Set<string> => new Set([s.key, ...s.banks.map((b) => b.sessionId)]);
+
+function exiger(store: LedgerStore): BankSettings {
+  const s = readBanking(store);
+  if (!s) throw new Error('Aucune banque n’est renseignée : rien n’est parti.');
+  return s;
+}
+
+/** Le refus de garder une réponse : pendant l'attente, un autre geste a retiré ce qu'elle concerne, ou l'a remplacé. */
+const changePendantLAttente = (suite: string): Error => new Error(`Ce qui concerne cette banque a changé ici pendant l’échange : la réponse n’est pas gardée. ${suite}`);
+
+// ── L'accord ──────────────────────────────────────────────────────────────────────────────────
+
+/** Une banque de la liste, et la durée de l'accord le plus long qu'elle admet, en secondes. */
+export interface ListedBank extends BankName {
+  maximumValiditySeconds: number;
+}
+
+async function lister(joindre: Joindre, secrets: Set<string>, country: string): Promise<ListedBank[]> {
+  const lu = valeurSansSecrets(await joindre(['aspsps'], { query: { country, psu_type: 'personal' } }), secrets) as Record<string, unknown>;
+  if (!Array.isArray(lu['aspsps'])) throw new BankFailure('unreadable');
+  return lu['aspsps'].flatMap((x) => {
+    const b = objet(x);
+    // Le nom repart tel que le service l'a rendu.
+    const name = b?.['name'];
+    const duree = b?.['maximum_consent_validity'];
+    const types = b?.['psu_types'];
+    if (typeof name !== 'string' || !name.trim() || typeof duree !== 'number' || !(duree > 0) || (Array.isArray(types) && !types.includes('personal'))) return [];
+    return [{ name, country: texte(b!['country']) ?? country, maximumValiditySeconds: duree }];
+  });
+}
+
+/** Les banques de ce pays (deux lettres) qu'Enable Banking sait joindre pour des comptes de particulier. */
+export async function listBanks(store: LedgerStore, country: string, sending: BankSending = {}): Promise<ListedBank[]> {
+  const s = exiger(store);
+  const secrets = secretsDe(s);
+  return lister(client(s, secrets, sending), secrets, country);
+}
+
+/** Demande un accord à cette banque : rend l'adresse de la banque à ouvrir, et garde la demande, qui remplace celle d'avant. Les accords donnés restent. Si la banque, ou l'application déclarée, est retirée ou remplacée pendant l'attente, lève une erreur, sans rien garder. */
+export async function requestBankAccess(store: LedgerStore, bank: BankName, sending: BankSending = {}): Promise<{ url: string; validUntil: string }> {
+  const s = exiger(store);
+  const secrets = secretsDe(s);
+  const joindre = client(s, secrets, sending);
+  const listee = (await lister(joindre, secrets, bank.country)).find((b) => memeBanque(b, bank));
+  if (!listee) throw new BankFailure('unknownBank');
+  const validUntil = new Date((sending.now ?? Date.now)() + listee.maximumValiditySeconds * 1000).toISOString();
+  const state = globalThis.crypto.randomUUID();
+  const lu = await joindre(['auth'], {
+    method: 'POST',
+    body: { access: { valid_until: validUntil, balances: false, transactions: true }, aspsp: { name: bank.name, country: bank.country }, state, redirect_url: s.redirectUrl, psu_type: 'personal' },
+  });
+  const url = texte((valeurSansSecrets(lu, secrets) as Record<string, unknown>)['url']);
+  if (!url || !/^https:\/\//i.test(url)) throw new BankFailure('unreadable');
+  // Relu après l'attente : ce qu'un autre geste a écrit entre-temps reste.
+  const ici = readBanking(store);
+  const session = (x: BankSettings) => x.banks.find((b) => memeBanque(b, bank))?.sessionId;
+  const demandeRetiree = !!s.request && memeBanque(s.request, bank) && !ici?.request;
+  if (ici?.appId !== s.appId || session(ici) !== session(s) || demandeRetiree) throw changePendantLAttente('Refaites la demande d’accord.');
+  garder(store, { ...ici, request: { name: bank.name, country: bank.country, state, validUntil } });
+  return { url, validUntil };
+}
+
+export type BankReturn =
+  | { ok: true; request: BankRequest; code: string }
+  | { ok: false; reason: 'noRequest' | 'invalid' | 'state' | 'denied' | 'error' | 'noCode'; message: string };
+
+/** Lit l'adresse de retour que l'utilisateur recopie, sans rien faire partir : son code, ou ce qui empêche l'accord. Aucun message ne la redit. */
+export function readBankReturn(store: LedgerStore, address: string): BankReturn {
+  const request = readBanking(store)?.request;
+  if (!request) return { ok: false, reason: 'noRequest', message: 'Aucune demande d’accord n’est en cours : cette adresse ne correspond à rien. Faites d’abord une demande.' };
+  let p: URLSearchParams;
+  try {
+    p = new URL(address.trim()).searchParams;
+  } catch {
+    return { ok: false, reason: 'invalid', message: 'Ce n’est pas une adresse : recopiez en entier celle que montre le navigateur après votre accord, depuis https://.' };
+  }
+  if (p.get('state') !== request.state)
+    return { ok: false, reason: 'state', message: `Cette adresse n’est pas celle de la demande en cours, pour ${request.name}. Recopiez celle où cette demande vous a ramené, ou refaites la demande.` };
+  const erreur = p.get('error');
+  if (erreur === 'access_denied') return { ok: false, reason: 'denied', message: `L’accord n’a pas été donné : il a été refusé ou abandonné sur la page de ${request.name}. Refaites la demande pour recommencer.` };
+  const code = p.get('code')?.trim();
+  if (erreur !== null) {
+    const nom = nomDErreur(erreur);
+    const dit = nom && code ? nomDErreur(sansLaCle(nom, code)) : nom;
+    return { ok: false, reason: 'error', message: `${request.name} n’a pas donné l’accord${dit ? ` (${dit})` : ''}. Refaites la demande.` };
+  }
+  if (!code) return { ok: false, reason: 'noCode', message: 'Cette adresse ne porte pas le code de l’accord : recopiez-la en entier.' };
+  return { ok: true, request, code };
+}
+
+/** Un compte tel que la session le rend. Son nom dit ce que la banque en dit : le titulaire, puis le produit. */
+function compteDe(x: unknown): BankAccount | undefined {
+  const c = objet(x);
+  if (!c) return undefined;
+  const id = objet(c['account_id']);
+  const uid = texte(c['uid']);
+  const key = texte(c['identification_hash']) ?? uid;
+  if (!key) return undefined;
+  const number = texte(id?.['iban']) ?? texte(objet(id?.['other'])?.['identification']);
+  const name = [...new Set([texte(c['name']), texte(c['details']) ?? texte(c['product'])])].filter(Boolean).join(' · ') || number || 'Compte sans nom';
+  return { key, ...(uid ? { uid } : {}), name, ...(number ? { number } : {}), currency: (texte(c['currency']) ?? 'EUR').toUpperCase() };
+}
+
+/**
+ * Finit la demande en cours avec l'adresse de retour : ouvre la session, garde l'accord et ses comptes à la place de
+ * celui de cette banque, et lui seul. Chaque compte retrouve son lien ; un compte neuf en euros se rattache à celui de
+ * Tirelire qui porte son numéro (D18). Lève `BankFailure`, sans rien changer ; de même, une erreur, si la demande ou
+ * l'accord de cette banque a été retiré ou remplacé pendant l'attente.
+ */
+export async function openBankSession(store: LedgerStore, ledger: Ledger, address: string, sending: BankSending = {}): Promise<{ bank: Bank; replaced?: Bank }> {
+  const retour = readBankReturn(store, address);
+  if (!retour.ok) throw new Error(retour.message);
+  const { request, code } = retour;
+  const s = exiger(store);
+  const secrets = secretsDe(s).add(code);
+  const lu = await client(s, secrets, sending)(['sessions'], { method: 'POST', body: { code } });
+  const sessionId = texte(lu['session_id']);
+  if (!sessionId || !Array.isArray(lu['accounts'])) throw new BankFailure('unreadable');
+  const rendu = valeurSansSecrets({ accounts: lu['accounts'], access: lu['access'] }, secrets.add(sessionId)) as { accounts: unknown[]; access: unknown };
+  const comptes = rendu.accounts.map(compteDe).filter((c): c is BankAccount => !!c);
+  const accounts = comptes.filter((c, i) => comptes.findIndex((d) => d.key === c.key) === i);
+  if (!accounts.length) throw new BankFailure('noAccount');
+  const fin = texte(objet(rendu.access)?.['valid_until']);
+  // Relu après l'attente : les liens et les accords qu'un autre geste a écrits entre-temps restent.
+  const ici = readBanking(store);
+  const deCetteBanque = (x: BankSettings) => x.banks.find((b) => memeBanque(b, request));
+  // Sans demande, elle a été retirée ; une autre demande, faite depuis, reste.
+  if (ici?.appId !== s.appId || !ici.request || deCetteBanque(ici)?.sessionId !== deCetteBanque(s)?.sessionId)
+    throw changePendantLAttente('L’accord que vous venez de donner reste à retirer chez Enable Banking ou à la banque.');
+  const replaced = deCetteBanque(ici);
+  const links = { ...replaced?.links };
+  for (const c of accounts) {
+    if (c.currency !== 'EUR' || !c.number || Object.hasOwn(links, c.key)) continue;
+    const pris = new Set(Object.values(links));
+    const trouve = matchAccountByNumber(alive(ledger.accounts).filter((a) => !pris.has(a.id)), c.number);
+    if (trouve) links[c.key] = trouve.id;
+  }
+  const bank: Bank = { name: request.name, country: request.country, sessionId, validUntil: fin && !Number.isNaN(Date.parse(fin)) ? fin : request.validUntil, accounts, links };
+  const { request: enCours, ...reste } = ici;
+  garder(store, { ...reste, ...(enCours.state === request.state ? {} : { request: enCours }), banks: replaced ? ici.banks.map((b) => (b === replaced ? bank : b)) : [...ici.banks, bank] });
+  return { bank, ...(replaced ? { replaced } : {}) };
+}
+
+// ── Les liens entre comptes ───────────────────────────────────────────────────────────────────
+
+/**
+ * Rattache un compte de la banque à un compte de Tirelire, ou l'en ôte (`accountId` vide). Rien ne s'écrit sur le compte.
+ * Rend pourquoi cela ne se peut pas, sinon rien.
+ */
+export function linkBankAccount(store: LedgerStore, ledger: Ledger, bank: BankName, key: string, accountId: Id | ''): string | undefined {
+  const s = readBanking(store);
+  const b = s?.banks.find((x) => memeBanque(x, bank));
+  const compte = b?.accounts.find((c) => c.key === key);
+  if (!s || !b || !compte) return 'Ce compte n’est pas de ceux que l’accord de cette banque ouvre.';
+  const links = { ...b.links, [key]: accountId };
+  if (accountId) {
+    if (compte.currency !== 'EUR') return `Ce compte est en ${compte.currency} : seuls les comptes en euros s’importent, et il ne se rattache à aucun compte.`;
+    if (!alive(ledger.accounts).some((a) => a.id === accountId)) return 'Ce compte de Tirelire n’existe pas.';
+    for (const [k, id] of Object.entries(b.links)) {
+      if (k === key || id !== accountId) continue;
+      const autre = b.accounts.find((c) => c.key === k);
+      if (autre) return `« ${autre.name} » est déjà rattaché à ce compte de Tirelire : deux comptes de la banque ne se rattachent pas au même.`;
+      // Un compte sorti de l'accord : son lien cède la place.
+      delete links[k];
+    }
+  }
+  garder(store, { ...s, banks: s.banks.map((x) => (x === b ? { ...b, links } : x)) });
+  return undefined;
+}
+
+// ── Lire ──────────────────────────────────────────────────────────────────────────────────────
+
+/** Les jours relus avant la dernière opération importée : une opération peut être comptabilisée après une plus récente. */
+const JOURS_RELUS = 10;
+
+/** Pourquoi un compte de la banque ne se lit pas. */
+export type BankAccountSkipped = 'currency' | 'notLinked' | 'accountGone' | 'notReadable' | 'ended';
+
+/** Un compte de la banque, et ce que la lecture en demandera. */
+export interface BankAccountPlan {
+  bank: BankName;
+  account: BankAccount;
+  /** Le compte de Tirelire rattaché, s'il est encore là. */
+  accountId?: Id;
+  skipped?: BankAccountSkipped;
+  /** Le premier jour demandé ; absent : tout ce que la banque donne. */
+  from?: ISODate;
+  /** Le jour de la dernière opération importée du compte. */
+  lastImported?: ISODate;
+}
+
+/** Ce que dit un compte qui ne se lit pas. */
+export function bankSkippedText(skipped: BankAccountSkipped, account: Pick<BankAccount, 'currency'>): string {
+  switch (skipped) {
+    case 'currency':
+      return `Ce compte est en ${account.currency} : seuls les comptes en euros s’importent, et il ne se rattache à aucun compte.`;
+    case 'notLinked':
+      return 'Ce compte n’est rattaché à aucun compte de Tirelire : il n’est pas lu.';
+    case 'accountGone':
+      return 'Le compte de Tirelire auquel il était rattaché n’est plus là : il n’est pas lu.';
+    case 'notReadable':
+      return 'La banque ne laisse pas lire les opérations de ce compte.';
+    case 'ended':
+      return bankFailureText('ended');
+  }
+}
+
+/**
+ * Chaque compte de chaque banque, avec ce que la lecture en demandera : depuis dix jours avant la dernière opération
+ * importée du compte, sinon depuis la date de son solde initial, sinon tout. `since` ne fait que remonter plus loin.
+ */
+export function bankReadingPlan(store: LedgerStore, ledger: Ledger, today: ISODate, now: number, since?: ISODate): BankAccountPlan[] {
+  const derniere = new Map<Id, ISODate>();
+  for (const o of alive(ledger.operations)) if (o.origin === 'imported' && o.date > (derniere.get(o.accountId) ?? '')) derniere.set(o.accountId, o.date);
+  const comptes = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
+  return (readBanking(store)?.banks ?? []).flatMap((b) =>
+    b.accounts.map((account): BankAccountPlan => {
+      const plan = { bank: { name: b.name, country: b.country }, account };
+      if (account.currency !== 'EUR') return { ...plan, skipped: 'currency' };
+      const lien = b.links[account.key];
+      if (!lien) return { ...plan, skipped: 'notLinked' };
+      const compte = comptes.get(lien);
+      if (!compte) return { ...plan, skipped: 'accountGone' };
+      const accountId = compte.id;
+      if (bankAccessEnded(b, now)) return { ...plan, accountId, skipped: 'ended' };
+      if (!account.uid) return { ...plan, accountId, skipped: 'notReadable' };
+      const lastImported = derniere.get(accountId);
+      const depuis = lastImported ? addDays(lastImported, -JOURS_RELUS) : compte.openingDate;
+      const from = depuis === undefined ? undefined : minDate(minDate(depuis, today), since ?? today);
+      return { ...plan, accountId, ...(from ? { from } : {}), ...(lastImported ? { lastImported } : {}) };
+    }),
+  );
+}
+
+/** Ce que la règle lit d'une opération, tel que le service l'a rendu ; rien d'autre ne se garde. */
+export interface BankTransaction {
+  status?: unknown;
+  transaction_date?: unknown;
+  booking_date?: unknown;
+  value_date?: unknown;
+  credit_debit_indicator?: unknown;
+  transaction_amount?: { amount?: unknown; currency?: unknown };
+  remittance_information?: unknown;
+  creditor?: { name?: unknown };
+  debtor?: { name?: unknown };
+  bank_transaction_code?: { description?: unknown };
+}
+
+const garderDe = (x: unknown): BankTransaction => {
+  const t = objet(x) ?? {};
+  const seul = (v: unknown, ...cles: string[]) => {
+    const o = objet(v);
+    const pris = Object.fromEntries(cles.filter((c) => o?.[c] !== undefined && o[c] !== null).map((c) => [c, o![c]]));
+    return Object.keys(pris).length ? pris : undefined;
+  };
+  return Object.fromEntries(
+    Object.entries({
+      ...seul(t, 'status', 'transaction_date', 'booking_date', 'value_date', 'credit_debit_indicator', 'remittance_information'),
+      transaction_amount: seul(t['transaction_amount'], 'amount', 'currency'),
+      creditor: seul(t['creditor'], 'name'),
+      debtor: seul(t['debtor'], 'name'),
+      bank_transaction_code: seul(t['bank_transaction_code'], 'description'),
+    }).filter(([, v]) => v !== undefined),
+  );
+};
+
+/** Un compte lu en entier. */
+export interface BankAccountReading {
+  bank: BankName;
+  key: string;
+  name: string;
+  number?: string;
+  currency: string;
+  /** Le premier jour demandé ; absent : tout ce que la banque donne. */
+  from?: ISODate;
+  /** La banque a refusé de remonter jusqu'à `from`, et a donné ce qu'elle garde au plus loin. */
+  shortened?: true;
+  transactions: BankTransaction[];
+}
+
+/** Ce qu'une lecture a rendu : ce qui s'écrit dans un fichier, et que l'import prend. */
+export interface BankReading {
+  format: typeof BANK_READING_FORMAT;
+  version: number;
+  service: string;
+  readAt: string;
+  accounts: BankAccountReading[];
+}
+
+/** Ce qu'il est advenu d'un compte que la lecture demandait. */
+export type BankAccountOutcome = { plan: BankAccountPlan } & ({ reading: BankAccountReading } | { failure: BankFailure });
+
+export const BANK_READING_FORMAT = 'tirelire-lecture-banque';
+const VERSION_DE_LECTURE = 1;
+
+/** Toutes les pages d'un compte, ou une exception. */
+async function toutesLesPages(joindre: Joindre, uid: string, from: ISODate | undefined, longest: boolean): Promise<unknown[]> {
+  const out: unknown[] = [];
+  const vues = new Set<string>();
+  let suite: string | undefined;
+  do {
+    const lu = await joindre(['accounts', uid, 'transactions'], { query: { date_from: from, strategy: longest ? 'longest' : undefined, continuation_key: suite } });
+    const page = lu['transactions'];
+    const cle = lu['continuation_key'];
+    if (!Array.isArray(page) || (cle !== undefined && cle !== null && typeof cle !== 'string')) throw new BankFailure('unreadable');
+    for (const x of page) out.push(x);
+    suite = cle || undefined;
+    // Une suite déjà demandée : la lecture ne finirait pas, et rien ne dit qu'elle est entière.
+    if (suite !== undefined && vues.has(suite)) throw new BankFailure('unreadable');
+    if (suite !== undefined) vues.add(suite);
+  } while (suite !== undefined);
+  return out;
+}
+
+/**
+ * Lit, l'un après l'autre, les comptes que le plan ne passe pas. Un compte se lit en entier, ou son échec se dit et rien
+ * de lui n'est rendu ; les autres le restent. Un accord que le service dit fini se retient, et sa banque ne se relit plus.
+ */
+export async function readBankAccounts(store: LedgerStore, plans: readonly BankAccountPlan[], sending: BankSending = {}): Promise<{ reading: BankReading; outcomes: BankAccountOutcome[] }> {
+  const s = exiger(store);
+  const secrets = secretsDe(s);
+  const joindre = client(s, secrets, sending);
+  const outcomes: BankAccountOutcome[] = [];
+  const finies: BankName[] = [];
+  let arret: BankFailure | undefined;
+  for (const plan of plans) {
+    const { bank, account, from } = plan;
+    if (plan.skipped) continue;
+    if (!arret && finies.some((b) => memeBanque(b, bank))) {
+      outcomes.push({ plan, failure: new BankFailure('ended') });
+      continue;
+    }
+    if (arret) {
+      outcomes.push({ plan, failure: arret });
+      continue;
+    }
+    try {
+      let shortened = false;
+      const pages = await toutesLesPages(joindre, account.uid!, from, from === undefined).catch((err: unknown) => {
+        if (!(err instanceof BankFailure) || err.reason !== 'period' || from === undefined) throw err;
+        shortened = true;
+        return toutesLesPages(joindre, account.uid!, from, true);
+      });
+      const { key, name, number, currency } = account;
+      const transactions = (valeurSansSecrets(pages, secrets) as unknown[]).map(garderDe);
+      outcomes.push({ plan, reading: { bank, key, name, ...(number ? { number } : {}), currency, ...(from ? { from } : {}), ...(shortened ? { shortened: true as const } : {}), transactions } });
+    } catch (err) {
+      if (!(err instanceof BankFailure)) throw err;
+      outcomes.push({ plan, failure: err });
+      if (err.reason === 'ended') finies.push(bank);
+      // Les autres comptes n'auraient pas d'autre réponse.
+      if (err.reason === 'key' || err.reason === 'unreachable' || err.reason === 'redirected') arret = err;
+    }
+  }
+  // Relu après l'attente : une banque retirée ne revient pas, et un accord donné entre-temps n'est pas fini.
+  const ici = finies.length ? readBanking(store) : undefined;
+  const sessionsFinies = new Set(s.banks.filter((b) => finies.some((f) => memeBanque(f, b))).map((b) => b.sessionId));
+  if (ici?.banks.some((b) => sessionsFinies.has(b.sessionId))) garder(store, { ...ici, banks: ici.banks.map((b) => (sessionsFinies.has(b.sessionId) ? { ...b, ended: true as const } : b)) });
+  const readAt = new Date((sending.now ?? Date.now)()).toISOString();
+  return { reading: { format: BANK_READING_FORMAT, version: VERSION_DE_LECTURE, service: 'Enable Banking', readAt, accounts: outcomes.flatMap((o) => ('reading' in o ? [o.reading] : [])) }, outcomes };
+}
+
+// ── La règle : ce qu'une opération devient ────────────────────────────────────────────────────
+//
+// Écrite dans `docs/formats-import.md`. Elle fait la date et le libellé, donc l'identité (D09) : une fois publiée, elle
+// ne change plus, sans quoi une instance relirait en double ce qu'une autre a lu.
+
+/** Le premier de ces champs qui est donné : ni absent, ni vide. */
+const donne = (...vs: unknown[]): unknown => vs.find((v) => v !== undefined && v !== null && !(typeof v === 'string' && !v.trim()));
+
+function jourLu(v: unknown): ISODate | undefined {
+  const m = typeof v === 'string' ? /^(\d{4})-(\d{2})-(\d{2})$/.exec(v.trim()) : null;
+  return m ? jourExistant({ y: Number(m[1]), m: Number(m[2]), d: Number(m[3]) }) : undefined;
+}
+
+/** La valeur absolue d'un montant, au centime. */
+function centimesLus(v: unknown): Cents | undefined {
+  const m = typeof v === 'string' || typeof v === 'number' ? /^[+-]?(\d{1,13})(?:\.(\d{1,2})0*)?$/.exec(String(v).trim()) : null;
+  return m ? Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0')) : undefined;
+}
+
+/** Une valeur illisible, comme elle se cite. */
+const cite = (v: unknown): string => `« ${(typeof v === 'string' ? v : (JSON.stringify(v) ?? '')).slice(0, 60)} »`;
+
+export type BankRow = { row: ParsedRow } | { error: string } | { notBooked: true };
+
+/** Ce qu'une opération de la banque devient : une ligne de relevé ; une ligne illisible, avec sa raison ; ou rien, tant qu'elle n'est pas comptabilisée. */
+export function bankRow(t: BankTransaction, line: number, accountKey: string): BankRow {
+  if (t.status !== 'BOOK') return { notBooked: true };
+  const retenue = donne(t.transaction_date, t.booking_date, t.value_date);
+  if (retenue === undefined) return { error: 'Date absente.' };
+  const date = jourLu(retenue);
+  if (!date) return { error: `Date illisible : ${cite(retenue)}` };
+  const brut = t.transaction_amount?.amount;
+  const cents = centimesLus(brut);
+  if (cents === undefined) return { error: donne(brut) === undefined ? 'Montant absent.' : `Montant illisible : ${cite(brut)}` };
+  const devise = donne(t.transaction_amount?.currency);
+  if (devise !== undefined && String(devise).trim().toUpperCase() !== 'EUR') return { error: `Montant en ${cite(devise)} : seuls les euros s’importent.` };
+  const sens = t.credit_debit_indicator;
+  if (sens !== 'DBIT' && sens !== 'CRDT') return { error: donne(sens) === undefined ? 'Sens absent : ni débit, ni crédit.' : `Sens illisible : ${cite(sens)}` };
+  const autre = texte((sens === 'DBIT' ? t.creditor : t.debtor)?.name);
+  const lignes = Array.isArray(t.remittance_information) ? t.remittance_information : [t.remittance_information];
+  const label = lignes.map(texte).filter(Boolean).join(' ') || autre || texte(t.bank_transaction_code?.description) || 'Opération sans libellé';
+  const comptabilisee = jourLu(t.booking_date);
+  return {
+    row: {
+      line,
+      date,
+      ...(comptabilisee && comptabilisee !== date ? { valueDate: comptabilisee } : {}),
+      label,
+      ...(autre && !foldName(label).includes(foldName(autre)) ? { fullLabel: `${label} ${autre}` } : {}),
+      amount: sens === 'DBIT' && cents ? -cents : cents,
+      accountKey,
+    },
+  };
+}
+
+// ── Du fichier d'une lecture à l'import ───────────────────────────────────────────────────────
+
+/** Une lecture de la banque, lue comme un relevé : ses comptes sont désignés par leur clé (`numero`). */
+export interface BankStatement {
+  lecture: OfxLecture;
+  accounts: BankAccountReading[];
+  /** Les opérations que la banque n'a pas encore comptabilisées, écartées. */
+  notBooked: number;
+}
+
+/** Une lecture en opérations : `line` est le rang de l'opération dans la lecture, à partir de 1. */
+export function bankStatement(accounts: BankAccountReading[]): BankStatement {
+  const lecture: OfxLecture = { comptes: [], rows: [], errors: [] };
+  let line = 0;
+  let notBooked = 0;
+  for (const a of accounts) {
+    const compte: OfxCompte = { numero: a.key, devise: a.currency, euro: a.currency === 'EUR', carte: false, operations: 0 };
+    if (!lecture.comptes.some((c) => c.numero === a.key)) lecture.comptes.push(compte);
+    for (const t of a.transactions) {
+      line++;
+      const r = bankRow(t, line, a.key);
+      if ('notBooked' in r) notBooked++;
+      else if ('error' in r) lecture.errors.push({ line, message: r.error });
+      else {
+        compte.operations++;
+        lecture.rows.push(r.row);
+      }
+    }
+  }
+  return { lecture, accounts, notBooked };
+}
+
+/** Lit le fichier d'une lecture de la banque ; `undefined` si c'en est un autre. Refuse (`ReleveRefuse`) celui qui ne se lit pas en entier. */
+export function readBankFile(octets: Uint8Array): BankStatement | undefined {
+  const debut = new TextDecoder().decode(octets.subarray(0, 200));
+  if (!new RegExp(`^\\uFEFF?\\s*\\{\\s*"format"\\s*:\\s*"${BANK_READING_FORMAT}"`).test(debut)) return undefined;
+  let lu: Partial<BankReading> | undefined;
+  try {
+    lu = objet(JSON.parse(new TextDecoder().decode(octets))) as Partial<BankReading> | undefined;
+  } catch {
+    throw new ReleveRefuse(RELEVE_ILLISIBLE);
+  }
+  if (typeof lu?.version === 'number' && lu.version > VERSION_DE_LECTURE) throw new ReleveRefuse('Cette lecture de la banque vient d’une version plus récente de Tirelire : mettez Tirelire à jour, ou relisez la banque.');
+  const bien = lu?.version === VERSION_DE_LECTURE && Array.isArray(lu.accounts) && lu.accounts.every((a) => objet(a) && typeof a.key === 'string' && a.key && typeof a.name === 'string' && typeof a.currency === 'string' && Array.isArray(a.transactions) && a.transactions.every(objet));
+  if (!bien) throw new ReleveRefuse(RELEVE_ILLISIBLE);
+  return bankStatement(lu!.accounts!);
+}
+
+/** Le compte de Tirelire de chaque compte d'une lecture : son lien, sinon celui qui porte son numéro (D18), sinon aucun. Rien ne se mémorise sur un compte. */
+export function bankFileAccounts(store: LedgerStore, ledger: Ledger, accounts: readonly BankAccountReading[]): Record<string, Id> {
+  const vivants = alive(ledger.accounts);
+  const banks = readBanking(store)?.banks ?? [];
+  const out: Record<string, Id> = {};
+  for (const a of accounts) {
+    if (a.currency !== 'EUR') continue;
+    const lien = banks.find((b) => memeBanque(b, a.bank ?? { name: '', country: '' }) && Object.hasOwn(b.links, a.key))?.links[a.key];
+    const pris = new Set(Object.values(out));
+    const id = lien ?? (a.number && normalizeAccountNumber(a.number) ? matchAccountByNumber(vivants.filter((v) => !pris.has(v.id)), a.number)?.id : undefined) ?? '';
+    out[a.key] = vivants.some((v) => v.id === id) ? id : '';
+  }
+  return out;
+}
+
+// ── Retirer ───────────────────────────────────────────────────────────────────────────────────
+
+/**
+ * Retire une banque, ou tout, la clé et l'identifiant compris : demande au service la fin de chaque session, puis efface
+ * d'ici ce qui la concerne, qu'il ait répondu ou non. `stillOpen` : les banques dont l'accord reste à retirer ailleurs.
+ * Ce qu'un autre geste a renseigné, demandé ou accordé pendant l'attente reste, avec la clé dont il a besoin.
+ */
+export async function removeBank(store: LedgerStore, bank: BankName | 'all', sending: BankSending = {}): Promise<{ removed: BankName[]; stillOpen: Array<BankName & { failure: BankFailure }> }> {
+  const s = exiger(store);
+  const joindre = client(s, secretsDe(s), sending);
+  const visees = bank === 'all' ? s.banks : s.banks.filter((b) => memeBanque(b, bank));
+  const stillOpen: Array<BankName & { failure: BankFailure }> = [];
+  for (const { name, country, sessionId } of visees) {
+    try {
+      await joindre(['sessions', sessionId], { method: 'DELETE' });
+    } catch (err) {
+      const failure = err instanceof BankFailure ? err : new BankFailure('unreachable');
+      if (failure.reason !== 'ended') stillOpen.push({ name, country, failure });
+    }
+  }
+  const ici = readBanking(store);
+  if (ici) {
+    const finies = new Set(visees.map((b) => b.sessionId));
+    const { request, ...reste } = ici;
+    const banks = ici.banks.filter((b) => !finies.has(b.sessionId));
+    const demandeVisee = !!request && request.state === s.request?.state && (bank === 'all' || memeBanque(request, bank));
+    const memeApplication = ici.appId === s.appId && ici.key === s.key && ici.redirectUrl === s.redirectUrl;
+    if (bank === 'all' && memeApplication && !banks.length && (!request || demandeVisee)) store.setLocal(CLE_BANQUE, undefined);
+    else garder(store, { ...reste, ...(request && !demandeVisee ? { request } : {}), banks });
+  }
+  return { removed: visees.map(({ name, country }) => ({ name, country })), stillOpen };
+}

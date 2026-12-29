@@ -51,11 +51,14 @@ toutes les opérations semblables en 4 gestes au plus, 5 avec une sous-catégori
 
 Décline le principe 5.
 
-**Valeur** : sans relais ni copilote renseigné, aucune requête ne sort de l'appareil avec des données ;
+**Valeur** : sans relais, copilote ni banque renseignés, aucune requête ne sort de l'appareil avec des données ;
 vers un relais renseigné, seuls des paquets chiffrés sortent, et seulement après l'acceptation explicite
 de l'utilisateur ; vers l'adresse d'un copilote renseigné, et vers elle seule, seuls sortent ses échanges
 (D103), seulement après l'acceptation explicite de l'utilisateur pour cette adresse, et sur son geste :
-un message qu'il envoie, ou l'essai du réglage. Servir l'application par un serveur web n'y déroge pas : le
+un message qu'il envoie, ou l'essai du réglage ; vers Enable Banking, et vers lui seul, seulement quand
+l'utilisateur a renseigné sa banque et accepté, et sur son geste, ne partent que ce qui identifie son application,
+le choix de la banque, l'accord et la demande des opérations d'un compte depuis une date (D109), jamais une
+opération, un solde ni un nom de compte de Tirelire. Servir l'application par un serveur web n'y déroge pas : le
 serveur sert l'application, pas les données. Ce que l'application garde sur l'appareil ne se lit pas sans la
 passkey ou le code de secours de son profil (D107), hormis ce qui ne porte aucune donnée des comptes : le nom de
 l'appareil, les repères d'affichage et ce qu'il faut pour proposer l'ouverture ; sauf si l'utilisateur a choisi, sur cet

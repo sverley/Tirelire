@@ -115,7 +115,8 @@ identifiant de transaction, un **détecteur de doublons probables** (même compt
 (`FITID`) n'entre ni dans la clé ni dans la base : il n'a de sens que pour la banque qui l'émet,
 une seconde identité ferait deux opérations de la même, et l'identité d'une opération importée se
 calcule de la même façon quelle que soit sa source ; le détecteur reste nécessaire, les libellés et
-les dates changeant d'un export à l'autre.
+les dates changeant d'un export à l'autre. `entry_reference`, l'identifiant que rend la banque lue par Enable
+Banking (D109), suit la même règle.
 
 Amendé le 22 décembre 2026 (#622) : le détecteur de doublons probables ne propose pas, pour une
 ligne, une opération que la date ou le numéro de carte écrits dans les libellés distinguent d'elle
@@ -4028,7 +4029,8 @@ cible à maintenir, construite à chaque push » (question posée au porteur, à
   jamais par un code ni par une passkey, qui se refusent. Chaque fichier reste tel qu'il est : le fichier chiffré n'est que lu, et
   ce que la commande écrit reste en clair, ce qu'elle dit (« Garder chaque fichier tel quel », porteur, 26 décembre 2026, #902).
 - **Ce qui sort** (I7) : rien de plus que depuis le clone. Ce que le LLM lit de la sortie, son client l'envoie
-  à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel.
+  à son fournisseur ; la consigne le fait dire à l'utilisateur avant de lire un fichier réel. Vers Enable Banking, et lui seul,
+  sortent, sur validation, les requêtes qui lisent la banque que l'utilisateur a renseignée (D109).
 
 ### D106 · La page n'exécute que son code, et ne joint personne sans un choix
 
@@ -4043,3 +4045,31 @@ Le porteur, le 26 décembre 2026 (#912) : « Corrige ce qui doit l'être pour ê
 - **Se relier sans relais ne joint aucun tiers.** Interroger le serveur public de Google, pour deux appareils qui ne sont pas sur le
   même réseau, est un choix, décoché, dit avec ce que ce serveur verra, sur chaque appareil, et qui ne vaut que pour cette fois
   (`docs/synchronisation.md`, « Se relier » ; principe 4).
+
+### D109 · La banque se lit par Enable Banking, comme un relevé de plus
+
+Le porteur, le 29 décembre 2026 (#999) : « Je veux […] que je puisse synchroniser depuis les différents plateforme et
+instances sans que ca ne génère de doublons », et « Sans doublons depuis une autre synchro auto, on garde la gestion de
+deduplication des import depuis les fichiers ». La ligne de commande le fait la première (#1000).
+
+- **Un relevé de plus.** Ce que la banque rend se lit comme un relevé et suit le chemin d'un fichier : la clé de D09, le
+  détecteur de doublons probables, l'aperçu, « Importer », l'enchaînement. Il n'y a ni second import, ni origine nouvelle, ni
+  marque sur l'opération. `entry_reference` n'entre ni dans la clé ni dans la base, comme le `FITID` d'un OFX (D09).
+- **Pas de doublon, par trois voies.** Lue deux fois, sur un ou plusieurs appareils : même clé, une seule ligne, sans question.
+  Déjà importée d'un fichier : proposée à l'aperçu comme « même opération », case cochée d'avance quand elle est seule
+  reconnue. Lue ici, importée d'un fichier ailleurs : proposée après la synchronisation, et les deux comptent jusqu'à la
+  réponse (#578, D88).
+- **La règle qui fait le libellé et la date fait l'identité.** Elle est la même sur toutes les plateformes, écrite dans
+  `docs/formats-import.md`, et ne change plus une fois publiée : une instance qui la changerait relirait tout en double de
+  l'autre (C8).
+- **Un compte se lit en entier, ou pas du tout.** Si une page manque, rien de ce compte n'est importable : la lecture suivante
+  repart de la dernière opération importée, et un import partiel la ferait repartir après le trou.
+- **Sur un geste, jamais seule** : ni à l'ouverture, ni en arrière-plan (I7, I10, C6). Rien ne s'écrit avant « Importer ».
+- **Le format du fichier ne change pas.** L'identifiant de l'application déclarée, sa clé privée, la session, la fin de l'accord
+  et le lien entre comptes de la banque et comptes de Tirelire se gardent à côté du fichier, par jeu de données, comme le réglage
+  du copilote (D103) et la clé du jeu : chiffrés par le profil sur un appareil protégé (D107), jamais dans le fichier, une
+  sauvegarde, un budget JSON, ce que lit un LLM, ni un message.
+- **La clé signe sur l'appareil**, et ne part pas. Ne part que le jeton, valable dix minutes au plus.
+- **Une voie de plus, jamais la seule** (C1) : la mise en place chez Enable Banking est un geste technique. L'import de fichier
+  reste la voie de tous ; sans banque renseignée, rien ne change nulle part, hormis l'entrée qui la propose.
+- **Un seul service**, Enable Banking, écrit dans le code. L'adresse ne se règle pas : aucune autre ne peut recevoir le jeton.
