@@ -11,7 +11,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, flowForTargets, flowFromOperations, historyOccurrences, normalizeLabel, rhythmKnown, shortDate, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, app } from './ecran';
+import { allerA, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, app, toutesLesOperations } from './ecran';
 
 const CC = 'acc-principal';
 const LIVRET = 'livret';
@@ -43,6 +43,7 @@ async function ouvrirSur(l: Ledger): Promise<void> {
   await app.replaceWith(l);
   await rendu();
   await allerA('Opérations');
+  await toutesLesOperations();
 }
 
 /** Ouvre l'opération de ce libellé et de cette date, par le bouton de sa ligne. */

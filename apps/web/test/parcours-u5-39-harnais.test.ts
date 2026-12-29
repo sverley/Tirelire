@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { addDays, alive, liveSubOperations, type ISODate } from '@tirelire/core';
-import { JOUR, allerA, app, attendre, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, saisirQuiCommence, t, tous } from './ecran';
+import { JOUR, allerA, app, attendre, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, saisirQuiCommence, t, tous, toutesLesOperations } from './ecran';
 
 const jma = (d: ISODate) => d.split('-').reverse().join('/');
 const releve = (...lignes: Array<[ISODate, string, string]>) => ['Date;Libellé;Montant', ...lignes.map(([d, l, m]) => `${jma(d)};${l};${m}`)].join('\r\n');
@@ -37,7 +37,10 @@ async function importer(contenu: string, nombre: number) {
   expect(texte()).not.toMatch(/tirelire|flux/i);
 }
 const rangee = (nom: string) => tous('main .card .row').find((r) => t(r.querySelector('.label')) === nom);
-const ouvrirLOperation = async (id: string) => presser(tous(`main [data-operation="${id}"] button.label`)[0]!);
+const ouvrirLOperation = async (id: string) => {
+  await toutesLesOperations();
+  await presser(tous(`main [data-operation="${id}"] button.label`)[0]!);
+};
 const operations = () => alive(projet().operations);
 const classees = (nom: string) => {
   const c = alive(projet().categories).find((x) => x.name === nom)!;
