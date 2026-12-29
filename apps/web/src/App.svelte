@@ -408,7 +408,7 @@
     <!-- Les signaux (#279, #994) : un seul paraît sur sa ligne ; à plusieurs, une seule ligne dit leur nombre et ouvre le
          panneau qui les montre tous. Rien n'est retiré ni caché (I10). -->
     {#if nombreDeSignaux > 1}
-      <LigneDesSignaux nombre={nombreDeSignaux} nomme={surete ? titreSurete : undefined} {avertit} annonce={surete ? 'polite' : undefined}>
+      <LigneDesSignaux nombre={nombreDeSignaux} titreNomme={surete ? titreSurete : undefined} {avertit} annonce={surete ? 'polite' : undefined}>
         <!-- Le refus d'une copie demandée depuis le panneau s'y lit aussi. -->
         {@render copieImpossible()}
         {@render signaux()}

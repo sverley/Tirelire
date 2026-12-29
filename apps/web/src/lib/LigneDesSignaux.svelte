@@ -9,11 +9,11 @@
    */
   let {
     nombre,
-    nomme,
+    titreNomme,
     avertit,
     annonce,
     children,
-  }: { nombre: number; nomme?: string | undefined; avertit: boolean; annonce?: 'polite' | undefined; children: Snippet } = $props();
+  }: { nombre: number; titreNomme?: string | undefined; avertit: boolean; annonce?: 'polite' | undefined; children: Snippet } = $props();
 
   let ouvert = $state(false);
   let ligne: HTMLButtonElement;
@@ -58,7 +58,7 @@
 </script>
 
 <button bind:this={ligne} type="button" class="card signal signaux-ligne" class:warn={avertit} aria-haspopup="dialog" aria-live={annonce} onclick={() => (ouvert = true)}>
-  <strong>{nombre} signaux{#if nomme}, dont «&nbsp;{nomme}&nbsp;»{/if}</strong>
+  <strong>{nombre} signaux{#if titreNomme}, dont «&nbsp;{titreNomme}&nbsp;»{/if}</strong>
   <span class="signaux-repere" aria-hidden="true">›</span>
 </button>
 
