@@ -330,7 +330,7 @@ function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler 
       const erreur = objet(valeurSansSecrets(lu ?? {}, secrets))!;
       const nom = nomDErreur(erreur['error']) ?? nomDErreur(erreur['code']);
       const connue = nom && Object.hasOwn(ERREURS, nom) ? ERREURS[nom] : undefined;
-      throw new BankFailure(connue ?? (res.status === 401 || res.status === 403 ? 'key' : res.status === 429 ? 'limit' : 'refused'), nom ?? `code ${res.status}`);
+      throw new BankFailure(connue ?? (res.status === 401 ? 'key' : res.status === 429 ? 'limit' : 'refused'), nom ?? `code ${res.status}`);
     }
     if (!lu) throw new BankFailure('unreadable');
     return lu;
@@ -345,6 +345,9 @@ function exiger(store: LedgerStore): BankSettings {
   if (!s) throw new Error('Aucune banque n’est renseignée : rien n’est parti.');
   return s;
 }
+
+/** Le refus de garder une réponse : pendant l'attente, un autre geste a retiré ce qu'elle concerne, ou l'a remplacé. */
+const changePendantLAttente = (suite: string): Error => new Error(`Ce qui concerne cette banque a changé ici pendant l’échange : la réponse n’est pas gardée. ${suite}`);
 
 // ── L'accord ──────────────────────────────────────────────────────────────────────────────────
 
@@ -374,7 +377,7 @@ export async function listBanks(store: LedgerStore, country: string, sending: Ba
   return lister(client(s, secrets, sending), secrets, country);
 }
 
-/** Demande un accord à cette banque : rend l'adresse de la banque à ouvrir, et garde la demande, qui remplace celle d'avant. Les accords donnés restent. */
+/** Demande un accord à cette banque : rend l'adresse de la banque à ouvrir, et garde la demande, qui remplace celle d'avant. Les accords donnés restent. Si la banque, ou l'application déclarée, est retirée ou remplacée pendant l'attente, lève une erreur, sans rien garder. */
 export async function requestBankAccess(store: LedgerStore, bank: BankName, sending: BankSending = {}): Promise<{ url: string; validUntil: string }> {
   const s = exiger(store);
   const secrets = secretsDe(s);
@@ -389,7 +392,12 @@ export async function requestBankAccess(store: LedgerStore, bank: BankName, send
   });
   const url = texte((valeurSansSecrets(lu, secrets) as Record<string, unknown>)['url']);
   if (!url || !/^https:\/\//i.test(url)) throw new BankFailure('unreadable');
-  garder(store, { ...s, request: { name: bank.name, country: bank.country, state, validUntil } });
+  // Relu après l'attente : ce qu'un autre geste a écrit entre-temps reste.
+  const ici = readBanking(store);
+  const session = (x: BankSettings) => x.banks.find((b) => memeBanque(b, bank))?.sessionId;
+  const demandeRetiree = !!s.request && memeBanque(s.request, bank) && !ici?.request;
+  if (ici?.appId !== s.appId || session(ici) !== session(s) || demandeRetiree) throw changePendantLAttente('Refaites la demande d’accord.');
+  garder(store, { ...ici, request: { name: bank.name, country: bank.country, state, validUntil } });
   return { url, validUntil };
 }
 
@@ -437,7 +445,8 @@ function compteDe(x: unknown): BankAccount | undefined {
 /**
  * Finit la demande en cours avec l'adresse de retour : ouvre la session, garde l'accord et ses comptes à la place de
  * celui de cette banque, et lui seul. Chaque compte retrouve son lien ; un compte neuf en euros se rattache à celui de
- * Tirelire qui porte son numéro (D18). Lève `BankFailure`, sans rien changer.
+ * Tirelire qui porte son numéro (D18). Lève `BankFailure`, sans rien changer ; de même, une erreur, si la demande ou
+ * l'accord de cette banque a été retiré ou remplacé pendant l'attente.
  */
 export async function openBankSession(store: LedgerStore, ledger: Ledger, address: string, sending: BankSending = {}): Promise<{ bank: Bank; replaced?: Bank }> {
   const retour = readBankReturn(store, address);
@@ -453,7 +462,13 @@ export async function openBankSession(store: LedgerStore, ledger: Ledger, addres
   const accounts = comptes.filter((c, i) => comptes.findIndex((d) => d.key === c.key) === i);
   if (!accounts.length) throw new BankFailure('noAccount');
   const fin = texte(objet(rendu.access)?.['valid_until']);
-  const replaced = s.banks.find((b) => memeBanque(b, request));
+  // Relu après l'attente : les liens et les accords qu'un autre geste a écrits entre-temps restent.
+  const ici = readBanking(store);
+  const deCetteBanque = (x: BankSettings) => x.banks.find((b) => memeBanque(b, request));
+  // Sans demande, elle a été retirée ; une autre demande, faite depuis, reste.
+  if (ici?.appId !== s.appId || !ici.request || deCetteBanque(ici)?.sessionId !== deCetteBanque(s)?.sessionId)
+    throw changePendantLAttente('L’accord que vous venez de donner reste à retirer chez Enable Banking ou à la banque.');
+  const replaced = deCetteBanque(ici);
   const links = { ...replaced?.links };
   for (const c of accounts) {
     if (c.currency !== 'EUR' || !c.number || Object.hasOwn(links, c.key)) continue;
@@ -462,8 +477,8 @@ export async function openBankSession(store: LedgerStore, ledger: Ledger, addres
     if (trouve) links[c.key] = trouve.id;
   }
   const bank: Bank = { name: request.name, country: request.country, sessionId, validUntil: fin && !Number.isNaN(Date.parse(fin)) ? fin : request.validUntil, accounts, links };
-  const { request: _finie, ...reste } = s;
-  garder(store, { ...reste, banks: replaced ? s.banks.map((b) => (b === replaced ? bank : b)) : [...s.banks, bank] });
+  const { request: enCours, ...reste } = ici;
+  garder(store, { ...reste, ...(enCours.state === request.state ? {} : { request: enCours }), banks: replaced ? ici.banks.map((b) => (b === replaced ? bank : b)) : [...ici.banks, bank] });
   return { bank, ...(replaced ? { replaced } : {}) };
 }
 
@@ -678,7 +693,10 @@ export async function readBankAccounts(store: LedgerStore, plans: readonly BankA
       if (err.reason === 'key' || err.reason === 'unreachable' || err.reason === 'redirected') arret = err;
     }
   }
-  if (finies.length) garder(store, { ...s, banks: s.banks.map((b) => (finies.some((f) => memeBanque(f, b)) ? { ...b, ended: true as const } : b)) });
+  // Relu après l'attente : une banque retirée ne revient pas, et un accord donné entre-temps n'est pas fini.
+  const ici = finies.length ? readBanking(store) : undefined;
+  const sessionsFinies = new Set(s.banks.filter((b) => finies.some((f) => memeBanque(f, b))).map((b) => b.sessionId));
+  if (ici?.banks.some((b) => sessionsFinies.has(b.sessionId))) garder(store, { ...ici, banks: ici.banks.map((b) => (sessionsFinies.has(b.sessionId) ? { ...b, ended: true as const } : b)) });
   const readAt = new Date((sending.now ?? Date.now)()).toISOString();
   return { reading: { format: BANK_READING_FORMAT, version: VERSION_DE_LECTURE, service: 'Enable Banking', readAt, accounts: outcomes.flatMap((o) => ('reading' in o ? [o.reading] : [])) }, outcomes };
 }
@@ -806,6 +824,7 @@ export function bankFileAccounts(store: LedgerStore, ledger: Ledger, accounts: r
 /**
  * Retire une banque, ou tout, la clé et l'identifiant compris : demande au service la fin de chaque session, puis efface
  * d'ici ce qui la concerne, qu'il ait répondu ou non. `stillOpen` : les banques dont l'accord reste à retirer ailleurs.
+ * Ce qu'un autre geste a renseigné, demandé ou accordé pendant l'attente reste, avec la clé dont il a besoin.
  */
 export async function removeBank(store: LedgerStore, bank: BankName | 'all', sending: BankSending = {}): Promise<{ removed: BankName[]; stillOpen: Array<BankName & { failure: BankFailure }> }> {
   const s = exiger(store);
@@ -820,10 +839,15 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
       if (failure.reason !== 'ended') stillOpen.push({ name, country, failure });
     }
   }
-  if (bank === 'all') store.setLocal(CLE_BANQUE, undefined);
-  else {
-    const { request, ...reste } = s;
-    garder(store, { ...reste, ...(request && !memeBanque(request, bank) ? { request } : {}), banks: s.banks.filter((b) => !visees.includes(b)) });
+  const ici = readBanking(store);
+  if (ici) {
+    const finies = new Set(visees.map((b) => b.sessionId));
+    const { request, ...reste } = ici;
+    const banks = ici.banks.filter((b) => !finies.has(b.sessionId));
+    const demandeVisee = !!request && request.state === s.request?.state && (bank === 'all' || memeBanque(request, bank));
+    const memeApplication = ici.appId === s.appId && ici.key === s.key && ici.redirectUrl === s.redirectUrl;
+    if (bank === 'all' && memeApplication && !banks.length && (!request || demandeVisee)) store.setLocal(CLE_BANQUE, undefined);
+    else garder(store, { ...reste, ...(request && !demandeVisee ? { request } : {}), banks });
   }
   return { removed: visees.map(({ name, country }) => ({ name, country })), stillOpen };
 }
