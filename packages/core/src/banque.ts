@@ -7,6 +7,7 @@
  * part jamais. Ce que la banque rend devient un relevé (`OfxLecture`), et suit le chemin de tout import.
  */
 import { fromBase64Url, toBase64Url } from './chiffrement.js';
+import { CLE_OUVERTURE, couperLOuverture, memeBanque, oublierLaBanque, oublierLeCompte, oublierLeRefusDeLaCle } from './banque-ouverture-etat.js';
 import { addDays, jourExistant, minDate } from './dates.js';
 import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
 import { matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
@@ -89,11 +90,9 @@ export function readBanking(store: LedgerStore): BankSettings | undefined {
 
 const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(CLE_BANQUE, JSON.stringify(s));
 
-const memeBanque = (a: BankName, b: BankName): boolean => a.name === b.name && a.country === b.country;
-
 /** L'état d'une instance sans rien de la banque : « Tout effacer » le retire aussi. */
 export function instanceWithoutBanking(instance: InstanceState): InstanceState {
-  const { [CLE_BANQUE]: _banque, [CLE_RETOUR_SERVI]: _retour, ...local } = instance.local ?? {};
+  const { [CLE_BANQUE]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, ...local } = instance.local ?? {};
   return { ...instance, local };
 }
 
@@ -118,7 +117,7 @@ export function bankWarning(s: Pick<BankSettings, 'redirectUrl'>): string[] {
     'Ce qui reviendra : vos comptes et leurs opérations, que la banque donne à Enable Banking, et qu’Enable Banking donne à cet appareil. Aucune opération ne passe par un serveur de Tirelire.',
     `Le site de votre adresse de retour, ${new URL(s.redirectUrl).host}, verra passer le code de l’accord, et aucune opération. Rien n’ouvre ce code sans votre clé, qui ne quitte pas cet appareil.`,
     'Ce qui ne part jamais : votre clé, et ce que Tirelire contient — opérations, soldes, noms de vos comptes.',
-    'Rien ne partira ensuite sans un geste de vous.',
+    'Rien ne partira ensuite sans un geste de vous, sauf si vous choisissez que Tirelire lise la banque à son ouverture : il vous le demandera à part.',
   ];
 }
 
@@ -205,7 +204,11 @@ export function saveBankApp(store: LedgerStore, asked: { appId: string; key: str
   const avant = readBanking(store);
   const meme = avant?.appId === appId;
   if (avant?.banks.length && !meme) return { ok: false, field: 'appId', message: 'Une autre application est renseignée, et des banques ont donné leur accord par elle : retirez-les d’abord.' };
-  garder(store, { appId, key: asked.key, redirectUrl, ...(meme && avant.accepted && new URL(avant.redirectUrl).host === new URL(redirectUrl).host ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
+  const accepted = meme && !!avant.accepted && new URL(avant.redirectUrl).host === new URL(redirectUrl).host;
+  // L'avertissement est à accepter de nouveau : la lecture à l'ouverture aussi (#1011).
+  if (!accepted) couperLOuverture(store);
+  oublierLeRefusDeLaCle(store);
+  garder(store, { appId, key: asked.key, redirectUrl, ...(accepted ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
   return { ok: true };
 }
 
@@ -539,6 +542,9 @@ export async function openBankSession(store: LedgerStore, ledger: Ledger, addres
     const trouve = matchAccountByNumber(alive(ledger.accounts).filter((a) => !pris.has(a.id)), c.number);
     if (trouve) links[c.key] = trouve.id;
   }
+  // Un lien neuf, ou refait, attend sa première lecture sur un geste (#1011).
+  for (const c of accounts) if (links[c.key] !== replaced?.links[c.key]) oublierLeCompte(store, request, c.key);
+  oublierLeRefusDeLaCle(store);
   const bank: Bank = { name: request.name, country: request.country, sessionId, validUntil: fin && !Number.isNaN(Date.parse(fin)) ? fin : request.validUntil, accounts, links };
   const { request: enCours, ...reste } = ici;
   garder(store, { ...reste, ...(enCours.state === request.state ? {} : { request: enCours }), banks: replaced ? ici.banks.map((b) => (b === replaced ? bank : b)) : [...ici.banks, bank] });
@@ -566,8 +572,10 @@ export function linkBankAccount(store: LedgerStore, ledger: Ledger, bank: BankNa
       if (autre) return `« ${autre.name} » est déjà rattaché à ce compte de Tirelire : deux comptes de la banque ne se rattachent pas au même.`;
       // Un compte sorti de l'accord : son lien cède la place.
       delete links[k];
+      oublierLeCompte(store, b, k);
     }
   }
+  if (b.links[key] !== links[key]) oublierLeCompte(store, b, key);
   garder(store, { ...s, banks: s.banks.map((x) => (x === b ? { ...b, links } : x)) });
   return undefined;
 }
@@ -922,6 +930,8 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
       if (failure.reason !== 'ended') stillOpen.push({ name, country, failure });
     }
   }
+  if (bank === 'all') couperLOuverture(store);
+  for (const b of visees) oublierLaBanque(store, b);
   const ici = readBanking(store);
   if (ici) {
     const finies = new Set(visees.map((b) => b.sessionId));
@@ -932,6 +942,7 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
     if (bank === 'all' && memeApplication && !banks.length && (!request || demandeVisee)) {
       store.setLocal(CLE_BANQUE, undefined);
       store.setLocal(CLE_RETOUR_SERVI, undefined);
+      store.setLocal(CLE_OUVERTURE, undefined);
     } else garder(store, { ...reste, ...(request && !demandeVisee ? { request } : {}), banks });
   }
   return { removed: visees.map(({ name, country }) => ({ name, country })), stillOpen };

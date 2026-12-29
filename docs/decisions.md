@@ -4059,18 +4059,36 @@ instances sans que ca ne génère de doublons », et « Sans doublons depuis une
 deduplication des import depuis les fichiers ». La ligne de commande le fait la première (#1000), l'APK ensuite (#1004).
 
 - **Un relevé de plus.** Ce que la banque rend se lit comme un relevé et suit le chemin d'un fichier : la clé de D09, le
-  détecteur de doublons probables, l'aperçu, « Importer », l'enchaînement. Il n'y a ni second import, ni origine nouvelle, ni
+  détecteur de doublons probables, l'aperçu et « Importer » quand un geste la lit, l'enchaînement. Il n'y a ni second import, ni origine nouvelle, ni
   marque sur l'opération. `entry_reference` n'entre ni dans la clé ni dans la base, comme le `FITID` d'un OFX (D09).
 - **Pas de doublon, par trois voies.** Lue deux fois, sur un ou plusieurs appareils : même clé, une seule ligne, sans question.
   Déjà importée d'un fichier : proposée à l'aperçu comme « même opération », case cochée d'avance quand elle est seule
-  reconnue. Lue ici, importée d'un fichier ailleurs : proposée après la synchronisation, et les deux comptent jusqu'à la
+  reconnue ; à l'ouverture, sans aperçu, proposée ensuite dans Opérations. Lue ici, importée d'un fichier ailleurs : proposée après la synchronisation, et les deux comptent jusqu'à la
   réponse (#578, D88).
 - **La règle qui fait le libellé et la date fait l'identité.** Elle est la même sur toutes les plateformes, écrite dans
   `docs/formats-import.md`, et ne change plus une fois publiée : une instance qui la changerait relirait tout en double de
   l'autre (C8).
 - **Un compte se lit en entier, ou pas du tout.** Si une page manque, rien de ce compte n'est importable : la lecture suivante
   repart de la dernière opération importée, et un import partiel la ferait repartir après le trou.
-- **Sur un geste, jamais seule** : ni à l'ouverture, ni en arrière-plan (I7, I10, C6). Rien ne s'écrit avant « Importer ».
+- **Sur un geste, ou à l'ouverture de l'APK si l'utilisateur l'a accepté** (I7, I10, C6). « La v0.8 doit inclure la synchro
+  automatique à partir de enablebanking » (porteur, 29 décembre 2026, #1011). Sur un geste, rien ne s'écrit avant « Importer ». À
+  l'ouverture, l'utilisateur a accepté d'avance l'import, une fois, à part de l'avertissement, sur cet appareil et pour ce jeu de
+  données ; il le coupe d'un geste, et ce qui est arrivé se dit à l'accueil :
+  - *la première lecture d'un compte reste un geste*, avec son aperçu, et changer son lien la redemande : un import de trop ne se
+    défait pas d'un geste, et c'est là qu'un mauvais lien se voit avant d'écrire ;
+  - *elle part quand les données viennent de se montrer* : au lancement, au déverrouillage, au retour au premier plan, jamais
+    verrouillée, jamais dans l'application web, jamais pour un autre jeu de données que celui qui est ouvert ;
+  - *elle s'espace* : huit heures au moins après la dernière lecture à laquelle le service a répondu, soit trois par jour au plus
+    sans geste, sur les quatre que beaucoup de banques accordent ; une heure après une lecture interrompue ou sans réponse ;
+  - *un doublon probable s'importe, et sa question reste ouverte* : il se propose dans Opérations, comme après une synchronisation
+    (D88), et les deux comptent jusqu'à la réponse, que la lecture ne donne jamais. Laissé dehors, il se perdrait : la lecture
+    suivante repart dix jours avant la dernière opération importée ;
+  - *quand des opérations peuvent manquer* depuis la dernière importée, la banque refusant de remonter assez loin, rien de ce compte
+    ne s'importe : un geste montre le trou.
+
+  Application fermée, elle ne lit pas : sur un appareil protégé, la clé de la banque et les données ne s'ouvrent que par la passkey ou
+  le code (D107), et lire sans l'utilisateur demanderait de garder une clé ouverte ; Android décide aussi seul de l'heure d'une tâche
+  de fond. L'accord, l'heure des lectures, les comptes déjà lus et ce qui reste à dire se gardent à côté du fichier, comme le reste.
 - **Le format du fichier ne change pas.** L'identifiant de l'application déclarée, sa clé privée, la session, la fin de l'accord
   et le lien entre comptes de la banque et comptes de Tirelire se gardent à côté du fichier, par jeu de données, comme le réglage
   du copilote (D103) et la clé du jeu : chiffrés par le profil sur un appareil protégé (D107), jamais dans le fichier, une

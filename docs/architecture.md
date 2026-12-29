@@ -75,7 +75,8 @@ son en-tête, et là seulement (D78).
   fichiers enregistrés (`docs/format-fichier-chiffre.md`).
 - **La banque** · `banque.ts` (D109) : la seule fonction qui parle à Enable Banking, l'accord et les comptes gardés à côté du
   fichier, et la règle qui fait d'une opération de la banque une ligne de relevé. Dans l'APK, l'appel lui-même est fait par
-  Android (`apps/web/src/lib/appelDeLaBanque.ts`).
+  Android (`apps/web/src/lib/appelDeLaBanque.ts`). `banque-ouverture.ts` (#1011) : la lecture à l'ouverture de l'APK, s'il faut
+  lire, ce qui s'importe sans aperçu et ce qui s'en dit ; ce qu'elle garde est dans `banque-ouverture-etat.ts`.
 - **Le copilote** · `copilote.ts` (D103) : la seule fonction qui parle au service que l'utilisateur
   renseigne.
 

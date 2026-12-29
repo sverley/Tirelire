@@ -9,7 +9,7 @@ cibles actives, par incréments, chacun placé juste avant la première version 
 (D87). Le premier est `v0.0 · Données sûres`.
 
 Les versions `v0.x` sont des bêtas ; `v1`, la première version publique, pose le verrou du format
-(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.7` ; U6, U7 et U8
+(D91, D30). Le socle est `v0.0`, les versions d'usage `v0.1` à `v0.8` ; U6, U7 et U8
 viennent après `v1` (porteur, 25 décembre 2026, #300). U9 n'aura pas de version à lui : « L'utilisation cli llm est conservée au
 fur et a mesure car tu l'utilises pour valider aussi. Tout ce qui est du llm interne ou de chose non
 nécessaire à un jalon est reporté au jalon qui le concerne » (porteur, 22/12, #609) ; ce que la
@@ -195,19 +195,43 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      `apps/web/test/formats-publies-821-harnais.test.ts`, au registre sous C8).
 - **Tag** · `v0.7`.
 
+## v0.8 · La banque synchronisée
+
+- **Objectif** · les opérations de la banque arrivent d'elles-mêmes : l'application Android les lit à son ouverture,
+  par Enable Banking, les importe et le dit ; les autres appareils les reçoivent, sans doublon entre eux. L'import de
+  fichier reste la voie de tous.
+- **Usage** · U3 · Budget sans virements validés, puis import, et U5 · Import seul, prolongés : « La v0.8 doit inclure
+  la synchro automatique à partir de enablebanking » (porteur, 29 décembre 2026).
+- **Cibles** · APK Android, pour la seule lecture de la banque, par l'exception de `docs/cibles.md` ; Webapp ·
+  Chromium sur Android et Webapp · Chromium sur ordinateur, qui reçoivent ce qu'il a lu ; Relais PHP seul ; Ligne de
+  commande sur ordinateur, qui lit sur validation.
+- **Fin** · quatre conditions :
+  1. **les tests de validation** sont verts : ceux de la ligne de commande
+     (`packages/core/test/banque-1000-harnais.test.ts`, au registre sous I7 et I8), ceux de l'APK
+     (`apps/web/test/banque-1004-harnais.test.ts` et `apps/web/test/banque-1004-retour-harnais.test.ts`, au registre
+     sous I7), et celui de la lecture à l'ouverture, au registre sous I7 et I8, parcours de la version compris : un
+     appareil lit seul une banque simulée, un second reçoit, un troisième a importé le fichier des mêmes jours, et les
+     paires acceptées rendent les soldes d'un seul relevé ;
+  2. **les données réelles**, hors du dépôt (D84) : sur un compte du porteur déjà importé par fichier, chaque
+     opération lue retrouve la sienne, ou l'écart est expliqué ; relue plusieurs jours de suite, sur un geste et à
+     l'ouverture, la banque ne double rien ;
+  3. **le porteur**, sur l'APK d'une version forcée, a mis en place sa banque, donné l'accord et fini le retour, lu
+     une première fois, accepté la lecture à l'ouverture, constaté qu'elle importe et le dit, retrouvé les opérations
+     sur la webapp, puis coupé la lecture ;
+  4. **les fichiers de la version précédente** (D30, #821) : un fichier enregistré par la `v0.7` s'ouvre, et rend les
+     mêmes chiffres (`packages/core/test/formats-publies-821-harnais.test.ts` et
+     `apps/web/test/formats-publies-821-harnais.test.ts`, au registre sous C8).
+- **Tag** · `v0.8`.
+
 ## v1 · Format figé
 
 - **Usage** · aucun en propre : la première version publique, qui pose le verrou du format (D30,
   D91).
 - **Cibles** · les cibles actives quand elle se travaille (`docs/cibles.md`).
-- **Fin** · les bêtas `v0.0` à `v0.7` sont publiées, et l'usage inversé (U4), l'import de sources
-  diverses (U3, U5) et la synchronisation entre plateformes ont été exercés ;
-  la banque se lit par la ligne de commande sans rien doubler entre deux instances, ni rien laisser sortir qui n'ait été validé
-  (`packages/core/test/banque-1000-harnais.test.ts`, au registre sous I7 et I8, #1000), et dans l'APK, sans rien
-  faire partir sans l'acceptation ni un geste (`apps/web/test/banque-1004-harnais.test.ts` et
-  `apps/web/test/banque-1004-retour-harnais.test.ts`, au registre sous I7, #1004) ; le signal sur la
+- **Fin** · les bêtas `v0.0` à `v0.8` sont publiées, et l'usage inversé (U4), l'import de sources
+  diverses (U3, U5) et la synchronisation entre plateformes ont été exercés ; le signal sur la
   sûreté des données ne dit plus qu'un fichier peut ne plus s'ouvrir à la version suivante (#41,
-  point 10) ; hors du dépôt, les fichiers du porteur enregistrés par la `v0.7` s'ouvrent avec les mêmes
+  point 10) ; hors du dépôt, les fichiers du porteur enregistrés par la `v0.8` s'ouvrent avec les mêmes
   chiffres ; la référence de son format — un fichier, un paquet, un budget JSON et les chiffres qu'elle en
   rend — est gardée pour toujours, et toute version suivante la relit (#821,
   `packages/core/test/formats-publies-821-harnais.test.ts`) ; ce qu'elle exige au-delà —

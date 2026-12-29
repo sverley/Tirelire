@@ -409,6 +409,8 @@ export interface EcritureImport {
   distinctPairs?: DistinctPair[];
   /** Les opérations de toutes les lignes du relevé, déjà connues comprises : deux d'entre elles sont deux opérations différentes (#578). */
   statementIds?: Id[];
+  /** Les doublons probables s'importent sans réponse (#1011) : leurs paires se proposent ensuite, comme après une synchronisation (D88). */
+  openDoubts?: true;
   /** La période de l'enchaînement : du jour de la première opération importée au lendemain de la dernière. */
   from: ISODate;
   to: ISODate;
@@ -421,16 +423,18 @@ export interface EcritureImport {
  * correspondance, aucun pour un OFX ; les numéros mémorisés sur leurs comptes, là où la case est
  * cochée et le compte n'a pas exactement ce numéro ; les opérations ; la période de l'enchaînement.
  * `classer` : la case « Classer d'après le fichier », sans effet quand le profil ne désigne aucune
- * colonne de classement (`fichierClasse`), ni pour un OFX.
+ * colonne de classement (`fichierClasse`), ni pour un OFX. `openDoubts` : aucun doublon probable ne reçoit de réponse,
+ * quoi que disent les cases (#1011) ; que deux lignes du relevé sont deux opérations reste écrit.
  */
 export function ecritureImport(
   ledger: Ledger,
-  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean>; classer?: boolean },
+  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean>; classer?: boolean; openDoubts?: boolean },
 ): EcritureImport {
-  const operations = apercuImport(d.prep, d.decisions).operations;
-  const memes = rapprochements(d.prep, d.decisions);
+  const decisions = d.openDoubts ? {} : d.decisions;
+  const operations = apercuImport(d.prep, decisions).operations;
+  const memes = rapprochements(d.prep, decisions);
   const resumptions = [...memes].map(([c, o]) => ({ operationId: c.operation.id, resumedOperationId: o.id }));
-  const distinctPairs = d.prep.candidates.flatMap((c) => (!c.exact && c.probable && !memes.has(c) ? [distinctPair(c.operation.id, c.probable.id)] : []));
+  const distinctPairs = d.openDoubts ? [] : d.prep.candidates.flatMap((c) => (!c.exact && c.probable && !memes.has(c) ? [distinctPair(c.operation.id, c.probable.id)] : []));
   const statementIds = [...new Set(d.prep.candidates.map((c) => c.operation.id))];
   const cleaned = correspondanceRetenue(d.comptes);
   const accounts: Account[] = [];
@@ -448,7 +452,7 @@ export function ecritureImport(
   const from = dates[0] ?? todayISO();
   const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
   const classement = d.classer && fichierClasse(d.profile) ? d.prep.candidates.filter(aImporter).map((c) => ({ operationId: c.operation.id, row: c.row })) : undefined;
-  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, resumptions, distinctPairs, statementIds, from, to, ...(classement ? { classement } : {}) };
+  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, resumptions, distinctPairs, statementIds, ...(d.openDoubts ? { openDoubts: true as const } : {}), from, to, ...(classement ? { classement } : {}) };
 }
 
 /** Le bilan de « Import terminé ». */
@@ -510,7 +514,7 @@ export function ecrireImport(
     }
     // Ce que l'étape des doublons a répondu, et ce que le relevé dit de ses propres lignes, ne se demande plus (#578, point 3).
     for (const p of e.distinctPairs ?? []) store.upsert('distinctPairs', p);
-    if (e.statementIds) for (const p of pairsAnsweredByImport(store.load(), new Set(e.statementIds), new Set(e.operations.map((o) => o.id)))) store.upsert('distinctPairs', p);
+    if (e.statementIds) for (const p of pairsAnsweredByImport(store.load(), new Set(e.statementIds), new Set(e.openDoubts ? [] : e.operations.map((o) => o.id)))) store.upsert('distinctPairs', p);
     let l = relire();
     const suivre = (p: Patch) => (l = appliquer(p));
     const r = runPipeline(l, e.from, e.to, suivre, rapprochent);
