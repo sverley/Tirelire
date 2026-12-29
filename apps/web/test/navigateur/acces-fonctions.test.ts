@@ -72,6 +72,12 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'accueil', nom: 'Accueil', par: 'données', point: 'Accueil', marque: 'Tirelires', amorce: 'Comptes' },
 ];
 
+/**
+ * Les écrans que seul l'APK ouvre : le site, visité ici, n'y mène pas. « Lire la banque » (#1004) s'atteint par Import, en deux
+ * gestes, ce que `banque-1004.test.ts` joue dans l'APK.
+ */
+const DANS_L_APK_SEUL = ['bank'];
+
 /** Ce qu'une visite relève, écran par écran. */
 interface Visite {
   vue: string;
@@ -104,7 +110,7 @@ export function vuesDuShell(source: string): string[] {
 
 function vérifierLInventaire(r: Relevé) {
   const inventoriées = new Set(INVENTAIRE.map((f) => f.vue));
-  const horsInventaire = r.vuesDuShell.filter((v) => !inventoriées.has(v));
+  const horsInventaire = r.vuesDuShell.filter((v) => !inventoriées.has(v) && !DANS_L_APK_SEUL.includes(v));
   expect.soft(horsInventaire, 'des écrans du shell ne figurent pas à l’inventaire des fonctions').toEqual([]);
   const inconnues = [...inventoriées].filter((v) => !r.vuesDuShell.includes(v));
   expect.soft(inconnues, 'l’inventaire cite des écrans que le shell n’affiche pas').toEqual([]);
