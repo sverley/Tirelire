@@ -35,6 +35,7 @@ export * from './series-reperees.js';
 export * from './automatismes-proposes.js';
 export * from './operations-semblables.js';
 export * from './selection-en-clair.js';
+export * from './ecran-automatismes.js';
 export * from './review.js';
 export * from './charge-variable.js';
 export * from './depense-unique.js';
