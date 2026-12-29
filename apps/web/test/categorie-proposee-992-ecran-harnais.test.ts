@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #992 — la catégorie proposée à l'écran Opérations, sous jsdom : sur l'exemple, et sur
+ * Harnais d'audit de #992 — la catégorie proposée à l'écran Opérations, sous jsdom : sur l'exemple, et sur
  * des opérations inventées pour ce qu'il ne montre pas (D108).
  */
 import { describe, expect, it } from 'vitest';
@@ -29,14 +29,12 @@ const choisir = async (id: string) => {
 };
 const classement = (id: string) => {
   const parts = liveSubOperations(projet().subOperations).filter((s) => s.operationId === id);
-  return [projet().operations.find((o) => o.id === id)!.state, parts.map((p) => projet().categories.find((c) => c.id === p.categoryId)?.name)];
+  return [projet().operations.find((o) => o.id === id)!.state, parts.map((p) => projet().categories.find((c) => c.id === p.categoryId)?.name), parts.map((p) => p.tirelireId)];
 };
 
 describe('#992 — la catégorie proposée à l’écran', () => {
-  it('[niveau 4] le panneau du groupe s’ouvre sur elle, la dit, et un geste la prend', async () => {
+  it('[niveau 2] points 4 et 9 — le panneau du groupe s’ouvre sur elle et la dit, quoi que l’utilisateur choisisse ensuite', async () => {
     await ouvrirLesOperations();
-    const avant = fichier();
-    const ids = alive(projet().operations).filter((o) => o.label === 'CARTE PHARMACIE' && o.state === 'untreated').map((o) => o.id);
     await presser(ligne());
     const PHRASE = 'Proposée : « Santé », d’après une opération semblable que vous avez classée.';
     expect(t(liste().selectedOptions[0])).toBe('Santé');
@@ -51,16 +49,47 @@ describe('#992 — la catégorie proposée à l’écran', () => {
     expect(dite()).toBe(PHRASE);
     await presser(panneau().querySelector<HTMLInputElement>('.membre input')!);
     expect(dite()).toBe(PHRASE);
-    await presser(ligne());
-    expect(fichier()).toBe(avant);
-    await presser(ligne());
-    await presser(primaire());
-    expect(ids.map(classement)).toEqual([['locked', ['Santé']], ['locked', ['Santé']]]);
   });
 
-  it('[niveau 4] le panneau d’une opération : une seule proposition, d’après vos classements, à défaut la banque, sinon rien', async () => {
+  it('[niveau 0] point 6 — ouvrir un groupe et des opérations sur leur proposition, choisir, refermer : rien n’est écrit', async () => {
     await ouvrirLesOperations();
     const avant = fichier();
+    await presser(ligne());
+    expect(dite()).toContain('Santé');
+    await choisir('');
+    await presser(ligne());
+    expect(panneau()).toBeNull();
+    for (const label of ['CARTE RESTAURANT EN FAMILLE', 'CARTE EPICERIE DU QUARTIER']) {
+      const { id } = nonTraitee(label);
+      await ouvrirLaLigne(id);
+      expect(propositions()).toHaveLength(1);
+      await ouvrirLaLigne(id);
+      expect(propositions()).toHaveLength(0);
+    }
+    expect(fichier()).toBe(avant);
+  });
+
+  it('[niveau 1] points 8 et 9 (I6) — tout le groupe en 2 gestes, avec l’automatisme en 3 ; une opération en 2', async () => {
+    for (const automatisme of [false, true]) {
+      await ouvrirLesOperations();
+      const ids = alive(projet().operations).filter((o) => o.label === 'CARTE PHARMACIE' && o.state === 'untreated').map((o) => o.id);
+      const regles = alive(projet().automations).length;
+      await presser(ligne());
+      if (automatisme) await presser(panneau().querySelector<HTMLInputElement>('label.check input')!);
+      await presser(primaire());
+      expect(ids.map(classement)).toEqual([['locked', ['Santé'], ['env-sante']], ['locked', ['Santé'], ['env-sante']]]);
+      expect(alive(projet().automations).length - regles).toBe(automatisme ? 1 : 0);
+    }
+    const { id } = nonTraitee('CARTE RESTAURANT EN FAMILLE');
+    await ouvrirLaLigne(id);
+    await presser(propositions()[0]!.querySelector('button')!);
+    const sorties = projet().categories.find((c) => c.name === 'Sorties')!;
+    expect(classement(id)).toEqual(['locked', ['Sorties'], [sorties.tirelireId]]);
+    expect(propositions()).toHaveLength(0);
+  });
+
+  it('[niveau 2] points 5 et 9 — le panneau d’une opération, ouverte de sa ligne ou d’un groupe : une seule proposition, d’après vos classements, à défaut la banque, sinon rien', async () => {
+    await ouvrirLesOperations();
     const restaurant = nonTraitee('CARTE RESTAURANT EN FAMILLE').id;
     await ouvrirLaLigne(nonTraitee('CARTE EPICERIE DU QUARTIER').id);
     expect(propositions().map(t)).toEqual(['Proposition de la banque : Alimentation / Courses Classer dans « Courses »']);
@@ -71,13 +100,9 @@ describe('#992 — la catégorie proposée à l’écran', () => {
     await ouvrirLaLigne(restaurant);
     expect(propositions().map(t)).toEqual(['D’après 4 opérations semblables que vous avez classées Classer dans « Sorties »']);
     expect(t(document.querySelector('main form.edit'))).not.toContain('Proposition de la banque');
-    expect(fichier()).toBe(avant);
-    await presser(propositions()[0]!.querySelector('button')!);
-    expect(classement(restaurant)).toEqual(['locked', ['Sorties']]);
-    expect(propositions()).toHaveLength(0);
   });
 
-  it('[niveau 4] un groupe d’après la banque ; sans catégorie proposée, la liste sur « — » et aucune phrase', async () => {
+  it('[niveau 2] points 4 et 11 — un groupe d’après la banque ; sans catégorie proposée, la liste sur « — » et aucune phrase', async () => {
     for (const [banques, attendue] of [[['Divers', 'divers'], 'cat'], [['Divers', 'Inconnue'], '']] as const) {
       await ouvrirLApplication();
       app.store.upsert('accounts', { id: 'cc', name: 'Courant', kind: 'courant' } as Ledger['accounts'][number]);

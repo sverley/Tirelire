@@ -1,5 +1,5 @@
 /**
- * Test du codeur de #992 dans le navigateur, sur le point 10 de sa ligne « Navigateur : » : à 375 px, sur
+ * Harnais d'audit de #992, point 10, le seul de sa ligne « Navigateur : » à s'y jouer : à 375 px, sur
  * l'exemple, la proposition au panneau d'un groupe, puis à celui d'une opération (C9, D55).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -8,7 +8,7 @@ import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } f
 
 const pause = () => new Promise((r) => setTimeout(r, 300));
 
-describe.skipIf(!navigateur)('[niveau 4] #992 · la catégorie proposée à 375 px', () => {
+describe.skipIf(!navigateur)('[niveau 3] #992 · la catégorie proposée à 375 px', () => {
   let site: Site;
   let page: Page;
   beforeAll(async () => {

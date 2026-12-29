@@ -1,6 +1,6 @@
 /**
- * Tests du codeur de #992 — la catégorie proposée pour une opération et pour un groupe : sur l'exemple de
- * l'application (D108), et sur des cas limites inventés (D84).
+ * Harnais d'audit de #992, composé parmi les tests du codeur : la catégorie proposée pour une opération et
+ * pour un groupe, sur l'exemple de l'application (D108) et sur des cas limites inventés (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,6 +18,8 @@ import {
   normalizeLabel,
   readProposedCategory,
   readSimilarGroups,
+  sourceCategoryProposal,
+  sourceCategoryText,
   type Ledger,
   type Operation,
   type SimilarGroup,
@@ -50,7 +52,7 @@ function ajouter(l: Ledger, plus: Partial<Operation> = {}, ...categories: string
 const COURSES = { categoryId: 'courses', name: 'Courses', tirelireId: 'env' };
 
 describe('#992 · la catégorie proposée, sur l’exemple', () => {
-  it('[niveau 4] d’après les classements, à défaut la banque, sinon rien ; ce qui porte une ventilation n’en a pas', () => {
+  it('[niveau 2] d’après les classements, à défaut la banque, sinon rien ; ce qui porte une ventilation n’en a pas', () => {
     const l = exampleLedger();
     expect(groupe(l).proposedCategory).toEqual({ categoryId: 'cat-sante', name: 'Santé', tirelireId: 'env-sante', from: 'classified', count: 1 });
     expect(readProposedCategory(l, nonTraitee(l, 'CARTE PHARMACIE').id)).toEqual(groupe(l).proposedCategory);
@@ -61,7 +63,7 @@ describe('#992 · la catégorie proposée, sur l’exemple', () => {
     expect(readProposedCategory(l, 'inconnue')).toBeNull();
   });
 
-  it('[niveau 4] la ligne de commande rend la même, sans rien écrire', async () => {
+  it('[niveau 1] la ligne de commande rend la même (I12), sans rien écrire (I10) ; « sourceCategory » ne change pas', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL });
     const e = exampleLedger();
     for (const key of LEDGER_KEYS) for (const row of e[key]) s.upsert(key, row as never);
@@ -84,6 +86,9 @@ describe('#992 · la catégorie proposée, sur l’exemple', () => {
       const attendue = readProposedCategory(l, id);
       if (attendue) expect(r['proposedCategory']).toMatchObject(attendue);
       else expect(r['proposedCategory']).toBeNull();
+      const op = l.operations.find((o) => o.id === id)!;
+      expect(r['sourceCategory'].text).toBe(sourceCategoryText(op));
+      expect(r['sourceCategory'].proposal?.categoryId).toBe(sourceCategoryProposal(l, op)?.categoryId);
     }
     expect(new Uint8Array(readFileSync(join(cwd, 'b.sqlite')))).toEqual(octets);
   });
@@ -93,7 +98,7 @@ describe('#992 · la catégorie proposée, cas limites', () => {
   const lue = (l: Ledger) => groupe(l).proposedCategory;
   const deux = (l: Ledger, ...banques: Array<string | undefined>) => banques.map((b) => ajouter(l, b ? { suggestedCategory: b } : {}));
 
-  it('[niveau 4] la plus portée l’emporte ; une sous-catégorie et sa parente sont deux catégories ; à égalité, la banque', () => {
+  it('[niveau 2] la plus portée l’emporte ; une sous-catégorie et sa parente sont deux catégories ; à égalité, la banque', () => {
     const l = projet();
     const [o] = deux(l, 'Sorties', 'Sorties');
     ajouter(l, {}, 'courses');
@@ -106,7 +111,7 @@ describe('#992 · la catégorie proposée, cas limites', () => {
     expect(automationProposals(l)).toEqual([]);
   });
 
-  it('[niveau 4] ne comptent ni plusieurs lignes, ni une catégorie supprimée, ni un classement malléable, ni un virement interne, ni une opération qui en rapproche une', () => {
+  it('[niveau 2] ne comptent ni plusieurs lignes, ni une catégorie supprimée, ni un classement malléable, ni un virement interne, ni une opération qui en rapproche une', () => {
     const l = projet();
     deux(l, undefined, undefined);
     ajouter(l, {}, 'courses', 'sorties');
@@ -117,7 +122,7 @@ describe('#992 · la catégorie proposée, cas limites', () => {
     expect(lue(l)).toBeNull();
   });
 
-  it('[niveau 4] la banque d’un groupe : la même pour toutes celles qui en portent une, quelle que soit la forme du nom', () => {
+  it('[niveau 2] la banque d’un groupe : la même pour toutes celles qui en portent une, quelle que soit la forme du nom', () => {
     const cas: Array<[Array<string | undefined>, string | undefined]> = [
       [['Courses', ' courses ', undefined], 'courses'],
       [['Courses', 'Sorties'], undefined],
@@ -134,13 +139,13 @@ describe('#992 · la catégorie proposée, cas limites', () => {
     }
   });
 
-  it('[niveau 4] une opération d’aucun groupe propose sa banque', () => {
+  it('[niveau 2] une opération d’aucun groupe propose sa banque', () => {
     const l = projet();
     const o = ajouter(l, { amount: 0, suggestedCategory: 'Loisirs', suggestedSubcategory: 'Sorties' });
     expect(readProposedCategory(l, o.id)).toMatchObject({ categoryId: 'sorties', from: 'bank' });
   });
 
-  it('[niveau 4] celle qui n’en rapproche qu’une importée d’une autre source compte (#577)', () => {
+  it('[niveau 2] celle qui n’en rapproche qu’une importée d’une autre source compte (#577)', () => {
     const l = projet();
     deux(l, undefined, undefined);
     const copie = ajouter(l, { source: 'autre' } as Partial<Operation>);
