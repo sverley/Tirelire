@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * #991 — classer une opération propose de classer ses semblables, et l'automatisme en clair : l'application montée
+ * Harnais d'audit de #991 — classer une opération propose de classer ses semblables, et l'automatisme en clair : l'application montée
  * sous jsdom, sur l'exemple ; des données inventées pour ce que l'exemple ne montre pas (D108).
  */
 import { describe, expect, it } from 'vitest';
@@ -86,18 +86,18 @@ function ecrit(l: Ledger, avant: Ledger) {
 }
 
 /** Des opérations inventées sur un compte, sans l'exemple. */
-async function ouvrirInventees(lignes: Array<[id: string, date: string, label: string, details: string]>): Promise<void> {
+async function ouvrirInventees(lignes: Array<[id: string, date: string, label: string, details: string, amount?: number]>): Promise<void> {
   await ouvrirLApplication();
   app.store.upsert('accounts', { id: 'cc', name: 'Courant', kind: 'courant' } as Ledger['accounts'][number]);
   app.store.upsert('categories', { id: 'cat', name: 'Divers', nature: 'expense' } as Ledger['categories'][number]);
-  for (const [id, date, label, details] of lignes) app.store.upsert('operations', { id, accountId: 'cc', date, label, details, amount: -1000, state: 'untreated', origin: 'imported' } as Operation);
+  for (const [id, date, label, details, amount = -1000] of lignes) app.store.upsert('operations', { id, accountId: 'cc', date, label, details, amount, state: 'untreated', origin: 'imported' } as Operation);
   (app as unknown as { reload(): void }).reload();
   await allerA('Opérations');
   await toutesLesOperations();
 }
 
 describe('#991 — classer une opération propose ses semblables', () => {
-  it('[niveau 4] point 1 — la proposition paraît après une écriture, suit la catégorie, et disparaît quand une condition manque', async () => {
+  it('[niveau 2] point 1 — la proposition paraît après une écriture, suit la catégorie, et disparaît quand une condition manque', async () => {
     await ouvrirUnePharmacie();
     expect(proposition()).toBeNull();
     await choisir(categorie('Santé'));
@@ -121,7 +121,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(panneau(), 'deux lignes : « Enregistrer » referme, comme avant').toBeNull();
   });
 
-  it('[niveau 4] point 1 — déjà classée, l’opération ne propose rien à l’ouverture ; « Enregistrer » propose et laisse le panneau ouvert', async () => {
+  it('[niveau 2] point 1 — déjà classée, l’opération ne propose rien à l’ouverture ; « Enregistrer » propose et laisse le panneau ouvert', async () => {
     await ouvrirUnePharmacie();
     const id = ouverte()!;
     await choisir(categorie('Santé'));
@@ -134,7 +134,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(membres()).toHaveLength(1);
   });
 
-  it('[niveau 4] point 1 — sous « Non traitées », une catégorie nouvelle par « Enregistrer » garde la ligne et son panneau', async () => {
+  it('[niveau 2] point 1 — sous « Non traitées », une catégorie nouvelle par « Enregistrer » garde la ligne et son panneau', async () => {
     await ouvrirUnePharmacie();
     const id = ouverte()!;
     await saisir([...panneau()!.querySelectorAll('label.f')].find((l) => t(l).startsWith('Nouvelle catégorie'))!.querySelector('input')!, 'Parapharmacie');
@@ -143,13 +143,13 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(t(membres()[0]!.querySelector('.avant-apres'))).toContain('→ Parapharmacie');
   });
 
-  it('[niveau 4] point 1 — la catégorie de la banque acceptée fait paraître la proposition', async () => {
+  it('[niveau 2] point 1 — la catégorie de la banque acceptée fait paraître la proposition', async () => {
     await ouvrirUnePharmacie();
     await presser(panneau()!.querySelector<HTMLButtonElement>('[data-categorie-banque] button')!);
     expect(t(membres()[0]!.querySelector('.avant-apres'))).toContain('→ Santé');
   });
 
-  it('[niveau 4] points 2 et 6 — le titre, l’autre « CARTE PHARMACIE », la case en clair et le bouton ; ni ancienne case ni motif', async () => {
+  it('[niveau 2] points 2 et 6 — le titre, l’autre « CARTE PHARMACIE », la case en clair et le bouton ; ni ancienne case ni motif', async () => {
     await ouvrirUnePharmacie();
     const autre = pharmacies().find((o) => o.id !== ouverte())!;
     await choisir(categorie('Santé'));
@@ -173,7 +173,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(t(proposition()!.querySelector('.autres-classees'))).toMatch(/L’automatisme classe aussi, sans les verrouiller.*CARTE PHARMACIE.*→ Santé.*classée automatiquement/);
   });
 
-  it('[niveau 4] point 2 — le libellé d’une semblable ouvre son panneau, même hors de ce que la recherche montre', async () => {
+  it('[niveau 2] point 2 — le libellé d’une semblable ouvre son panneau, même hors de ce que la recherche montre', async () => {
     await ouvrirUnePharmacie();
     const autre = pharmacies().find((o) => o.id !== ouverte())!;
     await choisir(categorie('Santé'));
@@ -189,7 +189,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(tous(`main [data-operation="${autre.id}"]`)).toHaveLength(0);
   });
 
-  it('[niveau 4] point 4 — la proposition, le retrait et la case n’écrivent rien', async () => {
+  it('[niveau 0] point 4 — la proposition, le retrait et la case n’écrivent rien', async () => {
     await ouvrirUnePharmacie();
     await choisir(categorie('Santé'));
     expect(pharmacies().filter((o) => o.state === 'locked')).toHaveLength(1);
@@ -203,7 +203,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(fichier()).toBe(avant);
   });
 
-  it('[niveau 4] point 5 — le bouton écrit ce que les commandes écrivent, sans puis avec l’automatisme, et une retirée', async () => {
+  it('[niveau 0] point 5 — le bouton écrit ce que les commandes écrivent, sans puis avec l’automatisme, et une retirée', async () => {
     for (const [retiree, automatisme] of [[false, false], [false, true], [true, true]] as const) {
       await ouvrirLesOperations();
       const avant = structuredClone(projet()) as Ledger;
@@ -224,7 +224,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     }
   });
 
-  it('[niveau 4] point 3 — sans semblable : la phrase, un bouton sans case, et un message qui ne dit que l’automatisme', async () => {
+  it('[niveau 2] point 3 — sans semblable : la phrase, un bouton sans case, et un message qui ne dit que l’automatisme', async () => {
     await ouvrirLesOperations();
     const avant = structuredClone(projet()) as Ledger;
     const id = nonTraitee('CARTE RESTAURANT EN FAMILLE').id;
@@ -244,7 +244,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(ecrit(projet(), avant)).toEqual(ecrit(await parLeCoeur(avant, id, categorie('Sorties'), [], true), avant));
   });
 
-  it('[niveau 4] point 3 — sans semblable non traitée, les autres opérations que l’automatisme ferait changer se lisent, puis changent', async () => {
+  it('[niveau 2] point 3 — sans semblable non traitée, les autres opérations que l’automatisme ferait changer se lisent, puis changent', async () => {
     await ouvrirInventees([['a', '2026-09-01', 'CARTE LIBRAIRIE INVENTEE', ''], ['b', '2026-09-02', 'CARTE LIBRAIRIE INVENTEE', '']]);
     // Classée par un automatisme retiré depuis, sans catégorie : le nouveau la reclasse.
     app.upsert('operations', { ...alive(projet().operations).find((o) => o.id === 'b')!, state: 'reconciled' });
@@ -258,7 +258,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(liveSubOperations(projet().subOperations).filter((s) => s.operationId === 'b').map((s) => s.categoryId)).toEqual(['cat']);
   });
 
-  it('[niveau 4] points 1 et 2 — sans groupe, rien ; un groupe sans automatisme, ni case ni phrase', async () => {
+  it('[niveau 2] points 1 et 2 — sans groupe, rien ; un groupe sans automatisme, ni case ni phrase', async () => {
     await ouvrirInventees([['seule', '2026-09-03', '123456', ''], ['a', '2026-09-01', 'ACHAT ALPHA', 'DE: DUPONT'], ['b', '2026-09-02', 'REGLEMENT OMEGA', 'DE: DUPONT']]);
     const lue = readSimilarTo(projet(), 'seule');
     expect(lue.ok && lue.group).toBeNull();
@@ -279,20 +279,53 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(panneau()).toBeNull();
   });
 
-  it('[niveau 4] point 5 — des données changées depuis la proposition : rien n’est écrit, le message du cœur est montré', async () => {
-    await ouvrirUnePharmacie();
-    await choisir(categorie('Santé'));
-    const autre = pharmacies().find((o) => o.id !== ouverte())!;
-    // Une autre écriture, que l'écran n'a pas relue.
-    app.store.upsert('operations', { ...autre, state: 'locked' });
-    const avant = fichier();
+  it('[niveau 0] points 2 et 5 — plusieurs semblables : leur nombre et leur total ; la retirée, sans la case, reste non traitée', async () => {
+    const libelle = 'CARTE LIBRAIRIE INVENTEE';
+    await ouvrirInventees([['a', '2026-09-01', libelle, ''], ['b', '2026-09-02', libelle, '', -2000], ['c', '2026-09-03', libelle, '', -3000], ['d', '2026-09-04', libelle, '', -4000]]);
+    const avant = structuredClone(projet()) as Ledger;
+    await ouvrirLaLigne('a');
+    await choisir('cat');
+    const lue = readSimilarTo(projet(), 'a');
+    expect(t(proposition()!.querySelector('h3'))).toBe('Classer de même les 3 opérations semblables');
+    expect(t(proposition()!.querySelector('.row .num'))).toMatch(/^[−-]90,00 €$/);
+    expect(membres().map((m) => m.getAttribute('data-membre'))).toEqual(lue.ok && lue.operations.map((o) => o.operationId));
+    expect(t(bouton())).toBe('Classer les 3 opérations');
+    const retiree = membres()[0]!.getAttribute('data-membre')!;
+    await retirer();
+    expect(membres()[0]!.querySelector('.avant-apres')).toBeNull();
+    expect(t(bouton())).toBe('Classer les 2 opérations');
     await presser(bouton());
-    expect(fichier()).toBe(avant);
-    expect(t(document.querySelector('main'))).toMatch(/Il ne reste aucune opération à classer|Les données ont changé depuis la proposition/);
-    expect(message()).toBe('');
+    expect(message()).toBe('2 opérations classées dans « Divers ».');
+    expect(alive(projet().operations).filter((o) => o.state !== 'locked').map((o) => [o.id, o.state])).toEqual([[retiree, 'untreated']]);
+    expect(alive(projet().automations)).toHaveLength(0);
+    expect(ecrit(projet(), avant)).toEqual(ecrit(await parLeCoeur(avant, 'a', 'cat', [retiree], false), avant));
   });
 
-  it('[niveau 4] point 7 — 3 gestes pour garder l’automatisme sans semblable, 4 avec, les présentes classées du même geste', async () => {
+  it('[niveau 0] point 5 — des données changées depuis la proposition : rien n’est écrit, le message du cœur est montré', async () => {
+    // Une autre écriture, que l'écran n'a pas relue : la semblable a changé de montant, puis elle est déjà classée.
+    for (const [change, dit] of [[{ amount: -1 }, 'Les données ont changé depuis la proposition'], [{ state: 'locked' }, 'Il ne reste aucune opération à classer.']] as const) {
+      await ouvrirUnePharmacie();
+      await choisir(categorie('Santé'));
+      const autre = pharmacies().find((o) => o.id !== ouverte())!;
+      app.store.upsert('operations', { ...autre, ...change });
+      const avant = fichier();
+      await presser(bouton());
+      expect(fichier()).toBe(avant);
+      expect(t(document.querySelector('main'))).toContain(dit);
+      expect(message()).toBe('');
+    }
+  });
+
+  it('[niveau 2] point 5 — le message du cœur est montré même quand plus rien ne se propose', async () => {
+    await ouvrirInventees([['a', '2026-09-01', 'ACHAT ALPHA', 'DE: DUPONT'], ['b', '2026-09-02', 'REGLEMENT OMEGA', 'DE: DUPONT']]);
+    await ouvrirLaLigne('a');
+    await choisir('cat');
+    app.store.upsert('operations', { ...alive(projet().operations).find((o) => o.id === 'b')!, state: 'locked' });
+    await presser(bouton());
+    expect(t(document.querySelector('main'))).toContain('Il ne reste aucune opération à classer.');
+  });
+
+  it('[niveau 1] point 7 — 3 gestes pour garder l’automatisme sans semblable, 4 avec, les présentes classées du même geste', async () => {
     await ouvrirLeRestaurant(); // 1
     await choisir(categorie('Sorties')); // 2
     const n = alive(projet().automations).length;

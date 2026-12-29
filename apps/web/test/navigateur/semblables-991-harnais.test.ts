@@ -1,5 +1,5 @@
 /**
- * #991, point 8 — à 375 px, sur l'exemple : la proposition des semblables d'une opération, case cochée, puis celle de
+ * Harnais d'audit de #991, point 8 — à 375 px, sur l'exemple : la proposition des semblables d'une opération, case cochée, puis celle de
  * l'automatisme seul. Rien ne défile en largeur, aucun libellé ne recouvre son montant, et les cibles font au moins 44 px (C9, D55).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -59,7 +59,7 @@ describe.skipIf(!navigateur)('#991 · la proposition des semblables à 375 px', 
     await page.waitForSelector('main .semblables');
   };
 
-  it('[niveau 4] point 8 — la proposition, case cochée, puis l’automatisme seul', async () => {
+  it('[niveau 3] point 8 — la proposition, case cochée, puis l’automatisme seul', async () => {
     await page.click('main .ligne-groupe');
     await page.click('main .panneau-groupe .ouvrir-operation');
     await classer();
