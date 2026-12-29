@@ -1287,8 +1287,11 @@ class AppState {
     }
     this.lireLeCopilote();
     this.lireDates();
-    // Vidée de ses données, la base n'a plus d'accueil (#987, point 1).
-    if (this.view === 'accueil' && !hasUserData(this.ledger)) this.view = 'plan';
+    // Vidée de ses données, la base n'a plus d'accueil, ni à l'écran ni au retour : le Plan prend sa place (#987, point 1).
+    if (!hasUserData(this.ledger)) {
+      if (this.view === 'accueil') this.view = 'plan';
+      if (this.history.includes('accueil')) this.history = this.history.map((v) => (v === 'accueil' ? 'plan' : v));
+    }
   }
 
   /** Relit le copilote renseigné. Retiré, ou à une autre adresse, la conversation s'efface ; pas prêt, rien n'y ramène. */

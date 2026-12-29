@@ -66,7 +66,8 @@
       CapacitorApp.addListener('backButton', () => {
         // Verrouillée, l'application quitte l'écran sans rien perdre de ce qui était en cours (#906).
         if (app.verrouillee) void CapacitorApp.minimizeApp();
-        else if (!app.retourner()) CapacitorApp.exitApp();
+        // Sans donnée, pas d'accueil où remonter : la pile vide, le retour quitte (#987, point 2).
+        else if (!(app.porteDesDonnees ? app.retourner() : app.back())) CapacitorApp.exitApp();
       }).then((h) => (handle = h));
     });
     return () => handle?.remove();

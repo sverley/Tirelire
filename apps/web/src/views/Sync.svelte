@@ -570,7 +570,7 @@
   let dejaTenu = $state<{ id: string; nom: string } | undefined>(undefined);
   async function ouvrirLeTenu(id: string) {
     if (!(await app.ouvrirJeu(id).catch((err: unknown) => void (msg = texteDe(err))))) return;
-    app.switchTab('plan');
+    app.switchTab(app.racine);
   }
   /** La réponse de l'hôte est lue, par quelque voie que ce soit : tout suit d'un trait, ou rien n'a changé. */
   async function repondu(r: EntryReply, recues = 0) {
