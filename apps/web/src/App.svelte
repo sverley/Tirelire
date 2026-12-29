@@ -87,8 +87,11 @@
         const adresse = adresseDuLien(url);
         if (adresse !== undefined) app.banque.recevoir(adresse);
       }).then((h) => handles.push(h));
-      // Le retour au premier plan (#1011) : Android le dit ici, et la page le sait aussi par sa visibilité, ci-dessous.
-      CapacitorApp.addListener('appStateChange', revenir).then((h) => handles.push(h));
+      // Le premier et l'arrière-plan (#1011) : Android les dit ici, la page pouvant se croire encore visible quand elle quitte l'écran.
+      CapacitorApp.addListener('appStateChange', ({ isActive }) => {
+        app.banque.suivreAndroid(isActive);
+        if (isActive) revenir();
+      }).then((h) => handles.push(h));
       CapacitorApp.addListener('backButton', () => {
         // Verrouillée, l'application quitte l'écran sans rien perdre de ce qui était en cours (#906).
         if (app.verrouillee) void CapacitorApp.minimizeApp();

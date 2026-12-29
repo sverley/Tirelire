@@ -63,6 +63,8 @@ export class LaBanque {
   #ouverture: AbortController | undefined;
   /** L'écran Import montre un fichier, ou une lecture, qui n'est pas encore importé. */
   #apercu = false;
+  /** Android dit que l'application a quitté l'écran, quoi que la page dise encore de sa visibilité. */
+  #enArrierePlan = false;
   /** Ce qui se dit de la lecture à l'ouverture ; rien sans banque renseignée. */
   vue: BankOpeningView | undefined = $derived.by(() => (isNative && this.reglage ? bankOpeningView(this.#page.store, this.#page.ledger, todayISO(), Date.now()) : undefined));
 
@@ -91,6 +93,12 @@ export class LaBanque {
   suivreLApercu(ouvert: boolean): void {
     this.#apercu = ouvert;
     if (ouvert) this.arreterLOuverture();
+  }
+
+  /** Android dit si l'application est à l'écran : hors de lui, la lecture à l'ouverture s'arrête et aucune ne part. */
+  suivreAndroid(aLEcran: boolean): void {
+    this.#enArrierePlan = !aLEcran;
+    if (!aLEcran) this.arreterLOuverture();
   }
 
   /** La page se verrouille : la banque ne se lit plus, et rien ne s'ouvre. Un accord ou un retrait s'achève sans rien montrer. */
@@ -272,7 +280,7 @@ export class LaBanque {
    */
   async lireALOuverture(): Promise<void> {
     const { store, ledger, montree } = this.#page;
-    if (!isNative || !montree || document.hidden || this.enCours || this.#ouverture || this.#apercu || this.aImporter) return;
+    if (!isNative || !montree || document.hidden || this.#enArrierePlan || this.enCours || this.#ouverture || this.#apercu || this.aImporter) return;
     const plans = bankOpeningPlan(store, ledger, todayISO(), Date.now());
     this.relire(); // ce qui se dit dépend aussi du temps passé
     if (!plans.length) return;
