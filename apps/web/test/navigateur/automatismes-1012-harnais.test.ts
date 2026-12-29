@@ -1,4 +1,7 @@
-/** Test du codeur de #1012, point 6 (C9, D54) : l'écran Automatismes à 320 et 375 px. Motif et opérations inventés (D84). */
+/*
+ * Harnais d'audit de #1012 : point 6 du « Fait quand » (C9, D54), l'écran Automatismes à 320 et 375 px — la ligne
+ * « Navigateur » de l'issue. Motif et opérations inventés (D84).
+ */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -38,7 +41,7 @@ describe.skipIf(!navigateur)('#1012 · l’écran Automatismes à l’écran', (
     if (chemin) rmSync(join(chemin, '..'), { recursive: true, force: true });
   });
 
-  it.each([320, 375])('[niveau 4] C9 — à %i px, la liste puis le panneau du rang ouverts ne font ni défiler ni se recouvrir', async (largeur) => {
+  it.each([320, 375])('[niveau 1] C9 — à %i px, la liste puis le panneau du rang ouverts ne font ni défiler ni se recouvrir', async (largeur) => {
     const page = await nouvellePage(site, largeur);
     page.on('dialog', (d) => void d.accept());
     await page.goto(site.url, { waitUntil: 'networkidle0' });

@@ -1,31 +1,34 @@
-/** Tests du codeur de #1012 : la lecture des automatismes, le geste du rang et leurs commandes. Données inventées (D84). */
+/*
+ * Harnais d'audit de #1012 : la lecture des automatismes, le geste du rang et leurs commandes (points 1 à 3 et 5 du
+ * « Fait quand »). Données inventées (D84), sauf où l'exemple les porte (D108).
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
-  alive, automationsByRank, emptyLedger, exampleLedger, JOUR_DE_L_EXEMPLE, LedgerStore, LEDGER_KEYS, moveAutomation, normalizeLabel, readAutomations, writeEcriture,
+  alive, automationsByRank, emptyLedger, exampleLedger, JOUR_DE_L_EXEMPLE, LedgerStore, LEDGER_KEYS, moveAutomation, normalizeLabel, readAutomations, selectionEnClair, writeEcriture,
   type Automation, type Ledger, type Operation,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 
 const SQL = await initSqlJs();
 
-const op = (id: string, date: string, label: string, plus: Partial<Operation> = {}): Operation => ({ id, accountId: 'c', origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount: -1000, state: 'untreated', ...plus });
+const op = (id: string, date: string, label: string, plus: Partial<Operation> = {}): Operation => ({ id, accountId: 'acc-principal', origin: 'imported', date, label, normalizedLabel: normalizeLabel(label), amount: -1000, state: 'untreated', ...plus });
 const auto = (id: string, rank: string, motif: string, action: Automation['action'], plus: Partial<Automation> = {}): Automation => ({ id, rank, selection: { labelPattern: motif }, action, ...plus });
 
 function fabrique(automations: Automation[], operations: Operation[] = []): Ledger {
   const l = emptyLedger({ periodStartDay: 1 });
-  l.accounts.push({ id: 'c', name: 'Compte inventé', kind: 'principal', openingBalance: 0, openingDate: '2026-01-01' });
-  l.tirelires.push({ id: 't', name: 'Vie courante', accountId: 'c' } as never);
+  l.accounts.push({ id: 'acc-principal', name: 'Compte inventé', kind: 'principal', openingBalance: 0, openingDate: '2026-01-01' });
+  l.tirelires.push({ id: 't', name: 'Vie courante', placement: [], openingBalances: [], openingDate: '2026-01-01' } as never);
   l.categories.push({ id: 'courses', name: 'Courses', nature: 'expense', tirelireId: 't' }, { id: 'loisirs', name: 'Loisirs', nature: 'expense' });
   l.automations.push(...automations);
   l.operations.push(...operations);
   return l;
 }
 
-describe('[niveau 4] #1012 · la lecture', () => {
+describe('[niveau 2] #1012 · la lecture', () => {
   it('« Chaque automatisme se lit en clair » : rang, phrases, validité, ce qu’il pose', () => {
     const l = fabrique([
       auto('a', 'm', 'BOULANGERIE', { categoryId: 'courses', state: 'reconcile' }, { validFrom: '2026-01-01', validTo: '2026-12-31' }),
@@ -38,6 +41,25 @@ describe('[niveau 4] #1012 · la lecture', () => {
     expect(b!.selection).toContain('expression régulière « X{2} »');
     expect(b!.effect.replace(/\s/g, ' ')).toBe('en parts : catégorie « Loisirs », −5,00 € ; catégorie supprimée, 40 % ; tirelire « Vie courante », le reste · pas une dépense ponctuelle');
     expect(c!.effect).toBe('rien');
+  });
+
+  it('les validités d’un seul côté, distinctes des dates de la sélection ; la tirelire de l’action, la marque ponctuelle', () => {
+    const l = fabrique([
+      auto('a', 'm', 'ABC', { tirelireId: 't', oneOff: true, state: 'lock' }, { validFrom: '2026-02-01', selection: { labelPattern: 'ABC', dateTo: '2026-06-30' } }),
+      auto('b', 'h', 'ABC', { categoryId: 'loisirs', state: 'none' }, { validTo: '2026-03-31' }),
+      auto('c', 'd', 'ABC', { tirelireId: 'disparue' }),
+    ]);
+    const [a, b, c] = readAutomations(l);
+    expect([a!.validity, a!.selection, a!.effect]).toEqual(['Valable à partir du 01/02/2026', 'Le libellé contient « ABC » · jusqu’au 30/06/2026', 'tirelire « Vie courante » · dépense ponctuelle · Verrouiller']);
+    expect([b!.validity, b!.effect]).toEqual(['Valable jusqu’au 31/03/2026', 'catégorie « Loisirs » · Ne rien faire']);
+    expect([c!.validity, c!.effect, c!.name]).toEqual([undefined, 'tirelire supprimée', undefined]);
+  });
+
+  it('« A|B » se lit « A » ou « B » ; ce qui ne se dit pas ainsi reste cité tel quel', () => {
+    const lire = (labelPattern: string) => selectionEnClair({ labelPattern }, []).text;
+    expect(lire('AB|CD EF')).toBe('Le libellé contient « AB » ou « CD EF »');
+    expect(lire('AB\\|CD')).toBe('Le libellé contient « AB|CD »');
+    for (const motif of ['AB|', '|AB', '(AB|CD)', 'AB.*CD|EF']) expect(lire(motif)).toBe(`Le libellé répond à l’expression régulière « ${motif} »`);
   });
 
   it('« Avec les opérations qu’il classe » : classées, verrouillées, recouvertes ; un automatisme qui ne pose rien ne compte rien', () => {
@@ -53,7 +75,7 @@ describe('[niveau 4] #1012 · la lecture', () => {
     ]);
   });
 
-  it('sur l’exemple, chaque automatisme se lit sans expression régulière et la lecture n’écrit rien', () => {
+  it('[niveau 1] I10 · sur l’exemple, chaque automatisme se lit sans expression régulière et la lecture n’écrit rien', () => {
     const l = exampleLedger();
     const avant = JSON.stringify(l);
     const lus = readAutomations(l);
@@ -64,14 +86,14 @@ describe('[niveau 4] #1012 · la lecture', () => {
   });
 });
 
-describe('[niveau 4] #1012 · « Le rang se change »', () => {
+describe('[niveau 2] #1012 · « Le rang se change »', () => {
   const trois = (rangs: [string, string, string]) =>
     fabrique(
       [auto('a', rangs[0], 'ABC', { categoryId: 'courses' }), auto('b', rangs[1], 'ABC', { categoryId: 'loisirs' }), auto('c', rangs[2], 'ABC', { oneOff: true })],
       [op('1', '2026-02-01', 'ABC'), op('2', '2026-02-02', 'ABC', { state: 'locked' })],
     );
 
-  it('aperçu puis écriture de ce qu’il montre, une seule clé récrite', () => {
+  it('[niveau 0] I10, D22 · aperçu sans écrire, puis l’écriture de ce qu’il montre ; une seule clé récrite, les verrouillées intactes', () => {
     const l = trois(['m', 'h', 'd']);
     const avant = JSON.stringify(l);
     const r = moveAutomation(l, 'b', 1);
@@ -84,6 +106,28 @@ describe('[niveau 4] #1012 · « Le rang se change »', () => {
     expect(automationsByRank({ ...l, automations: l.automations.map((a) => r.ecriture.automations!.find((x) => x.id === a.id) ?? a) }).map((a) => a.id)).toEqual(['b', 'a', 'c']);
   });
 
+  it('[niveau 0] D22 · deux automatismes à chacun sa chose, l’opération garde ce que le nouveau rang donne ; un aperçu vide écrit quand même le rang', async () => {
+    const l = fabrique(
+      [auto('a', 'm', 'ABC', { categoryId: 'courses' }), auto('b', 'h', 'ABC', { oneOff: true }), auto('c', 'd', 'ZZZ', { state: 'lock' })],
+      [op('1', '2026-02-01', 'ABC'), op('2', '2026-02-02', 'ABC', { state: 'locked' })],
+    );
+    const s = await LedgerStore.create({ sqlJs: SQL });
+    for (const k of LEDGER_KEYS) for (const row of l[k]) s.upsert(k, row as never);
+    const poser = (id: string, rang: number) => {
+      const r = moveAutomation(s.load(), id, rang);
+      if (!r.ok) throw new Error(r.message);
+      writeEcriture(s, r.ecriture);
+      return r;
+    };
+    poser('b', 1);
+    const [une, deux] = ['1', '2'].map((id) => s.load().operations.find((o) => o.id === id)!);
+    expect([une!.oneOff, s.load().subOperations.filter((x) => x.operationId === '1' && !x.deletedAt).map((x) => x.categoryId)]).toEqual([true, ['courses']]);
+    expect([deux!.state, deux!.oneOff, s.load().subOperations.filter((x) => x.operationId === '2')]).toEqual(['locked', undefined, []]);
+    const vide = poser('c', 1);
+    expect(vide.changes).toEqual([]);
+    expect(automationsByRank(s.load()).map((a) => a.id)).toEqual(['c', 'b', 'a']);
+  });
+
   it('le même rang ne s’écrit pas ; inconnu ou hors bornes : refusé', () => {
     const l = trois(['m', 'h', 'd']);
     const meme = moveAutomation(l, 'a', 1);
@@ -92,7 +136,7 @@ describe('[niveau 4] #1012 · « Le rang se change »', () => {
     for (const [id, rang] of [['z', 1], ['a', 0], ['a', 4], ['a', 1.5]] as const) expect(moveAutomation(l, id, rang).ok).toBe(false);
   });
 
-  it('des clés égales : la liste demandée est obtenue, avec le moins d’écritures', () => {
+  it('des clés égales : la liste demandée est obtenue', () => {
     for (const rangs of [['h', 'h', 'h'], ['m', 'h', 'h'], ['h', 'h', 'd']] as Array<[string, string, string]>) {
       const l = trois(rangs);
       const ids = automationsByRank(l).map((a) => a.id);
@@ -104,13 +148,48 @@ describe('[niveau 4] #1012 · « Le rang se change »', () => {
           voulu.splice(rang - 1, 0, id);
           const apres = l.automations.map((a) => r.ecriture.automations!.find((x) => x.id === a.id) ?? a);
           expect(automationsByRank({ ...l, automations: apres }).map((a) => a.id), `${rangs} ${id} ${rang}`).toEqual(voulu);
-          expect(r.ecriture.automations!.length).toBeLessThan(3);
         }
     }
   });
+
+  it('des clés égales : « ce qu’il faut […] et rien de plus » — aucune clé récrite dont la liste se passerait', () => {
+    const superflues: string[] = [];
+    for (const rangs of [['h', 'h', 'h'], ['m', 'h', 'h'], ['h', 'h', 'd']] as Array<[string, string, string]>) {
+      const l = trois(rangs);
+      const ids = automationsByRank(l).map((a) => a.id);
+      for (const id of ids)
+        for (let rang = 1; rang <= 3; rang++) {
+          const r = moveAutomation(l, id, rang);
+          if (!r.ok || r.message) continue;
+          const ecrits = r.ecriture.automations!;
+          const liste = (sauf?: string) => automationsByRank({ ...l, automations: l.automations.map((a) => ecrits.find((x) => x.id === a.id && x.id !== sauf) ?? a) }).map((a) => a.id).join();
+          for (const e of ecrits) if (liste(e.id) === liste()) superflues.push(`${rangs} : ${id} au rang ${rang}, la clé de ${e.id}`);
+        }
+    }
+    expect(superflues).toEqual([]);
+  });
+
+  it('[niveau 1] I8 · deux appareils déplacent chacun un automatisme, se synchronisent et lisent la même liste', async () => {
+    const l = fabrique([auto('a', 'p', 'ABC', { categoryId: 'courses' }), auto('b', 'm', 'DEF', { categoryId: 'courses' }), auto('c', 'h', 'GHI', { categoryId: 'courses' }), auto('d', 'd', 'JKL', { categoryId: 'courses' })]);
+    const un = await LedgerStore.create({ sqlJs: SQL, siteId: 'un' });
+    for (const k of LEDGER_KEYS) for (const row of l[k]) un.upsert(k, row as never);
+    const deux = await LedgerStore.create({ sqlJs: SQL, bytes: un.export(), siteId: 'deux' });
+    deux.takeSite('deux');
+    // Les deux vont au même rang : leurs clés peuvent s'égaler, l'identifiant départage (D31).
+    for (const [s, id] of [[un, 'c'], [deux, 'd']] as const) {
+      const r = moveAutomation(s.load(), id, 1);
+      if (!r.ok) throw new Error(r.message);
+      writeEcriture(s, r.ecriture);
+    }
+    for (const [de, vers] of [[un, deux], [deux, un]] as const) vers.receive(de.rowsNewerThan(vers.getKnowledge()), { senderKnowledge: de.getKnowledge(), learn: de.getKnowledge() });
+    const liste = (s: LedgerStore) => automationsByRank(s.load()).map((a) => a.id);
+    expect(liste(un)).toEqual(liste(deux));
+    expect(liste(un).slice(0, 2).sort()).toEqual(['c', 'd']);
+    expect(liste(un).slice(2)).toEqual(['a', 'b']);
+  });
 });
 
-describe('[niveau 4] #1012 · « La ligne de commande »', () => {
+describe('[niveau 1] I12 · #1012 · « La ligne de commande »', () => {
   it('rend les phrases, les nombres et l’aperçu de l’écran, et n’écrit qu’une fois validée', async () => {
     const s = await LedgerStore.create({ sqlJs: SQL });
     const l = exampleLedger();
