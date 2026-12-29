@@ -3,7 +3,7 @@
 // Tests du codeur retenus et complétés par l'auditeur. Les numéros sont ceux du « Fait quand ». Android et la banque sont simulés, tout y est inventé (D84).
 import { describe, expect, it } from 'vitest';
 import { app, allerA, attendre, codeDeSecours, donnerLeCode, pause, presser, projet, rendu, t, tous } from './ecran';
-import { accepte, applicationNeuve, arrive, avancer, finie, JOUR, libelles, lireSurUnGeste, lus, montrer, revenir } from './banque-1011-essai';
+import { accepte, androidDit, applicationNeuve, arrive, avancer, finie, JOUR, libelles, lireSurUnGeste, lus, montrer, revenir } from './banque-1011-essai';
 import { allerALaBanque, APP, banque, bouton, CODE, geste, ici, natifs, op, ouvrir, parLaPage, pret, retenue, rouvrirLApplication } from './banque-1004';
 
 /** Sans l'accord à part, rien ne part à l'ouverture ; `accord` : le témoin rouge. */
@@ -205,6 +205,22 @@ describe('[niveau 0] I7 · #1011 · à l’ouverture, rien ne part vers la banqu
     for (const s of secrets) for (const ou of [garde, document.documentElement.outerHTML]) expect(ou.includes(s)).toBe(false);
     const octets = Buffer.from(await app.exportBytes()).toString('latin1');
     for (const s of [...secrets, 'banque-ouverture']) expect(octets.includes(s)).toBe(false);
+  });
+
+  it('5. Android dit que l’application passe à l’arrière-plan, la page se croyant encore visible : rien ne part, et ce qui se lisait s’arrête', async () => {
+    await accepte();
+    arrive();
+    await androidDit(false);
+    await pause(60);
+    expect(lus()).toBe(1);
+    const lacher = retenue();
+    await androidDit(true);
+    await attendre(() => lus() === 2, 'la requête, au retour');
+    await androidDit(false);
+    expect(app.banque.litALOuverture).toBe(false);
+    lacher();
+    await pause(60);
+    expect(libelles()).not.toContain('ARRIVEE INVENTEE');
   });
 
   it('19. dans la webapp, rien ne se propose ni ne part, l’accord s’y trouvât-il', async () => {
