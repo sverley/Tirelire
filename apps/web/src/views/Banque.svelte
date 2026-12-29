@@ -1,10 +1,10 @@
 <script lang="ts">
   /**
    * Lire la banque depuis l'APK (D109, #1004) : mettre en place, accepter, donner l'accord, rattacher, renouveler et
-   * retirer. Aucune requête ne part sans un geste, et l'écran ne remontre ni la clé, ni une session, ni une adresse reçue.
+   * retirer ; accepter aussi, ou couper, la lecture à l'ouverture (#1011). Ici, aucune requête ne part sans un geste, et l'écran ne remontre ni la clé, ni une session, ni une adresse reçue.
    */
   import {
-    acceptBank, alive, bankAccessEnded, bankAccessEndsSoon, bankAppIdFromFileName, bankRedirectProblem, bankSkippedText, bankWarning, filterBanks,
+    acceptBank, alive, BANK_OPENING_TERMS, bankAccessEnded, bankAccessEndsSoon, bankAppIdFromFileName, bankRedirectProblem, bankSkippedText, bankWarning, filterBanks,
     linkBankAccount, readBankKey, saveBankApp,
     type Bank, type BankName, type ListedBank,
   } from '@tirelire/core';
@@ -19,6 +19,7 @@
   const reglage = $derived(app.banque.reglage);
   const accepte = $derived(!!reglage?.accepted);
   const enCours = $derived(app.banque.enCours);
+  const ouverture = $derived(app.banque.vue);
   const comptes = $derived(alive(app.ledger.accounts));
   const meme = (a: BankName, b: BankName) => a.name === b.name && a.country === b.country;
 
@@ -69,6 +70,7 @@
     msg = erreur = '';
     const gardee = reglage && identifiant.trim().toLowerCase() === reglage.appId ? reglage.key : '';
     if (!cle && !gardee) return void (refus = { champ: 'key', message: 'Choisissez le fichier .pem de cette application.' });
+    app.banque.arreterLOuverture();
     const r = saveBankApp(app.store, { appId: identifiant, key: cle || gardee, redirectUrl: adresse });
     refus = r.ok ? undefined : { champ: r.field, message: r.message };
     if (!r.ok) return;
@@ -137,6 +139,7 @@
   // --- Rattacher ----------------------------------------------------------------
   function rattacher(b: Bank, key: string, e: Event) {
     const select = e.target as HTMLSelectElement;
+    app.banque.arreterLOuverture();
     const probleme = linkBankAccount(app.store, app.ledger, b, key, select.value);
     msg = erreur = '';
     if (probleme) {
@@ -146,6 +149,10 @@
     }
     void geste(async () => ((await app.garderLaBanque()) ? '' : REFUS));
   }
+  // --- Lire à l'ouverture (#1011) ----------------------------------------------
+  const lireALOuverture = () => geste(async () => ((await app.banque.accepterLOuverture()) ? 'C’est accepté : Tirelire lira la banque à son ouverture.' : REFUS));
+  const nePlusLire = () => geste(async () => ((await app.banque.couperLOuverture()) ? 'C’est coupé : Tirelire ne lira la banque que sur un geste de vous.' : REFUS));
+
   const lie = (b: Bank, key: string) => comptes.find((a) => a.id === b.links[key])?.id ?? '';
 
   // --- Retirer ------------------------------------------------------------------
@@ -322,6 +329,25 @@
     {#if reglage.banks.length}
       <h2>Lire</h2>
       <LireLaBanque />
+      {#if ouverture && (ouverture.on || ouverture.offered || ouverture.last.length)}
+        <h2>Lire la banque à l’ouverture de Tirelire</h2>
+        <div class="card" data-lecture-a-l-ouverture>
+          {#if app.banque.litALOuverture}
+            <p role="status" style="margin-top:0">Tirelire lit la banque en ce moment. Vous pouvez continuer à vous en servir.</p>
+            <div class="actions"><button class="btn" onclick={() => app.banque.arreterLOuverture()}>Arrêter cette lecture</button></div>
+          {/if}
+          {#each ouverture.last as ligne, i (i)}{#if !app.banque.litALOuverture || i < ouverture.last.length - 1}<p class="small" style="margin-top:0">{ligne}</p>{/if}{/each}
+          {#if ouverture.on}
+            {#if ouverture.next && !app.banque.litALOuverture}<p class="small">{ouverture.next}</p>{/if}
+            {#if ouverture.waiting.length}<p class="small">À lire d’abord par « Lire la banque », ci-dessus, pour vérifier avant d’importer : {ouverture.waiting.join(', ')}. Tirelire les lira ensuite de lui-même.</p>{/if}
+            <div class="actions" style="margin-bottom:0"><button class="btn" onclick={nePlusLire}>Ne plus lire à l’ouverture</button></div>
+          {:else if ouverture.offered}
+            <ul class="small">{#each BANK_OPENING_TERMS as ligne (ligne)}<li>{ligne}</li>{/each}</ul>
+            {#if ouverture.waiting.length}<p class="small">La première lecture d’un compte reste un geste, avec son aperçu. Elle reste à faire pour : {ouverture.waiting.join(', ')}.</p>{/if}
+            <div class="actions" style="margin-bottom:0"><button class="btn" onclick={lireALOuverture}>Lire la banque à l’ouverture</button></div>
+          {/if}
+        </div>
+      {/if}
     {/if}
 
     <h2>{reglage.banks.length ? 'Ajouter une banque' : 'Choisir votre banque'}</h2>
