@@ -1961,6 +1961,7 @@ class AppState {
       this.opened?.oublierLEnregistre(); // si l'ouverture qui suit échoue, l'écran garde ces données : elles s'enregistrent de nouveau
       return this.ouvrirLeDepot();
     });
+    this.banque.effacer();
   }
 
   /** Écrit aussitôt ce qui attendait de l'être, avant de recharger la page (#142) ; faux si le navigateur le refuse (#594). Un remplacement en cours s'achève d'abord. */

@@ -21,8 +21,11 @@ export const BANK_SERVICE = 'https://api.enablebanking.com';
 /** Clé, dans l'état de l'instance, de ce qui concerne la banque. */
 const CLE_BANQUE = 'banque';
 
-/** Clé, dans l'état de l'instance, de l'empreinte de la dernière adresse de retour servie (#1004) : jamais l'adresse. */
+/** Clé, dans l'état de l'instance, des empreintes des dernières adresses de retour servies (#1004) : jamais une adresse. */
 const CLE_RETOUR_SERVI = 'banque-retour';
+
+/** Combien d'empreintes se gardent, la plus ancienne partant la première. */
+const RETOURS_GARDES = 20;
 
 // ── Ce qui se garde ───────────────────────────────────────────────────────────────────────────
 
@@ -68,7 +71,7 @@ export interface BankSettings {
   /** La clé privée, PKCS#8, en base64url. */
   key: string;
   redirectUrl: string;
-  /** L'utilisateur a accepté ce que dit `bankWarning` ; la ligne de commande, elle, fait valider chaque envoi. */
+  /** L'utilisateur a accepté ce que dit `bankWarning`, pour le site de cette adresse de retour ; la ligne de commande, elle, fait valider chaque envoi. */
   accepted?: true;
   request?: BankRequest;
   banks: Bank[];
@@ -191,7 +194,7 @@ export function bankRedirectProblem(address: string): string | undefined {
 
 export type BankSaved = { ok: true } | { ok: false; field: 'appId' | 'redirectUrl'; message: string };
 
-/** Garde l'application déclarée. Une autre application ne remplace pas la première tant qu'une banque tient par elle : ses accords ne servent qu'à elle. */
+/** Garde l'application déclarée. L'acceptation ne vaut que pour le site de retour qu'elle a nommé : un autre la redemande. Une autre application ne remplace pas la première tant qu'une banque tient par elle : ses accords ne servent qu'à elle. */
 export function saveBankApp(store: LedgerStore, asked: { appId: string; key: string; redirectUrl: string }): BankSaved {
   const appId = bankAppIdFromFileName(asked.appId);
   if (!appId || appId.length !== asked.appId.trim().length)
@@ -202,7 +205,7 @@ export function saveBankApp(store: LedgerStore, asked: { appId: string; key: str
   const avant = readBanking(store);
   const meme = avant?.appId === appId;
   if (avant?.banks.length && !meme) return { ok: false, field: 'appId', message: 'Une autre application est renseignée, et des banques ont donné leur accord par elle : retirez-les d’abord.' };
-  garder(store, { appId, key: asked.key, redirectUrl, ...(meme && avant.accepted ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
+  garder(store, { appId, key: asked.key, redirectUrl, ...(meme && avant.accepted && new URL(avant.redirectUrl).host === new URL(redirectUrl).host ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
   return { ok: true };
 }
 
@@ -468,14 +471,25 @@ export function readBankReturn(store: LedgerStore, address: string): BankReturn 
 
 const empreinteDuRetour = async (address: string): Promise<string> => toBase64Url(new Uint8Array(await subtil().digest('SHA-256', new TextEncoder().encode(address.trim()))));
 
-/** Cette adresse de retour a-t-elle déjà servi (#1004) ? Android redonne le lien qui a ouvert l'application. */
+function retoursServis(store: LedgerStore): string[] {
+  try {
+    const lu: unknown = JSON.parse(store.getLocal(CLE_RETOUR_SERVI) ?? '[]');
+    return Array.isArray(lu) ? lu.filter((x) => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Cette adresse de retour a-t-elle déjà servi (#1004) ? Android redonne le lien qui a ouvert l'application, même si d'autres l'ont suivi. */
 export async function bankReturnServed(store: LedgerStore, address: string): Promise<boolean> {
-  return store.getLocal(CLE_RETOUR_SERVI) === (await empreinteDuRetour(address));
+  const empreinte = await empreinteDuRetour(address);
+  return retoursServis(store).includes(empreinte);
 }
 
 /** Retient que cette adresse de retour a servi, par son empreinte seule. */
 export async function markBankReturnServed(store: LedgerStore, address: string): Promise<void> {
-  store.setLocal(CLE_RETOUR_SERVI, await empreinteDuRetour(address));
+  const empreinte = await empreinteDuRetour(address);
+  store.setLocal(CLE_RETOUR_SERVI, JSON.stringify([...retoursServis(store).filter((x) => x !== empreinte), empreinte].slice(-RETOURS_GARDES)));
 }
 
 /** Un compte tel que la session le rend. Son nom dit ce que la banque en dit : le titulaire, puis le produit. */

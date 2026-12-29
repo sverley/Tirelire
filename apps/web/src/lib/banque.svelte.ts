@@ -83,6 +83,21 @@ export class LaBanque {
     this.aImporter = undefined;
   }
 
+  /** « Tout effacer » : une adresse reçue et celles qui ont servi s'en vont aussi. */
+  effacer(): void {
+    this.oublier();
+    this.#recue = undefined;
+    this.#servies.clear();
+  }
+
+  /** Le retour montré, ou reçu, ne sert plus : si Android redonne son adresse, elle ne dira rien. */
+  async #clore(store: LedgerStore, adresse = this.#recue): Promise<void> {
+    const closes = new Set([this.#recue, adresse].filter((a) => a !== undefined));
+    this.retour = this.#recue = undefined;
+    for (const a of closes) this.#servies.add(a);
+    for (const a of closes) await markBankReturnServed(store, a);
+  }
+
   /** La seule façon de faire partir une requête : un geste à la fois, dans l'APK, une fois l'avertissement accepté. */
   async #demander<T>(quoi: Echange, faire: (store: LedgerStore, sending: BankSending) => Promise<T>): Promise<T> {
     if (this.enCours) throw new Error('Une demande à la banque est déjà en cours.');
@@ -108,9 +123,9 @@ export class LaBanque {
   async demanderLAccord(bank: BankName): Promise<void> {
     await this.#demander('demande', async (store, sending) => {
       const { url } = await requestBankAccess(store, bank, sending);
+      await this.#clore(store); // il répondait à la demande que celle-ci remplace
       if (!(await this.#page.garderLaBanque())) throw new Error(`${REFUS_D_ENREGISTRER} La page de la banque ne s’est pas ouverte.`);
       sending.signal?.throwIfAborted();
-      this.retour = undefined;
       ouvrirDansLeNavigateur(url);
     });
   }
@@ -119,9 +134,7 @@ export class LaBanque {
   async finirLAccord(adresse: string): Promise<{ bank: Bank; replaced?: Bank; garde: boolean }> {
     return this.#demander('accord', async (store, sending) => {
       const servir = async () => {
-        this.retour = this.#recue = undefined;
-        this.#servies.add(adresse);
-        await markBankReturnServed(store, adresse);
+        await this.#clore(store, adresse);
         return this.#page.garderLaBanque();
       };
       try {
@@ -143,10 +156,8 @@ export class LaBanque {
 
   async ecarterLeRetour(): Promise<void> {
     const recue = this.#recue;
-    this.retour = this.#recue = undefined;
+    await this.#clore(this.#page.store);
     if (recue === undefined) return;
-    this.#servies.add(recue);
-    await markBankReturnServed(this.#page.store, recue);
     await this.#page.garderLaBanque();
   }
 
@@ -202,17 +213,22 @@ export class LaBanque {
     });
   }
 
-  /** Retire une banque, ou tout. Interrompu ou hors ligne, tout s'efface quand même de l'appareil. */
+  /** Retire une banque, ou tout. Interrompu, hors ligne, ou l'avertissement pas accepté — rien ne part alors —, tout s'efface quand même de l'appareil. */
   async retirer(bank: BankName | 'all'): Promise<{ stillOpen: Array<BankName & { failure: BankFailure }>; garde: boolean }> {
     const { store } = this.#page;
     const faire = async (sending: BankSending) => {
       const retrait = removeBank(store, bank, sending);
       this.retrait = retrait.catch(() => undefined);
       const { stillOpen } = await retrait;
-      this.retour = this.#recue = undefined;
+      // Le retour d'une autre banque attend toujours : sa demande est restée.
+      if (bank === 'all') this.retour = this.#recue = undefined;
+      else if (!readBanking(store)?.request) await this.#clore(store);
       return { stillOpen, garde: await this.#page.garderLaBanque() };
     };
-    // Sans accord donné, rien ne part : il n'y a qu'à effacer.
-    return readBanking(store)?.banks.length ? this.#demander('retrait', (_store, sending) => faire(sending)) : faire({ fetch: appelDeLaBanque });
+    const s = readBanking(store);
+    if (s?.accepted && s.banks.length) return this.#demander('retrait', (_store, sending) => faire(sending));
+    const rienNePart = new AbortController();
+    rienNePart.abort();
+    return faire({ signal: rienNePart.signal, fetch: appelDeLaBanque });
   }
 }

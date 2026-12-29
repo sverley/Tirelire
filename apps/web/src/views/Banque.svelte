@@ -153,9 +153,10 @@
   async function retirer(quoi: BankName | 'all') {
     const tout = quoi === 'all';
     const visees = (reglage?.banks ?? []).filter((b) => tout || meme(b, quoi));
-    const demande = visees.length ? 'La fin de l’accord sera demandée à Enable Banking, puis ' : '';
+    const demande = visees.length && accepte ? 'La fin de l’accord sera demandée à Enable Banking, puis ' : '';
     const efface = tout ? 'la clé, l’identifiant, les accords, les comptes rattachés et votre acceptation seront effacés de cet appareil.' : 'son accord, ses comptes et leurs liens seront effacés de cet appareil.';
     if (!confirm(`Retirer ${tout ? 'tout ce qui concerne la banque' : `« ${quoi.name} »`} ? ${demande}${efface} Les opérations déjà importées restent.`)) return;
+    const demandee = accepte;
     await geste(async () => {
       const { stillOpen, garde } = await app.banque.retirer(quoi);
       if (tout && !app.banque.reglage) {
@@ -167,7 +168,7 @@
       collee = '';
       return [
         !garde ? REFUS_D_EFFACER : tout && app.banque.reglage ? 'Ce qui était là est retiré ; ce qui a été renseigné entre-temps reste.' : 'C’est effacé de cet appareil. Les opérations importées restent.',
-        ...(stillOpen.length ? [`L’accord reste à retirer chez Enable Banking ou à la banque (${nommer(stillOpen)}) : ${stillOpen[0]!.failure.message}`] : []),
+        ...(stillOpen.length ? [`L’accord reste à retirer chez Enable Banking ou à la banque (${nommer(stillOpen)})${demandee ? ` : ${stillOpen[0]!.failure.message}` : '.'}`] : []),
       ].join(' ');
     });
   }
