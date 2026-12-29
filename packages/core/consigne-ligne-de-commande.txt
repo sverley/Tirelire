@@ -27,10 +27,12 @@ ou une invitation.
 Dis-le à l'utilisateur avant de lire un fichier réel :
 
 - la commande lit le fichier sur la machine où elle tourne, et ne fait partir aucune requête d'elle-même ;
-  quatre commandes sortent, et seulement validées. Vers le relais : `synchroniser`, `arreter-relais --effacer`, qui ne porte
+  neuf commandes sortent, et seulement validées. Vers le relais : `synchroniser`, `arreter-relais --effacer`, qui ne porte
   aucune donnée du fichier, mais dépose, s'il en reste, l'annonce chiffrée d'une clé remplacée, et
   `inviter`, seulement par un relais : elle y dépose d'abord les données,
-  chiffrées. Vers l'adresse du copilote que l'utilisateur a renseignée : `essayer-copilote`, sans aucune donnée ;
+  chiffrées. Vers l'adresse du copilote que l'utilisateur a renseignée : `essayer-copilote`, sans aucune donnée.
+  Vers Enable Banking, à `https://api.enablebanking.com`, sans aucune donnée du fichier : `banques`, `demander-accord`,
+  `terminer-accord`, `lire-banque` et `retirer-banque` ;
 - mais ce que tu lis de sa sortie, ton client l'envoie à ton fournisseur, sauf si tu tournes toi-même sur la
   machine ;
 - et un environnement cloud garde les fichiers dans son conteneur le temps de la session.
@@ -191,7 +193,7 @@ Dis-le à l'utilisateur. Tout passe alors par la conversation :
 ### Ce que tu ne demandes ni ne lis jamais
 
 - Le code de secours, la passkey, une clé, ni ce qui décrit l'instance (`.instance.json`), qui garde la clé du jeu, celle
-  d'un copilote renseigné ici et ton identité : ni `cat`, ni `head`, ni recherche dedans. Tu n'as besoin d'aucun.
+  d'un copilote renseigné ici, celle des banques et ton identité : ni `cat`, ni `head`, ni recherche dedans. Tu n'as besoin d'aucun.
 - L'invitation, la demande et la réponse **de ce parcours** peuvent passer par la conversation : elle garde alors le nom de
   l'appareil et l'adresse du relais, mais aucune donnée des comptes, ni rien qui ouvre.
 - Les textes qui font entrer un **autre appareil** — l'invitation qu'écrit `inviter`, la demande de cet appareil, la réponse qu'écrit
@@ -307,6 +309,40 @@ Rien ne tourne en arrière-plan : pour voir si l'autre appareil est arrivé, ou 
 - Le paquet reste la voie sans relais (« Le retour à l'application »).
 - Dans un environnement cloud, le réseau peut refuser l'adresse du relais : dis-le à l'utilisateur, et passe
   par un paquet.
+
+## Lire la banque
+
+`lire-banque` prend les opérations à la banque elle-même, par le service Enable Banking, sans fichier à télécharger. Ce n'est
+pas synchroniser, qui relie les appareils. C'est une voie avancée, jamais la seule : l'import d'un relevé reste là pour s'en
+passer, et se propose d'abord à qui n'a rien renseigné.
+
+### Ce qui revient à l'utilisateur
+
+- Il déclare lui-même son application chez Enable Banking, y lie ses comptes, et choisit sa banque ; ne la choisis ni ne la
+  devines jamais. Dis-lui de lire d'abord les conditions du service.
+- Il pose **lui-même** le fichier `.pem` de sa clé hors du dossier du programme, et te dit son chemin. Ne demande jamais la clé,
+  ne lis ni n'affiche ce fichier, et ne la laisse pas coller dans la conversation ; s'il le fait quand même, ne la recopie
+  nulle part, et dis-lui que la conversation la garde, et qu'il lui en faut une autre.
+- Il ouvre lui-même la page de sa banque, et y donne son accord. L'adresse où le navigateur revient peut passer par la
+  conversation : elle porte un code, que rien n'ouvre sans la clé.
+- Ce que tu lis des opérations va à ton fournisseur : dis-le-lui avant la première lecture.
+
+### Dans l'ordre
+
+1. `renseigner-banque`, avec `--fichier-cle` et `--adresse-retour`. Dis-lui que le `.pem` peut ensuite être supprimé.
+2. `banques`, puis `demander-accord` et `terminer-accord`. Un accord fini se renouvelle de même.
+3. `banque` montre les comptes ; demande-lui à quel compte de Tirelire rattacher chacun, et fais-le par `rattacher-compte`.
+4. `lire-banque` écrit ce qu'elle lit dans un fichier, en clair ; `importer --releve` le prend ensuite comme un relevé, avec la
+   même proposition à montrer et les mêmes doublons probables. Dis-lui que ce fichier peut ensuite être supprimé.
+5. `retirer-banque`, seulement s'il le demande.
+
+Montre-lui chaque proposition — ce qui partira, vers où, qui le lira — et attends sa réponse, à chaque fois, à chaque lecture :
+un accord d'hier ne vaut pas pour celle d'aujourd'hui. Les banques limitent souvent les lectures à quelques-unes par jour :
+n'en relance pas une sans raison. Un compte dont la lecture n'aboutit pas n'est pas dans le fichier : redis pourquoi, dans les
+mots rendus.
+
+Dans un environnement cloud, le réseau peut refuser l'adresse, et la clé n'a rien à y faire : propose à l'utilisateur
+l'import d'un relevé.
 
 ## Essayer un copilote
 

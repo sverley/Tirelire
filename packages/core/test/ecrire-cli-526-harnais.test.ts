@@ -111,11 +111,13 @@ describe('[niveau 1] #526 · 1 à 4. Proposer, puis écrire ce qui est validé',
     const sortent = COMMANDES.filter((c) => c.sort).map((c) => c.nom);
     // `arreter-relais` sort aussi, avec --effacer, sans rien écrire dans le fichier (#913).
     // `inviter` aussi, dans un groupe qui a un relais (#941).
-    expect(sortent).toEqual(['inviter', 'synchroniser', 'arreter-relais', 'essayer-copilote']);
+    // Cinq vers Enable Banking, sans jamais écrire dans le fichier (#1000).
+    const versLaBanque = ['banques', 'demander-accord', 'terminer-accord', 'lire-banque', 'retirer-banque'];
+    expect(sortent).toEqual(['inviter', 'synchroniser', 'arreter-relais', 'essayer-copilote', ...versLaBanque]);
     for (const n of sortent) expect(ecrivent).not.toContain(n);
     expect(texte.match(/  Écrit dans le fichier : oui/g)?.length).toBe(ecrivent.length + 1);
-    expect(texte.match(/  Écrit dans le fichier : jamais/g)?.length).toBe(1);
-    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - 2);
+    expect(texte.match(/  Écrit dans le fichier : jamais/g)?.length).toBe(1 + versLaBanque.length);
+    expect(texte.match(/  Écrit dans le fichier : non/g)?.length).toBe(COMMANDES.length - ecrivent.length - 2 - versLaBanque.length);
     expect(texte).toContain('--valider <proposition>');
   });
 

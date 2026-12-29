@@ -6,6 +6,7 @@
  * part sans accord pour l'adresse appelée (I7) : `sendToCopilot` le vérifie, et tout envoi passe par elle.
  */
 import { addressProblem, isThisMachine, REFUS_IPV6 } from './adresse.js';
+import { sansLaCle, valeurSansLaCle } from './secret-masque.js';
 import type { InstanceState, LedgerStore } from './store.js';
 
 /** Clé, dans l'état de l'instance, du réglage du copilote. */
@@ -203,29 +204,6 @@ export interface CopilotFailure extends CopilotTrial {
 }
 
 const LONGUEUR_DU_MESSAGE = 300;
-
-/** Une clé plus courte est un mot de passe de façade (« x », « ollama ») : elle ne se masque que seule, sinon elle rongerait les mots. */
-const CLE_ENTIERE = 8;
-
-/** Un texte du service, la clé masquée sous toutes ses formes. */
-function sansLaCle(texte: string, key: string | undefined): string {
-  if (!key) return texte;
-  const formes = new Set([key, encodeURIComponent(key), JSON.stringify(key).slice(1, -1), key.replaceAll('/', '\\/')]);
-  let masque = texte;
-  for (const f of formes) {
-    const motif = f.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    masque = masque.replace(new RegExp(key.length < CLE_ENTIERE ? `(?<![\\p{L}\\p{N}_-])${motif}(?![\\p{L}\\p{N}_-])` : motif, 'giu'), '•••');
-  }
-  return masque;
-}
-
-/** Une valeur du service, la clé masquée dans chacun de ses textes. */
-function valeurSansLaCle(v: unknown, key: string | undefined): unknown {
-  if (typeof v === 'string') return sansLaCle(v, key);
-  if (Array.isArray(v)) return v.map((x) => valeurSansLaCle(x, key));
-  const o = objet(v);
-  return o ? Object.fromEntries(Object.entries(o).map(([k, x]) => [sansLaCle(k, key), valeurSansLaCle(x, key)])) : v;
-}
 
 /** Le message d'un service, prêt à s'afficher : la clé masquée avant toute coupe, sans caractère invisible, coupé s'il est long. */
 function direDuService(brut: string, key: string | undefined): string | undefined {

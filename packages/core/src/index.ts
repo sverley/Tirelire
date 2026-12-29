@@ -94,6 +94,7 @@ export * from './sauvegarde.js';
 export { direLaissees, MESSAGE_PROTEGEE } from './protection.js';
 export * from './adresse.js';
 export * from './copilote.js';
+export * from './banque.js';
 export * from './ecran-reglages.js';
 export * from './budget-json.js';
 export * from './retours-virement.js';
