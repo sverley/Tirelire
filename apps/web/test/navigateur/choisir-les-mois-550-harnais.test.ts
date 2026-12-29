@@ -10,7 +10,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore, MONTHS_FR, emptyLedger, euros, normalizeLabel, type Ledger } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, toutesLesOperations } from '../harnais.js';
 
 const SQL = await initSqlJs();
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
@@ -107,6 +107,7 @@ describe.skipIf(!navigateur)('[niveau 1] #550 · 7. le champ « Mois » déplié
   });
   it('le panneau d’un flux proposé', async () => {
     await allerÀ(page, 'Opérations');
+    await toutesLesOperations(page);
     await pause();
     await page.evaluate((libelle: string) => [...document.querySelectorAll<HTMLButtonElement>('button.label')].find((x) => x.textContent?.includes(libelle))?.click(), LIBELLE);
     await pause();

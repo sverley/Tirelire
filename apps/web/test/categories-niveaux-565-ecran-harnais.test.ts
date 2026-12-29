@@ -11,7 +11,7 @@
 import { describe, expect, it } from 'vitest';
 import { categoryRows, liveSubOperations, possibleParents, type Category, type CategoryRow } from '@tirelire/core';
 import { BOUCLE, CHAINE, CHAINE_REVENUS, SERIE, projetANiveaux } from './categories-niveaux-565';
-import { allerA, allerAuBilan, app, champ, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, champ, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, toutesLesOperations } from './ecran';
 
 const CRAN = '\u00A0'.repeat(3);
 const libelle = ({ c, level }: CategoryRow) => CRAN.repeat(level - 1) + c.name;
@@ -45,7 +45,10 @@ function verifier(s: HTMLSelectElement | undefined, tete: string | RegExp = '—
 }
 
 /** Ouvre la première des opérations que `projetANiveaux` ajoute. */
-const ouvrirLaPremiereDuSport = () => presser(tous<HTMLButtonElement>('button.label').find((b) => t(b).includes(SERIE))!);
+const ouvrirLaPremiereDuSport = async () => {
+  await toutesLesOperations();
+  await presser(tous<HTMLButtonElement>('button.label').find((b) => t(b).includes(SERIE))!);
+};
 
 const ligneDe = (nom: string) => tous('.ligne-categorie').find((x) => x.querySelector<HTMLInputElement>('.nom')!.value === nom)!;
 const parente = () => champ('Catégorie parente').el as HTMLSelectElement;

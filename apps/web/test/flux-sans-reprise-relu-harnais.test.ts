@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, shortDate, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, cliquer, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { allerA, app, cliquer, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, toutesLesOperations } from './ecran';
 
 const CC = 'acc-principal';
 const LIVRET = 'livret';
@@ -39,6 +39,7 @@ async function ouvrirSur(l: Ledger): Promise<void> {
   await app.replaceWith(l);
   await rendu();
   await allerA('Opérations');
+  await toutesLesOperations();
 }
 
 async function ouvrir(label: string, date: string): Promise<void> {
@@ -56,6 +57,7 @@ async function toutDecocher(): Promise<void> {
 /** Ce que l'application montre du projet : les lignes qui offrent le geste ou la proposition, Flux prévus, Plan. */
 async function lecture(): Promise<{ gestes: string[]; propositions: string[]; flux: string; plan: string }> {
   await allerA('Opérations');
+  await toutesLesOperations();
   const gestes = tous<HTMLElement>('main button.reprendre-occurrence').map((b) => t(b.parentElement));
   const propositions = tous<HTMLElement>('main .card > .row').map(t).filter((x) => x.includes('Proposition : en faire'));
   expect(await ecran('Flux prévus')).toBe(true);

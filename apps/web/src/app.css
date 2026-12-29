@@ -327,6 +327,11 @@ details.explication > p { margin: 0 0 8px; }
 .card.tirelire .ligne { margin-bottom: 8px; }
 
 .row > .reprendre-occurrence { margin-left: auto; }
+/* Un groupe d'opérations semblables (#990) : la ligne entière et le libellé d'un membre sont des cibles de 44 px (C9). */
+button.row.ligne-groupe { width: 100%; min-height: 44px; border-width: 0 0 1px; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
+.panneau-groupe .membre { align-items: flex-start; gap: 8px; }
+.ligne-groupe .num, .panneau-groupe .num { white-space: nowrap; }
+.panneau-groupe .ouvrir-operation { display: block; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--accent); font: inherit; overflow-wrap: anywhere; }
 .liste-rapproches { list-style: none; margin: 0 0 8px; padding: 0 0 0 12px; }
 
 /* Les tracés d'un graphique, au rapport et aux autres écrans (#629, point 14 ; #475, point 11) : trois motifs, qui se

@@ -245,6 +245,26 @@ export async function cliquerExactement(texte: string): Promise<boolean> {
   return !!b;
 }
 
+/**
+ * Passe l'écran Opérations sur « Toutes » : la liste s'y lit opération par opération. Sur « Non traitées », filtre
+ * d'ouverture, les opérations semblables sont réunies en une ligne (#990).
+ */
+export async function toutesLesOperations(): Promise<void> {
+  const s = tous<HTMLSelectElement>('main select').find((x) => [...x.options].some((o) => t(o) === 'Non traitées'))!;
+  await saisir(s, 'all');
+}
+
+/** Sur « Non traitées », ouvre l'opération de ce groupe de semblables dont la ligne contient tous ces textes : elle prend sa ligne, panneau ouvert (#990). */
+export async function sortirDuGroupe(...textes: string[]): Promise<void> {
+  for (const g of tous<HTMLButtonElement>('main .ligne-groupe')) {
+    await presser(g);
+    const m = tous('main .panneau-groupe .membre').find((x) => textes.every((v) => t(x).includes(v)));
+    if (m) return presser(m.querySelector<HTMLButtonElement>('.ouvrir-operation')!);
+    await presser(g);
+  }
+  throw new Error(`aucun groupe ne tient « ${textes.join(' ')} »`);
+}
+
 /** Va sur un onglet de la barre du bas, par son libellé. */
 export async function allerA(onglet: string): Promise<void> {
   const b = tous<HTMLButtonElement>('.tabbar button').find((x) => t(x).includes(onglet));
