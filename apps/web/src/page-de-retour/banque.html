@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <!-- La page de retour (#1004, D109) : où Enable Banking ramène le navigateur après l'accord. Elle tient en un fichier, que
+         `vite.config.ts` assemble avec `banque.js` et `banque.css` : une page corrigée se voit donc entière. Ce qu'elle exécute est
+         nommé par son empreinte, et elle ne joint personne (D106) : aucune requête, hormis l'icône du site. -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src '%EMPREINTE_JS%'; style-src '%EMPREINTE_CSS%'; img-src 'self'; form-action 'none'; base-uri 'none'" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="robots" content="noindex" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <title>Tirelire · retour de la banque</title>
+    <style>%CSS%</style>
+  </head>
+  <body>
+    <main>
+      <h1 id="titre">Retour de la banque</h1>
+      <p id="dit"></p>
+      <p id="motif" hidden></p>
+      <div id="suite" hidden>
+        <p id="quoi-faire"></p>
+        <a id="revenir">Revenir dans Tirelire</a>
+        <button id="copier" type="button">Copier l’adresse</button>
+        <p id="copie" role="status"></p>
+        <textarea id="adresse" rows="5" readonly hidden aria-label="L’adresse de cette page"></textarea>
+        <p>Si le bouton n’ouvre rien, copiez l’adresse&nbsp;: elle se colle dans l’application Android, écran «&nbsp;Lire la banque&nbsp;», ou se donne à la ligne de commande.</p>
+      </div>
+      <noscript><p>Cette page a besoin de JavaScript. Sans lui, copiez son adresse depuis la barre du navigateur, et collez-la dans l’application Android de Tirelire, écran «&nbsp;Lire la banque&nbsp;».</p></noscript>
+    </main>
+    <script>%JS%</script>
+  </body>
+</html>

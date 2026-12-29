@@ -933,6 +933,9 @@ base MySQL, logique côté serveur) a été écartée : elle contredirait D07/D0
 authentification et retirerait le fonctionnement hors ligne. Livraison : archive jointe aux
 releases, dépôt FTPS automatique si des secrets `OVH_FTP_*` existent.
 
+Le site sert aussi `banque.html`, la page de retour de la banque pour l'application Android (D109, #1004) : elle lit son
+adresse dans le navigateur, n'envoie et ne garde rien.
+
 ### D36 · Le filtre de recherche est la sélection d'une règle
 
 L'écran Opérations offrait un filtre pauvre (état, compte, période, texte libre) sans rapport avec
@@ -4037,6 +4040,9 @@ Le porteur, le 26 décembre 2026 (#912) : « Corrige ce qui doit l'être pour ê
   copilote qu'il renseigne — et la machine même (C3).
 - **La règle est dans la page**, pour valoir sur tout serveur et dans l'APK ; le serveur y ajoute ce que lui seul peut dire
   (`docs/hebergement-web.md`, « Les règles données au navigateur »).
+- **L'appel à la banque lui échappe** (D109, #1004). Dans l'APK, c'est Android qui le fait, et non la page : la règle ne le voit pas
+  et ne s'est pas élargie pour lui. Seul le code le borne à l'adresse d'Enable Banking, sans suivre de redirection
+  (`apps/web/src/lib/appelDeLaBanque.ts`).
 - **Se relier sans relais ne joint aucun tiers.** Interroger le serveur public de Google, pour deux appareils qui ne sont pas sur le
   même réseau, est un choix, décoché, dit avec ce que ce serveur verra, sur chaque appareil, et qui ne vaut que pour cette fois
   (`docs/synchronisation.md`, « Se relier » ; principe 4).
@@ -4045,7 +4051,7 @@ Le porteur, le 26 décembre 2026 (#912) : « Corrige ce qui doit l'être pour ê
 
 Le porteur, le 29 décembre 2026 (#999) : « Je veux […] que je puisse synchroniser depuis les différents plateforme et
 instances sans que ca ne génère de doublons », et « Sans doublons depuis une autre synchro auto, on garde la gestion de
-deduplication des import depuis les fichiers ». La ligne de commande le fait la première (#1000).
+deduplication des import depuis les fichiers ». La ligne de commande le fait la première (#1000), l'APK ensuite (#1004).
 
 - **Un relevé de plus.** Ce que la banque rend se lit comme un relevé et suit le chemin d'un fichier : la clé de D09, le
   détecteur de doublons probables, l'aperçu, « Importer », l'enchaînement. Il n'y a ni second import, ni origine nouvelle, ni
@@ -4068,3 +4074,18 @@ deduplication des import depuis les fichiers ». La ligne de commande le fait la
 - **Une voie de plus, jamais la seule** (C1) : la mise en place chez Enable Banking est un geste technique. L'import de fichier
   reste la voie de tous ; sans banque renseignée, rien ne change nulle part, hormis l'entrée qui la propose.
 - **Un seul service**, Enable Banking, écrit dans le code. L'adresse ne se règle pas : aucune autre ne peut recevoir le jeton.
+- **Où la banque se lit** (#1004) : par la ligne de commande et dans l'APK, qui appellent le service en direct. L'application web ne
+  le peut pas : Enable Banking refuse (`401`) la requête préalable `OPTIONS` par laquelle un navigateur demande s'il peut l'appeler
+  d'une autre page. Il faudrait qu'un serveur s'interpose, et il lirait les opérations (I7). Elle reçoit donc ce qu'un autre
+  appareil a lu, par la synchronisation (I8), et le dit d'une phrase.
+- **La page de la banque s'ouvre dans le navigateur du téléphone**, jamais dans l'application. La demande s'enregistre avant, et
+  attend le retour, même si Android ferme l'application ou si elle se verrouille (D107).
+- **Le retour passe par une page de Tirelire**, `banque.html`, que le site sert (D35). Enable Banking veut une adresse de retour en
+  `https://` : l'APK propose celle du site que sa construction a reçu (`TIRELIRE_SITE_URL`), et l'utilisateur peut en donner une
+  autre. La page dit si la banque a donné son accord ; son bouton « Revenir dans Tirelire » ouvre l'application Android, et elle
+  seule, avec l'adresse entière ; celle-ci se copie aussi, pour l'application ou la ligne de commande. La page ne joint personne,
+  ne garde rien et ne ramène pas d'elle-même. Son serveur voit passer un code d'accord, sans donnée des comptes, que rien
+  n'ouvre sans la clé.
+- **Un geste finit l'accord.** Toute page ou application peut fabriquer un tel lien : l'application vérifie que l'adresse répond à la
+  demande en cours, nomme la banque, et n'envoie le code que si l'utilisateur choisit « Finir l'accord ». L'adresse n'est ni
+  ouverte, ni gardée, ni remontrée.

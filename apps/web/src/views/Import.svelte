@@ -1,9 +1,15 @@
 <script lang="ts">
+  import { untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
   import { money, shortDate } from '../lib/format';
+  import { isNative } from '../lib/platform';
+  import CeQueLaBanqueADonne from '../lib/CeQueLaBanqueADonne.svelte';
+  import LireLaBanque from '../lib/LireLaBanque.svelte';
+  import type { LectureDeLaBanque } from '../lib/banque.svelte';
   import {
     ambiguiteDesDates,
     apercuImport,
+    bankFileAccounts,
     choisirMemeOperation,
     comptesOfx,
     ecrireImport,
@@ -41,6 +47,8 @@
   // Un fichier OFX : lu tel quel, sans profil (rien du fichier ne se décrit) ; ses comptes se rattachent par leur numéro.
   let ofx = $state<OfxLecture | undefined>(undefined);
   let ofxComptes = $state<Record<string, string>>({}); // numéro de compte du fichier → compte de l'application ('' = ignorer)
+  // Une lecture de la banque (#1004) : prise comme un OFX, ses comptes déjà rattachés ; elle n'est qu'ici, et s'en va avec l'aperçu.
+  let banque = $state.raw<LectureDeLaBanque | undefined>(undefined);
   let isNewProfile = $state(false);
   let parsed = $state<ParseResult | undefined>(undefined);
   let prep = $state<ImportPreparation | undefined>(undefined);
@@ -131,6 +139,24 @@
     step = 'preview';
   }
 
+  $effect(() => {
+    const lue = app.banque.aImporter;
+    if (!lue) return;
+    untrack(() => {
+      app.banque.aImporter = undefined;
+      reset();
+      const { lecture, accounts: lus } = lue.statement;
+      ofxComptes = bankFileAccounts(app.store, app.ledger, lus);
+      const r = preparerReleve(app.ledger, { ofx: lecture, comptes: $state.snapshot(ofxComptes) });
+      if (!r.ok) return void (error = r.message);
+      ofx = lecture;
+      banque = lue;
+      prep = r.prep;
+      decisions = r.decisions;
+      step = 'preview';
+    });
+  });
+
   function memeOperation(line: number, same: boolean) {
     if (prep) decisions = choisirMemeOperation($state.snapshot(prep) as ImportPreparation, $state.snapshot(decisions), line, same);
   }
@@ -170,6 +196,7 @@
     valeurs = undefined;
     profile = undefined;
     ofx = undefined;
+    banque = undefined;
     ofxComptes = {};
     parsed = undefined;
     prep = undefined;
@@ -228,6 +255,18 @@
   <label class="btn primary">Choisir un fichier… <input type="file" accept=".csv,.txt,.tsv,.xlsx,.xls,.ofx,.qfx,text/csv" onchange={onFile} hidden /></label>
   {#if busy}<p class="muted">Lecture…</p>{/if}
   {#if error}<div class="err">{error}</div>{/if}
+  <h2>Lire la banque</h2>
+  {#if !isNative}
+    <p class="muted small">L’application Android sait lire la banque. Ce qu’elle lit arrive ici par la synchronisation.</p>
+  {:else}
+    {#if app.banque.reglage?.accepted && app.banque.reglage.banks.length}
+      <LireLaBanque />
+      <div class="actions"><button class="btn" onclick={() => app.go('bank')}>Banques et accords</button></div>
+    {:else}
+      <p class="muted small">Tirelire peut demander vos nouvelles opérations à votre banque, au lieu de lire un fichier. C’est une voie avancée et facultative : elle demande un compte chez un service, Enable Banking.</p>
+      <div class="actions"><button class="btn" onclick={() => app.go('bank')}>{app.banque.reglage ? 'Reprendre la mise en place' : 'Mettre en place'}</button></div>
+    {/if}
+  {/if}
   {#if profiles.length}
     <h2>Profils enregistrés</h2>
     <div class="card">
@@ -351,6 +390,11 @@
 {/if}
 
 {#if step === 'preview' && prep}
+  {#if banque}
+    <h2>Ce que la banque a donné</h2>
+    <CeQueLaBanqueADonne lecture={banque} />
+    {#if !apercu?.operations.length}<p data-rien-de-nouveau>Rien de nouveau : tout ce que la banque a donné est déjà là. Rien n’est écrit.</p>{/if}
+  {/if}
   <div class="stats">
     <div class="stat"><div class="v">{prep.counts.new}</div><div class="k">Nouvelles</div></div>
     <div class="stat"><div class="v">{prep.counts.exact}</div><div class="k">Déjà connues</div></div>
@@ -384,8 +428,8 @@
   {/if}
   {#if error}<div class="err">{error}</div>{/if}
   <div class="actions">
-    <button class="btn primary" onclick={doImport} disabled={busy || !apercu?.operations.length}>Importer {apercu?.operations.length ?? 0} opérations</button>
-    <button class="btn" onclick={() => { error = ''; step = 'profile'; }}>Retour</button>
+    {#if !banque || apercu?.operations.length}<button class="btn primary" onclick={doImport} disabled={busy || !apercu?.operations.length}>Importer {apercu?.operations.length ?? 0} opérations</button>{/if}
+    <button class="btn" onclick={() => { if (banque) return reset(); error = ''; step = 'profile'; }}>Retour</button>
   </div>
 {/if}
 

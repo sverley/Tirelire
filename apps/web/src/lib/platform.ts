@@ -35,3 +35,10 @@ export async function saveFile(name: string, bytes: Uint8Array, mime: string): P
   a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
+
+/** Ouvre une page dans le navigateur du téléphone, jamais dans l'application : Capacitor rend à Android toute adresse d'un autre hôte. */
+export function ouvrirDansLeNavigateur(adresse: string): void {
+  const u = new URL(adresse);
+  if (u.protocol !== 'https:' || u.host === window.location.host) throw new Error('Cette adresse ne s’ouvre pas dans le navigateur.');
+  window.location.assign(u.href);
+}

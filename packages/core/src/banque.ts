@@ -21,6 +21,9 @@ export const BANK_SERVICE = 'https://api.enablebanking.com';
 /** Clé, dans l'état de l'instance, de ce qui concerne la banque. */
 const CLE_BANQUE = 'banque';
 
+/** Clé, dans l'état de l'instance, de l'empreinte de la dernière adresse de retour servie (#1004) : jamais l'adresse. */
+const CLE_RETOUR_SERVI = 'banque-retour';
+
 // ── Ce qui se garde ───────────────────────────────────────────────────────────────────────────
 
 /** Une banque : son nom et son pays, tels qu'Enable Banking les donne. */
@@ -65,6 +68,8 @@ export interface BankSettings {
   /** La clé privée, PKCS#8, en base64url. */
   key: string;
   redirectUrl: string;
+  /** L'utilisateur a accepté ce que dit `bankWarning` ; la ligne de commande, elle, fait valider chaque envoi. */
+  accepted?: true;
   request?: BankRequest;
   banks: Bank[];
 }
@@ -85,13 +90,39 @@ const memeBanque = (a: BankName, b: BankName): boolean => a.name === b.name && a
 
 /** L'état d'une instance sans rien de la banque : « Tout effacer » le retire aussi. */
 export function instanceWithoutBanking(instance: InstanceState): InstanceState {
-  const { [CLE_BANQUE]: _banque, ...local } = instance.local ?? {};
+  const { [CLE_BANQUE]: _banque, [CLE_RETOUR_SERVI]: _retour, ...local } = instance.local ?? {};
   return { ...instance, local };
 }
 
 /** L'accord de cette banque est-il fini, à cet instant ? */
 export function bankAccessEnded(bank: Bank, now: number): boolean {
   return !!bank.ended || !(Date.parse(bank.validUntil) > now);
+}
+
+/** De combien de jours la fin d'un accord se prévient. */
+const JOURS_DE_PREAVIS = 14;
+
+/** L'accord de cette banque finit-il dans les quatorze jours ? Faux s'il est fini. */
+export function bankAccessEndsSoon(bank: Bank, now: number): boolean {
+  return !bankAccessEnded(bank, now) && Date.parse(bank.validUntil) - now <= JOURS_DE_PREAVIS * 86_400_000;
+}
+
+/** Ce qui se dit avant l'accord de l'utilisateur, une fois pour toutes les requêtes : où cela part, ce qui part, qui le lit, et ce qui ne part jamais (I7). */
+export function bankWarning(s: Pick<BankSettings, 'redirectUrl'>): string[] {
+  return [
+    `Vos demandes partiront de cet appareil vers cette adresse, et vers elle seule : ${new URL(BANK_SERVICE).host}`,
+    'Ce qui partira : un jeton qui identifie votre application, le choix de votre banque, votre accord et sa fin, et, pour un compte de la banque, la date depuis laquelle lire. Enable Banking et la banque le lisent.',
+    'Ce qui reviendra : vos comptes et leurs opérations, que la banque donne à Enable Banking, et qu’Enable Banking donne à cet appareil. Aucune opération ne passe par un serveur de Tirelire.',
+    `Le site de votre adresse de retour, ${new URL(s.redirectUrl).host}, verra passer le code de l’accord, et aucune opération. Rien n’ouvre ce code sans votre clé, qui ne quitte pas cet appareil.`,
+    'Ce qui ne part jamais : votre clé, et ce que Tirelire contient — opérations, soldes, noms de vos comptes.',
+    'Rien ne partira ensuite sans un geste de vous.',
+  ];
+}
+
+/** L'utilisateur accepte ce que dit `bankWarning` : son accord se garde à côté du fichier, et s'efface avec la clé. */
+export function acceptBank(store: LedgerStore): void {
+  const s = readBanking(store);
+  if (s) garder(store, { ...s, accepted: true });
 }
 
 // ── L'application déclarée ────────────────────────────────────────────────────────────────────
@@ -171,7 +202,7 @@ export function saveBankApp(store: LedgerStore, asked: { appId: string; key: str
   const avant = readBanking(store);
   const meme = avant?.appId === appId;
   if (avant?.banks.length && !meme) return { ok: false, field: 'appId', message: 'Une autre application est renseignée, et des banques ont donné leur accord par elle : retirez-les d’abord.' };
-  garder(store, { appId, key: asked.key, redirectUrl, ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
+  garder(store, { appId, key: asked.key, redirectUrl, ...(meme && avant.accepted ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
   return { ok: true };
 }
 
@@ -290,6 +321,7 @@ function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler 
   return async (chemin, { method = 'GET', query = {}, body } = {}) => {
     signal?.throwIfAborted();
     const jeton = await bankToken(s, now());
+    signal?.throwIfAborted(); // interrompu pendant la signature : rien ne part
     for (const x of [jeton, jeton.slice(jeton.lastIndexOf('.') + 1)]) secrets.add(x);
     const url = new URL(`/${chemin.map(encodeURIComponent).join('/')}`, BANK_SERVICE);
     for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, v);
@@ -377,6 +409,11 @@ export async function listBanks(store: LedgerStore, country: string, sending: Ba
   return lister(client(s, secrets, sending), secrets, country);
 }
 
+/** Les banques de cette liste dont le nom contient ce qui est tapé, sans tenir compte de la casse ni des accents. */
+export function filterBanks(banks: readonly ListedBank[], typed: string): ListedBank[] {
+  return banks.filter((b) => foldName(b.name).includes(foldName(typed)));
+}
+
 /** Demande un accord à cette banque : rend l'adresse de la banque à ouvrir, et garde la demande, qui remplace celle d'avant. Les accords donnés restent. Si la banque, ou l'application déclarée, est retirée ou remplacée pendant l'attente, lève une erreur, sans rien garder. */
 export async function requestBankAccess(store: LedgerStore, bank: BankName, sending: BankSending = {}): Promise<{ url: string; validUntil: string }> {
   const s = exiger(store);
@@ -427,6 +464,18 @@ export function readBankReturn(store: LedgerStore, address: string): BankReturn 
   }
   if (!code) return { ok: false, reason: 'noCode', message: 'Cette adresse ne porte pas le code de l’accord : recopiez-la en entier.' };
   return { ok: true, request, code };
+}
+
+const empreinteDuRetour = async (address: string): Promise<string> => toBase64Url(new Uint8Array(await subtil().digest('SHA-256', new TextEncoder().encode(address.trim()))));
+
+/** Cette adresse de retour a-t-elle déjà servi (#1004) ? Android redonne le lien qui a ouvert l'application. */
+export async function bankReturnServed(store: LedgerStore, address: string): Promise<boolean> {
+  return store.getLocal(CLE_RETOUR_SERVI) === (await empreinteDuRetour(address));
+}
+
+/** Retient que cette adresse de retour a servi, par son empreinte seule. */
+export async function markBankReturnServed(store: LedgerStore, address: string): Promise<void> {
+  store.setLocal(CLE_RETOUR_SERVI, await empreinteDuRetour(address));
 }
 
 /** Un compte tel que la session le rend. Son nom dit ce que la banque en dit : le titulaire, puis le produit. */
@@ -701,6 +750,26 @@ export async function readBankAccounts(store: LedgerStore, plans: readonly BankA
   return { reading: { format: BANK_READING_FORMAT, version: VERSION_DE_LECTURE, service: 'Enable Banking', readAt, accounts: outcomes.flatMap((o) => ('reading' in o ? [o.reading] : [])) }, outcomes };
 }
 
+/** Ce qu'une lecture a rendu d'un compte : ses opérations, et jusqu'où elle remonte quand la banque a refusé d'aller plus loin. */
+export interface BankAccountRead {
+  statement: BankStatement;
+  /** La banque a refusé de remonter jusqu'au jour demandé. */
+  shortened?: {
+    /** Le jour de la première opération rendue ; absent s'il n'y en a aucune. */
+    firstDay?: ISODate;
+    /** La dernière opération importée, quand des opérations peuvent manquer depuis. */
+    gapSince?: ISODate;
+  };
+}
+
+export function bankAccountRead({ plan, reading }: { plan: BankAccountPlan; reading: BankAccountReading }): BankAccountRead {
+  const statement = bankStatement([reading]);
+  if (!reading.shortened) return { statement };
+  const firstDay = statement.lecture.rows.map((r) => r.date).sort()[0];
+  const { lastImported } = plan;
+  return { statement, shortened: { ...(firstDay ? { firstDay } : {}), ...(lastImported && (!firstDay || firstDay > lastImported) ? { gapSince: lastImported } : {}) } };
+}
+
 // ── La règle : ce qu'une opération devient ────────────────────────────────────────────────────
 //
 // Écrite dans `docs/formats-import.md`. Elle fait la date et le libellé, donc l'identité (D09) : une fois publiée, elle
@@ -846,8 +915,10 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
     const banks = ici.banks.filter((b) => !finies.has(b.sessionId));
     const demandeVisee = !!request && request.state === s.request?.state && (bank === 'all' || memeBanque(request, bank));
     const memeApplication = ici.appId === s.appId && ici.key === s.key && ici.redirectUrl === s.redirectUrl;
-    if (bank === 'all' && memeApplication && !banks.length && (!request || demandeVisee)) store.setLocal(CLE_BANQUE, undefined);
-    else garder(store, { ...reste, ...(request && !demandeVisee ? { request } : {}), banks });
+    if (bank === 'all' && memeApplication && !banks.length && (!request || demandeVisee)) {
+      store.setLocal(CLE_BANQUE, undefined);
+      store.setLocal(CLE_RETOUR_SERVI, undefined);
+    } else garder(store, { ...reste, ...(request && !demandeVisee ? { request } : {}), banks });
   }
   return { removed: visees.map(({ name, country }) => ({ name, country })), stillOpen };
 }

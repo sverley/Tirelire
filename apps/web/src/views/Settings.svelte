@@ -174,7 +174,8 @@
 
   async function erase() {
     const avecLeCopilote = app.copilote ? ' Votre copilote sera retiré aussi, avec sa clé et votre accord.' : '';
-    if (!confirm(`Effacer toutes les données ${duJeu} ?${seulement} (pensez à en enregistrer une copie avant)${avecLeCopilote}`)) return;
+    const avecLaBanque = app.banque.reglage ? ` Ce qui concerne votre banque sera effacé aussi : la clé de votre application, votre accord et les comptes rattachés.${app.banque.reglage.banks.length ? ' Rien ne partira pour cela : l’accord donné à la banque restera à retirer chez Enable Banking ou à la banque.' : ''}` : '';
+    if (!confirm(`Effacer toutes les données ${duJeu} ?${seulement} (pensez à en enregistrer une copie avant)${avecLeCopilote}${avecLaBanque}`)) return;
     try {
       await app.eraseAll();
       msg = 'Données effacées.';

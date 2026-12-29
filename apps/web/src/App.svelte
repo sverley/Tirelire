@@ -4,6 +4,7 @@
   import { montrerLaCible, revealed } from './lib/actions';
   import { shortDate } from './lib/format';
   import { isNative } from './lib/platform';
+  import { adresseDuLien } from './lib/pageDeRetour';
   import { texteSauvegarde, texteSynchronisation } from './lib/sauvegarde';
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
@@ -41,12 +42,13 @@
   import FichierLisible from './lib/FichierLisible.svelte';
   import ImportBudget from './views/ImportBudget.svelte';
   import Copilote from './views/Copilote.svelte';
+  import Banque from './views/Banque.svelte';
   import Conversation from './views/Conversation.svelte';
 
   const tabs: Array<{ id: View; label: string; ico: string; group: View[] }> = [
     { id: 'plan', label: 'Plan', ico: '▤', group: ['plan'] },
     { id: 'operations', label: 'Opérations', ico: '☰', group: ['operations', 'entries', 'automations'] },
-    { id: 'import', label: 'Import', ico: '⇩', group: ['import'] },
+    { id: 'import', label: 'Import', ico: '⇩', group: ['import', 'bank'] },
     { id: 'review', label: 'Bilan', ico: '◔', group: ['review', 'report'] },
     { id: 'more', label: 'Plus', ico: '⋯', group: ['more', 'accounts', 'tirelires', 'categories', 'flows', 'settings', 'sync', 'jeux', 'wizard', 'importBudget', 'copilot', 'conversation'] },
   ];
@@ -61,16 +63,26 @@
   // tant qu'il reste quelque chose dans la pile de navigation (voir `app.go`/`app.back`).
   onMount(() => {
     if (!isNative) return;
-    let handle: { remove(): void } | undefined;
+    const handles: Array<{ remove(): void }> = [];
     import('@capacitor/app').then(({ App: CapacitorApp }) => {
+      // Le bouton de la page de retour (#1004), application fermée ou non : Android garde le lien jusqu'à cette écoute.
+      CapacitorApp.addListener('appUrlOpen', ({ url }) => {
+        const adresse = adresseDuLien(url);
+        if (adresse !== undefined) app.banque.recevoir(adresse);
+      }).then((h) => handles.push(h));
       CapacitorApp.addListener('backButton', () => {
         // Verrouillée, l'application quitte l'écran sans rien perdre de ce qui était en cours (#906).
         if (app.verrouillee) void CapacitorApp.minimizeApp();
         // Sans donnée, pas d'accueil où remonter : la pile vide, le retour quitte (#987, point 2).
         else if (!(app.porteDesDonnees ? app.retourner() : app.back())) CapacitorApp.exitApp();
-      }).then((h) => (handle = h));
+      }).then((h) => handles.push(h));
     });
-    return () => handle?.remove();
+    return () => handles.forEach((h) => h.remove());
+  });
+
+  // Une adresse de retour reçue avant que les données soient montrées, ou verrouillées, attend jusque-là.
+  $effect(() => {
+    if (app.montree) untrack(() => void app.banque.suivreLeRetour());
   });
 
   // Le même geste dans l'application web (#658) : l'historique du navigateur suit l'écran affiché.
@@ -426,6 +438,8 @@
       <Sync />
     {:else if app.view === 'importBudget'}
       <ImportBudget />
+    {:else if app.view === 'bank'}
+      <Banque />
     {:else if app.view === 'copilot'}
       <Copilote />
     {:else if app.view === 'conversation'}

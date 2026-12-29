@@ -14,6 +14,7 @@ import {
   ecrireLeProjet,
   emptyLedger,
   exampleLedger,
+  instanceWithoutBanking,
   instanceWithoutCopilot,
   copilotAccepted,
   readCopilot,
@@ -149,12 +150,13 @@ export interface LlmRecu {
   setAside: number;
 }
 const RIEN_D_UN_LLM: LlmRecu = { receipts: [], setAside: 0 };
+import { LaBanque } from './banque.svelte';
 import { Conversation } from './conversation.svelte';
 import { propositionsEcartees } from './propositionsEcartees.svelte';
 import { seriesEcartees } from './seriesEcartees.svelte';
 import { automatismesEcartes } from './automatismesProposes.svelte';
 
-export type View = 'accueil' | 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'jeux' | 'wizard' | 'importBudget' | 'copilot' | 'conversation';
+export type View = 'accueil' | 'plan' | 'operations' | 'import' | 'review' | 'report' | 'more' | 'accounts' | 'tirelires' | 'categories' | 'flows' | 'entries' | 'automations' | 'settings' | 'sync' | 'jeux' | 'wizard' | 'importBudget' | 'copilot' | 'conversation' | 'bank';
 
 /** Les noms que l'utilisateur donne quand un jeu arrive : le sien et, si l'autre était seul, celui de l'autre (#299). */
 export interface NomsDonnes {
@@ -351,6 +353,8 @@ class AppState {
   copilote = $state.raw<CopilotSettings | undefined>(undefined);
   /** Le copilote est-il prêt (#616) : renseigné, et son adresse acceptée ? Sinon, rien ne mène à la conversation. */
   copilotePret: boolean = $derived(!!this.copilote && copilotAccepted(this.copilote));
+  /** Lire la banque, dans l'application Android (D109, #1004). */
+  readonly banque = new LaBanque(this);
   /** Ce qu'un avertissement du Plan demande à l'écran qu'il ouvre de montrer : l'écran le prend, puis l'oublie (#548). */
   aCorriger = $state.raw<ACorriger | undefined>(undefined);
   /** La période du Plan qu'un geste d'avertissement a quittée, au rang de `history` où le Plan attend (#548, point 4). */
@@ -453,6 +457,7 @@ class AppState {
     this.finDeMain.abort();
     this.aLire?.abandonner();
     this.conversation.interrompre();
+    this.banque.interrompre();
   }
 
   /** Les échanges par le relais en cours : cesser de s'en servir les arrête (#224). */
@@ -538,7 +543,9 @@ class AppState {
   private async remplacerLeDepot(ouvrir: () => Promise<OpenedStore>): Promise<OpenedStore> {
     const ancien = this.opened;
     this.conversation.interrompre();
+    this.banque.interrompre();
     try {
+      await this.banque.retrait; // ce qui se retire ne revient pas avec l'état que le suivant reprend
       await ancien?.suspendre();
       const suivant = await ouvrir();
       this.installerLeDepot(suivant);
@@ -572,6 +579,7 @@ class AppState {
       this.page = 'attente';
       this.ready = false;
       this.couperLesEchanges();
+      await this.banque.retrait;
       await this.bloc;
       if (main !== this.laMain) return; // le jeu est déjà quitté, enregistré : la page en montre un autre
       const ouvert = this.opened;
@@ -1012,6 +1020,7 @@ class AppState {
     this.arrivee.interrompre();
     this.quittee = { vue: this.view, ouverture: this.ouverture, x: window.scrollX, y: window.scrollY, champ };
     this.conversation.interrompre();
+    this.banque.verrouiller();
     veille.fermer();
     this.verrou.verrouiller(raison, profil.fermee);
     if (champ instanceof HTMLElement) champ.blur();
@@ -1286,6 +1295,7 @@ class AppState {
       this.ledger = this.store.load();
     }
     this.lireLeCopilote();
+    this.banque.relire();
     this.lireDates();
     // Vidée de ses données, la base n'a plus d'accueil, ni à l'écran ni au retour : le Plan prend sa place (#987, point 1).
     if (!hasUserData(this.ledger)) {
@@ -1314,6 +1324,21 @@ class AppState {
   async garderLeCopilote(): Promise<boolean> {
     this.lireLeCopilote();
     return this.ecrireMaintenant();
+  }
+
+  /** Les données sont ouvertes et montrées : ni verrou, ni attente. */
+  get montree(): boolean {
+    return this.page === 'active' && this.ready && !this.verrouillee;
+  }
+
+  /** Ce qui concerne la banque vient de changer dans l'état de l'instance (D109) : comme `garderLeCopilote`. */
+  async garderLaBanque(): Promise<boolean> {
+    this.banque.relire();
+    return this.ecrireMaintenant();
+  }
+
+  montrerLaBanque(): void {
+    this.go('bank');
   }
 
   /** Relit ce que l'instance garde à côté du fichier. */
@@ -1899,7 +1924,7 @@ class AppState {
     await this.remplacerLeDepot(() => this.ouvrirLeDepot((store) => ecrireLeProjet(store, l)));
   }
 
-  /** Efface tout, copilote compris (D103), et repart d'un dépôt vide. Le navigateur le refuse : rien n'est effacé, et l'erreur `EnregistrementRefuse` le dit. */
+  /** Efface tout, copilote (D103) et banque (D109) compris, sans requête, et repart d'un dépôt vide. Le navigateur le refuse : rien n'est effacé, et l'erreur `EnregistrementRefuse` le dit. */
   eraseAll(): Promise<void> {
     return this.enBloc(() => this.toutEffacer());
   }
@@ -1908,7 +1933,7 @@ class AppState {
     await this.remplacerLeDepot(async () => {
       try {
         const instance = this.opened?.store.instanceState();
-        await eraseStore(instance && instanceWithoutCopilot(instance), lieuDe(this.jeu));
+        await eraseStore(instance && instanceWithoutBanking(instanceWithoutCopilot(instance)), lieuDe(this.jeu));
       } catch (err) {
         throw this.direLeRefus('rien n’a été effacé', err);
       }
@@ -2123,8 +2148,10 @@ class AppState {
   private async enregistrerAvantDePartir(): Promise<void> {
     if (!this.opened) return;
     quitterLeChamp();
+    this.banque.interrompre();
+    await this.banque.retrait;
     try {
-      await this.opened.vider();
+      await this.opened?.vider();
     } catch (err) {
       throw this.direLeRefus('vos dernières modifications ne sont pas enregistrées, et ce jeu de données reste ouvert', err);
     }
@@ -2217,6 +2244,7 @@ class AppState {
     this.aReapprouver = [];
     this.relais = undefined;
     this.copilote = undefined;
+    this.banque.oublier();
     this.conversation.effacer(); // elle ne parlait que du jeu quitté, même si le suivant a le même copilote
     this.invitationRecue = '';
     this.suiteDeRejoindre = undefined;
