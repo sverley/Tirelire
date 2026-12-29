@@ -5,9 +5,9 @@ import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { cheminInstance } from '../bin/commandes.js';
-import { JOUR_DE_L_EXEMPLE, acceptSamePair, addDays, alive, bankRow, bankStatement, linkBankAccount, readBankAccounts, sameOperationPairs, type BankTransaction, writeEcriture } from '../src/index.js';
-import { P, NOM, J, banque, terminal, pret, BANQUE, MAINTENANT, synchroniser, accorder, plan, lire, lireEtImporter, importerCsv, solde, decor, banqueNeuve, CORPS_DE_LA_CLE } from './banque-1000-essai.js';
-import { APP, BanqueSimulee, CODE, lireJeton, op, PEM_PKCS1, RETOUR } from './banque-simulee-1000.js';
+import { JOUR_DE_L_EXEMPLE, acceptSamePair, addDays, alive, bankReadingPlan, bankRow, bankStatement, linkBankAccount, openBankSession, readBankAccounts, readBanking, readBankKey, removeBank, requestBankAccess, sameOperationPairs, saveBankApp, type BankTransaction, type LedgerStore, writeEcriture } from '../src/index.js';
+import { P, NOM, J, banque, terminal, pret, BANQUE, MAINTENANT, synchroniser, accorder, plan, lire, lireEtImporter, importerCsv, solde, decor, banqueNeuve, CORPS_DE_LA_CLE, AUTRE, envoi, LIRE, DEMANDER, FINIR, finie, pendant, deuxBanques } from './banque-1000-essai.js';
+import { APP, BanqueSimulee, CODE, lireJeton, op, PEM, PEM_PKCS1, RETOUR } from './banque-simulee-1000.js';
 
 banqueNeuve();
 
@@ -282,5 +282,88 @@ describe('[niveau 2] #1000 · 15. une lecture et un fichier', () => {
     }
     synchroniser(a, b);
     for (const s of [a, b]) expect(solde(s.load())).toBe(avant - 4120 + 1500);
+  });
+});
+
+const OPS = [op(J(1), '-10.00', 'CARTE INVENTEE')];
+
+describe('[niveau 2] #1000 · 27. ce qui change pendant une requête reste', () => {
+  it('27 · lire : un nouvel accord n’est pas dit fini ; un lien ôté le reste', async () => {
+    for (const [geste, verifier] of [
+      [(s, b) => accorder(s, b), (s) => expect(readBanking(s)!.banks.map((b) => b.ended)).toEqual([undefined, undefined])],
+      [(s) => linkBankAccount(s, s.load(), BANQUE, 'h-courant', ''), (s) => expect(readBanking(s)!.banks[0]).toMatchObject({ ended: true, links: { 'h-courant': '' } })],
+    ] as Array<[(s: LedgerStore, b: BanqueSimulee) => unknown, (s: LedgerStore) => void]>) {
+      const { banque, a } = await deuxBanques();
+      const plans = plan(a).filter((p) => p.bank.name === BANQUE.name);
+      expect(plans.map((p) => p.skipped)).toEqual([undefined]);
+      pendant(banque, LIRE, () => geste(a, banque), finie);
+      await readBankAccounts(a, plans, envoi(banque));
+      verifier(a);
+    }
+  });
+
+  it('27 · demander un accord : un lien et un autre accord restent', async () => {
+    const { banque, a } = await deuxBanques();
+    pendant(banque, DEMANDER, () => linkBankAccount(a, a.load(), AUTRE, 'h-courant', ''));
+    await requestBankAccess(a, BANQUE, envoi(banque));
+    expect(readBanking(a)).toMatchObject({ request: BANQUE, banks: [BANQUE, { ...AUTRE, links: { 'h-courant': '' } }] });
+  });
+
+  it('27 · finir un accord : un lien changé et une demande faite entre-temps restent', async () => {
+    const { banque, a } = await deuxBanques();
+    await requestBankAccess(a, BANQUE, envoi(banque));
+    pendant(banque, FINIR, async () => {
+      linkBankAccount(a, a.load(), BANQUE, 'h-courant', '');
+      await requestBankAccess(a, AUTRE, envoi(banque));
+    });
+    const { bank } = await openBankSession(a, a.load(), banque.retour(), envoi(banque));
+    expect(bank.links).toEqual({ 'h-courant': '' });
+    expect(readBanking(a)).toMatchObject({ request: AUTRE, banks: [{ sessionId: bank.sessionId, links: { 'h-courant': '' } }, AUTRE] });
+  });
+
+  it('27 · retirer : un lien, un accord et une application renseignés entre-temps restent ; sans eux, tout s’efface', async () => {
+    const fin = (_: string, m: string) => m === 'DELETE';
+    {
+      const { banque, a } = await deuxBanques();
+      pendant(banque, fin, () => linkBankAccount(a, a.load(), AUTRE, 'h-courant', P));
+      await removeBank(a, BANQUE, envoi(banque));
+      expect(readBanking(a)!.banks).toMatchObject([{ ...AUTRE, links: { 'h-courant': P } }]);
+    }
+    for (const cible of ['all', BANQUE] as const) {
+      const { banque, a } = await decor(OPS);
+      await accorder(a, banque);
+      pendant(banque, fin, () => accorder(a, banque));
+      await removeBank(a, cible, envoi(banque));
+      expect(readBanking(a)!.banks.map((b) => banque.sessions.get(b.sessionId)!.vivante)).toEqual([true]);
+    }
+    const { banque, a } = await decor(OPS);
+    await accorder(a, banque);
+    const cle = await readBankKey(PEM);
+    const appId = APP.replace(/^0/, '1');
+    pendant(banque, fin, async () => {
+      await removeBank(a, 'all', envoi(banque));
+      expect(readBanking(a)).toBeUndefined();
+      expect(saveBankApp(a, { appId, key: cle.ok ? cle.key : '', redirectUrl: RETOUR }).ok).toBe(true);
+    });
+    await removeBank(a, 'all', envoi(banque));
+    expect(readBanking(a)).toMatchObject({ appId, banks: [] });
+  });
+});
+
+describe('[niveau 2] #1000 · 11. un refus au nom inconnu', () => {
+  it('11 · un 403 au nom inconnu se dit avec son nom, et les comptes suivants se lisent ; un 401 arrête la lecture', async () => {
+    for (const [status, attendu] of [[403, ['refused', 'lu']], [401, ['key', 'key']]] as const) {
+      const { banque, a } = await decor(OPS);
+      banque.comptes.push({ hash: 'h-second', operations: OPS });
+      await accorder(a, banque);
+      const second = a.load().accounts.find((x) => x.id !== P && !x.deletedAt)!.id;
+      expect(linkBankAccount(a, a.load(), BANQUE, 'h-second', second)).toBeUndefined();
+      pendant(banque, LIRE, () => {}, () => BanqueSimulee.erreur('ERREUR_JAMAIS_VUE', status));
+      const { outcomes } = await readBankAccounts(a, bankReadingPlan(a, a.load(), J(0), MAINTENANT), envoi(banque));
+      expect(outcomes.map((o) => ('failure' in o ? o.failure.reason : 'lu'))).toEqual(attendu);
+      const premier = outcomes[0]!;
+      expect('failure' in premier && premier.failure.message).toContain('ERREUR_JAMAIS_VUE');
+      if (status === 403) expect('failure' in premier && premier.failure.message).not.toContain('clé');
+    }
   });
 });

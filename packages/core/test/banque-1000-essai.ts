@@ -169,3 +169,33 @@ export async function decor(operations: unknown[]) {
   return { banque, a, b };
 }
 
+// ── Pendant l'attente ──
+
+export const AUTRE = { name: 'Autre banque', country: 'FR' };
+export const envoi = (banque: BanqueSimulee) => ({ fetch: banque.fetch, now: () => MAINTENANT });
+export const LIRE = (c: string) => c.endsWith('/transactions');
+export const DEMANDER = (c: string) => c === '/auth';
+export const FINIR = (c: string, m: string) => c === '/sessions' && m === 'POST';
+export const finie = () => BanqueSimulee.erreur('EXPIRED_SESSION', 401);
+/** Pendant la première requête que `quand` désigne, un autre geste ; la requête reçoit ensuite `reponse`, sinon celle du service. */
+export function pendant(banque: BanqueSimulee, quand: (chemin: string, method: string) => boolean, geste: () => unknown, reponse?: () => Response) {
+  const service = banque.fetch;
+  let fait = false;
+  banque.fetch = (async (entree: string, init: RequestInit) => {
+    const vise = !fait && quand(new URL(entree).pathname, init.method!);
+    if (vise) fait = true;
+    // Le service a répondu ; la réponse n'est pas encore arrivée.
+    const r = await service(entree, init);
+    if (!vise) return r;
+    await geste();
+    return reponse?.() ?? r;
+  }) as typeof fetch;
+}
+/** Deux banques, chacune son accord, par la même application déclarée. */
+export async function deuxBanques() {
+  const { banque, a } = await decor([op(J(1), '-10.00', 'CARTE INVENTEE')]);
+  await accorder(a, banque);
+  await requestBankAccess(a, AUTRE, envoi(banque));
+  await openBankSession(a, a.load(), banque.retour(), envoi(banque));
+  return { banque, a };
+}

@@ -457,7 +457,7 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
 - **Harnais** · `packages/core/test/banque-1000-harnais.test.ts` — « [niveau 0] #1000 · I7 · vers la banque, rien sans validation, ni ailleurs, ni une donnée ; aucun secret ne paraît ni ne reste » :
   par la ligne de commande, rien ne part vers Enable Banking avant une proposition validée, ni ailleurs qu'à son adresse, redirection comprise ;
   aucune donnée de Tirelire n'en part ; ni la clé, ni le jeton, ni la session, ni le code ne paraissent dans une sortie ou une erreur ; rien de ce
-  réglage n'est dans le fichier, une copie, un paquet, un dépôt ni une invitation ; retirer et « Tout effacer » n'en laissent rien (D109, #1000).
+  réglage n'est dans le fichier, une copie, un paquet, un dépôt ni une invitation ; retirer et « Tout effacer » n'en laissent rien, et la réponse d'une requête en cours ne fait rien revenir (D109, #1000).
   Témoin rouge : « témoin rouge · la clé de la banque écrite dans une copie »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés

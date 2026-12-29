@@ -6,8 +6,8 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join, resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { cheminInstance } from '../bin/commandes.js';
-import { JOUR_DE_L_EXEMPLE, LedgerStore, accountBalance, alive, computePlan, exampleLedger, exportBundleFor, readBankKey, sameOperationPairs, saveBankApp } from '../src/index.js';
-import { P, NOM, J, CORPS_DE_LA_CLE, banque, banqueNeuve, terminal, pret, synchroniser, accorder, lireEtImporter, decor } from './banque-1000-essai.js';
+import { JOUR_DE_L_EXEMPLE, LedgerStore, accountBalance, alive, computePlan, exampleLedger, exportBundleFor, openBankSession, readBankAccounts, readBanking, readBankKey, removeBank, requestBankAccess, sameOperationPairs, saveBankApp, type BankAccountPlan } from '../src/index.js';
+import { P, NOM, J, CORPS_DE_LA_CLE, banque, banqueNeuve, terminal, pret, synchroniser, accorder, lireEtImporter, decor, plan, BANQUE, AUTRE, envoi, LIRE, DEMANDER, FINIR, finie, pendant, deuxBanques } from './banque-1000-essai.js';
 import { APP, BanqueSimulee, CODE, op, PEM, RETOUR } from './banque-simulee-1000.js';
 import { entrerParRelais, hote, nommer, paquet } from './groupe-941-essai.js';
 import { RelaisDEssai } from './relais-d-essai.js';
@@ -155,6 +155,28 @@ describe('[niveau 0] #1000 · I7 · vers la banque, rien sans validation, ni ail
     expect(t.instance().local).not.toHaveProperty('banque');
     const reste = readFileSync(cheminInstance(t.fichier), 'utf8');
     for (const x of [APP, RETOUR, 'h-courant', ...banque.sessions.keys(), toutLeCorps]) expect(reste).not.toContain(x);
+  });
+
+  it('17, 27 · une banque, ou tout, retirée pendant qu’une requête attend : la réponse ne fait rien revenir', async () => {
+    for (const [requete, jouer, reponse] of [
+      [LIRE, (s, b, p) => readBankAccounts(s, p, envoi(b)), finie],
+      [DEMANDER, (s, b) => requestBankAccess(s, BANQUE, envoi(b))],
+      [FINIR, (s, b) => openBankSession(s, s.load(), b.retour(), envoi(b))],
+    ] as Array<[(c: string, m: string) => boolean, (s: LedgerStore, b: BanqueSimulee, p: BankAccountPlan[]) => Promise<unknown>, (() => Response)?]>)
+      for (const cible of ['all', BANQUE] as const) {
+        const { banque, a } = await deuxBanques();
+        const plans = plan(a).filter((p) => p.bank.name === BANQUE.name);
+        if (requete === FINIR) await requestBankAccess(a, BANQUE, envoi(banque));
+        let retiree = false;
+        pendant(banque, requete, async () => {
+          await removeBank(a, cible, envoi(banque));
+          retiree = true;
+        }, reponse);
+        const dit = await jouer(a, banque, plans).then(() => '', (e: Error) => e.message);
+        expect([retiree, dit.includes('a changé ici pendant l’échange')]).toEqual([true, requete !== LIRE]);
+        if (cible === 'all') expect(a.getLocal('banque')).toBeUndefined();
+        else expect([readBanking(a)!.banks.map((b) => b.name), readBanking(a)!.request]).toEqual([[AUTRE.name], undefined]);
+      }
   });
 
   it('18 · « Tout effacer » retire ce qui concerne la banque, sans requête, et le dit ; l’exemple et un fichier le gardent', async () => {
