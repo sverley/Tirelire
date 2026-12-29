@@ -232,6 +232,12 @@ seule fois, la série reprenant ensuite ses dates et son montant : il ne la coup
 importée de son compte, est **arrêtée** ; elle ne se propose pas comme un flux en cours, et le flux
 qu'elle donne est clos (D95).
 
+## Opérations semblables
+
+Des opérations d'un même groupe du groupement des séries : même compte, même sens, même contrepartie et même motif de
+paiement stable (D95). Les non traitées d'un groupe se classent d'un geste, et le groupe propose l'automatisme qui les
+retient (D99). Ce n'est pas une **série**, qui demande en plus un écart régulier.
+
 ## Étiquette
 
 Ce qui classe une opération ou une sous-opération. Le **compte réel** est celle de l'opération : elle

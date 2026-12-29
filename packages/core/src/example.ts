@@ -295,6 +295,8 @@ const DEPENSES_DU_RELEVE: Array<{ categorie: Id; tirelire?: Id; cle: string; pon
  * confirmer, et le flux garde son montant tant qu'on ne le corrige pas (D96).
  */
 const A_TRAITER: Array<[date: ISODate, libelle: string, montant: number, banque?: Pick<Operation, 'suggestedCategory' | 'suggestedSubcategory'>]> = [
+  // Avec celle du 5, deux achats à la même pharmacie, des opérations semblables, qui se classent d'un geste (#989).
+  ['2026-09-02', 'CARTE PHARMACIE', -12.4, { suggestedCategory: 'Santé' }],
   ['2026-09-03', 'CARTE EPICERIE DU QUARTIER', -187.35, { suggestedCategory: 'Alimentation', suggestedSubcategory: 'Courses' }],
   ['2026-09-04', 'CARTE RESTAURANT EN FAMILLE', -84.5, { suggestedCategory: 'Loisirs', suggestedSubcategory: 'Sorties' }],
   ['2026-09-04', 'VIR LOYER DU LOCATAIRE', 712],
