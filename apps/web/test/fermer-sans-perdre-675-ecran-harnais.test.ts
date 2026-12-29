@@ -64,8 +64,10 @@ describe('[niveau 3] #675 · rien d’autre ne change', () => {
   });
 
   it('5 · un gros import : la confirmation, puis plus rien une fois enregistré', async () => {
-    const modele = exampleLedger().operations[0]!;
-    app.applyPatch({ operations: Array.from({ length: 70_000 }, (_, i) => ({ ...modele, id: `op-${i}`, label: `Achat inventé ${i}` })), subOperations: [] });
+    const { plannedFlowId: _flux, plannedDate: _date, ...modele } = exampleLedger().operations[0]!;
+    // Des montants distincts et aucun flux nommé : 70 000 copies d'une même opération se proposeraient toutes deux à deux,
+    // à la lecture de l'accueil où l'application se rouvre (#987).
+    app.applyPatch({ operations: Array.from({ length: 70_000 }, (_, i) => ({ ...modele, id: `op-${i}`, label: `Achat inventé ${i}`, amount: modele.amount - i })), subOperations: [] });
     expect(fermer()).toBe(false);
     await app.ecrireMaintenant();
     expect(fermer()).toBe(true);

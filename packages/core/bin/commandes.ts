@@ -9325,6 +9325,11 @@ export interface Interne {
 export const INTERNES: readonly Interne[] = [
   {
     raison: 'afficher',
+    dit: 'ce que l’accueil réunit et range pour l’écran (#987) : les soldes, les manques et les dates de la lecture situation, pour la période en cours, et les nombres de la liste « Non traitées » (operations) et des virements à confirmer (rapport, alertes)',
+    fonctions: [coeur.readHome],
+  },
+  {
+    raison: 'afficher',
     dit: 'ce que l’application dit une fois des données reprises d’un fichier au format 11, celui de Tirelire v0.4 (#818), retenu à côté d’elles jusqu’à ce qu’on l’ait vu ; remplacer-donnees le dit sur le moment, « converted »',
     fonctions: [
       coeur.noteTakeover, coeur.readTakeover, coeur.takeoverTexts,

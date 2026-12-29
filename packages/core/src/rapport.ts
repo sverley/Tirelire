@@ -8,6 +8,7 @@
  * les virements réels et leurs parts (D21), sans aucun montant du budget. Rien ne s'écrit (I10).
  */
 import { missingFlowAlerts, readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
+import { transfersAwaiting } from './virements-a-confirmer.js';
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
@@ -791,9 +792,9 @@ function transfersToConfirm(c: Context): Reading<TransfersToConfirm> | undefined
     const op = operationsById.get(id);
     return !c.scope || (!!op && (linesByOperation.get(id) ?? []).some((l) => c.scope!.part(op, l)));
   };
-  const alerts = readAlerts(c.ledger, { today: c.today }, ['transferPairProposal', 'transferAccountProposal']);
-  const pairs = alerts.flatMap((a) => (a.code === 'transferPairProposal' && (kept(a.debitId) || kept(a.creditId)) ? [a] : []));
-  const accounts = alerts.flatMap((a) => (a.code === 'transferAccountProposal' && kept(a.operationId) ? [a] : []));
+  const awaiting = transfersAwaiting(c.ledger, c.today);
+  const pairs = awaiting.pairs.filter((a) => kept(a.debitId) || kept(a.creditId));
+  const accounts = awaiting.accounts.filter((a) => kept(a.operationId));
   return pairs.length + accounts.length ? read({ pairs, accounts }, { actions: pairs.length + accounts.length }) : undefined;
 }
 

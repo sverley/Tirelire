@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { fichierV04 } from '../../../packages/core/test/version-precedente/projet';
 import { ouvrirLeFichierRemis } from './fichierDEssai';
-import { app, attendre, codeDeSecours, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
+import { allerA, app, attendre, codeDeSecours, ouvrirLApplication, ouvrirLesSignaux, pause, projet, rendu, rouvrirLApplication, t } from './ecran';
 import { surLesTransactions } from './baseEnMemoire';
 import { lieuGarde, poserLeJeu } from './garde';
 import { bouton, categorie, deuxJeux, garde, page, presser, retenu } from './jeuxDEssai';
@@ -48,10 +48,11 @@ describe('[niveau 0] #818 · point 4 — l’écran qui précède l’ouverture'
 });
 
 describe('[niveau 0] #818 · point 5 — « Ouvrir mes données »', () => {
-  it('les reprend, les enregistre, et ouvre le Plan ; le nom de l’appareil et la dernière sauvegarde restent', async () => {
+  it('les reprend, les enregistre, et ouvre l’accueil (#987), le Plan à son onglet ; le nom de l’appareil et la dernière sauvegarde restent', async () => {
     await apresLaV04();
     await demanderLOuverture();
-    expect(app.view).toBe('plan');
+    expect(app.view).toBe('accueil');
+    await allerA('Plan');
     expect(page()).toContain('Revenus');
     expect(await formatGarde()).not.toBe('11');
     expect(projet().operations.length).toBeGreaterThan(20);

@@ -1,6 +1,6 @@
 /**
  * Le retour du téléphone ou du navigateur, dans l'application web (#658) : il fait ce que fait le retour de
- * l'application, puis sort depuis le Plan.
+ * l'application, puis sort depuis l'écran où elle s'ouvre.
  *
  * L'historique du navigateur porte autant d'entrées, au-dessus de celle par laquelle la page est entrée, que
  * l'écran affiché a de retours à faire (`profondeur`). Chacune porte son rang ; l'adresse ne change pas. Elles
@@ -57,7 +57,7 @@ function oublierLAdressePerimee(etat: unknown): void {
 
 export function relierAuNavigateur(profondeur: () => number, retour: () => void): Navigation {
   const { history } = window;
-  // Après un rechargement, le rang de l'entrée courante est gardé : l'application s'ouvre sur le Plan, sans
+  // Après un rechargement, le rang de l'entrée courante est gardé : l'application s'ouvre à sa racine, sans
   // retour à faire, et le premier `suivre` revient à l'entrée d'entrée.
   let position = rangDe(history.state) ?? 0;
   if (rangDe(history.state) === undefined) history.replaceState(etatDe(position), '');

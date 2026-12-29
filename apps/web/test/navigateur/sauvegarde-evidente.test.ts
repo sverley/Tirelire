@@ -488,7 +488,9 @@ function signauxDansLaPage(clic: string | null): Array<{ texte: string; commande
  * avant d'être lu (#279), sauf `fermés`, qui lit les lignes telles qu'elles paraissent, sans aucun geste.
  */
 async function lireLAccueil(i: Instance, où: string, attendu: boolean, fermés = false): Promise<Accueil> {
-  await allerÀ(i.page, 'Plan');
+  // L'écran où l'application s'ouvre : l'accueil quand la base porte des données, le Plan sinon (#987, point 11).
+  if (await i.page.$('.topbar .accueil-entree')) await i.page.click('.topbar .accueil-entree');
+  else await allerÀ(i.page, 'Plan');
   if (!attendu) await pause(2_500);
   const fin = Date.now() + (attendu ? 5_000 : 0);
   let signaux = await i.page.evaluate(signauxDansLaPage, null);
@@ -647,7 +649,7 @@ async function masquerLeSignal(i: Instance, où: string): Promise<Masquage> {
 async function faireLeTour(i: Instance, où: string): Promise<Tour> {
   const page = i.page;
   i.dialogues.length = 0;
-  const planAffiché = await page.evaluate(() => [...document.querySelectorAll('main h2')].some((h) => h.textContent?.trim() === 'Tirelires'));
+  const planAffiché = await page.evaluate(() => [...document.querySelectorAll('main h2')].some((h) => h.textContent?.trim().startsWith('Tirelires'))); // le Plan, ou l'accueil (#987)
   const étapes: Étape[] = [];
   const modales = new Set<string>();
   for (const onglet of ['Opérations', 'Import', 'Bilan', 'Plus', 'Plan']) {

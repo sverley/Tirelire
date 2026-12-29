@@ -360,7 +360,7 @@ async function lireLaCarteDonnées(page: Page, réponse: Réponse): Promise<Cart
 
 /** Le tour des onglets depuis l'accueil, signal affiché : chaque onglet sous le doigt, et ouvert. */
 async function faireLeTour(page: Page, où: string, dialogues: string[]): Promise<Tour> {
-  const planAffiché = await page.evaluate(() => [...document.querySelectorAll('main h2')].some((h) => h.textContent?.trim() === 'Tirelires'));
+  const planAffiché = await page.evaluate(() => [...document.querySelectorAll('main h2')].some((h) => h.textContent?.trim().startsWith('Tirelires'))); // le Plan, ou l'accueil (#987)
   const étapes: Étape[] = [];
   const modales = new Set<string>();
   for (const onglet of ['Opérations', 'Import', 'Bilan', 'Plus', 'Plan']) {

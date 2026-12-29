@@ -23,7 +23,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { BrowserContext, Page } from 'puppeteer-core';
-import { allerÀ, navigateur, ouvrirLeSite, RACINE, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, ouvrirLeSite, RACINE, type Site } from '../harnais.js';
 
 /** Au plus deux gestes depuis l'accueil : un onglet, ou un onglet puis la fonction (Configuration ; Opérations, #472). */
 const GESTES_MAX = 2;
@@ -34,7 +34,7 @@ interface Fonction {
   vue: string;
   nom: string;
   /** Par où on l'atteint : un onglet de la barre du bas, ou une entrée de Configuration, de l'écran Opérations (#472) ou du Bilan (#629) ; ou, avec un copilote prêt, le bouton de tous les écrans (#616). */
-  par: 'onglet' | 'Configuration' | 'Opérations' | 'Bilan' | 'copilote prêt';
+  par: 'onglet' | 'Configuration' | 'Opérations' | 'Bilan' | 'copilote prêt' | 'données';
   /** Le libellé du point d'entrée, tel qu'on le lit à l'écran. */
   point: string;
   /** Ce que l'écran atteint doit dire de lui-même. */
@@ -68,6 +68,8 @@ const INVENTAIRE: Fonction[] = [
   { vue: 'copilot', nom: 'Copilote', par: 'Configuration', point: 'Copilote', marque: 'Copilote', amorce: 'renseignez son adresse' },
   // En dernier : il faut un copilote prêt, et les autres écrans se visitent sans lui (#616).
   { vue: 'conversation', nom: 'Copilote', par: 'copilote prêt', point: 'Copilote', marque: 'Demandez-lui, par exemple', amorce: 'Examinez mes comptes' },
+  // Après lui : il faut des données, sans quoi l'accueil n'est pas proposé (#987, point 1). Il n'a pas d'écran vide.
+  { vue: 'accueil', nom: 'Accueil', par: 'données', point: 'Accueil', marque: 'Tirelires', amorce: 'Comptes' },
 ];
 
 /** Ce qu'une visite relève, écran par écran. */
@@ -211,7 +213,15 @@ async function visiter(page: Page, f: Fonction): Promise<Visite> {
   let annonce = '';
   let description = '';
 
-  if (f.par === 'onglet') {
+  if (f.par === 'données') {
+    expect(await cliquer(page, 'Charger l\'exemple'), 'bouton « Charger l’exemple » introuvable').toBe(true);
+    await page.waitForSelector('.topbar .accueil-entree');
+    const lu = await page.$eval('.topbar .accueil-entree', (b) => ({ annonce: b.textContent!.trim(), description: b.getAttribute('title') ?? '' }));
+    annonce = lu.annonce;
+    description = lu.description;
+    await page.click('.topbar .accueil-entree');
+    gestes = 1;
+  } else if (f.par === 'onglet') {
     await allerÀ(page, f.point);
     gestes = 1;
   } else if (f.par === 'copilote prêt') {

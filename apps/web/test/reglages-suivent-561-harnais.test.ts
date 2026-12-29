@@ -93,7 +93,7 @@ describe('[niveau 2] #561 · Réglages', () => {
       expect(app.store.instanceState().lastHlc! >= lastHlc!).toBe(true);
     }
     await app.loadExample();
-    app.go('plan');
+    app.go('accueil');
     await rendu();
     await ouvrirLesSignaux();
     expect(t(document.querySelector('main'))).toContain('Vous n’en avez encore enregistré aucune copie. Elles ne vivent que sur vos appareils');

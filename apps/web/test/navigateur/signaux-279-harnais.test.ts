@@ -85,7 +85,8 @@ async function cinqSignaux(site: Site, largeur: number, dossier: string): Promis
   await pause();
   await allerÀ(page, 'Plan');
   await importer(page, enAvance);
-  await allerÀ(page, 'Plan');
+  // Les cinq signaux se lisent à l'écran où l'application s'ouvre, l'accueil (#987, point 11).
+  await page.click('.topbar .accueil-entree');
   await page.$eval('header input[type=date]', (i) => {
     (i as HTMLInputElement).value = '2026-10-25';
     i.dispatchEvent(new Event('input', { bubbles: true }));

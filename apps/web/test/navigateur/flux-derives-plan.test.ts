@@ -259,6 +259,7 @@ describe('[niveau 1] I3 (U2) · harnais du registre : l’ordre permanent à l�
       // La sauvegarde dans IndexedDB part 400 ms après la dernière écriture (db.ts).
       await attendre(1200);
       await page.reload({ waitUntil: 'networkidle0' });
+      await allerÀ(page, 'Plan'); // rechargée, l'application s'ouvre sur l'accueil (#987)
       await page.waitForFunction(() => [...document.querySelectorAll('h2')].some((h) => h.textContent === 'Tirelires'));
       const c = await carte(page);
       expect(centimes(ligne(c, 'Ordre permanent chez la banque')?.montant ?? '')).toBe(demandé - 7000);

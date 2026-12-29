@@ -68,6 +68,9 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .topbar { position: sticky; top: 0; z-index: 5; background: var(--surface); border-bottom: 1px solid var(--line); padding: calc(10px + var(--marge-haut)) 16px 10px; display: flex; align-items: center; gap: 12px; }
 .topbar .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .topbar .brand img { width: 26px; height: 26px; }
+/* La marque devenue le point d'entrée « Accueil » (#987). */
+.topbar .accueil-entree { border: 1px solid var(--line-strong); background: none; color: var(--accent); border-radius: 8px; min-height: 44px; min-width: 44px; margin: -4px 0; padding: 0 8px; cursor: pointer; font-weight: 600; }
+.topbar .accueil-entree[aria-current] { background: var(--accent-soft); }
 .topbar .spacer { flex: 1; }
 /* Le nom du jeu de données ouvert, à partir de deux (#299) : sous le reste, pour se lire aussi sur un petit écran. */
 .topbar .jeu { order: 1; flex: 0 0 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; line-height: 1.3; }
