@@ -4,7 +4,7 @@
  * retirer, l'accepter, choisir un classement, trancher. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous, toutesLesOperations } from './ecran';
 
 const main = () => t(document.querySelector('main'));
 const propositions = () => tous('main .proposition-meme').map((x) => t(x));
@@ -21,6 +21,7 @@ describe('[niveau 2] #578 · l’écran Opérations', () => {
     poser('op-b', '2026-09-04', 'CB EPICERIE EXEMPLE');
     app.reload();
     await allerA('Opérations');
+    await toutesLesOperations();
     await rendu();
     expect(propositions()).toHaveLength(2);
     expect(propositions().some((x) => x.includes('« Epicerie Exemple »') && x.includes('les deux comptent'))).toBe(true);

@@ -98,7 +98,9 @@ describe('[niveau 1] #987 · 7 — rien ne se calcule une seconde fois (principe
 
         app.switchTab('operations');
         await rendu();
-        expect(tous('main [data-operation]')).toHaveLength(operations);
+        // Les semblables y sont réunies (#990) : une ligne de groupe compte pour ses opérations.
+        const groupees = tous('main .ligne-groupe .sub').reduce((s, x) => s + Number(/(\d+) opérations semblables/.exec(t(x))![1]), 0);
+        expect(tous('main [data-operation]').length + groupees).toBe(operations);
 
         app.switchTab('review', { patron: 'general' });
         await attendre(() => !!document.querySelector('main [data-bloc]'), 'le Rapport général');

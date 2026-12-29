@@ -141,7 +141,24 @@ async function ouvrirLaLigne(page: Page, libellé: string) {
     return !!b;
   }, libellé);
   await pause(200);
-  return ouvert;
+  if (ouvert) return true;
+  // Réunie à des semblables (#990), l'opération se mesure depuis son groupe ouvert : le geste qui l'ouvre est son libellé.
+  const groupes = await page.evaluate(() => document.querySelectorAll('main .ligne-groupe').length);
+  for (let i = 0; i < groupes; i++) {
+    const trouvée = await page.evaluate(
+      async ({ l, i }: { l: string; i: number }) => {
+        (document.querySelectorAll('main .ligne-groupe')[i] as HTMLButtonElement).click();
+        await new Promise((fin) => setTimeout(fin, 100));
+        const b = [...document.querySelectorAll<HTMLButtonElement>('main .panneau-groupe .ouvrir-operation')].find((x) => (x.textContent ?? '').trim() === l);
+        b?.click();
+        return !!b;
+      },
+      { l: libellé, i },
+    );
+    await pause(200);
+    if (trouvée) return true;
+  }
+  return false;
 }
 
 /** Remet une opération à zéro : mise en place, pour mesurer un classement et non une correction. */

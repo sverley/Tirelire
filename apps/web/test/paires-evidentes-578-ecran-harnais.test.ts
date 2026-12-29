@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /** Harnais d'audit de #578, composé d'un test du codeur · point 12, à l'écran Opérations, sans navigateur : la liste des paires évidentes, une case chacune, un seul geste. Données inventées (D84). */
 import { expect, it } from 'vitest';
-import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous, toutesLesOperations } from './ecran';
 
 const poser = (id: string, date: string, label: string, amount: number) =>
   app.store.upsert('operations', { id, accountId: 'acc-principal', origin: 'imported', date, label, normalizedLabel: label.toUpperCase(), amount, state: 'untreated' } as never);
@@ -16,6 +16,7 @@ it('[niveau 2] #578 · 12. deux paires évidentes : cochées d’avance ; la dé
   poser('op-b', '2026-09-04', 'CB EPICERIE EXEMPLE', -5420);
   app.reload();
   await allerA('Opérations');
+  await toutesLesOperations();
   await rendu();
   expect(liste()).toBeNull();
   poser('op-c', '2026-09-08', 'Librairie Exemple', -1830);

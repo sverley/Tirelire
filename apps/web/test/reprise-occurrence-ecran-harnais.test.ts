@@ -23,7 +23,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, emptyLedger, euros, formatCents, type Ledger, type Operation, type PlannedFlow } from '@tirelire/core';
-import { allerA, allerAuBilan, app, cliquer, cliquerExactement, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { allerA, allerAuBilan, app, cliquer, cliquerExactement, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, sortirDuGroupe, toutesLesOperations } from './ecran';
 
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 const CC = 'acc-principal';
@@ -64,6 +64,8 @@ async function ouvrirSur(l: Ledger, onglet = 'Opérations'): Promise<void> {
   await app.replaceWith(l);
   await rendu();
   if (onglet) await allerA(onglet);
+  // Sur « Non traitées », les semblables sont réunies (#990).
+  if (onglet === 'Opérations') await toutesLesOperations();
 }
 
 /** L'écran Opérations, sur toutes les opérations (il s'ouvre sur les non traitées). */
@@ -126,7 +128,10 @@ async function laRepriseTient(id: string, date: string, fluxAvant: string): Prom
 
 describe('[niveau 1] #445 · 5. (I5) depuis l’accueil, en deux gestes', () => {
   it('l’onglet Opérations, sur son filtre d’ouverture, puis le geste de la ligne, qui le nomme : le panneau de la reprise s’ouvre', async () => {
-    await ouvrirSur(budget(), '');
+    // Une seule paie à traiter : réunie à une semblable, son geste serait dans le groupe ouvert (#990).
+    const b = budget();
+    b.operations = b.operations.filter((o) => o.id !== 'salaire-jan');
+    await ouvrirSur(b, '');
     await allerA('Opérations');
     expect(geste('SALAIRE-DEC'), 'la ligne ne porte pas le geste').toBeDefined();
     await presser(geste('SALAIRE-DEC')!);
@@ -207,11 +212,12 @@ describe('[niveau 2] #445 · 4. depuis l’opération ouverte', () => {
 
 describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite', () => {
   it('la ligne dit ce qu’elle reprend, avec l’écart ; l’occurrence n’est plus attendue, non reçue ; défaite, l’opération reste verrouillée avec sa ventilation, l’occurrence se signale de nouveau et s’offre de nouveau', async () => {
-    await ouvrirSur(budget());
+    await ouvrirSur(budget(), '');
+    await allerA('Opérations');
     // Les paies du 19 et du 2 y répondent hors de la fenêtre : l'occurrence se dit avec elles, pas « non reçue » (#951).
     expect(await attendusNonRecus()).not.toContain(ATTENDU);
     expect(await horsDeLaFenetre(), 'le décor ne montre pas l’occurrence du 25 décembre').toContain('2 opérations sont arrivées hors de la fenêtre');
-    await ouvrirLOperation('SALAIRE-DEC');
+    await sortirDuGroupe('SALAIRE-DEC');
     await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.edit')!)!);
     // Aussitôt : la ligne, restée à l'écran malgré le filtre « Non traitées », dit ce qu'elle reprend.
     expect(t(ligne('SALAIRE-DEC'))).toContain(`rapprochée de « Paie » prévu le 25 déc. 2026 · écart ${fmt(-euros(20))}`);

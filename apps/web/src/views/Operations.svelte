@@ -92,7 +92,14 @@
     flowTargetsRefusalMessage,
     entryReading,
     readBilanOpening,
+    readSimilarGroups,
+    classifySimilarGroup,
+    type AutomationProposalOperation,
+    type ClassementDOperation,
+    type PartDeClassement,
+    type SimilarGroup,
   } from '@tirelire/core';
+  import { SvelteSet } from 'svelte/reactivity';
 
   type Filter = 'untreated' | 'all' | 'reconciled' | 'locked' | 'transfer';
   let filter = $state<Filter>('untreated');
@@ -377,6 +384,111 @@
   let shown = $state(PAGE);
   const operations = $derived(matching.slice(0, shown));
   const selectionActive = $derived(Object.keys(selection).length > 0);
+
+  /*
+   * Les non traitées semblables (#990) : lues au cœur (#989), réunies dans la seule liste « Non traitées »,
+   * sans critère de recherche, sans la case de la période ni la restriction du Bilan.
+   */
+  const reunies = $derived(filter === 'untreated' && !periodOnly && !selectionActive && !app.nonClassees);
+  const groupesLus = $derived(reunies ? readSimilarGroups(app.ledger).flatMap((e) => (e.kind === 'group' ? [e] : [])) : []);
+  const groupeDe = $derived(new Map(groupesLus.flatMap((g) => g.operations.map((o) => [o.operationId, g] as const))));
+  /** Le panneau ouvert d'un groupe ; son titre est figé à l'ouverture (D59). Rien ne s'en conserve (I10). */
+  let groupeOuvert = $state<{ key: string; titre: string; categoryId: string; automatisme: boolean; retirees: SvelteSet<string> } | undefined>(undefined);
+  let refusGroupe = $state('');
+
+  /** Une opération d'un groupe garde sa ligne le temps qu'on agit sur elle : panneau ouvert, question posée, ou geste du rapport. */
+  const sortie = (id: string) => id === editingId || id === repriseLigne?.id || id === gesteVirement?.ligne || id === operationDemandee;
+
+  /** La liste telle qu'elle se montre : un groupe à la place de la première de ses opérations, les autres à la leur. */
+  type Entree = { groupe: SimilarGroup & { key: string } } | { op: Operation };
+  const entrees = $derived.by(() => {
+    const vus = new Set<string>();
+    const liste: Entree[] = [];
+    for (const op of operations) {
+      const groupe = groupeDe.get(op.id);
+      if (!groupe) liste.push({ op });
+      else if (!vus.has(groupe.key)) {
+        vus.add(groupe.key);
+        liste.push({ groupe });
+        // Celle qu'on a ouverte depuis le groupe prend sa ligne sous lui.
+        for (const membre of groupe.operations) if (sortie(membre.operationId)) liste.push({ op: operationParId(membre.operationId) });
+      }
+    }
+    return liste;
+  });
+
+  function basculerGroupe(g: SimilarGroup) {
+    refusGroupe = '';
+    if (groupeOuvert?.key === g.key) {
+      groupeOuvert = undefined;
+      return;
+    }
+    // Un seul panneau à la fois, celui d'un groupe ou celui d'une opération.
+    editingId = undefined;
+    repriseLigne = undefined;
+    panneauFlux = undefined;
+    groupeOuvert = { key: g.key, titre: `Classer « ${g.counterpart} » — ${g.count} opérations semblables`, categoryId: '', automatisme: false, retirees: new SvelteSet() };
+  }
+
+  function retirerDuGeste(id: string) {
+    refusGroupe = '';
+    const r = groupeOuvert!.retirees;
+    if (!r.delete(id)) r.add(id);
+  }
+
+  /** Ouvrir une opération depuis son groupe : le même panneau que depuis sa ligne. */
+  function ouvrirDuGroupe(o: AutomationProposalOperation) {
+    startEdit(operationParId(o.operationId));
+  }
+
+  /** Ce que le geste demanderait, pour ce qui est choisi à cet instant. */
+  const demandeGroupe = $derived.by(() => {
+    const ouvert = groupeOuvert;
+    const g = ouvert && groupesLus.find((x) => x.key === ouvert.key);
+    if (!ouvert || !g) return undefined;
+    return {
+      key: g.key,
+      categoryId: ouvert.categoryId,
+      excluded: g.operations.map((o) => o.operationId).filter((id) => ouvert.retirees.has(id)),
+      withAutomation: ouvert.automatisme && !!g.automation,
+      restantes: g.operations.filter((o) => !ouvert.retirees.has(o.operationId)).length,
+    };
+  });
+  /** La proposition du geste (#989, point 4), refaite à chaque changement ; rien n'est écrit. */
+  const propositionGroupe = $derived(demandeGroupe?.categoryId ? classifySimilarGroup(app.ledger, demandeGroupe) : undefined);
+  const classees = $derived(new Map(propositionGroupe?.ok ? propositionGroupe.classified.map((c) => [c.operationId, c]) : []));
+
+  /** Le classement en mots : catégorie, tirelire s'il y en a une, puis l'état comme à l'aperçu de l'action groupée. */
+  function classementDit(c: ClassementDOperation): string {
+    const feuilles = (parts: PartDeClassement[], c0?: string, t0?: string): string[] =>
+      parts.flatMap((p) => {
+        const categorie = p.categoryId ?? c0;
+        const tirelire = p.tirelireId ?? t0;
+        return p.parts ? feuilles(p.parts, categorie, tirelire) : [[categoryName(categorie), tirelireName(tirelire)].filter(Boolean).join(' / ')];
+      });
+    return `${feuilles(c.parts).filter(Boolean).join(' + ') || 'sans catégorie'} · ${stateLabel(c.state)}`;
+  }
+
+  /** Le geste du groupe écrit la proposition montrée, ou rien (#989, point 4). */
+  function classerGroupe() {
+    const demande = demandeGroupe;
+    const vu = propositionGroupe;
+    if (!demande || !vu?.ok) return;
+    refusGroupe = '';
+    const categorie = categoryName(demande.categoryId);
+    const r = app.classerSemblables(demande, vu);
+    if (!r) return;
+    if (!r.ok) {
+      refusGroupe = r.message;
+      return;
+    }
+    const n = r.classified.length;
+    const autres = r.others.length;
+    saved =
+      `${n} opération${n > 1 ? 's classées' : ' classée'} dans « ${categorie} ».` +
+      (r.automation ? ` Automatisme enregistré : ${r.automation.says}.${autres ? ` Il a classé ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}` : '');
+    groupeOuvert = undefined;
+  }
   const totalOps = $derived(alive(app.ledger.operations).length);
   const nbProposes = $derived(automatismesProposes().length);
   const untreatedCount = $derived(alertes.find((a) => a.code === 'untreatedOperations')?.count ?? 0);
@@ -429,6 +541,7 @@
   }
 
   function startEdit(op: Operation) {
+    groupeOuvert = undefined;
     editingId = op.id;
     // L'opération ouverte offre elle-même la reprise d'une occurrence : un seul panneau à la fois.
     if (repriseLigne?.id === op.id) repriseLigne = undefined;
@@ -662,13 +775,14 @@
   /** Cibles de l'action : les lignes cochées, sinon tout ce que la recherche retourne. */
   const targets = $derived(selected.size ? [...selected] : matching.map((o) => o.id));
 
-  /** Les opérations dont la liste porte la ligne à cet instant, tranche comprise. */
-  const affichees = $derived(new Set(operations.map((o) => o.id)));
+  /** Les opérations dont la liste porte la ligne à cet instant, tranche comprise ; celles d'un groupe affiché le sont (#990). */
+  const affichees = $derived(new Set(operations.flatMap((o) => [o.id, ...(groupeDe.get(o.id)?.operations.map((x) => x.operationId) ?? [])])));
   /** Les cibles de l'action dont la ligne n'est pas affichée : sorties du filtre, ou dans la tranche suivante (D26, D36 ; principe 4). */
   const horsListe = $derived(targets.filter((id) => !affichees.has(id)).length);
   const dontHorsListe = $derived(horsListe ? ` (dont ${horsListe} hors de la liste)` : '');
   /** Les opérations que « Tout cocher » cocherait et que la liste n'affiche pas encore. */
-  const pasEncoreAffichees = $derived(matching.length - operations.length);
+  const nbAffichees = $derived(matching.filter((o) => affichees.has(o.id)).length);
+  const pasEncoreAffichees = $derived(matching.length - nbAffichees);
   /** Les lignes de la liste d'état « non traitée » qui n'ont pas cet état : elles s'y trouvent par une proposition (#435, #488). */
   const parProposition = $derived(filter === 'untreated' ? matching.filter((o) => o.state !== 'untreated').length : 0);
 
@@ -927,6 +1041,7 @@
       return;
     }
     if (editingId === op.id) editingId = undefined;
+    groupeOuvert = undefined;
     repriseLigne = { id: op.id, titre: `Rapprocher d’une opération prévue — ${op.label}` };
   }
 
@@ -1011,6 +1126,67 @@
     if (supprimerOperations([op.id], question)) editingId = undefined;
   }
 </script>
+
+{#snippet ligneGroupe(g: SimilarGroup)}
+  <!-- Des non traitées semblables, en une ligne (#990) : la frapper ouvre ou referme son panneau. -->
+  <button class="row ligne-groupe" type="button" data-groupe={g.key} aria-expanded={groupeOuvert?.key === g.key} onclick={() => basculerGroupe(g)}>
+    <span class="label"><strong>{g.counterpart}</strong><span class="sub">{accountName(g.accountId)} · {g.count} opérations semblables</span></span>
+    <span class="num {g.total > 0 ? 'pos' : ''}">{money(g.total)}</span>
+  </button>
+  {#if groupeOuvert?.key === g.key && demandeGroupe}
+    {@const ouvert = groupeOuvert}
+    {@const refusee = propositionGroupe && !propositionGroupe.ok ? propositionGroupe.message : ''}
+    {@const n = propositionGroupe?.ok ? propositionGroupe.classified.length : demandeGroupe.restantes}
+    <form class="edit attached panneau-groupe" use:revealed onsubmit={(e) => { e.preventDefault(); classerGroupe(); }}>
+      <p class="titre-panneau">{ouvert.titre}</p>
+      <div>
+        {#each g.operations as o (o.operationId)}
+          {@const change = classees.get(o.operationId)}
+          <div class="row membre" data-membre={o.operationId}>
+            <label class="cocher" aria-label="Classer l’opération {o.label} du {shortDate(o.date)}">
+              <input type="checkbox" checked={!ouvert.retirees.has(o.operationId)} onchange={() => retirerDuGeste(o.operationId)} />
+            </label>
+            <div class="label">
+              <button class="ouvrir-operation" type="button" onclick={() => ouvrirDuGroupe(o)}>{o.label}</button>
+              <span class="sub">{shortDate(o.date)}</span>
+              {#if change}<span class="sub avant-apres">{classementDit(change.before)} → {classementDit(change.after)}</span>{/if}
+            </div>
+            <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
+          </div>
+        {/each}
+      </div>
+      <label class="f">Catégorie
+        <select bind:value={ouvert.categoryId} onchange={() => (refusGroupe = '')}>
+          <option value="">—</option>
+          <OptionsCategories />
+        </select>
+      </label>
+      {#if g.automation}
+        <div>
+          <label class="f check"><input type="checkbox" bind:checked={ouvert.automatisme} onchange={() => (refusGroupe = '')} /> Classer de même les prochaines opérations semblables</label>
+          <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{g.automation.says}</p>
+        </div>
+      {/if}
+      {#if propositionGroupe?.ok && propositionGroupe.automation && propositionGroupe.others.length}
+        <div class="autres-classees">
+          <h3 style="margin-top:0">L’automatisme classe aussi, sans les verrouiller</h3>
+          {#each propositionGroupe.others as c (c.operationId)}
+            <div class="row">
+              <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{classementDit(c.before)} → {classementDit(c.after)}</span></div>
+              <div class="num {c.amount > 0 ? 'pos' : ''}">{money(c.amount)}</div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+      {#if refusee}<div class="err">{refusee}</div>{/if}
+      {#if refusGroupe}<div class="err">{refusGroupe}</div>{/if}
+      <div class="actions" style="margin:0">
+        <button class="btn primary" type="submit" disabled={!propositionGroupe?.ok}>{n === 1 ? 'Classer l’opération' : `Classer les ${n} opérations`}</button>
+        <button class="btn" type="button" onclick={() => (groupeOuvert = undefined)}>Fermer</button>
+      </div>
+    </form>
+  {/if}
+{/snippet}
 
 <h1>Opérations {#if untreatedCount}<span class="pill catchUp">{untreatedCount} non traitées</span>{/if}</h1>
 
@@ -1309,8 +1485,14 @@
   {/if}
 {/if}
 
+{#if refusGroupe && !demandeGroupe}<div class="card"><div class="err">{refusGroupe}</div></div>{/if}
+
 <div class="card">
-  {#each operations as op (op.id)}
+  {#each entrees as entree ('groupe' in entree ? `groupe:${entree.groupe.key}` : entree.op.id)}
+    {#if 'groupe' in entree}
+      {@render ligneGroupe(entree.groupe)}
+    {:else}
+    {@const op = entree.op}
     {@const allocs = allocByOp.get(op.id) ?? []}
     <!-- Une correction, un lissage : la ligne dit ce qu'ils sont (#472, points 4 et 5), le même texte qu'à la Saisie. -->
     {@const lue = entryReading(app.ledger, op)}
@@ -1586,6 +1768,7 @@
         </form>
       {/if}
     </div>
+    {/if}
   {:else}
     <div class="muted">
       Rien à afficher{filter === 'untreated' ? ' : tout est traité.' : '.'}
@@ -1594,10 +1777,10 @@
       {/if}
     </div>
   {/each}
-  {#if matching.length > operations.length}
+  {#if pasEncoreAffichees}
     <div class="row">
-      <div class="label sub">{operations.length} affichée(s) sur {matching.length}</div>
-      <button class="btn small" onclick={() => (shown += PAGE)}>Afficher {Math.min(PAGE, matching.length - operations.length)} de plus</button>
+      <div class="label sub">{nbAffichees} affichée(s) sur {matching.length}</div>
+      <button class="btn small" onclick={() => (shown += PAGE)}>Afficher {Math.min(PAGE, pasEncoreAffichees)} de plus</button>
     </div>
   {/if}
 </div>

@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import type { Page } from 'puppeteer-core';
 import { LEDGER_KEYS, LedgerStore, addMonths, normalizeLabel, type Ledger } from '@tirelire/core';
-import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
+import { allerÀ, cliquer, navigateur, nouvellePage, ouvrirLeSite, type Site, toutesLesOperations } from '../harnais.js';
 import { CHARGES, complement, divers, livre, retour } from '../../../../packages/core/test/repartition-confirmation-877.js';
 
 const SQL = await initSqlJs();
@@ -42,6 +42,7 @@ async function pageAvec(site: Site, largeur: number): Promise<Page> {
     await (champ as unknown as { uploadFile(p: string): Promise<void> }).uploadFile(chemin);
     await pause(1_500);
     await allerÀ(page, 'Opérations');
+    await toutesLesOperations(page);
     await pause();
     return page;
   } finally {
