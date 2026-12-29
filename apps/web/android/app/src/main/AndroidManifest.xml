@@ -27,6 +27,15 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
+            <!-- « Revenir dans Tirelire », le bouton de la page de retour de la banque (#1004, D109) : le lien ne porte
+                 que l'adresse de cette page. N'importe quelle page peut le fabriquer : il ne fait rien partir. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="tirelire" android:host="banque" />
+            </intent-filter>
+
         </activity>
 
         <provider

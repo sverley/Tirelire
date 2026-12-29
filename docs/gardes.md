@@ -323,7 +323,7 @@ geste.
 
 ## I7 · Les données restent en local
 
-Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`, `apps/web/src/lib/Confirmer.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/views/Sync.svelte`, `packages/core/src/entree.ts`, `packages/core/src/radier.ts`, `packages/core/src/groupe.ts`, `packages/core/src/trousseau.ts`, `packages/core/src/entree-passkey.ts`, `apps/web/src/lib/passkeyDIci.svelte.ts`, `apps/web/src/lib/arrivee.svelte.ts`, `apps/web/src/lib/AilleursParPasskey.svelte`, `apps/web/src/lib/Arrivee.svelte`, `packages/core/src/banque.ts`, `packages/core/src/secret-masque.ts`
+Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `apps/web/src/lib/db.ts`, `apps/web/src/lib/profil.ts`, `apps/web/src/lib/protection.ts`, `apps/web/src/lib/passkey.ts`, `apps/web/src/lib/verrou.svelte.ts`, `apps/web/src/lib/veille.svelte.ts`, `apps/web/src/lib/entrePages.ts`, `apps/web/src/lib/secretsNeufs.svelte.ts`, `apps/web/src/lib/refaire.svelte.ts`, `apps/web/src/lib/SectionProtection.svelte`, `apps/web/src/views/Protection.svelte`, `packages/core/src/relais.ts`, `apps/web/src/lib/webrtc.ts`, `packages/core/src/copilote.ts`, `apps/web/src/lib/conversation.svelte.ts`, `packages/core/src/fichier-chiffre.ts`, `apps/web/src/lib/fichierChiffre.ts`, `apps/relay/**`, `apps/hebergement/serveur/**`, `apps/web/src/lib/Confirmer.svelte`, `apps/web/src/lib/AppareilsDuGroupe.svelte`, `apps/web/src/views/Sync.svelte`, `packages/core/src/entree.ts`, `packages/core/src/radier.ts`, `packages/core/src/groupe.ts`, `packages/core/src/trousseau.ts`, `packages/core/src/entree-passkey.ts`, `apps/web/src/lib/passkeyDIci.svelte.ts`, `apps/web/src/lib/arrivee.svelte.ts`, `apps/web/src/lib/AilleursParPasskey.svelte`, `apps/web/src/lib/Arrivee.svelte`, `packages/core/src/banque.ts`, `packages/core/src/secret-masque.ts`, `apps/web/src/lib/banque.svelte.ts`, `apps/web/src/lib/appelDeLaBanque.ts`, `apps/web/src/page-de-retour/**`, `apps/web/android/app/src/main/java/**`
 
 - **Harnais** · `apps/web/test/navigateur/donnees-locales.test.ts` — « un parcours complet sans synchronisation
   ne fait sortir aucune donnée de l’appareil » : l'exemple chargé, un aller-retour par Opérations,
@@ -462,6 +462,14 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   aucune donnée de Tirelire n'en part ; ni la clé, ni le jeton, ni la session, ni le code ne paraissent dans une sortie ou une erreur ; rien de ce
   réglage n'est dans le fichier, une copie, un paquet, un dépôt ni une invitation ; retirer et « Tout effacer » n'en laissent rien, et la réponse d'une requête en cours ne fait rien revenir (D109, #1000).
   Témoin rouge : « témoin rouge · la clé de la banque écrite dans une copie »
+- **Harnais** · `apps/web/test/banque-1004-harnais.test.ts` — « [niveau 0] I7 · #1004 · dans l’application, rien ne part vers la banque sans l’acceptation ni un geste, ni ailleurs, et rien n’en reste » :
+  de l'application web, rien n'y part ; dans l'APK, rien avant l'acceptation, qui ne vaut que pour le site de retour qu'elle a nommé, ni sans un geste, une adresse reçue d'un lien comprise ; tout passe par l'appel
+  d'Android, à cette seule adresse, sans redirection suivie ni en-tête de présence ; ni la clé, ni un jeton, ni la session, ni le code ne paraissent à l'écran ni dans
+  le fichier ; retirer et « Tout effacer » n'en laissent rien, et une réponse en attente ne fait rien écrire ni revenir (D109, #1004).
+  Témoin rouge : « témoin rouge · un accord qui se finit dès que le lien arrive »
+- **Harnais** · `apps/web/test/banque-1004-retour-harnais.test.ts` — « [niveau 1] I7 · #1004 · la page de retour ne joint personne, ne garde rien et n’exécute que son script » :
+  la page que le site sert après l'accord montre ce que porte son adresse comme du texte, et ne le rend qu'à l'application Android, sur un geste (D109, #1004).
+  Témoin rouge : « témoin rouge · une page de retour qui charge un script d’ailleurs »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 

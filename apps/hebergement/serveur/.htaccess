@@ -38,6 +38,10 @@ AddType image/svg+xml .svg
   <FilesMatch "^(index\.html|sw\.js|registerSW\.js|manifest\.webmanifest|workbox-.*\.js)$">
     Header set Cache-Control "no-cache"
   </FilesMatch>
+  # La page de retour de la banque (#1004) : son adresse porte un code, et elle tient en un seul fichier.
+  <FilesMatch "^banque\.html$">
+    Header set Cache-Control "no-store"
+  </FilesMatch>
 </IfModule>
 
 # Rien à lister, rien de sensible à servir.

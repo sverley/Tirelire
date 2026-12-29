@@ -90,6 +90,7 @@ construisent.
 
 - **Ce qu'elle est** : l'application emballée par Capacitor, installée hors magasin (C7).
 - **État** : de côté
+- **Exception** : la lecture de la banque s'y fait (D109), à la demande du porteur (#999).
 - **Construction** : `./gradlew --no-daemon assembleRelease`, seulement à un tag `v*`.
 - **Livraison** : l'APK signé par la clé du porteur, publié dans la release du tag ; sans cette clé, il
   manque à la release (D84).

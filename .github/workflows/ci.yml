@@ -822,6 +822,8 @@ jobs:
         env:
           # Le contenu de l'APK, sans service worker qui garderait l'interface d'avant (#896).
           TIRELIRE_APK: '1'
+          # Le site dont l'APK propose la page de retour de la banque (#1004) ; vide, il n'en propose aucune.
+          TIRELIRE_SITE_URL: ${{ vars.TIRELIRE_SITE_URL }}
           # Le nom d'une version forcée, que l'application affiche (#142) ; vide ailleurs.
           TIRELIRE_VERSION: ${{ needs.prealables.outputs.version_forcee }}
       - name: Synchroniser les fichiers web dans le projet Android

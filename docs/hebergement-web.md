@@ -7,7 +7,8 @@ PHP, comme les offres « Hébergement web » d'OVHcloud, sans VPS — suffit don
 1. **servir la PWA** (fichiers statiques), installable depuis le navigateur du téléphone comme
    depuis un ordinateur ;
 2. **héberger le relais de synchronisation** (`relais.php`), qui stocke des paquets chiffrés
-   côté client et ne peut pas les lire — même contrat que le relais Node de `apps/relay`.
+   côté client et ne peut pas les lire — même contrat que le relais Node de `apps/relay` ;
+3. **servir la page de retour de la banque** (`banque.html`), pour l'application Android (« La page de retour de la banque »).
 
 Node.js n'est pas disponible sur l'hébergement mutualisé OVHcloud (seulement sur les offres
 Cloud Web et les VPS) ; le relais est donc réécrit en PHP, sans dépendance.
@@ -67,6 +68,24 @@ La page n'exécute que son code et ne joint personne sans un choix de l'utilisat
 
 Une adresse, une ressource ou une capacité nouvelle dont l'application aurait besoin s'ajoute à ces règles, sinon le navigateur la
 refuse, et le dit dans sa console.
+
+## La page de retour de la banque
+
+Qui lit sa banque dans l'application Android ou par la ligne de commande donne son accord sur la page de la banque, dans un
+navigateur ; Enable Banking le ramène ensuite à une adresse déclarée d'avance (D109). Le site en sert une, `banque.html`, à côté de
+l'application et sous le même préfixe.
+
+- **Ce qu'elle fait** : elle lit son adresse, et dit si la banque a donné son accord, s'il a été refusé, ou s'il n'a pas abouti,
+  avec le motif rendu. Son bouton « Revenir dans Tirelire » ouvre l'application Android avec cette adresse ; « Copier l'adresse » sert à la coller
+  dans l'application ou à la donner à la ligne de commande. Elle n'envoie rien et ne garde rien.
+- **Ce que le serveur en voit** : l'adresse demandée, donc un code d'accord et le repère de la demande, que son journal peut garder.
+  Aucune donnée des comptes n'y est, et ce code ne s'échange qu'avec la clé, qui reste sur l'appareil.
+- **Sa règle** : dans la page, comme pour l'application, mais plus étroite : ne s'exécute que son script, nommé par son
+  empreinte, et elle ne joint personne. Le serveur demande de ne pas la garder (`Cache-Control: no-store`), et le service worker la
+  lui laisse toujours.
+
+Un navigateur où l'application web est installée dans une version d'avant cette page ouvre l'application à sa place : la mettre à
+jour d'abord.
 
 ## Mises à jour et dépôt automatique
 
@@ -146,7 +165,7 @@ principal.
 | `TIRELIRE_FTP_PROTOCOLE` | `ftps` | `ftps` (FTP chiffré, port 21) ou `sftp` (port 22) |
 | `TIRELIRE_FTP_VERIFIER_CERTIFICAT` | `oui` | passer à `non` seulement si le certificat du serveur FTP ne correspond pas à son nom |
 | `TIRELIRE_FTP_NETTOYER` | `non` | `oui` supprime du serveur les fichiers absents du site, en production comme à la racine de la recette (les anciens fragments restent utiles aux appareils pas encore rechargés) |
-| `TIRELIRE_SITE_URL` | aucun | adresse publique de la production, vérifiée après chaque dépôt en production ; sans elle, le site est déposé mais pas vérifié en ligne |
+| `TIRELIRE_SITE_URL` | aucun | adresse publique de la production, vérifiée après chaque dépôt en production ; sans elle, le site est déposé mais pas vérifié en ligne. C'est aussi le site dont l'APK propose la page de retour de la banque ; sans elle, il n'en propose aucune |
 
 Le dossier visé (`TIRELIRE_FTP_DOSSIER`) doit être celui qu'un domaine sert vraiment. Chez
 OVHcloud, la racine FTP contient `www`, racine du domaine principal ; tout autre dossier n'est

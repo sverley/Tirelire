@@ -3,17 +3,18 @@
   ce qui se lit, caractère pour caractère, blancs compris. Sans presse-papiers, le geste dit que rien
   n'a été copié et sélectionne le libellé, qui se copie à la main (C2). Écrit une fois, pour le résumé
   de l'assistant, la carte d'un compte de l'écran Plan et le rapport, qui copie de même le montant à
-  poser (`quoi`, #629, point 9), et pour l'adresse de l'application à autoriser chez un service (#614).
+  poser (`quoi`, #629, point 9), et pour l'adresse de l'application à autoriser chez un service (#614), et celle de la page de retour de la banque (#1004).
 -->
 <script lang="ts">
   import { copierTexte } from './consigneOrdre';
 
-  let { libelle, quoi = 'libellé' }: { libelle: string; quoi?: 'libellé' | 'montant' | 'adresse' } = $props();
+  let { libelle, quoi = 'libellé' }: { libelle: string; quoi?: 'libellé' | 'montant' | 'adresse' | 'retour' } = $props();
 
   const DIT = {
     libellé: { intitule: 'Libellé à recopier chez votre banque', le: 'le libellé', selectionne: 'sélectionné, copiez-le' },
     montant: { intitule: 'Montant à saisir chez votre banque', le: 'le montant', selectionne: 'sélectionné, copiez-le' },
     adresse: { intitule: 'Adresse de Tirelire, à autoriser chez le service', le: 'l’adresse', selectionne: 'sélectionnée, copiez-la' },
+    retour: { intitule: 'Adresse de retour, à déclarer chez Enable Banking', le: 'l’adresse', selectionne: 'sélectionnée, copiez-la' },
   };
   const dit = $derived(DIT[quoi]);
 
@@ -45,7 +46,7 @@
     <button class="btn small" type="button" aria-label={`Copier ${dit.le} ${libelle}`} onclick={copier}>Copier</button>
   </div>
   {#if etat === 'copie'}
-    <p class="small retour" role="status">{quoi === 'montant' ? `Montant copié : ${libelle}` : quoi === 'adresse' ? 'Adresse copiée.' : 'Libellé copié.'}</p>
+    <p class="small retour" role="status">{quoi === 'montant' ? `Montant copié : ${libelle}` : quoi === 'libellé' ? 'Libellé copié.' : 'Adresse copiée.'}</p>
   {:else if etat === 'echec'}
     <p class="small retour neg" role="status">Rien n’a été copié : {dit.le} est {dit.selectionne} à la main.</p>
   {/if}
