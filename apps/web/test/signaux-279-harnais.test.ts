@@ -19,6 +19,8 @@ async function chargerLExemple(): Promise<void> {
   await ouvrirLApplication();
   expect(await cliquer("Charger l'exemple")).toBe(true);
   await attendre(() => alive(app.ledger.accounts).some((a) => a.name === 'Livret A') && app.asOf === '2026-09-06', 'l’exemple');
+  // Le signal sur la sûreté des données est à l’écran où l’application s’ouvre, l’accueil (#987, point 11).
+  await presser(tous<HTMLButtonElement>('.topbar .accueil-entree')[0]!);
 }
 
 /** Tous les signaux à la fois, sur l'exemple : historique ancien, effacement, conflits, deux horloges, lecture à une autre date. */
