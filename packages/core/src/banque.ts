@@ -203,7 +203,7 @@ export type BankFailureReason =
   | 'limit' // la banque ne se laisse plus lire pour l'instant
   | 'key' // la clé ou l'identifiant est refusé
   | 'code' // le code du retour est refusé ou périmé
-  | 'noAccount' // l'accord n'ouvre aucun compte
+  | 'noAccount' // aucun compte dans l'accord
   | 'unknownBank' // la banque n'est pas dans la liste
   | 'period' // la banque ne remonte pas aussi loin
   | 'unreachable'
@@ -501,7 +501,7 @@ export function linkBankAccount(store: LedgerStore, ledger: Ledger, bank: BankNa
       if (k === key || id !== accountId) continue;
       const autre = b.accounts.find((c) => c.key === k);
       if (autre) return `« ${autre.name} » est déjà rattaché à ce compte de Tirelire : deux comptes de la banque ne se rattachent pas au même.`;
-      // Un compte que l'accord n'ouvre plus : son lien cède la place.
+      // Un compte sorti de l'accord : son lien cède la place.
       delete links[k];
     }
   }
