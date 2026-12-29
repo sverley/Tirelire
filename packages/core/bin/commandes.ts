@@ -706,6 +706,8 @@ import {
   seriesKey,
   keepAutomationProposal,
   removeAutomation,
+  readAutomations,
+  moveAutomation,
   readTirelireProposals,
   keepTirelireProposal,
   readArbitration,
@@ -4622,6 +4624,15 @@ async function bilanEssai(dossier: string): Promise<{ date: ISODate; automatisme
     return automatisme.id;
   });
   return { date, automatisme: r! };
+}
+
+/** Pour le test de la table : l'automatisme d'essai, qu'un second inventé (D84) passe au rang 2, à remettre en tête. */
+async function rangEssai(dossier: string): Promise<string[]> {
+  const { automatisme } = await bilanEssai(dossier);
+  await exempleEssai(dossier, (store, ledger) => {
+    store.upsert('automations', { id: uuidv7(), selection: { labelPattern: 'ESSAI DE RANG' }, action: { state: 'lock' }, rank: topRank(ledger) } satisfies Automation);
+  });
+  return ['--automatisme', automatisme, '--rang', '1'];
 }
 
 /** Pour le test de la table : l'exemple, avec trois achats inventés (D84) classés à la main en Alimentation ; rend ce qui désigne l'automatisme qu'ils proposent. */
@@ -9301,6 +9312,56 @@ export const COMMANDES: readonly Commande[] = [
       ecrire(store, r.ecriture, 'L’automatisme est déjà retiré.');
       const a = r.automation;
       return { automation: { automationId: a.id, label: automationLabel(a), selection: a.selection, action: a.action }, count: r.changes.length, preview: r.changes };
+    }),
+  },
+  {
+    nom: 'automatismes',
+    portee: { dit: 'Les automatismes en clair, par rang, avec les opérations qu’ils classent' },
+    rend:
+      'ce que l’écran « Automatismes » montre des automatismes enregistrés (#1012), du rang 1 au dernier, dans « automations » : pour chacun, « automationId » ; « rank », sa place, 1 en tête : quand deux automatismes posent la même chose sur une opération, celui du plus petit rang l’emporte ; « name », s’il en a un ; « selection » et « action », telles qu’elles sont enregistrées ; « validFrom » et « validTo », ses dates de validité, s’il en a ; « says », les phrases de l’écran — « title » (son nom, à défaut ce qu’il retient), « selection », « validity » s’il a des dates, « effect » (ce qu’il pose) — ; « classified », le nombre des opérations qu’il classe aujourd’hui ; « lockedRetained », celui des opérations verrouillées qu’il retient, auxquelles il ne touche pas (D22) ; « overridden », celui des opérations non verrouillées qu’il retient sans les classer, d’autres de plus petit rang posant tout ce qu’il pose. Avec --automatisme, lui seul, et « operations », la liste entière de celles qu’il classe, de la plus récente à la plus ancienne ; inconnu : refusé en le disant. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, { forme: '--automatisme <id>', dit: 'un seul automatisme, avec la liste des opérations qu’il classe' }, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readAutomations],
+    lancer: lecture(['--automatisme'], ({ ledger }, lu) => {
+      const id = lu.options.get('--automatisme');
+      const all = readAutomations(ledger);
+      const chosen = id === undefined ? all : all.filter((r) => r.automation.id === id);
+      if (id !== undefined && !chosen.length) throw new Arret(1, `Aucun automatisme n’a l’identifiant « ${id} ».`);
+      return {
+        automations: chosen.map(({ automation: a, rank, name, title, selection, validity, effect, classified, lockedRetained, overridden }) => ({
+          automationId: a.id,
+          rank,
+          ...(name ? { name } : {}),
+          selection: a.selection,
+          action: a.action,
+          ...(a.validFrom ? { validFrom: a.validFrom } : {}),
+          ...(a.validTo ? { validTo: a.validTo } : {}),
+          says: { title, selection, ...(validity ? { validity } : {}), effect },
+          classified: classified.length,
+          lockedRetained,
+          overridden,
+          ...(id === undefined ? {} : { operations: classified }),
+        })),
+      };
+    }),
+  },
+  {
+    nom: 'rang-automatisme',
+    portee: { dit: 'Change le rang d’un automatisme, et rejoue les automatismes' },
+    rend:
+      'le geste du rang de l’écran « Automatismes » (#1012) : l’automatisme prend le rang demandé, de 1 au nombre des automatismes, les autres gardent leur ordre, et les automatismes se rejouent, d’un seul tenant ; seules des opérations non verrouillées changent (D22). « automation » : l’automatisme, son titre à l’écran (« title »), son rang d’avant (« from ») et le rang demandé (« to ») ; « count » : le nombre d’opérations qui changent, 0 compris — le rang s’écrit quand même — ; « preview » : l’aperçu de l’écran, chacune avec sa date, son libellé, son montant, et son classement avant et après. Le rang qu’il a déjà : « message » le dit, et rien ne s’écrit. Un automatisme inconnu ou un rang hors des bornes : refusé en le disant.',
+    arguments: [FICHIER_ECRIT, { forme: '--automatisme <id>', dit: 'l’automatisme, par son identifiant' }, { forme: '--rang <n>', dit: 'le rang voulu, 1 en tête' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, moveAutomation, writeEcriture],
+    ecrit: { essai: rangEssai },
+    lancer: geste(['--automatisme', '--rang'], ({ store, ledger, lu }) => {
+      const id = requis(lu, '--automatisme', 'l’automatisme');
+      const rang = requis(lu, '--rang', 'le rang voulu');
+      if (!/^-?\d+$/.test(rang)) throw new MalAppelee(`--rang attend un nombre entier : « ${rang} » n’en est pas un.`);
+      const r = moveAutomation(ledger, id, Number(rang));
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      if (!r.message) ecrire(store, r.ecriture, 'L’automatisme est déjà à ce rang.');
+      return { automation: { automationId: id, title: r.title, from: r.from, to: r.to }, ...(r.message ? { message: r.message } : {}), count: r.changes.length, preview: r.changes };
     }),
   },
 ];

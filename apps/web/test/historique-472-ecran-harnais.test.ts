@@ -105,16 +105,16 @@ describe('#472 · la Saisie et les automatismes, avec l’historique', () => {
     expect(h1()).toBe('Automatismes');
     expect(ongletActif()).toBe('☰Opérations');
     expect(t(lienRetour())).toBe('‹ Opérations');
-    expect(t(document.querySelector('main p.muted'))).toBe('Rejoués sur les opérations non verrouillées, du rang le plus élevé au rang 1 : le plus haut écrit en dernier. On les crée depuis l\'écran Opérations : on cherche, on ajoute des actions, on enregistre.');
+    expect(t(document.querySelector('main p.muted'))).toBe('Rejoués sur les opérations non verrouillées. Quand deux automatismes posent la même chose sur une opération, celui du haut de la liste (rang 1) l’emporte. On les crée depuis l’écran Opérations : on cherche, on ajoute des actions, on enregistre.');
     const carte = document.querySelector('main h1 ~ .card')!;
-    const lignes = tous(':scope > .row', carte);
+    const lignes = tous('.automatisme > .row', carte);
     expect(lignes.map(t)).toHaveLength(n);
     expect(lignes.every((r) => /→ /.test(t(r)))).toBe(true);
-    expect(lignes.some((r) => /archivée le 2026-06-30/.test(t(r)))).toBe(true);
+    expect(lignes.some((r) => /jusqu’au 30\/06\/2026/.test(t(r)))).toBe(true);
     // Le « × » ouvre l'aperçu, qui nomme l'automatisme ; rien n'est écrit avant « Supprimer » (#802).
     const questions: string[] = [];
     for (let i = 0; i < n; i++) {
-      await presser(tous<HTMLButtonElement>(':scope > .row button', carte).find((b) => t(b) === '×')!);
+      await presser(tous<HTMLButtonElement>('.automatisme > .row button', carte).find((b) => t(b) === '×')!);
       questions.push(t(carte.querySelector('.retrait strong')));
       expect(alive(projet().automations)).toHaveLength(n - i);
       await presser(tous<HTMLButtonElement>('.retrait button', carte).find((b) => t(b) === 'Supprimer')!);
