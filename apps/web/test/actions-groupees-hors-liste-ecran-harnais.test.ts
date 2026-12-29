@@ -56,6 +56,7 @@ describe('#500 · actions groupées et lignes hors de la liste', () => {
   it('[niveau 1] 3 — rien de coché : la part du résultat dans la tranche suivante se dit ; 4 — « Tout cocher » dit combien ne sont pas encore affichées', async () => {
     const ops = Array.from({ length: 305 }, (_, i) => op('2026-08-01', `LIGNE ${String(i).padStart(3, '0')}`, -100));
     await ouvrirSur(base(ops));
+    await filtre('Toutes'); // « Non traitées » réunirait ces semblables en un groupe, affiché d'un coup (#990).
     expect(t(bouton('Actions sur'))).toBe('Actions sur 305 opération(s) (dont 5 hors de la liste)');
     expect(t(bouton('Tout cocher'))).toBe('Tout cocher (305, dont 5 pas encore affichée(s))');
     await presser(bouton('Tout cocher')!);

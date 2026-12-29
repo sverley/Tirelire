@@ -99,6 +99,9 @@ import {
   direLaissees,
   VentilationProtegee,
   writeEcriture,
+  validateGroupClassification,
+  type GroupClassification,
+  type GroupClassificationRequest,
   reportPatterns,
   hasUserData,
 } from '@tirelire/core';
@@ -1830,6 +1833,24 @@ class AppState {
       if (!(err instanceof VentilationProtegee)) throw err;
       this.avisVentilation = err.message;
       return false;
+    }
+  }
+
+  /**
+   * Le geste qui classe un groupe d'opérations semblables (#989, #990) : écrit la proposition montrée, ou rien,
+   * et relit. `undefined` quand le dépôt le refuse (`avisVentilation`).
+   */
+  classerSemblables(demande: GroupClassificationRequest, vu: GroupClassification): ReturnType<typeof validateGroupClassification> | undefined {
+    this.avisVentilation = undefined;
+    try {
+      const r = validateGroupClassification(this.store, demande, vu);
+      this.reload();
+      this.direLesLaissees();
+      return r;
+    } catch (err) {
+      if (!(err instanceof VentilationProtegee)) throw err;
+      this.avisVentilation = err.message;
+      return undefined;
     }
   }
 

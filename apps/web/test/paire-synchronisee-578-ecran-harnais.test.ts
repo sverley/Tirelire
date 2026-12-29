@@ -4,7 +4,7 @@
  * retirer, l'accepter, choisir un classement, trancher. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
-import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, sortirDuGroupe, t, tous } from './ecran';
 
 const main = () => t(document.querySelector('main'));
 const propositions = () => tous('main .proposition-meme').map((x) => t(x));
@@ -31,7 +31,8 @@ describe('[niveau 2] #578 · l’écran Opérations', () => {
     await rendu();
     expect(propositions()).toEqual([]);
     expect(projet().distinctPairs).toMatchObject([{ id: 'distinctes:op-a:op-b' }]);
-    await presser(tous('main button').find((b) => t(b).startsWith('CB EPICERIE EXEMPLE'))!);
+    // Dites différentes, sans rien qui les attende, les deux semblables sont réunies (#990) : on l'ouvre depuis son groupe.
+    await sortirDuGroupe('CB EPICERIE EXEMPLE');
     expect(t(document.querySelector('main .paire-distincte'))).toMatch(/Epicerie Exemple.*54,20/);
     expect(await cliquer('Ne plus les dire différentes')).toBe(true);
     await rendu();

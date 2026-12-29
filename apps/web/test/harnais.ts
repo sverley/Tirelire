@@ -403,3 +403,15 @@ export async function choisirLecture(page: Page, titre: string): Promise<boolean
   await new Promise((r) => setTimeout(r, 150));
   return trouvé;
 }
+
+/**
+ * Passe l'écran Opérations sur « Toutes » : la liste s'y lit opération par opération, les semblables n'y étant réunies
+ * que sur « Non traitées » (#990).
+ */
+export async function toutesLesOperations(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const s = [...document.querySelectorAll('main select')].find((x) => [...(x as HTMLSelectElement).options].some((o) => o.textContent?.trim() === 'Non traitées')) as HTMLSelectElement;
+    s.value = 'all';
+    s.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
