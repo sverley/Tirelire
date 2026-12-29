@@ -134,30 +134,43 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
 const listed = (o: Operation): AutomationOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
 
 /**
- * Les automatismes dont la clé change pour que la liste soit `order` (D31) : celui qui se déplace seul tant que
- * les clés de ses nouveaux voisins diffèrent ; sinon, le moins de clés parmi les façons essayées de les séparer.
+ * Les automatismes dont la clé change pour que la liste soit `order` (D31), et le moins possible : le plus
+ * grand nombre d'entre eux gardent la leur ; à nombre égal, c'est celui qui se déplace qui change. Entre deux
+ * clés égales, seul l'identifiant départage : ceux qui sont entre elles prennent la même, s'il les y range.
  */
 function rekeyed(order: Automation[], moved: number): Automation[] {
-  const above = order[moved - 1]?.rank;
-  const below = order[moved + 1]?.rank;
-  const attempt = (freed: (a: Automation, i: number) => boolean): Automation[] => {
-    const keys = clesDeRang(order.map((a, i) => ({ id: a.id, rank: freed(a, i) ? undefined : a.rank })));
-    return order.map((a) => ({ ...a, rank: keys.get(a.id)! }));
+  const n = order.length;
+  // L'ordre de `automationsByRank` entre deux clés égales : le plus grand identifiant d'abord.
+  const precedes = (a: Automation, b: Automation) => a.id.localeCompare(b.id) > 0;
+  /** `order[i]` peut-il être le premier à garder sa clé après `order[j]` ? */
+  const follows = (j: number, i: number) => {
+    const high = order[j]!;
+    const low = order[i]!;
+    if (high.rank !== low.rank) return high.rank > low.rank;
+    return order.slice(j, i).every((a, k) => precedes(a, order[j + k + 1]!));
   };
-  const candidates = [attempt((_, i) => i === moved)];
-  if (above !== undefined && above === below) {
-    candidates.push(
-      order.map((a, i) => (i === moved ? { ...a, rank: above } : a)),
-      attempt((a, i) => i === moved || (i < moved && a.rank === above)),
-      attempt((a, i) => i === moved || (i > moved && a.rank === below)),
-    );
+  // La meilleure suite de clés gardées qui finit à `i` ; le déplacé compte un peu moins que les autres.
+  const score: number[] = [];
+  const previous: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const weight = i === moved ? n : n + 1;
+    score[i] = weight;
+    previous[i] = -1;
+    for (let j = 0; j < i; j++) {
+      if (score[j]! + weight > score[i]! && follows(j, i)) {
+        score[i] = score[j]! + weight;
+        previous[i] = j;
+      }
+    }
   }
-  const before = new Map(order.map((a) => [a.id, a.rank]));
-  const wanted = order.map((a) => a.id).join();
-  const valid = candidates
-    .filter((c) => automationsByRank({ automations: c } as Ledger).map((a) => a.id).join() === wanted)
-    .map((c) => c.filter((a) => a.rank !== before.get(a.id)));
-  return valid.reduce((best, c) => (c.length < best.length ? c : best));
+  const keys: (string | undefined)[] = order.map(() => undefined);
+  for (let i = score.indexOf(Math.max(...score)); i >= 0; i = previous[i]!) {
+    keys[i] = order[i]!.rank;
+    const j = previous[i]!;
+    if (j >= 0 && order[j]!.rank === order[i]!.rank) keys.fill(order[i]!.rank, j + 1, i);
+  }
+  const all = clesDeRang(order.map((a, i) => ({ id: a.id, rank: keys[i] })));
+  return order.filter((a) => all.get(a.id) !== a.rank).map((a) => ({ ...a, rank: all.get(a.id)! }));
 }
 
 export interface AutomationMove {
