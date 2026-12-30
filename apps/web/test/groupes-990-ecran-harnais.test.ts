@@ -18,7 +18,7 @@ import {
   type Ledger,
   type Operation,
 } from '@tirelire/core';
-import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous, panneauDeSelection } from './ecran';
+import { allerA, app, attendre, cliquer, nomDuPanneau, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, panneauDeSelection } from './ecran';
 
 async function ouvrirLesOperations(): Promise<void> {
   await ouvrirLApplication();
@@ -28,11 +28,20 @@ async function ouvrirLesOperations(): Promise<void> {
 }
 
 const ligne = () => tous<HTMLButtonElement>('main .ligne-groupe').find((x) => t(x).includes('PHARMACIE'));
-const panneau = () => document.querySelector<HTMLFormElement>('main .panneau-groupe');
+const panneau = () => document.querySelector<HTMLFormElement>('main .panneau-selection form.plusieurs');
 const primaire = () => panneau()!.querySelector<HTMLButtonElement>('button[type="submit"]')!;
 const lignesSeules = (libelle: string) => tous('main [data-operation]').filter((r) => t(r.querySelector('button.label strong')) === libelle);
 const pharmacie = () => alive(projet().operations).filter((o) => o.label === 'CARTE PHARMACIE' && o.date >= '2026-09-01');
 const catSante = () => alive(projet().categories).find((c) => c.name === 'Santé')!.id;
+
+/** Une troisième pharmacie : en retirer une laisse alors un panneau de plusieurs opérations (#1024, point 2). */
+async function uneTroisieme(): Promise<void> {
+  app.store.upsert('operations', { ...pharmacie()[0]!, id: 'troisieme', date: '2026-09-01', amount: -1234, externalId: undefined } as Operation);
+  (app as unknown as { reload(): void }).reload();
+  await rendu();
+}
+const deselectionner = (i = 0) => presser(membres()[i]!.querySelector<HTMLInputElement>('label.cocher input')!);
+const avantApres = () => tous('[data-change]', panneau()!).map((x) => [x.dataset['change'], t(x.querySelector('.avant-apres'))]);
 
 async function choisirCategorie(id: string): Promise<void> {
   const s = panneau()!.querySelector('select')!;
@@ -41,7 +50,7 @@ async function choisirCategorie(id: string): Promise<void> {
   await rendu();
 }
 const caseAutomatisme = () => [...panneau()!.querySelectorAll('label.check')].find((l) => t(l).includes('prochaines'))!.querySelector('input')!;
-const membres = () => tous('main .panneau-groupe .membre');
+const membres = () => tous('main [data-operation].du-groupe');
 const fichier = () => JSON.stringify([projet().operations, projet().subOperations, projet().automations]);
 
 /** Ce que le même geste du cœur (`classer-semblables`) laisse sur une copie du fichier d'avant. */
@@ -139,8 +148,10 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     const avant = fichier();
     await presser(ligne()!);
     await choisirCategorie(catSante());
-    await presser(membres()[0]!.querySelector<HTMLInputElement>('input')!);
     await presser(caseAutomatisme());
+    await deselectionner();
+    expect(panneau()).toBeNull();
+    await deselectionner();
     expect(fichier()).toBe(avant);
     await presser(boutonPrincipal('Fermer'));
     expect(panneau()).toBeNull();
@@ -151,50 +162,31 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(fichier()).toBe(avant);
   });
 
-  it('[niveau 2] points 2 et 3 — le panneau : titre, opérations retirables, case en clair, avant et après, les autres', async () => {
+  it('[niveau 2] points 2 et 3 — le groupe ouvert (#1025) : ses lignes cochées, l’automatisme en clair, avant et après, les autres', async () => {
     await ouvrirLesOperations();
+    await uneTroisieme();
     await presser(ligne()!);
-    expect(t(panneau()!.querySelector('.titre-panneau'))).toBe('Classer « PHARMACIE » — 2 opérations semblables');
-    expect(membres()).toHaveLength(2);
+    expect(nomDuPanneau()).toBe('3 opérations sélectionnées');
+    expect(membres().map((m) => t(m.querySelector('strong')))).toEqual(['CARTE PHARMACIE', 'CARTE PHARMACIE', 'CARTE PHARMACIE']);
     for (const m of membres()) expect(m.querySelector<HTMLInputElement>('input')!.checked).toBe(true);
-    expect(t(membres()[0])).toContain('CARTE PHARMACIE');
-    expect(t(panneau()!.querySelector('select option'))).toBe('—');
     expect(caseAutomatisme().checked).toBe(false);
     expect(t(panneau())).toContain('Le libellé contient « CARTE PHARMACIE » · compte « Compte courant » · dépense');
-    expect(t(primaire())).toBe('Classer les 2 opérations');
-    // Sans catégorie choisie, le geste ne se frappe pas.
-    await choisirCategorie('');
-    expect(t(primaire())).toBe('Classer les 2 opérations');
-    expect(primaire().disabled).toBe(true);
     await choisirCategorie(catSante());
+    expect(t(primaire())).toBe('Appliquer à 3 opérations');
     expect(primaire().disabled).toBe(false);
-    // Catégorie, tirelire du même nom sur l'exemple, puis l'état, sur la ligne de chaque opération classée.
-    for (const m of membres()) expect(t(m.querySelector('.avant-apres'))).toBe('sans catégorie · non traitée → Santé / Santé · verrouillée');
-    const retirer = () => membres()[0]!.querySelector<HTMLInputElement>('input')!;
-    await presser(retirer());
-    expect(t(primaire())).toBe('Classer l’opération');
-    expect(membres()[0]!.querySelector('.avant-apres')).toBeNull();
-    await presser(retirer());
-    expect(t(primaire())).toBe('Classer les 2 opérations');
-    await presser(retirer());
+    // Catégorie, tirelire du même nom sur l'exemple, puis l'état, pour chaque opération classée.
+    const ids = membres().map((m) => m.dataset['operation']!);
+    const APRES = 'sans catégorie · non traitée → Santé / Santé · verrouillée';
+    expect(avantApres()).toEqual(ids.map((id) => [id, APRES]));
+    await deselectionner();
+    expect(t(primaire())).toBe('Appliquer à 2 opérations');
+    expect(avantApres().map(([id]) => id)).toEqual(ids.slice(1));
     expect(panneau()!.querySelector('.autres-classees')).toBeNull();
     await presser(caseAutomatisme());
     expect(t(panneau()!.querySelector('.autres-classees h3'))).toBe('L’automatisme classe aussi, sans les verrouiller');
     expect(t(panneau()!.querySelector('.autres-classees'))).toMatch(/CARTE PHARMACIE.*→ Santé.*classée automatiquement/);
-    expect(t(panneau()!.querySelector('.titre-panneau'))).toBe('Classer « PHARMACIE » — 2 opérations semblables');
-  });
-
-  it('[niveau 2] point 2 — un seul panneau à la fois, celui d’un groupe ou celui d’une opération', async () => {
-    await ouvrirLesOperations();
-    const seule = () => tous('main .card > [data-operation]')[0]!;
-    await presser(seule().querySelector<HTMLButtonElement>('button.label')!);
-    expect(panneauDeSelection()).not.toBeNull();
-    await presser(ligne()!);
-    expect(panneau()).not.toBeNull();
-    expect(panneauDeSelection()).toBeNull();
-    await presser(seule().querySelector<HTMLButtonElement>('button.label')!);
-    expect(panneau()).toBeNull();
-    expect(panneauDeSelection()).not.toBeNull();
+    await deselectionner();
+    expect(t(primaire())).toBe('Appliquer à 3 opérations');
   });
 
   it('[niveau 0] point 4 — valider écrit ce que la commande écrirait, ferme le panneau et le dit', async () => {
@@ -208,19 +200,20 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(ligne()).toBeUndefined();
     expect(pharmacie().map((o) => o.state)).toEqual(['locked', 'locked']);
     expect(alive(projet().automations).length).toBe(alive(avant.automations).length + 1);
-    expect(t(document.querySelector('main'))).toContain('2 opérations classées dans « Santé ». Automatisme enregistré : Le libellé contient « CARTE PHARMACIE » · compte « Compte courant » · dépense.');
+    expect(t(document.querySelector('main'))).toContain('2 opération(s) modifiée(s). Automatisme enregistré : Le libellé contient « CARTE PHARMACIE » · compte « Compte courant » · dépense.');
     expect(ecrit(projet(), avant)).toEqual(ecrit(await parLeCoeur(avant, { withAutomation: true }), avant));
   });
 
   it('[niveau 0] point 4 — une opération retirée, sans automatisme, reste non traitée et reprend sa ligne', async () => {
     await ouvrirLesOperations();
+    await uneTroisieme();
     const avant = structuredClone(projet()) as Ledger;
     await presser(ligne()!);
     await choisirCategorie(catSante());
     const groupeAvant = readSimilarGroups(avant).find((e) => e.kind === 'group') as { operations: { operationId: string }[] };
-    await presser(membres()[0]!.querySelector<HTMLInputElement>('input')!);
+    await deselectionner();
     await presser(primaire());
-    expect(pharmacie().map((o) => o.state).sort()).toEqual(['locked', 'untreated']);
+    expect(pharmacie().map((o) => o.state).sort()).toEqual(['locked', 'locked', 'untreated']);
     expect(ligne()).toBeUndefined();
     expect(lignesSeules('CARTE PHARMACIE')).toHaveLength(1);
     const exclue = pharmacie().find((o) => o.state === 'untreated')!.id;
@@ -230,14 +223,15 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
 
   it('[niveau 2] point 4 — le message dit aussi combien d’autres opérations l’automatisme a classées', async () => {
     await ouvrirLesOperations();
+    await uneTroisieme();
     await presser(ligne()!);
     await choisirCategorie(catSante());
-    await presser(membres()[0]!.querySelector<HTMLInputElement>('input')!);
+    await deselectionner();
     await presser(caseAutomatisme());
     const autres = panneau()!.querySelectorAll('.autres-classees .row').length;
     expect(autres).toBeGreaterThan(0);
     await presser(primaire());
-    expect(t(document.querySelector('main'))).toContain('1 opération classée dans « Santé ». Automatisme enregistré :');
+    expect(t(document.querySelector('main'))).toContain('2 opération(s) modifiée(s). Automatisme enregistré :');
     expect(t(document.querySelector('main'))).toContain(autres > 1 ? `Il a classé ${autres} autres opérations.` : 'Il a classé 1 autre opération.');
   });
 
@@ -256,16 +250,16 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     }
   });
 
-  it('[niveau 1] points 2 et 5 (I6) — une opération du groupe ouvre son panneau, le même que depuis sa ligne, et le groupe se referme', async () => {
+  it('[niveau 1] points 2 et 5 (I6) — une opération du groupe s’ouvre par sa ligne, sous celle du groupe, qui reste ouvert (#1025)', async () => {
     await ouvrirLesOperations();
     await presser(ligne()!);
-    await presser(membres()[0]!.querySelector<HTMLButtonElement>('.ouvrir-operation')!);
+    await presser(membres()[0]!.querySelector<HTMLButtonElement>('button.label')!);
     expect(panneau()).toBeNull();
     const rangee = lignesSeules('CARTE PHARMACIE');
-    expect(rangee).toHaveLength(1);
+    expect(rangee).toHaveLength(2);
     // Sa ligne est sous celle du groupe, seule sélectionnée ; son panneau porte « Rapprocher d’une opération prévue » (#1024, points 1 et 4).
     expect(ligne()!.nextElementSibling).toBe(rangee[0]);
-    expect(rangee[0]!.querySelector<HTMLInputElement>('label.cocher input')!.checked).toBe(true);
+    expect(rangee.map((x) => x.querySelector<HTMLInputElement>('label.cocher input')!.checked)).toEqual([true, false]);
     expect(tous('h3', panneauDeSelection()!).map(t)).toContain('Rapprocher d’une opération prévue');
     const select = panneauDeSelection()!.querySelector<HTMLSelectElement>('form.edit select')!;
     select.value = catSante();
@@ -287,7 +281,7 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(t(document.querySelector('main'))).toContain('Les données ont changé depuis la proposition');
   });
 
-  it('[niveau 2] points 2 et 3 — un groupe sans automatisme ne montre ni case ni phrase ; sans catégorie proposée, la liste s’ouvre sur « — » ; tout retiré, le cœur refuse et le bouton ne se frappe pas', async () => {
+  it('[niveau 2] points 2 et 3 — un groupe sans automatisme ne montre ni case ni phrase ; sans catégorie proposée, la liste s’ouvre vide ; une action que le cœur refuse le dit et le bouton ne se frappe pas', async () => {
     await ouvrirLApplication();
     const base = emptyLedger();
     app.store.upsert('accounts', { ...base.accounts[0], id: 'cc', name: 'Courant', kind: 'courant' } as Ledger['accounts'][number]);
@@ -301,11 +295,13 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     await presser(tous<HTMLButtonElement>('main .ligne-groupe')[0]!);
     expect(t(panneau())).not.toContain('prochaines opérations');
     expect(panneau()!.querySelector('select')!.value).toBe('');
-    expect(t(primaire())).toBe('Classer les 2 opérations');
-    expect(primaire().disabled).toBe(true);
+    expect(panneau()!.querySelector('[data-categorie-proposee]')).toBeNull();
     await choisirCategorie('cat');
-    for (const m of membres()) await presser(m.querySelector<HTMLInputElement>('input')!);
-    expect(t(panneau()!.querySelector('.err'))).toBe('Il ne reste aucune opération à classer.');
+    expect(primaire().disabled).toBe(false);
+    await choisirCategorie('');
+    const etat = [...panneau()!.querySelectorAll('select')].find((x) => [...x.options].some((o) => o.value === 'none'))!;
+    await saisir(etat, 'none');
+    expect(t(panneau()!.querySelector('.apercu-refuse'))).toBe('Cette action ne changerait rien.');
     expect(primaire().disabled).toBe(true);
   });
 
@@ -320,7 +316,7 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     const groupe = () => tous<HTMLButtonElement>('main .ligne-groupe').find((x) => t(x).includes('EPICERIE TEMOIN'))!;
     const sousLeGroupe = () => {
       const liste = [...groupe().parentElement!.children];
-      const suite = liste.slice(liste.indexOf(groupe()) + 1).filter((x) => !x.classList.contains('panneau-groupe'));
+      const suite = liste.slice(liste.indexOf(groupe()) + 1);
       return suite.slice(0, 2).map((x) => x.getAttribute('data-operation')).sort();
     };
     expect(t(groupe())).toContain('2 opérations semblables');

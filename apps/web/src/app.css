@@ -393,12 +393,14 @@ html:has(.topbar .jeu) .card.acquis { top: calc(93px + var(--marge-haut)); }
   html:has(.panneau-selection) { --panneau-droite: 400px; }
   main:has(.panneau-selection) { width: min(860px, 100% - 400px); margin-left: max(0px, min((100% - 860px) / 2, 100% - 1260px)); }
 }
-/* Des opérations semblables, au panneau d'un groupe (#990) et à celui d'une opération (#991) : la ligne entière et le libellé d'un membre sont des cibles de 44 px (C9). */
+/* Des opérations semblables : la ligne d'un groupe (#990) et, au panneau d'une opération (#991), le libellé d'une semblable sont des cibles de 44 px (C9).
+   Groupe ouvert (#1025), un trait dans la marge de la carte relie ses lignes à la sienne, sans rien prendre à leur texte. */
 button.row.ligne-groupe { width: 100%; min-height: 44px; border-width: 0 0 1px; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
-:is(.panneau-groupe, .semblables) .membre { align-items: flex-start; gap: 8px; }
+.semblables .membre { align-items: flex-start; gap: 8px; }
 .semblables { display: grid; gap: 10px; }
-.ligne-groupe .num, .panneau-groupe .num, .semblables .num { white-space: nowrap; }
-:is(.panneau-groupe, .semblables) .ouvrir-operation { display: block; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--accent); font: inherit; overflow-wrap: anywhere; }
+.ligne-groupe .num, .semblables .num { white-space: nowrap; }
+button.row.ligne-groupe[aria-expanded='true'], .row[data-operation].du-groupe { box-shadow: -4px 0 0 var(--surface), -7px 0 0 var(--accent); }
+.semblables .ouvrir-operation { display: block; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--accent); font: inherit; overflow-wrap: anywhere; }
 .liste-rapproches { list-style: none; margin: 0 0 8px; padding: 0 0 0 12px; }
 
 /* Les tracés d'un graphique, au rapport et aux autres écrans (#629, point 14 ; #475, point 11) : trois motifs, qui se

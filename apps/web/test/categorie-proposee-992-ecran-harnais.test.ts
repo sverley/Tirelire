@@ -14,7 +14,7 @@ async function ouvrirLesOperations(): Promise<void> {
   await allerA('Opérations');
 }
 const ligne = () => tous<HTMLButtonElement>('main .ligne-groupe')[0]!;
-const panneau = () => document.querySelector<HTMLFormElement>('main .panneau-groupe')!;
+const panneau = () => document.querySelector<HTMLFormElement>('main .panneau-selection form.plusieurs')!;
 const liste = () => panneau().querySelector('select')!;
 const primaire = () => panneau().querySelector<HTMLButtonElement>('button[type="submit"]')!;
 const dite = () => t(panneau().querySelector('[data-categorie-proposee]'));
@@ -40,14 +40,18 @@ describe('#992 — la catégorie proposée à l’écran', () => {
     expect(t(liste().selectedOptions[0])).toBe('Santé');
     expect(dite()).toBe(PHRASE);
     expect(panneau().querySelectorAll('.avant-apres')).toHaveLength(2);
-    expect(t(primaire())).toBe('Classer les 2 opérations');
+    expect(t(primaire())).toBe('Appliquer à 2 opérations');
     expect(primaire().disabled).toBe(false);
     expect(panneau().querySelector<HTMLInputElement>('label.check input')!.checked).toBe(false);
-    // Une autre catégorie, « — » ou une opération retirée ne changent pas ce qui est proposé.
+    // Une autre catégorie, aucune, ou une opération désélectionnée ne changent pas ce qui est proposé.
     await choisir('');
-    expect(primaire().disabled).toBe(true);
     expect(dite()).toBe(PHRASE);
-    await presser(panneau().querySelector<HTMLInputElement>('.membre input')!);
+    // À une seule, le panneau est celui de l'opération (#1024) ; recochée, celui du groupe revient tel qu'il était.
+    const deselectionner = () => presser(tous<HTMLInputElement>('main [data-operation].du-groupe label.cocher input')[0]!);
+    await deselectionner();
+    expect(panneau()).toBeNull();
+    await deselectionner();
+    expect(liste().value).toBe('');
     expect(dite()).toBe(PHRASE);
   });
 
@@ -112,7 +116,6 @@ describe('#992 — la catégorie proposée à l’écran', () => {
       await allerA('Opérations');
       await presser(ligne());
       expect(liste().value).toBe(attendue);
-      expect(primaire().disabled).toBe(!attendue);
       if (attendue) expect(dite()).toBe('Proposée : « Divers », d’après la catégorie de la banque.');
       else expect(panneau().querySelector('[data-categorie-proposee]')).toBeNull();
     }

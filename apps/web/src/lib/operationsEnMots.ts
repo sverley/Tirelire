@@ -21,6 +21,9 @@ export function classementDit(ledger: Ledger, c: ClassementDOperation): string {
   return `${dit || 'sans catégorie'} · ${stateLabel(c.state)}${c.oneOff ? ' · ponctuelle' : ''}`;
 }
 
+/** Les opérations classées à la main d'où vient une catégorie proposée (#992). */
+export const vosClassements = (n: number): string => (n === 1 ? 'une opération semblable que vous avez classée' : `${n} opérations semblables que vous avez classées`);
+
 /** L'automatisme qu'un geste vient d'enregistrer, et les autres opérations qu'il a changées (#990, point 4). */
 export const automatismeDit = (says: string, autres: number): string =>
   `Automatisme enregistré : ${says}.${autres ? ` Il a classé ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}`;
