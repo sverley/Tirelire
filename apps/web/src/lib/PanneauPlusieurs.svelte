@@ -4,12 +4,12 @@
   changera, opération par opération, puis attend son bouton (D26, D97, I10).
 -->
 <script lang="ts">
-  import { alive, applyToOperations, categoryRows, flowTargetsRefusalMessage, type OperationChoices, type OperationReclassee, type OperationsActionRequest, type AllocationLine, type SamePairProposalAlert, type SamePairOperation } from '@tirelire/core';
+  import { alive, applyToOperations, categoryRows, flowTargetsRefusalMessage, readGatheringAutomation, type AutomationSelection, type OperationChoices, type OperationReclassee, type OperationsActionRequest, type AllocationLine, type SamePairProposalAlert, type SamePairOperation } from '@tirelire/core';
   import ApercuReprises from './ApercuReprises.svelte';
   import ApercuVirements from './ApercuVirements.svelte';
   import { inputToCents, money, shortDate } from './format';
   import { GestesGroupes } from './gestesGroupes.svelte';
-  import { classementDit } from './operationsEnMots';
+  import { automatismeDit, classementDit, stateLabel } from './operationsEnMots';
   import OptionsCategories from './OptionsCategories.svelte';
   import { app } from './state.svelte';
 
@@ -20,6 +20,7 @@
     classementText,
     fluxOuvert,
     onapplique,
+    onchercher,
     ongestegroupe,
     onflux,
     onmeme,
@@ -33,7 +34,10 @@
     paire: SamePairProposalAlert | undefined;
     classementText: (o: SamePairOperation) => string;
     fluxOuvert: boolean;
-    onapplique: (changees: number) => void;
+    /** `suite` : ce qui se dit de l'automatisme enregistré ; vide sans lui. */
+    onapplique: (changees: number, suite: string) => void;
+    /** « Chercher ces opérations » : porter dans la recherche la sélection de l'automatisme qui les réunit (#1018). */
+    onchercher: (selection: AutomationSelection) => void;
     /** Rapprocher, ou confirmer les virements : ce que ces gestes montrent. */
     ongestegroupe: (g: GestesGroupes) => void;
     onflux: (ids: string[]) => void;
@@ -78,6 +82,23 @@
   }
   const incomplete = $derived(ventile && parts.some((p) => p.kind !== 'variable' && nombre(p) === undefined));
 
+  /*
+   * L'automatisme qui réunit les opérations sélectionnées (#1018 ; D26) : le cœur seul le devine, et `undefined` quand
+   * aucun ne les réunit, sans rien en dire. La case n'est cochée que pour les opérations sous les yeux.
+   */
+  const reunion = $derived.by(() => {
+    const lue = readGatheringAutomation(app.ledger, ids);
+    return lue.ok && lue.automation ? lue : undefined;
+  });
+  let garder = $state(false);
+  let retenuesMontrees = $state(false);
+  const cleDesIds = $derived(ids.join(' '));
+  $effect.pre(() => {
+    void cleDesIds;
+    garder = false;
+    retenuesMontrees = false;
+  });
+
   const demande = $derived.by((): OperationsActionRequest => {
     const classe = (c: { categoryId: string; tirelireId: string }) => ({
       ...(c.categoryId ? { categoryId: c.categoryId } : {}),
@@ -92,7 +113,7 @@
         ...(ponctuelle ? { oneOff: ponctuelle === 'yes' } : {}),
         state: etat,
       },
-      withAutomation: false,
+      withAutomation: garder && !!reunion,
     };
   });
   /** Ce que le geste changerait, ou pourquoi le cœur le refuse ; rien n'est écrit. */
@@ -103,7 +124,8 @@
   let toutMontrer = $state(false);
   let refus = $state('');
   // Une autre demande, ou d'autres opérations : le refus d'avant ne parle plus d'elle.
-  const cle = $derived(JSON.stringify(demande));
+  // La case, non `withAutomation` : si la réunion disparaît sous le geste, le refus reste à lire.
+  const cle = $derived(JSON.stringify([demande.operationIds, demande.action, garder]));
   $effect(() => {
     void cle;
     refus = '';
@@ -117,7 +139,7 @@
     if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;
     const r = app.appliquerAuxOperations(demande, montre);
     if (!r) return;
-    if (r.ok) onapplique(r.classified.length);
+    if (r.ok) onapplique(r.classified.length, r.automation ? automatismeDit(r.automation.says, r.others.length) : '');
     else refus = r.message;
   }
 
@@ -215,6 +237,30 @@
     </div>
     {#if !choix.unlock.offered && choix.unlock.count < n}<p class="small muted non-verrouillees" style="margin:0">{choix.unlock.message}</p>{/if}
 
+    {#if reunion}
+      <!-- Le filtre que proposent les opérations sélectionnées (#1018), dans les mots du panneau d'un groupe (#990). -->
+      <div class="reunion">
+        <label class="f check"><input type="checkbox" bind:checked={garder} /> Classer de même les prochaines opérations semblables</label>
+        <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{reunion.automation.says}</p>
+        <div class="actions" style="margin:6px 0 0">
+          {#if reunion.count}
+            <button class="btn small aussi-retenues" type="button" aria-expanded={retenuesMontrees} onclick={() => (retenuesMontrees = !retenuesMontrees)}>Il retient aussi {reunion.count === 1 ? '1 autre opération' : `${reunion.count} autres opérations`}</button>
+          {/if}
+          <button class="btn small chercher-operations" type="button" onclick={() => onchercher(reunion.automation.selection)}>Chercher ces opérations</button>
+        </div>
+        {#if retenuesMontrees && reunion.count}
+          <div class="retenues">
+            {#each reunion.others as o (o.operationId)}
+              <div class="row" data-retenue={o.operationId}>
+                <div class="label">{o.label}<span class="sub">{shortDate(o.date)} · {stateLabel(o.state)}</span></div>
+                <div class="num {o.amount > 0 ? 'pos' : ''}" style="white-space:nowrap">{money(o.amount)}</div>
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
     <h3 style="margin:0">Ce qui changera</h3>
     {#if vu?.ok}
       <div class="card apercu-classement" style="margin:0">
@@ -222,7 +268,12 @@
         {#if vu.classified.length > PREMIERES && !toutMontrer}
           <button class="btn small" type="button" onclick={() => (toutMontrer = true)}>Montrer les {vu.classified.length - PREMIERES} autres</button>
         {/if}
-        {#if vu.others.length}
+        {#if vu.others.length && vu.automation}
+          <div class="autres-classees">
+            <h3>L’automatisme classe aussi, sans les verrouiller</h3>
+            {#each vu.others as c (c.operationId)}{@render changement(c)}{/each}
+          </div>
+        {:else if vu.others.length}
           <!-- L'autre ligne d'un virement apparié suit la sienne (#857, point 8) : elle se voit avant, elle aussi. -->
           <p class="small muted" style="margin:6px 0 0">Change aussi, sans être sélectionnée :</p>
           {#each vu.others as c (c.operationId)}{@render changement(c)}{/each}

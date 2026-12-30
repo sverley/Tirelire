@@ -91,7 +91,7 @@ describe('#838, à l’écran', () => {
     expect(trouve!.indexOf('Ventilation')).toBeLessThan(trouve!.indexOf('Rapprocher d’une opération prévue'));
   });
 
-  it('[niveau 2] point 5 : remplis par « Deviner » ou depuis un autre écran, les critères se montrent', async () => {
+  it('[niveau 2] point 5 : remplis par « Chercher ces opérations » ou depuis un autre écran, les critères se montrent', async () => {
     await ouvrirLExemple();
     await allerA('Opérations');
     const autres = () => document.querySelector('#autres-criteres') as HTMLElement;
@@ -99,9 +99,9 @@ describe('#838, à l’écran', () => {
     await saisir(filtre, 'all');
     filtre.dispatchEvent(new Event('change', { bubbles: true }));
     await rendu();
-    (document.querySelector('main [data-operation] input[type=checkbox]') as HTMLInputElement).click();
+    for (const c of tous<HTMLInputElement>('main label.cocher input[type=checkbox]').filter((c) => c.closest('label')!.getAttribute('aria-label')!.endsWith(' CARTE PHARMACIE')).slice(0, 2)) c.click();
     await rendu();
-    expect(await cliquer('Deviner')).toBe(true);
+    expect(await cliquer('Chercher ces opérations')).toBe(true);
     await rendu();
     expect(autres().hidden).toBe(false);
     await allerA('Plan');
