@@ -57,12 +57,17 @@
   {/if}
 {/snippet}
 
+<!-- La durée lue suit le chiffre (D110), comme aux échéances et aux objectifs ; la ligne, quand la liste n'en a qu'une. -->
+{#snippet sousLeChiffre()}
+  <p class="muted small">Du {debut} au {shortDate(depenses.today)}, quelle que soit la période choisie.</p>
+  {#if f.lines > 1}{@render aClasser()}{/if}
+{/snippet}
+
 <h2>Dépenses de la période en cours</h2>
-<p class="muted small">Du {debut} au {shortDate(depenses.today)}, quelle que soit la période choisie.</p>
 <div class="card" data-depenses-en-cours>
   <!-- Une liste d'une ligne n'a pas de chiffre à part : la phrase passe alors avant elle. -->
   {#if f.lines === 1}{@render aClasser()}{/if}
-  <ListeDuBloc bloc={{ figure: f, options: {}, values: {} }} noms={['tirelire', 'tirelires']} texte={chiffre} apres={f.lines > 1 ? aClasser : undefined} bind:ouvert>
+  <ListeDuBloc bloc={{ figure: f, options: {}, values: {} }} noms={['tirelire', 'tirelires']} texte={chiffre} apres={sousLeChiffre} bind:ouvert>
     {#each depenses.rows as l (l.tirelireId)}
       <div class="tirelire" data-depense={l.tirelireId}>
         <div class="row">
