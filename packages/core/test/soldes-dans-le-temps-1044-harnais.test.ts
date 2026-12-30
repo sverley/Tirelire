@@ -164,8 +164,8 @@ function sansReport(): Ledger {
   return l;
 }
 
-describe('[niveau 2] #1044 · points 3 et 9 — le cas de #1050', () => {
-  it('le réel est celui du livre de compte ; le prévu, le plus bas et le manque sont ceux de la ligne', () => {
+describe('[niveau 2] #1044 · points 3, 7 et 9 — le cas de #1050', () => {
+  it('le réel est celui du livre de compte et finit à la ligne ; le prévu, le plus bas et le manque sont ceux de la ligne', () => {
     const l = sansReport();
     const jour = '2031-05-01';
     const livre = (j: string) => tirelireBalance(l.tirelires[0]!, indexLedger(l), j);
@@ -175,14 +175,17 @@ describe('[niveau 2] #1044 · points 3 et 9 — le cas de #1050', () => {
       // Le cas est bien là : une opération attendue d'une période finie fait encore le solde prévu.
       expect(b.movements.some((m) => m.date === '2031-04-28' && m.origin === 'flux')).toBe(true);
       const c = s.curves.find((x) => x.id === 'sans')!;
-      expect(c.real.at(-1)!.amount).toBe(livre(jour));
+      // L'exception de #1044 est retirée (#1050) : la ligne dit le livre.
+      expect(b.start).toBe(livre(jour));
+      expect(c.real.at(-1)!.amount).toBe(b.start);
       for (const j of jours(c.from, jour)) expect(a(c.real, j), j).toBe(livre(j));
-      const ligneJourParJour = balancePoints(b.start, b.movements, jour);
-      for (const j of jours(jour, p.end)) expect(a(c.planned, j), j).toBe(a(ligneJourParJour, j));
+      // Chaque mouvement de la liste à sa date ; une libération, datée du dernier jour de sa période, le lendemain (#1050).
+      const compte = (m: (typeof b.movements)[number]) => (m.origin === 'liberation' ? addDays(m.date, 1) : m.date);
+      for (const j of jours(jour, p.end)) expect(a(c.planned, j), j).toBe(b.start + b.movements.filter((m) => compte(m) <= j).reduce((x, m) => x + m.amount, 0));
       expect(c.planned.at(-1)!.amount).toBe(b.end);
       expect(c.lowest).toEqual(lowestPoint(balancePoints(b.start, b.movements, c.searched.from)));
       expect(c.lowest.amount < 0 ? c.lowest : undefined).toEqual(b.shortfall);
-      if (i === 0) expect(b.shortfall).toBeDefined();
+      if (i === 0) expect(b.shortfall).toEqual({ date: '2031-05-20', amount: euros(-100) });
     }
   });
 });

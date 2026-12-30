@@ -851,6 +851,10 @@ d'une période close ou à la date de lecture, dit ce solde avant et après, et 
 qui s'était accumulé sous l'ancien report se libère selon le nouveau, à la fin de la première période où
 celui-ci vaut.
 
+Amendé le 30 décembre 2026 (#1050) : une libération, datée du dernier jour de sa période, se prend après
+tout ce qui tombe ce jour-là ; dans tout solde jour par jour, réel ou prévu, elle compte à partir du
+lendemain.
+
 ### D30 · Version du format, et ce qu'une version inconnue devient
 
 Le fichier et chaque paquet de synchronisation portent leur format et sa version (D58). Une
@@ -2626,6 +2630,10 @@ venir (D20) et qui y amènent de l'argent d'ici sa date — montant, compte d'o�
 limite —, dit s'ils le couvrent, sinon ce qui reste. Pour une période à venir, ils se calculent sur sa position
 prévue, sans rien supposer fait, et ne se proposent à faire que dans la période du paiement. Un manque ne
 « revient » que dans les périodes où il en reste un, ces virements comptés.
+
+Amendé le 30 décembre 2026 (#1050) : une opération prévue compte dans la période de sa date, même finie ; la
+libération de cette période se calcule avec elle, et ce qu'elle y change est un mouvement du solde prévu,
+listé ; le solde réel d'où part le solde prévu d'une tirelire est celui de son livre (I2).
 
 **Le lissage.** Un lissage est une décision : l'application en propose un, calculé depuis le manque ;
 l'utilisateur l'accepte, le modifie ou le refuse. Accepté, il s'enregistre comme une saisie de

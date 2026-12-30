@@ -65,6 +65,7 @@
     flux: 'opération prévue par ce flux',
     dotation: 'dotation de la tirelire',
     liberation: 'ce qui n’a pas été dépensé, rendu au non affecté',
+    recalcul: 'ce que cette période a rendu au non affecté, ou remis à zéro, change avec ce qui en est encore attendu',
     saisie: 'saisie',
     releve: 'relevé',
     ouverture: 'solde initial',
