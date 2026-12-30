@@ -36,7 +36,9 @@ describe('[niveau 2] #585 · 6. le Plan le montre', () => {
     await app.replaceWith(budget());
     await rendu();
     await allerA('Plan');
-    const carte = (titre: string) => tous<HTMLElement>('h2').find((h) => t(h) === titre)!.nextElementSibling!;
+    // Sous chaque titre, son chiffre, avec son total (#1029), puis la carte de ses lignes.
+    const chiffre = (titre: string) => tous<HTMLElement>('h2').find((h) => t(h) === titre)!.nextElementSibling!;
+    const carte = (titre: string) => chiffre(titre).nextElementSibling!;
     const ligne = (titre: string, nom: string) => tous<HTMLElement>('.row', carte(titre)).find((r) => t(r).startsWith(nom))!;
     const montant = (r: HTMLElement) => t(r.querySelector(':scope > .num'));
 
@@ -44,13 +46,13 @@ describe('[niveau 2] #585 · 6. le Plan le montre', () => {
     expect(montant(treizieme)).toBe('900,00 €');
     expect(t(treizieme)).toContain('Mis de côté : 1 500,00 € « Prime »');
     expect(t(ligne('Revenus', 'Salaire'))).not.toContain('Mis de côté');
-    expect(montant(ligne('Revenus', 'Total'))).toBe('3 900,00 €');
+    expect(t(chiffre('Revenus'))).toBe('2 revenus · 3 900,00 €');
 
     const emprunt = ligne('Charges fixes de la période', 'Emprunt');
     expect(montant(emprunt)).toBe('−200,00 €');
     expect(t(emprunt)).toContain('Payé par tirelire : 500,00 € « Crédit », 100,00 € « Assurance »');
     expect(t(ligne('Charges fixes de la période', 'Abonnement'))).not.toContain('Payé');
-    expect(montant(ligne('Charges fixes de la période', 'Total'))).toBe('−240,00 €');
+    expect(t(chiffre('Charges fixes de la période'))).toBe('2 charges fixes · −240,00 €');
   });
 });
 

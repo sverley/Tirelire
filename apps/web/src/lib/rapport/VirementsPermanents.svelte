@@ -10,6 +10,7 @@
   import { consigneEnMots } from '../consigneOrdre';
   import LibelleACopier from '../LibelleACopier.svelte';
   import MotifReconnu from '../MotifReconnu.svelte';
+  import PhraseDesOrdres from '../PhraseDesOrdres.svelte';
   import type { PropsDuBloc } from './affichages';
   import ListeDuBloc from './ListeDuBloc.svelte';
 
@@ -37,7 +38,7 @@
 
 {#snippet chiffre()}
 <p data-essentiel data-chiffre>
-  <strong>{n.toUpdate ? `${n.toUpdate} à mettre à jour` : 'Aucun à mettre à jour'}</strong>, {n.inPlace} en place{n.kept ? `, ${n.kept} gardé${n.kept > 1 ? 's' : ''} tel${n.kept > 1 ? 's' : ''} quel${n.kept > 1 ? 's' : ''}` : ''}.
+  <PhraseDesOrdres {n} />
 </p>
 {/snippet}
 <ListeDuBloc {bloc} noms={['virement permanent', 'virements permanents']} {chiffre}>

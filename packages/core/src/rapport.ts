@@ -13,7 +13,7 @@ import { figureOfAmounts, listFigure, signedTotals, twoWayTotals, type ListFigur
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
-import { bankOrderStatus, orderCards, orderInstruction, proposalShown, proposedOrder, recordedOrders, signaledPartRequests, type OrderInstruction } from './ecran-plan.js';
+import { countOrderStates, orderCards, orderInstruction, proposalShown, proposedOrder, recordedOrders, signaledPartRequests, standingOrderState, type OrderCounts, type OrderInstruction, type StandingTransferState } from './ecran-plan.js';
 import { detectSeries } from './flux-depuis-operations.js';
 import { maxDate, shortDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
@@ -28,6 +28,7 @@ import { enLecture } from './lecture-gardee.js';
 
 export type { TransferGroup, TransferGroupSide } from './virements-a-confirmer.js';
 export type { ListFigure, ListTotal } from './chiffre-de-liste.js';
+export type { OrderCounts, StandingTransferState } from './ecran-plan.js';
 
 // ── Le patron ─────────────────────────────────────────────────────────────────────────────────
 
@@ -268,19 +269,13 @@ function incomeSplit(c: Context): Reading<IncomeSplit> | undefined {
   return read({ period, incomes: totals.incomes, fixedCharges: totals.fixedCharges, requested: totals.requested, funded: totals.funded, margin: totals.margin, cushion: totals.cushion, underCushion: totals.margin < totals.cushion });
 }
 
-/** L'ordre vers un compte, comparé à ce que le budget demande (D60) : à créer, à corriger, plus demandé, gardé tel quel, en place. */
-export type StandingTransferState = 'toCreate' | 'toChange' | 'notRequested' | 'kept' | 'inPlace';
-
-/** Les états dont l'ordre est à mettre à jour chez la banque : les points à faire du bloc. */
-const TO_UPDATE: readonly StandingTransferState[] = ['toCreate', 'toChange', 'notRequested'];
-
 /**
  * Les virements permanents : une carte par compte, ou par ordre quand ceux d'un compte se lisent un par un
  * (#844), et le nombre de celles dont l'ordre est à mettre à jour, en place ou gardé tel quel.
  */
 export interface StandingTransfers {
   accounts: StandingTransferCard[];
-  counts: { toUpdate: number; inPlace: number; kept: number };
+  counts: OrderCounts;
   /** Les tirelires à qui le budget demande quelque chose vers un compte et qu'aucun de ses ordres rangés ne porte (#844) ; absent sans aucune. */
   inNoOrder?: Array<{ accountId: Id; accountName: string; tirelireId: Id; tirelireName: string; amount: Cents }>;
 }
@@ -325,8 +320,7 @@ function standingTransfers(c: Context): Reading<StandingTransfers> | undefined {
       return orderCards(t).map((carte) => transferCard(ledger, plan, carte, !!t.perOrder));
     });
   if (!accounts.length) return undefined;
-  const count = (states: readonly StandingTransferState[]) => accounts.filter((a) => a.order && states.includes(a.order.state)).length;
-  const counts = { toUpdate: count(TO_UPDATE), inPlace: count(['inPlace']), kept: count(['kept']) };
+  const counts = countOrderStates(accounts.flatMap((a) => (a.order ? [a.order.state] : [])));
   const inNoOrder = plan.transfers
     .filter((t) => !scope || scope.account(t.accountId))
     .flatMap((t) => (t.inNoOrder ?? []).map((x) => ({ accountId: t.accountId, accountName: t.accountName, tirelireId: x.tirelireId, tirelireName: x.tirelireName, amount: x.amount })));
@@ -336,7 +330,7 @@ function standingTransfers(c: Context): Reading<StandingTransfers> | undefined {
 /** La carte d'un compte, ou, `sole`, celle d'un de ses ordres (`orderCards`, #844) : ce que le budget demande, l'ordre et son état. */
 function transferCard(ledger: Ledger, plan: Plan, t: PlanTransfer, sole: boolean): StandingTransferCard {
   const signaledParts = [...signaledPartRequests(t)].map(([tirelireId, requested]) => ({ tirelireId, requested }));
-  const { state, amount } = orderState(t, signaledParts.length > 0, ledger.settings.orderRounding);
+  const { state, amount } = standingOrderState(t, ledger.settings.orderRounding);
   const flow = proposalShown(t) ? proposedOrder(ledger, plan, t)?.flow : undefined;
   const recorded = recordedOrders(ledger, t);
   return {
@@ -355,15 +349,6 @@ function transferCard(ledger: Ledger, plan: Plan, t: PlanTransfer, sole: boolean
       ...(amount !== undefined ? { proposed: { amount, ...(flow ? { instruction: orderInstruction(flow) } : {}) } } : {}),
     },
   };
-}
-
-/** L'état de l'ordre du compte ; un écart sur la seule part d'une tirelire est aussi à corriger, comme sa carte le propose (#394). */
-function orderState(t: PlanTransfer, signaledParts: boolean, step: Cents): { state: StandingTransferState; amount?: Cents } {
-  const status = bankOrderStatus(t, step);
-  if (!status) return { state: 'toCreate', amount: t.proposal!.amount };
-  if (status.kind === 'kept' || status.kind === 'notRequested') return { state: status.kind };
-  if (status.kind === 'toChange') return { state: 'toChange', amount: status.amount };
-  return signaledParts ? { state: 'toChange', amount: t.proposal!.amount } : { state: 'inPlace' };
 }
 
 /** La part des charges d'un compte que le périmètre retient : chaque ligne, ou ce qu'il retient de sa part directe. */

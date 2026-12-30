@@ -14,11 +14,12 @@ import type { AdjustmentWrite, withdrawnAdjustmentAnswer } from './ajustements.j
 import type { CorrectionWrite } from './contredits.js';
 import { readAlerts, type Alert, type DueDateShortfallAlert, type PlanWarningAlert, type TransferToOrderAlert } from './alertes.js';
 import { occurrenceDateOf } from './correspondance.js';
-import { BALANCE_WARNING_CODES } from './ecran-bilan.js';
+import { BALANCE_WARNING_CODES, readReviewAlerts, type ReviewHorizon } from './ecran-bilan.js';
+import { listFigure, type ListFigure } from './chiffre-de-liste.js';
 import { diffDays, parseDate } from './dates.js';
 import { lectureUnie } from './copies.js';
 import type { ForecastMovement } from './forecast.js';
-import { hasBudget } from './lecture-budget.js';
+import { hasBudget, readBudgetAhead } from './lecture-budget.js';
 import { amountWithinTolerance, correctPlannedOperation, flowOccurrences, labelRecognizer, occurrenceIndex, readLabelPattern, resumesSomething, tracksOperations, type Patch } from './matching.js';
 import { budgetPeriodContaining, nextPeriod } from './periods.js';
 import { isSeasonal } from './saison.js';
@@ -382,6 +383,89 @@ export function transfersToOrderByAccount(alerts: readonly Alert[]): Map<Id, Tra
   const parCompte = new Map<Id, TransferToOrderAlert[]>();
   for (const a of alerts) if (a.code === 'transferToOrder') parCompte.set(a.accountId, [...(parCompte.get(a.accountId) ?? []), a]);
   return parCompte;
+}
+
+// ── À faire, en place, et les chiffres de l'écran (#1029, D110) ────────────────────────────────
+
+/** L'ordre vers un compte, comparé à ce que le budget demande (D60) : à créer, à corriger, plus demandé, gardé tel quel, en place. */
+export type StandingTransferState = 'toCreate' | 'toChange' | 'notRequested' | 'kept' | 'inPlace';
+
+/** Les états dont l'ordre est à mettre à jour chez la banque. */
+const TO_UPDATE: readonly StandingTransferState[] = ['toCreate', 'toChange', 'notRequested'];
+
+/** Les ordres à mettre à jour, en place et gardés tels quels : la phrase du rapport et du Plan. */
+export interface OrderCounts {
+  toUpdate: number;
+  inPlace: number;
+  kept: number;
+}
+
+export function countOrderStates(states: readonly StandingTransferState[]): OrderCounts {
+  const count = (lus: readonly StandingTransferState[]) => states.filter((s) => lus.includes(s)).length;
+  return { toUpdate: count(TO_UPDATE), inPlace: count(['inPlace']), kept: count(['kept']) };
+}
+
+/** L'état de l'ordre d'un compte, ou d'une carte d'ordre ; un écart sur la seule part d'une tirelire est aussi à corriger, comme sa carte le propose (#394). */
+export function standingOrderState(t: PlanTransfer, step: Cents): { state: StandingTransferState; amount?: Cents } {
+  const status = bankOrderStatus(t, step);
+  if (!status) return { state: 'toCreate', amount: t.proposal!.amount };
+  if (status.kind === 'kept' || status.kind === 'notRequested') return { state: status.kind };
+  if (status.kind === 'toChange') return { state: 'toChange', amount: status.amount };
+  return signaledPartRequests(t).size ? { state: 'toChange', amount: t.proposal!.amount } : { state: 'inPlace' };
+}
+
+/** La carte d'un compte sous « Virements permanents depuis le compte principal ». */
+export interface PlanCardStanding {
+  accountId: Id;
+  /** À faire : un de ses ordres est à mettre à jour, ou une tirelire n'est dans aucun ordre, ou dans plusieurs. Sinon, en place. */
+  toDo: boolean;
+  /** L'état de chacun de ses ordres, comme le rapport les compte. */
+  states: StandingTransferState[];
+}
+
+/** Les cartes de l'écran Plan, dans l'ordre du plan : un compte vers qui le budget demande un ordre, qui en a un d'enregistré ou un de proposé. */
+export function planCardStandings(ledger: Ledger, plan: Plan): PlanCardStanding[] {
+  return plan.transfers
+    .filter((t) => t.permanent > 0 || t.bankOrder || t.proposal)
+    .map((t) => {
+      const states = t.permanent > 0 || t.bankOrder ? orderCards(t).map((c) => standingOrderState(c, ledger.settings.orderRounding).state) : [];
+      const toDo = states.some((s) => TO_UPDATE.includes(s)) || !!t.inNoOrder?.length || !!t.inSeveralOrders?.length;
+      return { accountId: t.accountId, toDo, states };
+    });
+}
+
+/** Les chiffres de l'écran Plan : la phrase des virements permanents, et, pour chaque liste, son nombre et son total (D110). */
+export interface PlanScreenFigures {
+  cards: PlanCardStanding[];
+  transfers: OrderCounts;
+  /** Les comptes en place, réduits chacun à une ligne. */
+  accountsInPlace: ListFigure;
+  /** Les besoins, et à part les lignes propres à un lissage décidé ; le total est ce que les revenus couvrent. */
+  tirelires: ListFigure & { smoothings: number };
+  incomes: ListFigure;
+  /** Le total est au signe que la section montre, comme sa dernière ligne le montrait. */
+  fixedCharges: ListFigure;
+}
+
+export function planScreenFigures(ledger: Ledger, plan: Plan): PlanScreenFigures {
+  const cards = planCardStandings(ledger, plan);
+  const besoins = plan.lines.filter((l) => l.needId).length;
+  return {
+    cards,
+    transfers: countOrderStates(cards.flatMap((c) => c.states)),
+    accountsInPlace: listFigure(cards.filter((c) => !c.toDo).length),
+    tirelires: { ...listFigure(besoins, [{ amount: plan.totals.funded }], { lines: plan.lines.length }), smoothings: plan.lines.length - besoins },
+    incomes: listFigure(plan.incomes.length, [{ amount: plan.totals.incomes }]),
+    fixedCharges: listFigure(plan.fixedCharges.length, [{ amount: -plan.totals.fixedCharges || 0 }]),
+  };
+}
+
+/** Le chiffre de « Le budget, période par période » : les périodes lues, et celles où un besoin n'est pas entièrement couvert ; absent sans budget. */
+export function budgetAheadFigure(ledger: Ledger, today: ISODate, horizon: ReviewHorizon): (ListFigure & { uncovered: number }) | undefined {
+  const budget = readBudgetAhead(ledger, today, horizon);
+  if (!budget) return undefined;
+  const signales = new Set(readReviewAlerts(ledger, today, horizon, true).uncovered.map((a) => a.period.key));
+  return { ...listFigure(budget.periods.length), uncovered: budget.periods.filter((p) => signales.has(p.period.key)).length };
 }
 
 // ── Le solde prévu et ses corrections (D52, D88) ──────────────────────────────────────────────

@@ -75,6 +75,7 @@ Propres au domaine :
 - Un ordre se compare par son équivalent mensuel, et se propose au montant de son occurrence (D47, D60).
 - Un ordre que le budget ne demande plus est signalé, jamais supprimé d'office : il continue de virer
   tant que personne n'y a touché (D60).
+- L'écran Plan montre d'abord ce qui est à faire — un ordre à créer, à corriger ou à supprimer, une tirelire à ranger — et ne le replie jamais ; un ordre en place, ou gardé tel quel, s'y réduit à une ligne qui dit son état et son montant, et qui rouvre sa carte (D110, I4, #988).
 
 ## Hypothèses
 

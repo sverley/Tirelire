@@ -90,7 +90,7 @@ describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
   it('point 3 : le Plan met la part sur sa ligne, et donne l’année en charges, matelas et ensemble', async () => {
     await allerA('Plan');
     const an = document.querySelector('[data-annee-matelas]');
-    expect(t(an)).toMatch(/Charges ?1 080,00 €.*Matelas ?50,00 €.*Ensemble ?1 130,00 €/);
+    expect(t(an)).toMatch(/Ensemble ?1 130,00 €.*Charges ?1 080,00 €.*Matelas ?50,00 €/);
     const ligne = tous('main .row').find((r) => t(r.querySelector('strong')) === 'Matelas')!;
     expect(t(ligne)).toContain('4,17 € par période');
   });

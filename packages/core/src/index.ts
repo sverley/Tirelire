@@ -115,6 +115,7 @@ export * from './ecran-categories.js';
 export { categoryLinkQuestionText, touchedFlowsText, type CategoryLinkQuestion, type TouchedFlows } from './lien-categorie.js';
 export { flowHasPast, type TouchedFlow } from './passe-flux.js';
 export * from './ecran-plan.js';
+export { listFigure } from './chiffre-de-liste.js';
 export * from './division-ordres.js';
 export * from './reprise-compte.js';
 export * from './ecran-accueil.js';

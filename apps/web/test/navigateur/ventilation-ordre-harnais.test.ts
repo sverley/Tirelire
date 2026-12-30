@@ -163,6 +163,8 @@ describe.skipIf(!navigateur)('#394 · l’écran Plan valide un ordre avec sa ve
       expect(await cliquerDansLaCarte(page, 'Confirmer mon nouvel ordre')).toBe(true);
       await page.reload({ waitUntil: 'networkidle0' });
       await allerÀ(page, 'Plan');
+      // L'ordre confirmé est en place : sa carte est une ligne, à déplier (#1029).
+      await page.evaluate(() => (document.querySelector('.ligne-compte[aria-expanded="false"]') as HTMLButtonElement | null)?.click());
     });
 
     it('[niveau 0] 4, 5, 6 — le panneau refuse sans écrire, puis écrit exactement ce qu’il montre ; la part fixe en écart se marque et se propose', async () => {

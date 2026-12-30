@@ -8,10 +8,19 @@
   import { app } from './state.svelte';
   import type { GesteDAvertissement } from './avertissements';
   import { money, moneyClass, shortDate } from './format';
+  import { nombre, poignee } from './rapport/chiffre';
   import BarresParPeriode from './graphiques/BarresParPeriode.svelte';
-  import { DEFAULT_REVIEW_HORIZON, REVIEW_HORIZONS, readBudgetAhead, readReviewAlerts, type PlanWarningAlert } from '@tirelire/core';
+  import { DEFAULT_REVIEW_HORIZON, REVIEW_HORIZONS, readBudgetAhead, readReviewAlerts, budgetAheadFigure, type PlanWarningAlert, type ReviewHorizon } from '@tirelire/core';
 
-  let { geste }: { /** Le geste qui mène à ce qui corrige un besoin non couvert, le même qu'en haut du Plan (#548, point 5). */ geste: (a: PlanWarningAlert) => GesteDAvertissement | undefined } = $props();
+  let {
+    geste,
+    periodeRegardee,
+  }: {
+    /** Le geste qui mène à ce qui corrige un besoin non couvert, le même qu'en haut du Plan (#548, point 5). */
+    geste: (a: PlanWarningAlert) => GesteDAvertissement | undefined;
+    /** La période que le Plan regarde : en changer referme les replis (#1029, point 7). */
+    periodeRegardee: string;
+  } = $props();
 
   let horizon = $state<number>(DEFAULT_REVIEW_HORIZON);
   const budget = $derived(readBudgetAhead(app.ledger, app.asOf, horizon));
@@ -22,6 +31,11 @@
   const alertes = $derived(readReviewAlerts(app.ledger, app.asOf, horizon, !!budget).uncovered);
   const nonCouverts = (cle: string) => alertes.filter((a) => a.period.key === cle);
   let periodesDepliees = $state<string[]>([]);
+  $effect.pre(() => {
+    periodeRegardee;
+    periodesDepliees = [];
+  });
+  const chiffre = $derived(budgetAheadFigure(app.ledger, app.asOf, horizon as ReviewHorizon));
   function basculerPeriode(cle: string) {
     periodesDepliees = periodesDepliees.includes(cle) ? periodesDepliees.filter((x) => x !== cle) : [...periodesDepliees, cle];
   }
@@ -34,17 +48,8 @@
     n.code === 'unfunded' ? `« ${n.needName ?? n.tirelireName} » n’est pas couverte par les revenus` : `« ${n.needName ?? n.tirelireName} » n’est couverte qu’en partie par les revenus`;
 </script>
 
-{#if budget}
-  <h2>Le budget, période par période</h2>
-  <p class="muted small">La période en cours et les suivantes : les dotations de chacune, ce que les revenus prévus en couvrent et la marge. Des montants du budget, pas des moyennes.</p>
-  <div class="actions" style="margin-top:0">
-    {#each REVIEW_HORIZONS as n}
-      <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
-    {/each}
-  </div>
-  <h3>Marge de chaque période</h3>
-  <BarresParPeriode chaque nom="Marge du budget, par période" series={[{ nom: 'Marge', motif: 'plein' }]} groupes={budget.periods.map((p) => ({ cle: p.period.key, label: p.period.label, montants: [p.totals.margin] }))} />
-  {#each budget.periods as p, i (p.period.key)}
+{#snippet periodes()}
+  {#each budget!.periods as p, i (p.period.key)}
     {@const cle = p.period.key}
     {@const signales = nonCouverts(cle)}
     <div class="card" class:warn={signales.length > 0} data-periode={cle}>
@@ -90,4 +95,36 @@
       {/if}
     </div>
   {/each}
+{/snippet}
+
+{#if budget}
+  <h2>Le budget, période par période</h2>
+  <p class="chiffre" data-chiffre>{nombre(chiffre!.count, ['période', 'périodes'])}{chiffre!.uncovered ? `, dont ${chiffre!.uncovered} où un besoin n’est pas couvert` : ''}</p>
+  {#key periodeRegardee}
+    <details class="explication" data-explication>
+      <summary>Comment lire ce chiffre</summary>
+      <p class="small">La période en cours et les suivantes : les dotations de chacune, ce que les revenus prévus en couvrent et la marge. Des montants du budget, pas des moyennes.</p>
+    </details>
+  {/key}
+  <div class="actions" style="margin-top:0">
+    {#each REVIEW_HORIZONS as n}
+      <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
+    {/each}
+  </div>
+  <h3>Marge de chaque période</h3>
+  <BarresParPeriode chaque nom="Marge du budget, par période" series={[{ nom: 'Marge', motif: 'plein' }]} groupes={budget.periods.map((p) => ({ cle: p.period.key, label: p.period.label, montants: [p.totals.margin] }))} />
+  {#if chiffre!.long}
+    {#key periodeRegardee}
+      <details class="explication" data-repli>
+        <summary>{poignee(chiffre!.count, ['période', 'périodes'])}</summary>
+        {@render periodes()}
+      </details>
+    {/key}
+  {:else}
+    {@render periodes()}
+  {/if}
 {/if}
+
+<style>
+  .chiffre { margin: 4px 0; font-weight: 600; overflow-wrap: anywhere; }
+</style>

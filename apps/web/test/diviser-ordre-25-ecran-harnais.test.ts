@@ -30,6 +30,9 @@ async function poser(l: Ledger) {
   await allerA('Plan');
 }
 async function ouvrir() {
+  // Un compte en place se réduit à une ligne, qui rouvre sa carte (#1029).
+  const ligne = carte().querySelector<HTMLButtonElement>('.ligne-compte[aria-expanded="false"]');
+  if (ligne) await presser(ligne);
   await presser(bouton('Détail')!);
   await presser(bouton('Diviser en plusieurs ordres')!);
 }

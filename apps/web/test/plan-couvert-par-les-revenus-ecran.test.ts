@@ -38,18 +38,21 @@ function besoinsDifferes(jour: string): { ledger: Ledger; vide: string; dotee: s
   return { ledger: { ...l, needs, shortfallAnswers: [] }, vide: courante!.label, dotee: suivante!.label };
 }
 
-/** Les tuiles, les titres, et ce qui suit le titre « Tirelires » : carte (avec son total) ou phrase. */
+/** Les tuiles, les titres, et ce qui suit le titre « Tirelires » : son chiffre, avec son total, et sa carte, ou la phrase (#1029). */
 function lireLePlan() {
   const tuiles = tous('main .stats .stat').map((s) => ({ k: t(s.querySelector('.k')), v: t(s.querySelector('.v')) }));
   const titres = tous('main h2').map(t);
   const h = tous('main h2').find((x) => t(x) === 'Tirelires');
-  const apres = h?.nextElementSibling ?? null;
-  const total = apres?.classList.contains('card') ? apres.querySelector(':scope > .row.total') : null;
+  let apres = h?.nextElementSibling ?? null;
+  const chiffre = apres?.hasAttribute('data-chiffre') ? apres : null;
+  if (chiffre) apres = chiffre.nextElementSibling;
+  const carte = apres?.hasAttribute('data-repli') ? apres.querySelector(':scope > .card') : apres?.classList.contains('card') ? apres : null;
+  const lu = /(couvert par les revenus) (.+)$/.exec(t(chiffre));
   return {
     tuiles,
     titres,
-    apresTitre: { carte: !!apres?.classList.contains('card'), texte: t(apres) },
-    total: total ? { k: t(total.querySelector('.label')), v: t(total.querySelector('.num')) } : null,
+    apresTitre: { carte: !!carte, texte: t(apres) },
+    total: lu ? { k: lu[1]!, v: lu[2]! } : null,
   };
 }
 
@@ -62,7 +65,7 @@ describe('#419 · #323 — le Plan sans opération, sans navigateur', () => {
     const e = lireLePlan();
     const tuile = e.tuiles.find((x) => x.k === 'Couvert par les revenus');
     expect(tuile, `tuiles : ${e.tuiles.map((x) => x.k).join(' | ')}`).toBeTruthy();
-    expect(e.total?.k).toBe('Couvert par les revenus');
+    expect(e.total?.k).toBe('couvert par les revenus');
     expect(e.total?.v).toBe(tuile!.v);
     // Le montant que le cœur calcule pour la période où l'on lit, sur le même exemple, à la même date.
     const [courante] = periodsAround(exampleLedger(), LECTURE, 0, 0);
@@ -91,6 +94,6 @@ describe('#419 · #323 — le Plan sans opération, sans navigateur', () => {
     const d = lireLePlan();
     expect(d.apresTitre.carte, `sous « Tirelires » : ${d.apresTitre.texte}`).toBe(true);
     expect(d.apresTitre.texte).not.toMatch(AUCUNE_TIRELIRE_DOTEE);
-    expect(d.total?.k).toBe('Couvert par les revenus');
+    expect(d.total?.k).toBe('couvert par les revenus');
   });
 });
