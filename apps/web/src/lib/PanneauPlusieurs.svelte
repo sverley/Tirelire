@@ -9,7 +9,7 @@
   import ApercuVirements from './ApercuVirements.svelte';
   import { inputToCents, money, shortDate } from './format';
   import { GestesGroupes } from './gestesGroupes.svelte';
-  import { automatismeDit, classementDit, stateLabel, vosClassements } from './operationsEnMots';
+  import { automatismeDit, changementDit, stateLabel, vosClassements } from './operationsEnMots';
   import OptionsCategories from './OptionsCategories.svelte';
   import { app } from './state.svelte';
 
@@ -173,7 +173,7 @@
   <div class="row" data-change={c.operationId}>
     <div class="label">{c.label}
       <span class="sub">{shortDate(c.date)}</span>
-      <span class="sub avant-apres">{classementDit(app.ledger, c.before)} → {classementDit(app.ledger, c.after)}</span>
+      <span class="sub avant-apres">{changementDit(app.ledger, c)}</span>
       {#if repartitions.has(c.operationId)}<span class="sub">{repartitions.get(c.operationId)}</span>{/if}
     </div>
     <div class="num {c.amount > 0 ? 'pos' : ''}" style="white-space:nowrap">{money(c.amount)}</div>

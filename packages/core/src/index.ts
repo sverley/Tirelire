@@ -36,6 +36,7 @@ export * from './flux-depuis-operations.js';
 export * from './series-reperees.js';
 export * from './automatismes-proposes.js';
 export * from './operations-designees.js';
+export { relabelOf } from './reclassement.js';
 export * from './operations-semblables.js';
 export * from './selection-en-clair.js';
 export * from './ecran-automatismes.js';

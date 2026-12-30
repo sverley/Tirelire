@@ -9,7 +9,7 @@
  * (`referencesDe`), et à les énumérer (`feuillesDe`) — un identifiant s'y décrit par `ident`, avec
  * la table qu'il désigne, si bien qu'à l'ouverture d'un fichier chacun est vérifié comme une colonne.
  */
-import { DEFAULT_SETTINGS } from './model.js';
+import { DEFAULT_SETTINGS, isUserLabel } from './model.js';
 
 /** Unités d'un rythme (`PeriodUnit`). */
 export const PERIOD_UNITS = ['day', 'week', 'month', 'year'] as const;
@@ -197,6 +197,7 @@ export const ACTION: Description = {
       de: { genre: 'objet', champs: { categoryId: facultatif(ident('categories')), tirelireId: facultatif(ident('tirelires')), share: requis(PART) } },
     }),
     oneOff: facultatif(booleen),
+    userLabel: facultatif(valeur(isUserLabel, 'un libellé : un texte d’au moins un caractère, sans espace en tête ni en fin, sans retour à la ligne ni tabulation')),
     state: facultatif(parmi(AUTOMATION_STATE_ACTIONS, 'un effet')),
   },
 };

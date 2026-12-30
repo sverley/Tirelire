@@ -156,9 +156,10 @@ un **objectif**, qui est de l'épargne.
 ## Automatisme
 
 Une sélection et une action, appliquées sans geste aux opérations que la sélection retient (D23,
-D39) : l'action classe — catégorie, tirelire, ventilation — et peut poser l'état, *classée* ou
-*verrouillée* (D22). Un automatisme classe ; il ne rapproche pas : seul un flux rapproche (D24). Un
-flux est un automatisme au sens du concept (**flux prévu**).
+D39) : l'action classe — catégorie, tirelire, ventilation —, peut poser l'état, *classée* ou
+*verrouillée* (D22), et peut nommer : donner aux opérations importées un **libellé** de l'utilisateur.
+Un automatisme classe ; il ne rapproche pas : seul un flux rapproche (D24). Un flux est un automatisme au sens du concept
+(**flux prévu**).
 
 ## Flux prévu
 
@@ -190,9 +191,9 @@ et est reconnue comme virement interne ou en attente de tri (D88).
 Ce qui nomme une opération. Une opération importée en a deux. Le **libellé de la banque** est celui que sa
 source donne — la banque, ou un agrégateur — ; il ne se modifie pas, et c'est lui que lisent la clé de
 l'opération, les motifs de libellé des automatismes et des flux, la recherche et les opérations semblables
-(D09, D23, D36, D95). Le **libellé de l'utilisateur** est celui qu'il lui donne, s'il le veut ; il ne sert
-qu'à la nommer, se change et se retire, et ne change pas l'état de l'opération (D22, D58). L'application
-montre le libellé de l'utilisateur quand il existe, celui de la banque sinon, et garde ce dernier lisible. Une
+(D09, D23, D36, D95). Le **libellé de l'utilisateur** est celui qu'il lui donne, s'il le veut, à la main ou par un
+**automatisme**, qui ne remplace jamais celui donné à la main ; il ne sert qu'à la nommer, se change et se retire, et ne change
+pas l'état de l'opération (D22, D58). L'application montre le libellé de l'utilisateur quand il existe, celui de la banque sinon, et garde ce dernier lisible. Une
 saisie n'a qu'un libellé, celui que l'utilisateur lui a donné en la saisissant. À ne pas confondre avec le
 **libellé complet** que fournit la banque (`details`).
 

@@ -244,9 +244,9 @@ export const TABLES: Record<string, TableDef> = {
       {
         // L'action d'un flux est celle d'un automatisme, restreinte (D22, D23, D24) : son état est
         // *Rapprocher* ou *Verrouiller*, jamais *Ne rien faire* ni *Déverrouiller* ; elle ne porte
-        // pas `oneOff`. La forme « action » refuse déjà deux parts variables (D27).
+        // pas `oneOff`, ni `userLabel` : un flux ne nomme pas (#1052). La forme « action » refuse déjà deux parts variables (D27).
         name: 'planned_flows.action',
-        sql: `CASE WHEN action IS NULL OR NOT json_valid(action) OR json_type(action) <> 'object' THEN 1 ELSE coalesce(json_extract(action, '$.state') IN (${FLOW_STATE_ACTIONS.map((x) => `'${x}'`).join(', ')}), 1) AND json_type(action, '$.oneOff') IS NULL END`,
+        sql: `CASE WHEN action IS NULL OR NOT json_valid(action) OR json_type(action) <> 'object' THEN 1 ELSE coalesce(json_extract(action, '$.state') IN (${FLOW_STATE_ACTIONS.map((x) => `'${x}'`).join(', ')}), 1) AND json_type(action, '$.oneOff') IS NULL AND json_type(action, '$.userLabel') IS NULL END`,
         problem: (id, v) => {
           const brut = v['action'];
           if (typeof brut !== 'string') return undefined;
@@ -260,7 +260,7 @@ export const TABLES: Record<string, TableDef> = {
           const a = action as Record<string, unknown>;
           if (a['state'] !== undefined && !(FLOW_STATE_ACTIONS as readonly unknown[]).includes(a['state']))
             return `planned_flows.action.state vaut « ${String(a['state'])} » pour « ${id} » : l'action d'un flux classe (reconcile) ou verrouille (lock) ce qu'il rapproche.`;
-          if (a['oneOff'] !== undefined) return `planned_flows.action porte « oneOff » pour « ${id} », qui n'est pas de l'action d'un flux.`;
+          for (const champ of ['oneOff', 'userLabel']) if (a[champ] !== undefined) return `planned_flows.action porte « ${champ} » pour « ${id} », qui n'est pas de l'action d'un flux.`;
           return undefined;
         },
       },
@@ -576,15 +576,16 @@ export const FILE_FORMAT = 'tirelire';
  * peut en reprendre une autre (#577), et les paires dites distinctes, `distinct_pairs` (#578) ;
  * la version 17 garde ce qu'une version plus ancienne ne comprend pas : `format_min` dans `meta`, la colonne
  * `extra` de chaque table et la table `extra_rows` (D100, #43) ; la version 18 garde le libellé que
- * l'utilisateur donne à une opération importée, `user_label` (#1026).
+ * l'utilisateur donne à une opération importée, `user_label` (#1026) ; la version 19 porte dans l'action d'un
+ * automatisme le libellé de l'utilisateur qu'il donne, `userLabel` (#1052).
  */
-export const FORMAT_VERSION: number = 18;
+export const FORMAT_VERSION: number = 19;
 
 /** La plus ancienne version qui peut lire et modifier, sans rien fausser, ce que cette version écrit (D100). */
-export const FORMAT_MIN: number = 18;
+export const FORMAT_MIN: number = 19;
 
 /** La plus ancienne version dont celle-ci lit le fichier et les paquets (D30, D100). */
-export const OLDEST_READ: number = 18;
+export const OLDEST_READ: number = 19;
 
 /** Clé, dans `meta`, de l'identité du jeu de données (D100). */
 export const DATASET_ID_KEY = 'dataset_id';

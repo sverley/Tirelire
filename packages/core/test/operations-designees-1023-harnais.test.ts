@@ -270,7 +270,8 @@ describe('#1023 · le geste (point 3)', () => {
         const r = agir(l, ids.filter((x) => !excluded.includes(x)), { categoryId: 'cat-sante', state: 'lock' }, withAutomation);
         if (!attendu.ok) throw new Error(attendu.message);
         expect([r.classified, r.others]).toEqual([attendu.classified, attendu.others]);
-        expect(r.automation && { ...r.automation, rule: { ...r.automation.rule, id: '' } }).toEqual(attendu.automation && { ...attendu.automation, rule: { ...attendu.automation.rule, id: '' } });
+        const { effect: _dit, ...pose } = r.automation ?? ({} as Partial<NonNullable<typeof r.automation>>);
+        expect(r.automation && { ...pose, rule: { ...pose.rule, id: '' } }).toEqual(attendu.automation && { ...attendu.automation, rule: { ...attendu.automation.rule, id: '' } });
       }
   });
 

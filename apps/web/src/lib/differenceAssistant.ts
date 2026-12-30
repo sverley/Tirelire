@@ -141,7 +141,7 @@ function partsLisibles(parts: PartDeClassement[], nommer: Nommer): string {
 function actionLisible(a: AutomationAction, nommer: Nommer): string {
   const parts = a.allocation ?? (a.categoryId || a.tirelireId ? [{ ...(a.categoryId ? { categoryId: a.categoryId } : {}), ...(a.tirelireId ? { tirelireId: a.tirelireId } : {}), share: { kind: 'variable' as const } }] : []);
   const etat = { lock: 'verrouille', reconcile: 'classe automatiquement', none: 'ne change pas l’état', unlock: 'déverrouille' }[a.state ?? 'none'];
-  return [parts.length ? partsLisibles(parts, nommer) : undefined, a.oneOff === undefined ? undefined : a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire', etat].filter(Boolean).join(', ');
+  return [parts.length ? partsLisibles(parts, nommer) : undefined, a.oneOff === undefined ? undefined : a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire', a.userLabel === undefined ? undefined : `libellé « ${a.userLabel} »`, etat].filter(Boolean).join(', ');
 }
 
 /** La place d'un automatisme (#761) : son numéro, ou sa place par rapport à un autre quand le numéro ne change pas. */
@@ -159,10 +159,10 @@ export interface OperationDite {
 
 const ETATS: Record<ClassementDOperation['state'], string> = { untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' };
 
-/** Les opérations qu'un geste reclasse (`apercuDesOperations`, `removeAutomation`), dites. La marque se dit du mot de l'écran Opérations. */
+/** Les opérations qu'un geste reclasse (`apercuDesOperations`, `removeAutomation`), dites. La marque se dit du mot de l'écran Opérations ; le libellé, s'il change (#1052). */
 export function direReclassees(operations: OperationReclassee[], nommer: Nommer): OperationDite[] {
-  const dire = (c: ClassementDOperation) => [c.parts.length ? partsLisibles(c.parts, nommer) : 'sans catégorie ni tirelire', ...(c.oneOff ? ['dépense ponctuelle'] : []), ETATS[c.state]].join(', ');
-  return operations.map((o) => ({ id: o.operationId, date: o.date, libelle: o.label, montant: o.amount, avant: dire(o.before), apres: dire(o.after) }));
+  const dire = (c: ClassementDOperation, libelle?: string) => [...(libelle === undefined ? [] : [`libellé « ${libelle} »`]), c.parts.length ? partsLisibles(c.parts, nommer) : 'sans catégorie ni tirelire', ...(c.oneOff ? ['dépense ponctuelle'] : []), ETATS[c.state]].join(', ');
+  return operations.map((o) => ({ id: o.operationId, date: o.date, libelle: o.label, montant: o.amount, avant: dire(o.before, o.relabel?.before), apres: dire(o.after, o.relabel?.after) }));
 }
 
 /** Une ligne de la différence, à afficher. */

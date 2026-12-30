@@ -8,7 +8,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
-import { FORMAT_VERSION, LedgerStore, makeBundleFile, type OpeningPart } from '../src/index.js';
+import { LedgerStore, makeBundleFile, type OpeningPart } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 import { relie, relierLeFichier } from './jeu-d-essai.js';
 
@@ -72,10 +72,10 @@ describe('[niveau 4] #483 · la ligne de commande et le solde initial par compte
     expect(s.nonAffecte).toEqual({ [L]: 60_000, [P]: 995_000 });
   });
 
-  it('un fichier de la version précédente est refusé, code 1, sans rien écrire', async () => {
+  it('un fichier du format 16, que rien ne reprend, est refusé, code 1, sans rien écrire', async () => {
     const { dossier, fichier } = await application([]);
     const db = new SQL.Database(new Uint8Array(readFileSync(fichier)));
-    db.run(`UPDATE meta SET value = ? WHERE key = 'format_version'`, [String(FORMAT_VERSION - 1)]);
+    db.run(`UPDATE meta SET value = '16' WHERE key IN ('format_version', 'format_min')`);
     const ancien = db.export();
     db.close();
     writeFileSync(fichier, ancien);

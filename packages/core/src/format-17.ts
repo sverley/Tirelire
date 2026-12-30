@@ -1,8 +1,10 @@
 /**
- * La reprise d'un fichier au format 17, celui de la `v0.5` et de la `v0.6` (D30, #1026). Le format 18 n'y ajoute qu'une
- * colonne facultative, `operations.user_label` : chaque ligne garde tout ce qu'elle a, rien ne s'ajoute, et l'identité du
- * jeu reste la sienne. `docs/format-depot-sqlite.md` (« La reprise du format 17 ») le dit.
+ * La reprise d'un fichier au format 17, celui de la `v0.5` et de la `v0.6` (D30, #1026). Les formats
+ * d'après n'y ajoutent que des valeurs facultatives, la colonne `operations.user_label` (18) et le champ `userLabel` de
+ * l'action d'un automatisme (19, #1052) : chaque ligne garde tout ce qu'elle a, rien ne s'ajoute, et l'identité du jeu
+ * reste la sienne. `docs/format-depot-sqlite.md` (« La reprise du format 17 ») le dit.
  */
+import { ACTION, type Description } from './formes.js';
 import { META_KEYS, TABLES, type TableDef } from './schema.js';
 import type { FormatLu } from './verification.js';
 
@@ -26,11 +28,15 @@ const COLONNES: Record<string, string> = {
   report_templates: 'id name follows description blocks scope deleted_at',
 };
 
+const uneAction = ACTION as Extract<Description, { genre: 'objet' }>;
+/** La forme « action » jusqu'au format 18 : sans `userLabel`. */
+export const ACTION_SANS_LIBELLE: Description = { ...uneAction, champs: Object.fromEntries(Object.entries(uneAction.champs).filter(([k]) => k !== 'userLabel')) };
+
 /** Le format 17, tel que la vérification le lit. */
 export const LECTURE_FORMAT_17: FormatLu = {
   tables: Object.entries(COLONNES).map(([nom, colonnes]): TableDef => {
     const t = Object.values(TABLES).find((x) => x.name === nom)!;
-    return { ...t, columns: colonnes.split(' ').map((col) => t.columns.find((c) => c.col === col)!) };
+    return { ...t, columns: colonnes.split(' ').map((col) => ({ ...t.columns.find((c) => c.col === col)!, ...(col === 'action' ? { shape: ACTION_SANS_LIBELLE } : {}) })) };
   }),
   meta: META_KEYS,
   gardes: true,

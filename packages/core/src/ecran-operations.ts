@@ -45,12 +45,13 @@ import {
   type PlannedFlow,
   type SubOperation,
   type Tirelire,
+  LINE_BREAK_OR_TAB,
   shownLabel,
 } from './model.js';
 import { budgetPeriodContaining, checkedMonths, withCheckedMonths, type Period } from './periods.js';
 import { unclassifiedOperations } from './review.js';
 import { indexLedger } from './balances.js';
-import { reclassements, type OperationReclassee } from './reclassement.js';
+import { reclassements, relabelOf, type OperationReclassee, type Relabel } from './reclassement.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
@@ -599,9 +600,12 @@ function removeRound(ledger: Ledger, ids: Id[]): Ecriture {
 /** Ce qu'une action groupée change d'une opération, tel que l'aperçu le montre. */
 export interface BulkPreviewLine {
   operationId: Id;
+  /** Son libellé montré, avant le geste. */
   label: string;
   before: OperationState;
   after: OperationState;
+  /** Présent si son libellé montré change (#1052). */
+  relabel?: Relabel;
   /** Sur une ligne d'un virement apparié : sa répartition après l'action, la même pour ses deux lignes (#857, point 8). */
   repartition?: Pick<TransferRepartition, 'parts' | 'text' | 'note'>;
 }
@@ -612,7 +616,7 @@ export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAct
   return patch.operations.map((next) => {
     const before = ledger.operations.find((o) => o.id === next.id)!;
     const r = repartitions.get(next.id);
-    return { operationId: next.id, label: shownLabel(before), before: before.state, after: next.state, ...(r ? { repartition: { parts: r.parts, text: r.text, note: r.note } } : {}) };
+    return { operationId: next.id, label: shownLabel(before), before: before.state, after: next.state, ...relabelOf(before, shownLabel(next)), ...(r ? { repartition: { parts: r.parts, text: r.text, note: r.note } } : {}) };
   });
 }
 
@@ -737,10 +741,19 @@ export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, e
   };
 }
 
+/** Le libellé de l'utilisateur que dit ce texte, sans les espaces qui l'entourent, ou son refus (#1026) : vide, ou sur plusieurs lignes. */
+export function readUserLabel(text: string): { ok: true; label: string } | Refused {
+  const label = text.trim();
+  if (label === '') return { ok: false, message: 'Le libellé est vide.' };
+  if (LINE_BREAK_OR_TAB.test(text)) return { ok: false, message: 'Un libellé tient sur une ligne : il ne porte ni retour à la ligne, ni tabulation.' };
+  return { ok: true, label };
+}
+
 /**
  * La recherche et les actions deviennent un automatisme, au premier rang (D23, D39), qui s'applique
  * aussitôt : son écriture, le nombre d'opérations qu'il reprend, et ce qui change sur chacune. Sans
- * critère de recherche : le message de l'écran. Il ne porte jamais de reprise (D24).
+ * critère de recherche : le message de l'écran. Il ne porte jamais de reprise (D24). Un libellé qu'il donne est refusé
+ * comme celui de `labelOperations` (#1052).
  */
 export function automationFromSearch(
   ledger: Ledger,
@@ -749,7 +762,9 @@ export function automationFromSearch(
   name?: string,
 ): { ok: true; automation: Automation; touched: number; changes: AutomationDiff[]; ecriture: Ecriture } | Refused {
   if (Object.keys(selection).length === 0) return { ok: false, message: 'Renseignez au moins un critère de recherche avant d’enregistrer.' };
-  const automation: Automation = { id: uuidv7(), selection, action, rank: topRank(ledger), ...(name?.trim() ? { name: name.trim() } : {}) };
+  const label = action.userLabel === undefined ? undefined : readUserLabel(action.userLabel);
+  if (label && !label.ok) return label;
+  const automation: Automation = { id: uuidv7(), selection, action: label ? { ...action, userLabel: label.label } : action, rank: topRank(ledger), ...(name?.trim() ? { name: name.trim() } : {}) };
   return { ok: true, automation, ...recordAutomation(ledger, automation) };
 }
 

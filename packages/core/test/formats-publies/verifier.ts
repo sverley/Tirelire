@@ -80,7 +80,7 @@ function ecartsDeFormat(garde: Format, duCode: Format): string[] {
 /** Le code reconnaît-il encore ce format ? Un fichier, ou un budget JSON, qui n'en porte que le numéro : refusé pour ce numéro, non. */
 async function encoreOuvert({ coeur }: CodeDuFormat, sqlJs: SqlJsStatic, reference: string): Promise<boolean> {
   const [genre, n] = reference.split('-') as [Genre, string];
-  if (genre === 'budget') return Number(n) === coeur.BUDGET_JSON_VERSION;
+  if (genre === 'budget') return coeur.lireBudgetJson({ format: coeur.BUDGET_JSON_FORMAT, version: Number(n) }).ok;
   if (genre === 'enveloppe') return Number(n) <= coeur.SEALED_FILE_VERSION;
   const db = new sqlJs.Database();
   db.run(`CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT); INSERT INTO meta VALUES ('format', 'tirelire'), ('format_version', '${n}'), ('format_min', '${n}')`);

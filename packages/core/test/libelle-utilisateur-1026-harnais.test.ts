@@ -161,10 +161,10 @@ describe('[niveau 2] #1026 · 3. renommer, par la ligne de commande', () => {
 });
 
 describe('[niveau 2] #1026 · 4. choix-operations', () => {
-  it('le choix « label » : offert sur des importées, écarté pour des saisies, jamais un automatisme', async () => {
+  it('le choix « label » : offert sur des importées, écarté pour des saisies, et un automatisme peut le poser (#1052)', async () => {
     const l = (await magasin([SAISIE])).load();
-    expect(readOperationChoices(l, [ID])).toMatchObject({ label: { offered: true, automatable: false } });
-    expect(readOperationChoices(l, [ID, SAISIE.id])).toMatchObject({ label: { offered: false, automatable: false, refusal: 'manualEntry', count: 1, message: expect.stringMatching(/Saisie manuelle.*1 des 2/) } });
+    expect(readOperationChoices(l, [ID])).toMatchObject({ label: { offered: true, automatable: true } });
+    expect(readOperationChoices(l, [ID, SAISIE.id])).toMatchObject({ label: { offered: false, automatable: true, refusal: 'manualEntry', count: 1, message: expect.stringMatching(/Saisie manuelle.*1 des 2/) } });
     expect(COMMANDES.find((c) => c.nom === 'choix-operations')!.rend).toContain('libeller');
     // Une paire en doute : la même dépense, écrite autrement par une autre source.
     const autre = { ...op(exampleLedger()), id: 'op-jumelle', date: '2026-09-04', label: 'CARTE EPICERIE QUARTIER', normalizedLabel: normalizeLabel('CARTE EPICERIE QUARTIER') };
