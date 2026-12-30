@@ -34,7 +34,7 @@ import { markAsRead, operationsAsRead } from './retours-virement.js';
 import { gardeParEtat, gardePendantLaLecture } from './lecture-gardee.js';
 
 /** D'où vient un mouvement du solde prévu. */
-export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'saisie' | 'releve' | 'ouverture';
+export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'recalcul' | 'saisie' | 'releve' | 'ouverture';
 
 export interface ForecastMovement {
   date: ISODate;
@@ -57,7 +57,7 @@ export interface Shortfall {
 export interface ForecastBalance {
   id: Id;
   name: string;
-  /** Solde à la date de lecture, sans les opérations prévues. */
+  /** Solde à la date de lecture, sans les opérations prévues ; pour une tirelire, celui de son livre (I2). */
   start: Cents;
   /** Solde prévu à la fin de la période : `start` plus la somme des mouvements. */
   end: Cents;
@@ -205,6 +205,7 @@ function calculerSoldesPrevus(ledger: Ledger, start: ISODate, end: ISODate, toda
   const period = { start, end };
   const { ledger: prevu } = withPlannedOperations(ledger, today, end);
   const idx = indexLedger(prevu);
+  const livre = indexLedger(ledger);
   /** Un mouvement compte s'il est daté après la date de lecture, ou s'il est une opération prévue. */
   const compte = (op: Operation) => op.date <= end && (op.date > today || isPlannedOperation(op));
 
@@ -214,7 +215,7 @@ function calculerSoldesPrevus(ledger: Ledger, start: ISODate, end: ISODate, toda
     if (e.openingDate > end) continue;
     const comps = tirelireComponents(e, idx, end);
     components.set(e.id, comps);
-    const movements = tirelireMovements(e, idx, today, end, compte);
+    const movements = [...tirelireMovements(e, idx, today, end, compte), ...recalculs(e, livre, idx, today, end)];
     const total = [...comps.values()].reduce((s, v) => s + v, 0);
     tirelires.push(balance(e.id, e.name, total, movements, period));
   }
@@ -295,6 +296,21 @@ function tirelireMovements(e: Tirelire, idx: LedgerIndex, today: ISODate, end: I
   return out;
 }
 
+/**
+ * Ce que l'attendu d'une période finie change à sa libération (D88, #1050) : une opération encore attendue compte
+ * dans la période de sa date, et la libération de cette période se calcule avec elle ; le livre, lui, l'a calculée
+ * sans. La différence, datée du dernier jour de la période, mène du solde du livre au solde prévu. Les dotations ne
+ * dépendent pas du solde (D29) : elles sont les mêmes des deux côtés.
+ */
+function recalculs(e: Tirelire, livre: LedgerIndex, prevu: LedgerIndex, today: ISODate, end: ISODate): ForecastMovement[] {
+  const rendu = new Map(tirelireTimeline(e, livre, today).map((s) => [s.period.start, s.release]));
+  return tirelireTimeline(e, prevu, end).flatMap((s): ForecastMovement[] => {
+    if (s.period.end >= today || s.period.end >= end) return [];
+    const amount = rendu.get(s.period.start)! - s.release;
+    return amount === 0 ? [] : [{ date: s.period.end, label: `Libération recalculée avec ce qui est attendu (${s.period.label})`, amount, origin: 'recalcul' }];
+  });
+}
+
 /** Le solde d'une tirelire à la fin d'un jour où il bouge, et ce qui y entre ce jour-là. */
 export interface DayBalance {
   date: ISODate;
@@ -309,7 +325,7 @@ export interface DayBalance {
  */
 export function tirelirePath(e: Tirelire, idx: LedgerIndex, from: ISODate, end: ISODate): DayBalance[] {
   if (e.openingDate > end) return [];
-  const ms = tirelireMovements(e, idx, from, end, (op) => op.date > from && op.date <= end).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const ms = parJour(tirelireMovements(e, idx, from, end, (op) => op.date > from && op.date <= end));
   const total = [...tirelireComponents(e, idx, end).values()].reduce((s, v) => s + v, 0);
   let amount = total - ms.reduce((s, m) => s + m.amount, 0);
   let i = 0;
@@ -327,6 +343,17 @@ export function tirelirePath(e: Tirelire, idx: LedgerIndex, from: ISODate, end: 
   return out;
 }
 
+/**
+ * Le jour à partir duquel un mouvement compte dans un solde jour par jour : sa date, sauf pour une libération.
+ * Datée du dernier jour de sa période, elle se prend après tout ce qui tombe ce jour-là (D29) : elle compte à partir
+ * du lendemain, comme dans le livre (#1050).
+ */
+const jourCompte = (m: { date: ISODate; origin?: ForecastOrigin }): ISODate => (m.origin === 'liberation' ? addDays(m.date, 1) : m.date);
+
+/** Les mouvements au jour où ils comptent, par date. */
+const parJour = <M extends { date: ISODate; origin?: ForecastOrigin }>(ms: readonly M[]): M[] =>
+  ms.map((m) => ({ ...m, date: jourCompte(m) })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+
 /** Le solde à la fin d'un jour. */
 export interface BalancePoint {
   date: ISODate;
@@ -337,9 +364,11 @@ export interface BalancePoint {
  * Un solde prévu jour par jour depuis `from` : à la fin de `from`, tout ce qui le précède compris, puis à la fin
  * de chaque jour où un mouvement tombe. C'est sur ces points que se cherche le manque (D88).
  */
-export function balancePoints(start: Cents, movements: ReadonlyArray<BalancePoint>, from: ISODate): BalancePoint[] {
+export function balancePoints(start: Cents, movements: ReadonlyArray<BalancePoint & { origin?: ForecastOrigin }>, from: ISODate): BalancePoint[] {
   const points: BalancePoint[] = [{ date: from, amount: start }];
-  for (const m of [...movements].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0))) {
+  // Ce qu'une période finie a rendu autrement (`recalcul`) est déjà dans le solde dès `from` : avec l'attendu de
+  // cette période, c'est le solde prévu de ces jours.
+  for (const m of parJour(movements.map((m) => (m.origin === 'recalcul' && m.date > from ? { ...m, date: from } : m)))) {
     const last = points.at(-1)!;
     if (m.date <= last.date) last.amount += m.amount;
     else points.push({ date: m.date, amount: last.amount + m.amount });
