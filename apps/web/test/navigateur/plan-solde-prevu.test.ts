@@ -25,7 +25,10 @@ async function déplier(page: Page, nom: string): Promise<boolean> {
     const h2 = [...document.querySelectorAll('main h2')].find((h) => /^Soldes prévus/.test(h.textContent?.trim() ?? ''));
     let el = h2?.nextElementSibling ?? null;
     for (; el; el = el.nextElementSibling) {
-      for (const r of el.querySelectorAll(':scope > .row')) {
+      // Une liste longue se replie sous son chiffre (#1030) : le repli s'ouvre, et ses lignes sont dessous.
+      const repli = el.querySelector<HTMLDetailsElement>(':scope > details[data-repli]');
+      if (repli) repli.open = true;
+      for (const r of (repli ?? el).querySelectorAll(':scope > .row')) {
         if ((r.querySelector('.label')?.firstChild?.textContent ?? '').trim() !== n) continue;
         const b = r.nextElementSibling?.querySelector('button');
         if (!b) return false;

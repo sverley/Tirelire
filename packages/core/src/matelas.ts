@@ -3,6 +3,7 @@
  * rattache, et le refus d'un second matelas dans la même tirelire. Rien ne s'en stocke que le besoin et le
  * rattachement : tout le reste se calcule (D89).
  */
+import { listFigure, type ListFigure } from './chiffre-de-liste.js';
 import { alive, activeAt, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, validityState, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Need, type Periodicity, type PlannedFlow, type Tirelire } from './model.js';
 import { flowAllocation } from './automations.js';
 import { attribution, indexLedger, needCruise, tirelireBalance, type LedgerIndex, type TirelireEntry } from './balances.js';
@@ -142,6 +143,8 @@ export interface BuffersReading {
   buffers: BufferReading[];
   /** Ce que retiennent tous les matelas ensemble, à part des objectifs. */
   held: Cents;
+  /** Le chiffre de la liste des matelas (D110) : leur nombre et ce qu’ils retiennent ensemble. */
+  figure: ListFigure;
   year: YearTotals;
 }
 
@@ -228,7 +231,8 @@ function lireLesMatelas(ledger: Ledger, today: ISODate): BuffersReading {
       });
     }
   }
-  return { buffers, held: buffers.reduce((s, b) => s + b.held, 0), year: somme(buffers.map((b) => b.year)) };
+  const held = buffers.reduce((s, b) => s + b.held, 0);
+  return { buffers, held, figure: listFigure(buffers.length, buffers.length ? [{ amount: held }] : []), year: somme(buffers.map((b) => b.year)) };
 }
 
 /**

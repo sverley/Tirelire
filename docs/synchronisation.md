@@ -1298,6 +1298,9 @@ salon, avant de le fermer, et n'en écrit qu'une :
 les applications d'avant. Qui la lit applique ce qui la précède, rien de ce qui la suit, ne dépose rien, et dit qu'il lui faut une nouvelle
 invitation. Un relais qui ne sait pas fermer un salon la reçoit comme un dépôt ordinaire.
 
+**Un dépôt au format 17** y est encore lu à la reprise du jeu, ses lignes étant celles du format 18 sans le libellé de
+l'utilisateur ; dans le salon d'un groupe, un paquet du format 17 est refusé (D30, #1026).
+
 ### Devant une application d'avant
 
 - **Elle** demande sa mise à jour devant une invitation d'aujourd'hui, et apprend de l'ancien salon qu'il lui faut une nouvelle invitation.

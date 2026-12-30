@@ -3,13 +3,23 @@
   reste à réunir et la période où ce sera réuni, ou pourquoi il n'y a pas de date. Aucun geste.
 -->
 <script lang="ts">
+  import type { Snippet } from 'svelte';
   import type { GoalAdvance } from '@tirelire/core';
   import { money } from '../format';
   import BarreVersMontant from '../graphiques/BarreVersMontant.svelte';
   import type { PropsDuBloc } from './affichages';
   import ListeDuBloc from './ListeDuBloc.svelte';
 
-  let { bloc }: { /** Le bloc du rapport, ou la même lecture au Bilan (#475, point 4), qui n'a pas de chiffre. */ bloc: Pick<PropsDuBloc<'goalProgress'>['bloc'], 'values' | 'missing' | 'options' | 'figure'> } = $props();
+  let {
+    bloc,
+    apres,
+    ouvert = $bindable(false),
+  }: {
+    /** Le bloc du rapport, ou la même lecture au Bilan (#475, point 4). */
+    bloc: Pick<PropsDuBloc<'goalProgress'>['bloc'], 'values' | 'missing' | 'options' | 'figure'>;
+    apres?: Snippet;
+    ouvert?: boolean;
+  } = $props();
   const objectifs = $derived(bloc.values.goals);
   const pourquoi = (id: string) => bloc.missing.filter((m) => m.needId === id).map((m) => m.message);
   /** Ce qui est dépensé compte dans le reste : l'option le dit, et la tirelire ne porte pas d'autre besoin. */
@@ -40,12 +50,7 @@
 {#if objectifs.some((g) => compte(g))}<p class="small muted" style="margin:6px 0">La partie pleine est retenue ; la partie hachurée, déjà dépensée.</p>{/if}
 {/snippet}
 
-{#if bloc.figure}
-  <ListeDuBloc {bloc} noms={['objectif', 'objectifs']} explication={bloc.values.note}>{@render liste()}</ListeDuBloc>
-{:else}
-  {@render liste()}
-  <p class="small muted" style="margin:6px 0">{bloc.values.note}</p>
-{/if}
+<ListeDuBloc {bloc} noms={['objectif', 'objectifs']} explication={bloc.values.note} {apres} bind:ouvert>{@render liste()}</ListeDuBloc>
 
 <style>
   .objectif { padding-bottom: 10px; }

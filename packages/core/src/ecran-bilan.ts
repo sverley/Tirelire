@@ -13,6 +13,7 @@
  * Rien ne s'écrit ici (I10).
  */
 import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type MissingFlowOption, type OutsideWindowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert, type LifestyleAlert } from './alertes.js';
+import { goalsFigure, listFigure, signedTotals, type ListFigure } from './chiffre-de-liste.js';
 import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
@@ -206,6 +207,69 @@ function lireLaSituation(ledger: Ledger, period: Period, today: ISODate): Situat
     toConfirm: readToConfirm(ledger, plan, period, today),
     principalUnallocated: enCours.totals.principalUnallocated,
     principalUnknown: !!principal && (enCours.unknownBalances ?? []).includes(principal),
+  };
+}
+
+/** Les états d'une occurrence d'ordre, dans l'ordre où le chiffre les dit. */
+export const ORDER_STATES = ['matched', 'awaited', 'toConfirm', 'outsideWindow', 'missing'] as const;
+export type OrderState = (typeof ORDER_STATES)[number];
+
+/** Le chiffre d'une liste de soldes prévus : en plus, le nombre de ses lignes en manque dans la période. */
+export type BalanceFigure = ListFigure & { short: number };
+
+/** Le chiffre de chaque liste d'« Où j'en suis » (D110, #1030). Les matelas portent le leur (`readBuffers`). */
+export interface SituationFigures {
+  accounts: BalanceFigure;
+  tirelires: BalanceFigure;
+  /** Absent quand les objectifs ne peuvent pas conclure, ou qu'il n'y en a pas. */
+  goals: ListFigure | null;
+  /** Le total reçu. */
+  seasons: ListFigure;
+  missing: ListFigure;
+  /** Sans total. */
+  outsideWindow: ListFigure;
+  toConfirm: ListFigure;
+  /** Les occurrences de tous les comptes, chacune une fois, et leur nombre par état ; sans total. */
+  standingOrders: ListFigure & { byState: Record<OrderState, number> };
+}
+
+/** Des soldes s'additionnent avec leur signe (D110) ; un solde inconnu est une ligne sans montant. */
+function balanceFigure(lines: ReadonlyArray<{ end: Cents; unknownBalance?: boolean; shortfall?: Shortfall }>): BalanceFigure {
+  const known = lines.filter((l) => !l.unknownBalance);
+  const totals = known.length ? [{ amount: known.reduce((s, l) => s + l.end, 0) }] : [];
+  return { ...listFigure(lines.length, totals, { withoutAmount: lines.length - known.length }), short: lines.filter((l) => l.shortfall).length };
+}
+
+/** Une liste d'attendus : leur nombre et leurs totaux par sens. */
+function expectedFigure(expected: ReadonlyArray<{ amount: Cents }>): ListFigure {
+  return listFigure(expected.length, expected.length ? signedTotals(expected.map((m) => m.amount), 'income', 'expense') : []);
+}
+
+function orderState(o: NonNullable<PlanTransfer['occurrences']>[number]): OrderState {
+  if (o.status === 'pointee') return 'matched';
+  if (o.status === 'attendue') return 'awaited';
+  if (o.status === 'aConfirmer') return 'toConfirm';
+  return o.outsideWindow ? 'outsideWindow' : 'missing';
+}
+
+/** Les chiffres d'« Où j'en suis », sur ce que la lecture montre : la situation, les objectifs et les saisons. */
+export function situationFigures(
+  s: Situation,
+  goals: ReadonlyArray<{ target: Cents | null }> | null,
+  seasons: ReadonlyArray<{ received: Cents }>,
+): SituationFigures {
+  const occurrences = new Map(s.plan.transfers.flatMap((t) => (t.occurrences ?? []).map((o) => [occurrenceKey(o.flowId, o.date), o] as const)));
+  const byState: Record<OrderState, number> = { matched: 0, awaited: 0, toConfirm: 0, outsideWindow: 0, missing: 0 };
+  for (const o of occurrences.values()) byState[orderState(o)]++;
+  return {
+    accounts: balanceFigure(s.forecast.accounts),
+    tirelires: balanceFigure(s.forecast.tirelires),
+    goals: goals ? goalsFigure(goals) : null,
+    seasons: listFigure(seasons.length, seasons.length ? [{ amount: seasons.reduce((n, x) => n + x.received, 0) }] : []),
+    missing: expectedFigure(s.missing),
+    outsideWindow: listFigure(s.outsideWindow.length),
+    toConfirm: expectedFigure(s.toConfirm),
+    standingOrders: { ...listFigure(occurrences.size), byState },
   };
 }
 

@@ -855,6 +855,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   la phrase des virements permanents, les cartes à faire et en place et le chiffre de chaque section sont ceux de la commande `plan` sur le même
   fichier, à la même date, pour la période en cours, une période à venir et un autre nombre de périodes (D89, D110, #1029).
   Témoin rouge : « témoin rouge · une commande dont un compte à faire est dit en place »
+- **Harnais** · `apps/web/test/ou-j-en-suis-1030-harnais.test.ts` — « [niveau 1] I12 · #1030 · les chiffres des listes sont ceux des commandes situation et matelas » :
+  le nombre, le ou les totaux, les lignes en manque et les nombres par état de chaque liste sont ceux que rendent ces commandes sur le même
+  fichier, à la même date, pour la période en cours et la suivante (D89, D110, #1030).
+  Témoin rouge : « témoin rouge · une commande dont un total n’est pas celui de l’écran »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun
