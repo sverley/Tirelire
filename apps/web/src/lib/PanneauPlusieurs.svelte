@@ -8,7 +8,7 @@
   import ApercuReprises from './ApercuReprises.svelte';
   import ApercuVirements from './ApercuVirements.svelte';
   import { inputToCents, money, shortDate } from './format';
-  import type { GestesGroupes } from './gestesGroupes.svelte';
+  import { GestesGroupes } from './gestesGroupes.svelte';
   import { classementDit } from './operationsEnMots';
   import OptionsCategories from './OptionsCategories.svelte';
   import { app } from './state.svelte';
@@ -16,7 +16,6 @@
   let {
     ids,
     choix,
-    g,
     paire,
     classementText,
     fluxOuvert,
@@ -30,14 +29,13 @@
   }: {
     ids: string[];
     choix: OperationChoices;
-    g: GestesGroupes;
     /** La proposition des deux opérations, quand elles sont peut-être la même. */
     paire: SamePairProposalAlert | undefined;
     classementText: (o: SamePairOperation) => string;
     fluxOuvert: boolean;
     onapplique: (changees: number) => void;
-    /** Rapprocher, ou confirmer les virements : ce que `g` montre. */
-    ongestegroupe: () => void;
+    /** Rapprocher, ou confirmer les virements : ce que ces gestes montrent. */
+    ongestegroupe: (g: GestesGroupes) => void;
     onflux: (ids: string[]) => void;
     onmeme: (p: SamePairProposalAlert, gardee?: string) => void;
     ondifferentes: (firstId: string, secondId: string) => void;
@@ -46,6 +44,13 @@
   } = $props();
 
   const n = $derived(ids.length);
+  // Né avec le panneau, comme ses champs : à chaque ouverture, ni flux ni compte n'est choisi d'avance (point 5).
+  const g = new GestesGroupes({
+    ouvert: () => true,
+    ids: () => ids,
+    flux: () => (choix.occurrence.offered ? choix.occurrence.flows.map((f) => ({ id: f.flowId })) : []),
+    designees: () => true,
+  });
   const tirelires = $derived(alive(app.ledger.tirelires));
   const lignesDeCategories = $derived(categoryRows(app.ledger));
 
@@ -106,7 +111,7 @@
 
   /** Écrit exactement l'aperçu montré, ou rien, en le disant (#1023, point 3). */
   function appliquer() {
-    if (g.seul) return ongestegroupe();
+    if (g.seul) return ongestegroupe(g);
     const montre = vu;
     if (!montre?.ok) return;
     if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;

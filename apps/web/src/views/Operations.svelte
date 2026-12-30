@@ -876,17 +876,11 @@
 
   /*
    * Ce qu'une action peut faire à la place d'un classement (#445, point 6 ; #637 ; #457, point 3), pour ce que la recherche
-   * retourne et pour les opérations sélectionnées ; rien ne s'écrit avant « Appliquer » (I10). Sans critère de recherche,
-   * rien n'est désigné : le formulaire ne parle pas d'un nouveau flux.
+   * retourne — `PanneauPlusieurs` a les siens, pour les opérations sélectionnées ; rien ne s'écrit avant « Appliquer » (I10).
+   * Sans critère de recherche, rien n'est désigné : le formulaire ne parle pas d'un nouveau flux.
    */
   const bulkFlux = $derived(bulkOpen ? bulkOfferedFlows(app.ledger, targets) : { flows: [] as PlannedFlow[] });
   const deLaRecherche = new GestesGroupes({ ouvert: () => bulkOpen, ids: () => targets, flux: () => bulkFlux.flows, designees: () => selectionActive });
-  const desSelectionnees = new GestesGroupes({
-    ouvert: () => choisies.length > 1,
-    ids: () => choisies,
-    flux: () => (choix?.occurrence.offered ? choix.occurrence.flows.map((f) => ({ id: f.flowId })) : []),
-    designees: () => true,
-  });
   // Aucune cible concernée, ou un projet sans flux : le formulaire ne parle pas de la reprise (U1, U5).
   const bulkRefus = $derived(bulkOccurrenceRefusalMessage(bulkFlux.refusal));
   const fluxRefus = $derived(flowTargetsRefusalMessage(deLaRecherche.nouveauFlux.refusal));
@@ -968,7 +962,7 @@
   function supprimerLesSelectionnees() {
     const n = choisies.length;
     const importees = choisies.some((id) => operationParId(id).origin === 'imported');
-    if (!supprimerOperations(choisies, `Supprimer les ${n} opérations ?${importees ? ' (un réimport fera revenir celles d’un relevé)' : ''}`)) return;
+    if (!supprimerOperations(choisies, `Supprimer les ${n} opérations ?${importees ? ' (un réimport fera revenir celles d’un relevé)' : ''}`, true)) return;
     saved = `${n} opérations supprimées.`;
     fermer();
   }
@@ -1840,12 +1834,11 @@
           <PanneauPlusieurs
             ids={choisies}
             {choix}
-            g={desSelectionnees}
             paire={pairesMemes.find((p) => choisies.includes(p.firstId) && choisies.includes(p.secondId))}
             {classementText}
             fluxOuvert={panneauFlux?.source === 'selection'}
             onapplique={(n) => { saved = `${n} opération(s) modifiée(s).`; fermer(); }}
-            ongestegroupe={() => appliquerLeGeste(desSelectionnees)}
+            ongestegroupe={appliquerLeGeste}
             onflux={basculerFluxSelection}
             onmeme={memeOperation}
             ondifferentes={(a, b) => app.applyPatch(refuseSamePair(app.ledger, a, b))}
