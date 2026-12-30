@@ -34,6 +34,7 @@
     type BilanImport,
     type Desaccord,
     type ValeursClasseur,
+    shownLabel,
   } from '@tirelire/core';
 
   type Step = 'file' | 'profile' | 'preview' | 'done';
@@ -421,7 +422,7 @@
         <div class="row">
           <label class="label" style="display:flex;gap:8px;align-items:flex-start">
             <input type="checkbox" checked={same} onchange={(e) => memeOperation(c.row.line, (e.target as HTMLInputElement).checked)} />
-            <span>{c.row.label}<span class="sub">{shortDate(c.row.date)} · ressemble à « {resembles.label} » du {shortDate(resembles.date)} ({similarityPct} %)</span><span class="sub">Même opération</span></span>
+            <span>{c.row.label}<span class="sub">{shortDate(c.row.date)} · ressemble à « {shownLabel(resembles)} » du {shortDate(resembles.date)} ({similarityPct} %)</span><span class="sub">Même opération</span></span>
           </label>
           <div class="num">{money(c.row.amount)}</div>
         </div>

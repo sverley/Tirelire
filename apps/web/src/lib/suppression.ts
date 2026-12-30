@@ -7,7 +7,7 @@
  * supprime, et l'occurrence qu'elle corrigeait ou masquait compte de nouveau. Il en va de même d'une
  * opération importée qu'une autre source reprend, sauf entre deux copies qui restent (#577) : rien ne s'y défait.
  */
-import { removalBlockers, removalScope, removeOperations } from '@tirelire/core';
+import { removalBlockers, removalScope, removeOperations, shownLabel } from '@tirelire/core';
 import { app } from './state.svelte';
 import { shortDate } from './format';
 
@@ -30,7 +30,7 @@ export function supprimerOperations(demandees: string[], question?: string, ense
   const aussi = autres.length ? `\n\nCette saisie corrige un virement prévu : son autre côté, sur ${comptes}, sera supprimé avec elle.` : '';
   const reprises = removalBlockers(app.ledger, ids);
   if (reprises.length) {
-    const qui = reprises.map((o) => `« ${o.label} » du ${shortDate(o.date)}`).join(', ');
+    const qui = reprises.map((o) => `« ${shownLabel(o)} » du ${shortDate(o.date)}`).join(', ');
     const importee = reprises.every((r) => app.ledger.operations.find((o) => o.id === r.resumedOperationId)?.origin === 'imported');
     const quoi = importee ? 'opération importée' : 'saisie';
     const n = demandees.length;
