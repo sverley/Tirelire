@@ -9,7 +9,7 @@
   import { relierAuNavigateur, type Navigation } from './lib/retourNavigateur';
   import { direHorlogeEnAvance } from './lib/horlogesEnAvance';
   import { installation } from './lib/installation.svelte';
-  import { alive, BETA, FORMAT_11_ORIGIN, FORMAT_VERSION, llmReceiptText, llmSetAsideText, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
+  import { alive, BETA, formerOrigin, FORMAT_VERSION, llmReceiptText, llmSetAsideText, readAlerts, takeoverTexts, TEXTE_DU_RAPPEL } from '@tirelire/core';
 
   /**
    * L'historique en retard (#463, point 5) : le cœur dit quand la dernière opération connue est trop
@@ -348,12 +348,12 @@
   <Arrivee />
   {#if app.view === 'jeux'}
     <Jeux />
-  {:else if app.aReprendre}
-    <!-- Ce que ce navigateur garde au format 11 (#818) : rien n'en change avant « Ouvrir mes données ». -->
+  {:else if app.aReprendre && app.formatDAvant}
+    <!-- Ce que ce navigateur garde dans un format d'avant (#818, #1026) : rien n'en change avant « Ouvrir mes données ». -->
     <div class="card accent" role="status">
-      <h2 style="margin-top:0">Vos données sont {FORMAT_11_ORIGIN}</h2>
+      <h2 style="margin-top:0">Vos données sont {formerOrigin(app.formatDAvant)}</h2>
       <p>Elles vont être reprises au format {FORMAT_VERSION}, celui de cette version, sans rien perdre. Rien ne change dans ce navigateur avant que vous les ouvriez.</p>
-      <p class="small">Vous pouvez d'abord en enregistrer une copie. {app.sansChiffrement ? 'Elle n’est pas chiffrée, comme ces données ici.' : 'Elle est chiffrée, et s’ouvre avec cette version de Tirelire, pas avec l\'ancienne : il y faut la passkey ou le code de secours de cet appareil.'}</p>
+      <p class="small">Vous pouvez d'abord en enregistrer une copie. {app.sansChiffrement ? 'Elle n’est pas chiffrée, comme ces données ici.' : `Elle est chiffrée, et s’ouvre avec cette version de Tirelire${app.formatDAvant.format === 11 ? ', pas avec l\'ancienne' : ''} : il y faut la passkey ou le code de secours de cet appareil.`}</p>
       <div class="actions" style="margin-bottom:0">
         <button class="btn" onclick={() => app.copierSansReprendre()}>Enregistrer une copie</button>
         <button class="btn primary" onclick={() => app.ouvrirMesDonnees()} disabled={app.repriseEnCours}>Ouvrir mes données</button>

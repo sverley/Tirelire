@@ -11,7 +11,7 @@
   import { onDestroy, onMount } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
-  import { bundleFileName, groupNeededText, knownPeers, llmReceiptText, llmSetAsideText, makeBundleFile, FORMAT_11_ORIGIN, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
+  import { bundleFileName, groupNeededText, knownPeers, llmReceiptText, llmSetAsideText, makeBundleFile, formerOrigin, type FormerFormat, receiveBundleFile, regler, type DemandeDeReglages } from '@tirelire/core';
   import { saveFile } from '../lib/platform';
   import { texteSauvegarde, texteSynchronisation } from '../lib/sauvegarde';
   import { nomDeLAppareil, nommerLAppareil } from '../lib/nomDeLAppareil';
@@ -124,11 +124,11 @@
       if (lu.effet === 'other') {
         noms = nomsProposes(app.jeux);
         autresDonnees = { bytes, enClair };
-        auFormat11 = lu.previous;
+        formatDAvant = lu.previous;
         return;
       }
       await veille.quandOuvert(); // une confirmation ne paraît pas sur une page verrouillée (#906)
-      if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${EST_AU_FORMAT_11}` : ''}`)) await remplacer(bytes, enClair);
+      if (confirm(`Remplacer toutes les données ${duJeu} par ce fichier ?${lu.previous ? ` ${seraRepris(lu.previous)}` : ''}`)) await remplacer(bytes, enClair);
     } catch (err) {
       refuser(err);
     }
@@ -138,9 +138,9 @@
   const seulement = $derived(app.nomDuJeu ? ' Vos autres jeux de données ne changent pas.' : ' Seul le jeu de données ouvert est touché.');
   /** Le fichier donné est d'un autre jeu, ou ne dit pas duquel : l'ouvrir à côté, ou remplacer ? Rien ne change avant. */
   let autresDonnees = $state.raw<{ bytes: Uint8Array; enClair: boolean } | undefined>(undefined);
-  /** Il est au format 11 (#818). */
-  let auFormat11 = $state(false);
-  const EST_AU_FORMAT_11 = `Il est ${FORMAT_11_ORIGIN} : ses données seront reprises, sans rien perdre, et lui ne changera pas.`;
+  /** Il est d'un format d'avant (#818, #1026). */
+  let formatDAvant = $state.raw<FormerFormat | undefined>(undefined);
+  const seraRepris = (de: FormerFormat) => `Il est ${formerOrigin(de)} : ses données seront reprises, sans rien perdre, et lui ne changera pas.`;
   let noms = $state(nomsProposes(app.jeux));
   let nomsRefuses = $state(false);
   let enCours = $state(false);
@@ -264,7 +264,7 @@
     <div class="card warn" role="alert">
       <h3 style="margin-top:0">Ce fichier porte d'autres données</h3>
       <p class="small">Ce ne sont pas celles qui sont ouvertes{app.nomDuJeu ? ` (« ${app.nomDuJeu} »)` : ''} : elles ne se mélangent pas. Ouvrez-les à côté, dans leur propre jeu de données, et rien ne change ici ; ou remplacez les données ouvertes par celles du fichier : elles sont alors effacées de cet appareil.</p>
-      {#if auFormat11}<p class="small">{EST_AU_FORMAT_11}</p>{/if}
+      {#if formatDAvant}<p class="small">{seraRepris(formatDAvant)}</p>{/if}
       <NomsDesJeux bind:noms bind:refuses={nomsRefuses} />
       <div class="actions" style="margin-bottom:0">
         <button class="btn primary" onclick={() => choisir((b, enClair) => app.creerJeu(noms, b, enClair))} disabled={enCours || nomsRefuses}>Ouvrir à côté</button>

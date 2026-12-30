@@ -9,7 +9,7 @@ import { manualEdit, type SubOperationDraft } from './edit.js';
 import { lectureUnie, surLectureUnie } from './copies.js';
 import { shortDate } from './dates.js';
 import { emptyPatch, type Patch } from './matching.js';
-import { alive, isLocked, type Cents, type Id, type ISODate, type Ledger, type Operation, type Share, type SubOperation } from './model.js';
+import { alive, isLocked, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Operation, type Share, type SubOperation } from './model.js';
 import { formatCents } from './money.js';
 import { MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { deuxDecisions, parTirelire, sharedLines, transferReader, uneSeuleRepartition, type ReadTransfer } from './repartition-virement.js';
@@ -199,7 +199,7 @@ export function transferRepartitionDoubts(ledger: Ledger): TransferRepartitionDo
     if (!deuxDecisions(t) || donnees(t.side.operation).length || donnees(t.other.operation).length) continue;
     const cotes = [t.side.operation, t.other.operation].sort((a, b) => a.amount - b.amount).map((o): TransferDoubtSide => {
       const parts = partsLues(t.lines.get(o.id)!, nomDe);
-      return { operationId: o.id, label: o.label, date: o.date, accountId: o.accountId, accountName: comptes.get(o.accountId) ?? o.accountId, amount: o.amount, parts, text: repartitionText(parts) };
+      return { operationId: o.id, label: shownLabel(o), date: o.date, accountId: o.accountId, accountName: comptes.get(o.accountId) ?? o.accountId, amount: o.amount, parts, text: repartitionText(parts) };
     });
     out.push({ sides: [cotes[0]!, cotes[1]!], keptId: t.carrierId! });
   }

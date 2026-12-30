@@ -35,12 +35,13 @@ une partie. Dans un fichier d'une version plus récente, que cette version peut 
 
 ### La version du format
 
-La version du format décrite ici est **17** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `17`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
-format peut changer d'une version à la suivante. L'application ouvre tel quel un fichier au format 17, convertit
-un fichier au format 11, celui de la `v0.4`, et refuse en le disant les autres formats plus anciens,
-jusqu'au 10 et de 12 à 16, faute de conversion (D30, D91 ; voir « La reprise du format 11 »). Ce document
-décrit la version 17, et un test le tient juste. La
+La version du format décrite ici est **18** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `18`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+format peut changer d'une version à la suivante. L'application ouvre tel quel un fichier au format 18, convertit
+un fichier au format 17, celui des `v0.5` et `v0.6`, ou au format 11, celui de la `v0.4`, et refuse en le disant les
+autres formats plus anciens, jusqu'au 10 et de 12 à 16, faute de conversion (D30, D91 ; voir « La reprise du
+format 17 » et « La reprise du format 11 »). Ce document
+décrit la version 18, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
@@ -56,7 +57,8 @@ garde à part la catégorie et la sous-catégorie que propose la source, `sugges
 `posting_date`, `resumed_operation_id` peut y désigner une opération importée (#577), et
 `distinct_pairs` y garde les paires d'opérations dites distinctes (#578) ; la version 17 garde ce qu'une
 version plus récente a écrit et qu'elle ne comprend pas : `format_min` dans `meta`, la colonne `extra` de
-chaque table et la table `extra_rows` (#43) ; un fichier de la version 16 est refusé.
+chaque table et la table `extra_rows` (#43) ; un fichier de la version 16 est refusé ; la version 18 garde le
+libellé que l'utilisateur donne à une opération importée, `user_label` (#1026).
 
 **Trois nombres** disent quelle version lit quoi (D100). Ils sont dans `packages/core/src/schema.ts`, et
 une version qui change le format les change là :
@@ -69,16 +71,32 @@ une version qui change le format les change là :
 - `OLDEST_READ`, la plus ancienne version du format qui se lit sans conversion.
 
 Avant `v1`, un changement du format monte les trois ensemble : aucun format antérieur ne se lit tel quel, et
-le format 11 se convertit (D30). À partir de `v1`,
+les formats 17 et 11 se convertissent (D30). À partir de `v1`,
 `OLDEST_READ` ne bouge plus.
 
 Le fichier porte le premier, `format_version`, et le sien, `format_min` : le plus grand entre `FORMAT_MIN` de
 la version qui l'écrit et ceux des paquets qu'il a reçus. Il ne baisse jamais. À l'ouverture :
 
 - `format_min` au-delà de la version de l'application : refusé, en demandant de mettre à jour l'application ;
-- `format_version` égal à 11 : converti ;
-- `format_version` au-dessous de `OLDEST_READ`, 11 excepté : refusé, comme une version antérieure ;
+- `format_version` égal à 17 ou à 11 : converti ;
+- `format_version` au-dessous de `OLDEST_READ`, 17 et 11 exceptés : refusé, comme une version antérieure ;
 - sinon, le fichier s'ouvre, d'une version plus grande aussi, et s'écrit ensuite dans la version qui l'a ouvert.
+
+### La reprise du format 17
+
+Les `v0.5` et `v0.6` écrivent le format **17**. Un fichier de ce format se vérifie d'abord en entier contre lui, comme
+un fichier au format 11 (ci-dessous) ; il se convertit ensuite, et ce qui en sort se vérifie au format décrit ici. Rien ne se
+perd ni ne s'ajoute : chaque ligne, effacée ou non, garde son identifiant, son horloge et ses valeurs, `user_label` est
+vide partout, et le jeu garde son identité, `dataset_id`. Aucune paire n'entre dans `distinct_pairs`.
+
+L'appareil garde de même son identité, son groupe et ce qu'il sait des autres : deux appareils d'un même groupe,
+repris chacun de son côté, se synchronisent ensuite sans nouvelle invitation. D'ici là, un paquet de synchronisation du
+format 17 est refusé en le disant, et rien n'est écrit (D30).
+
+Le fichier choisi ne change jamais. L'application convertit ce qu'elle tenait elle-même quand l'utilisateur le demande,
+et l'enregistre d'un trait ; sans ce geste, tout reste tel quel, et une copie au format 17 s'enregistre. Une lecture par la
+ligne de commande convertit en mémoire, et `remplacer-donnees --par-fichier` écrit un nouveau fichier. Un fichier chiffré
+qui porte ce format s'ouvre par chacune de ses serrures, et se convertit de même.
 
 ### La reprise du format 11
 
@@ -358,7 +376,10 @@ main, passée ou future. Les opérations prévues, produites par les flux, ne so
 (glossaire). Les colonnes d'une opération sont importées, saisies ou établies (D58) ; le libellé
 normalisé ne se stocke pas, il se recalcule à la lecture. Une contrainte de la table,
 `operations.reprise` : `planned_flow_id` et `planned_date` vont ensemble, et une opération en
-rapproche au plus une autre (D88). Les colonnes d'une opération saisie à la main sont toutes saisies.
+rapproche au plus une autre (D88). Une autre, `operations.libelle` : `user_label` est vide, ou c'est un texte d'au moins
+un caractère, sans espace en tête ni en fin, sans retour à la ligne ni tabulation, différent de `label`, sur une
+opération dont `origin` vaut `imported` ; « pas de libellé de l'utilisateur » ne s'écrit donc que par la colonne vide
+(#1026). Les colonnes d'une opération saisie à la main sont toutes saisies.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -368,6 +389,7 @@ rapproche au plus une autre (D88). Les colonnes d'une opération saisie à la ma
 | `date` | TEXT | oui | non | importée ou saisie | date `AAAA-MM-JJ` | — | Date de l'opération. |
 | `posting_date` | TEXT | non | oui | importée | date `AAAA-MM-JJ` | — | Date de comptabilisation que donne le relevé, quand elle diffère de `date` (#577). |
 | `label` | TEXT | oui | non | importée ou saisie | texte | — | Libellé de l'opération, tel que la source le donne. |
+| `user_label` | TEXT | non | oui | saisie | texte | — | Le libellé que l'utilisateur donne à une opération importée, à côté de celui de la source (`label`), qui ne change pas. Vide : l'opération se nomme par `label`. |
 | `details` | TEXT | non | oui | importée ou saisie | texte | — | Libellé complet fourni par la banque, quand il diffère du libellé. |
 | `amount` | INTEGER | oui | non | importée ou saisie | entier | — | Montant signé, en centimes : négatif = débit du compte. |
 | `state` | TEXT | oui | non | établie | `untreated`, `reconciled`, `locked` | — | État de traitement (D22) : `untreated`, qu'aucun automatisme n'a vue ; `reconciled`, classée par un automatisme, reclassée à chaque passage ; `locked`, de la vérité, qu'aucun automatisme ne réécrit. |
@@ -587,8 +609,8 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `17` | La version du format que ce document décrit, écrite comme le texte `17`. |
-| `format_min` | `17` | La plus ancienne version qui peut lire et modifier ce fichier, un entier écrit en texte ; absente, `format_version`. Un fichier fabriqué peut l'omettre. |
+| `format_version` | `18` | La version du format que ce document décrit, écrite comme le texte `18`. |
+| `format_min` | `18` | La plus ancienne version qui peut lire et modifier ce fichier, un entier écrit en texte ; absente, `format_version`. Un fichier fabriqué peut l'omettre. |
 | `dataset_id` | un UUID v4 en minuscules, comme `3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c` | L'identité du jeu de données (glossaire, D100), tirée à sa création et gardée par toutes ses copies. |
 
 **Un fichier fabriqué peut omettre `dataset_id`** : clé absente, `NULL` ou texte vide. L'ouverture la
@@ -997,7 +1019,7 @@ l'instance qui ouvre date les lignes ; l'identité du jeu de données se tire à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '17');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '18');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

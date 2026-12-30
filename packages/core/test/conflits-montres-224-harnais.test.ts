@@ -168,7 +168,7 @@ describe('[niveau 0] #224 · montrer avant d’écrire', () => {
 
   it('ce que cette version ne comprend pas (#43) : interrompu, il reste tel quel ; vu, il s’écrit comme sans rien montrer', async () => {
     // `r` et `d` connaissent des tables et des colonnes que `b` ne connaît pas ; `r` relève en plus `format_min`.
-    const [vb, vd, vr] = [await version('une partie'), await version('tout'), await version('tout', { min: 18 })];
+    const [vb, vd, vr] = [await version('une partie'), await version('tout'), await version('tout', { min: 19 })];
     const url = await auRelais();
     const o = { sqlJs: SQL, now };
     for (const nom of Object.keys(VOIES)) {
@@ -200,7 +200,7 @@ describe('[niveau 0] #224 · montrer avant d’écrire', () => {
       await vb.coeur.receiveBundleFile(temoin, contenu);
       const avant = { ...etat(b), instance: aCote(b) };
       const rienDEcrit = () => expect({ ...etat(b), instance: aCote(b) }).toEqual(avant);
-      expect(b.formatMin).toBe(17);
+      expect(b.formatMin).toBe(18);
 
       await expect(recevoir(interrompre)).rejects.toThrow('interrompu');
       rienDEcrit();
@@ -211,7 +211,7 @@ describe('[niveau 0] #224 · montrer avant d’écrire', () => {
       });
       expect(vus.map((v) => v.conflicts.map((c) => [c.table, c.rowId]))).toEqual([[['accounts', 'livret'], ['splits', 's']]]);
       expect(garde(b)).toEqual(garde(temoin));
-      expect(b.formatMin).toBe(18);
+      expect(b.formatMin).toBe(19);
     }
   });
 });

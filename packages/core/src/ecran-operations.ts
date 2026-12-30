@@ -45,6 +45,7 @@ import {
   type PlannedFlow,
   type SubOperation,
   type Tirelire,
+  shownLabel,
 } from './model.js';
 import { budgetPeriodContaining, checkedMonths, withCheckedMonths, type Period } from './periods.js';
 import { unclassifiedOperations } from './review.js';
@@ -611,7 +612,7 @@ export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAct
   return patch.operations.map((next) => {
     const before = ledger.operations.find((o) => o.id === next.id)!;
     const r = repartitions.get(next.id);
-    return { operationId: next.id, label: before.label, before: before.state, after: next.state, ...(r ? { repartition: { parts: r.parts, text: r.text, note: r.note } } : {}) };
+    return { operationId: next.id, label: shownLabel(before), before: before.state, after: next.state, ...(r ? { repartition: { parts: r.parts, text: r.text, note: r.note } } : {}) };
   });
 }
 
@@ -712,13 +713,13 @@ export function bulkTransferPlan(ledger: Ledger, targets: Id[], accountId: Id, e
     const autre = parId.get(ecrites.get(o.id)?.transferOperationId ?? '');
     return {
       operationId: o.id,
-      label: o.label,
+      label: shownLabel(o),
       date: o.date,
       accountId: o.accountId,
       accountName: nom(o.accountId),
       amount: o.amount,
       direction: o.amount > 0 ? ('depuis' as const) : ('vers' as const),
-      ...(autre ? { pairedWith: { operationId: autre.id, label: autre.label, date: autre.date } } : {}),
+      ...(autre ? { pairedWith: { operationId: autre.id, label: shownLabel(autre), date: autre.date } } : {}),
       otherAccounts: doutes
         .get(o.id)!
         .proposals.filter((p) => p.accountId !== accountId)

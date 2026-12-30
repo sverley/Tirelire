@@ -27,6 +27,7 @@ import {
   type Periodicity,
   type PlannedFlow,
   type Tirelire,
+  shownLabel,
 } from './model.js';
 import { indexLedger, needCruise, type LedgerIndex } from './balances.js';
 import { addDays, diffDays, longDate } from './dates.js';
@@ -141,7 +142,7 @@ export interface TirelireProposalsReading {
 const parDateDecroissante = (a: ProposalOperation, b: ProposalOperation) => b.date.localeCompare(a.date) || a.operationId.localeCompare(b.operationId);
 
 function operationLue(op: Operation, amount: Cents = op.amount): ProposalOperation {
-  return { operationId: op.id, date: op.date, label: op.label, amount, operationAmount: op.amount };
+  return { operationId: op.id, date: op.date, label: shownLabel(op), amount, operationAmount: op.amount };
 }
 
 /** L'occurrence de quel flux chaque opération qui compte réalise (D88), par son identifiant. */

@@ -6,7 +6,7 @@
  * les lignes à écrire (`Patch`). L'application les enregistre dans le dépôt.
  */
 import type { Account, SubOperation, Cents, DistinctPair, Id, ISODate, Ledger, Operation, PlannedFlow } from './model.js';
-import { alive, crossedResumptions, hasOpeningBalance, isLocked, needActive, resumedOperationIds, standingOrderTarget } from './model.js';
+import { alive, crossedResumptions, hasOpeningBalance, isLocked, needActive, resumedOperationIds, standingOrderTarget, shownLabel } from './model.js';
 import { diffDays, addDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { validOccurrences } from './version-flux.js';
@@ -527,8 +527,8 @@ const montantDit = (o: Operation) => formatCents(o.amount, { symbol: true });
 function refuser(operationId: Id | undefined, quoi: string, par: Operation): Refus {
   return {
     ...(operationId ? { operationId } : {}),
-    rapprocheuse: { id: par.id, date: par.date, label: par.label, amount: par.amount },
-    message: `${quoi} est déjà rapprochée par l’opération du ${shortDate(par.date)} « ${par.label} » (${montantDit(par)}).`,
+    rapprocheuse: { id: par.id, date: par.date, label: shownLabel(par), amount: par.amount },
+    message: `${quoi} est déjà rapprochée par l’opération du ${shortDate(par.date)} « ${shownLabel(par)} » (${montantDit(par)}).`,
   };
 }
 
@@ -1994,7 +1994,7 @@ export function outsideWindowOperations(
       if ((propositions ??= toutesLesPropositions(ledger)).some((p) => p.operationId === op.id && occurrenceKey(p.flowId, p.expectedDate) !== cle)) continue;
       const lue: OutsideWindowOperation = {
         operationId: op.id,
-        operationLabel: op.label,
+        operationLabel: shownLabel(op),
         operationDate: op.date,
         operationAmount: op.amount,
         days: plusPres,
@@ -2120,7 +2120,7 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
     const p = applyMatch(l, m);
     l = apply(p);
     if (o && f && p.operations.length)
-      autoMatchedList.push({ operationId: o.id, date: o.date, label: o.label, amount: o.amount, flowId: f.id, flowName: f.name, expectedDate: m.expectedDate });
+      autoMatchedList.push({ operationId: o.id, date: o.date, label: shownLabel(o), amount: o.amount, flowId: f.id, flowName: f.name, expectedDate: m.expectedDate });
   }
   // Une opération que l'ordre d'un compte vient de reprendre a désormais sa destination connue.
   const t2 = pairInternalTransfers(l);

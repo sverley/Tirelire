@@ -82,7 +82,7 @@ export interface Lecture {
 const SETTINGS = 'settings';
 const META = 'meta';
 
-/** Un format que la vérification sait lire : celui de cette version, ou le 11 (`format-11.ts`). */
+/** Un format que la vérification sait lire : celui de cette version, ou un d'avant (`reprises.ts`). */
 export interface FormatLu {
   tables: readonly TableDef[];
   /** Les clés de `meta`. */

@@ -21,7 +21,7 @@ import { writeEcriture } from './ecran-operations.js';
 import { editDivision, type SubOperationDraft } from './edit.js';
 import { normalizeLabel } from './ids.js';
 import { applyPatchToLedger, emptyPatch, type Patch } from './matching.js';
-import { adjustmentAnswerId, alive, countedOperations, isLocked, realizedOccurrence, standingOrderTarget, validityState, type Account, type AdjustmentAnswer, type Cents, type Id, type ISODate, type Ledger, type Operation, type PlacementPart, type PlannedFlow, type SubOperation, type Tirelire } from './model.js';
+import { adjustmentAnswerId, alive, countedOperations, isLocked, realizedOccurrence, standingOrderTarget, validityState, shownLabel, type Account, type AdjustmentAnswer, type Cents, type Id, type ISODate, type Ledger, type Operation, type PlacementPart, type PlannedFlow, type SubOperation, type Tirelire } from './model.js';
 import { computePlan, surplusReading } from './plan.js';
 import { ventilationsProtegees } from './protection.js';
 import { estRepartie, transferPairs } from './repartition-virement.js';
@@ -345,12 +345,12 @@ function lireRetours(l: Lecture, today: ISODate, choix: NonNullable<Consolidatio
     const checked = !rien && (choix[op.id]?.checked ?? (sure || !!choisie));
     lignes.push({
       operationId: op.id,
-      label: op.label,
+      label: shownLabel(op),
       date: op.date,
       amount: op.amount,
       checked,
       ...(rien ? { nothingToWrite: true as const } : {}),
-      ...(facture ? { expense: { operationId: facture.op.id, label: facture.op.label, date: facture.op.date, ...(facture.tirelireId ? { assigned: true as const } : {}) } } : {}),
+      ...(facture ? { expense: { operationId: facture.op.id, label: shownLabel(facture.op), date: facture.op.date, ...(facture.tirelireId ? { assigned: true as const } : {}) } } : {}),
       ...(r.plusieurs ? { severalExpenses: true as const } : {}),
       ...(tirelireId ? { tirelireId } : {}),
       options,

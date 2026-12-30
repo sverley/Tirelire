@@ -73,7 +73,7 @@ import {
   writeWithdrawnAnswer,
   readTakeover,
   noteTakeover,
-  FORMAT_11,
+  type FormerFormat,
   type TakeoverNotice,
   todayISO,
   uuidv7,
@@ -254,8 +254,10 @@ class AppState {
    * fichier neuf ou de l'exemple.
    */
   refused = $state<{ message: string; bytes: Uint8Array } | undefined>(undefined);
-  /** Ce qui était gardé ici au format 11, tel quel : rien n'en change avant « Ouvrir mes données » (#818). */
+  /** Ce qui était gardé ici dans un format d'avant, tel quel : rien n'en change avant « Ouvrir mes données » (#818, #1026). */
   aReprendre = $state.raw<Uint8Array | undefined>(undefined);
+  /** Leur format ; il ne se lit qu'avec `aReprendre`. */
+  formatDAvant = $state.raw<FormerFormat | undefined>(undefined);
   /** La reprise est en cours. */
   repriseEnCours = $state(false);
   /** Ce que l'application a encore à dire de données reprises du format 11 (#818). */
@@ -1208,7 +1210,7 @@ class AppState {
   }
 
   /**
-   * « Ouvrir mes données » (#818) : reprend ce qui est gardé ici au format 11, l'enregistre d'un trait, et
+   * « Ouvrir mes données » (#818, #1026) : reprend ce qui est gardé ici dans un format d'avant, l'enregistre d'un trait, et
    * ouvre le Plan. Que le navigateur refuse de l'enregistrer se dit comme ailleurs (#594), et ce qu'il gardait reste.
    */
   async ouvrirMesDonnees(): Promise<void> {
@@ -1221,9 +1223,11 @@ class AppState {
     }
   }
 
-  /** Une copie de ces données, au format 11, chiffrée si l'appareil est protégé : cette version l'ouvre, et les reprendra. Elle ne se date pas, puisque rien ne change ici. */
+  /** Une copie de ces données, dans leur format, chiffrée si l'appareil est protégé : cette version l'ouvre, et les reprendra. Elle ne se date pas, puisque rien ne change ici. */
   async copierSansReprendre(): Promise<void> {
-    if (this.aReprendre) await this.remettre(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${FORMAT_11.release}`), this.aReprendre, await this.clesPourFermer());
+    const [bytes, from] = [this.aReprendre, this.formatDAvant];
+    if (!bytes || !from) return;
+    await this.remettre(nomDeLaCopie(todayISO(), `${this.nomDuJeu} ${from.format === 11 ? from.release : `format ${from.format}`}`), bytes, await this.clesPourFermer());
   }
 
   /** Les données d'un format refusé, telles que le navigateur les garde, chiffrées si l'appareil est protégé. */
@@ -1237,9 +1241,10 @@ class AppState {
     this.lireDates();
   }
 
-  /** Ces données ne s'ouvrent pas : au format 11, elles attendent un geste (#818) ; d'une autre, elles sont refusées. */
-  private retenirLeRefus({ message, bytes, reason }: OuvertureRefusee): void {
-    this.aReprendre = reason === 'a-reprendre' ? bytes : undefined;
+  /** Ces données ne s'ouvrent pas : d'un format d'avant, elles attendent un geste (#818, #1026) ; d'un autre, elles sont refusées. */
+  private retenirLeRefus({ message, bytes, from }: OuvertureRefusee): void {
+    this.formatDAvant = from;
+    this.aReprendre = from && bytes;
     this.refused = this.aReprendre ? undefined : { message, bytes };
   }
 
@@ -2127,13 +2132,13 @@ class AppState {
       .catch(() => undefined);
   }
 
-  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est ; `previous`, il est au format 11 (#818). Lève s'il est refusé. */
-  async lireUnFichierDonne(bytes: Uint8Array): Promise<{ effet: FileEffect; tenu?: Jeu | undefined; previous: boolean }> {
+  /** Ce qu'un fichier que l'utilisateur donne est pour cette page, sans rien changer : `tenu`, le jeu déjà tenu dont il est ; `previous`, le format d'avant dont il est (#818, #1026). Lève s'il est refusé. */
+  async lireUnFichierDonne(bytes: Uint8Array): Promise<{ effet: FileEffect; tenu?: Jeu | undefined; previous?: FormerFormat | undefined }> {
     await this.relireLesJeux();
     return lireUnFichier(bytes, (f) => ({
       effet: this.opened ? fileEffect(this.opened.store, f) : 'other',
       tenu: f.datasetIdDrawn ? undefined : this.jeuTenu(f.datasetId),
-      previous: !!f.takeover,
+      previous: f.convertedFrom,
     }));
   }
 

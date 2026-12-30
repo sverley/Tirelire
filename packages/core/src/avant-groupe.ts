@@ -5,9 +5,12 @@
  */
 import { checkDeposit, receiveSorted, type DepositsResult, type Sorted } from './depots.js';
 import { datasetKey, needsNewInvitation, newDatasetKey, noKey, noteKeyReplaced, openFormer, roomAt, sealFormer, type Envelope, type RelayRoom } from './enveloppe.js';
+import { FORMAT_17 } from './format-17.js';
 import { holdsMemberList } from './membres.js';
 import { relayAddress } from './relais-choisi.js';
+import { repriseDe } from './reprises.js';
 import type { RoomReading } from './salons.js';
+import { FORMAT_MIN, FORMAT_VERSION } from './schema.js';
 import { CLE_DU_JEU, CLE_SALONS_A_PREVENIR } from './sauvegarde.js';
 import { FormatRefused, type LedgerStore } from './store.js';
 import { keyReplacedMessage, readRequest, writeRequest } from './sync.js';
@@ -54,6 +57,15 @@ const ouvrir = (key: string, envelope: unknown): Promise<{ message: unknown } | 
   );
 
 /**
+ * Un dépôt laissé là par la `v0.5` : la reprise du jeu d'avant le lit au format d'aujourd'hui, comme le fichier, tant que ses lignes sont
+ * les mêmes (#1026). Dans le salon d'un groupe, un paquet d'un format d'avant se refuse toujours (D30).
+ */
+function resumed(message: unknown): unknown {
+  const { version } = (message ?? {}) as { version?: unknown };
+  return typeof version === 'number' && repriseDe(version)?.sameRows ? { ...(message as object), version: FORMAT_VERSION, min: FORMAT_MIN } : message;
+}
+
+/**
  * Lit les dépôts de l'ancien salon, sans rien écrire, et rend de quoi les recevoir d'un trait, comme ceux d'un salon du groupe. Un dépôt trop
  * récent, ou l'annonce que la clé a été remplacée, arrête la lecture ; un illisible se passe.
  */
@@ -66,7 +78,7 @@ export async function openFormerDeposits(store: LedgerStore, records: Array<{ id
     for (const { id, lu } of deposits) {
       try {
         if ('refused' in lu) throw lu.refused;
-        const message = checkDeposit(store, lu.message);
+        const message = checkDeposit(store, resumed(lu.message));
         sorted.read.push({ id, message });
         sorted.keyReplaced = message.type === 'cle_remplacee';
       } catch (err) {
@@ -126,8 +138,9 @@ export function drawGroupKey(store: LedgerStore, closed: boolean): void {
 
 // ── L'annonce à l'ancien salon ────────────────────────────────────────────────────────────────
 
-/** L'annonce qui ferme l'ancien salon : `v: 1`, sous l'ancienne clé, la seule forme que lisent les appareils d'avant (#933). */
-export const sealFormerNotice = (store: LedgerStore, key: string, name?: string): Promise<Envelope> => sealFormer(key, keyReplacedMessage(store, name));
+/** L'annonce qui ferme l'ancien salon : `v: 1`, sous l'ancienne clé et au format de la `v0.5`, la seule forme que lisent les appareils d'avant (#933). Elle ne porte aucune ligne. */
+export const sealFormerNotice = (store: LedgerStore, key: string, name?: string): Promise<Envelope> =>
+  sealFormer(key, { ...keyReplacedMessage(store, name), version: FORMAT_17.format, min: FORMAT_17.format });
 
 /** Une annonce à déposer dans un ancien salon. */
 export interface KeyNotice {

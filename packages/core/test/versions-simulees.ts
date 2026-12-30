@@ -7,7 +7,7 @@
  */
 import { vi } from 'vitest';
 import type { Champ, Description } from '../src/formes.js';
-import type { ColumnDef, TableDef } from '../src/schema.js';
+import { FORMAT_VERSION, type ColumnDef, type TableDef } from '../src/schema.js';
 
 export type Coeur = typeof import('../src/index.js');
 
@@ -22,7 +22,7 @@ export interface Version {
 
 type Ajout = 'tout' | 'une partie' | 'rien';
 
-export async function version(ajout: Ajout, { numero = { rien: 17, 'une partie': 18, tout: 19 }[ajout], min = 17 }: { numero?: number; min?: number } = {}): Promise<Version> {
+export async function version(ajout: Ajout, { numero = FORMAT_VERSION + { rien: 0, 'une partie': 1, tout: 2 }[ajout], min = FORMAT_VERSION }: { numero?: number; min?: number } = {}): Promise<Version> {
   vi.resetModules();
   vi.doMock('../src/schema.js', async (original) => ({ ...(await original<typeof import('../src/schema.js')>()), FORMAT_VERSION: numero, FORMAT_MIN: min }));
   try {

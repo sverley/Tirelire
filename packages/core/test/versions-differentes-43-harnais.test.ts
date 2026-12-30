@@ -82,29 +82,29 @@ describe('[niveau 0] #43 · 1, 2 et 5. Ce qu’une version ne comprend pas voyag
   });
 
   it('5. un paquet au format_min plus grand relève celui du fichier, qui ne baisse plus ; relayé, il fait refuser l’ancienne', async () => {
-    const exigeante = await version('tout', { min: 18 });
+    const exigeante = await version('tout', { min: 19 });
     const e = await ouvrir(exigeante);
     const i = await ouvrir(intermediaire);
     const a = await ouvrir(ancienne);
     const r = await ouvrir(recente);
     remplir(e);
-    expect(e.formatMin).toBe(18);
-    expect(i.formatMin).toBe(17);
+    expect(e.formatMin).toBe(19);
+    expect(i.formatMin).toBe(18);
     await intermediaire.coeur.receiveBundleFile(i, await paquet(e, exigeante));
-    expect(i.formatMin).toBe(18);
+    expect(i.formatMin).toBe(19);
     await intermediaire.coeur.receiveBundleFile(i, await paquet(a, ancienne));
-    expect(i.formatMin).toBe(18);
-    expect(intermediaire.exportRequest(i)).toMatchObject({ version: 18, min: 18 });
-    expect((await intermediaire.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export() })).formatMin).toBe(18);
-    expect((await recente.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export(), verifier: true })).formatMin).toBe(18);
+    expect(i.formatMin).toBe(19);
+    expect(intermediaire.exportRequest(i)).toMatchObject({ version: 19, min: 19 });
+    expect((await intermediaire.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export() })).formatMin).toBe(19);
+    expect((await recente.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export(), verifier: true })).formatMin).toBe(19);
 
     const avant = etat(a);
     expect(await essayer(async () => ancienne.coeur.receiveBundleFile(a, await paquet(i, intermediaire)))).toMatchObject({ reason: 'recent', message: expect.stringContaining('mettez à jour Tirelire sur cet appareil') });
     expect(await essayer(() => ancienne.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export(), verifier: true }))).toMatchObject({ reason: 'recent' });
     expect(etat(a)).toEqual(avant);
-    expect(a.formatMin).toBe(17);
+    expect(a.formatMin).toBe(18);
     await recente.coeur.receiveBundleFile(r, await paquet(i, intermediaire));
-    expect(r.formatMin).toBe(18);
+    expect(r.formatMin).toBe(19);
   });
 });
 
