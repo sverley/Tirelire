@@ -427,6 +427,12 @@ export function ecrireBudgetJson(projet: Ledger, parties: readonly PartieBudget[
   return budgetDefiniEnJson(etatDuProjet(projet, parties));
 }
 
+/** Le fichier des automatismes (#1014) : le budget JSON réduit à cette seule partie, telle que le budget entier la porte. */
+export const automationsBudget = (projet: Ledger): Record<string, unknown> => ecrireBudgetJson(projet, ['automations']);
+
+/** Le nom sous lequel ce fichier s'enregistre, le jour donné. */
+export const automationsFileName = (jour: string): string => `tirelire-automatismes-${jour}.json`;
+
 /**
  * Le budget JSON, dans la version du format, d'un budget défini — ses parties, et elles seules : une valeur JSON,
  * prête à `JSON.stringify` (#379 : le brouillon de l'assistant s'enregistre ainsi). Il porte, dans

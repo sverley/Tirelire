@@ -595,6 +595,8 @@ import {
   brouillonDUnBudget,
   brouillonDuFichier,
   brouillonSeSeme,
+  automationsBudget,
+  automationsFileName,
   budgetDefiniEnJson,
   carteDeLOrdre,
   cibleDuBrouillon,
@@ -9467,6 +9469,16 @@ export const COMMANDES: readonly Commande[] = [
         })),
       };
     }),
+  },
+  {
+    nom: 'exporter-automatismes',
+    portee: { dit: 'Les automatismes seuls, en budget JSON, pour les garder ou les reprendre' },
+    rend:
+      'le fichier que « Exporter les automatismes » enregistre à l’écran « Automatismes » (#1014) : « budget », un budget JSON qui ne porte que « format », « version » et « automations », celle que rend la commande budget : chaque automatisme dans son rang, le premier l’emportant, avec son identifiant, son nom s’il en a un, sa sélection, son action entière et ses dates de validité. Il est en clair ; les motifs de libellé peuvent dire où l’on achète. « fileName » : le nom que l’écran lui donne à la date de lecture. Il se reprend par appliquer-budget, ou par « Importer un budget (JSON) » : il remplace alors tous les automatismes, et rien d’autre du budget ne change ; sans aucun automatisme, il les retirerait tous. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, automationsBudget, automationsFileName],
+    lancer: lectureDeBudget([], ({ ledger }, _lu, today) => ({ fileName: automationsFileName(today), budget: automationsBudget(ledger) })),
   },
   {
     nom: 'rang-automatisme',
