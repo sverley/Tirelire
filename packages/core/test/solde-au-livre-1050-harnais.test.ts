@@ -32,7 +32,7 @@ function partout(l: Ledger, jour = JOUR): void {
 const ligneDe = (l: Ledger, jour = JOUR) => readSituation(l, bilanPeriods(l, jour)[0]!, jour).forecast.tirelires[0]!;
 const recalculs = (l: Ledger, jour = JOUR) => ligneDe(l, jour).movements.filter((m) => m.origin === 'recalcul').map((m) => [m.date, m.amount]);
 
-describe('[niveau 1] I2 · #1050 · le solde « au » jour de lecture d’une tirelire est celui de son livre, et la liste mène au solde prévu', () => {
+describe('[niveau 1] I2 · #1050 · à la date de lecture, la ligne d’une tirelire dit le solde de son livre, et la liste mène au solde prévu', () => {
   // Le tableau de l'issue : le livre au 1er mai, et ce que l'attendu change à la libération d'avril.
   it.each([
     ['sans report', cas({ mode: 'none' }), 300, 40],

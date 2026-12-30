@@ -97,7 +97,7 @@ Chemins : `packages/core/src/balances.ts`, `packages/core/src/model.ts`, `packag
   chaque report, placement vide ou non, avec ou sans écriture, avant et après une libération qui se prend
   sur plusieurs comptes.
   Témoin rouge : « placement vide, report none : la libération de janvier rend 300 €, 200 € le 01/02 et le 10/03, non affecté 9 800 € »
-- **Harnais** · `packages/core/test/solde-au-livre-1050-harnais.test.ts` — « [niveau 1] I2 · #1050 · le solde « au » jour de lecture d’une tirelire est celui de son livre, et la liste mène au solde prévu » :
+- **Harnais** · `packages/core/test/solde-au-livre-1050-harnais.test.ts` — « [niveau 1] I2 · #1050 · à la date de lecture, la ligne d’une tirelire dit le solde de son livre, et la liste mène au solde prévu » :
   dans « Où j'en suis » et dans le plan, à chaque période et quel que soit le report, le solde d'une tirelire « au » jour de lecture est celui
   de son livre, et ce solde plus les mouvements listés fait le solde prévu, au centime, une opération d'une période finie encore attendue comprise (D29, D88, #1050).
   Témoin rouge : « témoin rouge · une ligne dont le départ se retrouve sans ce que l’attendu change à la libération »
