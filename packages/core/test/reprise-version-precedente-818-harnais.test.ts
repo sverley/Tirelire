@@ -178,10 +178,10 @@ describe('[niveau 0] #818 · point 9 — ce qui reste refusé, avant toute écri
   const refus = async (octets: Uint8Array) => ouvrir(octets).then(() => undefined, (e: unknown) => (e instanceof FormatRefused ? { reason: e.reason, message: e.message } : Promise.reject(e)));
   const change = (sql: string) => fichierV04((db) => void db.run(`PRAGMA ignore_check_constraints = 1; ${sql}`));
 
-  it.each(['10', '12', '16'])('le format %s : le message dit que cette version ouvre le format 18, le 17, celui des v0.5 et v0.6, et le 11, celui de la v0.4', async (version) => {
+  it.each(['10', '12', '16'])('le format %s : le message dit que cette version ouvre son format, le 18, le 17, celui des v0.5 et v0.6, et le 11, celui de la v0.4', async (version) => {
     const r = await refus(change(`UPDATE meta SET value = '${version}' WHERE key = 'format_version'`));
     expect(r?.reason).toBe('ancien');
-    expect(r?.message).toContain(`cette version ouvre le format ${FORMAT_VERSION}, le 17, celui de Tirelire v0.5 et v0.6, et le 11, celui de Tirelire v0.4`);
+    expect(r?.message).toContain(`cette version ouvre le format ${FORMAT_VERSION}, le 18, celui de Tirelire v0.7 en développement, le 17, celui de Tirelire v0.5 et v0.6, et le 11, celui de Tirelire v0.4`);
   });
 
   it('un fichier abîmé, et un fichier plus récent', async () => {

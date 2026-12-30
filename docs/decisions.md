@@ -890,8 +890,8 @@ refusé en le disant : c'est sa raison, et rien n'oblige à en écrire une. Le c
 anciens que ce que ces conversions lisent — ni colonne
 retirée, ni table laissée pour un pair en arrière, ni synonyme d'une valeur ancienne. Un paquet de
 synchronisation ou un budget JSON d'une autre version reste refusé. Une exception : dans l'ancien salon d'un jeu d'avant le
-groupe, la reprise de ce jeu lit encore un dépôt au format 17, dont les lignes sont celles du format 19 sans le libellé de
-l'utilisateur (`docs/synchronisation.md`, « Ce qui s'y lit et s'y écrit encore » ; #1026). À partir de `v1`, toute
+groupe, la reprise de ce jeu lit encore un dépôt au format 17 ou 18, dont les lignes sont celles du format 19, le 17 sans aucun libellé de
+l'utilisateur, le 18 sans celui qu'un automatisme donne (`docs/synchronisation.md`, « Ce qui s'y lit et s'y écrit encore » ; #1026). À partir de `v1`, toute
 version lit les formats publiés depuis `v1` : un changement de format fournit une migration ou reste
 rétrocompatible. Une migration s'écrit quand un format publié depuis `v1` l'exige, et seulement
 alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retirée d'un tel format
@@ -911,6 +911,8 @@ Amendé le 30 décembre 2026 (#1052, format 19, budget JSON 12), pour « un budg
 version 11, publiée par les `v0.5` et `v0.6`, se lit par la version 12, dont elle ne diffère que par un champ facultatif,
 le libellé qu'un automatisme donne (D23). Le changement de format est accordé par le porteur : « Oui il garde le libellé s'il a
 été modifié avec ce filtre, comme pour les autres champs, il ne conserve que ce qui est modifié par ce filtre ».
+Le format 18, qu'aucune version n'a publié, se reprend sans perte comme le 17 : des données ouvertes par une version de
+développement y sont, et ne restent pas fermées (#1052).
 
 ### D31 · Rang d'une règle = clé triable
 

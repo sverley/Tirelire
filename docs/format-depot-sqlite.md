@@ -38,9 +38,9 @@ une partie. Dans un fichier d'une version plus récente, que cette version peut 
 La version du format décrite ici est **19** : `meta` la porte sous la clé `format_version`, écrite
 comme le texte `19`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
 format peut changer d'une version à la suivante. L'application ouvre tel quel un fichier au format 19, convertit
-un fichier au format 17, celui des `v0.5` et `v0.6`, ou au format 11, celui de la `v0.4`, et refuse en le disant les
-autres formats plus anciens, jusqu'au 10, de 12 à 16 et le 18, faute de conversion (D30, D91 ; voir « La reprise du
-format 17 » et « La reprise du format 11 »). Ce document
+un fichier au format 18, qu'aucune version n'a publié (#1052), au format 17, celui des `v0.5` et `v0.6`, ou au format 11, celui de la `v0.4`, et refuse en le disant les
+autres formats plus anciens, jusqu'au 10 et de 12 à 16, faute de conversion (D30, D91 ; voir « La reprise du
+format 18 », « La reprise du format 17 » et « La reprise du format 11 »). Ce document
 décrit la version 19, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
@@ -59,7 +59,7 @@ garde à part la catégorie et la sous-catégorie que propose la source, `sugges
 version plus récente a écrit et qu'elle ne comprend pas : `format_min` dans `meta`, la colonne `extra` de
 chaque table et la table `extra_rows` (#43) ; un fichier de la version 16 est refusé ; la version 18 garde le
 libellé que l'utilisateur donne à une opération importée, `user_label` (#1026) ; la version 19 porte dans l'action
-d'un automatisme le libellé de l'utilisateur qu'il donne, `userLabel` (#1052) ; la 18, qu'aucune version n'a publiée, est refusée.
+d'un automatisme le libellé de l'utilisateur qu'il donne, `userLabel` (#1052).
 
 **Trois nombres** disent quelle version lit quoi (D100). Ils sont dans `packages/core/src/schema.ts`, et
 une version qui change le format les change là :
@@ -72,16 +72,24 @@ une version qui change le format les change là :
 - `OLDEST_READ`, la plus ancienne version du format qui se lit sans conversion.
 
 Avant `v1`, un changement du format monte les trois ensemble : aucun format antérieur ne se lit tel quel, et
-les formats 17 et 11 se convertissent (D30). À partir de `v1`,
+les formats 18, 17 et 11 se convertissent (D30). À partir de `v1`,
 `OLDEST_READ` ne bouge plus.
 
 Le fichier porte le premier, `format_version`, et le sien, `format_min` : le plus grand entre `FORMAT_MIN` de
 la version qui l'écrit et ceux des paquets qu'il a reçus. Il ne baisse jamais. À l'ouverture :
 
 - `format_min` au-delà de la version de l'application : refusé, en demandant de mettre à jour l'application ;
-- `format_version` égal à 17 ou à 11 : converti ;
-- `format_version` au-dessous de `OLDEST_READ`, 17 et 11 exceptés : refusé, comme une version antérieure ;
+- `format_version` égal à 18, à 17 ou à 11 : converti ;
+- `format_version` au-dessous de `OLDEST_READ`, 18, 17 et 11 exceptés : refusé, comme une version antérieure ;
 - sinon, le fichier s'ouvre, d'une version plus grande aussi, et s'écrit ensuite dans la version qui l'a ouvert.
+
+### La reprise du format 18
+
+Aucune version numérotée n'a publié le format **18** : seules des versions de développement de la `v0.7` l'écrivent, et des
+données ouvertes avec elles y sont (#1052). Un fichier de ce format se reprend comme un fichier au format 17 (ci-dessous),
+sans rien perdre ni ajouter : `user_label` garde ce qu'il porte, et aucun automatisme n'a de `userLabel` ; un fichier au
+format 18 qui en porte un ne respecte pas son format, et est refusé en le nommant. Son paquet de synchronisation suit la même règle
+que celui du format 17.
 
 ### La reprise du format 17
 
@@ -167,6 +175,9 @@ partir de laquelle rien ne se retire, et l'empreinte de chaque fichier publié.
 comprise, et, si un de ses formats est nouveau, les
 empreintes que l'outil affiche. La référence ne change plus alors d'un seul octet. Une règle de calcul changée exprès ne
 réécrit pas les chiffres d'alors : l'écart s'inscrit dans `ecarts.ts`, avec l'issue qui l'a voulu.
+
+**Celle du format 18**, que rien n'a publié, reste aussi, tant que le code reprend ce format (#1052) : `publies.ts` ne la
+nomme pas, et un test à part la relit.
 
 **Celles qui restent** : celle du format du code, et celle de tout format publié depuis la `v0.5`. Avant `v1`, une
 référence ne part que si le code cesse d'ouvrir ce format, pour une raison dite dans l'issue qui le décide (D30, #876) :

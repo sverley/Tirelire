@@ -5,6 +5,7 @@
  */
 import budget11 from './budget-11/lectures.json' with { type: 'json' };
 import reference from './fichier-17/lectures.json' with { type: 'json' };
+import reference18 from './fichier-18/lectures.json' with { type: 'json' };
 import { differences } from './lectures.js';
 
 export interface Ecart {
@@ -81,7 +82,7 @@ const de1028 = ([nom, donnees]: [string, unknown]): Ecart[] =>
   });
 
 export const ECARTS: readonly Ecart[] = [
-  ...Object.entries({ 'fichier-17': reference, 'budget-11': budget11 }).flatMap(de1028),
+  ...Object.entries({ 'fichier-17': reference, 'fichier-18': reference18, 'budget-11': budget11 }).flatMap(de1028),
   ...ENERGIE.flatMap(([ou, avant, apres]) => [de930('alertes', `alerts[5].${ou}`, avant, apres), de930('rapport general', `blocks[11].values.proposals[0].${ou}`, avant, apres)]),
   de930('alertes', 'alerts (nombre)', 30, 29),
   de930('alertes', 'alerts[6]', alors('alertes', 'alerts', 6), undefined),

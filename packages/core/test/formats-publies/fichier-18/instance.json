@@ -1,0 +1,13 @@
+{
+ "siteId": "aaaaaaaaaaaa",
+ "dataset": "8d21c0de-0821-4821-8821-0123456789ab",
+ "knowledge": {
+  "bbbbbbbbbbbb": "1773997365000:0000:bbbbbbbbbbbb",
+  "aaaaaaaaaaaa": "1773996814000:0000:aaaaaaaaaaaa"
+ },
+ "peers": {},
+ "local": {
+  "dataset_key": "Zm9ybWF0cy1wdWJsaWVzLWNsZS1pbnZlbnRlZS04MjE",
+  "derniere_sauvegarde": "{\"date\":\"2026-03-20\",\"marque\":\"152.45d2a3b5.6c9fe4d6\"}"
+ }
+}

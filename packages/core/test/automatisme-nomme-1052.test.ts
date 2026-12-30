@@ -16,6 +16,15 @@ import {
 } from '../src/index.js';
 import { relie } from './jeu-d-essai.js';
 import { auFormat17 } from './format-17-essai.js';
+import * as coeur from '../src/index.js';
+import * as formes from '../src/formes.js';
+import * as schema from '../src/schema.js';
+import { openFormerDeposits } from '../src/avant-groupe.js';
+import { openSigned, sealFormer } from '../src/enveloppe.js';
+import { differences, lire, type Lectures } from './formats-publies/lectures.js';
+import { lecteur, recevoirLePaquet } from './formats-publies/paquet.js';
+import { PUBLIES } from './formats-publies/publies.js';
+import { fichierDe, lignesDe, relire, surLeDisque } from './formats-publies/verifier.js';
 
 const SQL = await initSqlJs();
 const LE = '2026-09-06';
@@ -100,18 +109,78 @@ describe('[niveau 4] #1052 · 1 et 2. le format, et la reprise', () => {
     expect(vers.isBlank()).toBe(true);
   });
 
-  it('un fichier et un paquet du format 18 sont refusés en le disant ; un fichier au format 17 s’ouvre sans y gagner de libellé, et le refuse', async () => {
+  it('un fichier au format 17 s’ouvre sans y gagner de libellé, et refuse d’en porter un', async () => {
     const s = await magasin(undefined, await relie({ sqlJs: SQL }));
-    const au18 = forge(s.export(), "UPDATE meta SET value = '18' WHERE key IN ('format_version', 'format_min')");
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: au18, verifier: true })).rejects.toThrow(/version antérieure/);
-    const vers = await relie({ sqlJs: SQL });
-    expect(() => importBundle(vers, { ...exportBundle(s), version: 18, min: 18 })).toThrow(/version antérieure/);
-    expect(vers.isBlank()).toBe(true);
     const au17 = auFormat17(SQL, s);
     const repris = (await LedgerStore.create({ sqlJs: SQL, bytes: au17, verifier: true })).load();
     expect(repris.automations).toEqual(s.load().automations);
     const faux = forge(au17, `UPDATE automations SET action = json_set(action, '$.userLabel', 'Courses') WHERE id = 'auto-courses'`);
     await expect(LedgerStore.create({ sqlJs: SQL, bytes: faux, verifier: true })).rejects.toThrow(/auto-courses|userLabel/);
+  });
+});
+
+describe('[niveau 4] #1052 · 2. la reprise du format 18', () => {
+  const reference = fichierDe(SQL, 18);
+  const texte = (nom: string) => new TextDecoder().decode(surLeDisque(`fichier-18/${nom}`));
+  /** Ce qu'en rend la ligne de commande, comme la référence l'a lu. */
+  const chiffres = async (octets: Uint8Array) => {
+    const { luLe, lectures } = JSON.parse(texte('lectures.json')) as Lectures;
+    return (await lire(octets, executer, luLe, Object.fromEntries(Object.entries(lectures).map(([nom, l]) => [nom, l.commande])))).lectures;
+  };
+
+  it('le fichier : les lignes et les chiffres de la référence, l’identité du jeu et les libellés de l’utilisateur, aucun libellé d’automatisme', async () => {
+    const publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'main', fichier: 18 }] };
+    const code = { coeur, schema, formes, executer, recevoirLePaquet };
+    expect(await relire(code, SQL, { publies })).toEqual([]);
+    const s = await LedgerStore.create({ sqlJs: SQL, bytes: reference, verifier: true });
+    expect([s.convertedFrom?.format, s.takeover, s.formatMin]).toEqual([18, undefined, schema.FORMAT_VERSION]);
+    expect(lignesDe(SQL, s.export())).toEqual(lignesDe(SQL, reference));
+    expect(s.load().operations.some((o) => o.userLabel)).toBe(true);
+    expect(s.load().automations.some((a) => a.action.userLabel !== undefined)).toBe(false);
+    expect((await LedgerStore.create({ sqlJs: SQL, bytes: s.export(), verifier: true })).convertedFrom).toBeUndefined();
+    // Une ligne perdue se verrait.
+    const sans = `${texte('projet.sql')}\nDELETE FROM operations WHERE label = 'REMBOURSEMENT MUTUELLE';`;
+    expect(await relire(code, SQL, { publies, lecteur: (nom) => (nom === 'fichier-18/projet.sql' ? new TextEncoder().encode(sans) : surLeDisque(nom)) })).not.toEqual([]);
+  }, 60_000);
+
+  it('un fichier au format 18 dont un automatisme nomme ne respecte pas son format : refusé en le nommant', async () => {
+    const faux = forge(reference, `UPDATE automations SET action = json_set(action, '$.userLabel', 'Courses') WHERE id = 'a-cafe'`);
+    await expect(LedgerStore.create({ sqlJs: SQL, bytes: faux, verifier: true })).rejects.toThrow(/a-cafe|userLabel/);
+  });
+
+  it('le paquet : lu entier à la reprise d’un jeu d’avant le groupe, mêmes lignes et mêmes chiffres ; dans un groupe, refusé en le disant, comme celui du 17', async () => {
+    const cle = texte('cle.txt').trim();
+    const jeu = String((lignesDe(SQL, reference)['meta']!['dataset_id'] as Record<string, unknown>)['value']);
+    const { message } = await openSigned(cle, JSON.parse(texte('paquet.json')));
+    const { appareils: _, ...etat } = JSON.parse(message) as Record<string, unknown>;
+    expect(etat['version']).toBe(18);
+    const vierge = lecteur(await LedgerStore.create({ sqlJs: SQL }), jeu, cle);
+    const recu = (await openFormerDeposits(vierge, [{ id: 1, envelope: await sealFormer(cle, etat) }]))({ room: 'https://relais.exemple.invalid/r/essai', latest: 1, generation: 'essai' });
+    expect(recu).toMatchObject({ skipped: 0, tooRecent: false });
+    expect(lignesDe(SQL, vierge.export(), true)).toEqual(lignesDe(SQL, reference, true));
+    expect(differences(await chiffres(reference), await chiffres(vierge.export()))).toEqual([]);
+
+    const membre = await LedgerStore.create({ sqlJs: SQL });
+    await expect(recevoirLePaquet(membre, jeu, cle, texte('paquet.json'))).rejects.toMatchObject({ reason: 'ancien', message: expect.stringMatching(/mettez à jour/) });
+    expect(membre.isBlank()).toBe(true);
+  }, 60_000);
+
+  it('la ligne de commande le nomme, le lit sans y écrire, et le convertit dans un autre fichier', async () => {
+    const cwd = mkdtempSync(join(tmpdir(), 'reprise-18-'));
+    writeFileSync(join(cwd, 'avant.sqlite'), reference);
+    const jouer = async (...args: string[]) => {
+      let dit = '';
+      const code = await executer(args, { cwd, sortie: (t) => void (dit += t), erreur: (t) => void (dit += t) });
+      return { code, dit };
+    };
+    const nom = 'au format 18, celui de Tirelire v0.7 en développement';
+    expect(await jouer('verifier-fichier', 'avant.sqlite')).toMatchObject({ code: 0, dit: expect.stringContaining(`Il est ${nom}`) });
+    expect(await jouer('regler', 'avant.sqlite', '--jour', '12')).toMatchObject({ code: 1 });
+    const { proposal, converted } = JSON.parse((await jouer('remplacer-donnees', 'neuf.sqlite', '--par-fichier', 'avant.sqlite')).dit) as { proposal: string; converted: object };
+    expect(converted).toMatchObject({ from: 18, message: expect.stringContaining(nom) });
+    expect((await jouer('remplacer-donnees', 'neuf.sqlite', '--par-fichier', 'avant.sqlite', '--valider', proposal)).code).toBe(0);
+    expect(new Uint8Array(readFileSync(join(cwd, 'avant.sqlite')))).toEqual(new Uint8Array(reference));
+    expect(lignesDe(SQL, new Uint8Array(readFileSync(join(cwd, 'neuf.sqlite'))))).toEqual(lignesDe(SQL, reference));
   });
 });
 
