@@ -104,7 +104,7 @@ describe('[niveau 1] I12 · #1030 · les chiffres des listes sont ceux des comma
 
   it.fails('témoin rouge · une commande dont un total n’est pas celui de l’écran', async () => {
     await ouvrir();
-    const figures = { ...commande<Situation>('situation').figures, matelas: commande<{ figure: Chiffre }>('matelas').figure };
+    const figures: Record<string, Chiffre> = { ...commande<Situation>('situation').figures, matelas: commande<{ figure: Chiffre }>('matelas').figure };
     figures['accounts']!.totals[0]!.amount += 1;
     memesChiffres(figures);
   }, 120_000);
