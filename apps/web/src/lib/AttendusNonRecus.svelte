@@ -8,7 +8,7 @@
   lignes ne se gardent que dans ce composant, et ce qu'elles disent se lit sur le grand livre.
 -->
 <script lang="ts">
-  import { applyMatch, correctionRemovalIds, hidePlannedOperation, isChargeFlow, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type ListFigure, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
+  import { applyMatch, correctionRemovalIds, hidePlannedOperation, isChargeFlow, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, shownLabel, undoOccurrence, type ListFigure, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
@@ -137,7 +137,7 @@
           <p class="small muted" style="margin:0">L’opération choisie compte à la place de l’opération prévue, qui ne compte plus.</p>
           {#each panneau.toutes ? options : options.slice(0, PREMIERES) as o (o.operation.id)}
             <div class="row operation-offerte">
-              <div class="label">{o.operation.label}
+              <div class="label">{shownLabel(o.operation)}
                 <span class="sub">{shortDate(o.operation.date)} · écart {o.gap === 0 ? 'nul' : money(o.gap)}</span>
                 {#if o.proposal}<span class="sub">se propose ({Math.round(o.proposal.score * 100)} %, {o.proposal.reasons.join(', ')})</span>{/if}
               </div>

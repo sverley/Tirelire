@@ -101,6 +101,11 @@ import {
   writeEcriture,
   validateGroupClassification,
   validateOperationsAction,
+  labelOperations,
+  PROPOSAL_CHANGED,
+  type LabelRequest,
+  type LabelChange,
+  type Refused,
   type OperationsAction,
   type OperationsActionRequest,
   type GroupClassification,
@@ -1874,6 +1879,20 @@ class AppState {
   /** De même, l'action montrée sur des opérations sélectionnées (#1023, #1024). */
   appliquerAuxOperations(demande: OperationsActionRequest, vu: OperationsAction): ReturnType<typeof validateOperationsAction> | undefined {
     return this.ecrireLaProposition(() => validateOperationsAction(this.store, demande, vu));
+  }
+
+  /**
+   * Renommer (#1038) : ce que `libeller` écrit, sur le fichier tel qu'il est, si cela fait encore ce qui a été montré ;
+   * sinon rien ne s'écrit, et le refus le dit.
+   */
+  renommer(demande: LabelRequest, vu: LabelChange): LabelChange | Refused {
+    const frais = labelOperations(this.store.load(), demande);
+    if (!frais.ok || JSON.stringify(frais.operations) !== JSON.stringify(vu.operations)) {
+      this.reload();
+      return frais.ok ? PROPOSAL_CHANGED : frais;
+    }
+    this.applyEcriture(frais.ecriture);
+    return frais;
   }
 
   private ecrireLaProposition<T>(valider: () => T): T | undefined {

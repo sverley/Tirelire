@@ -3431,6 +3431,8 @@ crée depuis la recherche (D36, D39).
 
 Amendé le 30 décembre 2026 (#1024) : frapper la ligne d'une opération la sélectionne, seule, et ouvre ce panneau ; sa case l'ajoute aux opérations sélectionnées, ou l'en retire. Le panneau est celui des opérations sélectionnées : il ne s'ouvre pas sous une ligne, mais reste fixé en bas de la fenêtre sur téléphone, à droite sur ordinateur (D59, amendement #1024). Pour une seule, il range comme ci-dessus. Pour plusieurs, il n'offre que ce qui vaut pour toutes (D26, amendement #1023), et aucun choix n'y écrit au clic : il va avec des opérations à lire, montre pour chacune l'avant et l'après, et attend son bouton, comme l'action groupée (D26).
 
+Amendé le 30 décembre 2026 (#1038) : le libellé de l'utilisateur (D58) est un champ libre du panneau. Pour une opération, « Renommer » l'ouvre et il attend « Enregistrer » ; « Reprendre le libellé de la banque », un choix fermé, écrit au clic. Ni l'un ni l'autre ne verrouille l'opération : ce libellé ne change pas son état (D22). Pour plusieurs, rien ne s'écrit au clic : l'avant et l'après de chacune se lisent, puis le bouton écrit.
+
 ### D98 · Un matelas absorbe les aléas des charges
 
 Précise D28, D29 et D96 (#633 ; porteur, 22 décembre 2026, dans la description). Une charge ne tombe

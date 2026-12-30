@@ -40,6 +40,7 @@
     type PeriodUnit,
     type PlannedFlow,
     type ProposedFlow,
+    shownLabel,
   } from '@tirelire/core';
   import { app } from './state.svelte';
   import { revealed } from './actions';
@@ -263,10 +264,10 @@
       {/if}
       {#each occurrences.slice(0, vues) as o (o.operation.id)}
         <div class="row occurrence">
-          <label class="cocher" aria-label="Rapprocher « {o.operation.label} » du {shortDate(o.operation.date)}">
+          <label class="cocher" aria-label="Rapprocher « {shownLabel(o.operation)} » du {shortDate(o.operation.date)}">
             <input type="checkbox" checked={coches.has(o.operation.id)} onchange={() => basculer(o.operation.id)} />
           </label>
-          <div class="label">{o.operation.label}
+          <div class="label">{shownLabel(o.operation)}
             <span class="sub">
               {shortDate(o.operation.date)} · {{ untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' }[o.operation.state]}
               {#if o.expectedDate} · serait rapprochée de l’occurrence du {shortDate(o.expectedDate)} · écart de {o.days} jour(s){/if}
@@ -298,7 +299,7 @@
       <h4>Le motif reconnaît aussi {aussi.length > 1 ? `${aussi.length} autres opérations déjà importées` : '1 autre opération déjà importée'}</h4>
       {#each aussi.slice(0, vuesAussi) as o (o.operation.id)}
         <div class="row aussi" style="align-items:flex-start">
-          <div class="label">{o.operation.label}
+          <div class="label">{shownLabel(o.operation)}
             <span class="sub">{shortDate(o.operation.date)} · {alsoRecognizedSays(o, compteDe(flux?.counterpartAccountId))}</span>
           </div>
           <div class="num">{money(o.operation.amount)}</div>

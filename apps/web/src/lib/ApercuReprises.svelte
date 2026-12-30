@@ -1,5 +1,6 @@
 <!-- Pour chaque opération, l'occurrence qu'elle prendra du flux choisi, avec l'écart, ou pourquoi elle n'en prend aucune (#445, point 6). -->
 <script lang="ts">
+  import { shownLabel } from '@tirelire/core';
   import { money, shortDate } from './format';
   import type { GestesGroupes } from './gestesGroupes.svelte';
   import { occurrenceText, stateLabel } from './operationsEnMots';
@@ -14,7 +15,7 @@
   {#each g.reprises as r (r.operationId)}
     {@const o = parId.get(r.operationId)!}
     <div class="row">
-      <div class="label">{o.label}
+      <div class="label">{shownLabel(o)}
         <span class="sub">
           {shortDate(o.date)} · {money(o.amount)} ·
           {#if r.occurrence}
