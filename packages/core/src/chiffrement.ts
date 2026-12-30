@@ -1,7 +1,8 @@
 /**
  * Le chiffrement de Tirelire, une fois pour tous ses usages : l'enveloppe des échanges (`enveloppe.ts`, #740),
  * ce que l'appareil garde d'un profil (`cle-profil.ts`, #903) et les fichiers que l'on enregistre
- * (`fichier-chiffre.ts`, #940). Des clés dérivées par HKDF-SHA-256, chacune avec son
+ * (`fichier-chiffre.ts`, #940). La signature du jeton de la banque (`banque.ts`, #1000) y prend aussi la cryptographie
+ * du navigateur. Des clés dérivées par HKDF-SHA-256, chacune avec son
  * étiquette ; AES-256-GCM, un `iv` neuf à chaque fois ; base64url pour ce qui s'écrit en texte.
  *
  * Deux voies chiffrent de même, et chacune lit ce que l'autre a écrit : celle du navigateur, asynchrone, et une
@@ -44,9 +45,15 @@ export interface Chiffre {
   blob: Uint8Array;
 }
 
-async function cleAes(cle: Uint8Array, usage: 'encrypt' | 'decrypt'): Promise<{ s: SubtleCrypto; aes: CryptoKey }> {
+/** La cryptographie de l'environnement, ou le refus que l'appelant donne pour son usage. */
+export function webCrypto(indisponible: string): SubtleCrypto {
   const s = globalThis.crypto?.subtle;
-  if (!s) throw new Error('Le chiffrement n’est pas disponible ici : ouvrez Tirelire par une adresse en https://. Rien n’a été écrit ni envoyé.');
+  if (!s) throw new Error(indisponible);
+  return s;
+}
+
+async function cleAes(cle: Uint8Array, usage: 'encrypt' | 'decrypt'): Promise<{ s: SubtleCrypto; aes: CryptoKey }> {
+  const s = webCrypto('Le chiffrement n’est pas disponible ici : ouvrez Tirelire par une adresse en https://. Rien n’a été écrit ni envoyé.');
   return { s, aes: await s.importKey('raw', cle as BufferSource, 'AES-GCM', false, [usage]) };
 }
 

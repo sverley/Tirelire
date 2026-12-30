@@ -6,7 +6,7 @@
  * à la seule adresse `BANK_SERVICE`, sur un geste que l'appelant a fait valider (I7). La clé privée signe ici, et ne
  * part jamais. Ce que la banque rend devient un relevé (`OfxLecture`), et suit le chemin de tout import.
  */
-import { fromBase64Url, toBase64Url } from './chiffrement.js';
+import { fromBase64Url, toBase64Url, webCrypto } from './chiffrement.js';
 import { CLE_OUVERTURE, couperLOuverture, memeBanque, oublierLaBanque, oublierLeCompte, oublierLeRefusDeLaCle } from './banque-ouverture-etat.js';
 import { addDays, jourExistant, minDate } from './dates.js';
 import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
@@ -149,11 +149,7 @@ function enPkcs8(pkcs1: Uint8Array): Uint8Array {
   return der(0x30, [0x02, 0x01, 0x00, ...rsaEncryption, ...der(0x04, pkcs1)]);
 }
 
-function subtil(): SubtleCrypto {
-  const s = globalThis.crypto?.subtle;
-  if (!s) throw new Error('La signature n’est pas disponible ici : ouvrez Tirelire par une adresse en https://. Rien n’est parti.');
-  return s;
-}
+const subtil = (): SubtleCrypto => webCrypto('La signature n’est pas disponible ici : ouvrez Tirelire par une adresse en https://. Rien n’est parti.');
 
 const cleDeSignature = (pkcs8: Uint8Array): Promise<CryptoKey> => subtil().importKey('pkcs8', pkcs8 as BufferSource, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['sign']);
 
