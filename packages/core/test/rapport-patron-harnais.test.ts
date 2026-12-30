@@ -25,8 +25,9 @@ import {
 import { JOUR, LOYER_REVISE, budget, comptes, foyer, operation, part } from './rapport-628-foyer.js';
 
 const GENERAL = REPORT_PATTERNS[0]!;
-const TABLEAU = ['incomeSplit', 'standingTransfers', 'oneOffTransfers', 'upcomingDueDates', 'goalProgress', 'durationTotals', 'tirelireTransfers', 'regularTransfers', 'categorySpending', 'budgetComparison', 'transfersToConfirm', 'missingFlows', 'adjustments'];
-const A_LA_BANQUE = TABLEAU.slice(0, 5);
+const TABLEAU = ['incomeSplit', 'upcomingDueDates', 'goalProgress', 'durationTotals', 'tirelireTransfers', 'regularTransfers', 'categorySpending', 'budgetComparison', 'standingTransfers', 'oneOffTransfers', 'transfersToConfirm', 'missingFlows', 'adjustments'];
+// Les blocs que le budget seul fait lire.
+const DU_BUDGET = ['incomeSplit', 'upcomingDueDates', 'goalProgress', 'standingTransfers', 'oneOffTransfers'];
 const OPERATIONS = ['durationTotals', 'tirelireTransfers', 'regularTransfers', 'categorySpending'] as const;
 
 const patron = (blocks: ReportPattern['blocks'], scope?: ReportPattern['scope']): ReportPattern => ({ id: 'essai', name: 'Essai', description: 'Un patron inventé.', blocks, ...(scope ? { scope } : {}) });
@@ -428,11 +429,11 @@ describe('[niveau 2] #628 · les corrections de flux au rapport (#575)', () => {
 
 describe('[niveau 1] #628 · I3 · chaque usage seul (point 15)', () => {
   it('un projet vide : aucun bloc', () => expect(lire(emptyLedger())).toMatchObject({ blocks: [], leftAside: [], actions: 0 }));
-  it('un budget sans opérations : les seuls blocs « À la banque » et « À ajuster »', () => {
+  it('un budget sans opérations : les seuls blocs que le budget fait lire et « À ajuster »', () => {
     const r = lire(budget());
     const lus = ids(r);
     expect(lus).toEqual(expect.arrayContaining(['incomeSplit', 'standingTransfers', 'upcomingDueDates']));
-    expect(lus.filter((id) => !A_LA_BANQUE.includes(id) && id !== 'adjustments')).toEqual([]);
+    expect(lus.filter((id) => !DU_BUDGET.includes(id) && id !== 'adjustments')).toEqual([]);
     // Rien n'y attend un import : chaque bloc conclut.
     for (const b of r.blocks) expect([b.status, b.missing], b.block).toEqual(['read', []]);
   });
@@ -447,7 +448,7 @@ describe('[niveau 1] #628 · I3 · chaque usage seul (point 15)', () => {
     // Sans aucun solde connu non plus, rien ne demande d'en saisir un.
     expect(ids(lire({ ...l, accounts: l.accounts.map(({ openingBalance: _o, ...a }) => a) }))).toEqual([...OPERATIONS]);
     l.operations.push(operation('avance', '2031-05-02', -4000, { accountId: 'proche' }));
-    expect(ids(lire(l))).toEqual(['oneOffTransfers', ...OPERATIONS, 'adjustments']);
+    expect(ids(lire(l))).toEqual([...OPERATIONS, 'oneOffTransfers', 'adjustments']);
     expect(bloc(lire(l), 'adjustments').values).toMatchObject({ dueDates: [], shortfalls: [{ kind: 'account', id: 'proche' }], awaitingReserves: [], proposals: [], warnings: [] });
     expect(bloc(lire(l), 'tirelireTransfers').values.tirelires).toEqual([]);
     for (const b of lire(l).blocks) expect(b.status, b.block).toBe('read');

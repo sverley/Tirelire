@@ -117,13 +117,19 @@
 
   const LISTES = [['added', 'Blocs ajoutés'], ['removed', 'Blocs retirés'], ['moved', 'Blocs déplacés']] as const;
 
+  /** Les parties dont les blocs ont des points, chacune sa liste de boutons. */
+  const LISTES_DE_POINTS = ['toDo', 'toAdjust'] as const;
+
   const TITRES = { allInPlace: 'Tout est en place', nothingKnown: 'Rien à régler d’après ce que l’application connaît' };
   const titre = $derived.by(() => {
     if (!rapport) return 'Ce modèle ne se lit pas';
     if (rapport.origin?.missing) return 'Cette version de l’application ne connaît pas ce modèle';
     if (!rapport.blocks.length) return vierge ? 'Ce rapport n’a encore rien à lire' : 'Ce modèle n’a rien à dire à cette date';
-    const { state } = rapport.headline;
-    return state === 'toDo' ? `${rapport.actions} point${rapport.actions > 1 ? 's' : ''} à faire` : TITRES[state];
+    const { state, toDo, toAdjust } = rapport.headline;
+    if (state !== 'toDo') return TITRES[state];
+    const points = (n: number) => `${n} point${n > 1 ? 's' : ''}`;
+    if (!toAdjust) return `${points(toDo)} à faire`;
+    return toDo ? `${points(toDo)} à faire, ${toAdjust} à ajuster` : `${points(toAdjust)} à ajuster`;
   });
 
   function choisir(id: string) {
@@ -300,11 +306,17 @@
   </div>
 {:else if rapport}
   {#if rapport.headline.blocks.length}
-    <ul class="points">
-      {#each rapport.headline.blocks as x (x.block)}
-        <li><button type="button" class="btn small" onclick={() => montrerLaCible('data-cle', `${x.block}-1`)}>{x.name} <strong class="num">{x.actions}</strong></button></li>
-      {/each}
-    </ul>
+    {#each LISTES_DE_POINTS as partie (partie)}
+      {@const boutons = rapport.headline.blocks.filter((x) => x.part === partie)}
+      {#if boutons.length}
+        <p class="small muted nom-points" id="points-{partie}">{REPORT_PARTS[partie]}</p>
+        <ul class="points" data-points={partie} aria-labelledby="points-{partie}">
+          {#each boutons as x (x.block)}
+            <li><button type="button" class="btn small" onclick={() => montrerLaCible('data-cle', `${x.block}-1`)}>{x.name} <strong class="num">{x.actions}</strong></button></li>
+          {/each}
+        </ul>
+      {/if}
+    {/each}
   {:else if rapport.blocks.length && rapport.headline.state === 'nothingKnown'}
     {#each rapport.headline.missing as m (m.message)}<p class="small" data-manque-titre={m.reason}>{m.message}</p>{/each}
   {/if}
@@ -372,6 +384,7 @@
   .bloc:focus-visible, h1:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
   .gestes .btn { min-height: 44px; }
   .card p { overflow-wrap: anywhere; }
+  .nom-points { margin: 0 0 4px; }
   .points { list-style: none; display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 12px; padding: 0; }
   .points .btn { text-align: left; }
   .annonce { position: absolute; width: 1px; height: 1px; margin: 0; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

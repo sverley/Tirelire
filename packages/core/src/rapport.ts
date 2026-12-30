@@ -247,7 +247,7 @@ function tooFewPeriods(c: Context, periods: Period[]): ReportMissing[] {
   return [{ reason: 'completePeriods', count, message: `Il faut au moins ${MIN_CALIBRATION_PERIODS} périodes terminées et complètes : la durée lue en compte ${count}.` }];
 }
 
-// ── À la banque ───────────────────────────────────────────────────────────────────────────────
+// ── Les revenus et les virements à faire ──────────────────────────────────────────────────────
 
 /** Les totaux du Plan de la période en cours. */
 export interface IncomeSplit {
@@ -860,7 +860,8 @@ function adjustments(c: Context): Reading<Adjustments> | undefined {
 // ── Le catalogue ──────────────────────────────────────────────────────────────────────────────
 
 /** Les parties du rapport, dans l'ordre. */
-export const REPORT_PARTS = { bank: 'À la banque', accounts: 'Ce que disent les comptes', toAdjust: 'À ajuster' } as const;
+export const REPORT_PARTS = { observed: 'Ce qui se constate', toDo: 'À faire', toAdjust: 'À ajuster' } as const;
+export type ReportPart = keyof typeof REPORT_PARTS;
 
 /** Les options d'un bloc, telles qu'il les lit : défauts compris. */
 export interface ReportBlockOptions {
@@ -871,7 +872,7 @@ export interface ReportBlockOptions {
 /** Un bloc du catalogue. Son identifiant ne change pas, et n'est jamais réemployé. */
 export interface ReportBlockDefinition<I extends string = string, V = unknown> {
   id: I;
-  part: keyof typeof REPORT_PARTS;
+  part: ReportPart;
   name: string;
   /** Ce qu'il lit. */
   reads: string;
@@ -898,11 +899,11 @@ const define = <const I extends string, V>(d: ReportBlockDefinition<I, V>): Repo
 
 const TWO_PERIODS = 'La durée lue a moins de deux périodes terminées et complètes : il dit combien il y en a.';
 
-/** Le catalogue des blocs, dans l'ordre du patron général : un bloc nouveau se déclare ici, et ici seulement. */
+/** Le catalogue des blocs, dans l'ordre du patron général, partie par partie : un bloc nouveau se déclare ici, et ici seulement. */
 export const REPORT_BLOCKS = [
   define({
     id: 'incomeSplit',
-    part: 'bank',
+    part: 'observed',
     name: 'Répartition des revenus prévus',
     reads: 'Les totaux du Plan de la période en cours : revenus, charges fixes, dotations demandées et couvertes, marge, marge minimum.',
     shownWhen: 'Le plan de la période en cours a un revenu, une charge fixe ou une dotation.',
@@ -911,34 +912,8 @@ export const REPORT_BLOCKS = [
     read: incomeSplit,
   }),
   define({
-    id: 'standingTransfers',
-    part: 'bank',
-    name: 'Virements permanents',
-    reads: 'La carte de chaque compte au Plan, ou de chaque ordre quand ceux du compte se lisent un par un : le montant demandé et ce qu’il finance, les ordres enregistrés, leur jour, et l’état de l’ordre.',
-    shownWhen: 'Le budget demande un ordre vers un compte, ou un ordre y est enregistré.',
-    options: {},
-    acceptsScope: true,
-    read: standingTransfers,
-    figure: ({ accounts }) => listFigure(accounts.length),
-  }),
-  define({
-    id: 'oneOffTransfers',
-    part: 'bank',
-    name: 'À faire une seule fois',
-    reads: 'Les virements d’« À ajuster » : compléments exceptionnels, règlements, trop-pleins, manques à couvrir, sommes à ramener, autres écarts entre deux comptes ; et, sans être à faire, les virements dont la répartition attend et ce qui a été viré en avance.',
-    shownWhen: 'Un tel virement est à faire, une répartition attend, de l’argent a été viré en avance, ou un solde inconnu empêche de le dire.',
-    inconclusiveWhen: 'Aucun virement ne se lit et un solde est inconnu : il nomme les comptes dont le solde est à renseigner.',
-    options: {},
-    acceptsScope: true,
-    read: oneOffTransfers,
-    figure: ({ transfers }) => {
-      const todo = transfers.filter((t) => t.status === 'todo');
-      return listFigure(todo.length, todo.length ? [{ amount: sumOf(todo) }] : [], { lines: transfers.length, watch: transfers.length - todo.length });
-    },
-  }),
-  define({
     id: 'upcomingDueDates',
-    part: 'bank',
+    part: 'observed',
     name: 'Prochaines échéances',
     reads: 'La prochaine date de chaque besoin à échéance, son montant, et ce que le Plan dit qu’il retient.',
     shownWhen: 'Un besoin à échéance en vigueur a une date à venir.',
@@ -949,7 +924,7 @@ export const REPORT_BLOCKS = [
   }),
   define({
     id: 'goalProgress',
-    part: 'bank',
+    part: 'observed',
     name: 'Avancement des objectifs',
     reads: 'Chaque besoin objectif et chaque dépense unique à venir : le montant, ce que sa tirelire retient à la date de lecture et ce qu’elle a dépensé, ce qui reste à réunir et la période où ce sera réuni par ses dotations déclarées. « countSpent » : ce qui est déjà dépensé compte dans ce qui reste.',
     shownWhen: 'Une tirelire porte un besoin objectif, ou une dépense unique dont la date n’est pas passée, en vigueur à la date de lecture.',
@@ -961,7 +936,7 @@ export const REPORT_BLOCKS = [
   }),
   define({
     id: 'durationTotals',
-    part: 'accounts',
+    part: 'observed',
     name: 'Entré, dépensé, mis de côté',
     reads: 'Le Bilan sur la durée : par période et sur la durée, entrées, sorties, solde, mis de côté, repris, non classé.',
     shownWhen: 'Il y a une opération.',
@@ -972,7 +947,7 @@ export const REPORT_BLOCKS = [
   }),
   define({
     id: 'tirelireTransfers',
-    part: 'accounts',
+    part: 'observed',
     name: 'Évolution des tirelires',
     reads: 'Les virements réels vers les comptes d’accueil et ceux qui en reviennent, par leur ventilation : une évolution depuis une date, pas un solde.',
     shownWhen: 'De l’argent a été mis de côté ou repris sur la durée.',
@@ -984,7 +959,7 @@ export const REPORT_BLOCKS = [
   }),
   define({
     id: 'regularTransfers',
-    part: 'accounts',
+    part: 'observed',
     name: 'Versements réguliers',
     reads: 'Les virements mis de côté qui rapprochent un ordre permanent ou fondent une série, par destination et par période, reprises non déduites.',
     shownWhen: 'Un virement régulier est reconnu sur la durée.',
@@ -995,7 +970,7 @@ export const REPORT_BLOCKS = [
   }),
   define({
     id: 'categorySpending',
-    part: 'accounts',
+    part: 'observed',
     name: 'Où part l’argent',
     reads: 'Le Bilan sur la durée : par catégorie de dépense, chacune comptant ses sous-catégories, qui la suivent avec leur niveau, chaque période, le total et la moyenne ; et la part non classée.',
     shownWhen: 'Il y a une dépense sur la durée.',
@@ -1010,7 +985,7 @@ export const REPORT_BLOCKS = [
   }),
   define({
     id: 'budgetComparison',
-    part: 'accounts',
+    part: 'observed',
     name: 'Tirelires, budget face au réel',
     reads: 'Les lignes « Budget » du Bilan : moyenne, montant par période, écart, verdict, montant par période suggéré.',
     shownWhen: 'Une tirelire a un montant par période, et il y a une opération.',
@@ -1021,8 +996,34 @@ export const REPORT_BLOCKS = [
     figure: ({ tirelires }) => listFigure(tirelires.length, signedTotals(tirelires.map((t) => t.average), 'averagePerPeriod', 'refundedPerPeriod')),
   }),
   define({
+    id: 'standingTransfers',
+    part: 'toDo',
+    name: 'Virements permanents',
+    reads: 'La carte de chaque compte au Plan, ou de chaque ordre quand ceux du compte se lisent un par un : le montant demandé et ce qu’il finance, les ordres enregistrés, leur jour, et l’état de l’ordre.',
+    shownWhen: 'Le budget demande un ordre vers un compte, ou un ordre y est enregistré.',
+    options: {},
+    acceptsScope: true,
+    read: standingTransfers,
+    figure: ({ accounts }) => listFigure(accounts.length),
+  }),
+  define({
+    id: 'oneOffTransfers',
+    part: 'toDo',
+    name: 'À faire une seule fois',
+    reads: 'Les virements d’« À ajuster » : compléments exceptionnels, règlements, trop-pleins, manques à couvrir, sommes à ramener, autres écarts entre deux comptes ; et, sans être à faire, les virements dont la répartition attend et ce qui a été viré en avance.',
+    shownWhen: 'Un tel virement est à faire, une répartition attend, de l’argent a été viré en avance, ou un solde inconnu empêche de le dire.',
+    inconclusiveWhen: 'Aucun virement ne se lit et un solde est inconnu : il nomme les comptes dont le solde est à renseigner.',
+    options: {},
+    acceptsScope: true,
+    read: oneOffTransfers,
+    figure: ({ transfers }) => {
+      const todo = transfers.filter((t) => t.status === 'todo');
+      return listFigure(todo.length, todo.length ? [{ amount: sumOf(todo) }] : [], { lines: transfers.length, watch: transfers.length - todo.length });
+    },
+  }),
+  define({
     id: 'transfersToConfirm',
-    part: 'accounts',
+    part: 'toDo',
     name: 'Virements entre comptes à confirmer',
     reads: 'Les paires de virement interne et les comptes que l’application propose.',
     shownWhen: 'Une proposition attend une réponse.',
@@ -1033,7 +1034,7 @@ export const REPORT_BLOCKS = [
   }),
   define({
     id: 'missingFlows',
-    part: 'accounts',
+    part: 'toDo',
     name: 'Attendu, pas reconnu',
     reads: 'Les attendus non reçus de « Où j’en suis », pour la période en cours ; avec « periods », ceux datés depuis le début de ces périodes qu’un relevé couvre.',
     shownWhen: 'Un flux prévu n’a pas son opération.',
@@ -1071,7 +1072,7 @@ export const REPORT_PATTERNS: readonly ReportPattern[] = [
   {
     id: 'general',
     name: 'Rapport général',
-    description: 'Ce qu’il faut mettre en place à la banque pour suivre le plan, ce que les comptes disent de l’usage de l’argent, et ce qu’il y aurait à ajuster.',
+    description: 'Où en sont le budget et les comptes, ce qui est à faire à la banque ou dans l’application, et ce qu’il y aurait à ajuster.',
     blocks: REPORT_BLOCKS.map((d) => ({ block: d.id })),
   },
   {
@@ -1095,10 +1096,10 @@ export const REPORT_PATTERNS: readonly ReportPattern[] = [
     description: 'Ce que le bien rapporte et coûte, crédit compris (l’argent entré moins l’argent sorti, pas un résultat fiscal), par période et sur l’année ; les loyers attendus et non reçus ; les échéances à venir.',
     blocks: [
       { block: 'durationTotals', options: { periods: 12 } },
-      { block: 'missingFlows', options: { periods: 12 } },
       { block: 'categorySpending', options: { periods: 12 } },
       { block: 'budgetComparison', options: { periods: 12 } },
       { block: 'upcomingDueDates' },
+      { block: 'missingFlows', options: { periods: 12 } },
       { block: 'standingTransfers' },
       { block: 'oneOffTransfers' },
       { block: 'adjustments' },
@@ -1159,25 +1160,29 @@ export const reportCatalogue = () => ({
 // ── Le rapport ────────────────────────────────────────────────────────────────────────────────
 
 /**
- * L'essentiel d'un rapport, en tête (#629, point 2). `state` : `toDo`, des points sont à faire ; `allInPlace`,
- * aucun, et les virements permanents du budget sont en place, tous les soldes utiles connus ; `nothingKnown`,
+ * L'essentiel d'un rapport, en tête (#629, point 2). `state` : `toDo`, des points sont à faire ou à ajuster ;
+ * `allInPlace`, aucun, et les virements permanents du budget sont en place, tous les soldes utiles connus ; `nothingKnown`,
  * aucun d'après ce que l'application connaît. Sans budget, ou quand un solde inconnu empêche de le savoir, tout
  * n'est jamais dit en place.
  */
 export interface ReportHeadline {
   state: 'toDo' | 'allInPlace' | 'nothingKnown';
-  /** Les blocs qui ont des points à faire, dans l'ordre du rapport, chacun une fois. */
-  blocks: Array<{ block: ReportBlockId; name: string; actions: number }>;
+  /** Les blocs qui ont des points, dans l'ordre du rapport, chacun une fois, avec la partie qui dit leur nature. */
+  blocks: Array<{ block: ReportBlockId; name: string; part: ReportPart; actions: number }>;
+  /** Les points à faire et les points à ajuster, comptés à part (D101) ; leur somme est `actions` du rapport. */
+  toDo: number;
+  toAdjust: number;
   /** Ce qui manque pour en dire plus : les soldes inconnus, que le patron porte ou non le bloc qui les nomme, et ce qui manque aux blocs qui ne concluent pas. */
   missing: ReportMissing[];
 }
 
 function headlineOf(c: Context, blocks: ReportBlock[]): ReportHeadline {
-  const withActions = [...new Map(blocks.map((b) => [b.block, b])).values()].filter((b) => b.actions > 0).map(({ block, name, actions }) => ({ block, name, actions }));
+  const withActions = [...new Map(blocks.map((b) => [b.block, b])).values()].filter((b) => b.actions > 0).map(({ block, name, part, actions }) => ({ block, name, part, actions }));
+  const count = (part: ReportPart) => withActions.reduce((s, b) => s + (b.part === part ? b.actions : 0), 0);
   const unknown = unknownBalances(c, c.plan());
   const missing = [...new Map([...unknown, ...blocks.flatMap((b) => (b.status === 'inconclusive' ? b.missing : []))].map((m) => [m.message, m])).values()];
   const orders = blocks.some((b) => b.block === 'standingTransfers' && b.status === 'read' && b.values.accounts.some((a) => a.order));
-  return { state: withActions.length ? 'toDo' : orders && !unknown.length ? 'allInPlace' : 'nothingKnown', blocks: withActions, missing };
+  return { state: withActions.length ? 'toDo' : orders && !unknown.length ? 'allInPlace' : 'nothingKnown', blocks: withActions, toDo: count('toDo'), toAdjust: count('toAdjust'), missing };
 }
 
 export interface Report {
@@ -1190,7 +1195,7 @@ export interface Report {
   /** Les blocs qui ont quelque chose à dire, dans l'ordre du patron. */
   blocks: ReportBlock[];
   leftAside: LeftAside[];
-  /** Le nombre de points à faire ; un bloc que le patron porte deux fois ne les compte qu'une. */
+  /** Le nombre de points, à faire et à ajuster ; un bloc que le patron porte deux fois ne les compte qu'une. */
   actions: number;
 }
 

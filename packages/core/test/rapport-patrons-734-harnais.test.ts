@@ -159,7 +159,7 @@ describe('[niveau 2] #734 · les patrons dédiés', () => {
   it('leurs blocs, et lesquels demandent un périmètre (points 7 et 8)', () => {
     const lus = (id: string) => patron(id).blocks.map((b) => [b.block, ...Object.entries(b.options ?? {}).map(([k, v]) => `${k}=${v}`)].join(' '));
     expect(lus('works')).toEqual(['goalProgress countSpent=true', 'durationTotals periods=all', 'categorySpending periods=all', 'tirelireTransfers periods=all', 'upcomingDueDates', 'standingTransfers', 'oneOffTransfers', 'adjustments']);
-    expect(lus('rental')).toEqual(['durationTotals periods=12', 'missingFlows periods=12', 'categorySpending periods=12', 'budgetComparison periods=12', 'upcomingDueDates', 'standingTransfers', 'oneOffTransfers', 'adjustments']);
+    expect(lus('rental')).toEqual(['durationTotals periods=12', 'categorySpending periods=12', 'budgetComparison periods=12', 'upcomingDueDates', 'missingFlows periods=12', 'standingTransfers', 'oneOffTransfers', 'adjustments']);
     expect(lus('children')).toEqual(['durationTotals periods=12', 'categorySpending periods=12', 'budgetComparison periods=12', 'upcomingDueDates', 'goalProgress', 'regularTransfers periods=12', 'tirelireTransfers periods=all', 'standingTransfers', 'adjustments']);
     expect(['works', 'rental', 'children'].map((id) => [patron(id).name, patron(id).description.length > 0, patron(id).scope])).toEqual([['Travaux', true, undefined], ['Gestion immobilière', true, undefined], ['Enfants', true, undefined]]);
     expect(REPORT_PATTERNS.map((p) => [p.id, SCOPED_REPORT_PATTERNS.has(p.id)])).toEqual([['general', false], ['works', true], ['rental', true], ['children', true]]);

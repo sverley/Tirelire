@@ -790,6 +790,10 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/we
   un ordre à corriger, au-dessus ou au-dessous de ce que le budget demande, ou plus demandé, garde sa carte entière sur le Plan ; déplier,
   replier et changer de période n'écrivent rien (#1029).
   Témoin rouge : « témoin rouge · un écart signalé réduit à une ligne »
+- **Harnais** · `apps/web/test/bilan-parties-1028-harnais.test.ts` — « [niveau 1] I10 · #1028 · lire un rapport n’écrit rien, et un modèle personnel garde sa composition » :
+  ouvrir le rapport d'un modèle personnel, suivre les boutons de son en-tête et le lire par la commande `rapport` n'écrivent rien ; ses blocs
+  restent les siens, dans son ordre (D101, #1028).
+  Témoin rouge : « témoin rouge · un modèle personnel réordonné à la lecture »
 - **Vérification manuelle** · `VM-I10-propositions` — Faire évoluer le budget (monter, baisser,
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
@@ -859,6 +863,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   le nombre, le ou les totaux, les lignes en manque et les nombres par état de chaque liste sont ceux que rendent ces commandes sur le même
   fichier, à la même date, pour la période en cours et la suivante (D89, D110, #1030).
   Témoin rouge : « témoin rouge · une commande dont un total n’est pas celui de l’écran »
+- **Harnais** · `apps/web/test/bilan-parties-1028-harnais.test.ts` — « [niveau 1] I12 · #1028 · les parties et les deux nombres de l’écran sont ceux de la commande `rapport` » :
+  les titres de partie, les deux listes de boutons et les deux nombres du titre sont ceux que rend la commande sur le même fichier, à la même
+  date ; un bloc qui constate ne porte aucun point, et la somme des points à faire et à ajuster est le total (D89, D101, #1028).
+  Témoin rouge : « témoin rouge · une commande qui ne compte pas les mêmes points à ajuster »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun

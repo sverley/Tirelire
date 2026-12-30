@@ -30,8 +30,6 @@ export interface PropsDuBloc<I extends ReportBlockId> {
 
 export const AFFICHAGES: { readonly [I in ReportBlockId]: Component<PropsDuBloc<I>> } = {
   incomeSplit: Repartition,
-  standingTransfers: VirementsPermanents,
-  oneOffTransfers: VirementsUneFois,
   upcomingDueDates: Echeances,
   goalProgress: Objectifs,
   durationTotals: SyntheseDuree,
@@ -39,6 +37,8 @@ export const AFFICHAGES: { readonly [I in ReportBlockId]: Component<PropsDuBloc<
   regularTransfers: VersementsReguliers,
   categorySpending: Depenses,
   budgetComparison: BudgetFaceAuReel,
+  standingTransfers: VirementsPermanents,
+  oneOffTransfers: VirementsUneFois,
   transfersToConfirm: VirementsAConfirmer,
   missingFlows: AttendusDuRapport,
   adjustments: Ajustements,
