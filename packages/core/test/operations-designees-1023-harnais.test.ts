@@ -1,6 +1,6 @@
 /**
- * #1023 · des opérations désignées une à une : ce qui peut se faire, l'automatisme qui les réunit, le geste. Sur
- * l'exemple de l'application (D108) et sur des cas limites inventés (D84).
+ * Harnais d'audit de #1023, composé parmi les tests du codeur : des opérations désignées une à une, ce qui peut se faire,
+ * l'automatisme qui les réunit, le geste. Sur l'exemple de l'application (D108) et sur des cas limites inventés (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,6 +47,9 @@ function agir(l: Ledger, operationIds: string[], action: AutomationAction, withA
   return r;
 }
 
+/** Tout ce que le geste montre, dans l'ordre où deux grands livres se comparent : ni plus, ni moins ne s'écrit. */
+const montre = (a: OperationsAction) => [...a.classified, ...a.others].sort((x, y) => y.date.localeCompare(x.date));
+
 let n = 0;
 function ajouter(l: Ledger, label: string, plus: Partial<Operation> = {}): string {
   const i = n++;
@@ -64,7 +67,7 @@ const flux = (l: Ledger, id: string, amount: number, plus = {}) => l.plannedFlow
 const protegee = (l: Ledger, operationId: string) => l.subOperations.push({ id: `part-${operationId}`, operationId, share: { kind: 'variable' }, fromNewer: { nouveau: 1 } });
 
 describe('#1023 · ce qui peut se faire (point 1)', () => {
-  it('[niveau 4] sur l’exemple, une seule opération ou plusieurs : les mêmes choix, et un choix n’est offert que s’il vaut pour toutes', async () => {
+  it('[niveau 2] sur l’exemple, une seule opération ou plusieurs : les mêmes choix, et un choix n’est offert que s’il vaut pour toutes', async () => {
     const l = await exemple();
     const ids = nonTraitees(l, PHARMACIE);
     const verrouillee = alive(l.operations).find((o) => o.label === RESTAURANT && o.state === 'locked')!.id;
@@ -80,14 +83,14 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
     expect(lire(l, [...ids, verrouillee]).unlock).toMatchObject({ count: 2, message: expect.stringContaining('2 des 3 opérations désignées') });
   });
 
-  it('[niveau 4] refusé : aucune opération, inconnue, supprimée', async () => {
+  it('[niveau 2] refusé : aucune opération, inconnue, supprimée', async () => {
     const l = await exemple();
     const [a] = nonTraitees(l, PHARMACIE);
     l.operations.find((o) => o.id === a)!.deletedAt = '2026-09-10T00:00:00Z';
     for (const ids of [[], ['rien'], [a!]]) for (const lecture of [readOperationChoices, readGatheringAutomation]) expect(lecture(l, ids)).toMatchObject({ ok: false, message: expect.any(String) });
   });
 
-  it('[niveau 4] ventilation protégée, tirelire, autre compte : écartés avec leur code et leur nombre', () => {
+  it('[niveau 2] ventilation protégée, tirelire, autre compte : écartés avec leur code et leur nombre', () => {
     const l = projet();
     const [a, b, c] = [ajouter(l, 'CARTE ALPHA'), ajouter(l, 'CARTE BETA'), ajouter(l, 'CARTE GAMMA', { accountId: 'aut' })];
     expect(lire(l, [a!]).tirelire).toMatchObject({ offered: false, refusal: 'noTirelire', count: 1 });
@@ -104,7 +107,7 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
     expect(agir(l, [a!, b!], { oneOff: true }).classified).toHaveLength(2);
   });
 
-  it('[niveau 4] supprimer rend les rapprochements à défaire d’abord, ceux que le geste nomme', () => {
+  it('[niveau 2] supprimer rend les rapprochements à défaire d’abord, ceux que le geste nomme', () => {
     const l = projet();
     const saisie = ajouter(l, 'SAISIE', { origin: 'manual', state: 'locked' });
     const banque = ajouter(l, 'BANQUE', { resumedOperationId: saisie, state: 'locked' });
@@ -113,7 +116,7 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
     expect(lire(l, [saisie, banque]).remove).toMatchObject({ resumedBy: [] });
   });
 
-  it('[niveau 4] rapprocher d’une opération prévue : chaque raison, et les flux que le geste accepte', () => {
+  it('[niveau 2] rapprocher d’une opération prévue : chaque raison, et les flux que le geste accepte', () => {
     const l = projet();
     const [a, b] = [ajouter(l, 'CARTE ALPHA'), ajouter(l, 'CARTE BETA')];
     const raison = (ids: string[]) => lire(l, ids).occurrence;
@@ -127,7 +130,7 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
     expect(raison([a!, ajouter(l, 'CREDIT', { amount: 100 })])).toMatchObject({ refusal: 'mixed', message: expect.stringContaining('ne partagent pas un même compte et un même sens.') });
   });
 
-  it('[niveau 4] « même opération » : une paire proposée, une paire dite différente, trop d’opérations, aucune paire', () => {
+  it('[niveau 2] « même opération » : une paire proposée, une paire dite différente, trop d’opérations, aucune paire', () => {
     const l = projet();
     const [a, b, c] = [ajouter(l, 'CARTE ALPHA', { date: '2026-03-03' }), ajouter(l, 'CB ALPHA', { date: '2026-03-04' }), ajouter(l, 'CARTE OMEGA', { amount: -1 })];
     expect(lire(l, [a!]).samePair).toMatchObject({ offered: true, pairs: [{ operations: [{ operationId: a }, { operationId: b }], status: 'proposed', gestures: ['same', 'different'], keepOne: false }] });
@@ -142,7 +145,7 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
     for (const ids of [[a!], [a!, b!]]) expect(lire(l, ids).samePair).toMatchObject({ offered: true, pairs: [{ status: 'distinct', gestures: ['notDifferent'] }] });
   });
 
-  it('[niveau 4] un accord qui remplacerait une ventilation protégée ne s’offre pas', () => {
+  it('[niveau 2] un accord qui remplacerait une ventilation protégée ne s’offre pas', () => {
     const l = projet();
     const [a, b] = [ajouter(l, 'CARTE ALPHA', { date: '2026-03-03' }), ajouter(l, 'CB ALPHA', { date: '2026-03-04', state: 'locked' })];
     l.subOperations.push({ id: 'p-b', operationId: b!, share: { kind: 'variable' }, categoryId: 'courses' });
@@ -150,7 +153,7 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
     expect(lire(l, [a!]).samePair).toMatchObject({ pairs: [{ gestures: ['different'], keepOne: false }] });
   });
 
-  it('[niveau 4] les gestes font foi : sur l’exemple, aucun choix offert n’est refusé en bloc', async () => {
+  it('[niveau 2] les gestes font foi : sur l’exemple, aucun choix offert n’est refusé en bloc', async () => {
     const s = await base(exampleLedger());
     const l = s.load();
     const ops = alive(l.operations);
@@ -176,7 +179,7 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
           }
         if (c.unlock.offered) agir(l, ids, { state: 'unlock' });
         if (c.remove.offered) expect(removeOperations(l, ids, true).ecriture!.removedOperations!.length).toBeGreaterThan(0);
-        for (const [choix, action] of [[c.category, { categoryId: 'cat-sante' }], [c.tirelire, { tirelireId: 'env-sante' }], [c.allocation, { allocation: [{ share: { kind: 'percent', pct: 50 }, categoryId: 'cat-sante' }, { share: { kind: 'variable' }, categoryId: 'cat-sorties' }] }]] as const)
+        for (const [choix, action] of [[c.category, { categoryId: 'cat-sante' }], [c.tirelire, { tirelireId: 'env-sante' }], [c.allocation, { allocation: [{ share: { kind: 'percent', pct: 50 }, categoryId: 'cat-sante' }, { share: { kind: 'variable' }, categoryId: 'cat-sorties' }] }], [c.oneOff, { oneOff: true }]] as const)
           if (choix.offered) {
             const r = applyToOperations(l, { operationIds: ids, action: action as AutomationAction, withAutomation: false });
             if (!r.ok) expect(classementsChanges(l, applyPatchToLedger(l, applyBulkAction(l, ids, action as AutomationAction)))).toEqual([]);
@@ -188,7 +191,7 @@ describe('#1023 · ce qui peut se faire (point 1)', () => {
 });
 
 describe('#1023 · l’automatisme qui réunit (point 2)', () => {
-  it('[niveau 4] sur l’exemple, pour des opérations d’un même groupe, celui que le groupe propose, une seule comprise', async () => {
+  it('[niveau 2] sur l’exemple, pour des opérations d’un même groupe, celui que le groupe propose, une seule comprise', async () => {
     const l = await exemple();
     const g = groupe(l);
     const ids = g.operations.map((o) => o.operationId);
@@ -208,7 +211,7 @@ describe('#1023 · l’automatisme qui réunit (point 2)', () => {
     expect(lue.others[0]).toMatchObject({ state: 'locked', label: RESTAURANT, amount: expect.any(Number) });
   });
 
-  it('[niveau 4] deux groupes, deux comptes, deux sens : un critère qu’ils ne partagent pas est absent, et chaque semblable est reconnue', () => {
+  it('[niveau 2] deux groupes, deux comptes, deux sens : un critère qu’ils ne partagent pas est absent, et chaque semblable est reconnue', () => {
     const l = projet();
     const a = [ajouter(l, 'CARTE MARCHE NORD'), ajouter(l, 'CARTE MARCHE NORD', { state: 'locked' })];
     const b = [ajouter(l, 'CARTE MARCHE SUD', { accountId: 'aut' }), ajouter(l, 'CARTE MARCHE SUD', { accountId: 'aut' })];
@@ -227,7 +230,7 @@ describe('#1023 · l’automatisme qui réunit (point 2)', () => {
     expect(reunir(l, [b[0]!, a[0]!]).automation).toEqual(comptes.automation);
   });
 
-  it('[niveau 4] aucun ne les réunit : chaque raison a son code, et rien ne se propose', () => {
+  it('[niveau 2] aucun ne les réunit : chaque raison a son code, et rien ne se propose', () => {
     const l = projet();
     const [a, b] = [ajouter(l, 'ACHAT ALPHA'), ajouter(l, 'REGLEMENT OMEGA')];
     expect(reunir(l, [a!, b!])).toEqual({ ok: true, operationIds: [a, b], automation: null, refusal: 'noPattern', message: expect.any(String) });
@@ -244,7 +247,7 @@ describe('#1023 · l’automatisme qui réunit (point 2)', () => {
 });
 
 describe('#1023 · le geste (point 3)', () => {
-  it('[niveau 4] « sans » écrit ce que l’action groupée écrit, et rend son aperçu', async () => {
+  it('[niveau 2] « sans » écrit ce que l’action groupée écrit, et rend son aperçu', async () => {
     const l = await exemple();
     const ids = [...nonTraitees(l, PHARMACIE), ...nonTraitees(l, RESTAURANT)];
     const sansIds = (x: Ledger) => classementsChanges(l, x);
@@ -257,7 +260,7 @@ describe('#1023 · le geste (point 3)', () => {
     }
   });
 
-  it('[niveau 4] le geste d’un groupe en est un cas : le même que classer-semblables, avec comme sans', async () => {
+  it('[niveau 2] le geste d’un groupe en est un cas : le même que classer-semblables, avec comme sans', async () => {
     const l = await exemple();
     const g = groupe(l);
     const ids = g.operations.map((o) => o.operationId);
@@ -271,7 +274,7 @@ describe('#1023 · le geste (point 3)', () => {
       }
   });
 
-  it('[niveau 4] « avec » garde ce qui classe, au dernier rang, sans verrouiller, et le rejeu ne change plus rien', async () => {
+  it('[niveau 2] « avec » garde ce qui classe, au dernier rang, sans verrouiller, et le rejeu ne change plus rien', async () => {
     const ventilation = [{ categoryId: 'cat-sante', tirelireId: 'env-sante', share: { kind: 'percent' as const, pct: 40 } }, { categoryId: 'cat-sorties', share: { kind: 'variable' as const } }];
     for (const action of [{ categoryId: 'cat-sante', oneOff: false }, { allocation: ventilation, state: 'none' }, { tirelireId: 'env-sante', state: 'reconcile' }, { oneOff: true }] as AutomationAction[]) {
       const s = await base(exampleLedger());
@@ -286,13 +289,13 @@ describe('#1023 · le geste (point 3)', () => {
       expect(vu.others).toMatchObject([{ operationId: nonTraitees(l, PHARMACIE)[1], after: { state: 'reconciled' } }]);
       expect(vu.classified[0]!.after.state).toBe(action.state ? 'reconciled' : 'locked');
       expect(validateOperationsAction(s, demande, vu)).toMatchObject({ ok: true });
-      expect(classementsChanges(l, s.load())).toEqual(expect.arrayContaining([...vu.classified, ...vu.others]));
+      expect(classementsChanges(l, s.load())).toEqual(montre(vu));
       expect(applyAutomations(s.load()).operations).toEqual([]);
       expect(alive(s.load().automations)).toHaveLength(l.automations.length + 1);
     }
   });
 
-  it('[niveau 4] une opération déjà classée ainsi peut encore garder l’automatisme', async () => {
+  it('[niveau 2] une opération déjà classée ainsi peut encore garder l’automatisme', async () => {
     const l = await exemple();
     const ids = nonTraitees(l, PHARMACIE);
     const classe = applyPatchToLedger(l, applyBulkAction(l, ids, { categoryId: 'cat-sante' }));
@@ -300,7 +303,7 @@ describe('#1023 · le geste (point 3)', () => {
     expect(agir(classe, ids, { categoryId: 'cat-sante' }, true)).toMatchObject({ classified: [], automation: { rule: { action: { categoryId: 'cat-sante' } } } });
   });
 
-  it('[niveau 4] refus, sans rien écrire', () => {
+  it('[niveau 2] refus, sans rien écrire', () => {
     const l = projet();
     tirelire(l);
     l.categories.push({ id: 'retiree', name: 'Retirée', nature: 'expense', deletedAt: '2026-09-01T00:00:00Z' });
@@ -328,7 +331,7 @@ describe('#1023 · le geste (point 3)', () => {
     expect(agir(verrouillee, [a!], { state: 'unlock' }).classified).toMatchObject([{ after: { state: 'untreated' } }]);
   });
 
-  it('[niveau 4] les lectures et la proposition n’écrivent rien ; valider écrit ce qui a été montré, ou rien si les données ont changé', async () => {
+  it('[niveau 0] les lectures et la proposition n’écrivent rien ; valider écrit ce qui a été montré, ou rien si les données ont changé', async () => {
     const s = await base(exampleLedger());
     const avant = s.export();
     const ids = nonTraitees(s.load(), PHARMACIE);
@@ -343,6 +346,20 @@ describe('#1023 · le geste (point 3)', () => {
     const change = s.export();
     expect(validateOperationsAction(s, demande, vu)).toMatchObject({ ok: false });
     expect(s.export()).toEqual(change);
+    // En une écriture : si l'automatisme ne s'écrit pas, les opérations non plus.
+    const revu = applyToOperations(s.load(), demande);
+    if (!revu.ok) throw new Error(revu.message);
+    const upsert = s.upsert.bind(s);
+    s.upsert = ((table: string, ligne: never) => {
+      if (table === 'automations') throw new Error('écriture interrompue');
+      return upsert(table as never, ligne);
+    }) as typeof s.upsert;
+    expect(() => validateOperationsAction(s, demande, revu)).toThrow('écriture interrompue');
+    s.upsert = upsert;
+    expect(s.export()).toEqual(change);
+    const avantEcriture = s.load();
+    expect(validateOperationsAction(s, demande, revu)).toMatchObject({ ok: true });
+    expect(classementsChanges(avantEcriture, s.load())).toEqual(montre(revu));
   });
 });
 
@@ -362,7 +379,7 @@ describe('#1023 · la ligne de commande (point 5)', () => {
     return { l: s.load(), octets, chemin, jouer };
   }
 
-  it('[niveau 4] choix-operations rend ce que le cœur rend, sans rien écrire', async () => {
+  it('[niveau 1] choix-operations rend ce que le cœur rend, sans rien écrire', async () => {
     const { l, octets, chemin, jouer } = await ligneDeCommande();
     const ids = [...nonTraitees(l, PHARMACIE), ...nonTraitees(l, RESTAURANT)];
     for (const s of [ids, [ids[0]!]]) {
@@ -377,7 +394,7 @@ describe('#1023 · la ligne de commande (point 5)', () => {
     expect(new Uint8Array(readFileSync(chemin))).toEqual(octets);
   });
 
-  it('[niveau 4] appliquer-choix propose sans écrire, comme le cœur, puis écrit une fois validée ; « sans », comme action-groupee', async () => {
+  it('[niveau 0] appliquer-choix propose sans écrire, comme le cœur, puis écrit une fois validée ; « sans », comme action-groupee', async () => {
     const { l, octets, chemin, jouer } = await ligneDeCommande();
     const [id] = nonTraitees(l, PHARMACIE);
     const parts = [{ kind: 'percent', pct: 40, categoryId: 'cat-sante' }, { kind: 'variable', categoryId: 'cat-sorties' }];
@@ -397,7 +414,8 @@ describe('#1023 · la ligne de commande (point 5)', () => {
     const e = await jouer('appliquer-choix', ...args, '--valider', p.json()['proposal']);
     expect(e.code, e.erreur).toBe(0);
     const ecrit = (await LedgerStore.create({ sqlJs: SQL, bytes: new Uint8Array(readFileSync(chemin)) })).load();
-    expect(classementsChanges(l, ecrit)).toEqual(expect.arrayContaining([...attendu.classified, ...attendu.others]));
+    expect(classementsChanges(l, ecrit)).toEqual(montre(attendu));
+    expect(alive(ecrit.automations).map((a) => a.selection)).toContainEqual(attendu.automation!.selection);
     expect((await jouer('appliquer-choix', ...args, '--valider', p.json()['proposal'])).code).toBe(1);
   });
 });
