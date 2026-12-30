@@ -53,13 +53,15 @@ function memesEcheances(carte: Element, lues: Echeance[], figure: Figure): void 
   expect([figure.count, figure.totals.map((x) => x.amount), figure.long]).toEqual([lues.length, [lues.reduce((s, d) => s + d.amount, 0)], !!carte.querySelector('details[data-repli]')]);
 }
 
+type Montre = Pick<Echeance, 'name' | 'held' | 'amount' | 'shortfall'> & { dueDate?: string };
+
 /** Point 7, relu ici : les échéances en manque, les autres, puis les objectifs, qui viennent dans leur ordre. */
 function choisi(s: Situation, tirelireId: string) {
   const dues = s.dueDates.filter((d) => d.tirelireId === tirelireId);
   const objectifs = (s.goals?.values.goals ?? []).filter((g) => g.tirelireId === tirelireId && !dues.some((d) => d.needId === g.needId));
-  const tous = [...dues.filter((d) => d.shortfall > 0), ...dues.filter((d) => d.shortfall === 0), ...objectifs.map((g) => ({ name: g.name, held: g.held, amount: g.target ?? 0, shortfall: 0 }))];
-  const montre = tous.find((x) => x.amount > 0);
-  return montre && { ...montre, autres: tous.length - 1 };
+  const rangs: Montre[] = [...dues.filter((d) => d.shortfall > 0), ...dues.filter((d) => d.shortfall === 0), ...objectifs.map((g) => ({ name: g.name, held: g.held, amount: g.target ?? 0, shortfall: 0 }))];
+  const montre = rangs.find((x) => x.amount > 0);
+  return montre && { ...montre, autres: rangs.length - 1 };
 }
 
 function memeAccueil(s: Situation): void {
@@ -68,12 +70,12 @@ function memeAccueil(s: Situation): void {
     const ligne = document.querySelector(`[data-tirelire="${x.id}"]`)!;
     const g = choisi(s, x.id);
     const manque = x.shortfall ? `Manque : ${euros(x.shortfall.amount)} le ${jour(x.shortfall.date)}` : '';
-    const date = g && 'dueDate' in g ? g.dueDate : undefined;
+    const date = g?.dueDate;
     const deja = !!g && x.shortfall?.date === date && x.shortfall?.amount === -g.shortfall;
     const texte = !g ? '' : `${g.name === x.name ? '' : `${g.name} : `}${euros(g.held)} sur ${euros(g.amount)}${date ? ` · ${jour(date)}` : ''}${g.shortfall > 0 && !deja ? ` · il manquera ${euros(g.shortfall)}` : ''}${g.autres ? ` · et ${g.autres} autre${g.autres > 1 ? 's' : ''}` : ''}`;
     // Toute la ligne : le nom, le solde et le manque d'avant, puis la barre et son texte ; rien d'autre (points 8 à 10).
     expect([...ligne.children].map((e) => t(e)), x.name).toEqual([net(x.name), euros(x.start), ...(manque ? [manque] : []), ...(texte ? [texte] : [])]);
-    expect(barre(ligne), x.name).toEqual(g ? [dite({ ...g, ...(date ? { dueDate: date } : {}) } as never)] : []);
+    expect(barre(ligne), x.name).toEqual(g ? [dite(g)] : []);
   }
 }
 
