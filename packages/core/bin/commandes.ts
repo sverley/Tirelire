@@ -4855,7 +4855,7 @@ export const COMMANDES: readonly Commande[] = [
       'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé — celui que l’utilisateur lui a donné, sinon celui de la banque ; renommée, elle porte aussi celui de la banque, « bankLabel » (libeller, #1026) —, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les rapprochements proposés (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), ou d’un retour de ce compte vers le compte principal (#823, « takenBack »), comme la lecture operation la rend ; « transferRepartitionDoubt », les deux répartitions décidées, et différentes, d’un virement dont les deux relevés sont importés (#857), comme la lecture operation les rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
     arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
+    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods, shownLabel, bankLabelOf],
     lancer: lecture(
       [...OPTIONS_RECHERCHE, ...OPTIONS_NON_CLASSEES],
       ({ ledger }, lu, today) => {
@@ -9715,7 +9715,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,
       coeur.resumesSomething, coeur.runPipeline, coeur.tracksOperations, coeur.countedOperations,
       coeur.defaultMainAccount, coeur.dueDateFlowForNeed, coeur.fixedShare, coeur.flowTirelire,
-      coeur.flowTirelireIds, coeur.isLocked, coeur.shownLabel, coeur.bankLabelOf, coeur.needActive, coeur.needForDueDateFlow,
+      coeur.flowTirelireIds, coeur.isLocked, coeur.needActive, coeur.needForDueDateFlow,
       coeur.realizedOccurrence, coeur.resumedOperationIds, coeur.shortfallAnswerId, coeur.dateOfx,
       coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,

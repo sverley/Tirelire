@@ -13,7 +13,7 @@
   const n = $derived(ids.length);
   const plusieurs = $derived(n > 1);
   const nomActuel = $derived(plusieurs ? undefined : app.ledger.operations.filter((o) => o.id === ids[0]).map(shownLabel)[0]);
-  const donne = $derived(texte === undefined || !choix.label.offered ? undefined : labelOperations(app.ledger, { operationIds: ids, label: texte }));
+  const essai = $derived(texte === undefined || !choix.label.offered ? undefined : labelOperations(app.ledger, { operationIds: ids, label: texte }));
   /** Refusé quand aucune des opérations n'a de libellé à reprendre. */
   const retrait = $derived(choix.label.offered ? labelOperations(app.ledger, { operationIds: ids, label: null }) : undefined);
   /** À plusieurs : l'aperçu du retour au libellé de la banque est demandé. */
@@ -69,22 +69,22 @@
 {/snippet}
 
 {#if texte !== undefined && choix.label.offered}
-  <form class="renommage" onsubmit={(e) => { e.preventDefault(); if (donne?.ok) ecrire(texte!, donne); }}>
+  <form class="renommage" onsubmit={(e) => { e.preventDefault(); if (essai?.ok) ecrire(texte!, essai); }}>
     <label class="f">Libellé <input bind:value={texte} oninput={() => (refus = '')} use:prendreLeFocus /></label>
     {#if plusieurs}
-      {#if texte && donne?.ok}
-        {@render apercu(donne)}
-      {:else if texte && donne}
-        <p class="small apercu-refuse" style="margin:0">{donne.message}</p>
+      {#if texte && essai?.ok}
+        {@render apercu(essai)}
+      {:else if texte && essai}
+        <p class="small apercu-refuse" style="margin:0">{essai.message}</p>
       {/if}
-    {:else if donne && !donne.ok && texte.trim() && texte.trim() !== nomActuel}
-      <p class="small apercu-refuse" style="margin:0">{donne.message}</p>
+    {:else if essai && !essai.ok && texte.trim() && texte.trim() !== nomActuel}
+      <p class="small apercu-refuse" style="margin:0">{essai.message}</p>
     {/if}
     <div class="actions" style="margin:0">
       {#if !plusieurs}
-        <button class="btn primary" type="submit" disabled={!donne?.ok}>Enregistrer</button>
-      {:else if texte && donne?.ok}
-        <button class="btn primary" type="submit">Renommer {compte(donne.count)}</button>
+        <button class="btn primary" type="submit" disabled={!essai?.ok}>Enregistrer</button>
+      {:else if texte && essai?.ok}
+        <button class="btn primary" type="submit">Renommer {compte(essai.count)}</button>
       {/if}
       <button class="btn" type="button" onclick={() => (texte = undefined)}>Annuler</button>
     </div>
