@@ -273,6 +273,10 @@ Chemins : `apps/web/src/views/Wizard.svelte`
   se franchit par deux boutons primaires, avec une passkey ou sans, sans rien à remplir, et mène au Plan
   vide (D107, #909).
   Témoin rouge : « témoin rouge · un premier écran qui donne un champ à remplir »
+- **Harnais** · `apps/web/test/plan-a-faire-1029-harnais.test.ts` — « [niveau 1] I4 · #1029 · l’ordre à poser se lit et se pose sans rien déplier » :
+  sur le Plan, chaque ordre à créer, celui d'une base neuve compris, se montre sur sa carte entière, avec son montant et son bouton primaire,
+  sans ligne ni repli, à côté de comptes en place repliés, et y reste une fois posé (#1029).
+  Témoin rouge : « témoin rouge · un ordre à poser derrière le repli des comptes en place »
 - **Vérification manuelle** · `VM-I4-simple` — Suivre l'usage simple que la PR touche (assistant,
   plan, saisie, import) : il aboutit sans ouvrir de réglage avancé, et ce que la PR ajoute pour un
   usage avancé reste replié ou hors de ce chemin.
@@ -782,6 +786,10 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/we
 - **Harnais** · `apps/web/test/listes-repliees-1027-harnais.test.ts` — « [niveau 1] I10 · #1027 · le geste d’un groupe mène à ses opérations, sans rien cocher ni écrire » :
   « Confirmer dans Opérations », depuis un groupe de virements du rapport, ouvre ses opérations ; à l'arrivée comme au retour, rien n'est coché ni écrit (D110, #1027).
   Témoin rouge : « témoin rouge · un virement confirmé à l’arrivée »
+- **Harnais** · `apps/web/test/plan-a-faire-1029-harnais.test.ts` — « [niveau 1] I10 · #1029 · un écart signalé n’est jamais réduit à une ligne, et replier n’écrit rien » :
+  un ordre à corriger, au-dessus ou au-dessous de ce que le budget demande, ou plus demandé, garde sa carte entière sur le Plan ; déplier,
+  replier et changer de période n'écrivent rien (#1029).
+  Témoin rouge : « témoin rouge · un écart signalé réduit à une ligne »
 - **Vérification manuelle** · `VM-I10-propositions` — Faire évoluer le budget (monter, baisser,
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
@@ -843,6 +851,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   pour chaque bloc lu du rapport, le nombre et le ou les totaux que l'écran montre sont ceux de ses lignes et ceux que rend la commande `rapport` sur le même
   fichier, à la même date ; de même pour les virements à confirmer, par couple de comptes et par sens (D110, #1027).
   Témoin rouge : « témoin rouge · une commande dont un total n’est pas celui de l’écran »
+- **Harnais** · `apps/web/test/plan-a-faire-1029-harnais.test.ts` — « [niveau 1] I12 · #1029 · ce que le Plan montre est ce que rend la commande `plan` » :
+  la phrase des virements permanents, les cartes à faire et en place et le chiffre de chaque section sont ceux de la commande `plan` sur le même
+  fichier, à la même date, pour la période en cours, une période à venir et un autre nombre de périodes (D89, D110, #1029).
+  Témoin rouge : « témoin rouge · une commande dont un compte à faire est dit en place »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun
