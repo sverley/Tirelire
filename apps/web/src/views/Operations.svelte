@@ -14,6 +14,7 @@
   import ApercuReprises from '../lib/ApercuReprises.svelte';
   import ApercuVirements from '../lib/ApercuVirements.svelte';
   import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
+  import Renommer from '../lib/Renommer.svelte';
   import { GestesGroupes } from '../lib/gestesGroupes.svelte';
   import { classementDit as enMots, stateLabel } from '../lib/operationsEnMots';
   import { amarrer, montrerHorsDuPanneau } from '../lib/panneauFixe';
@@ -91,6 +92,8 @@
     readSimilarGroups,
     readSimilarTo,
     readOperationChoices,
+    shownLabel,
+    bankLabelOf,
     type OperationChoices,
     classifySimilarGroup,
     type AutomationProposalOperation,
@@ -566,7 +569,7 @@
     const r = resumptionOf(app.ledger, op);
     if (!r) return '';
     if (r.season) return `rejoint la saison « ${r.flow?.name ?? '?'}, ${r.season.label} »`;
-    const quoi = r.operation ? `${r.operation.origin === 'imported' ? 'l’opération importée' : 'la saisie'} « ${r.operation.label} » du ${shortDate(r.date)}` : `« ${r.flow?.name ?? '?'} » prévu le ${shortDate(r.date)}`;
+    const quoi = r.operation ? `${r.operation.origin === 'imported' ? 'l’opération importée' : 'la saisie'} « ${shownLabel(r.operation)} » du ${shortDate(r.date)}` : `« ${r.flow?.name ?? '?'} » prévu le ${shortDate(r.date)}`;
     // Une opération importée d'une autre source garde ce qu'elle reprenait (#577) : la ligne le dit à la suite.
     const suite = r.operation?.origin === 'imported' ? repriseText(r.operation) : '';
     return `rapprochée de ${quoi} · écart ${r.gap === 0 ? 'nul' : money(r.gap)}${suite ? `, elle-même ${suite}` : ''}`;
@@ -620,9 +623,12 @@
    * rien perdre, et celui d'une opération repart de ce qu'elle porte. Avant le rendu : il ne montre jamais l'état d'une autre.
    */
   const cleDeSelection = $derived(choisies.join(' '));
+  /** Le champ « Libellé » du panneau (#1038) : son texte, `undefined` tant qu'il est fermé. */
+  let renommage = $state<string | undefined>(undefined);
   $effect.pre(() => {
     void cleDeSelection;
     untrack(() => {
+      renommage = undefined;
       if (ecrite && !selected.has(ecrite)) ecrite = undefined;
       if (atteinte && !selected.has(atteinte)) atteinte = undefined;
       if (!choisies.length) {
@@ -1123,7 +1129,7 @@
       panneauFlux = undefined;
       return;
     }
-    panneauFlux = { source: 'operation', id: op.id, titre: `${ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'} — ${op.label}` };
+    panneauFlux = { source: 'operation', id: op.id, titre: `${ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'} — ${shownLabel(op)}` };
   }
 
   function basculerFluxSelection(ids: string[]) {
@@ -1150,7 +1156,7 @@
 
   /** Une saisie reprise ne se supprime pas tant que la reprise tient (#306, point 9). */
   function remove(op: Operation) {
-    const question = op.origin === 'imported' ? `Supprimer « ${op.label} » ? (un réimport la fera revenir)` : `Supprimer « ${op.label} » ?`;
+    const question = op.origin === 'imported' ? `Supprimer « ${shownLabel(op)} » ? (un réimport la fera revenir)` : `Supprimer « ${shownLabel(op)} » ?`;
     if (supprimerOperations([op.id], question)) fermer();
   }
 </script>
@@ -1271,7 +1277,7 @@
   {#if fluxPropose && ordresProposes.has(op.id)}
     <!-- Un virement vers un compte où le budget demande un ordre : le panneau, ouvert d'avance (#457, points 1 et 11 ; #435). -->
     {#key op.id}
-      <PanneauFlux titre={`En faire votre ordre permanent — ${op.label}`} ids={[op.id]} {noms} ordre435={{ compte: accountName(ordresProposes.get(op.id)), anciens: plusAnciens(op) }} onenregistrer={ecrireFlux} />
+      <PanneauFlux titre={`En faire votre ordre permanent — ${shownLabel(op)}`} ids={[op.id]} {noms} ordre435={{ compte: accountName(ordresProposes.get(op.id)), anciens: plusAnciens(op) }} onenregistrer={ecrireFlux} />
     {/key}
   {:else if fluxPropose && panneauFlux?.source === 'operation' && panneauFlux.id === op.id}
     {#key panneauFlux}
@@ -1304,7 +1310,7 @@
     {#each distinctOperationsOf(app.ledger, op.id) as { pairId, operation: autre }, i (pairId)}
       {#if !i}<h3>Opérations différentes</h3>{/if}
       <div class="row paire-distincte">
-        <div class="label">{autre.label}<span class="sub">{shortDate(autre.date)} · {money(autre.amount)}</span></div>
+        <div class="label">{shownLabel(autre)}<span class="sub">{shortDate(autre.date)} · {money(autre.amount)}</span></div>
         <button class="btn small" type="button" onclick={() => app.applyPatch(withdrawDistinctPair(app.ledger, op.id, autre.id))}>Ne plus les dire différentes</button>
       </div>
     {/each}
@@ -1567,11 +1573,11 @@
       <p class="sub" style="margin-top:0">
         {#if d.occurrence}L’occurrence « {d.occurrence.flow?.name ?? '?'} » du {shortDate(d.occurrence.date)} est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.
         {:else if d.crossed}Ces opérations se rapprochent l’une l’autre : une seule compte, celle du {shortDate(d.operations.find((o) => o.id === d.crossed!.countedId)!.date)}, jusqu’à votre choix. Choisissez celle qui garde le rapprochement, et compte.
-        {:else}{d.entry!.origin === 'imported' ? 'L’opération importée' : 'La saisie'} « {d.entry!.label} » du {shortDate(d.entry!.date)}, {money(d.entry!.amount)}, est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.{/if}
+        {:else}{d.entry!.origin === 'imported' ? 'L’opération importée' : 'La saisie'} « {shownLabel(d.entry!)} » du {shortDate(d.entry!.date)}, {money(d.entry!.amount)}, est rapprochée par plusieurs opérations, qui comptent chacune pour leur montant : choisissez celle qui garde le rapprochement.{/if}
       </p>
       {#each d.operations as o (o.id)}
         <div class="row" style="align-items:center">
-          <span class="label"><strong>{o.label}</strong> <span class="small">{shortDate(o.date)} · {money(o.amount)}</span></span>
+          <span class="label"><strong>{shownLabel(o)}</strong> <span class="small">{shortDate(o.date)} · {money(o.amount)}</span></span>
           <button class="btn small" type="button" onclick={() => trancher(o.id)}>Garder celle-ci</button>
         </div>
       {/each}
@@ -1713,17 +1719,17 @@
     {@const props = proposals.get(op.id) ?? []}
     <div class="row" class:selectionnee={selected.has(op.id)} style="flex-wrap:wrap" data-operation={op.id} tabindex="-1">
       <!-- L'étiquette porte la cible : une case à cocher nue fait 13 px de côté, on la manque au doigt. -->
-      <label class="cocher" aria-label="Sélectionner l’opération {op.label}">
+      <label class="cocher" aria-label="Sélectionner l’opération {shownLabel(op)}">
         <input type="checkbox" checked={selected.has(op.id)} onchange={() => toggle(op.id)} />
       </label>
       <button class="label" style="text-align:left;border:0;background:none;padding:0;cursor:pointer;color:inherit;font:inherit" onclick={() => frapper(op.id)}>
         {#if lue.kind !== 'smoothing'}<span class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</span>{/if}
-        <strong>{op.label}</strong>
+        <strong class:renomme={bankLabelOf(op).bankLabel !== undefined}>{shownLabel(op)}</strong>
         <span class="sub">
           {shortDate(op.date)} · {accountName(op.accountId)} · <span class="pill {op.state === 'untreated' ? 'catchUp' : 'ok'}">{stateLabel(op.state)}</span>
           {#if op.oneOff} · ponctuelle{/if}
           {#if lue.kind !== 'entry'} · <span class="saisie-lue">{texteSaisie(lue)}</span>{:else if repriseText(op)} · {repriseText(op)}{/if}
-          {#if resumers.get(op.id)} · rapprochée de « {resumers.get(op.id)!.label} » du {shortDate(resumers.get(op.id)!.date)}, ne compte plus{/if}
+          {#if resumers.get(op.id)} · rapprochée de « {shownLabel(resumers.get(op.id)!)} » du {shortDate(resumers.get(op.id)!.date)}, ne compte plus{/if}
           {#if op.transferAccountId} · → {accountName(op.transferAccountId)}{/if}
           {#if lue.kind !== 'smoothing' && counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
           {#if sourceCategoryText(op) && !allocs.length} · banque : {sourceCategoryText(op)}{/if}
@@ -1817,16 +1823,29 @@
        ordinateur. Il n'est pas modal : la liste reste utilisable, et le focus n'y entre pas tout seul. -->
   <section class="panneau-selection" aria-label="Opérations sélectionnées" use:amarrer>
     <div class="panneau-tete">
-      {#if editingId}
-        <!-- La ligne coupe un long libellé à deux lignes (#993) : le panneau le montre en entier. -->
-        <p class="libelle-entier">{operationParId(editingId).label}</p>
-      {:else}
-        <p class="libelle-entier">{choisies.length} opérations sélectionnées{horsListe ? `, dont ${horsListe} hors de la liste` : ''}</p>
-      {/if}
+      <div class="panneau-nom">
+        {#if editingId}
+          <!-- La ligne coupe un long libellé à deux lignes (#993) : le panneau le montre en entier. -->
+          {@const op = operationParId(editingId)}
+          {@const banque = bankLabelOf(op).bankLabel}
+          <p class="libelle-entier">{shownLabel(op)}</p>
+          {#if banque !== undefined}<p class="small muted libelle-banque">Libellé de la banque : {banque}</p>{/if}
+        {:else}
+          <p class="libelle-entier">{choisies.length} opérations sélectionnées{horsListe ? `, dont ${horsListe} hors de la liste` : ''}</p>
+        {/if}
+      </div>
       <button class="btn small" type="button" onclick={fermerDepuisLePanneau}>Fermer</button>
+      <!-- Après « Fermer », premier bouton du panneau ; il se montre avant lui, près du nom. -->
+      {#if choix.label.offered}
+        <button class="btn small renommer" type="button" aria-expanded={renommage !== undefined} onclick={() => (renommage ??= editingId ? shownLabel(operationParId(editingId)) : '')}>Renommer</button>
+      {/if}
     </div>
     {#key editingId}
       <div class="panneau-corps">
+        <!-- Renommer (#1038) : le champ, fermé jusqu'au bouton de la tête, et le retour au libellé de la banque. -->
+        {#key cleDeSelection}
+          <Renommer ids={choisies} {choix} bind:texte={renommage} />
+        {/key}
         {#if editingId}
           {@render panneauDUneOperation(operationParId(editingId), choix)}
         {:else}

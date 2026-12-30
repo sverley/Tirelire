@@ -348,6 +348,8 @@ details.explication > p { margin: 0 0 8px; }
   .card.recherche > .affichage { grid-area: 2 / 2; }
   .card.recherche > .affichage > .sub { font-size: 13px; }
   .card.recherche > #autres-criteres { grid-area: 3 / 1 / 4 / -1; }
+  /* Sur grand écran, où la ligne d’un libellé tient sur une ligne, un libellé de l’utilisateur ne la rallonge pas (#1038). */
+  .row[data-operation] > button.label > strong.renomme { -webkit-line-clamp: 1; line-clamp: 1; word-break: break-all; }
 }
 /* Sur téléphone, la liste rend au texte de ses lignes un peu de la marge de la carte (#993, point 4). */
 @media (max-width: 640px) {
@@ -366,7 +368,10 @@ details.explication > p { margin: 0 0 8px; }
   .panneau-selection { max-height: min(50dvh, 100dvh - var(--entete-hauteur, 66px) - max(var(--bas-hauteur, 62px), var(--clavier-hauteur, 0px))); }
 }
 .panneau-tete { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line-strong); }
-.panneau-tete .libelle-entier { flex: 1; min-width: 0; max-height: 9em; overflow-y: auto; padding-top: 10px; font-size: 15px; line-height: 1.35; }
+.panneau-tete .renommer { order: -1; flex: none; }
+.panneau-tete .panneau-nom { order: -2; flex: 1; min-width: 0; max-height: 9em; overflow-y: auto; padding-top: 10px; font-size: 15px; line-height: 1.35; }
+/* Le libellé de la banque d'une opération renommée, sous son nom (#1038). */
+.panneau-tete .libelle-banque { margin: 0; overflow-wrap: anywhere; }
 .panneau-corps { flex: 1 1 auto; min-height: 0; overflow: hidden auto; overscroll-behavior: contain; padding: 10px 12px; }
 .panneau-corps > form.edit:not(.attached) { margin: 0; padding: 0; background: none; border-radius: 0; }
 .panneau-corps .actions > select.btn { max-width: 100%; }

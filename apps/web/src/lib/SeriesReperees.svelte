@@ -11,7 +11,7 @@
   arrêtée donne un flux clos à la date de fin que le cœur lui donne (`activeTo`, D50).
 -->
 <script lang="ts">
-  import { alive, nextOccurrence, readDetectedSeries, seriesKey, type DetectedSeries, type SeriesDeviation, type Id, type Patch, type PlannedFlow, type SeriesRhythm } from '@tirelire/core';
+  import { alive, nextOccurrence, readDetectedSeries, seriesKey, shownLabel, type DetectedSeries, type SeriesDeviation, type Id, type Patch, type PlannedFlow, type SeriesRhythm } from '@tirelire/core';
   import { app } from './state.svelte';
   import { money, periodicityLabel, shortDate } from './format';
   import { seriesEcartees, seriesProposees } from './seriesEcartees.svelte';
@@ -153,7 +153,7 @@
         <div class="operations-serie">
           {#each s.operations.slice(0, nb) as o (o.id)}
             <div class="row operation-serie">
-              <div class="label">{o.label}<span class="sub">{shortDate(o.date)}</span></div>
+              <div class="label">{shownLabel(o)}<span class="sub">{shortDate(o.date)}</span></div>
               <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
             </div>
           {/each}
