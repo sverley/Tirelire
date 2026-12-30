@@ -26,7 +26,9 @@ import { budgetPeriodContaining, previousPeriod, type Period } from './periods.j
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, surplusReading, transfersBack, type PlacementGap, type Plan, type PlanTransfer, type SurplusReading, type TransferAdvance } from './plan.js';
 import { returnsForPeriod } from './retours-echeance.js';
 import { hasBudget } from './lecture-budget.js';
-import { reviewProvisions, type BudgetLine, type CategoryReview, type ProvisionReview } from './review.js';
+import { ANY_DATE, isTirelireLine, reviewCategories, reviewedLines, reviewProvisions, unattachedByCategory, unclassifiedOperations, type BudgetLine, type CategoryReview, type ProvisionReview, type ToClassify } from './review.js';
+import { hasOtherNeed, spendingKnownUntil } from './contredits.js';
+import { durationPeriods } from './bilan-duree.js';
 import { withProposedSplits, type TransferSplit } from './virement-cumule.js';
 import { heaviestFirst, recurringAmount } from './version-besoin.js';
 import { enLecture } from './lecture-gardee.js';
@@ -358,6 +360,104 @@ export function situationFigures(
     outsideWindow: listFigure(s.outsideWindow.length),
     toConfirm: expectedFigure(s.toConfirm),
     standingOrders: { ...listFigure(occurrences.size), byState },
+  };
+}
+
+// ── Les dépenses de la période en cours (#1045) ───────────────────────────────────────────────
+
+/** Ce qu'une ligne a lu de la période en cours ; « il reste » et « dépassé » s'excluent, et aucun ne se dit quand rien ne se conclut. */
+export interface CurrentSpendingReading {
+  /** Le dépensé à ce jour, dépenses ponctuelles déduites ; négatif quand un remboursement l'emporte. */
+  spent: Cents;
+  /** Le ponctuel, que `spent` ne compte pas. */
+  oneOff: Cents;
+  /** Ce qui reste du montant jusqu'à la fin de la période. */
+  remaining?: Cents;
+  /** De combien le montant est dépassé. */
+  exceeded?: Cents;
+}
+
+export interface CurrentSpendingRow {
+  tirelireId: Id;
+  name: string;
+  /** Le montant par période de la ligne « Budget ». */
+  perPeriod: Cents;
+  /** Le jour jusqu'auquel les dépenses de la tirelire sont connues (D96) ; absent, aucune dépense n'est connue. */
+  knownUntil?: ISODate;
+  /** Absente quand les dépenses ne sont pas connues jusque dans la période : la ligne n'a pas de barre. */
+  reading?: CurrentSpendingReading;
+  /** Les dépenses de la période à rattacher à la tirelire, quand elles empêchent de dire ce qui reste. */
+  unattached?: { count: number; total: Cents };
+}
+
+export interface CurrentSpending {
+  /** La période en cours. */
+  period: Period;
+  today: ISODate;
+  rows: CurrentSpendingRow[];
+  /** Les dépenses de la période à classer, quand il y en a. */
+  toClassify?: ToClassify;
+  /** Le bout de l'échelle commune des barres : le plus grand des dépensés et des montants tracés. */
+  scale: Cents;
+  /** Le chiffre de la section (D110) : ses lignes, et les deux totaux de celles qui ont une barre ; null sans aucune. */
+  figure: ListFigure & { spent: Cents | null; budget: Cents | null };
+}
+
+/**
+ * Ce qui est dépensé, dans la période en cours, sur le montant que le budget donne à chaque tirelire qui n'a que
+ * des besoins récurrents (#1045). Les montants et l'ordre sont ceux des lignes « Budget » de « Ce qui a été
+ * dépensé » ; le jour jusqu'auquel les dépenses sont connues, celui du train de vie (D96). Rien sans budget,
+ * sans opération ou sans ligne.
+ */
+export function readCurrentSpending(ledger: Ledger, today: ISODate): CurrentSpending | undefined {
+  return enLecture(ledger, () => lireLaPeriodeEnCours(ledger, today));
+}
+
+function lireLaPeriodeEnCours(ledger: Ledger, today: ISODate): CurrentSpending | undefined {
+  if (!hasBudget(ledger) || alive(ledger.operations).length === 0) return undefined;
+  const periods = durationPeriods(ledger, today, { periods: DEFAULT_REVIEW_HORIZON });
+  const lue = periods.at(-1)!;
+  const idx = indexLedger(ledger);
+  const linked = alive(ledger.categories).filter((c) => c.tirelireId);
+  const attached = new Set<Id>();
+  for (const { line } of reviewedLines(idx, ANY_DATE)) if (line.tirelireId) attached.add(line.tirelireId);
+  const known = spendingKnownUntil(ledger, idx, lue, today);
+  const unclassified = unclassifiedOperations(idx, [lue], -1, today);
+  const unattached = unattachedByCategory(ledger, idx, [lue], today);
+
+  const rows = reviewCategories(ledger, periods, today)
+    .filter(isTirelireLine)
+    .flatMap((r): CurrentSpendingRow[] => {
+      const tirelire = idx.tireliresById.get(r.tirelireId!)!;
+      const siennes = linked.filter((c) => c.tirelireId === tirelire.id);
+      if (hasOtherNeed(idx.needsByTirelire.get(tirelire.id) ?? [], [lue], lue.start) || (!siennes.length && !attached.has(tirelire.id))) return [];
+      const perPeriod = r.target!;
+      const until = known(tirelire.id);
+      const row: CurrentSpendingRow = { tirelireId: tirelire.id, name: tirelire.name, perPeriod, ...(until ? { knownUntil: until } : {}) };
+      if (!until || until < lue.start) return [row];
+      const { spent: all, oneOff } = r.periods.at(-1)!;
+      const spent = all - oneOff;
+      const aRattacher = siennes.flatMap((c) => unattached.get(c.id) ?? []);
+      const exceeded = spent > perPeriod;
+      const conclut = !unclassified.length && !aRattacher.length;
+      row.reading = { spent, oneOff, ...(exceeded ? { exceeded: spent - perPeriod } : conclut ? { remaining: perPeriod - spent } : {}) };
+      if (!exceeded && aRattacher.length) row.unattached = { count: aRattacher.reduce((s, c) => s + c.count, 0), total: aRattacher.reduce((s, c) => s + c.total, 0) };
+      return [row];
+    });
+  if (rows.length === 0) return undefined;
+
+  const read = rows.filter((l) => l.reading);
+  return {
+    period: lue,
+    today,
+    rows,
+    ...(unclassified.length ? { toClassify: { count: unclassified.length, total: unclassified.reduce((s, x) => s - x.amount, 0) } } : {}),
+    scale: Math.max(0, ...read.flatMap((l) => [l.reading!.spent, l.perPeriod])),
+    figure: {
+      ...listFigure(rows.length, [], { withoutAmount: rows.length - read.length }),
+      spent: read.length ? read.reduce((s, l) => s + l.reading!.spent, 0) : null,
+      budget: read.length ? read.reduce((s, l) => s + l.perPeriod, 0) : null,
+    },
   };
 }
 

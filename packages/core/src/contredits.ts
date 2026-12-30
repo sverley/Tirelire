@@ -146,7 +146,7 @@ function endedPeriods(ledger: Ledger, lue: Period, count: number, skip = 0): Per
  * courant. Un compte suivi est connu jusqu'à sa dernière opération importée (`knownUntil`), un compte sans suivi
  * jusqu'à sa dernière saisie, un compte sans opération jamais.
  */
-function spendingKnownUntil(ledger: Ledger, idx: LedgerIndex, lue: Period, today: ISODate): (tirelireId: Id) => ISODate | undefined {
+export function spendingKnownUntil(ledger: Ledger, idx: LedgerIndex, lue: Period, today: ISODate): (tirelireId: Id) => ISODate | undefined {
   const start = endedPeriods(ledger, lue, FULL_CALIBRATION)[0]!.start;
   const payers = new Map<Id, { recent: Set<Id>; lastDate: ISODate; last: Set<Id> }>();
   for (const { op, line } of reviewedLines(idx, ANY_DATE, today)) {
@@ -177,7 +177,7 @@ function knownPeriods(ledger: Ledger, lue: Period, late: number): Period[] {
 }
 
 /** Des besoins d'un autre genre que récurrent, en vigueur à `from` ou pendant ces périodes (#574). */
-function hasOtherNeed(needs: Need[], read: Period[], from: ISODate): boolean {
+export function hasOtherNeed(needs: Need[], read: Period[], from: ISODate): boolean {
   const overlaps = (n: Need) => (!n.activeFrom || n.activeFrom <= read.at(-1)!.end) && (!n.activeTo || n.activeTo >= read[0]!.start);
   return needs.some((n) => n.kind !== 'recurring' && (needActive(n, from) || overlaps(n)));
 }
