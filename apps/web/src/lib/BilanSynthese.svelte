@@ -6,6 +6,7 @@
 <script lang="ts">
   import { money, moneyClass, shortDate } from './format';
   import SyntheseParPeriode from './graphiques/SyntheseParPeriode.svelte';
+  import type { Snippet } from 'svelte';
   import type { DurationTotals, Period, Totals } from '@tirelire/core';
 
   let {
@@ -13,9 +14,10 @@
     periods,
     attendLeClassement,
     onnonclasse,
-    dansUnBloc = false,
-  }: { totaux: DurationTotals; periods: Period[]; attendLeClassement: boolean; onnonclasse: (sign: 1 | -1) => void; /** Dans un bloc du rapport (#629), qui a déjà sa carte et dit sa durée. */ dansUnBloc?: boolean } = $props();
+    sousLesTotaux,
+  }: { totaux: DurationTotals; periods: Period[]; attendLeClassement: boolean; onnonclasse: (sign: 1 | -1) => void; /** Donné par un bloc du rapport (#629), qui a déjà sa carte : sa durée et son graphique, sous les totaux (D110). */ sousLesTotaux?: Snippet } = $props();
 
+  const dansUnBloc = $derived(!!sousLesTotaux);
   let detail = $state(false);
   const operations = (n: number) => `${n} opération${n > 1 ? 's' : ''}`;
   const lignes = (t: Totals) => [
@@ -33,7 +35,6 @@
 
 <div class:card={!dansUnBloc} data-synthese>
   {#if !dansUnBloc}<p class="small muted" style="margin:0 0 4px" data-duree>Du {shortDate(periods[0]!.start)} au {shortDate(periods.at(-1)!.end)} · {periods.length} période{periods.length > 1 ? 's' : ''}</p>{/if}
-  <!-- Le rapport montre déjà ce graphique au-dessus de la synthèse (#475, point 7). -->
   {#if !dansUnBloc && totaux.periods.length > 1}<SyntheseParPeriode periodes={totaux.periods} />{/if}
   {#each lignes(totaux.total) as l (l.cle)}
     <div class="row" data-ligne={l.cle}>
@@ -57,6 +58,7 @@
       <div class="row" data-ligne={l.cle}>{@render contenu()}</div>
     {/if}
   {/each}
+  {@render sousLesTotaux?.()}
   <div class="actions" style="margin:8px 0 0">
     <button class="btn small" type="button" aria-expanded={detail} onclick={() => (detail = !detail)}>{detail ? 'Masquer le détail par période' : 'Détail par période'}</button>
   </div>

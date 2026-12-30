@@ -4136,3 +4136,14 @@ deduplication des import depuis les fichiers ». La ligne de commande le fait la
 - **Un geste finit l'accord.** Toute page ou application peut fabriquer un tel lien : l'application vérifie que l'adresse répond à la
   demande en cours, nomme la banque, et n'envoie le code que si l'utilisateur choisit « Finir l'accord ». L'adresse n'est ni
   ouverte, ni gardée, ni remontrée.
+
+### D110 · Une liste longue se replie sous son nombre et son total
+
+Le porteur, le 29 décembre 2026 (#988) : « des rapports lisibles sur l'etat de ses tirelires et des comptes. […] Tout doit être simple ».
+
+- **Le chiffre d'abord.** Un bloc d'un rapport (D101), une section du Plan ou d'une lecture du Bilan montre d'abord son chiffre : le nombre de ses lignes et leur total. L'explication se déplie.
+- **Le repli.** Une liste de plus de cinq lignes se montre repliée sous son chiffre, et se déplie entière ; jusqu'à cinq, elle se montre. Un repli s'ouvre fermé. Rien de ce qui se lisait n'est retiré. Ce que le parcours simple fait franchir ne se replie pas (I4).
+- **Le total.** La somme des montants que les lignes montrent, chacune une fois. Une ligne sans montant n'y entre pas, et le chiffre dit combien il y en a. Des lignes de sens opposés donnent deux totaux, jamais leur seule différence.
+- **Le groupe.** Des lignes qui se traitent ensemble se regroupent par ce qui les rend traitables d'un geste : les virements entre comptes à confirmer, par couple de comptes et par sens. Le geste d'un groupe mène où il se fait (D101, I10).
+- **Le cœur compte.** Les nombres, les totaux et les groupes se lisent au cœur (D89), donc par la ligne de commande (I12).
+- **Une seule valeur.** Le seuil est le même partout où une liste se replie (D78, principe 13).

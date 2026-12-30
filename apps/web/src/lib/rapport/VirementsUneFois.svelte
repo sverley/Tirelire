@@ -4,6 +4,7 @@
   import { app } from '../state.svelte';
   import { money, shortDate } from '../format';
   import type { PropsDuBloc } from './affichages';
+  import ListeDuBloc from './ListeDuBloc.svelte';
 
   let { bloc, gestes }: PropsDuBloc<'oneOffTransfers'> = $props();
   const compte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name ?? 'compte principal';
@@ -21,15 +22,17 @@
   };
 </script>
 
-{#each bloc.values.transfers as t, i (i)}
-  <div class="row" data-virement={t.kind}>
-    <div class="label" style="min-width:0;overflow-wrap:anywhere">
-      <strong>{compte(t.fromAccountId)} → {compte(t.toAccountId)}</strong>
-      <span class="sub">{POURQUOI[t.kind]}{t.date ? ` · « ${t.label} » du ${shortDate(t.date)}` : ''}{tirelire(t.tirelireId) ? ` · ${tirelire(t.tirelireId)}` : ''}</span>
-      {#if t.before}<span class="sub" class:neg={t.late}>avant le {shortDate(t.before)}{t.late ? ', en retard' : ''}</span>{/if}
-      {#if t.status === 'watch' && t.kind !== 'waitingSplit' && t.kind !== 'advance'}<span class="sub">petit écart, à surveiller</span>{/if}
+<ListeDuBloc {bloc} noms={['virement', 'virements']} compte={['virement à faire', 'virements à faire']}>
+  {#each bloc.values.transfers as t, i (i)}
+    <div class="row" data-virement={t.kind}>
+      <div class="label" style="min-width:0;overflow-wrap:anywhere">
+        <strong>{compte(t.fromAccountId)} → {compte(t.toAccountId)}</strong>
+        <span class="sub">{POURQUOI[t.kind]}{t.date ? ` · « ${t.label} » du ${shortDate(t.date)}` : ''}{tirelire(t.tirelireId) ? ` · ${tirelire(t.tirelireId)}` : ''}</span>
+        {#if t.before}<span class="sub" class:neg={t.late}>avant le {shortDate(t.before)}{t.late ? ', en retard' : ''}</span>{/if}
+        {#if t.status === 'watch' && t.kind !== 'waitingSplit' && t.kind !== 'advance'}<span class="sub">petit écart, à surveiller</span>{/if}
+      </div>
+      <div class="num">{money(t.amount)}</div>
     </div>
-    <div class="num">{money(t.amount)}</div>
-  </div>
-{/each}
+  {/each}
+</ListeDuBloc>
 <div class="actions"><button class="btn small" type="button" onclick={gestes.aAjuster}>Ouvrir « À ajuster »</button></div>
