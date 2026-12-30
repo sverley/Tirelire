@@ -448,7 +448,8 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
 - **Harnais** · `apps/web/test/fichiers-chiffres-905-harnais.test.ts` — « [niveau 0] I7 · #905 · tout ce que l’application enregistre est chiffré » :
   la copie de Réglages, celle d'avant la reprise du format 11, les données d'un format refusé et le brouillon de l'assistant sortent
   fermés par le code, par la passkey et par la clé du jeu, sans laisser lire une donnée, un code ni une clé, et sans requête ; si rien ne peut
-  les fermer, rien ne sort ni ne se date (D107, #905).
+  les fermer, rien ne sort ni ne se date (D107, #905). Une exception, que ce harnais ne garde pas : le fichier des automatismes, qui sort en
+  clair une fois l'avertissement confirmé (D107, amendement #1014).
   Témoin rouge : « témoin rouge · un fichier enregistré en clair »
 - **Harnais** · `apps/web/test/verrouiller-906-harnais.test.ts` — « [niveau 0] I7 · #906 · verrouillée, rien ne se lit ni ne se fait sans la passkey ou le code » et
   « [niveau 0] I7 · #906 · la protection refaite, les anciens n’ouvrent plus » : le délai écoulé, l'heure reculée ou sur demande, la page cache

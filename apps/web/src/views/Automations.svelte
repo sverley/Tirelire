@@ -8,8 +8,9 @@
   import { app } from '../lib/state.svelte';
   import AutomatismesProposes from '../lib/AutomatismesProposes.svelte';
   import OperationsReclassees from '../lib/OperationsReclassees.svelte';
+  import { enregistrerLesAutomatismes } from '../lib/fichierChiffre';
   import { money, shortDate } from '../lib/format';
-  import { moveAutomation, readAutomations, removeAutomation, type Ledger, type OperationReclassee } from '@tirelire/core';
+  import { moveAutomation, readAutomations, removeAutomation, todayISO, type Ledger, type OperationReclassee } from '@tirelire/core';
 
   const automatismes = $derived(readAutomations($state.snapshot(app.ledger) as Ledger));
 
@@ -49,6 +50,22 @@
     ouvertes = vu === undefined ? { ...ouvertes, [id]: TRANCHE } : autres;
   }
 
+  /** « Exporter les automatismes » (#1014) : d'un appareil protégé, l'avertissement se confirme à chaque fois avant que le fichier sorte en clair. */
+  let avertissement = $state(false);
+  let compteRendu = $state('');
+  let exportRefuse = $state('');
+  async function exporter(averti: boolean) {
+    compteRendu = exportRefuse = '';
+    avertissement = !averti && !app.sansChiffrement;
+    if (avertissement) return;
+    try {
+      const nom = await enregistrerLesAutomatismes($state.snapshot(app.ledger) as Ledger, todayISO(), averti);
+      compteRendu = `Automatismes enregistrés sur cet appareil : ${nom}. Il n’est pas chiffré.`;
+    } catch {
+      exportRefuse = 'Le fichier des automatismes n’a pas pu être enregistré sur cet appareil.';
+    }
+  }
+
   /** Le panneau s'ouvre sous l'automatisme : le clavier et le lecteur d'écran y vont. */
   const prendreLeFocus = (e: HTMLElement) => e.focus();
   const s = (n: number) => (n > 1 ? 's' : '');
@@ -68,6 +85,24 @@
 <h1>Automatismes</h1>
 <AutomatismesProposes />
 <p class="muted small">Rejoués sur les opérations non verrouillées. Quand deux automatismes posent la même chose sur une opération, celui du haut de la liste (rang 1) l’emporte. On les crée depuis l’écran Opérations : on cherche, on ajoute des actions, on enregistre.</p>
+<div class="fichier">
+  <p class="small">Le fichier des automatismes les porte tous, dans leur rang. Repris, il remplace tous les automatismes, après vous avoir montré ce qui change.</p>
+  <div class="actions">
+    {#if automatismes.length}<button class="btn small" type="button" onclick={() => exporter(false)}>Exporter les automatismes</button>{/if}
+    <a class="btn small" href="#top" onclick={(e) => { e.preventDefault(); app.go('importBudget'); }}>Importer des automatismes</a>
+  </div>
+  {#if avertissement && automatismes.length}
+    <div class="panneau" role="group" aria-label="Exporter les automatismes en clair" tabindex="-1" use:prendreLeFocus>
+      <p>Ce fichier ne sera pas chiffré. Qui l’ouvre y lit vos automatismes : leurs noms, leurs motifs de libellé, qui peuvent dire où vous achetez, leurs montants et leurs dates, et les identifiants de vos comptes, catégories et tirelires. Il ne porte ni opération, ni solde.</p>
+      <div class="actions">
+        <button class="btn" type="button" onclick={() => exporter(true)}>Enregistrer en clair</button>
+        <button class="btn" type="button" onclick={() => (avertissement = false)}>Annuler</button>
+      </div>
+    </div>
+  {/if}
+  {#if compteRendu}<p class="small" role="status">{compteRendu}</p>{/if}
+  {#if exportRefuse}<p class="err" role="alert">{exportRefuse}</p>{/if}
+</div>
 <div class="card">
   {#each automatismes as a (a.automation.id)}
     {@const id = a.automation.id}
@@ -148,6 +183,8 @@
 </div>
 
 <style>
+  .fichier { margin: 0 0 12px; overflow-wrap: anywhere; }
+  .fichier > p { margin: 0 0 6px; }
   .automatisme { border-bottom: 1px solid var(--line); padding: 4px 0 8px; overflow-wrap: anywhere; }
   .automatisme:last-child { border-bottom: 0; }
   .automatisme > .row { border-bottom: 0; }

@@ -17,7 +17,8 @@ l'application ne lit pas est refusée en le disant. Chaque version du format a s
 
 Un budget peut aussi être enveloppé : enregistré par l'application, sur un appareil protégé, dans un fichier chiffré, `.tirelire` (D107). Son format
 n'en change pas, ni sa version : l'enveloppe a la sienne, et ce qu'elle porte est ce que décrit ce document, octet pour octet.
-En clair, il se reprend toujours.
+En clair, il se reprend toujours. Le budget réduit à `automations`, que l'écran Automatismes enregistre, sort, lui, en clair même
+d'un appareil protégé (D107, amendement #1014).
 
 ## Forme générale
 
@@ -254,6 +255,9 @@ opérations que la sélection retient. **L'ordre de la liste est leur rang** (D2
 rang 1, et l'emporte, champ par champ, quand plusieurs retiennent la même opération. La clé `rank` du
 fichier SQLite ne s'écrit pas ici, et y est refusée comme une colonne inconnue. Un motif de libellé peut
 dire où l'on achète : le fichier le porte en clair.
+
+L'écran Automatismes (« Exporter les automatismes ») et la ligne de commande (`exporter-automatismes`) enregistrent le budget réduit
+à cette partie : `format`, `version` et `automations`, sans autre clé. Repris, il remplace tous les automatismes (#1014).
 
 | Colonne | Obligatoire | Forme et sens |
 | --- | --- | --- |
