@@ -1,6 +1,6 @@
 /**
- * Tests du codeur de #1045 : « Dépenses de la période en cours » au cœur et par la ligne de commande, sur le fichier
- * inventé du point 14 et sur l'exemple.
+ * Harnais d'audit de #1045 (3/4), au cœur et par la ligne de commande : ce que chaque ligne de « Dépenses de la période en
+ * cours » sait et conclut, sur le fichier inventé du point 14 et sur l'exemple. L'écran : `apps/web/test/…-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,6 +21,8 @@ import {
   readCurrentSpending,
   readDurationTotals,
   type Ledger,
+  type Need,
+  type Operation,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
 import { NOM_LONG, enCours1045 } from './depenses-periode-1045-donnees.js';
@@ -33,7 +35,7 @@ const budget = (l: Ledger, jour: string) => {
   return readBudgetComparison(l, periods, periods.length, jour).lines.filter((x) => isTirelireLine(x.review));
 };
 
-describe('[niveau 4] #1045 · les lignes au cœur', () => {
+describe('[niveau 2] #1045 · les lignes au cœur', () => {
   it('2 — une ligne par tirelire aux seuls besoins récurrents, reliée ou rattachée, dans l’ordre des lignes « Budget »', () => {
     const l = enCours1045();
     const ids = readCurrentSpending(l, JOUR)!.rows.map((r) => r.tirelireId);
@@ -53,6 +55,17 @@ describe('[niveau 4] #1045 · les lignes au cœur', () => {
     expect(ligne(l, 'loisirs')!.reading).not.toHaveProperty('remaining');
     expect(ligne(l, 'jardin')).toEqual({ tirelireId: 'jardin', name: 'Jardin', perPeriod: 6000, knownUntil: '2026-08-20' });
     expect(ligne(l, 'transport')!.knownUntil).toBe('2026-09-05');
+  });
+
+  it('2 et 3 — un besoin qui ne recouvre qu’un jour de la période compte ; sans opération sur le compte principal, « K » manque', () => {
+    const l = enCours1045();
+    l.needs.push({ id: 'b-x', tirelireId: 'courses', kind: 'dueDate', amount: 100, periodicity: { interval: 12, unit: 'month', anchorDate: '2027-01-01' }, priority: 10, activeFrom: '2026-09-30' } as Need);
+    expect(ligne(l, 'courses')).toBeUndefined();
+    // Toutes les dépenses payées ailleurs : une tirelire qui n'en a jamais eu lit le compte principal, qui n'en a aucune.
+    const m = enCours1045();
+    m.categories.push({ id: 'c-rien', name: 'Divers', nature: 'expense', tirelireId: 'rien' });
+    for (const o of m.operations) o.accountId = 'vieux';
+    expect(ligne(m, 'rien')).toEqual({ tirelireId: 'rien', name: 'Rien encore', perPeriod: 3000 });
   });
 
   it('5 — une dépense à classer tait « il reste », pas « dépassé »', () => {
@@ -93,6 +106,14 @@ describe('[niveau 4] #1045 · les lignes au cœur', () => {
     const train = readAlerts(l, { today: JOUR }, ['lifestyle']).find((a) => a.tirelireId === 'train')!;
     const r = ligne(l, 'train')!;
     expect(train.current).toMatchObject({ spent: r.reading!.spent, knownUntil: r.knownUntil, remaining: r.reading!.remaining });
+
+    // La même, dépassée : « la dotation est dépassée de » et « budget dépassé de » disent le même montant.
+    const id = `op-${l.operations.length}`;
+    l.operations.push({ id, accountId: 'acc-principal', origin: 'imported', date: '2026-09-19', label: id, normalizedLabel: id, amount: -15000, state: 'untreated' } as Operation);
+    l.subOperations.push({ id: `s-${id}`, operationId: id, share: { kind: 'variable' }, categoryId: 'c-train', tirelireId: 'train' });
+    const apres = ligne(l, 'train')!;
+    expect(apres.reading!.exceeded).toBe(7000);
+    expect(readAlerts(l, { today: JOUR }, ['lifestyle']).find((x) => x.tirelireId === 'train')!.current).toMatchObject({ spent: apres.reading!.spent, knownUntil: apres.knownUntil, remaining: -7000 });
   });
 
   it('13 — sans budget, sans opération ou sans ligne, rien', () => {

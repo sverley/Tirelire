@@ -1,6 +1,6 @@
 /**
- * Tests du codeur de #1045, points 11 (contraste) et 12 : la section « Dépenses de la période en cours » à 320 et 375 px,
- * en clair et en sombre, sur l'exemple et sur le fichier inventé.
+ * Harnais d'audit de #1045 (4/4), dans le navigateur (C9) : la section à 320 et 375 px, en clair et en sombre, sur
+ * l'exemple et sur le fichier inventé (point 12), et le contraste de la barre et du trait (point 11).
  */
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,7 +17,7 @@ const SQL = await initSqlJs();
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 async function fichierInvente(site: Site, largeur: number): Promise<Page> {
-  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'codeur-1045' });
+  const store = await LedgerStore.create({ sqlJs: SQL, siteId: 'audit-1045' });
   const l = enCours1045({ aClasser: true });
   for (const [k, v] of Object.entries(l.settings)) if (k !== 'siteId') store.setSetting(k as never, v as never);
   for (const clé of LEDGER_KEYS) for (const r of l[clé]) store.upsert(clé, r as never);
@@ -74,7 +74,7 @@ function lireLaSection() {
   };
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #1045 · 11 et 12 — la section sur un téléphone', () => {
+describe.skipIf(!navigateur)('[niveau 3] C9 · #1045 · 11 et 12 — la section sur un téléphone', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();

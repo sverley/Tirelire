@@ -885,6 +885,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   les courbes des détails d’« Où j’en suis », leurs chiffres en texte et les points qu’elles dessinent, réels puis prévus, sont ceux que rend
   la commande `situation` sur le même fichier, à la même date, pour chaque période ; ni l’écran ni la commande n’écrivent (D89, I10, #1044).
   Témoin rouge : « témoin rouge · une commande dont un point prévu a un centime de plus que la courbe »
+- **Harnais** · `apps/web/test/depenses-periode-1045-harnais.test.ts` — « [niveau 1] I12 · #1045 · les dépenses de la période en cours sont celles de la commande situation » :
+  les lignes, leurs phrases, leurs barres et leur trait, le chiffre et ce qui reste à classer d’« Où j’en suis » sont ceux que rend la commande
+  `situation` sur le même fichier, à la même date, pour chaque période ; ni l’écran ni la commande n’écrivent (D89, I10, #1045).
+  Témoin rouge : « témoin rouge · une commande dont une ligne a un centime dépensé de plus que l’écran »
 - **Harnais** · `apps/web/test/exporter-automatismes-1014-harnais.test.ts` — « [niveau 1] I12 · #1014 · le fichier de l’écran est celui de la commande `exporter-automatismes` » :
   d'un appareil protégé comme d'un appareil sans chiffrement, octet pour octet (#1014).
   Témoin rouge : « témoin rouge · la commande qui rend le budget entier »
