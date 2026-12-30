@@ -185,6 +185,19 @@
    */
   let repriseLigne = $state<{ id: string; titre: string } | undefined>(undefined);
 
+  /**
+   * L'opération cochée seule, dans la liste ou hors d'elle : sa ligne seule porte le geste de rapprochement
+   * (#993, point 1) ; à plusieurs, « Actions sur … » l'offre pour toutes (#445, point 6).
+   */
+  const cocheeSeule = $derived.by(() => {
+    const vivantes = [...selected].filter((id) => app.ledger.operations.some((o) => o.id === id && !o.deletedAt));
+    return vivantes.length === 1 ? vivantes[0] : undefined;
+  });
+  // La ligne décochée, ou une seconde cochée : le panneau ouvert sous elle se referme avec son bouton.
+  $effect(() => {
+    if (repriseLigne && repriseLigne.id !== cocheeSeule) repriseLigne = undefined;
+  });
+
   const accounts = $derived(alive(app.ledger.accounts));
   /** Les tirelires vivantes ; sans aucune, l'écran n'en propose pas le choix (U5, #39). */
   const tirelires = $derived(alive(app.ledger.tirelires));
@@ -349,7 +362,7 @@
     if (editingId !== undefined && g.lignes.includes(editingId)) editingId = undefined;
   }
 
-  /** Les opérations dont la ligne porte le geste « Reprendre une occurrence » (#445, point 5) ; dans un projet sans flux, aucune (U5). */
+  /** Les opérations à qui le geste « Rapprocher d’une opération prévue » s'offre sur leur ligne cochée (#445, point 5) ; dans un projet sans flux, aucune (U5). */
   const avecGeste = $derived(operationsOfferedAFlow(app.ledger));
   /**
    * Les opérations sur lesquelles l'utilisateur vient d'agir sans quitter l'écran — désignées à la main
@@ -1241,7 +1254,7 @@
      comme sans opération, à côté du bloc `data-sans-operation`. -->
 <div class="card entrees-historique" style="padding:0;margin-top:8px">
   {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes tiers, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: `Ce qui classe vos opérations : les relire, en supprimer${nbProposes ? ` · ${nbProposes} automatisme${nbProposes > 1 ? 's' : ''} proposé${nbProposes > 1 ? 's' : ''}` : ''}` }] as e (e.vue)}
-    <button class="row" style="width:100%;min-height:44px;border:0;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit;padding:12px 16px" onclick={() => app.go(e.vue)}>
+    <button class="row" style="width:100%;min-height:44px;border-width:0 0 1px;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit" onclick={() => app.go(e.vue)}>
       <div class="label"><strong>{e.nom}</strong><span class="sub">{e.dit}</span></div>
       <div class="muted">›</div>
     </button>
@@ -1271,7 +1284,7 @@
   </div>
 {/if}
 
-<div class="card" style="margin-top:8px">
+<div class="card recherche" style="margin-top:8px">
   <div class="row">
     <button class="label" style="text-align:left;border:0;background:none;padding:0;cursor:pointer;color:inherit;font:inherit" onclick={() => (searchOpen = !searchOpen)}>
       <strong>Recherche</strong>
@@ -1280,7 +1293,7 @@
     <span class="num">{searchOpen ? '▾' : '▸'}</span>
   </div>
   {#if searchOpen}
-    <div class="grid">
+    <div class="grid recherche-libelle">
       <label class="f">Libellé contient
         <input bind:value={sel.labelPattern} placeholder="SUPERMARCHE" />
       </label>
@@ -1298,7 +1311,7 @@
       <label class="f">Date du <input type="date" bind:value={sel.dateFrom} /></label>
       <label class="f">au <input type="date" bind:value={sel.dateTo} /></label>
     </div>
-    <div class="actions" style="margin:6px 0 0">
+    <div class="actions recherche-gestes" style="margin:6px 0 0">
       {#if !autresRemplis}
         <button class="btn small" type="button" aria-expanded={autresMontres} aria-controls="autres-criteres" onclick={() => (autresOuverts = !autresOuverts)}>Expression régulière, compte, montants, dates</button>
       {/if}
@@ -1306,16 +1319,18 @@
       {#if sel.labelPattern || autresRemplis}<button class="btn small" onclick={resetSearch}>Effacer</button>{/if}
       {#if selected.size}<button class="btn small" onclick={guessFilter}>Deviner d’après la sélection</button>{/if}
     </div>
-    <div class="sub" style="margin-top:6px">Affichage seulement, jamais enregistré dans un automatisme :</div>
-    <div class="actions" style="margin:4px 0 0">
-      <select bind:value={filter} class="btn">
-        <option value="untreated">Non traitées</option>
-        <option value="all">Toutes</option>
-        <option value="reconciled">Classées automatiquement</option>
-        <option value="locked">Verrouillées</option>
-        <option value="transfer">Virements internes</option>
-      </select>
-      <label class="btn" style="display:flex;gap:6px;align-items:center"><input type="checkbox" bind:checked={periodOnly} /> {period.label}</label>
+    <div class="affichage">
+      <div class="sub" style="margin-top:6px">Affichage seulement, jamais enregistré dans un automatisme :</div>
+      <div class="actions" style="margin:4px 0 0">
+        <select bind:value={filter} class="btn">
+          <option value="untreated">Non traitées</option>
+          <option value="all">Toutes</option>
+          <option value="reconciled">Classées automatiquement</option>
+          <option value="locked">Verrouillées</option>
+          <option value="transfer">Virements internes</option>
+        </select>
+        <label class="btn" style="display:flex;gap:6px;align-items:center"><input type="checkbox" bind:checked={periodOnly} /> {period.label}</label>
+      </div>
     </div>
   {/if}
 </div>
@@ -1534,7 +1549,7 @@
 
 {#if refusGroupe && !demandeGroupe}<div class="card"><div class="err">{refusGroupe}</div></div>{/if}
 
-<div class="card">
+<div class="card liste-operations">
   {#each entrees as entree ('groupe' in entree ? `groupe:${entree.groupe.key}` : entree.op.id)}
     {#if 'groupe' in entree}
       {@render ligneGroupe(entree.groupe)}
@@ -1550,6 +1565,7 @@
         <input type="checkbox" checked={selected.has(op.id)} onchange={() => toggle(op.id)} />
       </label>
       <button class="label" style="text-align:left;border:0;background:none;padding:0;cursor:pointer;color:inherit;font:inherit" onclick={() => (editingId === op.id ? (editingId = undefined) : startEdit(op))}>
+        {#if lue.kind !== 'smoothing'}<span class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</span>{/if}
         <strong>{op.label}</strong>
         <span class="sub">
           {shortDate(op.date)} · {accountName(op.accountId)} · <span class="pill {op.state === 'untreated' ? 'catchUp' : 'ok'}">{stateLabel(op.state)}</span>
@@ -1590,7 +1606,6 @@
           {/each}
         {/if}
       </button>
-      {#if lue.kind !== 'smoothing'}<div class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</div>{/if}
       {#each repartitionsEnDoute.get(op.id)?.sides ?? [] as c (c.operationId)}
         <!-- Deux répartitions décidées pour un même virement (#857, point 12) : un geste par répartition. -->
         <button class="btn small garder-repartition" type="button" style="max-width:100%;white-space:normal;overflow-wrap:anywhere" onclick={() => garderRepartition(repartitionsEnDoute.get(op.id)!, c.operationId)}>{c.operationId === op.id ? 'Garder celle-ci' : 'Garder l’autre'} : {c.text}</button>
@@ -1621,8 +1636,8 @@
         {/if}
         <button class="btn small operations-differentes" type="button" onclick={() => operationsDifferentes(p)}>Deux opérations différentes</button>
       {/if}
-      {#if avecGeste.has(op.id)}
-        <!-- Le geste de la ligne (#445, point 5) : à part du bouton de la ligne, qui ouvre toujours l'opération. -->
+      {#if cocheeSeule === op.id && avecGeste.has(op.id)}
+        <!-- Le geste de la ligne (#445, point 5), sur la ligne cochée seule (#993) : à part du bouton de la ligne, qui ouvre toujours l'opération. -->
         <button class="btn small reprendre-occurrence" type="button" aria-expanded={repriseLigne?.id === op.id} onclick={() => basculerRepriseLigne(op)}>Rapprocher d’une opération prévue</button>
       {/if}
 
@@ -1667,6 +1682,8 @@
           {/key}
         {/if}
         <form class="edit" style="width:100%" onsubmit={(e) => { e.preventDefault(); save(op); }}>
+          <!-- La ligne coupe un long libellé à deux lignes (#993) : l'opération ouverte le montre en entier. -->
+          <p class="libelle-entier">{op.label}</p>
           {#if op.details}<p class="small muted">{op.details}</p>{/if}
           {#if (props.length && op.state !== 'locked') || fluxOffert}
             <div class="actions" style="margin:0">
