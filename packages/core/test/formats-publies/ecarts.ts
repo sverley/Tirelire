@@ -3,7 +3,9 @@
  * (#821). Les chiffres d'alors ne se réécrivent pas ; l'écart s'inscrit ici, tel que le test le nomme, avec l'issue qui l'a
  * voulu. Un écart inscrit qui ne se constate plus se retire.
  */
+import budget11 from './budget-11/lectures.json' with { type: 'json' };
 import reference from './fichier-17/lectures.json' with { type: 'json' };
+import { differences } from './lectures.js';
 
 export interface Ecart {
   /** La référence, par son dossier. */
@@ -50,7 +52,36 @@ const ENERGIE: Array<[string, unknown, unknown]> = [
   ['options[1].label', "Refuser", "À Énergie, je vais les virer"],
 ];
 
+// #1028 : le rapport a trois parties, et le Rapport général comme « Gestion immobilière » (donc le modèle qui le suit) rangent
+// leurs blocs partie par partie. Rien d’autre ne change : l’écart de chaque rapport est celui de sa référence à la même,
+// parties renommées et blocs rangés.
+const PARTIE: Record<string, string> = { standingTransfers: 'toDo', oneOffTransfers: 'toDo', transfersToConfirm: 'toDo', missingFlows: 'toDo', adjustments: 'toAdjust' };
+const ORDRE: Record<string, string[]> = {
+  general: ['incomeSplit', 'upcomingDueDates', 'goalProgress', 'durationTotals', 'tirelireTransfers', 'regularTransfers', 'categorySpending', 'budgetComparison', 'standingTransfers', 'oneOffTransfers', 'transfersToConfirm', 'missingFlows', 'adjustments'],
+  rental: ['durationTotals', 'categorySpending', 'budgetComparison', 'upcomingDueDates', 'missingFlows', 'standingTransfers', 'oneOffTransfers', 'adjustments'],
+};
+interface Bloc {
+  block: string;
+  part?: string;
+}
+interface Rapport {
+  pattern: { id: string; blocks: Bloc[] };
+  origin?: { follows?: string };
+  blocks: Bloc[];
+  headline?: unknown;
+}
+const de1028 = ([nom, donnees]: [string, unknown]): Ecart[] =>
+  Object.entries((donnees as { lectures: Record<string, { rendu: unknown }> }).lectures).flatMap(([lecture, { rendu }]) => {
+    const r = rendu as Rapport;
+    if (!r.headline) return [];
+    const ordre = ORDRE[r.origin?.follows ?? r.pattern.id];
+    const range = (blocs: Bloc[]) => (ordre ? [...blocs].sort((a, b) => ordre.indexOf(a.block) - ordre.indexOf(b.block)) : blocs);
+    const apres = { ...r, pattern: { ...r.pattern, blocks: range(r.pattern.blocks) }, blocks: range(r.blocks).map((b) => ({ ...b, part: PARTIE[b.block] ?? 'observed' })) };
+    return differences(r, apres).map((d) => ({ reference: nom, lecture, ...d, issue: '#1028' }));
+  });
+
 export const ECARTS: readonly Ecart[] = [
+  ...Object.entries({ 'fichier-17': reference, 'budget-11': budget11 }).flatMap(de1028),
   ...ENERGIE.flatMap(([ou, avant, apres]) => [de930('alertes', `alerts[5].${ou}`, avant, apres), de930('rapport general', `blocks[11].values.proposals[0].${ou}`, avant, apres)]),
   de930('alertes', 'alerts (nombre)', 30, 29),
   de930('alertes', 'alerts[6]', alors('alertes', 'alerts', 6), undefined),

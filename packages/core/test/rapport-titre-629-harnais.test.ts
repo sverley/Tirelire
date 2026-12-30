@@ -25,7 +25,7 @@ describe('[niveau 2] #629 · l’essentiel du rapport, au cœur (points 2 et 3)'
     expect(lire(l, blocs).headline).toMatchObject({ state: 'nothingKnown', missing: [{ reason: 'unknownBalance', accountId: 'livret' }] });
   });
   it('sans budget, ou vide, rien n’est dit en place', () => {
-    expect(lire(emptyLedger()).headline).toEqual({ state: 'nothingKnown', blocks: [], missing: [] });
+    expect(lire(emptyLedger()).headline).toEqual({ state: 'nothingKnown', blocks: [], toDo: 0, toAdjust: 0, missing: [] });
     const l = { ...comptes(), operations: foyer().operations.filter((o) => o.id === 'loyer-05') };
     expect(lire(l, [{ block: 'durationTotals' }]).headline).toMatchObject({ state: 'nothingKnown', missing: [{ reason: 'completePeriods' }] });
   });
