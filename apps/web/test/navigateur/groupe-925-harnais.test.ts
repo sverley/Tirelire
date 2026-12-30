@@ -20,6 +20,8 @@ const pause = (ms: number) => new Promise((f) => setTimeout(f, ms));
 
 async function synchronisation(page: Page): Promise<void> {
   await allerÀ(page, 'Plus');
+  // La barre du bas paraît pendant « Ouverture de la base… » : l'écran Plus peut tarder à montrer le bouton (#1035).
+  await page.waitForFunction(() => [...document.querySelectorAll('button')].some((b) => b.textContent?.includes('Synchronisation') && b.checkVisibility()), { timeout: 15_000, polling: 50 });
   expect(await cliquer(page, 'Synchronisation')).toBe(true);
 }
 async function nommer(page: Page, nom: string): Promise<void> {
