@@ -975,6 +975,8 @@ su écrire le filtre : elle propose un filtre, qui reste modifiable avant d'êtr
 
 Amendé le 30 décembre 2026 (#1024) : les lignes cochées ont leur panneau (D97), qui leur applique l'action ; le bloc d'action de la recherche vise ce que la recherche retourne, et ne s'offre pas tant qu'une ligne est cochée. Tout cocher mène, par ce panneau, à tout ce que le filtre retourne.
 
+Amendé le 30 décembre 2026 (#1018) : le filtre que proposent des lignes cochées est l'automatisme qui les réunit (D26, amendement #1023), et l'écran n'en devine pas d'autre. Il se lit en clair dans leur panneau (D97) dès qu'elles sont plusieurs, avec les autres opérations présentes qu'il retient ; quand aucun ne les réunit, rien n'est proposé. Une case le garde tel quel, avec l'action appliquée ; « Chercher ces opérations » le porte dans la recherche, où il reste modifiable avant d'être enregistré (D39).
+
 ### D37 · Dépôt du site par lftp, sans supprimer ce qui vit sur le serveur
 
 Le dépôt sur l'hébergement (D35) se fait avec `lftp` dans `apps/hebergement/deposer.sh`, appelé
