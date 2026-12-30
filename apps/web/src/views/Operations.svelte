@@ -16,7 +16,7 @@
   import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
   import Renommer from '../lib/Renommer.svelte';
   import { GestesGroupes } from '../lib/gestesGroupes.svelte';
-  import { classementDit as enMots, stateLabel } from '../lib/operationsEnMots';
+  import { automatismeDit, classementDit as enMots, stateLabel } from '../lib/operationsEnMots';
   import { amarrer, montrerHorsDuPanneau } from '../lib/panneauFixe';
   import { texteSaisie } from '../lib/saisieLue';
   import {
@@ -44,7 +44,6 @@
     type TransferRepartitionDoubtAlert,
     subOperationAmount,
     type AutomationSelection,
-    inferSelection,
     unlock,
     type SubOperationDraft,
     type MatchProposal,
@@ -528,7 +527,7 @@
     const autres = r.others.length;
     saved = [
       demande.automatismeSeul ? '' : `${n} opération${n > 1 ? 's classées' : ' classée'} dans « ${categorie} ».`,
-      r.automation ? `Automatisme enregistré : ${r.automation.says}.${autres ? ` Il a classé ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}` : '',
+      r.automation ? automatismeDit(r.automation.says, autres) : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -992,25 +991,31 @@
     bulkOpen = false;
   }
 
-  /** Chemin inverse (D26) : à partir des lignes cochées, remplir les champs de recherche. */
-  function guessFilter() {
-    const guess = inferSelection(choisies.map(operationParId));
-    sel.labelPattern = guess.labelPattern ?? '';
-    sel.regex = true;
-    sel.accountId = guess.accountId ?? '';
-    sel.amountMin = guess.amountMin !== undefined ? centsToInput(guess.amountMin) : '';
-    sel.amountMax = guess.amountMax !== undefined ? centsToInput(guess.amountMax) : '';
+  /** La recherche remplie de la sélection d'un automatisme, telle quelle : son motif, son compte, ses montants. */
+  function remplirLaRecherche(s: AutomationSelection) {
+    app.nonClassees = app.operationsDuGroupe = undefined;
+    sel = { labelPattern: s.labelPattern ?? '', regex: true, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: '', dateTo: '' };
+  }
+
+  /**
+   * « Chercher ces opérations » (#1018, point 4) : la liste montre ce que l'automatisme retient, et elles seules ; les
+   * opérations sélectionnées le restent, et rien ne s'écrit.
+   */
+  function chercherCesOperations(s: AutomationSelection) {
+    remplirLaRecherche(s);
     searchOpen = true;
+    filter = 'all';
+    periodOnly = false;
+    restent = new Set();
+    atteinte = undefined;
   }
 
   /** « Modifier » un automatisme proposé (#537, point 8) : la recherche et les actions en sont remplies, l'aperçu ouvert. */
   const aModifier = app.automatismeAModifier;
   if (aModifier) {
     app.automatismeAModifier = undefined;
-    app.nonClassees = app.operationsDuGroupe = undefined;
     filter = 'untreated';
-    const s = aModifier.selection;
-    sel = { labelPattern: s.labelPattern ?? '', regex: true, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: '', dateTo: '' };
+    remplirLaRecherche(aModifier.selection);
     bulkCategory = aModifier.action.categoryId ?? '';
     bulkTirelire = aModifier.action.tirelireId ?? '';
     bulkState = aModifier.action.state ?? 'reconcile';
@@ -1528,7 +1533,6 @@
       {/if}
       <!-- Rien à effacer à l'arrivée : la place va à la liste (#838, point 5). -->
       {#if sel.labelPattern || autresRemplis}<button class="btn small" onclick={resetSearch}>Effacer</button>{/if}
-      {#if choisies.length}<button class="btn small" onclick={guessFilter}>Deviner d’après la sélection</button>{/if}
     </div>
     <div class="affichage">
       <div class="sub" style="margin-top:6px">Affichage seulement, jamais enregistré dans un automatisme :</div>
@@ -1856,7 +1860,8 @@
             paire={pairesMemes.find((p) => choisies.includes(p.firstId) && choisies.includes(p.secondId))}
             {classementText}
             fluxOuvert={panneauFlux?.source === 'selection'}
-            onapplique={(n) => { saved = `${n} opération(s) modifiée(s).`; fermer(); }}
+            onapplique={(n, suite) => { saved = [`${n} opération(s) modifiée(s).`, suite].filter(Boolean).join(' '); fermer(); }}
+            onchercher={chercherCesOperations}
             ongestegroupe={appliquerLeGeste}
             onflux={basculerFluxSelection}
             onmeme={memeOperation}

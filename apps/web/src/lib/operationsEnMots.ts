@@ -21,6 +21,10 @@ export function classementDit(ledger: Ledger, c: ClassementDOperation): string {
   return `${dit || 'sans catégorie'} · ${stateLabel(c.state)}${c.oneOff ? ' · ponctuelle' : ''}`;
 }
 
+/** L'automatisme qu'un geste vient d'enregistrer, et les autres opérations qu'il a changées (#990, point 4). */
+export const automatismeDit = (says: string, autres: number): string =>
+  `Automatisme enregistré : ${says}.${autres ? ` Il a classé ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}`;
+
 /** Ce qu'une opération reprendra : l'occurrence, ou la saisie qui la corrige ou la masque (D88). */
 export function occurrenceText(nomDuFlux: string, occ: OfferedOccurrence): string {
   if (occ.season) return `la saison « ${nomDuFlux}, ${occ.season.label} »`;
