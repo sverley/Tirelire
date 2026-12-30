@@ -2772,6 +2772,8 @@ change les rejoue tous sur les opérations, après l'aperçu de celles qui chang
 **Amendement du 27 décembre 2026 (#940) : un budget JSON peut être enveloppé.** Le fichier chiffré `.tirelire` (D107) le porte tel
 quel, sans que son format ni sa version changent ; en clair, il entre toujours.
 
+Amendé le 30 décembre 2026 (#1014) : l'écran Automatismes enregistre un budget JSON réduit à `automations`, que l'application reprend comme tout budget JSON. Il sort en clair, même d'un appareil protégé, après un avertissement (D107, amendement #1014).
+
 ### D94 · Une section par partie du budget, écrite une fois
 
 Chaque partie du budget — comptes, revenus et charges fixes, tirelires, catégories, et plus tard les
@@ -3834,6 +3836,8 @@ réseau (D35).
 - **Un fichier que l'utilisateur enregistre** d'un appareil protégé, jeu de données ou budget JSON, est chiffré aussi, avec une clé propre au
   fichier, qu'ouvrent la passkey, le code ou la clé de son jeu ; passkey, code et appareils reliés perdus, il l'est avec
   eux (C5). Un fichier en clair s'ouvre toujours (D30).
+
+  Amendé le 30 décembre 2026 (#1014) : une exception, et une seule, au tiret « Un fichier que l'utilisateur enregistre ». Le budget JSON réduit aux automatismes, que l'écran Automatismes enregistre, sort en clair même d'un appareil protégé : « Oui en clair. Mais il faut qu'elles soient compatibles avec le JSON de config de l'assistant » (porteur, 30 décembre 2026, #1014). Il ne sort que sur le geste de l'utilisateur, après un avertissement qui dit qu'il ne sera pas chiffré et ce qu'il porte, et qu'il confirme à chaque fois. Il ne porte ni opération, ni solde. Tout autre fichier enregistré d'un appareil protégé, le budget JSON entier compris, reste chiffré.
 - **La page se verrouille après un délai sans geste** (#906) : 15 minutes, que l'on règle à 1, 5, 15 ou 60 minutes, ou à
   « seulement à l'ouverture » ; ce réglage est au profil, sur cet appareil, ni dans le fichier ni dans la synchronisation.
   Verrouillée, elle garde ce qui était en cours sans rien en montrer.
