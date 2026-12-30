@@ -1,6 +1,7 @@
 /**
- * Test du codeur de #1038, point 9 — le champ « Libellé » ouvert, à 320, 375 et 1 280 px, sur l'exemple (D108) ; le
- * libellé de 80 caractères sans espace est inventé. Ce que le champ écrit se vérifie sans navigateur.
+ * Harnais d'audit de #1038 — point 9 (C9), dans le navigateur : le champ « Libellé » ouvert, à 320, 375 et 1 280 px, sur
+ * l'exemple (D108) ; le libellé de 80 caractères sans espace est inventé. Test du codeur, retenu. Le reste est dans
+ * `../renommer-1038-ecran-harnais.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
@@ -44,7 +45,7 @@ const saisir = async (page: Page, texte: string) => {
   await pause();
 };
 
-describe.skipIf(!navigateur)('[niveau 4] #1038 · C9. · le champ « Libellé » dans le panneau', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1038 · C9. · le champ « Libellé » dans le panneau', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());
