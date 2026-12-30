@@ -1,11 +1,17 @@
 // @vitest-environment jsdom
-/** Le chiffre d'abord, la liste longue repliée, les virements à confirmer par groupes et leur geste (#1027, D110), sur des données inventées. */
+/**
+ * Harnais d'audit de #1027 (2/2) — le chiffre d'abord, le repli d'une liste longue, les groupes de virements et l'arrivée dans
+ * Opérations : l'application montée sans navigateur, et la règle du total au cœur. Au registre : `listes-repliees-1027-harnais.test.ts`.
+ */
 import { beforeEach, describe, expect, it } from 'vitest';
-import { exampleLedger, readReport, REPORT_BLOCKS, REPORT_PATTERNS, type Ledger, type ReportBlock } from '@tirelire/core';
+import { exampleLedger, readReport, REPORT_PATTERNS, type Ledger, type ReportBlock } from '@tirelire/core';
 import { allerA, app, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { fourni, lireLeRapport as poser } from './listes-repliees-1027-donnees';
 import { chiffreEnMots, poignee } from '../src/lib/rapport/chiffre';
-import { JOUR, tousLesBlocs } from './rapport-629-donnees';
-import { operation } from '../../../packages/core/test/rapport-628-foyer.js';
+import { JOUR } from './rapport-629-donnees';
+import { figureOfAmounts, signedTotals } from '../../../packages/core/src/chiffre-de-liste.js';
+import { transferGroups } from '../../../packages/core/src/virements-a-confirmer.js';
+import { foyer } from '../../../packages/core/test/rapport-628-foyer.js';
 
 window.scrollTo = (() => {}) as typeof window.scrollTo;
 window.scrollBy = (() => {}) as typeof window.scrollBy;
@@ -16,23 +22,6 @@ const bouton = (texte: string, dans: ParentNode) => tous<HTMLButtonElement>('but
 /** Ce qui suit le titre d'un bloc, sans les repères vides de Svelte. */
 const premier = (b: HTMLElement) => b.querySelector('h3')!.nextElementSibling as HTMLElement;
 
-/** Le foyer du rapport, plus `n` virements vers la réserve et six échéances. */
-function fourni(n = 6): Ledger {
-  const l = tousLesBlocs();
-  for (let i = 1; i <= n; i++)
-    l.operations.push(
-      operation(`vd-${i}`, '2031-05-08', -(5100 + i), { state: 'untreated', label: 'VIREMENT' }),
-      operation(`vc-${i}`, '2031-05-09', 5100 + i, { accountId: i === 1 ? 'livret' : 'reserve', state: 'untreated', label: 'VIREMENT' }),
-    );
-  for (let i = 1; i <= 6; i++) l.needs.push({ id: `ech-${i}`, tirelireId: 'voiture', kind: 'dueDate', name: `Échéance ${i}`, amount: 1000 * i, periodicity: { interval: 12, unit: 'month', anchorDate: `2031-1${i % 3}-1${i}` }, priority: 50 + i });
-  return l;
-}
-async function poser(l: Ledger, jour = JOUR) {
-  await app.replaceWith(l);
-  app.asOf = jour;
-  await rendu();
-  await allerA('Bilan');
-}
 const lu = <I extends ReportBlock['block']>(id: I) => readReport(app.ledger, REPORT_PATTERNS[0]!, app.asOf).blocks.find((b) => b.block === id) as Extract<ReportBlock, { block: I; status: 'read' }>;
 
 beforeEach(async () => {
@@ -40,7 +29,19 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #1027 · le chiffre d’abord (points 1 à 3)', () => {
+describe('[niveau 2] #1027 · la règle du total (point 3)', () => {
+  it('une ligne sans montant se compte à part ; sans aucun montant, le nombre seul ; longue au-delà de cinq', () => {
+    expect(figureOfAmounts([100, null, 250, null])).toEqual({ count: 4, lines: 4, long: false, totals: [{ amount: 350 }], withoutAmount: 2 });
+    expect(figureOfAmounts([null, null])).toEqual({ count: 2, lines: 2, long: false, totals: [] });
+    expect([5, 6].map((n) => figureOfAmounts(Array(n).fill(1)).long)).toEqual([false, true]);
+  });
+  it('deux sens : deux totaux nommés, jamais leur différence', () => {
+    expect(signedTotals([500, -200, -50], 'income', 'expense')).toEqual([{ of: 'income', amount: 500 }, { of: 'expense', amount: 250 }]);
+    expect(signedTotals([-200], 'income', 'expense')).toEqual([{ of: 'expense', amount: 200 }]);
+  });
+});
+
+describe('[niveau 3] #1027 · le chiffre d’abord (points 1 à 3)', () => {
   it.each([['données inventées', () => fourni(), JOUR], ['l’exemple', () => exampleLedger(), '2026-09-06']] as const)('%s : sous le titre de chaque bloc lu, son chiffre, ou sa ligne quand elle est seule', async (_n, faire, jour) => {
     await poser(faire(), jour);
     for (const b of tous('main [data-bloc][data-statut="read"]')) {
@@ -69,7 +70,7 @@ describe('[niveau 4] #1027 · le chiffre d’abord (points 1 à 3)', () => {
   });
 });
 
-describe('[niveau 4] #1027 · le repli (points 5 à 7, 14)', () => {
+describe('[niveau 3] #1027 · le repli (points 5 à 7, 14)', () => {
   it('au-delà de cinq lignes, repliées sous le chiffre et entières ; jusqu’à cinq, sans poignée ; refermées au retour', async () => {
     await poser(fourni());
     const repli = () => bloc('upcomingDueDates').querySelector<HTMLDetailsElement>('details[data-repli]')!;
@@ -95,16 +96,15 @@ describe('[niveau 4] #1027 · le repli (points 5 à 7, 14)', () => {
     expect(t(e)).toContain('pas un compte vide');
     expect(t(bloc('goalProgress').querySelector('[data-explication]'))).toContain(net(lu('goalProgress').values.note));
     expect(bloc('tirelireTransfers').querySelector('[data-duree-lue]')!.closest('details')).toBeNull();
-    expect(REPORT_BLOCKS.length).toBe(tous('main [data-bloc]').length);
   });
 });
 
-describe('[niveau 4] #1027 · les virements à confirmer (points 8 à 13)', () => {
+describe('[niveau 2] #1027 · les virements à confirmer (points 8 à 13)', () => {
   const groupe = (i: number) => tous('[data-groupe-virements]', bloc('transfersToConfirm'))[i]!;
   it('au-delà de cinq, chaque groupe dit ses comptes, son nombre et son total, et se déplie sur ses virements', async () => {
     await poser(fourni());
     const b = lu('transfersToConfirm');
-    expect(tous('[data-groupe-virements]').map((x) => x.dataset['groupeVirements'])).toEqual(['Compte des essais → Livret de réserve', 'Compte des essais → Livret des essais']);
+    expect(tous('[data-groupe-virements]').map((x) => x.dataset['groupeVirements'])).toEqual(['Compte des essais → Livret de réserve', 'Compte des essais → Livret des essais', 'Livret de réserve → Compte des essais']);
     expect(t(groupe(0).querySelector('.row'))).toBe(`Compte des essais → Livret de réserve${b.values.groups[0]!.count} virements ${net((b.values.groups[0]!.total / 100).toFixed(2).replace('.', ','))} €`);
     expect(groupe(0).querySelector('details')!.open).toBe(false);
     expect(groupe(0).querySelectorAll('[data-proposition-virement]')).toHaveLength(b.values.groups[0]!.count);
@@ -114,17 +114,16 @@ describe('[niveau 4] #1027 · les virements à confirmer (points 8 à 13)', () =
     expect(bloc('transfersToConfirm').querySelector('details')).toBeNull();
     expect(tous('[data-proposition-virement]')).toHaveLength(4);
   });
-  it('« Confirmer dans Opérations » ouvre les seules opérations du groupe, sans rien cocher ni écrire ; la restriction s’ôte ; « Retour » ramène au bloc', async () => {
-    const l = fourni();
-    await poser(l);
-    const avant = JSON.stringify(app.store.load());
+  it('« Confirmer dans Opérations » ouvre les seules opérations du groupe, quel que soit leur état ; la restriction s’ôte ; « Retour » ramène au bloc', async () => {
+    await poser(fourni());
     const ids = [...lu('transfersToConfirm').values.groups[0]!.operationIds].sort();
     await presser(bouton('Confirmer dans Opérations', groupe(0)));
     expect(app.view).toBe('operations');
     expect(tous('main [data-operation]').map((x) => x.dataset['operation']!).sort()).toEqual(ids);
     expect(t(tous('[data-restriction]')[0])).toContain('Compte des essais → Livret de réserve');
-    expect(tous<HTMLInputElement>('main [data-operation] input[type="checkbox"]').some((x) => x.checked)).toBe(false);
-    expect(JSON.stringify(app.store.load())).toBe(avant);
+    app.upsert('operations', { ...app.ledger.operations.find((o) => o.id === ids[0])!, state: 'locked' });
+    await rendu();
+    expect(tous('main [data-operation]').map((x) => x.dataset['operation']!).sort()).toEqual(ids);
     await presser(tous('.topbar .back')[0]!);
     expect((document.activeElement as HTMLElement).dataset['bloc']).toBe('transfersToConfirm');
     expect(app.operationsDuGroupe).toBeUndefined();
@@ -132,5 +131,31 @@ describe('[niveau 4] #1027 · les virements à confirmer (points 8 à 13)', () =
     await presser(bouton('Ôter cette restriction', document));
     expect(tous('[data-restriction]')).toEqual([]);
     expect(tous('main [data-operation]').length).toBeGreaterThan(2);
+  });
+  it('une opération seule : au compte retenu ou seul proposé, dans son sens ; sinon à « un compte à choisir », qui dit les comptes proposés', () => {
+    const l = foyer() as Ledger;
+    const option = (accountId: string, retained = false) => ({ accountId, accountName: accountId, direction: 'vers' as const, reasons: [], retained });
+    const seule = (id: string, amount: number, options: ReturnType<typeof option>[]) => ({ code: 'transferAccountProposal' as const, message: '', operationId: id, operation: { id, label: id, accountId: 'acc-principal', date: JOUR, amount }, options });
+    const groupes = transferGroups(l, [], [
+      seule('retenu', -100, [option('livret', true), option('reserve')]),
+      seule('seul', 200, [option('livret')]),
+      seule('doute', -300, [option('livret'), option('reserve')]),
+      seule('doute-2', -50, [option('reserve'), option('proche')]),
+      seule('doute-credit', 400, [option('livret'), option('reserve')]),
+    ]);
+    const cote = (c: (typeof groupes)[number]['from']) => ('accountId' in c ? c.accountId : c.toChoose.map((x) => x.accountId));
+    expect(groupes.map((g) => [cote(g.from), cote(g.to), g.accounts, g.total])).toEqual([
+      ['acc-principal', ['livret', 'reserve', 'proche'], ['doute', 'doute-2'], 350],
+      ['acc-principal', 'livret', ['retenu'], 100],
+      ['livret', 'acc-principal', ['seul'], 200],
+      [['livret', 'reserve'], 'acc-principal', ['doute-credit'], 400],
+    ]);
+  });
+  it('avec un périmètre, les groupes ne réunissent que les propositions que le bloc retient', () => {
+    const l = fourni();
+    const r = readReport(l, { ...REPORT_PATTERNS[0]!, scope: { accounts: ['livret'] } }, JOUR);
+    const b = r.blocks.find((x) => x.block === 'transfersToConfirm') as Extract<ReportBlock, { block: 'transfersToConfirm'; status: 'read' }>;
+    expect(b.values.groups.map((g) => g.pairs)).toEqual([b.values.pairs.map(({ debitId, creditId }) => ({ debitId, creditId }))]);
+    expect(b.values.groups[0]!.count).toBe(1);
   });
 });

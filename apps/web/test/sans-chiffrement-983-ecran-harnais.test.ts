@@ -139,7 +139,8 @@ describe('[niveau 2] #983 · s’en servir', () => {
     }
     // Vrai aussi sans chiffrement : ce qui s'échange est chiffré, une opération classée à la main est verrouillée, et l'appareil peut se protéger.
     const vrais = [/^Un relais est un site qui garde un temps vos données chiffrées/, /^Ce qui s’échange entre vos appareils reste chiffré\.$/, /Un paquet est chiffré/, /opérations non verrouillées/, /^Chiffrer mes données…$/,
-      /Elle n’est pas chiffrée, comme vos données sur cet appareil/, /^Vos données ne sont pas chiffrées sur cet appareil, mais elles ne sont accessibles que depuis lui\./];
+      /Elle n’est pas chiffrée, comme vos données sur cet appareil/, /^Vos données ne sont pas chiffrées sur cet appareil, mais elles ne sont accessibles que depuis lui\./,
+      /^Comment lire ce chiffre$/]; // Un nombre, pas un chiffrement (#1027).
     expect([...vus].filter(([dit]) => !vrais.some((v) => v.test(dit)))).toEqual([]);
     expect([...vus.values()]).toContain('settings');
   });

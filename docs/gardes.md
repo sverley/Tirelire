@@ -779,6 +779,9 @@ Chemins : `packages/core/src/plan.ts`, `packages/core/src/forecast.ts`, `apps/we
   à la réception, sur tout écran, et depuis la liste, chaque ligne avant et après ; un retour montre ce qu'il remet, retire et laisse, et « Confirmer » écrit cela, ou rien si les données ont
   changé, et montre le nouveau ; par la commande, de même (#926).
   Témoin rouge : « témoin rouge · un autre retour que celui qui est montré, écrit sans le dire »
+- **Harnais** · `apps/web/test/listes-repliees-1027-harnais.test.ts` — « [niveau 1] I10 · #1027 · le geste d’un groupe mène à ses opérations, sans rien cocher ni écrire » :
+  « Confirmer dans Opérations », depuis un groupe de virements du rapport, ouvre ses opérations ; à l'arrivée comme au retour, rien n'est coché ni écrit (D110, #1027).
+  Témoin rouge : « témoin rouge · un virement confirmé à l’arrivée »
 - **Vérification manuelle** · `VM-I10-propositions` — Faire évoluer le budget (monter, baisser,
   retirer un besoin) : le plan propose chaque évolution d'ordre qui en découle, et aucun ordre
   enregistré ne change sans validation.
@@ -836,6 +839,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   d'un appareil sans chiffrement, une copie sort en clair, se rouvre avec tout, et la ligne de commande y lit les soldes, le plan et les opérations de la
   référence publiée (D107, #983).
   Témoin rouge : « témoin rouge · une copie qui resterait chiffrée »
+- **Harnais** · `apps/web/test/listes-repliees-1027-harnais.test.ts` — « [niveau 1] I12 · #1027 · les chiffres et les groupes du rapport sont ceux de la commande » :
+  pour chaque bloc lu du rapport, le nombre et le ou les totaux que l'écran montre sont ceux de ses lignes et ceux que rend la commande `rapport` sur le même
+  fichier, à la même date ; de même pour les virements à confirmer, par couple de comptes et par sens (D110, #1027).
+  Témoin rouge : « témoin rouge · une commande dont un total n’est pas celui de l’écran »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun

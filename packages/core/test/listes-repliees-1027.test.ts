@@ -5,9 +5,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { executer } from '../bin/commandes.js';
-import { exampleLedger, LEDGER_KEYS, LedgerStore, listedOperations, readReport, REPORT_PATTERNS, type Ledger, type ReportBlock, type ReportBlockId } from '../src/index.js';
-import { figureOfAmounts, signedTotals } from '../src/chiffre-de-liste.js';
-import { transferGroups } from '../src/virements-a-confirmer.js';
+import { exampleLedger, LEDGER_KEYS, LedgerStore, readReport, REPORT_PATTERNS, type Ledger, type ReportBlock, type ReportBlockId } from '../src/index.js';
 import { JOUR, foyer, operation } from './rapport-628-foyer.js';
 
 const lire = (l: Ledger, jour = JOUR) => readReport(l, REPORT_PATTERNS[0]!, jour);
@@ -15,7 +13,7 @@ type Lu<I extends ReportBlockId> = Extract<ReportBlock, { block: I; status: 'rea
 const bloc = <I extends ReportBlockId>(l: Ledger, id: I, jour = JOUR) => lire(l, jour).blocks.find((b) => b.block === id && b.status === 'read') as Lu<I>;
 
 /** Un foyer à sept virements à confirmer : quatre du principal au livret, deux du livret au principal, un du principal à la réserve. */
-export function avecVirements(): Ledger {
+function avecVirements(): Ledger {
   const l = foyer() as Ledger;
   const paire = (n: number, de: string, vers: string, montant: number) =>
     l.operations.push(
@@ -27,18 +25,6 @@ export function avecVirements(): Ledger {
   paire(6, 'acc-principal', 'reserve', 9901);
   return l;
 }
-
-describe('[niveau 4] #1027 · la règle du total (point 3)', () => {
-  it('une ligne sans montant se compte à part ; sans aucun montant, le nombre seul ; longue au-delà de cinq', () => {
-    expect(figureOfAmounts([100, null, 250, null])).toEqual({ count: 4, lines: 4, long: false, totals: [{ amount: 350 }], withoutAmount: 2 });
-    expect(figureOfAmounts([null, null])).toEqual({ count: 2, lines: 2, long: false, totals: [] });
-    expect([5, 6].map((n) => figureOfAmounts(Array(n).fill(1)).long)).toEqual([false, true]);
-  });
-  it('deux sens : deux totaux nommés, jamais leur différence', () => {
-    expect(signedTotals([500, -200, -50], 'income', 'expense')).toEqual([{ of: 'income', amount: 500 }, { of: 'expense', amount: 250 }]);
-    expect(signedTotals([-200], 'income', 'expense')).toEqual([{ of: 'expense', amount: 200 }]);
-  });
-});
 
 describe('[niveau 4] #1027 · le chiffre de chaque bloc lu (points 1, 2 et 4)', () => {
   it.each([['le foyer', avecVirements, JOUR], ['l’exemple', () => exampleLedger(), '2026-09-06']] as const)('%s', (_n, faire, jour) => {
@@ -98,7 +84,7 @@ describe('[niveau 4] #1027 · le chiffre de chaque bloc lu (points 1, 2 et 4)', 
   });
 });
 
-describe('[niveau 4] #1027 · les groupes de virements (points 8 à 13)', () => {
+describe('[niveau 4] #1027 · les groupes de virements (points 8, 9, 12 et 13)', () => {
   it('par couple de comptes et par sens, du plus nombreux au moins nombreux ; une paire compte une fois', () => {
     const b = bloc(avecVirements(), 'transfersToConfirm');
     const dit = b.values.groups.map((g) => ({ de: 'accountId' in g.from && g.from.accountId, vers: 'accountId' in g.to && g.to.accountId, n: g.count, total: g.total, ops: g.operationIds.length }));
@@ -109,38 +95,6 @@ describe('[niveau 4] #1027 · les groupes de virements (points 8 à 13)', () => 
     ]);
     expect(b.figure).toMatchObject({ count: 7, long: true, totals: [{ amount: dit.reduce((s, g) => s + g.total, 0) }] });
     expect(b.actions).toBe(7);
-  });
-  it('une opération seule : au compte retenu ou seul proposé, dans son sens ; sinon à « un compte à choisir », qui dit les comptes proposés', () => {
-    const l = foyer() as Ledger;
-    const option = (accountId: string, retained = false) => ({ accountId, accountName: accountId, direction: 'vers' as const, reasons: [], retained });
-    const seule = (id: string, amount: number, options: ReturnType<typeof option>[]) => ({ code: 'transferAccountProposal' as const, message: '', operationId: id, operation: { id, label: id, accountId: 'acc-principal', date: JOUR, amount }, options });
-    const groupes = transferGroups(l, [], [
-      seule('retenu', -100, [option('livret', true), option('reserve')]),
-      seule('seul', 200, [option('livret')]),
-      seule('doute', -300, [option('livret'), option('reserve')]),
-      seule('doute-2', -50, [option('reserve'), option('proche')]),
-      seule('doute-credit', 400, [option('livret'), option('reserve')]),
-    ]);
-    const cote = (c: (typeof groupes)[number]['from']) => ('accountId' in c ? c.accountId : c.toChoose.map((x) => x.accountId));
-    expect(groupes.map((g) => [cote(g.from), cote(g.to), g.accounts, g.total])).toEqual([
-      ['acc-principal', ['livret', 'reserve', 'proche'], ['doute', 'doute-2'], 350],
-      ['acc-principal', 'livret', ['retenu'], 100],
-      ['livret', 'acc-principal', ['seul'], 200],
-      [['livret', 'reserve'], 'acc-principal', ['doute-credit'], 400],
-    ]);
-  });
-  it('avec un périmètre, les groupes ne réunissent que les propositions que le bloc retient', () => {
-    const l = avecVirements();
-    const r = readReport(l, { ...REPORT_PATTERNS[0]!, scope: { accounts: ['reserve'] } }, JOUR);
-    const b = r.blocks.find((x) => x.block === 'transfersToConfirm') as Lu<'transfersToConfirm'>;
-    expect(b.values.groups.map((g) => g.pairs)).toEqual([b.values.pairs.map(({ debitId, creditId }) => ({ debitId, creditId }))]);
-    expect(b.values.groups[0]!.count).toBe(1);
-  });
-  it('la liste d’Opérations restreinte à un groupe montre ses opérations, quel que soit leur état', () => {
-    const l = avecVirements();
-    const g = bloc(l, 'transfersToConfirm').values.groups[0]!;
-    l.operations.find((o) => o.id === g.operationIds[0])!.state = 'locked';
-    expect(listedOperations(l, { filter: 'all', today: JOUR, only: new Set(g.operationIds) }).map((o) => o.id).sort()).toEqual([...g.operationIds].sort());
   });
   it('la commande `rapport` rend les mêmes chiffres et les mêmes groupes', async () => {
     const dossier = await mkdtemp(join(tmpdir(), 'rapport-1027-'));
