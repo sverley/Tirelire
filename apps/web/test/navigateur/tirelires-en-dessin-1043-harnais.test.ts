@@ -1,5 +1,5 @@
 /**
- * Tests du codeur de #1043, dans le navigateur (C9) : la place des barres de l'accueil (point 11), leur lisibilité sur un
+ * Harnais d'audit de #1043 (3/3), dans le navigateur (C9) : la place des barres de l'accueil (point 11), leur lisibilité sur un
  * téléphone (point 14) et le contraste des tracés (point 13), sur l'exemple et sur le fichier inventé.
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -59,7 +59,7 @@ function mesurerLAccueil() {
   };
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #1043 · les barres sur un téléphone (points 11, 13 et 14)', () => {
+describe.skipIf(!navigateur)('[niveau 1] C9 · #1043 · les barres sur un téléphone (points 11, 13 et 14)', () => {
   let serveur: PreviewServer;
   let chrome: Browser;
   const sortie = mkdtempSync(join(tmpdir(), 'tirelire-1043-'));

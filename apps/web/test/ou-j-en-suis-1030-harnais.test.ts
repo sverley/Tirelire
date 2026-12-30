@@ -98,7 +98,7 @@ describe('[niveau 1] I12 · #1030 · les chiffres des listes sont ceux des comma
     for (const [i, p] of [periods[0]!, periods[1]!].entries()) {
       if (i) expect(await cliquerExactement(p.label)).toBe(true);
       memesChiffres({ ...commande<Situation>('situation', '--periode', p.start).figures, matelas });
-      // Le jeu donne à voir toutes les listes, en cours ; sans quoi la comparaison ne prouverait rien.
+      // Le jeu donne à voir toutes les listes, en cours, sauf les échéances, dont le chiffre se lit au harnais de #1043 ; sans quoi la comparaison ne prouverait rien.
       if (!i) expect(Object.keys(montres())).toHaveLength(9);
     }
   }, 120_000);

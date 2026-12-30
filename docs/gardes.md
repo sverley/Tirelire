@@ -867,6 +867,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   les titres de partie, les deux listes de boutons et les deux nombres du titre sont ceux que rend la commande sur le même fichier, à la même
   date ; un bloc qui constate ne porte aucun point, et la somme des points à faire et à ajuster est le total (D89, D101, #1028).
   Témoin rouge : « témoin rouge · une commande qui ne compte pas les mêmes points à ajuster »
+- **Harnais** · `apps/web/test/tirelires-en-dessin-1043-harnais.test.ts` — « [niveau 1] I12 · #1043 · ce que chaque tirelire a réuni est ce que rendent les commandes rapport et situation » :
+  le retenu, le montant, la date et le manque de chaque échéance, en chiffres et en barre, dans le rapport et dans « Où j'en suis », et le besoin que l'accueil
+  montre pour chaque tirelire, sont ceux que rendent ces commandes sur le même fichier, à la même date (D89, D104, #1043).
+  Témoin rouge : « témoin rouge · une commande dont une échéance retient un centime de plus que l’écran »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun
