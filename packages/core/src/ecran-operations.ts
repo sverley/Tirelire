@@ -190,6 +190,8 @@ export interface ListingOptions {
    * que compte la synthèse du Bilan (#560, #563). Critère de consultation : jamais dans un automatisme (D36).
    */
   unclassified?: UnclassifiedRestriction | undefined;
+  /** Seulement ces opérations : celles d'un groupe de virements du rapport (D110). Critère de consultation, comme `unclassified`. */
+  only?: ReadonlySet<Id> | undefined;
 }
 
 export interface UnclassifiedRestriction {
@@ -214,6 +216,7 @@ export function listedOperations(ledger: Ledger, o: ListingOptions): Operation[]
   return alive(ledger.operations)
     .filter((op) => !comptent || comptent.has(op.id))
     .filter((op) => selects(sel, op))
+    .filter((op) => !o.only || o.keep?.has(op.id) || o.only.has(op.id))
     .filter((op) => !restreintes || o.keep?.has(op.id) || restreintes.has(op.id))
     .filter((op) => o.keep?.has(op.id) || (o.filter === 'all' ? true : o.filter === 'transfer' ? !!op.transferAccountId : o.filter === 'untreated' ? aTraiter!.has(op.id) : op.state === o.filter))
     .filter((op) => !o.periodOnly || (op.date >= period.start && op.date <= period.end))

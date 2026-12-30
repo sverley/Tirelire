@@ -1,5 +1,5 @@
 <!--
-  `categorySpending` (#629, point 5) : la part non classée d'abord, puis les catégories de la plus forte moyenne à
+  `categorySpending` (#629, point 5) : le chiffre (D110), la part non classée, puis les catégories de la plus forte moyenne à
   la plus faible, les suivantes repliées au-delà de huit. Une moyenne négative — plus de remboursements que de
   dépenses — reste en chiffres. Les sous-catégories suivent leur catégorie, en retrait (#566) : l'ordre par moyenne
   vaut à chaque niveau entre les catégories d'une même parente, « sans sous-catégorie » en tête ; le repli compte les lignes.
@@ -7,6 +7,7 @@
 <script lang="ts">
   import { money } from '../format';
   import type { PropsDuBloc } from './affichages';
+  import ListeDuBloc from './ListeDuBloc.svelte';
 
   let { bloc, gestes }: PropsDuBloc<'categorySpending'> = $props();
   const PREMIERES = 8;
@@ -46,6 +47,7 @@
   {/each}
 {/snippet}
 
+{#snippet nonClasse()}
 {#if v.unclassified.count}
   <div class="row" data-non-classe>
     <div class="label"><strong>Non classé</strong><span class="sub">{v.unclassified.count} opération{v.unclassified.count > 1 ? 's' : ''} en sorties : les autres montants sont donc des minimums</span></div>
@@ -53,7 +55,13 @@
   </div>
   <div class="actions"><button class="btn small" type="button" onclick={() => gestes.nonClassees(-1)}>Classer ces opérations</button></div>
 {/if}
-{@render lignes(rangees.slice(0, PREMIERES))}
+{/snippet}
+
+<ListeDuBloc {bloc} noms={['catégorie', 'catégories']} repli={false}>
+  {#if rangees.length > 1}{@render nonClasse()}{/if}
+  {@render lignes(rangees.slice(0, PREMIERES))}
+  {#if rangees.length < 2}{@render nonClasse()}{/if}
+</ListeDuBloc>
 {#if rangees.length > PREMIERES}
   <details class="explication">
     <summary>{rangees.length === PREMIERES + 1 ? 'La catégorie suivante' : `Les ${rangees.length - PREMIERES} catégories suivantes`}</summary>

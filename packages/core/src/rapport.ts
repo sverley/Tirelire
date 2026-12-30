@@ -8,7 +8,8 @@
  * les virements réels et leurs parts (D21), sans aucun montant du budget. Rien ne s'écrit (I10).
  */
 import { missingFlowAlerts, readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
-import { transfersAwaiting } from './virements-a-confirmer.js';
+import { transferGroups, transfersAwaiting, type TransferGroup } from './virements-a-confirmer.js';
+import { figureOfAmounts, listFigure, signedTotals, twoWayTotals, type ListFigure } from './chiffre-de-liste.js';
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
@@ -24,6 +25,9 @@ import { computePlan, monthlyEquivalent, unknownBalanceProposals, type AccountCh
 import { completePeriods, dropLoneOwnRows, historyStart, isTirelireLine, MIN_CALIBRATION_PERIODS, readBudgetComparison, reviewAverage, reviewCategories, reviewedLines, type AttachmentGap, type BudgetVerdict, type PeriodSpend, type ToClassify } from './review.js';
 import { accountTransfers, savingReader, type AccountTransfer, type TransferPart } from './virements-comptes.js';
 import { enLecture } from './lecture-gardee.js';
+
+export type { TransferGroup, TransferGroupSide } from './virements-a-confirmer.js';
+export type { ListFigure, ListTotal } from './chiffre-de-liste.js';
 
 // ── Le patron ─────────────────────────────────────────────────────────────────────────────────
 
@@ -780,10 +784,12 @@ function whyNotCompared(name: string, gap: AttachmentGap | undefined, compared: 
   return compared ? undefined : { reason: 'noneClassified', message: `Aucune dépense classée ne revient à « ${name} » sur ces périodes.` };
 }
 
-/** Les virements entre comptes que l'application propose de confirmer, tels que `readAlerts` les rend. */
+/** Les virements entre comptes que l'application propose de confirmer, tels que `readAlerts` les rend, et leurs groupes. */
 export interface TransfersToConfirm {
   pairs: TransferPairProposalAlert[];
   accounts: TransferAccountProposalAlert[];
+  /** Les mêmes, par couple de comptes et par sens (D110). */
+  groups: TransferGroup[];
 }
 
 function transfersToConfirm(c: Context): Reading<TransfersToConfirm> | undefined {
@@ -795,7 +801,7 @@ function transfersToConfirm(c: Context): Reading<TransfersToConfirm> | undefined
   const awaiting = transfersAwaiting(c.ledger, c.today);
   const pairs = awaiting.pairs.filter((a) => kept(a.debitId) || kept(a.creditId));
   const accounts = awaiting.accounts.filter((a) => kept(a.operationId));
-  return pairs.length + accounts.length ? read({ pairs, accounts }, { actions: pairs.length + accounts.length }) : undefined;
+  return pairs.length + accounts.length ? read({ pairs, accounts, groups: transferGroups(c.ledger, pairs, accounts) }, { actions: pairs.length + accounts.length }) : undefined;
 }
 
 /** Un attendu non reçu ; `flowAmount`, le montant de l'occurrence entière quand le périmètre n'en retient qu'une part. */
@@ -899,6 +905,8 @@ export interface ReportBlockDefinition<I extends string = string, V = unknown> {
   acceptsScope: boolean;
   /** Sa lecture ; `undefined` quand il n'a rien à dire. `periods` : les périodes de sa durée, s'il en lit une. */
   read(c: Context, periods: Period[], options: ReportBlockOptions): Reading<V> | undefined;
+  /** Le chiffre de sa liste (D110) ; absent, ses valeurs portent déjà le sien. */
+  figure?(values: V): ListFigure;
 }
 
 const define = <const I extends string, V>(d: ReportBlockDefinition<I, V>): ReportBlockDefinition<I, V> => d;
@@ -926,6 +934,7 @@ export const REPORT_BLOCKS = [
     options: {},
     acceptsScope: true,
     read: standingTransfers,
+    figure: ({ accounts }) => listFigure(accounts.length),
   }),
   define({
     id: 'oneOffTransfers',
@@ -937,6 +946,10 @@ export const REPORT_BLOCKS = [
     options: {},
     acceptsScope: true,
     read: oneOffTransfers,
+    figure: ({ transfers }) => {
+      const todo = transfers.filter((t) => t.status === 'todo');
+      return listFigure(todo.length, todo.length ? [{ amount: sumOf(todo) }] : [], { lines: transfers.length, watch: transfers.length - todo.length });
+    },
   }),
   define({
     id: 'upcomingDueDates',
@@ -947,6 +960,7 @@ export const REPORT_BLOCKS = [
     options: {},
     acceptsScope: true,
     read: upcomingDueDates,
+    figure: ({ dueDates }) => figureOfAmounts(dueDates.map((d) => d.amount)),
   }),
   define({
     id: 'goalProgress',
@@ -958,6 +972,7 @@ export const REPORT_BLOCKS = [
     options: { countSpent: false },
     acceptsScope: true,
     read: goalProgress,
+    figure: ({ goals }) => figureOfAmounts(goals.map((g) => g.target)),
   }),
   define({
     id: 'durationTotals',
@@ -979,6 +994,8 @@ export const REPORT_BLOCKS = [
     options: { periods: 'all' },
     acceptsScope: true,
     read: tirelireTransfers,
+    figure: ({ tirelires }) =>
+      listFigure(tirelires.length, tirelires.length ? twoWayTotals({ of: 'setAside', amount: sumOf(tirelires.map((t) => ({ amount: t.setAside }))) }, { of: 'takenBack', amount: sumOf(tirelires.map((t) => ({ amount: t.takenBack }))) }) : []),
   }),
   define({
     id: 'regularTransfers',
@@ -989,6 +1006,7 @@ export const REPORT_BLOCKS = [
     options: { periods: 'all' },
     acceptsScope: true,
     read: regularTransfers,
+    figure: ({ destinations }) => figureOfAmounts(destinations.map((d) => d.total)),
   }),
   define({
     id: 'categorySpending',
@@ -1000,6 +1018,10 @@ export const REPORT_BLOCKS = [
     options: { periods: 6 },
     acceptsScope: true,
     read: categorySpending,
+    figure: ({ categories }) => {
+      const first = categories.filter((x) => x.level === 1);
+      return listFigure(first.length, first.length ? [{ of: 'averagePerPeriod', amount: sumOf(first.map((x) => ({ amount: x.average }))) }] : [], { lines: categories.length });
+    },
   }),
   define({
     id: 'budgetComparison',
@@ -1011,6 +1033,7 @@ export const REPORT_BLOCKS = [
     options: { periods: 6 },
     acceptsScope: true,
     read: budgetComparison,
+    figure: ({ tirelires }) => listFigure(tirelires.length, signedTotals(tirelires.map((t) => t.average), 'averagePerPeriod', 'refundedPerPeriod')),
   }),
   define({
     id: 'transfersToConfirm',
@@ -1021,6 +1044,7 @@ export const REPORT_BLOCKS = [
     options: {},
     acceptsScope: true,
     read: transfersToConfirm,
+    figure: ({ groups }) => listFigure(groups.reduce((n, g) => n + g.count, 0), [{ amount: groups.reduce((n, g) => n + g.total, 0) }]),
   }),
   define({
     id: 'missingFlows',
@@ -1032,6 +1056,7 @@ export const REPORT_BLOCKS = [
     mayStayUnset: ['periods'],
     acceptsScope: true,
     read: missingFlows,
+    figure: ({ flows }) => listFigure(flows.length, signedTotals(flows.map((f) => f.amount), 'income', 'expense')),
   }),
   define({
     id: 'adjustments',
@@ -1042,6 +1067,7 @@ export const REPORT_BLOCKS = [
     options: {},
     acceptsScope: true,
     read: adjustments,
+    figure: (points) => listFigure(Object.values(points).reduce((n, x) => n + x.length, 0)),
   }),
 ] as const;
 
@@ -1050,7 +1076,7 @@ export type ReportBlockId = Definition['id'];
 
 /** Un bloc du rapport : ce qu'il est, ses options lues, défauts compris, et ce qu'il dit. */
 export type ReportBlock = {
-  [D in Definition as D['id']]: { block: D['id']; name: string; part: Definition['part']; options: ReportBlockOptions } & (D extends ReportBlockDefinition<string, infer V> ? Reading<V> : never);
+  [D in Definition as D['id']]: { block: D['id']; name: string; part: Definition['part']; options: ReportBlockOptions; /** Le chiffre de la liste d'un bloc lu (D110) ; absent d'`incomeSplit` et de `durationTotals`, dont les valeurs le portent. */ figure?: ListFigure } & (D extends ReportBlockDefinition<string, infer V> ? Reading<V> : never);
 }[ReportBlockId];
 
 // ── Les patrons livrés ────────────────────────────────────────────────────────────────────────
@@ -1141,7 +1167,7 @@ export function optionsRead(d: ReportBlockDefinition, given: Readonly<Record<str
 /** Ce dont un patron se compose, en données : les parties, les blocs du catalogue sans leur lecture, et les patrons livrés. */
 export const reportCatalogue = () => ({
   parts: REPORT_PARTS,
-  blocks: REPORT_BLOCKS.map(({ read: _read, ...b }: ReportBlockDefinition) => b),
+  blocks: REPORT_BLOCKS.map(({ read: _read, figure: _figure, ...b }: ReportBlockDefinition) => b),
   patterns: REPORT_PATTERNS.map((p) => ({ ...p, requiresScope: SCOPED_REPORT_PATTERNS.has(p.id) })),
 });
 
@@ -1227,7 +1253,7 @@ function lireLeRapport(ledger: Ledger, pattern: ReportPattern, today: ISODate, o
     let reading = readOne(c, d, options);
     if (!reading) return [];
     if (scope && !d.acceptsScope) reading = { status: 'notApplicable', missing: [{ reason: 'wholeBudget', message: `« ${d.name} » vaut pour le budget entier : le périmètre ne s’y applique pas.` }], actions: 0 };
-    return [{ block: d.id, name: d.name, part: d.part, options, ...reading } as ReportBlock];
+    return [{ block: d.id, name: d.name, part: d.part, options, ...(reading.status === 'read' && d.figure ? { figure: d.figure(reading.values) } : {}), ...reading } as ReportBlock];
   });
   const headline = headlineOf(c, blocks);
   return {

@@ -335,6 +335,8 @@ class AppState {
    * tient tant que l'utilisateur ne l'ôte pas et ne quitte pas ce parcours.
    */
   nonClassees = $state.raw<UnclassifiedRestriction | undefined>(undefined);
+  /** Les seules opérations que l'écran Opérations montre, celles d'un groupe de virements du rapport (D110) ; même durée de vie. */
+  operationsDuGroupe = $state.raw<{ ids: ReadonlySet<string>; de: string; vers: string } | undefined>(undefined);
   /** Ce que le Bilan reprend au retour depuis cette liste (#563, point 9) : la durée lue et la case « revenus ». */
   bilanAuRetour = $state.raw<{ duree: Duration; showIncome: boolean } | undefined>(undefined);
   /**
@@ -1720,7 +1722,7 @@ class AppState {
     if (view === 'review' && !voulu && !this.history.length && this.view === 'review') return;
     // `voulu` : le bilan que l'accueil nomme (#987), quel que soit celui que l'appareil ouvrirait.
     const bilan = view === 'review' ? (voulu ?? this.bilanAOuvrir()) : undefined;
-    this.nonClassees = undefined;
+    this.nonClassees = this.operationsDuGroupe = undefined;
     this.bilanAuRetour = undefined;
     this.history = [];
     this.periodesQuittees = [];
@@ -1791,7 +1793,7 @@ class AppState {
     const rest = this.history.slice(0, -1);
     const previous = this.history.at(-1);
     if (previous === undefined) return false;
-    if (this.view === 'operations' && (previous === 'review' || previous === 'report')) this.nonClassees = undefined;
+    if (this.view === 'operations' && (previous === 'review' || previous === 'report')) this.nonClassees = this.operationsDuGroupe = undefined;
     this.periodeAuPlan = previous === 'plan' ? this.periodesQuittees[rest.length] : undefined;
     this.periodesQuittees = this.periodesQuittees.slice(0, rest.length);
     this.rapport = (previous === 'report' && this.rapportsQuittes[rest.length]) || this.rapport;
@@ -2288,7 +2290,7 @@ class AppState {
     this.invitationRecue = '';
     this.suiteDeRejoindre = undefined;
     this.automatismeAModifier = undefined;
-    this.nonClassees = this.bilanAuRetour = this.groupeDuBilan = undefined;
+    this.nonClassees = this.operationsDuGroupe = this.bilanAuRetour = this.groupeDuBilan = undefined;
     this.rapport = {};
     this.lecture = 'situation';
     this.compteAuPlan = this.operationAMontrer = this.aCorriger = this.periodeAuPlan = undefined;

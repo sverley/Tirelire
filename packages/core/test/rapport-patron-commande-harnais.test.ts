@@ -109,7 +109,7 @@ describe.each([
     );
     const alertes = (code: string) => lectures['alertes']!['alerts'].filter((a: Doc) => a.code === code);
     const aConfirmer = bloc('transfersToConfirm')?.values ?? { pairs: [], accounts: [] };
-    expect(aConfirmer).toEqual({ pairs: alertes('transferPairProposal'), accounts: alertes('transferAccountProposal') });
+    expect(aConfirmer).toEqual({ pairs: alertes('transferPairProposal'), accounts: alertes('transferAccountProposal'), ...(aConfirmer.groups ? { groups: expect.any(Array) } : {}) });
     expect((bloc('missingFlows')?.values.flows ?? []).map((f: Doc) => champs(f, 'flowId', 'expectedDate', 'amount'))).toEqual(lectures['situation']!['missing'].map((m: Doc) => champs(m, 'flowId', 'expectedDate', 'amount')));
   });
   it('« À ajuster » : la même lecture', () => {

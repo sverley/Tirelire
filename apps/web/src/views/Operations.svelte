@@ -105,13 +105,13 @@
   type Filter = 'untreated' | 'all' | 'reconciled' | 'locked' | 'transfer';
   let filter = $state<Filter>('untreated');
   let periodOnly = $state(false);
-  // Arrivé depuis une ligne « non classé » du Bilan (#563) : toutes les opérations qu'elle compte, quel que soit leur état.
-  if (app.nonClassees) filter = 'all';
+  // Arrivé depuis une ligne « non classé » du Bilan (#563) : toutes les opérations qu'elle compte, quel que soit leur état ; de même pour un groupe de virements du rapport (D110).
+  if (app.nonClassees || app.operationsDuGroupe) filter = 'all';
   /** L'opération qu'un geste du rapport a nommée (#629, point 7) : la liste s'ouvre sur elle, avec la question qui l'attend. */
   const operationDemandee = app.operationAMontrer;
   app.operationAMontrer = undefined;
   function oterRestriction() {
-    app.nonClassees = undefined;
+    app.nonClassees = app.operationsDuGroupe = undefined;
     filter = 'untreated';
   }
 
@@ -380,7 +380,7 @@
   );
 
   /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
-  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, unclassified: app.nonClassees, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
+  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, unclassified: app.nonClassees, only: app.operationsDuGroupe?.ids, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
   /** Les répartitions qui se proposent parmi les opérations que montre « Non traitées », de la plus ancienne à la plus récente (#823, point 1). */
   const repartitionsMontrees = $derived.by(() => {
     if (filter !== 'untreated' || repartitions.size < 2) return [];
@@ -401,7 +401,7 @@
    * Les non traitées semblables (#990) : lues au cœur (#989), réunies dans la seule liste « Non traitées »,
    * sans critère de recherche, sans la case de la période ni la restriction du Bilan.
    */
-  const reunies = $derived(filter === 'untreated' && !periodOnly && !selectionActive && !app.nonClassees);
+  const reunies = $derived(filter === 'untreated' && !periodOnly && !selectionActive && !app.nonClassees && !app.operationsDuGroupe);
   const groupesLus = $derived(reunies ? readSimilarGroups(app.ledger).flatMap((e) => (e.kind === 'group' ? [e] : [])) : []);
   const groupeDe = $derived(new Map(groupesLus.flatMap((g) => g.operations.map((o) => [o.operationId, g] as const))));
   /** Ce que l'utilisateur choisit avant le geste, sans rien écrire (I10) : garder l'automatisme, et les opérations qu'il retire. */
@@ -556,6 +556,7 @@
     void filter;
     void periodOnly;
     void app.nonClassees;
+    void app.operationsDuGroupe;
     shown = PAGE;
   });
   onMount(() => {
@@ -998,7 +999,7 @@
   const aModifier = app.automatismeAModifier;
   if (aModifier) {
     app.automatismeAModifier = undefined;
-    app.nonClassees = undefined;
+    app.nonClassees = app.operationsDuGroupe = undefined;
     filter = 'untreated';
     const s = aModifier.selection;
     sel = { labelPattern: s.labelPattern ?? '', regex: true, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: '', dateTo: '' };
@@ -1276,10 +1277,12 @@
 </div>
 {:else}
 <!-- Recherche = sélection d'un automatisme (D36, D39) : ces champs partent tels quels. -->
-{#if app.nonClassees}
+{#if app.nonClassees || app.operationsDuGroupe}
   {@const n = app.nonClassees}
+  {@const g = app.operationsDuGroupe}
   <div class="card accent" style="margin-top:8px" role="status" data-restriction>
-    <p style="margin:0 0 8px">Seulement les opérations non classées en {n.sign === 1 ? 'entrées' : 'sorties'}, du {shortDate(n.periods[0]!.start)} au {shortDate(n.periods.at(-1)!.end)}.</p>
+    {#if g}<p style="margin:0 0 8px;overflow-wrap:anywhere">Seulement les opérations des virements proposés, {g.de} → {g.vers}.</p>{/if}
+    {#if n}<p style="margin:0 0 8px">Seulement les opérations non classées en {n.sign === 1 ? 'entrées' : 'sorties'}, du {shortDate(n.periods[0]!.start)} au {shortDate(n.periods.at(-1)!.end)}.</p>{/if}
     <button class="btn small" type="button" onclick={oterRestriction}>Ôter cette restriction</button>
   </div>
 {/if}

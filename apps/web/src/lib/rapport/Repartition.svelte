@@ -11,7 +11,7 @@
   const barre = $derived(partageDessinable(v));
 </script>
 
-<div class="row"><div class="label"><strong>Revenus prévus</strong><span class="sub">{v.period.label}</span></div><div class="num">{money(v.incomes)}</div></div>
+<div class="row" data-chiffre><div class="label"><strong>Revenus prévus</strong><span class="sub">{v.period.label}</span></div><div class="num">{money(v.incomes)}</div></div>
 <BarrePartagee totaux={v} />
 {#each parts as p (p.cle)}
   <div class="row" data-part-revenu={p.cle}>

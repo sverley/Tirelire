@@ -252,10 +252,9 @@
 
   /** Les affichages, tels que la boucle les emploie : la table garantit que chacun reçoit son bloc. */
   const affichage = (b: ReportBlock) => AFFICHAGES[b.block] as unknown as Component<{ bloc: ReportBlock; gestes: ReturnType<typeof gestesDuBloc> }>;
-  /** Ce qu'un affichage dit lui-même de ce qui manque ne se redit pas dessous : le non attribué, et la raison d'une tirelire qui ne se compare pas. */
+  /** Ce qu'un affichage dit lui-même de ce qui manque ne se redit pas dessous : le non attribué, et la raison d'une tirelire qui ne se compare pas, tant que sa ligne n'est pas repliée (D110). */
   const resteADire = (b: ReportBlock) => (b.status === 'read' ? b.missing.filter((m) => m.reason !== 'unattributed') : b.missing);
-  const phrases = (b: ReportBlock) => resteADire(b).filter((m) => !(b.status === 'read' && b.block === 'budgetComparison' && m.tirelireId));
-  const duree = (b: ReportBlock) => (b.options.periods === undefined ? '' : b.options.periods === 'all' ? 'tout l’historique' : b.options.periods === 1 ? 'la période en cours' : `${b.options.periods} périodes, celle en cours comprise`);
+  const phrases = (b: ReportBlock) => resteADire(b).filter((m) => !(b.status === 'read' && b.block === 'budgetComparison' && !b.figure?.long && m.tirelireId));
 
   onMount(() => {
     // Un brouillon ne se retrouve qu'au retour d'un geste du rapport qu'il montrait.
@@ -324,6 +323,8 @@
     <div class="empty">Aucun des blocs de ce modèle n’a quelque chose à dire de votre projet, tel qu’il est au {shortDate(app.asOf)}.</div>
   {/if}
 
+  <!-- Un repli s'ouvre fermé à chaque affichage (D110) : un autre modèle, une autre date repartent de zéro. -->
+  {#key `${lu.id}|${app.asOf}`}
   {#each suites as s, i (i)}
     <h2>{REPORT_PARTS[s.part]}</h2>
     {#each s.blocs as { cle, b } (cle)}
@@ -333,7 +334,6 @@
         <h3 id="titre-{cle}">{b.name}</h3>
         {#if b.status === 'read'}
           {@const Affichage = affichage(b)}
-          {#if 'from' in b.values}<p class="small muted" data-duree-lue>Du {shortDate(b.values.from)} au {shortDate(b.values.to)} · {duree(b)}</p>{/if}
           <Affichage bloc={b} {gestes} />
         {:else if b.status === 'inconclusive'}
           <p class="small"><strong>Ce bloc ne peut pas encore conclure.</strong></p>
@@ -342,6 +342,8 @@
       </section>
     {/each}
   {/each}
+
+  {/key}
 
   {@const reste = rapport.leftAside.filter((x) => x.kind !== 'pattern')}
   {#if reste.length}

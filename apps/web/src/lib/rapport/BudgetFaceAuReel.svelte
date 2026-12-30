@@ -4,6 +4,7 @@
   import { money } from '../format';
   import BarreEtCible from '../graphiques/BarreEtCible.svelte';
   import type { PropsDuBloc } from './affichages';
+  import ListeDuBloc from './ListeDuBloc.svelte';
 
   let { bloc, gestes }: PropsDuBloc<'budgetComparison'> = $props();
   const lignes = $derived(bloc.values.tirelires);
@@ -19,23 +20,25 @@
   }
 </script>
 
-{#each lignes as t (t.tirelireId)}
-  <div class="tirelire" data-comparaison={t.tirelireId}>
-    <div class="row">
-      <div class="label">
-        <strong>{t.name}</strong>
-        <span class="sub" class:neg={t.verdict === 'over'} class:pos={t.verdict === 'under'}>{verdict(t)}</span>
-        <span class="sub">{money(t.target)} par période{t.suggestion !== undefined ? ` · montant par période suggéré ${money(t.suggestion)}` : ''}</span>
-        {#if pourquoi(t.tirelireId)}<span class="sub">{pourquoi(t.tirelireId)}</span>{/if}
+<ListeDuBloc {bloc} noms={['tirelire', 'tirelires']}>
+  {#each lignes as t (t.tirelireId)}
+    <div class="tirelire" data-comparaison={t.tirelireId}>
+      <div class="row">
+        <div class="label">
+          <strong>{t.name}</strong>
+          <span class="sub" class:neg={t.verdict === 'over'} class:pos={t.verdict === 'under'}>{verdict(t)}</span>
+          <span class="sub">{money(t.target)} par période{t.suggestion !== undefined ? ` · montant par période suggéré ${money(t.suggestion)}` : ''}</span>
+          {#if pourquoi(t.tirelireId)}<span class="sub">{pourquoi(t.tirelireId)}</span>{/if}
+        </div>
+        <div class="num">{money(t.average)}</div>
       </div>
-      <div class="num">{money(t.average)}</div>
+      {#if t.gap !== undefined}
+        <BarreEtCible nom="{t.name} : {money(t.average)} dépensés en moyenne, pour {money(t.target)} par période au budget" moyenne={t.average} cible={t.target} {haut} />
+      {/if}
     </div>
-    {#if t.gap !== undefined}
-      <BarreEtCible nom="{t.name} : {money(t.average)} dépensés en moyenne, pour {money(t.target)} par période au budget" moyenne={t.average} cible={t.target} {haut} />
-    {/if}
-  </div>
-{/each}
-<p class="small muted" style="margin:6px 0">La barre est la moyenne dépensée par période ; le trait vertical, le montant par période.</p>
+  {/each}
+  <p class="small muted" style="margin:6px 0">La barre est la moyenne dépensée par période ; le trait vertical, le montant par période.</p>
+</ListeDuBloc>
 <div class="actions"><button class="btn small" type="button" onclick={gestes.depense}>Ouvrir « Ce qui a été dépensé »</button></div>
 
 <style>
