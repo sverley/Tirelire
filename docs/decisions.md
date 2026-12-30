@@ -965,6 +965,8 @@ le filtre retourne, ou en faire une règle — auquel cas le filtre est repris t
 inférence. L'inférence de D26 sert le chemin inverse, quand on part de lignes cochées sans avoir
 su écrire le filtre : elle propose un filtre, qui reste modifiable avant d'être enregistré.
 
+Amendé le 30 décembre 2026 (#1024) : les lignes cochées ont leur panneau (D97), qui leur applique l'action ; le bloc d'action de la recherche vise ce que la recherche retourne, et ne s'offre pas tant qu'une ligne est cochée. Tout cocher mène, par ce panneau, à tout ce que le filtre retourne.
+
 ### D37 · Dépôt du site par lftp, sans supprimer ce qui vit sur le serveur
 
 Le dépôt sur l'hébergement (D35) se fait avec `lftp` dans `apps/hebergement/deposer.sh`, appelé
@@ -2250,6 +2252,8 @@ tranché : le panneau s'ouvre *sous* sa ligne, donc tout ce qui est au-dessus �
 le bouton qu'on vient de presser — ne bouge pas d'un pixel à la fermeture. Seule la suite de la
 liste remonte, et on ne la regardait pas. Il n'y a rien à corriger de ce côté.
 
+Amendé le 30 décembre 2026 (#1024) : à l'écran Opérations, le panneau des opérations sélectionnées vaut pour une ligne comme pour plusieurs, et ne s'ouvre donc sous aucune : il reste fixé en bas de la fenêtre sur téléphone, à droite sur ordinateur (D97). Il n'est pas la feuille modale écartée ci-dessus : la liste reste visible et utilisable à côté de lui, et il ne prend pas le focus à l'ouverture. Il nomme ce qu'il modifie, comme tout panneau d'édition. Les cinq écrans que le harnais garde ne changent pas.
+
 ### D60 · Deux montants pour un virement permanent, un seul se stocke
 
 Applique D57 au virement permanent, ~~le seul flux dérivé du budget~~ (amendé le 7 octobre 2026 : un
@@ -3408,6 +3412,8 @@ clair (D99). Cette proposition n'écrit ni à l'ouverture, ni au retrait d'une o
 elle va avec des opérations à lire et à retirer, et attend son bouton, comme l'action groupée (D26). Le
 panneau ne porte ni case « Créer un automatisme », ni motif de libellé : un automatisme au motif libre se
 crée depuis la recherche (D36, D39).
+
+Amendé le 30 décembre 2026 (#1024) : frapper la ligne d'une opération la sélectionne, seule, et ouvre ce panneau ; sa case l'ajoute aux opérations sélectionnées, ou l'en retire. Le panneau est celui des opérations sélectionnées : il ne s'ouvre pas sous une ligne, mais reste fixé en bas de la fenêtre sur téléphone, à droite sur ordinateur (D59, amendement #1024). Pour une seule, il range comme ci-dessus. Pour plusieurs, il n'offre que ce qui vaut pour toutes (D26, amendement #1023), et aucun choix n'y écrit au clic : il va avec des opérations à lire, montre pour chacune l'avant et l'après, et attend son bouton, comme l'action groupée (D26).
 
 ### D98 · Un matelas absorbe les aléas des charges
 

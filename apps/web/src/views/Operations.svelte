@@ -9,8 +9,14 @@
   import RepriseOccurrence from '../lib/RepriseOccurrence.svelte';
   import RepartitionVirement from '../lib/RepartitionVirement.svelte';
   import RepartitionsEnsemble from '../lib/RepartitionsEnsemble.svelte';
-  import { lignesRepartition, texteRepartition } from '../lib/repartitionLue';
+  import { texteRepartition } from '../lib/repartitionLue';
   import { montrerLaCible, revealed } from '../lib/actions';
+  import ApercuReprises from '../lib/ApercuReprises.svelte';
+  import ApercuVirements from '../lib/ApercuVirements.svelte';
+  import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
+  import { GestesGroupes } from '../lib/gestesGroupes.svelte';
+  import { classementDit as enMots, stateLabel } from '../lib/operationsEnMots';
+  import { amarrer, montrerHorsDuPanneau } from '../lib/panneauFixe';
   import { texteSaisie } from '../lib/saisieLue';
   import {
     alive,
@@ -18,17 +24,10 @@
     applyBulkOccurrence,
     doublesRapprochements,
     trancherDoubleRapprochement,
-    bulkOccurrencePlan,
     bulkOfferedFlows,
-    bulkTransferAccounts,
-    bulkTransferPlan,
-    type BulkTransferLine,
     entryCandidates,
     offeredFlows,
-    operationsOfferedAFlow,
     resumeOccurrence,
-    type BulkOccurrenceOutcome,
-    type OfferedOccurrence,
     resumeEntry,
     resumptionOf,
     undoResumption,
@@ -50,9 +49,7 @@
     type MatchProposal,
     type Ledger,
     type Operation,
-    type OperationState,
     flowFromOperations,
-    flowForTargets,
     readAlerts,
     operationsToProcess,
     PROCESS_ALERT_CODES,
@@ -93,10 +90,10 @@
     readBilanOpening,
     readSimilarGroups,
     readSimilarTo,
+    readOperationChoices,
+    type OperationChoices,
     classifySimilarGroup,
     type AutomationProposalOperation,
-    type ClassementDOperation,
-    type PartDeClassement,
     type ProposedCategory,
     type SimilarGroup,
   } from '@tirelire/core';
@@ -129,7 +126,21 @@
   $effect(() => {
     if (autresRemplis) autresOuverts = true;
   });
-  let editingId = $state<string | undefined>(undefined);
+
+  /**
+   * Les opérations sélectionnées (#1024) : frappées ou cochées, elles ont leur panneau, un seul, ouvert tant qu'il y en a
+   * une. Ne se conserve pas, seuls ses effets restent (D26) ; une opération supprimée ne l'est plus.
+   */
+  let selected = $state<Set<string>>(new Set());
+  const operationsParId = $derived(new Map(app.ledger.operations.map((o) => [o.id, o])));
+  const operationParId = (id: string) => operationsParId.get(id)!;
+  const choisies = $derived([...selected].filter((id) => operationsParId.has(id) && !operationsParId.get(id)!.deletedAt));
+  /** La seule opération sélectionnée : le panneau la range (D97) ; à plusieurs, il n'offre que ce qui vaut pour toutes. */
+  const editingId = $derived(choisies.length === 1 ? choisies[0] : undefined);
+  const choix = $derived.by(() => {
+    const lus = choisies.length ? readOperationChoices(app.ledger, choisies) : undefined;
+    return lus?.ok ? lus : undefined;
+  });
 
   /**
    * Formulaire de ventilation : une division à la fois, celle de l'opération ou d'une de ses
@@ -147,8 +158,15 @@
   let atteinte = $state<string | undefined>(undefined);
   let error = $state('');
 
-  // Sélection pour action groupée (D26) : ne se conserve pas, seuls ses effets restent.
-  let selected = $state<Set<string>>(new Set());
+  /*
+   * « En faire un flux prévu » (#457) : le panneau du flux que proposent l'opération ouverte, ou les
+   * cibles concernées d'une sélection, un seul ouvert à la fois (point 4). Pour un virement vers un compte
+   * où le budget demande un ordre, il est ouvert d'avance dans l'opération : c'est le bloc de #435
+   * (points 1 et 11). Rien ne s'écrit avant son « Enregistrer » (I10, point 10).
+   */
+  let panneauFlux = $state<{ source: 'operation'; id: string; titre: string } | { source: 'selection'; ids: string[]; titre: string } | undefined>(undefined);
+
+  // Le formulaire de la recherche (D36, D39) : il vise ce qu'elle retourne, jamais les opérations sélectionnées.
   let bulkOpen = $state(false);
   let bulkCategory = $state('');
   let bulkTirelire = $state('');
@@ -171,33 +189,6 @@
     garderALEcran(operationId);
     app.applyPatch(trancherDoubleRapprochement(app.ledger, operationId));
   }
-  /** Le flux dont les cibles reprendraient une occurrence (#445, point 6) ; vide : l'action habituelle. */
-  let bulkFlow = $state('');
-  /** Le compte avec lequel confirmer les virements proposés (#637) ; vide : aucun n'est choisi d'office. */
-  let bulkAccount = $state('');
-  /** Les opérations que l'utilisateur a retirées du groupe (#637, point 4). Ne se conserve pas. */
-  let retirees = $state<Set<string>>(new Set());
-  /** Répartir comme montré les virements confirmés ensemble, ou les laisser tous non affectés (#877, point 9) ; vide : rien n'est choisi d'avance. */
-  let bulkReponse = $state<'' | 'repartir' | 'laisser'>('');
-  /**
-   * Le panneau ouvert sous une ligne pour y reprendre une occurrence d'un flux, sans ouvrir
-   * l'opération (#445, point 5) ; son titre, figé à l'ouverture, nomme l'opération (D59).
-   */
-  let repriseLigne = $state<{ id: string; titre: string } | undefined>(undefined);
-
-  /**
-   * L'opération cochée seule, dans la liste ou hors d'elle : sa ligne seule porte le geste de rapprochement
-   * (#993, point 1) ; à plusieurs, « Actions sur … » l'offre pour toutes (#445, point 6).
-   */
-  const cocheeSeule = $derived.by(() => {
-    const vivantes = [...selected].filter((id) => app.ledger.operations.some((o) => o.id === id && !o.deletedAt));
-    return vivantes.length === 1 ? vivantes[0] : undefined;
-  });
-  // La ligne décochée, ou une seconde cochée : le panneau ouvert sous elle se referme avec son bouton.
-  $effect(() => {
-    if (repriseLigne && repriseLigne.id !== cocheeSeule) repriseLigne = undefined;
-  });
-
   const accounts = $derived(alive(app.ledger.accounts));
   /** Les tirelires vivantes ; sans aucune, l'écran n'en propose pas le choix (U5, #39). */
   const tirelires = $derived(alive(app.ledger.tirelires));
@@ -249,8 +240,9 @@
     }
     return m;
   });
+  const pairesMemes = $derived(alertes.filter((a) => a.code === 'samePairProposal'));
   /** Les paires évidentes, à accepter d'un geste dès qu'il y en a deux (#578, point 12), et celles que l'utilisateur a décochées. */
-  const evidentes = $derived(alertes.filter((a): a is SamePairProposalAlert => a.code === 'samePairProposal' && a.obvious));
+  const evidentes = $derived(pairesMemes.filter((a) => a.obvious));
   const clePaire = (p: SamePairProposalAlert) => `${p.firstId}|${p.secondId}`;
   let pairesDecochees = $state(new Set<string>());
   function basculerPaire(cle: string) {
@@ -286,7 +278,7 @@
     if (!r.ok) return;
     for (const c of doute.sides) garderALEcran(c.operationId);
     if (!app.applyEcriture(r.patch)) return;
-    if (doute.sides.some((c) => c.operationId === editingId)) editingId = undefined;
+    if (doute.sides.some((c) => c.operationId === editingId)) fermer();
   }
 
   /** « Valider la répartition » (#817, point 9) : telle quelle depuis la ligne, ou corrigée dans le détail. L'opération reste à l'écran. */
@@ -308,7 +300,7 @@
     restent = new Set([...restent, ...ids]);
     app.applyEcriture(r.patch);
     repartitionOuverte = undefined;
-    if (editingId !== undefined && ids.includes(editingId)) editingId = undefined;
+    if (editingId !== undefined && ids.includes(editingId)) fermer();
   }
 
   function ecrireRepartition(id: string, r: { ok: true; patch: Patch } | { ok: false; message: string }) {
@@ -317,21 +309,26 @@
     garderALEcran(id);
     if (!app.applyEcriture(r.patch)) return;
     repartitionOuverte = undefined;
-    if (editingId === id) editingId = undefined;
+    if (editingId === id) fermer();
   }
 
   /**
    * Un geste qui écrit un virement, dont la répartition se propose (#877) : rien n'est écrit avant la réponse. `ligne` :
-   * l'opération d'où il part ; `lignes` : celles qui restent à l'écran ; `dit` : le virement ; `faire` : ce que le geste écrit.
+   * l'opération d'où il part ; `lignes` : celles qui restent à l'écran ; `dit` : le virement ; `faire` : ce que le geste écrit ;
+   * `panneau` : le geste vient du panneau de l'opération, où la question se pose tant qu'il est ouvert.
    */
   interface GesteVirement {
     ligne: string;
     lignes: string[];
     dit: string;
     faire: (l: Ledger) => Patch;
+    panneau?: boolean;
   }
   let gesteVirement = $state.raw<GesteVirement | undefined>(undefined);
   const repartitionDuGeste = $derived(gesteVirement && transferGestureSplit(app.ledger, gesteVirement.faire(app.ledger), gesteVirement.ligne, app.asOf));
+
+  /** La question se pose dans le panneau d'où part le geste ; refermé, sur la ligne de l'opération. */
+  const questionAuPanneau = $derived(!!gesteVirement?.panneau && gesteVirement.ligne === editingId);
 
   // Plus rien à répondre, le virement étant écrit autrement : la question se ferme, et ne revient pas sans un geste (#877, point 8).
   $effect(() => {
@@ -359,11 +356,9 @@
     if (!app.applyEcriture(r.patch)) return;
     gesteVirement = undefined;
     repartitionOuverte = undefined;
-    if (editingId !== undefined && g.lignes.includes(editingId)) editingId = undefined;
+    if (editingId !== undefined && g.lignes.includes(editingId)) fermer();
   }
 
-  /** Les opérations à qui le geste « Rapprocher d’une opération prévue » s'offre sur leur ligne cochée (#445, point 5) ; dans un projet sans flux, aucune (U5). */
-  const avecGeste = $derived(operationsOfferedAFlow(app.ledger));
   /**
    * Les opérations sur lesquelles l'utilisateur vient d'agir sans quitter l'écran — désignées à la main
    * comme virement, ou devenues un ordre — : elles y restent, quel que soit le filtre d'affichage
@@ -380,7 +375,7 @@
   );
 
   /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
-  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, unclassified: app.nonClassees, only: app.operationsDuGroupe?.ids, keep: ecrite && ecrite === editingId ? new Set([...restent, ecrite]) : restent }));
+  const matching = $derived(listedOperations(app.ledger, { filter, periodOnly, selection, today: app.asOf, alerts: alertes, unclassified: app.nonClassees, only: app.operationsDuGroupe?.ids, keep: ecrite && selected.has(ecrite) ? new Set([...restent, ecrite]) : restent }));
   /** Les répartitions qui se proposent parmi les opérations que montre « Non traitées », de la plus ancienne à la plus récente (#823, point 1). */
   const repartitionsMontrees = $derived.by(() => {
     if (filter !== 'untreated' || repartitions.size < 2) return [];
@@ -416,8 +411,8 @@
   /** Ce que la ligne d'une opération propose ne se cache pas dans un groupe (#990, point 1). */
   const porteUneProposition = (id: string) =>
     repartitions.has(id) || repartitionsEnDoute.has(id) || ordresProposes.has(id) || !!comptesProposes.get(id)?.length || pairesProposees.has(id) || memesProposees.has(id) || proposals.has(id);
-  /** Une opération d'un groupe garde aussi sa ligne le temps qu'on agit sur elle : panneau ouvert, question posée, ou geste du rapport. */
-  const sortie = (id: string) => porteUneProposition(id) || id === editingId || id === repriseLigne?.id || id === gesteVirement?.ligne || id === operationDemandee;
+  /** Une opération d'un groupe garde aussi sa ligne le temps qu'on agit sur elle : sélectionnée depuis son groupe ou sa ligne, question posée, ou geste du rapport. */
+  const sortie = (id: string) => porteUneProposition(id) || id === editingId || (sorties.has(id) && selected.has(id)) || id === gesteVirement?.ligne || id === operationDemandee;
 
   /** La liste telle qu'elle se montre : un groupe à la place de la première de ses opérations, les autres à la leur. */
   type Entree = { groupe: SimilarGroup & { key: string } } | { op: Operation };
@@ -435,7 +430,7 @@
       }
     }
     // En tête quand la recherche, l'affichage ou la tranche ne la montrent pas (#991).
-    if (atteinte && atteinte === editingId && !liste.some((e) => 'op' in e && e.op.id === atteinte)) liste.unshift({ op: operationParId(atteinte) });
+    if (atteinte && choisies.includes(atteinte) && !liste.some((e) => 'op' in e && e.op.id === atteinte)) liste.unshift({ op: operationParId(atteinte) });
     return liste;
   });
 
@@ -446,8 +441,7 @@
       return;
     }
     // Un seul panneau à la fois, celui d'un groupe ou celui d'une opération.
-    editingId = undefined;
-    repriseLigne = undefined;
+    fermer();
     panneauFlux = undefined;
     groupeOuvert = { key: g.key, titre: `Classer « ${g.counterpart} » — ${g.count} opérations semblables`, categoryId: g.proposedCategory?.categoryId ?? '', proposee: g.proposedCategory, ...aucunChoix() };
   }
@@ -462,12 +456,12 @@
 
   /** Ouvrir une opération depuis son groupe : le même panneau que depuis sa ligne. */
   function ouvrirDuGroupe(o: AutomationProposalOperation) {
-    startEdit(operationParId(o.operationId));
+    selectionnerSeule(o.operationId);
   }
 
   /** De même depuis le panneau d'une semblable (#991) : sa ligne vient à l'écran. */
   async function ouvrirUneSemblable(o: AutomationProposalOperation) {
-    startEdit(operationParId(o.operationId));
+    selectionnerSeule(o.operationId);
     atteinte = o.operationId;
     await tick();
     montrerLaCible('data-operation', o.operationId);
@@ -512,16 +506,7 @@
     return n === 1 ? 'Classer l’opération' : `Classer les ${n} opérations`;
   });
 
-  /** Le classement en mots : catégorie, tirelire s'il y en a une, puis l'état comme à l'aperçu de l'action groupée. */
-  function classementDit(c: ClassementDOperation): string {
-    const feuilles = (parts: PartDeClassement[], c0?: string, t0?: string): string[] =>
-      parts.flatMap((p) => {
-        const categorie = p.categoryId ?? c0;
-        const tirelire = p.tirelireId ?? t0;
-        return p.parts ? feuilles(p.parts, categorie, tirelire) : [[categoryName(categorie), tirelireName(tirelire)].filter(Boolean).join(' / ')];
-      });
-    return `${feuilles(c.parts).filter(Boolean).join(' + ') || 'sans catégorie'} · ${stateLabel(c.state)}`;
-  }
+  const classementDit = (c: Parameters<typeof enMots>[1]) => enMots(app.ledger, c);
 
   /** Le geste écrit la proposition montrée, ou rien (#989, point 4). */
   function classerGroupe() {
@@ -545,7 +530,7 @@
       .filter(Boolean)
       .join(' ');
     groupeOuvert = undefined;
-    editingId = undefined;
+    fermer();
   }
   const totalOps = $derived(alive(app.ledger.operations).length);
   const nbProposes = $derived(automatismesProposes().length);
@@ -594,22 +579,69 @@
     return p.resumedOperationId ? `la saisie qui corrige ${quoi}` : quoi;
   }
 
-  /** D22 : l'état dit qui a le droit d'écrire, pas ce que l'opération est. */
-  function stateLabel(s: OperationState): string {
-    return { untreated: 'non traitée', reconciled: 'classée automatiquement', locked: 'verrouillée' }[s];
+  /** Celles qu'un groupe de semblables a laissées sortir : elles gardent leur ligne tant qu'elles sont sélectionnées. */
+  let sorties = $state<Set<string>>(new Set());
+
+  /** Frapper une ligne, ou ouvrir une opération d'ailleurs : elle devient la seule sélectionnée (#1024, point 1). */
+  function selectionnerSeule(id: string) {
+    derniereTouchee = id;
+    sorties = new Set([id]);
+    selected = new Set([id]);
+    montrerHorsDuPanneau(id);
+  }
+  /** La ligne de la seule opération sélectionnée la désélectionne. */
+  function frapper(id: string) {
+    if (editingId !== id) return selectionnerSeule(id);
+    fermer();
+    montrerHorsDuPanneau(id);
+  }
+  /** Plus aucune opération sélectionnée : le panneau se ferme. */
+  function fermer() {
+    selected = new Set();
   }
 
-  function startEdit(op: Operation) {
-    groupeOuvert = undefined;
-    editingId = op.id;
-    // L'opération ouverte offre elle-même la reprise d'une occurrence : un seul panneau à la fois.
-    if (repriseLigne?.id === op.id) repriseLigne = undefined;
-    if (panneauFlux) panneauFlux = undefined;
+  /** Au clavier : de la ligne au panneau, et du panneau à la ligne d'où l'on vient, sans traverser le reste de la liste. */
+  let derniereTouchee: string | undefined;
+  function allerAuPanneau() {
+    document.querySelector<HTMLElement>('.panneau-selection button')?.focus();
+  }
+  function allerALaLigne(id = derniereTouchee) {
+    const lignes = [...document.querySelectorAll<HTMLElement>('main [data-operation]')];
+    const ligne = lignes.find((e) => e.dataset['operation'] === id) ?? lignes.find((e) => selected.has(e.dataset['operation']!));
+    (ligne ?? document.querySelector('.liste-operations'))?.querySelector<HTMLElement>('button')?.focus();
+  }
+  function fermerDepuisLePanneau() {
+    fermer();
+    allerALaLigne();
+  }
+
+  /*
+   * Quand les opérations sélectionnées changent : un seul panneau à la fois, le formulaire de la recherche se referme sans
+   * rien perdre, et celui d'une opération repart de ce qu'elle porte. Avant le rendu : il ne montre jamais l'état d'une autre.
+   */
+  const cleDeSelection = $derived(choisies.join(' '));
+  $effect.pre(() => {
+    void cleDeSelection;
+    untrack(() => {
+      if (ecrite && !selected.has(ecrite)) ecrite = undefined;
+      if (atteinte && !selected.has(atteinte)) atteinte = undefined;
+      if (!choisies.length) {
+        if (panneauFlux && !bulkOpen) panneauFlux = undefined;
+        return;
+      }
+      bulkOpen = false;
+      groupeOuvert = undefined;
+      panneauFlux = undefined;
+      saved = '';
+      refus = [];
+      if (editingId !== undefined) preparer(operationParId(editingId));
+    });
+  });
+
+  function preparer(op: Operation) {
     openLevel(op, undefined);
     newCategory = '';
     oneOff = !!op.oneOff;
-    ecrite = undefined;
-    atteinte = undefined;
     choixSemblables = aucunChoix();
     refusGroupe = '';
   }
@@ -792,7 +824,7 @@
     if (!ecrireDivision(op, newCategory)) return;
     if (level === undefined) {
       if (!semblables) {
-        editingId = undefined;
+        fermer();
         return;
       }
       newCategory = '';
@@ -801,13 +833,16 @@
   }
 
   function toggle(id: string) {
+    derniereTouchee = id;
     const next = new Set(selected);
     if (next.has(id)) next.delete(id);
     else next.add(id);
     selected = next;
+    montrerHorsDuPanneau(id);
   }
 
   function selectAllVisible() {
+    sorties = new Set();
     selected = new Set(matching.map((o) => o.id));
   }
 
@@ -816,24 +851,18 @@
     selected = new Set([...selected].filter((id) => affichees.has(id)));
   }
 
-  /** Cibles de l'action : les lignes cochées, sinon tout ce que la recherche retourne. */
-  const targets = $derived(selected.size ? [...selected] : matching.map((o) => o.id));
+  /** Ce que vise le formulaire de la recherche : tout ce qu'elle retourne. */
+  const targets = $derived(matching.map((o) => o.id));
 
   /** Les opérations dont la liste porte la ligne à cet instant, tranche comprise ; celles d'un groupe affiché le sont (#990). */
-  const affichees = $derived(new Set(operations.flatMap((o) => [o.id, ...(groupeDe.get(o.id)?.operations.map((x) => x.operationId) ?? [])])));
-  /** Les cibles de l'action dont la ligne n'est pas affichée : sorties du filtre, ou dans la tranche suivante (D26, D36 ; principe 4). */
-  const horsListe = $derived(targets.filter((id) => !affichees.has(id)).length);
-  const dontHorsListe = $derived(horsListe ? ` (dont ${horsListe} hors de la liste)` : '');
+  const affichees = $derived(new Set(entrees.flatMap((e) => ('op' in e ? [e.op.id] : e.groupe.operations.map((x) => x.operationId)))));
+  /** Les opérations sélectionnées dont la ligne n'est pas affichée : sorties du filtre, ou dans la tranche suivante (D26, D36 ; principe 4). */
+  const horsListe = $derived(choisies.filter((id) => !affichees.has(id)).length);
   /** Les opérations que « Tout cocher » cocherait et que la liste n'affiche pas encore. */
   const nbAffichees = $derived(matching.filter((o) => affichees.has(o.id)).length);
   const pasEncoreAffichees = $derived(matching.length - nbAffichees);
   /** Les lignes de la liste d'état « non traitée » qui n'ont pas cet état : elles s'y trouvent par une proposition (#435, #488). */
   const parProposition = $derived(filter === 'untreated' ? matching.filter((o) => o.state !== 'untreated').length : 0);
-
-  function clearSelection() {
-    selected = new Set();
-    bulkOpen = false;
-  }
 
   /** Action de l'aperçu et de l'application : les mêmes champs qu'un automatisme, plus Déverrouiller. */
   function bulkActionValue() {
@@ -846,52 +875,19 @@
   }
 
   /*
-   * Reprendre une occurrence d'un flux par l'action groupée (#445, point 6) : les flux offerts aux
-   * cibles, ou pourquoi aucun ; le flux choisi, s'il est encore offert ; ce que chaque cible prendra.
-   * Rien ne s'écrit avant « Appliquer » (I10, point 9).
+   * Ce qu'une action peut faire à la place d'un classement (#445, point 6 ; #637 ; #457, point 3), pour ce que la recherche
+   * retourne — `PanneauPlusieurs` a les siens, pour les opérations sélectionnées ; rien ne s'écrit avant « Appliquer » (I10).
+   * Sans critère de recherche, rien n'est désigné : le formulaire ne parle pas d'un nouveau flux.
    */
   const bulkFlux = $derived(bulkOpen ? bulkOfferedFlows(app.ledger, targets) : { flows: [] as PlannedFlow[] });
-  const bulkFlowChoisi = $derived(bulkFlux.flows.some((f) => f.id === bulkFlow) ? bulkFlow : '');
-  /*
-   * Confirmer ensemble les virements proposés (#637) : les comptes proposés aux cibles, le compte choisi
-   * s'il l'est encore, et l'aperçu calculé au cœur, qu'« Appliquer » écrit tel quel (I10, point 6).
-   */
-  const bulkComptes = $derived(bulkOpen ? bulkTransferAccounts(app.ledger, targets) : []);
-  const bulkCompteChoisi = $derived(!bulkFlowChoisi && bulkComptes.some((c) => c.accountId === bulkAccount) ? bulkAccount : '');
-  // Changer de compte ou de cibles recoche tout, et repose la question de la répartition.
-  const groupeVise = $derived(`${bulkCompteChoisi} ${targets.join(' ')}`);
-  $effect(() => {
-    void groupeVise;
-    untrack(() => {
-      if (retirees.size) retirees = new Set();
-      bulkReponse = '';
-    });
-  });
-  const bulkVirements = $derived(bulkCompteChoisi ? bulkTransferPlan(app.ledger, targets, bulkCompteChoisi, retirees, app.asOf) : undefined);
-  const aConfirmer = $derived(bulkVirements ? bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).length : 0);
-  function retirerDuGroupe(id: string) {
-    const next = new Set(retirees);
-    if (next.has(id)) next.delete(id);
-    else next.add(id);
-    retirees = next;
-  }
-  const sensVirement = (l: BulkTransferLine) => `Virement ${l.direction} ${bulkVirements?.accountName ?? ''}`;
-  const bulkReprises = $derived<BulkOccurrenceOutcome[]>(bulkOpen && bulkFlowChoisi ? bulkOccurrencePlan(app.ledger, targets, bulkFlowChoisi) : []);
-  // Aucune cible concernée, ou un projet sans flux : le panneau ne parle pas de la reprise (U1, U5).
+  const deLaRecherche = new GestesGroupes({ ouvert: () => bulkOpen, ids: () => targets, flux: () => bulkFlux.flows, designees: () => selectionActive });
+  // Aucune cible concernée, ou un projet sans flux : le formulaire ne parle pas de la reprise (U1, U5).
   const bulkRefus = $derived(bulkOccurrenceRefusalMessage(bulkFlux.refusal));
-  /*
-   * « En faire un flux prévu » depuis la sélection (#457, point 3) : les cibles concernées, et le flux
-   * qu'elles donnent ensemble, ou pourquoi aucun. Sans ligne cochée ni critère de recherche, rien n'est
-   * désigné : le panneau n'en parle pas.
-   */
-  const fluxDesCibles = $derived(bulkOpen && (selected.size > 0 || selectionActive) ? flowForTargets(app.ledger, targets, app.asOf, 'apercu') : { concerned: [] as string[] });
-  const fluxRefus = $derived(flowTargetsRefusalMessage(fluxDesCibles.refusal));
-  const operationsParId = $derived(new Map(app.ledger.operations.map((o) => [o.id, o])));
-  const operationParId = (id: string) => operationsParId.get(id)!;
+  const fluxRefus = $derived(flowTargetsRefusalMessage(deLaRecherche.nouveauFlux.refusal));
 
   /** Aperçu obligatoire (D26) : ce que l'action changerait, avant de l'appliquer. */
   const bulkPreview = $derived(
-    !bulkOpen || bulkFlowChoisi || bulkCompteChoisi ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({
+    !bulkOpen || deLaRecherche.seul ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({
       label: p.label,
       from: stateLabel(p.before),
       to: stateLabel(p.after),
@@ -899,44 +895,36 @@
     })),
   );
 
+  function fermerLaRecherche() {
+    bulkOpen = false;
+    deLaRecherche.compte = '';
+  }
+
+  /** Le geste fait : ce qu'il visait se referme. */
+  function gesteFait() {
+    bulkOpen = false;
+    fermer();
+  }
+
   /** « Appliquer » avec un compte choisi : les virements que montre l'aperçu, cochés, et eux seuls (#637). */
-  function applyBulkVirements() {
-    if (!bulkVirements || !aConfirmer) return;
-    const { distributed } = bulkVirements;
-    if (distributed && !bulkReponse) return;
-    const reparties = distributed && bulkReponse === 'repartir' ? distributed : undefined;
+  function appliquerLesVirements(g: GestesGroupes) {
+    const { virements, reponse, aConfirmer: n } = g;
+    if (!virements || g.enAttente) return;
+    const { distributed } = virements;
+    const reparties = distributed && reponse === 'repartir' ? distributed : undefined;
     refus = reparties && !reparties.ok ? [`${reparties.message} Rien n’a été écrit.`] : [];
     if (refus.length) return;
-    const n = aConfirmer;
-    const nom = bulkVirements.accountName;
+    const nom = virements.accountName;
     if (n > 20 && !confirm(`Confirmer ${n} virements avec « ${nom} » ?`)) return;
-    const confirmes = bulkVirements.lines.filter((l) => !retirees.has(l.operationId)).map((l) => l.operationId);
-    const patch = reparties?.ok ? reparties.patch : bulkVirements.patch;
+    const confirmes = virements.lines.filter((l) => !g.retirees.has(l.operationId)).map((l) => l.operationId);
+    const patch = reparties?.ok ? reparties.patch : virements.patch;
     restent = new Set([...restent, ...confirmes]);
     if (!app.applyPatch(patch)) return;
-    bulkReponse = '';
     // Confirmée ici, fût-ce avec un autre compte, une opération n'attend plus la réponse de sa ligne.
     if (gesteVirement?.lignes.some((id) => confirmes.includes(id))) gesteVirement = undefined;
     saved = `${n} virement(s) confirmé(s) avec « ${nom} ».`;
-    bulkAccount = '';
-    clearSelection();
-  }
-
-  function applyBulk() {
-    if (bulkCompteChoisi) {
-      applyBulkVirements();
-      return;
-    }
-    if (bulkFlowChoisi) {
-      applyBulkReprise();
-      return;
-    }
-    const n = targets.length;
-    if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;
-    const patch = applyBulkAction(app.ledger, targets, bulkActionValue());
-    if (!app.applyPatch(patch)) return;
-    saved = `${n - (patch.protegees?.length ?? 0)} opération(s) modifiée(s).`;
-    clearSelection();
+    g.compte = g.reponse = '';
+    gesteFait();
   }
 
   /**
@@ -944,24 +932,39 @@
    * catégorie, ni tirelire, ni état (#445, point 6). Les opérations reprises restent à l'écran, quel que
    * soit le filtre d'affichage : leur ligne dit ce qu'elles reprennent (point 7).
    */
-  function applyBulkReprise() {
-    const n = bulkReprises.filter((r) => r.occurrence).length;
-    const nom = flowName(bulkFlowChoisi);
+  function appliquerLesReprises(g: GestesGroupes) {
+    const n = g.reprises.filter((r) => r.occurrence).length;
+    const nom = flowName(g.fluxChoisi);
     if (n > 20 && !confirm(`Rapprocher ${n} opérations de « ${nom} » ?`)) return;
-    const patch = applyBulkOccurrence(app.ledger, targets, bulkFlowChoisi, bulkReprises);
+    const patch = applyBulkOccurrence(app.ledger, g.ids, g.fluxChoisi, g.reprises);
     restent = new Set([...restent, ...patch.operations.map((o) => o.id)]);
     if (!appliquer(patch)) return;
     const faites = n - (patch.refus?.length ?? 0);
     saved = `${faites} opération${faites > 1 ? 's rapprochées' : ' rapprochée'} de « ${nom} ».`;
-    bulkFlow = '';
-    clearSelection();
+    g.flux = '';
+    gesteFait();
   }
 
-  /** Ce qu'une cible reprendra : l'occurrence, ou la saisie qui la corrige ou la masque (D88). */
-  function occurrenceText(flowId: string, occ: OfferedOccurrence): string {
-    if (occ.season) return `la saison « ${flowName(flowId)}, ${occ.season.label} »`;
-    const prevue = `« ${flowName(flowId)} » prévu le ${shortDate(occ.date)}`;
-    return occ.entry ? `la saisie « ${occ.entry.label} » du ${shortDate(occ.entry.date)}, qui ${occ.entry.amount === 0 ? 'masque' : 'corrige'} ${prevue}` : prevue;
+  const appliquerLeGeste = (g: GestesGroupes) => (g.compteChoisi ? appliquerLesVirements(g) : appliquerLesReprises(g));
+
+  /** « Appliquer maintenant », du formulaire de la recherche. */
+  function applyBulk() {
+    if (deLaRecherche.seul) return appliquerLeGeste(deLaRecherche);
+    const n = targets.length;
+    if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;
+    const patch = applyBulkAction(app.ledger, targets, bulkActionValue());
+    if (!app.applyPatch(patch)) return;
+    saved = `${n - (patch.protegees?.length ?? 0)} opération(s) modifiée(s).`;
+    gesteFait();
+  }
+
+  /** « Supprimer les N opérations », comme « Supprimer » d'une seule ; un réimport fait revenir celles d'un relevé. */
+  function supprimerLesSelectionnees() {
+    const n = choisies.length;
+    const importees = choisies.some((id) => operationParId(id).origin === 'imported');
+    if (!supprimerOperations(choisies, `Supprimer les ${n} opérations ?${importees ? ' (un réimport fera revenir celles d’un relevé)' : ''}`, true)) return;
+    saved = `${n} opérations supprimées.`;
+    fermer();
   }
 
   /**
@@ -970,7 +973,7 @@
    * #445, point 6).
    */
   function saveAutomation() {
-    if (bulkFlowChoisi || bulkCompteChoisi) return;
+    if (deLaRecherche.seul) return;
     const r = automationFromSearch(app.ledger, selection, bulkActionValue(), automationName);
     if (!r.ok) {
       error = r.message;
@@ -985,8 +988,7 @@
 
   /** Chemin inverse (D26) : à partir des lignes cochées, remplir les champs de recherche. */
   function guessFilter() {
-    const ops = app.ledger.operations.filter((o) => selected.has(o.id));
-    const guess = inferSelection(ops);
+    const guess = inferSelection(choisies.map(operationParId));
     sel.labelPattern = guess.labelPattern ?? '';
     sel.regex = true;
     sel.accountId = guess.accountId ?? '';
@@ -1016,7 +1018,7 @@
 
   function acceptMatch(p: MatchProposal) {
     appliquer(applyMatch(app.ledger, p));
-    editingId = undefined;
+    fermer();
   }
 
   /** Désigner un virement est une modification manuelle : elle verrouille (D22), et s'apparie à l'autre côté s'il est seul candidat (#488, point 4). */
@@ -1024,7 +1026,7 @@
     const accountId = liste.value;
     if (!accountId) return;
     liste.value = ''; // fermer le panneau, puis choisir le même compte, reste un choix
-    ecrireVirement({ ligne: op.id, lignes: [op.id], dit: `Virement ${op.amount > 0 ? 'depuis' : 'vers'} ${accountName(accountId)}`, faire: (l) => designateTransfer(l, op.id, accountId) });
+    ecrireVirement({ ligne: op.id, lignes: [op.id], dit: `Virement ${op.amount > 0 ? 'depuis' : 'vers'} ${accountName(accountId)}`, faire: (l) => designateTransfer(l, op.id, accountId), panneau: true });
   }
 
   /** « Virement depuis … » : l'utilisateur lève le doute, l'opération est désignée et se verrouille (#533, point 5 ; D22). Elle reste à l'écran. */
@@ -1074,19 +1076,7 @@
   function reprendreOccurrence(op: Operation, flowId: string, date: string) {
     garderALEcran(op.id);
     appliquer(resumeOccurrence(app.ledger, op.id, flowId, date));
-    repriseLigne = undefined;
-    editingId = undefined;
-  }
-
-  /** Le geste de la ligne (#445, point 5) : ouvre sous elle, sans ouvrir l'opération, le panneau de la reprise ; le refermer n'écrit rien. */
-  function basculerRepriseLigne(op: Operation) {
-    if (repriseLigne?.id === op.id) {
-      repriseLigne = undefined;
-      return;
-    }
-    if (editingId === op.id) editingId = undefined;
-    groupeOuvert = undefined;
-    repriseLigne = { id: op.id, titre: `Rapprocher d’une opération prévue — ${op.label}` };
+    fermer();
   }
 
   /** Déverrouiller : l'opération repart aux automatismes, sans rien perdre (D22). */
@@ -1097,13 +1087,13 @@
   /** L'opération bancaire reprend la saisie qui annonçait le même mouvement : l'utilisateur valide (D88, principe 4.4). */
   function acceptEntry(op: Operation, entry: Operation) {
     appliquer(resumeEntry(app.ledger, op.id, entry.id));
-    editingId = undefined;
+    fermer();
   }
 
   /** Défaire la reprise : ce que l'opération reprenait compte de nouveau (D88). */
   function undoReprise(op: Operation) {
     app.applyPatch(undoResumption(app.ledger, op.id));
-    editingId = undefined;
+    fermer();
   }
 
   /**
@@ -1112,16 +1102,9 @@
    */
   function unlink(op: Operation) {
     app.applyEcriture(resetOperation(app.ledger, op.id));
-    editingId = undefined;
+    fermer();
   }
 
-  /*
-   * « En faire un flux prévu » (#457) : le panneau du flux que proposent l'opération ouverte, ou les
-   * cibles concernées d'une sélection, un seul ouvert à la fois (point 4). Pour un virement vers un compte
-   * où le budget demande un ordre, il est ouvert d'avance dans l'opération : c'est le bloc de #435
-   * (points 1 et 11). Rien ne s'écrit avant son « Enregistrer » (I10, point 10).
-   */
-  let panneauFlux = $state<{ source: 'operation'; id: string; titre: string } | { source: 'selection'; ids: string[]; titre: string } | undefined>(undefined);
   const noms = $derived({ tirelires, categories, retirees: app.ledger.tirelires.filter((t) => t.deletedAt), sansChoixDeTirelire: tirelires.length === 0 });
 
   /** Le flux que le cœur propose pour cette opération seule (#456, point 1) ; un aperçu, que rien n'écrit. */
@@ -1143,8 +1126,11 @@
     panneauFlux = { source: 'operation', id: op.id, titre: `${ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'} — ${op.label}` };
   }
 
-  function ouvrirFluxSelection(ids: string[]) {
-    editingId = undefined;
+  function basculerFluxSelection(ids: string[]) {
+    if (panneauFlux?.source === 'selection') {
+      panneauFlux = undefined;
+      return;
+    }
     panneauFlux = { source: 'selection', ids, titre: `En faire un flux prévu — ${ids.length} opérations` };
   }
 
@@ -1154,20 +1140,18 @@
    * qu'elles reprennent.
    */
   function ecrireFlux(r: { flow: PlannedFlow; patch: Patch }) {
-    const depuisSelection = panneauFlux?.source === 'selection';
     for (const o of r.patch.operations) garderALEcran(o.id);
     if (!app.applyEcriture({ ...r.patch, plannedFlows: [r.flow] })) return;
     const n = r.patch.operations.length;
     saved = `Flux prévu « ${r.flow.name} » enregistré · il rapproche ${n} opération${n > 1 ? 's' : ''}.`;
     panneauFlux = undefined;
-    editingId = undefined;
-    if (depuisSelection) clearSelection();
+    gesteFait();
   }
 
   /** Une saisie reprise ne se supprime pas tant que la reprise tient (#306, point 9). */
   function remove(op: Operation) {
     const question = op.origin === 'imported' ? `Supprimer « ${op.label} » ? (un réimport la fera revenir)` : `Supprimer « ${op.label} » ?`;
-    if (supprimerOperations([op.id], question)) editingId = undefined;
+    if (supprimerOperations([op.id], question)) fermer();
   }
 </script>
 
@@ -1249,6 +1233,224 @@
   {/if}
 {/snippet}
 
+<!-- Le geste qui écrit un virement montre sa répartition avant d'écrire (#877, point 5) : là d'où il part, la ligne ou le panneau. -->
+{#snippet questionDuGeste()}
+  {#if gesteVirement && repartitionDuGeste}
+    {@const g = gesteVirement}
+    {#key g}
+      <div class="repartition-du-geste" style="width:100%" use:revealed>
+        <RepartitionVirement split={repartitionDuGeste} virement={g.dit} onvalider={(choix) => repartirLeGeste(g, choix)} onlaisser={() => laisserLeGeste(g)} onfermer={() => (gesteVirement = undefined)} />
+      </div>
+    {/key}
+  {/if}
+{/snippet}
+
+{#snippet fluxDeSelection()}
+  {#if panneauFlux?.source === 'selection'}
+    {#key panneauFlux}
+      <PanneauFlux titre={panneauFlux.titre} ids={panneauFlux.ids} {noms} onenregistrer={ecrireFlux} onfermer={() => (panneauFlux = undefined)} />
+    {/key}
+  {/if}
+{/snippet}
+
+{#snippet lesRefus()}
+  {#if refus.length}
+    <div class="card refus-rapprochement" data-refus-rapprochement>
+      {#each refus as message}<div class="err">{message}</div>{/each}
+    </div>
+  {/if}
+{/snippet}
+
+<!-- Le panneau d'une seule opération sélectionnée (D97) : un choix fermé écrit au clic, un champ libre attend « Enregistrer ». -->
+{#snippet panneauDUneOperation(op: Operation, choix: OperationChoices)}
+  {@const allocs = allocByOp.get(op.id) ?? []}
+  {@const props = proposals.get(op.id) ?? []}
+  {@const fluxPropose = fluxDe(op)}
+  {@const proposee = readProposedCategory(app.ledger, op.id)}
+  {@const fluxOffert = !ordresProposes.has(op.id) ? fluxPropose : undefined}
+  {#if fluxPropose && ordresProposes.has(op.id)}
+    <!-- Un virement vers un compte où le budget demande un ordre : le panneau, ouvert d'avance (#457, points 1 et 11 ; #435). -->
+    {#key op.id}
+      <PanneauFlux titre={`En faire votre ordre permanent — ${op.label}`} ids={[op.id]} {noms} ordre435={{ compte: accountName(ordresProposes.get(op.id)), anciens: plusAnciens(op) }} onenregistrer={ecrireFlux} />
+    {/key}
+  {:else if fluxPropose && panneauFlux?.source === 'operation' && panneauFlux.id === op.id}
+    {#key panneauFlux}
+      <PanneauFlux titre={panneauFlux.titre} ids={[op.id]} {noms} onenregistrer={ecrireFlux} onfermer={() => (panneauFlux = undefined)} />
+    {/key}
+  {/if}
+  {#if questionAuPanneau}{@render questionDuGeste()}{/if}
+  <form class="edit" onsubmit={(e) => { e.preventDefault(); save(op); }}>
+    {#if op.details}<p class="small muted">{op.details}</p>{/if}
+    {#if (props.length && op.state !== 'locked') || fluxOffert}
+      <div class="actions" style="margin:0">
+        {#if op.state !== 'locked'}
+          {#each props as prop (prop.flowId)}
+            <button class="btn primary" type="button" onclick={() => acceptMatch(prop)}>Rapprocher de {propositionText(prop)}</button>
+          {/each}
+        {/if}
+        {#if fluxOffert}
+          <!-- #457, point 1 : un bouton, rien ne se déplie à l'ouverture de l'opération. -->
+          {@const ordre = fluxOffert.flow.kind === 'transfer'}
+          <button class="btn small en-faire-un-flux" type="button" aria-expanded={panneauFlux?.source === 'operation' && panneauFlux.id === op.id} onclick={() => ouvrirFluxOperation(op, ordre)}>{ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'}</button>
+        {/if}
+      </div>
+      {#if op.state !== 'locked' && props.some((p) => !p.season)}<p class="small muted" style="margin:0">Rapprochée, cette opération compte à la place de celle qui était prévue, qui ne compte plus.</p>{/if}
+    {/if}
+    {#if repriseText(op)}
+      <h3>Rapprochement</h3>
+      <p class="small">Cette opération {resumptionOf(app.ledger, op)?.season ? '' : 'est '}{repriseText(op)} : elle compte {resumptionOf(app.ledger, op)?.season ? '' : 'à sa place, '}pour son propre montant.</p>
+      <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => undoReprise(op)}>Défaire le rapprochement</button></div>
+    {/if}
+    {#each distinctOperationsOf(app.ledger, op.id) as { pairId, operation: autre }, i (pairId)}
+      {#if !i}<h3>Opérations différentes</h3>{/if}
+      <div class="row paire-distincte">
+        <div class="label">{autre.label}<span class="sub">{shortDate(autre.date)} · {money(autre.amount)}</span></div>
+        <button class="btn small" type="button" onclick={() => app.applyPatch(withdrawDistinctPair(app.ledger, op.id, autre.id))}>Ne plus les dire différentes</button>
+      </div>
+    {/each}
+    {#if op.origin === 'imported'}
+      <!-- Une opération qui reprend sa copie d'une autre source peut encore reprendre une saisie ou une occurrence (#577). -->
+      {@const saisies = entryCandidates(app.ledger, op.id).slice(0, 3)}
+      {#if saisies.length}
+        <h3>Rapprocher d’une saisie</h3>
+        <p class="small muted">Une saisie qui annonçait ce mouvement : rapprochée, elle ne compte plus, et l’opération du relevé compte à sa place.</p>
+        {#each saisies as e (e.id)}
+          <div class="row">
+            <div class="label">{e.label}<span class="sub">{shortDate(e.date)} · {money(e.amount)} · écart {e.amount === op.amount ? 'nul' : money(op.amount - e.amount)}</span></div>
+            <button class="btn small" type="button" onclick={() => acceptEntry(op, e)}>Rapprocher</button>
+          </div>
+        {/each}
+      {/if}
+    {/if}
+    <h3>Ventilation</h3>
+    {#if !choix.allocation.offered}
+      <!-- Une ventilation venue d'une version plus récente (D100) : ni catégorie, ni tirelire, ni parts ne s'y offrent. -->
+      <p class="small muted ventilation-protegee" style="margin:0">{choix.allocation.message}</p>
+    {:else}
+    {#if level !== undefined}
+      {@const herite = inherited(op)}
+      <p class="small">
+        Opération ›
+        {#each levelChain(op) as s, k (s.id)}{#if k > 0}{' › '}{/if}<strong>{describe(s, op)}</strong>{/each}
+      </p>
+      <p class="small muted">
+        Vous divisez cette part de {money(levelAmount(op))}.
+        {#if herite.categoryId || herite.tirelireId}Une ligne sans catégorie ou sans tirelire prend {[categoryName(herite.categoryId), tirelireName(herite.tirelireId)].filter(Boolean).join(' et ')}.{/if}
+      </p>
+      <div class="actions" style="margin:0"><button class="btn small" type="button" onclick={() => up(op)}>Remonter d’un niveau</button></div>
+    {/if}
+    {#if proposee}
+      <div data-categorie-proposee data-categorie-banque={proposee.from === 'bank' ? '' : undefined}>
+        <p class="small" style="overflow-wrap:anywhere">{proposee.from === 'classified' ? `D’après ${vosClassements(proposee.count)}` : `Proposition de la banque : ${sourceCategoryText(op)}`}</p>
+        <button class="btn small" type="button" style="max-width:100%;overflow-wrap:anywhere" onclick={() => accepterCategorie(op, proposee.categoryId)}>Classer dans « {proposee.name} »</button>
+      </div>
+    {/if}
+    {#each lines as l, i (i)}
+      {@const herite = inherited(op)}
+      {@const contenu = l.id ? division(op, l.id).length : 0}
+      <div class="grid">
+        <label class="f">Catégorie
+          <select bind:value={l.categoryId} onchange={() => { onCategory(i); choisir(op); }}>
+            <option value="">{herite.categoryId ? `— (${categoryName(herite.categoryId)})` : '—'}</option>
+            <OptionsCategories />
+          </select>
+        </label>
+        {#if tirelires.length}
+        <label class="f">Tirelire
+          <select bind:value={l.tirelireId} onchange={() => choisir(op)}>
+            <option value="">{herite.tirelireId ? `— (${tirelireName(herite.tirelireId)})` : '— (sans tirelire)'}</option>
+            {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
+          </select>
+        </label>
+        {/if}
+        {#if l.tirelireId}
+          <label class="f">Renflouement
+            <select bind:value={l.replenishment} onchange={() => choisir(op)}>
+              <option value="">Non (mouvement normal)</option>
+              <option value="internal">De l’argent déjà à vous</option>
+              <option value="external">De l’argent venu d’ailleurs (cadeau, remboursement)</option>
+            </select>
+          </label>
+        {/if}
+        <label class="f">Part
+          <!-- « Montant fixe » et « Pourcentage » vont avec la valeur à taper : seul « Le reste » écrit (#81, point 3). -->
+          <select bind:value={l.kind} onchange={() => { if (l.kind === 'variable') choisir(op); }}>
+            <option value="variable">Le reste</option>
+            <option value="fixed">Montant fixe</option>
+            <option value="percent">Pourcentage</option>
+          </select>
+        </label>
+        {#if l.kind !== 'variable'}
+          <label class="f">{l.kind === 'percent' ? '%' : 'Montant'} <input bind:value={l.value} inputmode="decimal" /></label>
+        {/if}
+        {#if l.date}
+          <!-- Une part qui a sa propre date — une part de lissage (#184) — compte à cette date
+               dans sa tirelire ; le compte bouge à la date de l'opération. -->
+          <label class="f">Compte dans la tirelire le <input type="date" bind:value={l.date} required /></label>
+        {/if}
+        <div class="f"><span class="sub">soit {money(lineAmount(op, l))}{#if contenu} · divisée en {contenu}{/if}</span></div>
+        {#if l.id}<button class="btn small" type="button" style="align-self:end" onclick={() => divide(op, l.id!)}>{contenu ? 'Voir sa division' : 'Diviser'}</button>{/if}
+        {#if lines.length > 1}<button class="btn small danger" type="button" style="align-self:end" onclick={() => { lines.splice(i, 1); choisir(op); }}>{contenu ? 'Retirer, avec sa division' : 'Retirer'}</button>{/if}
+      </div>
+    {/each}
+    <div class="actions" style="margin:0">
+      <button class="btn small" type="button" onclick={() => addLine(op)}>Ajouter une ligne</button>
+      {#if !lines.some((l) => l.kind === 'variable') && nonAffecte(op) !== 0}
+        {@const reste = nonAffecte(op)}
+        <!-- Rouge seulement quand les lignes dépassent le montant : le reste est alors de signe contraire à celui de l'opération. -->
+        <span class="small" class:neg={reste * levelAmount(op) < 0}>{level === undefined ? 'reste à ventiler' : 'reste de la part'} : {money(reste)}</span>
+      {/if}
+    </div>
+    {/if}
+    <div class="grid">
+      {#if choix.category.offered}<label class="f">Nouvelle catégorie (si absente) <input bind:value={newCategory} /></label>{/if}
+      <label class="f check"><input type="checkbox" bind:checked={oneOff} onchange={() => choisir(op)} /> Dépense ponctuelle (hors moyennes de budget)</label>
+    </div>
+    {#if semblables}
+      <!-- L'opération classée, ses semblables et l'automatisme de leur groupe se proposent (#991) ; rien ne s'écrit avant le bouton. -->
+      <div class="semblables">
+        {#if semblables.count}
+          <div class="row">
+            <h3 class="label" style="margin:0">Classer de même {semblables.count === 1 ? '1 opération semblable' : `les ${semblables.count} opérations semblables`}</h3>
+            <span class="num {semblables.total > 0 ? 'pos' : ''}">{money(semblables.total)}</span>
+          </div>
+          {@render operationsDuGeste(semblables.operations, choixSemblables, ouvrirUneSemblable)}
+          {#if semblables.automation}{@render caseDeLAutomatisme(semblables.automation.says, choixSemblables)}{/if}
+        {:else if semblables.automation}
+          {@render phraseDeLAutomatisme(semblables.automation.says)}
+        {/if}
+        {@render autresEtRefus()}
+        <button class="btn primary" type="button" disabled={!propositionGroupe?.ok} onclick={classerGroupe}>{semblables.count ? classerDit : 'Classer de même les prochaines opérations semblables'}</button>
+      </div>
+    {/if}
+    {#if error}<div class="err">{error}</div>{/if}
+    <div class="actions" style="margin:0">
+      {#if choix.allocation.offered}<button class="btn primary" type="submit">Enregistrer</button>{/if}
+      {#if choix.transfer.offered}
+        <select class="btn" onchange={(e) => markTransfer(op, e.currentTarget)}>
+          <option value="">Virement interne vers…</option>
+          {#each choix.transfer.accounts as a (a.accountId)}<option value={a.accountId}>{a.name}</option>{/each}
+        </select>
+      {/if}
+      {#if op.state === 'locked'}<button class="btn" type="button" onclick={() => unlockOp(op)}>Déverrouiller</button>{/if}
+      {#if op.state !== 'untreated' || allocs.length}<button class="btn" type="button" onclick={() => unlink(op)}>Tout remettre à zéro</button>{/if}
+      <button class="btn danger" type="button" onclick={() => remove(op)}>Supprimer</button>
+      <!-- À sa place de toujours, avec les gestes de l'opération ; celui de la tête reste visible quand le panneau défile. -->
+      <button class="btn" type="button" onclick={fermerDepuisLePanneau}>Fermer</button>
+    </div>
+    {#if op.origin === 'imported'}
+      <!-- Après le classement, qui est ce qu'on vient faire ici le plus souvent (#838, point 8). -->
+      {@const offres = offeredFlows(app.ledger, op.id)}
+      {#if offres.length}
+        <!-- #445, point 4 : l'utilisateur dit que cette opération est l'occurrence d'un flux, hors de sa fenêtre et de sa tolérance. -->
+        <h3>Rapprocher d’une opération prévue</h3>
+        <p class="small muted">Une occurrence d’un flux prévu que cette opération réalise, même hors de sa fenêtre ou de sa tolérance : l’opération prévue ne compte plus, celle-ci compte à sa place, avec ce que le flux lui donne, et se verrouille.</p>
+        <RepriseOccurrence {offres} onreprendre={(f, d) => reprendreOccurrence(op, f, d)} />
+      {/if}
+    {/if}
+  </form>
+{/snippet}
+
 <h1>Opérations {#if untreatedCount}<span class="pill catchUp">{untreatedCount} non traitées</span>{/if}</h1>
 
 <!-- L'historique rassemble ses écrans (#472, D96) : la Saisie et les automatismes s'ouvrent d'ici, avec
@@ -1320,7 +1522,7 @@
       {/if}
       <!-- Rien à effacer à l'arrivée : la place va à la liste (#838, point 5). -->
       {#if sel.labelPattern || autresRemplis}<button class="btn small" onclick={resetSearch}>Effacer</button>{/if}
-      {#if selected.size}<button class="btn small" onclick={guessFilter}>Deviner d’après la sélection</button>{/if}
+      {#if choisies.length}<button class="btn small" onclick={guessFilter}>Deviner d’après la sélection</button>{/if}
     </div>
     <div class="affichage">
       <div class="sub" style="margin-top:6px">Affichage seulement, jamais enregistré dans un automatisme :</div>
@@ -1339,24 +1541,23 @@
 </div>
 
 <div class="actions" style="margin-top:0">
-  <button class="btn small primary" onclick={() => { bulkOpen = !bulkOpen; bulkAccount = ''; }}>
-    {bulkOpen ? 'Masquer les actions' : `Actions sur ${targets.length} opération(s)${dontHorsListe}`}
-  </button>
+  {#if !choisies.length}
+    <button class="btn small primary" onclick={() => (bulkOpen ? fermerLaRecherche() : (bulkOpen = true))}>
+      {bulkOpen ? 'Masquer les actions' : `Actions sur la recherche (${targets.length}${pasEncoreAffichees ? `, dont ${pasEncoreAffichees} pas encore affichée(s)` : ''})`}
+    </button>
+  {/if}
   <button class="btn small" onclick={selectAllVisible}>Tout cocher ({matching.length}{pasEncoreAffichees ? `, dont ${pasEncoreAffichees} pas encore affichée(s)` : ''})</button>
-  {#if selected.size}<button class="btn small" onclick={clearSelection}>Décocher</button>{/if}
-  {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
+  {#if choisies.length}<button class="btn small" onclick={fermer}>Décocher</button>{/if}
 </div>
 {#if parProposition}
   <p class="sub par-proposition" style="margin-top:0">La liste compte {matching.length} opération(s) : {matching.length - parProposition} non traitée(s) et {parProposition} à traiter par proposition (un ordre permanent{repartitions.size ? ', un virement ou un retour à répartir' : ''}{memesProposees.size ? ', un virement interne ou une même opération venue de deux relevés' : ' ou un virement interne'}).</p>
 {/if}
 
-{#if saved}<div class="card ok"><div class="sub">{saved}</div></div>{/if}
+<!-- Le panneau refermé, la page reste où elle est : ce qui vient d'être fait se lit sans remonter en haut de l'écran. -->
+{#if saved}<div class="card ok" class:acquis={!choisies.length} role="status"><div class="sub">{saved}</div></div>{/if}
 
-{#if refus.length}
-  <div class="card refus-rapprochement" data-refus-rapprochement>
-    {#each refus as message}<div class="err">{message}</div>{/each}
-  </div>
-{/if}
+<!-- À plusieurs, le refus se lit dans le panneau, d'où part le geste. -->
+{#if choisies.length < 2}{@render lesRefus()}{/if}
 
 {#if doubles.length}
   <!-- Un double rapprochement (#481, point 3) : deux opérations rapprochent la même occurrence ou la même saisie, chacune de bon droit (I8). Rien n'est défait sans l'utilisateur (I10) : il choisit celle qui garde le rapprochement. -->
@@ -1405,14 +1606,13 @@
   <form class="edit" onsubmit={(e) => { e.preventDefault(); applyBulk(); }}>
     <h3 style="margin-top:0">Actions à appliquer</h3>
     <p class="sub" style="margin-top:0">
-      {selected.size ? `${selected.size} opération(s) cochée(s)` : `les ${matching.length} opération(s) trouvée(s)`}{dontHorsListe}
-      {#if selected.size && horsListe}<button class="btn small retirer-hors-liste" type="button" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
+      les {matching.length} opération(s) trouvée(s){pasEncoreAffichees ? ` (dont ${pasEncoreAffichees} hors de la liste)` : ''}
     </p>
-    {#if bulkCompteChoisi}
+    {#if deLaRecherche.compteChoisi}
       <!-- Un compte choisi : un seul geste à la fois (#637, point 2). -->
     {:else if bulkFlux.flows.length}
       <label class="f">Rapprocher d’une opération prévue
-        <select bind:value={bulkFlow}>
+        <select bind:value={deLaRecherche.flux}>
           <option value="">— (ne pas rapprocher)</option>
           {#each bulkFlux.flows as f (f.id)}<option value={f.id}>{f.name} · {money(f.amount)}</option>{/each}
         </select>
@@ -1420,18 +1620,18 @@
     {:else if bulkRefus}
       <p class="sub reprise-refus" style="margin:0">Rapprocher d’une opération prévue : {bulkRefus}</p>
     {/if}
-    {#if bulkComptes.length && !bulkFlowChoisi}
+    {#if deLaRecherche.comptes.length && !deLaRecherche.fluxChoisi}
       <label class="f compte-virements">Confirmer les virements avec un compte
-        <select bind:value={bulkAccount}>
+        <select bind:value={deLaRecherche.compte}>
           <option value="">— (ne pas confirmer)</option>
-          {#each bulkComptes as c (c.accountId)}<option value={c.accountId}>{c.accountName} · {c.count} opération(s)</option>{/each}
+          {#each deLaRecherche.comptes as c (c.accountId)}<option value={c.accountId}>{c.accountName} · {c.count} opération(s)</option>{/each}
         </select>
       </label>
     {/if}
-    {#if bulkCompteChoisi}
-      <p class="sub" style="margin:0">Chaque opération cochée devient un virement avec « {bulkVirements!.accountName} » et se verrouille. Seules ces confirmations s’appliquent : ni catégorie, ni tirelire, ni état.</p>
-    {:else if bulkFlowChoisi}
-      <p class="sub" style="margin:0">Chaque opération est rapprochée de l’occurrence libre de « {flowName(bulkFlowChoisi)} » la plus proche de sa date, et se verrouille : l’opération prévue ne compte plus, celle du relevé compte à sa place. Seuls ces rapprochements s’appliquent : ni catégorie, ni tirelire, ni état.</p>
+    {#if deLaRecherche.compteChoisi}
+      <p class="sub" style="margin:0">Chaque opération cochée devient un virement avec « {deLaRecherche.virements!.accountName} » et se verrouille. Seules ces confirmations s’appliquent : ni catégorie, ni tirelire, ni état.</p>
+    {:else if deLaRecherche.fluxChoisi}
+      <p class="sub" style="margin:0">Chaque opération est rapprochée de l’occurrence libre de « {flowName(deLaRecherche.fluxChoisi)} » la plus proche de sa date, et se verrouille : l’opération prévue ne compte plus, celle du relevé compte à sa place. Seuls ces rapprochements s’appliquent : ni catégorie, ni tirelire, ni état.</p>
     {:else}
     <div class="grid">
       <label class="f">Catégorie
@@ -1465,66 +1665,19 @@
       </label>
     </div>
     {/if}
-    {#if fluxDesCibles.proposal}
+    {#if deLaRecherche.nouveauFlux.proposal}
       <div class="actions flux-selection" style="margin:0">
-        <button class="btn small" type="button" aria-expanded={panneauFlux?.source === 'selection'} onclick={() => (panneauFlux?.source === 'selection' ? (panneauFlux = undefined) : ouvrirFluxSelection(fluxDesCibles.concerned))}>En faire un flux prévu</button>
-        <span class="sub">{fluxDesCibles.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s)</span>
+        <button class="btn small" type="button" aria-expanded={panneauFlux?.source === 'selection'} onclick={() => basculerFluxSelection(deLaRecherche.nouveauFlux.concerned)}>En faire un flux prévu</button>
+        <span class="sub">{deLaRecherche.nouveauFlux.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s)</span>
       </div>
     {:else if fluxRefus}
-      <p class="sub flux-refus" style="margin:0">En faire un flux prévu : aucun flux, {fluxRefus} ({fluxDesCibles.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s))</p>
+      <p class="sub flux-refus" style="margin:0">En faire un flux prévu : aucun flux, {fluxRefus} ({deLaRecherche.nouveauFlux.concerned.length} opération(s) concernée(s) sur {targets.length} visée(s))</p>
     {/if}
     <h3>Aperçu</h3>
-    {#if bulkVirements}
-      <!-- Chaque opération concernée, nommée et retirable avant le geste (#637, points 3 et 4). -->
-      <div class="card apercu-virements">
-        {#each bulkVirements.lines as l (l.operationId)}
-          <div class="row">
-            <label class="cocher" aria-label="Confirmer l’opération {l.label}">
-              <input type="checkbox" checked={!retirees.has(l.operationId)} onchange={() => retirerDuGroupe(l.operationId)} />
-            </label>
-            <div class="label">{l.label}
-              <span class="sub">{shortDate(l.date)} · {l.accountName} · {sensVirement(l)}</span>
-              {#if l.pairedWith}<span class="sub appariement">S’appariera avec « {l.pairedWith.label} » du {shortDate(l.pairedWith.date)}</span>{/if}
-              {#if l.split}
-                {#each lignesRepartition(l.split) as ligne}<span class="sub repartition-apercue">{ligne}</span>{/each}
-              {/if}
-              {#if l.otherAccounts.length}<span class="sub autres-comptes">Aussi proposée : {l.otherAccounts.map((a) => a.accountName).join(', ')}</span>{/if}
-            </div>
-            <div class="num {l.amount > 0 ? 'pos' : ''}" style="white-space:nowrap">{money(l.amount)}</div>
-          </div>
-        {/each}
-        {#if bulkVirements.notConcerned.length}
-          <p class="sub non-concernees" style="margin-bottom:0">{bulkVirements.notConcerned.length} opération(s) non concernée(s) par ce compte : elles ne changent pas.</p>
-        {/if}
-      </div>
-      {#if bulkVirements.distributed}
-        <fieldset class="reponse-repartition" style="border:0;margin:0;padding:0;min-width:0">
-          <legend class="sub" style="padding:0">Ces virements peuvent se répartir entre les tirelires du compte. Pour en corriger un, décochez-le et confirmez-le seul.</legend>
-          <label class="f check"><input type="radio" name="reponse-repartition" value="repartir" bind:group={bulkReponse} /><span>Les répartir comme montré</span></label>
-          <label class="f check"><input type="radio" name="reponse-repartition" value="laisser" bind:group={bulkReponse} /><span>Les laisser tous non affectés</span></label>
-        </fieldset>
-      {/if}
-    {:else if bulkFlowChoisi}
-      <!-- Pour chaque cible, l'occurrence qu'elle prendra, avec l'écart, ou pourquoi elle n'en prend aucune (#445, point 6). -->
-      <div class="card apercu-reprises">
-        {#each bulkReprises as r (r.operationId)}
-          {@const o = operationParId(r.operationId)}
-          <div class="row">
-            <div class="label">{o.label}
-              <span class="sub">
-                {shortDate(o.date)} · {money(o.amount)} ·
-                {#if r.occurrence}
-                  {stateLabel(o.state)} → rapprochée de {occurrenceText(bulkFlowChoisi, r.occurrence)}{r.occurrence.season ? '' : ` · écart ${r.occurrence.gap === 0 ? 'nul' : money(r.occurrence.gap)}`} · verrouillée
-                {:else if r.refusal === 'notConcerned'}
-                  non concernée : {o.origin === 'imported' ? 'elle est déjà rapprochée d’une autre' : 'c’est une saisie'}
-                {:else}
-                  aucune occurrence libre ne lui reste
-                {/if}
-              </span>
-            </div>
-          </div>
-        {/each}
-      </div>
+    {#if deLaRecherche.compteChoisi}
+      <ApercuVirements g={deLaRecherche} />
+    {:else if deLaRecherche.fluxChoisi}
+      <ApercuReprises g={deLaRecherche} />
     {:else}
     <div class="card">
       {#each bulkPreview.slice(0, 8) as p}
@@ -1535,19 +1688,15 @@
     <label class="f">Nom de l’automatisme (facultatif) <input bind:value={automationName} placeholder="Courses du supermarché" /></label>
     {/if}
     <div class="actions" style="margin:0">
-      <button class="btn primary" type="submit" disabled={!!bulkCompteChoisi && (!aConfirmer || (!!bulkVirements?.distributed && !bulkReponse))}>Appliquer maintenant{bulkCompteChoisi ? ` : confirmer ${aConfirmer} virement(s)` : ''}</button>
-      {#if !bulkFlowChoisi && !bulkCompteChoisi}<button class="btn primary" type="button" onclick={saveAutomation} disabled={!selectionActive}>Enregistrer l’automatisme</button>{/if}
-      <button class="btn" type="button" onclick={() => { bulkOpen = false; bulkAccount = ''; }}>Fermer</button>
+      <button class="btn primary" type="submit" disabled={deLaRecherche.enAttente}>Appliquer maintenant{deLaRecherche.compteChoisi ? ` : confirmer ${deLaRecherche.aConfirmer} virement(s)` : ''}</button>
+      {#if !deLaRecherche.seul}<button class="btn primary" type="button" onclick={saveAutomation} disabled={!selectionActive}>Enregistrer l’automatisme</button>{/if}
+      <button class="btn" type="button" onclick={fermerLaRecherche}>Fermer</button>
     </div>
-    {#if !selectionActive && !bulkFlowChoisi && !bulkCompteChoisi}
+    {#if !selectionActive && !deLaRecherche.seul}
       <p class="sub">Pour enregistrer un automatisme, renseignez au moins un critère de recherche : c’est lui qui dira à quelles opérations futures ces actions s’appliquent.</p>
     {/if}
   </form>
-  {#if panneauFlux?.source === 'selection'}
-    {#key panneauFlux}
-      <PanneauFlux titre={panneauFlux.titre} ids={panneauFlux.ids} {noms} onenregistrer={ecrireFlux} onfermer={() => (panneauFlux = undefined)} />
-    {/key}
-  {/if}
+  {@render fluxDeSelection()}
 {/if}
 
 {#if refusGroupe && !demandeGroupe}<div class="card"><div class="err">{refusGroupe}</div></div>{/if}
@@ -1562,12 +1711,12 @@
     <!-- Une correction, un lissage : la ligne dit ce qu'ils sont (#472, points 4 et 5), le même texte qu'à la Saisie. -->
     {@const lue = entryReading(app.ledger, op)}
     {@const props = proposals.get(op.id) ?? []}
-    <div class="row" style="flex-wrap:wrap" data-operation={op.id} tabindex="-1">
+    <div class="row" class:selectionnee={selected.has(op.id)} style="flex-wrap:wrap" data-operation={op.id} tabindex="-1">
       <!-- L'étiquette porte la cible : une case à cocher nue fait 13 px de côté, on la manque au doigt. -->
       <label class="cocher" aria-label="Sélectionner l’opération {op.label}">
         <input type="checkbox" checked={selected.has(op.id)} onchange={() => toggle(op.id)} />
       </label>
-      <button class="label" style="text-align:left;border:0;background:none;padding:0;cursor:pointer;color:inherit;font:inherit" onclick={() => (editingId === op.id ? (editingId = undefined) : startEdit(op))}>
+      <button class="label" style="text-align:left;border:0;background:none;padding:0;cursor:pointer;color:inherit;font:inherit" onclick={() => frapper(op.id)}>
         {#if lue.kind !== 'smoothing'}<span class="num {op.amount > 0 ? 'pos' : ''}">{money(op.amount)}</span>{/if}
         <strong>{op.label}</strong>
         <span class="sub">
@@ -1609,6 +1758,7 @@
           {/each}
         {/if}
       </button>
+      {#if selected.has(op.id)}<span class="vers-panneau"><button class="btn small au-clavier" type="button" onclick={allerAuPanneau}>Aller au panneau</button></span>{/if}
       {#each repartitionsEnDoute.get(op.id)?.sides ?? [] as c (c.operationId)}
         <!-- Deux répartitions décidées pour un même virement (#857, point 12) : un geste par répartition. -->
         <button class="btn small garder-repartition" type="button" style="max-width:100%;white-space:normal;overflow-wrap:anywhere" onclick={() => garderRepartition(repartitionsEnDoute.get(op.id)!, c.operationId)}>{c.operationId === op.id ? 'Garder celle-ci' : 'Garder l’autre'} : {c.text}</button>
@@ -1639,215 +1789,10 @@
         {/if}
         <button class="btn small operations-differentes" type="button" onclick={() => operationsDifferentes(p)}>Deux opérations différentes</button>
       {/if}
-      {#if cocheeSeule === op.id && avecGeste.has(op.id)}
-        <!-- Le geste de la ligne (#445, point 5), sur la ligne cochée seule (#993) : à part du bouton de la ligne, qui ouvre toujours l'opération. -->
-        <button class="btn small reprendre-occurrence" type="button" aria-expanded={repriseLigne?.id === op.id} onclick={() => basculerRepriseLigne(op)}>Rapprocher d’une opération prévue</button>
-      {/if}
-
-      {#if gesteVirement?.ligne === op.id && repartitionDuGeste}
-        <!-- Le geste qui écrit un virement montre sa répartition avant d'écrire (#877, point 5). -->
-        {@const g = gesteVirement}
-        {#key g}
-          <div class="repartition-du-geste" style="width:100%" use:revealed>
-            <RepartitionVirement split={repartitionDuGeste} virement={g.dit} onvalider={(choix) => repartirLeGeste(g, choix)} onlaisser={() => laisserLeGeste(g)} onfermer={() => (gesteVirement = undefined)} />
-          </div>
-        {/key}
+      {#if gesteVirement?.ligne === op.id && !questionAuPanneau}
+        {@render questionDuGeste()}
       {:else if repartitionOuverte === op.id && repartitions.has(op.id)}
         <RepartitionVirement split={repartitions.get(op.id)!} onvalider={(choix) => repartir(op.id, choix)} onlaisser={() => laisserNonAffecte(op.id)} onfermer={() => (repartitionOuverte = undefined)} />
-      {/if}
-
-      {#if repriseLigne?.id === op.id}
-        {@const offres = offeredFlows(app.ledger, op.id)}
-        <form class="edit attached reprise-ligne" style="width:100%" use:revealed onsubmit={(e) => e.preventDefault()}>
-          <p class="titre-panneau">{repriseLigne.titre}</p>
-          {#if offres.length}
-            <p class="small muted" style="margin:0">Rapprochée, cette opération compte à la place de celle qui était prévue, qui ne compte plus.</p>
-            <RepriseOccurrence {offres} onreprendre={(f, d) => reprendreOccurrence(op, f, d)} />
-          {:else}
-            <p class="small muted" style="margin:0">Aucun flux n’est plus offert à cette opération.</p>
-          {/if}
-          <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => (repriseLigne = undefined)}>Fermer</button></div>
-        </form>
-      {/if}
-
-      {#if editingId === op.id}
-        {@const fluxPropose = fluxDe(op)}
-        {@const proposee = readProposedCategory(app.ledger, op.id)}
-        {@const fluxOffert = !ordresProposes.has(op.id) ? fluxPropose : undefined}
-        {#if fluxPropose && ordresProposes.has(op.id)}
-          <!-- Un virement vers un compte où le budget demande un ordre : le panneau, ouvert d'avance (#457, points 1 et 11 ; #435). -->
-          {#key op.id}
-            <PanneauFlux titre={`En faire votre ordre permanent — ${op.label}`} ids={[op.id]} {noms} ordre435={{ compte: accountName(ordresProposes.get(op.id)), anciens: plusAnciens(op) }} onenregistrer={ecrireFlux} />
-          {/key}
-        {:else if fluxPropose && panneauFlux?.source === 'operation' && panneauFlux.id === op.id}
-          {#key panneauFlux}
-            <PanneauFlux titre={panneauFlux.titre} ids={[op.id]} {noms} onenregistrer={ecrireFlux} onfermer={() => (panneauFlux = undefined)} />
-          {/key}
-        {/if}
-        <form class="edit" style="width:100%" onsubmit={(e) => { e.preventDefault(); save(op); }}>
-          <!-- La ligne coupe un long libellé à deux lignes (#993) : l'opération ouverte le montre en entier. -->
-          <p class="libelle-entier">{op.label}</p>
-          {#if op.details}<p class="small muted">{op.details}</p>{/if}
-          {#if (props.length && op.state !== 'locked') || fluxOffert}
-            <div class="actions" style="margin:0">
-              {#if op.state !== 'locked'}
-                {#each props as prop (prop.flowId)}
-                  <button class="btn primary" type="button" onclick={() => acceptMatch(prop)}>Rapprocher de {propositionText(prop)}</button>
-                {/each}
-              {/if}
-              {#if fluxOffert}
-                <!-- #457, point 1 : un bouton, rien ne se déplie à l'ouverture de l'opération. -->
-                {@const ordre = fluxOffert.flow.kind === 'transfer'}
-                <button class="btn small en-faire-un-flux" type="button" aria-expanded={panneauFlux?.source === 'operation' && panneauFlux.id === op.id} onclick={() => ouvrirFluxOperation(op, ordre)}>{ordre ? 'En faire votre ordre permanent' : 'En faire un flux prévu'}</button>
-              {/if}
-            </div>
-            {#if op.state !== 'locked' && props.some((p) => !p.season)}<p class="small muted" style="margin:0">Rapprochée, cette opération compte à la place de celle qui était prévue, qui ne compte plus.</p>{/if}
-          {/if}
-          {#if repriseText(op)}
-            <h3>Rapprochement</h3>
-            <p class="small">Cette opération {resumptionOf(app.ledger, op)?.season ? '' : 'est '}{repriseText(op)} : elle compte {resumptionOf(app.ledger, op)?.season ? '' : 'à sa place, '}pour son propre montant.</p>
-            <div class="actions" style="margin:0"><button class="btn" type="button" onclick={() => undoReprise(op)}>Défaire le rapprochement</button></div>
-          {/if}
-          {#each distinctOperationsOf(app.ledger, op.id) as { pairId, operation: autre }, i (pairId)}
-            {#if !i}<h3>Opérations différentes</h3>{/if}
-            <div class="row paire-distincte">
-              <div class="label">{autre.label}<span class="sub">{shortDate(autre.date)} · {money(autre.amount)}</span></div>
-              <button class="btn small" type="button" onclick={() => app.applyPatch(withdrawDistinctPair(app.ledger, op.id, autre.id))}>Ne plus les dire différentes</button>
-            </div>
-          {/each}
-          {#if op.origin === 'imported'}
-            <!-- Une opération qui reprend sa copie d'une autre source peut encore reprendre une saisie ou une occurrence (#577). -->
-            {@const saisies = entryCandidates(app.ledger, op.id).slice(0, 3)}
-            {#if saisies.length}
-              <h3>Rapprocher d’une saisie</h3>
-              <p class="small muted">Une saisie qui annonçait ce mouvement : rapprochée, elle ne compte plus, et l’opération du relevé compte à sa place.</p>
-              {#each saisies as e (e.id)}
-                <div class="row">
-                  <div class="label">{e.label}<span class="sub">{shortDate(e.date)} · {money(e.amount)} · écart {e.amount === op.amount ? 'nul' : money(op.amount - e.amount)}</span></div>
-                  <button class="btn small" type="button" onclick={() => acceptEntry(op, e)}>Rapprocher</button>
-                </div>
-              {/each}
-            {/if}
-          {/if}
-          <h3>Ventilation</h3>
-          {#if level !== undefined}
-            {@const herite = inherited(op)}
-            <p class="small">
-              Opération ›
-              {#each levelChain(op) as s, k (s.id)}{#if k > 0}{' › '}{/if}<strong>{describe(s, op)}</strong>{/each}
-            </p>
-            <p class="small muted">
-              Vous divisez cette part de {money(levelAmount(op))}.
-              {#if herite.categoryId || herite.tirelireId}Une ligne sans catégorie ou sans tirelire prend {[categoryName(herite.categoryId), tirelireName(herite.tirelireId)].filter(Boolean).join(' et ')}.{/if}
-            </p>
-            <div class="actions" style="margin:0"><button class="btn small" type="button" onclick={() => up(op)}>Remonter d’un niveau</button></div>
-          {/if}
-          {#if proposee}
-            <div data-categorie-proposee data-categorie-banque={proposee.from === 'bank' ? '' : undefined}>
-              <p class="small" style="overflow-wrap:anywhere">{proposee.from === 'classified' ? `D’après ${vosClassements(proposee.count)}` : `Proposition de la banque : ${sourceCategoryText(op)}`}</p>
-              <button class="btn small" type="button" style="max-width:100%;overflow-wrap:anywhere" onclick={() => accepterCategorie(op, proposee.categoryId)}>Classer dans « {proposee.name} »</button>
-            </div>
-          {/if}
-          {#each lines as l, i (i)}
-            {@const herite = inherited(op)}
-            {@const contenu = l.id ? division(op, l.id).length : 0}
-            <div class="grid">
-              <label class="f">Catégorie
-                <select bind:value={l.categoryId} onchange={() => { onCategory(i); choisir(op); }}>
-                  <option value="">{herite.categoryId ? `— (${categoryName(herite.categoryId)})` : '—'}</option>
-                  <OptionsCategories />
-                </select>
-              </label>
-              {#if tirelires.length}
-              <label class="f">Tirelire
-                <select bind:value={l.tirelireId} onchange={() => choisir(op)}>
-                  <option value="">{herite.tirelireId ? `— (${tirelireName(herite.tirelireId)})` : '— (sans tirelire)'}</option>
-                  {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
-                </select>
-              </label>
-              {/if}
-              {#if l.tirelireId}
-                <label class="f">Renflouement
-                  <select bind:value={l.replenishment} onchange={() => choisir(op)}>
-                    <option value="">Non (mouvement normal)</option>
-                    <option value="internal">De l’argent déjà à vous</option>
-                    <option value="external">De l’argent venu d’ailleurs (cadeau, remboursement)</option>
-                  </select>
-                </label>
-              {/if}
-              <label class="f">Part
-                <!-- « Montant fixe » et « Pourcentage » vont avec la valeur à taper : seul « Le reste » écrit (#81, point 3). -->
-                <select bind:value={l.kind} onchange={() => { if (l.kind === 'variable') choisir(op); }}>
-                  <option value="variable">Le reste</option>
-                  <option value="fixed">Montant fixe</option>
-                  <option value="percent">Pourcentage</option>
-                </select>
-              </label>
-              {#if l.kind !== 'variable'}
-                <label class="f">{l.kind === 'percent' ? '%' : 'Montant'} <input bind:value={l.value} inputmode="decimal" /></label>
-              {/if}
-              {#if l.date}
-                <!-- Une part qui a sa propre date — une part de lissage (#184) — compte à cette date
-                     dans sa tirelire ; le compte bouge à la date de l'opération. -->
-                <label class="f">Compte dans la tirelire le <input type="date" bind:value={l.date} required /></label>
-              {/if}
-              <div class="f"><span class="sub">soit {money(lineAmount(op, l))}{#if contenu} · divisée en {contenu}{/if}</span></div>
-              {#if l.id}<button class="btn small" type="button" style="align-self:end" onclick={() => divide(op, l.id!)}>{contenu ? 'Voir sa division' : 'Diviser'}</button>{/if}
-              {#if lines.length > 1}<button class="btn small danger" type="button" style="align-self:end" onclick={() => { lines.splice(i, 1); choisir(op); }}>{contenu ? 'Retirer, avec sa division' : 'Retirer'}</button>{/if}
-            </div>
-          {/each}
-          <div class="actions" style="margin:0">
-            <button class="btn small" type="button" onclick={() => addLine(op)}>Ajouter une ligne</button>
-            {#if !lines.some((l) => l.kind === 'variable') && nonAffecte(op) !== 0}
-              {@const reste = nonAffecte(op)}
-              <!-- Rouge seulement quand les lignes dépassent le montant : le reste est alors de signe contraire à celui de l'opération. -->
-              <span class="small" class:neg={reste * levelAmount(op) < 0}>{level === undefined ? 'reste à ventiler' : 'reste de la part'} : {money(reste)}</span>
-            {/if}
-          </div>
-          <div class="grid">
-            <label class="f">Nouvelle catégorie (si absente) <input bind:value={newCategory} /></label>
-            <label class="f check"><input type="checkbox" bind:checked={oneOff} onchange={() => choisir(op)} /> Dépense ponctuelle (hors moyennes de budget)</label>
-          </div>
-          {#if semblables}
-            <!-- L'opération classée, ses semblables et l'automatisme de leur groupe se proposent (#991) ; rien ne s'écrit avant le bouton. -->
-            <div class="semblables">
-              {#if semblables.count}
-                <div class="row">
-                  <h3 class="label" style="margin:0">Classer de même {semblables.count === 1 ? '1 opération semblable' : `les ${semblables.count} opérations semblables`}</h3>
-                  <span class="num {semblables.total > 0 ? 'pos' : ''}">{money(semblables.total)}</span>
-                </div>
-                {@render operationsDuGeste(semblables.operations, choixSemblables, ouvrirUneSemblable)}
-                {#if semblables.automation}{@render caseDeLAutomatisme(semblables.automation.says, choixSemblables)}{/if}
-              {:else if semblables.automation}
-                {@render phraseDeLAutomatisme(semblables.automation.says)}
-              {/if}
-              {@render autresEtRefus()}
-              <button class="btn primary" type="button" disabled={!propositionGroupe?.ok} onclick={classerGroupe}>{semblables.count ? classerDit : 'Classer de même les prochaines opérations semblables'}</button>
-            </div>
-          {/if}
-          {#if error}<div class="err">{error}</div>{/if}
-          <div class="actions" style="margin:0">
-            <button class="btn primary" type="submit">Enregistrer</button>
-            <select class="btn" onchange={(e) => markTransfer(op, e.currentTarget)}>
-              <option value="">Virement interne vers…</option>
-              {#each accounts.filter((a) => a.id !== op.accountId) as a}<option value={a.id}>{a.name}</option>{/each}
-            </select>
-            {#if op.state === 'locked'}<button class="btn" type="button" onclick={() => unlockOp(op)}>Déverrouiller</button>{/if}
-            {#if op.state !== 'untreated' || allocs.length}<button class="btn" type="button" onclick={() => unlink(op)}>Tout remettre à zéro</button>{/if}
-            <button class="btn danger" type="button" onclick={() => remove(op)}>Supprimer</button>
-            <button class="btn" type="button" onclick={() => (editingId = undefined)}>Fermer</button>
-          </div>
-          {#if op.origin === 'imported'}
-            <!-- Après le classement, qui est ce qu'on vient faire ici le plus souvent (#838, point 8). -->
-            {@const offres = offeredFlows(app.ledger, op.id)}
-            {#if offres.length}
-              <!-- #445, point 4 : l'utilisateur dit que cette opération est l'occurrence d'un flux, hors de sa fenêtre et de sa tolérance. -->
-              <h3>Rapprocher d’une opération prévue</h3>
-              <p class="small muted">Une occurrence d’un flux prévu que cette opération réalise, même hors de sa fenêtre ou de sa tolérance : l’opération prévue ne compte plus, celle-ci compte à sa place, avec ce que le flux lui donne, et se verrouille.</p>
-              <RepriseOccurrence {offres} onreprendre={(f, d) => reprendreOccurrence(op, f, d)} />
-            {/if}
-          {/if}
-        </form>
       {/if}
     </div>
     {/if}
@@ -1866,4 +1811,46 @@
     </div>
   {/if}
 </div>
+
+{#if choisies.length && choix}
+  <!-- Le panneau des opérations sélectionnées (#1024, D59, D97) : fixé à la fenêtre, en bas sur téléphone, à droite sur
+       ordinateur. Il n'est pas modal : la liste reste utilisable, et le focus n'y entre pas tout seul. -->
+  <section class="panneau-selection" aria-label="Opérations sélectionnées" use:amarrer>
+    <div class="panneau-tete">
+      {#if editingId}
+        <!-- La ligne coupe un long libellé à deux lignes (#993) : le panneau le montre en entier. -->
+        <p class="libelle-entier">{operationParId(editingId).label}</p>
+      {:else}
+        <p class="libelle-entier">{choisies.length} opérations sélectionnées{horsListe ? `, dont ${horsListe} hors de la liste` : ''}</p>
+      {/if}
+      <button class="btn small" type="button" onclick={fermerDepuisLePanneau}>Fermer</button>
+    </div>
+    {#key editingId}
+      <div class="panneau-corps">
+        {#if editingId}
+          {@render panneauDUneOperation(operationParId(editingId), choix)}
+        {:else}
+          {#if horsListe}<button class="btn small retirer-hors-liste" type="button" onclick={retirerHorsListe}>Décocher les {horsListe} hors de la liste</button>{/if}
+          <PanneauPlusieurs
+            ids={choisies}
+            {choix}
+            paire={pairesMemes.find((p) => choisies.includes(p.firstId) && choisies.includes(p.secondId))}
+            {classementText}
+            fluxOuvert={panneauFlux?.source === 'selection'}
+            onapplique={(n) => { saved = `${n} opération(s) modifiée(s).`; fermer(); }}
+            ongestegroupe={appliquerLeGeste}
+            onflux={basculerFluxSelection}
+            onmeme={memeOperation}
+            ondifferentes={(a, b) => app.applyPatch(refuseSamePair(app.ledger, a, b))}
+            onplusdifferentes={(a, b) => app.applyPatch(withdrawDistinctPair(app.ledger, a, b))}
+            onsupprimer={supprimerLesSelectionnees}
+          />
+          {@render fluxDeSelection()}
+          {@render lesRefus()}
+        {/if}
+      </div>
+    {/key}
+    <button class="btn small au-clavier" type="button" onclick={() => allerALaLigne()}>Revenir à la liste</button>
+  </section>
+{/if}
 {/if}

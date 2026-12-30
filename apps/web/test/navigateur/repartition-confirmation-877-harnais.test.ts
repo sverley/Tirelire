@@ -78,13 +78,16 @@ describe.skipIf(!navigateur)('[niveau 1] #877 · 20. rien ne déborde', () => {
     await page.evaluate(() => (document.querySelector('[data-operation="complement"] button.label') as HTMLElement).click());
     await pause();
     await page.evaluate((compte) => {
-      const s = [...document.querySelectorAll<HTMLSelectElement>('[data-operation="complement"] select')].find((x) => x.options[0]?.textContent?.startsWith('Virement interne vers'))!;
+      const s = [...document.querySelectorAll<HTMLSelectElement>('.panneau-selection select')].find((x) => x.options[0]?.textContent?.startsWith('Virement interne vers'))!;
       s.value = compte;
       s.dispatchEvent(new Event('change', { bubbles: true }));
     }, CHARGES);
     await pause();
-    expect(await mesurer(page, '[data-operation="complement"] .repartition-du-geste')).toEqual(RIEN);
+    expect(await mesurer(page, '.panneau-selection .repartition-du-geste')).toEqual(RIEN);
     await capturer(page, `designer-${largeur}`);
+    // Aucun « Actions sur … » tant qu'une opération est sélectionnée (#1024, point 6).
+    await page.evaluate(() => (document.querySelector('.panneau-selection .panneau-tete button') as HTMLElement).click());
+    await pause();
     await page.evaluate(() => ([...document.querySelectorAll('main button')].find((b) => /^\s*Actions sur/.test(b.textContent ?? '')) as HTMLElement).click());
     await pause();
     await page.evaluate((compte) => {

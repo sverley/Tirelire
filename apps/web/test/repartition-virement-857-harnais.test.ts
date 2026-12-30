@@ -2,7 +2,7 @@
 /** Harnais d'audit de #857 : un virement importé des deux côtés, aux écrans Opérations et Saisie : une seule répartition, montrée et corrigée depuis chaque ligne, et le doute (points 6, 7, 8 et 12). Données inventées (D84). */
 import { describe, expect, it } from 'vitest';
 import { normalizeLabel, type Ledger, type Operation, type SubOperation } from '@tirelire/core';
-import { allerA, app, ecran, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { allerA, app, ecran, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, panneauDeSelection } from './ecran';
 import { livreCumule } from './virement-cumule-817';
 
 fixerLeJour('2026-10-31');
@@ -43,7 +43,7 @@ describe('[niveau 2] #857 · les écrans Opérations et Saisie', () => {
       expect(t(ligne(id).querySelector('.repartition-virement'))).toContain('la même pour ses deux lignes');
     }
     await presser(ligne('credit').querySelector<HTMLElement>('button.label')!);
-    const tirelires = () => tous<HTMLSelectElement>('form.edit label.f', ligne('credit')).filter((x) => t(x).startsWith('Tirelire')).map((x) => x.querySelector('select')!);
+    const tirelires = () => tous<HTMLSelectElement>('form.edit label.f', panneauDeSelection()!).filter((x) => t(x).startsWith('Tirelire')).map((x) => x.querySelector('select')!);
     expect(tirelires().map((s) => s.value)).toEqual(['epargne', 'vacances']);
     tirelires()[1]!.value = 'epargne';
     tirelires()[1]!.dispatchEvent(new Event('change', { bubbles: true }));
