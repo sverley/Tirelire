@@ -584,6 +584,8 @@
 
   <AvertissementsDuBudget {avertissements} {geste} />
 
+  <!-- Recréés avec la période : tout repli y est fermé à chaque changement (#1029, point 7). -->
+  {#key plan.period.key}
   {@render soldesASaisir()}
 
   {#if cartes.length || plan.transfers.length === 0}<h2>Virements permanents depuis le compte principal</h2>{/if}
@@ -601,7 +603,6 @@
     {#each cartesEnPlace as t (t.accountId)}{@render carte(t)}{/each}
   {/if}
 
-  {#key plan.period.key}
     <h2>Tirelires</h2>
     {#if plan.lines.length === 0}
       <p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur.</p>

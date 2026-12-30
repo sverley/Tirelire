@@ -63,6 +63,22 @@ describe('[niveau 4] #1029 · à faire, en place', () => {
     expect(ligne('livret')!.getAttribute('aria-expanded')).toBe('false');
   });
 
+  it('[niveau 4] point 7 — changer de période referme aussi le repli des comptes au solde inconnu et ceux d’une carte à faire', async () => {
+    const l = aCorriger();
+    for (const c of l.accounts) {
+      delete (c as Partial<typeof c>).openingBalance;
+      delete (c as Partial<typeof c>).openingDate;
+    }
+    await poser(l);
+    const replis = () => tous<HTMLDetailsElement>('.solde-inconnu details, [data-compte-plan] details');
+    expect(document.querySelector('.solde-inconnu details')).not.toBeNull();
+    expect(carte('livret')!.querySelector('details')).not.toBeNull();
+    for (const d of replis()) d.open = true;
+    const periodes = tous<HTMLButtonElement>('main .actions .btn.small').slice(0, 6).map(t);
+    expect(await cliquerExactement(periodes.at(-1)!)).toBe(true);
+    expect(replis().filter((d) => d.open)).toHaveLength(0);
+  });
+
   it('[niveau 4] points 11, 12 et 14 — le chiffre d’abord, et les listes longues repliées', async () => {
     await poser(exampleLedger());
     const sous = (titre: string) => tous('main h2').find((h) => t(h) === titre)!.nextElementSibling!;
