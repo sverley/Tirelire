@@ -38,7 +38,9 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    des tirelires, non affecté, manques, attendus non reçus, virements tirés du réel — complément
    exceptionnel, à rapatrier, écarts entre comptes, règlements. Un virement dont la répartition attend s'y lit comme
    réparti tel que proposé, et le compte dit qu'elle attend (D52, #845) ; ce qui a été viré en **avance** (glossaire,
-   D20) est à surveiller, jamais à ramener. Ses propositions d'ajustement suivent
+   D20) est à surveiller, jamais à ramener. Le solde prévu d'une tirelire part
+   du solde de son livre, et ce qu'une opération encore attendue d'une période finie change à sa libération y est un
+   mouvement listé (D88, #1050). Ses propositions d'ajustement suivent
    le seuil de D96 : un écart qui gêne, ou qui dure ; une variation faible et sans impact gênant n'en
    produit pas. Un flux gardé dont la dernière occurrence sort de sa tolérance ou de sa fenêtre, ou n'est pas
    reçue, se propose à corriger ou à arrêter dès la première fois (D96, #575). Une **réserve en attente** (glossaire, D96) n'en produit pas non plus : le suivi dit une
