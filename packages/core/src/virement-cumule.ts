@@ -50,7 +50,7 @@ import {
   type Patch,
 } from './matching.js';
 import type { Account, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, SubOperation, Tirelire } from './model.js';
-import { alive, countedOperations, isLocked, monthsOf, realizedOccurrence, standingOrderTarget } from './model.js';
+import { alive, countedOperations, isLocked, monthsOf, realizedOccurrence, standingOrderTarget, shownLabel } from './model.js';
 import { formatCents } from './money.js';
 import { occurrenceDateOf } from './correspondance.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod } from './periods.js';
@@ -530,7 +530,7 @@ function repartirRetour(l: Ledger, nu: Ledger, v: Virement, actuel: Map<Id, Cent
     couvertes,
     split: {
       operationId: op.id,
-      operationLabel: op.label,
+      operationLabel: shownLabel(op),
       date: op.date,
       amount: op.amount,
       accountId: compte.id,
@@ -646,7 +646,7 @@ function repartir(tout: Ledger, v: Virement, parts: Map<Id, SubOperation[]>, { p
     couvertes,
     split: {
       operationId: op.id,
-      operationLabel: op.label,
+      operationLabel: shownLabel(op),
       date: op.date,
       amount: montant,
       accountId: compte.id,
@@ -833,7 +833,7 @@ export function acceptTransferSplits(ledger: Ledger, operationIds: Id[], today: 
   if (retenues.length < choisies.size) {
     const absente = operationIds.find((id) => !retenues.some((p) => p.split.operationId === id));
     const op = ledger.operations.find((o) => o.id === absente);
-    return { ok: false, message: op ? `Aucune répartition ne se propose pour ${nommerOperation(op.label, op.date, op.amount)}.` : PLUS_PROPOSEE };
+    return { ok: false, message: op ? `Aucune répartition ne se propose pour ${nommerOperation(shownLabel(op), op.date, op.amount)}.` : PLUS_PROPOSEE };
   }
   let refus: string | undefined;
   const patch = surLectureUnie(ledger, (l) => {

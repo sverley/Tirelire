@@ -606,7 +606,10 @@ export interface Operation {
   date: ISODate;
   /** La date de comptabilisation que donne le relevé, quand elle diffère de `date` (#577) ; elle n'entre pas dans l'identité (D09). */
   postingDate?: ISODate;
+  /** Le libellé que la source donne — celui de la saisie, pour une saisie : ce que lit tout ce qui compare. Pour nommer l'opération, `shownLabel`. */
   label: string;
+  /** Le libellé que l'utilisateur donne à une opération importée (#1026) : il ne sert qu'à la nommer (`shownLabel`), et rien ne se compare avec lui (D58). */
+  userLabel?: string;
   /**
    * Dérivé du libellé (`normalizeLabel`) : jamais stocké, recalculé à la lecture du fichier (D58,
    * D89). Tenu en mémoire parce que la recherche, les automatismes et le rapprochement le lisent.
@@ -650,6 +653,19 @@ export interface Operation {
   transferOperationId?: Id;
   deletedAt?: string;
 }
+
+/** Le libellé montré d'une opération (#1026, D58) : celui que l'utilisateur lui donne, sinon celui de sa source. */
+export function shownLabel(op: Pick<Operation, 'label' | 'userLabel'>): string {
+  return op.userLabel ?? op.label;
+}
+
+/** Le libellé de la banque d'une opération renommée, à lire à côté du libellé montré (#1026) ; rien pour une autre. */
+export function bankLabelOf(op: Pick<Operation, 'label' | 'userLabel'>): { bankLabel?: string } {
+  return op.userLabel === undefined ? {} : { bankLabel: op.label };
+}
+
+/** Un retour à la ligne ou une tabulation, qu'un libellé de l'utilisateur ne porte pas (#1026). */
+export const LINE_BREAK_OR_TAB = /[\t\n\v\f\r\u0085\u2028\u2029]/;
 
 /** Une opération verrouillée est de la vérité : aucune règle ne la réécrit (D22). */
 export function isLocked(op: Operation): boolean {

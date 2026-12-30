@@ -17,6 +17,7 @@ import {
   TIRELIRE_ADJUSTMENT_KINDS,
   CATEGORY_NATURES,
   FLOW_STATE_ACTIONS,
+  LINE_BREAK_OR_TAB,
   MAIN_ACCOUNT_ID,
   NEED_KINDS,
   OPERATION_ORIGINS,
@@ -276,6 +277,7 @@ export const TABLES: Record<string, TableDef> = {
       date('date', true),
       date('postingDate'), // #577 : la date de comptabilisation, quand elle diffère
       req('label'),
+      c('userLabel'), // #1026 : le libellé que l'utilisateur donne à une opération importée, à côté de celui de sa source
       c('details'),
       req('amount', 'integer'),
       oneOf('state', OPERATION_STATES, true),
@@ -302,6 +304,23 @@ export const TABLES: Record<string, TableDef> = {
           if (v['resumed_operation_id'] == null) return undefined;
           if (flux) return `operations.resumed_operation_id est posé pour « ${id} », déjà rapprochée d'une opération prévue : une opération en rapproche au plus une autre.`;
           if (v['resumed_operation_id'] === id) return `operations.resumed_operation_id désigne « ${id} » elle-même.`;
+          return undefined;
+        },
+      },
+      {
+        // Le libellé de l'utilisateur (#1026, D58) ne s'écrit que s'il dit autre chose que celui de la source : « pas de
+        // libellé de l'utilisateur » n'a qu'une écriture, la colonne vide.
+        name: 'operations.libelle',
+        sql: `user_label IS NULL OR (origin = 'imported' AND user_label <> label AND user_label <> '' AND user_label = trim(user_label) AND instr(user_label, char(9)) = 0 AND instr(user_label, char(10)) = 0 AND instr(user_label, char(13)) = 0)`,
+        problem: (id, v) => {
+          const u = v['user_label'] ?? null;
+          if (u === null) return undefined;
+          const dit = `operations.user_label vaut « ${String(u)} » pour « ${id} »`;
+          if (v['origin'] !== 'imported') return `${dit}, une saisie : elle n’a que son libellé, « label ».`;
+          if (typeof u !== 'string' || !u.trim()) return `${dit}, un libellé vide : sans libellé de l’utilisateur, la colonne est vide.`;
+          if (u !== u.trim()) return `${dit}, avec un espace en tête ou en fin.`;
+          if (LINE_BREAK_OR_TAB.test(u)) return `${dit}, avec un retour à la ligne ou une tabulation.`;
+          if (u === v['label']) return `${dit}, le libellé de sa source : sans autre libellé, la colonne est vide.`;
           return undefined;
         },
       },
@@ -533,8 +552,8 @@ export const FILE_FORMAT = 'tirelire';
  * Version du format du fichier et des paquets de synchronisation. Trois nombres disent ce qui se lit (D100, #43) :
  * celui-ci, la version qui écrit ; `FORMAT_MIN`, la plus ancienne qui peut lire et modifier ce qu'elle écrit ;
  * `OLDEST_READ`, la plus ancienne que celle-ci lit. Avant `v1`, un changement du format monte les trois ensemble,
- * et l'ancien format est refusé, sauf celui de la `v0.4`, que l'ouverture d'un fichier
- * convertit (D30, #818, `format-11.ts`) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
+ * et l'ancien format est refusé, sauf ceux des versions publiées que l'ouverture d'un fichier
+ * convertit (D30, `reprises.ts`) : le 11 (#818) et le 17 (#1026) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
  * `FORMAT_MIN` ne monte que si ignorer l'ajout fausserait quelque chose. La version 4 range les
  * sous-opérations à tous les niveaux dans `sub_operations` (D88, #297) ; la version 5 leur donne une
  * date propre et range les réponses aux manques dans `shortfall_answers` (#184) ; la version 6 désigne
@@ -556,15 +575,16 @@ export const FILE_FORMAT = 'tirelire';
  * contrepartie (#487), garde la date de comptabilisation d'une opération importée, `posting_date`, qui
  * peut en reprendre une autre (#577), et les paires dites distinctes, `distinct_pairs` (#578) ;
  * la version 17 garde ce qu'une version plus ancienne ne comprend pas : `format_min` dans `meta`, la colonne
- * `extra` de chaque table et la table `extra_rows` (D100, #43).
+ * `extra` de chaque table et la table `extra_rows` (D100, #43) ; la version 18 garde le libellé que
+ * l'utilisateur donne à une opération importée, `user_label` (#1026).
  */
-export const FORMAT_VERSION: number = 17;
+export const FORMAT_VERSION: number = 18;
 
 /** La plus ancienne version qui peut lire et modifier, sans rien fausser, ce que cette version écrit (D100). */
-export const FORMAT_MIN: number = 17;
+export const FORMAT_MIN: number = 18;
 
 /** La plus ancienne version dont celle-ci lit le fichier et les paquets (D30, D100). */
-export const OLDEST_READ: number = 17;
+export const OLDEST_READ: number = 18;
 
 /** Clé, dans `meta`, de l'identité du jeu de données (D100). */
 export const DATASET_ID_KEY = 'dataset_id';

@@ -5,7 +5,7 @@
  * (`tirelireTimeline`, D29), les mouvements sont les écritures qu'elle compte. Rien ne se stocke ni ne s'écrit (I10).
  */
 import { indexLedger, tirelireTimeline, type LedgerIndex } from './balances.js';
-import { alive, needActive, needName, openingTotal, type Cents, type Id, type ISODate, type Ledger, type Need, type Tirelire } from './model.js';
+import { alive, needActive, needName, openingTotal, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Need, type Tirelire } from './model.js';
 import type { Period } from './periods.js';
 import { enLecture } from './lecture-gardee.js';
 
@@ -103,7 +103,7 @@ function readPeriod(e: Tirelire, needs: Need[], idx: LedgerIndex, p: Period, asO
     const op = x.operation;
     const lissage = idx.smoothingOperations.has(op.id);
     const total = lissage || x.effect > 0 ? 'received' : 'paid';
-    const line: TirelireYearLine = { kind: lissage ? 'smoothing' : 'operation', total, date: x.date, label: lissage ? '' : op.label, amount: total === 'paid' ? -x.effect : x.effect, operationId: op.id };
+    const line: TirelireYearLine = { kind: lissage ? 'smoothing' : 'operation', total, date: x.date, label: lissage ? '' : shownLabel(op), amount: total === 'paid' ? -x.effect : x.effect, operationId: op.id };
     operations.push(line);
   }
   details.push(...operations.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0)));

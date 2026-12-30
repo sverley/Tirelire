@@ -206,6 +206,9 @@ async function projet(c, SQL, now) {
 
   poser('operations', { ...une('LIBRAIRIE DES QUAIS', '2026-03-12'), oneOff: true, state: 'locked' }, { ...une('AVOIR MAGASIN', '2026-03-11'), oneOff: false, state: 'locked' });
 
+  // Renommée par l'utilisateur (#1026) : son libellé, à côté de celui de la banque.
+  poser('operations', { ...une('REMBOURSEMENT MUTUELLE', '2026-03-10'), userLabel: 'Remboursement des lunettes' });
+
   const saisie = (id, accountId, date, label, amount, plus = {}) => ({ id, accountId, origin: 'manual', date, label, normalizedLabel: c.normalizeLabel(label), amount, state: 'locked', ...plus });
   poser('operations', saisie('s-cheque', 'acc-principal', '2026-02-16', 'Chèque plombier', -6000), saisie('s-especes', 'acc-principal', '2026-03-02', 'Espèces', -2000), saisie('s-joint', 'joint', '2026-03-04', 'Courses à deux', -4400), saisie('s-tirelires', 'acc-principal', '2026-03-05', 'Entre tirelires', 0), saisie('s-retiree', 'acc-principal', '2026-03-06', 'Saisie retirée', -100), saisie('s-gardee', 'acc-principal', '2026-03-13', 'Repas partagé', -3000));
   const part = (id, operationId, share, plus = {}) => ({ id, operationId, share, ...plus });

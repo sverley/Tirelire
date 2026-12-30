@@ -103,10 +103,10 @@ describe('[niveau 1] #756 · 1 — le format', () => {
     await expect(rouvrir(forge(s, `UPDATE planned_flows SET kind = 'income' WHERE id = 'f-ass'`))).rejects.toThrow(/charge fixe/);
     await expect(rouvrir(forge(s, `UPDATE planned_flows SET buffer_tirelire_id = 'inconnue' WHERE id = 'f-ass'`))).rejects.toThrow(/inconnue/);
   });
-  it('la version d’avant est refusée, pour le fichier et le budget JSON', async () => {
+  it('une version d’avant qui ne se reprend pas est refusée, pour le fichier et le budget JSON', async () => {
     const s = await depot();
     const db = new SQL.Database(s.export());
-    db.run(`UPDATE meta SET value = '${FORMAT_VERSION - 1}' WHERE key = 'format_version'`);
+    db.run(`UPDATE meta SET value = '16' WHERE key = 'format_version'`);
     await expect(rouvrir(db.export())).rejects.toMatchObject({ reason: 'ancien' });
     const json = ecrireBudgetJson(s.load());
     expect(lireBudgetJson({ ...json, version: (json['version'] as number) - 1 }).ok).toBe(false);

@@ -3,7 +3,7 @@
  * séries (D95) se lisent réunies, le groupe propose son automatisme, et elles se classent d'un geste.
  * Les lectures n'écrivent rien (I10) et ne s'enregistrent pas : un groupe se recalcule (D89).
  */
-import { alive, sourceCategoryText, type Cents, type Id, type ISODate, type Ledger, type Operation } from './model.js';
+import { alive, sourceCategoryText, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Operation } from './model.js';
 import { operationListOrder } from './alertes.js';
 import { counterpartGroups } from './flux-depuis-operations.js';
 import { decidedCategories, partsByOperation, type AutomationProposalOperation } from './automatismes-proposes.js';
@@ -55,7 +55,7 @@ interface Group {
   operations: Operation[];
 }
 
-const named = (o: Operation): AutomationProposalOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
+const named = (o: Operation): AutomationProposalOperation => ({ operationId: o.id, date: o.date, label: shownLabel(o), amount: o.amount });
 
 const some = (operations: Operation[]): SimilarOperations => ({ operations: operations.map(named), count: operations.length, total: operations.reduce((s, o) => s + o.amount, 0) });
 

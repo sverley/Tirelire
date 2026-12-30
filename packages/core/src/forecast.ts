@@ -24,7 +24,7 @@
  */
 import type { Account, SubOperation, Cents, Id, ISODate, Ledger, Operation, PlannedFlow, Tirelire } from './model.js';
 import { plannedOperation, plannedSubOperations } from './operation-prevue.js';
-import { alive, openingTotal } from './model.js';
+import { alive, openingTotal, shownLabel } from './model.js';
 import { accountBalance, accountBalanceStart, indexLedger, transferEffectOn, tirelireComponents, tirelireTimeline, type LedgerIndex } from './balances.js';
 import type { Period } from './periods.js';
 import { addDays } from './dates.js';
@@ -266,7 +266,7 @@ function calculerSoldesPrevus(ledger: Ledger, start: ISODate, end: ISODate, toda
 
 function movementOf(op: Operation, amount: Cents = op.amount): ForecastMovement {
   if (isPlannedOperation(op)) return { date: op.date, label: op.label, amount, origin: 'flux', ...(op.plannedFlowId ? { flowId: op.plannedFlowId } : {}) };
-  return { date: op.date, label: op.label, amount, origin: op.origin === 'imported' ? 'releve' : 'saisie', operationId: op.id };
+  return { date: op.date, label: shownLabel(op), amount, origin: op.origin === 'imported' ? 'releve' : 'saisie', operationId: op.id };
 }
 
 /**

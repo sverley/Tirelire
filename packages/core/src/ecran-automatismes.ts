@@ -7,7 +7,7 @@ import { actionAllocation, applyAutomations, automationApplies, automationsByRan
 import { lectureUnie } from './copies.js';
 import type { Ecriture } from './ecran-operations.js';
 import { formatCents } from './money.js';
-import { alive, isLocked, type AllocationLine, type Automation, type AutomationAction, type Category, type Cents, type Id, type ISODate, type Ledger, type Operation, type Tirelire } from './model.js';
+import { alive, isLocked, shownLabel, type AllocationLine, type Automation, type AutomationAction, type Category, type Cents, type Id, type ISODate, type Ledger, type Operation, type Tirelire } from './model.js';
 import { clesDeRang } from './rang-automatismes.js';
 import { reclassements, type OperationReclassee } from './reclassement.js';
 import { selectionEnClair } from './selection-en-clair.js';
@@ -131,7 +131,7 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
   });
 }
 
-const listed = (o: Operation): AutomationOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
+const listed = (o: Operation): AutomationOperation => ({ operationId: o.id, date: o.date, label: shownLabel(o), amount: o.amount });
 
 /**
  * Les automatismes dont la clé change pour que la liste soit `order` (D31), et le moins possible : le plus

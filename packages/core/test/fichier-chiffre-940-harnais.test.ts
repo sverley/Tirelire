@@ -12,7 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import * as commandes from '../bin/commandes.js';
 import * as formes from '../src/formes.js';
 import * as coeur from '../src/index.js';
-import { datasetFileKeys, LedgerStore, openSealedFile, readFileKind, sealFile, type FileKey } from '../src/index.js';
+import { datasetFileKeys, FORMAT_VERSION, LedgerStore, openSealedFile, readFileKind, sealFile, type FileKey } from '../src/index.js';
 import * as schema from '../src/schema.js';
 import {
   aadDe, AUTRE_JEU, autreCode, b64, change, chiffre as chiffrer, CLAIR, CODE, code, dechiffre, derive, enClair, EXEMPLAIRE, jeu, JEU, KID, lire, octets, passkey, PASSKEY, raison, SECRETS, TOUTES,
@@ -47,7 +47,7 @@ const chiffrerDans = async (nom: string, clair: Uint8Array | string, cles?: File
 beforeAll(async () => {
   sqlJs = await initSqlJs();
   dossier = await mkdtemp(join(tmpdir(), 'chiffre-940-'));
-  await writeFile(p('jeu.sqlite'), fichierDe(sqlJs, 17));
+  await writeFile(p('jeu.sqlite'), fichierDe(sqlJs, FORMAT_VERSION));
   const vierge = await LedgerStore.create({ sqlJs });
   await writeFile(p('travail.sqlite'), vierge.export());
   await relierLeFichier([p('jeu.sqlite'), p('travail.sqlite')], [], (await LedgerStore.create({ sqlJs, bytes: new Uint8Array(await readFile(p('jeu.sqlite'))) })).datasetId);
@@ -158,12 +158,12 @@ describe('[niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce 
   });
 
   it('17. ce que portait un fichier chiffré ne paraît pas dans le refus qu’il reçoit', async () => {
-    const abime = fichierDe(sqlJs, 17, (db) => void db.run("UPDATE accounts SET opening_date = 'secret-invente', name = 'Compte très secret' WHERE rowid = 1"));
+    const abime = fichierDe(sqlJs, FORMAT_VERSION, (db) => void db.run("UPDATE accounts SET opening_date = 'secret-invente', name = 'Compte très secret' WHERE rowid = 1"));
     await writeFile(p('clair.sqlite'), abime);
     await chiffrerDans('refuse.tirelire', abime);
     await refuse(/secret-invente/, ['remplacer-donnees', 'travail.sqlite', '--par-fichier', 'clair.sqlite']);
     expect(await refuse(/refuse\.tirelire s’est ouvert, mais ce qu’il porte est refusé.*1 problème\)/, ['remplacer-donnees', 'travail.sqlite', '--par-fichier', 'refuse.tirelire'])).not.toMatch(/secret/);
-    await chiffrerDans('vieux.tirelire', fichierDe(sqlJs, 17, (db) => void db.run("UPDATE meta SET value = '5' WHERE key LIKE 'format_%'")));
+    await chiffrerDans('vieux.tirelire', fichierDe(sqlJs, FORMAT_VERSION, (db) => void db.run("UPDATE meta SET value = '5' WHERE key LIKE 'format_%'")));
     await refuse(/vieux\.tirelire s’est ouvert.*version antérieure/, ['remplacer-donnees', 'travail.sqlite', '--par-fichier', 'vieux.tirelire']);
     const budget = JSON.parse(await readFile(p('budget.json'), 'utf8')) as Record<string, unknown>;
     await chiffrerDans('b.tirelire', JSON.stringify({ ...budget, secret_invente: 1 }));
@@ -264,7 +264,7 @@ describe('[niveau 1] #940 · I12 · la ligne de commande reprend un fichier chif
   });
 
   it.fails('témoin rouge · un fichier chiffré qui rend un autre jeu que le fichier en clair', async () => {
-    await chiffrerDans('jeu.tirelire', fichierDe(sqlJs, 17, (db) => void db.run('UPDATE operations SET amount = amount + 1')));
+    await chiffrerDans('jeu.tirelire', fichierDe(sqlJs, FORMAT_VERSION, (db) => void db.run('UPDATE operations SET amount = amount + 1')));
     await reprisCommeEnClair('jeu.sqlite', 'jeu.tirelire');
   });
 

@@ -16,6 +16,8 @@ export * from './store.js';
 export * from './formes.js';
 export * from './verification.js';
 export { noteTakeover, FORMAT_11, FORMAT_11_ORIGIN, readTakeover, takenOverPairsText, takeoverTexts, type Takeover, type TakeoverNotice } from './format-11.js';
+export { FORMAT_17 } from './format-17.js';
+export { FORMER_FORMATS, formerFormatsText, formerOrigin, type FormerFormat } from './reprises.js';
 export * from './edit.js';
 export * from './automations.js';
 export * from './example.js';

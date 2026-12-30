@@ -63,8 +63,9 @@ import {
   relayAddress,
   setRelayAddress,
   REFUSAL_MESSAGES,
-  FORMAT_11,
-  FORMAT_11_ORIGIN,
+  formerOrigin,
+  FORMER_FORMATS,
+  type FormerFormat,
   takenOverPairsText,
   importBundle,
   knownPeers,
@@ -273,6 +274,9 @@ import {
   classifySimilarGroup,
   actAndKeep,
   applyToOperations,
+  bankLabelOf,
+  labelOperations,
+  shownLabel,
   gatheringAutomation,
   readGatheringAutomation,
   readOperationChoices,
@@ -898,8 +902,11 @@ async function lireOctets(chemin: string, io: Io): Promise<Uint8Array | undefine
   }
 }
 
+/** « un fichier au format 17, celui de…, ou un fichier au format 11, celui de… » : ce que l'aide dit de ceux qui se reprennent. */
+const UN_FICHIER_D_AVANT = FORMER_FORMATS.map((f) => `un fichier ${formerOrigin(f)}`).join(', ou ');
+
 /** Le verdict de `verifier-fichier` : ce qu'elle écrit, et son code de sortie. */
-async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: string[]; code: 0 | 1; previous?: boolean }> {
+async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: string[]; code: 0 | 1; previous?: FormerFormat }> {
   const autre = pasUnJeu(chemin, readFileKind(octets).kind);
   if (autre) return { code: 1, lignes: [autre] };
   const verdict = await verifierFichier(octets, { sqlJs: await SQL() });
@@ -913,8 +920,8 @@ async function verdictDe(chemin: string, octets: Uint8Array): Promise<{ lignes: 
       ...(c.identite ? ['identité du jeu de données absente : tirée par l’ouverture'] : []),
     ];
     const gardees = verdict.gardees.length ? [`${verdict.gardees.length} valeur(s) d’une version plus récente ne passe(nt) pas la vérification : gardée(s) telle(s) quelle(s), sans servir.`, ...verdict.gardees.map((p) => `  - ${decrireProbleme(p)}`)] : [];
-    const origine = verdict.previous ? ` Il est ${FORMAT_11_ORIGIN} : l’ouverture le reprend, sans le modifier.` : '';
-    return { code: 0, previous: !!verdict.previous, lignes: [`${chemin} : s’ouvre.${origine}${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`), ...gardees] };
+    const origine = verdict.from ? ` Il est ${formerOrigin(verdict.from)} : l’ouverture le reprend, sans le modifier.` : '';
+    return { code: 0, ...(verdict.from ? { previous: verdict.from } : {}), lignes: [`${chemin} : s’ouvre.${origine}${complete.length ? ' Complété à l’ouverture :' : ' Rien à compléter.'}`, ...complete.map((l) => `  - ${l}`), ...gardees] };
   }
   return {
     code: 1,
@@ -972,9 +979,9 @@ async function ouvrirLaSource(chemin: string, octets: Uint8Array, travail: strin
 const refusSansContenu = (quoi: string, problemes: number, format: string): string =>
   `${quoi} s’est ouvert, mais ce qu’il porte est refusé : il ne respecte pas le format ${format}${problemes ? ` (${problemes} problème${problemes > 1 ? 's' : ''})` : ''}. Il était chiffré, et rien n’en est redit ici : pour savoir quoi, ouvrez-le dans l’application. Rien n’a été écrit.`;
 
-/** Une lecture d'un fichier au format 11 (#818) : d'où il vient, et ce que sa reprise dit distinct. */
-const direLaReprise = (chemin: string, pairs: number): string =>
-  [`${chemin} est ${FORMAT_11_ORIGIN} : il se lit repris au format ${FORMAT_VERSION}, et rien n’y est écrit.`, takenOverPairsText(pairs)].filter(Boolean).join(' ');
+/** Une lecture d'un fichier d'un format d'avant (#818, #1026) : d'où il vient, et ce que sa reprise dit distinct. */
+const direLaReprise = (chemin: string, from: FormerFormat, pairs = 0): string =>
+  [`${chemin} est ${formerOrigin(from)} : il se lit repris au format ${FORMAT_VERSION}, et rien n’y est écrit.`, takenOverPairsText(pairs)].filter(Boolean).join(' ');
 
 /** Ce qu'une lecture lit : le grand livre, et d'où il vient ; pour le copilote, toujours de l'écran, et rien ne le dit. */
 type Source = { ledger: Ledger; source: { file: string } | { example: true } | undefined };
@@ -997,7 +1004,7 @@ async function ouvrir(lu: Lu, io: Io): Promise<Source | number> {
   }
   const store = await LedgerStore.create({ sqlJs: await SQL(), bytes: octets, verifier: true });
   try {
-    if (store.takeover) io.erreur(direLaReprise(chemin, store.takeover.pairs));
+    if (store.convertedFrom) io.erreur(direLaReprise(chemin, store.convertedFrom, store.takeover?.pairs));
     return { ledger: store.load(), source: { file: chemin } };
   } finally {
     store.close();
@@ -1009,7 +1016,7 @@ async function ouvrir(lu: Lu, io: Io): Promise<Source | number> {
 /**
  * Pose, à côté de chaque identifiant que rend une lecture, le nom que l'application lui montre, quand
  * il n'y est pas déjà : `accountId` → `accountName`, `fromAccountId` → `fromAccountName`, et de même
- * pour les tirelires, les besoins, les catégories et les flux ; pour une opération, son libellé
+ * pour les tirelires, les besoins, les catégories et les flux ; pour une opération, son libellé montré (`shownLabel`, #1026)
  * (`operationId` → `operationLabel`, `debitId` → `debitLabel`). Une liste d'identifiants porte, à côté,
  * la liste de leurs noms, de même longueur et dans le même ordre (`flowIds` → `flowNames`,
  * `operationIds` → `operationLabels`). Aucun calcul : une recherche par
@@ -1024,13 +1031,15 @@ function nommer(valeur: unknown, ledger: Ledger): unknown {
     { motif: /^(.*)(needId|NeedId)$/, noms: new Map(ledger.needs.map((n) => [n.id, nomDuBesoin(ledger)(n)])), nom: 'Name' },
     { motif: /^(.*)(categoryId|CategoryId)$/, noms: noms(ledger.categories), nom: 'Name' },
     { motif: /^(.*)(flowId|FlowId)$/, noms: noms(ledger.plannedFlows), nom: 'Name' },
-    { motif: /^(.*)(operationId|OperationId|debitId|creditId)$/, noms: new Map(ledger.operations.map((o) => [o.id, o.label])), nom: 'Label' },
+    { motif: /^(.*)(operationId|OperationId|debitId|creditId)$/, noms: new Map(ledger.operations.map((o) => [o.id, shownLabel(o)])), nom: 'Label' },
   ];
   const parcourir = (v: unknown): unknown => {
     if (Array.isArray(v)) return v.map(parcourir);
     if (typeof v !== 'object' || v === null) return v;
     const out: Record<string, unknown> = {};
-    const o = v as Record<string, unknown>;
+    // Une opération rendue telle quelle se nomme par son libellé montré, comme les autres (#1026).
+    const { userLabel, ...reste } = v as Record<string, unknown>;
+    const o = userLabel === undefined ? reste : { ...reste, label: userLabel };
     for (const [k, x] of Object.entries(o)) {
       out[k] = parcourir(x);
       if (typeof x === 'string') {
@@ -1144,10 +1153,10 @@ async function etatGarde(instance: string, fichier: string | undefined): Promise
  * neuve) ; si le fichier n'est plus tel qu'elle l'a laissé, ses données ont été remplacées, et c'est une
  * nouvelle instance, par la règle du cœur, comme dans l'application un fichier restauré
  * (`instanceApresRemplacement`) : `remplacee`, celle dont elle prend la suite. Ce qui ne se lit pas :
- * code 2 ; d'un autre format : code 1, sauf celui du format 11 à côté d'un fichier qui en est aussi
- * (`previous`, #818).
+ * code 2 ; d'un autre format : code 1, sauf celui d'un format d'avant à côté d'un fichier qui en est aussi
+ * (`previous`, #818, #1026).
  */
-async function lireInstance(chemin: string, octets: Uint8Array, previous = false): Promise<{ brut: string | null; attente?: string; instance?: InstanceState; remplacee?: InstanceState }> {
+async function lireInstance(chemin: string, octets: Uint8Array, previous?: FormerFormat): Promise<{ brut: string | null; attente?: string; instance?: InstanceState; remplacee?: InstanceState }> {
   let brut: string;
   let attente: string | undefined;
   try {
@@ -1165,7 +1174,7 @@ async function lireInstance(chemin: string, octets: Uint8Array, previous = false
   }
   if (!g || typeof g !== 'object' || g.format !== INSTANCE_FORMAT || typeof g.instance?.siteId !== 'string' || typeof g.fichier !== 'string')
     throw new Arret(2, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, ne se lit pas : ce n’est pas l’état d’une instance de Tirelire. Rien n’a été écrit ; retirez-le pour repartir d’une instance neuve.`);
-  if (typeof g.version !== 'number' || (g.version < OLDEST_READ && !(previous && g.version === FORMAT_11.format)) || g.version > FORMAT_VERSION)
+  if (typeof g.version !== 'number' || (g.version < OLDEST_READ && !(previous && g.version === previous.format)) || g.version > FORMAT_VERSION)
     throw new Arret(1, `Ce qui décrit l’instance de la ligne de commande, ${chemin}, est d’un autre format (${String(g.version)}, ici ${FORMAT_VERSION}) : ${LIEU.mettezAJourPourUneInstance}, ou retirez-le pour repartir d’une instance neuve. Rien n’a été écrit.`);
   return { brut, ...(attente ? { attente } : {}), ...(g.fichier === empreinte(octets) ? { instance: g.instance } : { remplacee: g.instance }) };
 }
@@ -1201,8 +1210,8 @@ interface Session {
  * celle qui est à côté du fichier, ou une instance neuve dont l'identité diffère de toutes celles dont
  * le fichier porte des lignes. `fixe` : l'instant et l'identité d'une proposition à valider. `creer` : un
  * fichier qui n'existe pas encore s'ouvre vide. `heure` : l'heure de l'instance, quand le geste dure ; sans
- * elle, celle de l'ouverture. Un fichier au format 11 ne s'ouvre que pour se lire (`lecture`), et la sortie
- * d'erreur le dit ; une commande qui écrirait, dedans ou à côté, est refusée (#818).
+ * elle, celle de l'ouverture. Un fichier d'un format d'avant ne s'ouvre que pour se lire (`lecture`), et la sortie
+ * d'erreur le dit ; une commande qui écrirait, dedans ou à côté, est refusée (#818, #1026).
  */
 async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site: string }, creer = false, heure?: () => number, lecture = false): Promise<Session> {
   const chemin = resolve(io.cwd, fichier);
@@ -1214,13 +1223,13 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
     absent = creer && (err as NodeJS.ErrnoException).code === 'ENOENT';
     if (!absent) throw new Arret(2, `Lecture impossible de ${fichier} : ${err instanceof Error ? err.message : String(err)}`);
   }
-  let previous = false;
+  let previous: FormerFormat | undefined;
   if (!absent) {
     const verdict = await verdictDe(fichier, octets);
     if (verdict.code !== 0) throw new Arret(1, verdict.lignes.join('\n'));
-    previous = !!verdict.previous;
+    previous = verdict.previous;
     if (previous && !lecture)
-      throw new Arret(1, `${fichier} est ${FORMAT_11_ORIGIN} : cette version le lit, mais n’écrit ni dedans, ni à côté. Convertissez-le dans un autre fichier, « remplacer-donnees <nouveau fichier> --par-fichier ${fichier} », et écrivez dans celui-là. Rien n’a été écrit.`);
+      throw new Arret(1, `${fichier} est ${formerOrigin(previous)} : cette version le lit, mais n’écrit ni dedans, ni à côté. Convertissez-le dans un autre fichier, « remplacer-donnees <nouveau fichier> --par-fichier ${fichier} », et écrivez dans celui-là. Rien n’a été écrit.`);
   }
   const lue = await lireInstance(cheminInstance(chemin), octets, previous);
   const at = fixe?.at ?? Date.now();
@@ -1231,7 +1240,7 @@ async function ouvrirSession(fichier: string, io: Io, fixe?: { at: number; site:
     // Une instance neuve n'a l'identité d'aucune dont le fichier porte des lignes ; celles que l'ouverture
     // vient de dater, dans un fichier fabriqué ou repris du format 11, sont les siennes.
     const siennes = store.rowsNewerThan({}).filter((r) => siteOf(r.hlc) === store.siteId).length;
-    if (store.takeover) io.erreur(direLaReprise(fichier, store.takeover.pairs));
+    if (store.convertedFrom) io.erreur(direLaReprise(fichier, store.convertedFrom, store.takeover?.pairs));
     if (lue.instance || siennes <= store.completion.horloges.length + (store.takeover?.pairs ?? 0)) return { chemin, octets, store, instanceLue: lue.brut, ...(lue.attente ? { attente: lue.attente } : {}), neuve: !lue.instance, at, absent };
     store.close();
     if (fixe) throw new Arret(1, 'La proposition ne correspond plus au fichier. Rien n’a été écrit ; faites une nouvelle proposition.');
@@ -2878,7 +2887,7 @@ function lectureSaisie(ledger: Ledger, o: Operation): { entry?: Exclude<EntryRea
   const lue = entryReading(ledger, o);
   return lue.kind === 'entry' ? {} : { entry: lue };
 }
-const operationRendue = (o: Operation) => ({ operationId: o.id, date: o.date, label: o.label, accountId: o.accountId, amount: o.amount, state: o.state, ...(o.origin ? { origin: o.origin } : {}) });
+const operationRendue = (o: Operation) => ({ operationId: o.id, date: o.date, label: shownLabel(o), ...bankLabelOf(o), accountId: o.accountId, amount: o.amount, state: o.state, ...(o.origin ? { origin: o.origin } : {}) });
 
 /** Une catégorie dans une liste où on la choisit : à sa place dans le rangement, avec son niveau (#565). */
 const rangRendu = ({ c, level }: CategoryRow) => ({ categoryId: c.id, level });
@@ -4732,7 +4741,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'verifier-fichier',
     portee: { hors: 'elle demande un autre fichier de l’utilisateur ; l’application n’offre pas de vérifier un fichier sans l’ouvrir, et l’ouvrir remplacerait toutes les données' },
     rend:
-      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il est au format 11, celui de Tirelire v0.4 ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne. Un fichier chiffré (.tirelire) et un budget JSON se disent, avec la commande qui les reprend.',
+      'en texte le verdict que l’application rendrait à l’ouverture du fichier (D58) : s’il s’ouvre, ce que l’ouverture complète, un complément par ligne, et s’il est au format 11, celui de Tirelire v0.4, ou au format 17, celui de Tirelire v0.5 et v0.6 ; s’il est refusé, chaque problème, nommé par sa table, sa ligne et sa colonne. Un fichier chiffré (.tirelire) et un budget JSON se disent, avec la commande qui les reprend.',
     arguments: [{ forme: '<fichier.sqlite>', dit: 'le fichier à vérifier ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' }],
     sorties: { 0: 'le fichier s’ouvre', 1: 'il est refusé', 2: 'la commande est mal appelée, ou le fichier ne se lit pas sur le disque' },
     fait: [verifierFichier, decrireProbleme, readFileKind],
@@ -4843,7 +4852,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operations',
     portee: { dit: 'La liste des opérations, filtrée ou cherchée par libellé, compte, montant ou dates' },
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les rapprochements proposés (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), ou d’un retour de ce compte vers le compte principal (#823, « takenBack »), comme la lecture operation la rend ; « transferRepartitionDoubt », les deux répartitions décidées, et différentes, d’un virement dont les deux relevés sont importés (#857), comme la lecture operation les rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé — celui que l’utilisateur lui a donné, sinon celui de la banque ; renommée, elle porte aussi celui de la banque, « bankLabel » (libeller, #1026) —, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les rapprochements proposés (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), ou d’un retour de ce compte vers le compte principal (#823, « takenBack »), comme la lecture operation la rend ; « transferRepartitionDoubt », les deux répartitions décidées, et différentes, d’un virement dont les deux relevés sont importés (#857), comme la lecture operation les rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
     arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods],
@@ -4863,7 +4872,8 @@ export const COMMANDES: readonly Commande[] = [
           operations: r.operations.map((o) => ({
             operationId: o.id,
             date: o.date,
-            label: o.label,
+            label: shownLabel(o),
+            ...bankLabelOf(o),
             accountId: o.accountId,
             amount: o.amount,
             state: o.state,
@@ -4879,7 +4889,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operation',
     portee: { dit: 'Une opération en détail : sa ventilation, son rapprochement, et ce que l’application propose pour la classer' },
     rend:
-      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées, telles que les soldes les lisent ; « transferRepartition », pour une ligne d’un virement dont l’autre ligne est importée aussi, la répartition du virement, la même pour ses deux lignes (#857), null sinon : « parts », ce qu’elle donne à chaque tirelire, dans le signe de cette ligne ; « carrierId », la ligne qui la porte, absente si le virement est non affecté ; « uncountedTirelireIds », les tirelires que cette ligne porte ou qu’un automatisme lui donne, et qui ne comptent pas ; « note », ce que l’écran en dit — quand l’autre ligne la porte, « levels » montre au premier niveau ses parts, dans le signe de cette ligne, sans identifiant (« subOperationId » nul), et les ventiler ici corrige la répartition du virement — ; « transferRepartitionDoubt », quand chaque ligne a la sienne, différente et décidée, les deux (« sides »), celle que les calculs retiennent en attendant (« keptId »), null sinon ; elle se tranche par garder-repartition ; « resumption », ce dont elle est rapprochée — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la rapproche, et compte à sa place ; « matchProposals », les rapprochements proposés ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « transferSplit », la répartition proposée d’un virement dont le montant n’est pas celui de l’ordre, entre les tirelires de son compte (#817), null si aucune : « parts », pour chaque tirelire, sa part (« amount »), ce qui y comble un manque (« filled »), ce qui y est une avance sur les mois suivants (« advance », qui ne fait pas grossir la tirelire) et ce qui lui manque encore (« missing ») — sur un compte au solde inconnu, « unknownBalanceNote » dit ce que la proposition ne sait pas : seuls les virements prévus et non reçus y comptent comme un retard, « advance » est ce qui vient en plus, sans dire si c’est une avance, et il manque au moins « missing » ; sur un compte clos après le virement, « closedAccount » est vrai, et ni surplus ni manque ne se disent : « advance » et « missing » sont nuls — ; « unallocated », ce qui reste non affecté, dont « forCharges » pour les charges fixes du compte ; « occurrences », celles que le virement couvre, chacune avec sa « key » — rapprochée (« resumed ») ou dite « N’aura pas lieu » (« hidden ») — ; « oneOff », si l’opération serait marquée ponctuelle ; elle se valide par repartir-virement, ou se refuse par laisser-non-affecte ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Rapprocher d’une opération prévue » ; « offeredFlows », les flux et les occurrences dont elle peut être rapprochée — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies dont elle peut être rapprochée ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « proposedCategory », la catégorie que le panneau d’une opération sans ventilation propose (#992), avec la tirelire qu’elle propose, et d’où elle vient (« from ») : classified, d’après les opérations semblables classées à la main, « count » celles qui la portent, à défaut bank, d’après la catégorie de la banque ; null si rien ne se propose ; elle s’accepte de même ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs, dont, pour une opération renommée, son libellé de la banque (« bankLabel », #1026) à côté de celui que l’utilisateur lui a donné (« label ») ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées, telles que les soldes les lisent ; « transferRepartition », pour une ligne d’un virement dont l’autre ligne est importée aussi, la répartition du virement, la même pour ses deux lignes (#857), null sinon : « parts », ce qu’elle donne à chaque tirelire, dans le signe de cette ligne ; « carrierId », la ligne qui la porte, absente si le virement est non affecté ; « uncountedTirelireIds », les tirelires que cette ligne porte ou qu’un automatisme lui donne, et qui ne comptent pas ; « note », ce que l’écran en dit — quand l’autre ligne la porte, « levels » montre au premier niveau ses parts, dans le signe de cette ligne, sans identifiant (« subOperationId » nul), et les ventiler ici corrige la répartition du virement — ; « transferRepartitionDoubt », quand chaque ligne a la sienne, différente et décidée, les deux (« sides »), celle que les calculs retiennent en attendant (« keptId »), null sinon ; elle se tranche par garder-repartition ; « resumption », ce dont elle est rapprochée — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la rapproche, et compte à sa place ; « matchProposals », les rapprochements proposés ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « transferSplit », la répartition proposée d’un virement dont le montant n’est pas celui de l’ordre, entre les tirelires de son compte (#817), null si aucune : « parts », pour chaque tirelire, sa part (« amount »), ce qui y comble un manque (« filled »), ce qui y est une avance sur les mois suivants (« advance », qui ne fait pas grossir la tirelire) et ce qui lui manque encore (« missing ») — sur un compte au solde inconnu, « unknownBalanceNote » dit ce que la proposition ne sait pas : seuls les virements prévus et non reçus y comptent comme un retard, « advance » est ce qui vient en plus, sans dire si c’est une avance, et il manque au moins « missing » ; sur un compte clos après le virement, « closedAccount » est vrai, et ni surplus ni manque ne se disent : « advance » et « missing » sont nuls — ; « unallocated », ce qui reste non affecté, dont « forCharges » pour les charges fixes du compte ; « occurrences », celles que le virement couvre, chacune avec sa « key » — rapprochée (« resumed ») ou dite « N’aura pas lieu » (« hidden ») — ; « oneOff », si l’opération serait marquée ponctuelle ; elle se valide par repartir-virement, ou se refuse par laisser-non-affecte ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Rapprocher d’une opération prévue » ; « offeredFlows », les flux et les occurrences dont elle peut être rapprochée — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies dont elle peut être rapprochée ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « proposedCategory », la catégorie que le panneau d’une opération sans ventilation propose (#992), avec la tirelire qu’elle propose, et d’où elle vient (« from ») : classified, d’après les opérations semblables classées à la main, « count » celles qui la portent, à défaut bank, d’après la catégorie de la banque ; null si rien ne se propose ; elle s’accepte de même ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
     arguments: [...SOURCE, DATE, OPERATION],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
     fait: [
@@ -4918,7 +4928,7 @@ export const COMMANDES: readonly Commande[] = [
       const flux = flowFromOperations(ledger, [op.id], today, FLOW_PREVIEW_ID);
       return {
         // L'occurrence qu'elle reprend se nomme à sa date d'aujourd'hui (#681).
-        operation: op.plannedDate && reprise ? { ...op, plannedDate: reprise.date } : op,
+        operation: { ...op, ...bankLabelOf(op), ...(op.plannedDate && reprise ? { plannedDate: reprise.date } : {}) },
         levels: niveaux.map((levelId) => {
           const n = divisionLevel(ledger, op.id, levelId)!;
           return {
@@ -5089,7 +5099,7 @@ export const COMMANDES: readonly Commande[] = [
         for (const id of ids) operationVivante(ledger, id);
         const r = removeOperations(ledger, ids, lu.options.has('--defaire-reprise'));
         if (!r.ecriture) {
-          const qui = r.blockers.map((o) => `« ${o.label} » du ${o.date} (${o.id})`).join(', ');
+          const qui = r.blockers.map((o) => `« ${shownLabel(o)} » du ${o.date} (${o.id})`).join(', ');
           const importee = r.blockers.every((o) => ledger.operations.find((x) => x.id === o.resumedOperationId)?.origin === 'imported');
           throw new Arret(1, `Cette ${importee ? 'opération importée' : 'saisie'} est rapprochée de ${qui}, qui compte à sa place : elle ne se supprime pas tant que le rapprochement tient. Rien n’a été écrit ; pour défaire d’abord le rapprochement, puis supprimer, ajoutez --defaire-reprise.`);
         }
@@ -5489,7 +5499,7 @@ export const COMMANDES: readonly Commande[] = [
         return {
           automation: r.automation,
           touched: r.touched,
-          preview: r.changes.map((d) => ({ operationId: d.operation.id, label: d.operation.label, before: d.before.state, after: d.after.state })),
+          preview: r.changes.map((d) => ({ operationId: d.operation.id, label: shownLabel(d.operation), before: d.before.state, after: d.after.state })),
         };
       },
       ['--regex'],
@@ -5810,7 +5820,7 @@ export const COMMANDES: readonly Commande[] = [
           label: d.candidate.row.label,
           amount: d.candidate.row.amount,
           accountId: d.candidate.operation.accountId,
-          resembles: { operationId: d.resembles.id, date: d.resembles.date, label: d.resembles.label },
+          resembles: { operationId: d.resembles.id, date: d.resembles.date, label: shownLabel(d.resembles) },
           similarityPct: d.similarityPct,
           same: d.same,
           ...(doublonsOuverts ? { open: true } : {}),
@@ -6541,10 +6551,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'remplacer-donnees',
     portee: { hors: 'elle remplace toutes les données, par celles d’un autre fichier, par l’exemple ou par rien ; ce geste se fait à l’écran Réglages' },
     rend:
-      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « sealedSource », seulement pour un fichier chiffré : « message » dit qu’il était chiffré et ne change pas, et que le fichier de travail est en clair ; « converted », seulement pour un fichier au format 11, celui de Tirelire v0.4, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs »), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; « copilotRemoved », seulement avec --par-rien et quand un copilote est renseigné : son adresse, son modèle, sa clé et l’accord s’effacent aussi, ce que ne font ni un fichier ni l’exemple ; « bankingRemoved », de même, quand une banque est renseignée : la clé et l’identifiant de l’application, les accords et les liens s’effacent, sans qu’aucune requête parte, et le message dit que les accords restent à retirer ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
+      'le remplacement de toutes les données du fichier, d’une seule source : un fichier SQLite, vérifié en entier, comme « Importer un fichier… » de l’écran Réglages ; l’exemple, comme « Charger l’exemple » ; ou rien, comme « Tout effacer ». Un fichier qui n’existe pas encore, dans un dossier qui existe, se crée ainsi. « replacedBy » : la source (« file », « example » ou « empty ») ; « sealedSource », seulement pour un fichier chiffré : « message » dit qu’il était chiffré et ne change pas, et que le fichier de travail est en clair ; « converted », seulement pour un fichier d’un format d’avant, converti au format de cette version : le numéro du format d’où il vient, 11 (« from »), celui de Tirelire v0.4, ou 17, celui de Tirelire v0.5 et v0.6, le nombre de paires d’opérations qui se ressemblent dites distinctes, une par une, dans « changes » (« distinctPairs » ; aucune depuis le format 17), et ce que cela veut dire (« message ») ; « tables » : pour chaque table, le nombre de lignes avant et après ; « dataset » : si la source est du même jeu de données (« same »), si le fichier est vierge (« blank »), ou si elle est d’un autre jeu ou d’un fichier qui ne dit pas duquel (« other ») — celui du fichier est alors remplacé, jamais mélangé ; pour le garder, créez l’autre à côté, sous un autre chemin ; « currentData » : si les données d’aujourd’hui sont vides (« empty »), et si elles ont une copie, la dernière sauvegarde de la ligne de commande (« backedUp ») ; « copilotRemoved », seulement avec --par-rien et quand un copilote est renseigné : son adresse, son modèle, sa clé et l’accord s’effacent aussi, ce que ne font ni un fichier ni l’exemple ; « bankingRemoved », de même, quand une banque est renseignée : la clé et l’identifiant de l’application, les accords et les liens s’effacent, sans qu’aucune requête parte, et le message dit que les accords restent à retirer ; pour l’exemple, « readingDate », la date de lecture que l’application prend après l’avoir chargé. Ce remplacement ne se synchronise pas : aucun paquet n’efface les données de l’application. Ensuite, l’instance est nouvelle : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues ; sa dernière sauvegarde est « jamais ».',
     arguments: [
       { forme: '<fichier.sqlite>', dit: `le fichier dont remplacer les données, ou à créer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
-      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; un fichier ${FORMAT_11_ORIGIN}, se convertit ainsi, dans un autre fichier que lui ; ${AIDE_CHIFFRE}` },
+      { forme: '--par-fichier <source.sqlite>', dit: `par les données de ce fichier, qui ne change pas ; ${UN_FICHIER_D_AVANT}, se convertit ainsi, dans un autre fichier que lui ; ${AIDE_CHIFFRE}` },
       { forme: '--par-exemple', dit: 'par l’exemple de l’application, inventé' },
       { forme: '--par-rien', dit: 'par une base vide' },
       VALIDER,
@@ -6576,12 +6586,12 @@ export const COMMANDES: readonly Commande[] = [
         return {
           replacedBy: source !== undefined ? { file: source } : exemple ? { example: true } : { empty: true },
           ...(sealed ? { sealedSource: { message: `${source!} était chiffré : il a été ouvert avec la clé de son jeu de données, et ne change pas. ${lu.fichier!}, lui, est en clair : qui a ce fichier lit tout ce qu’il porte.` } } : {}),
-          ...(neuf.takeover
+          ...(neuf.convertedFrom
             ? {
                 converted: {
-                  from: FORMAT_11.format,
-                  distinctPairs: neuf.takeover.pairs,
-                  message: [`${source!} est ${FORMAT_11_ORIGIN} : ses données sont converties au format ${FORMAT_VERSION}, et lui ne change pas.`, takenOverPairsText(neuf.takeover.pairs)].filter(Boolean).join(' '),
+                  from: neuf.convertedFrom.format,
+                  distinctPairs: neuf.takeover?.pairs ?? 0,
+                  message: [`${source!} est ${formerOrigin(neuf.convertedFrom)} : ses données sont converties au format ${FORMAT_VERSION}, et lui ne change pas.`, takenOverPairsText(neuf.takeover?.pairs ?? 0)].filter(Boolean).join(' '),
                 },
               }
             : {}),
@@ -8355,11 +8365,11 @@ export const COMMANDES: readonly Commande[] = [
         const retirable =
           (op.date <= today && !!plannedCorrectionOf(ledger, op)) ||
           mouvementsDe(prevuDe(ledger, lu, today, op.date)).some((m) => m.operationId === op.id && movementCorrection(ledger, m).correction?.id === op.id);
-        if (!retirable) refuser(`« ${op.label} » du ${op.date} n’est ni montrée au solde prévu comme la correction d’une opération prévue, ni une telle correction datée au plus tard de la date de lecture.`);
+        if (!retirable) refuser(`« ${shownLabel(op)} » du ${op.date} n’est ni montrée au solde prévu comme la correction d’une opération prévue, ni une telle correction datée au plus tard de la date de lecture.`);
         const ids = correctionRemovalIds(ledger, op);
         const r = removeOperations(ledger, ids, lu.options.has('--defaire-reprise'));
         if (!r.ecriture) {
-          const qui = r.blockers.map((o) => `« ${o.label} » du ${o.date} (${o.id})`).join(', ');
+          const qui = r.blockers.map((o) => `« ${shownLabel(o)} » du ${o.date} (${o.id})`).join(', ');
           throw new Arret(1, `Cette correction est rapprochée de ${qui}, qui compte à sa place : elle ne se retire pas tant que le rapprochement tient. Rien n’a été écrit ; pour défaire d’abord le rapprochement, ajoutez --defaire-reprise.`);
         }
         ecrire(store, r.ecriture, 'Rien à retirer.');
@@ -9260,7 +9270,7 @@ export const COMMANDES: readonly Commande[] = [
       return {
         automation: r.automation,
         classified: r.proposal.wouldClassify.length,
-        preview: r.changes.map((d) => ({ operationId: d.operation.id, label: d.operation.label, before: d.before.state, after: d.after.state })),
+        preview: r.changes.map((d) => ({ operationId: d.operation.id, label: shownLabel(d.operation), before: d.before.state, after: d.after.state })),
       };
     }),
   },
@@ -9326,7 +9336,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'choix-operations',
     portee: { dit: 'Ce qui peut se faire sur des opérations désignées, et l’automatisme qui les réunit' },
     rend:
-      'pour des opérations désignées une à une, une seule comprise (#1023, D26) : « choices », ce qui peut se faire sur elles toutes — « category », « tirelire », « allocation » (une ventilation), « oneOff » (opération ponctuelle), « unlock » (déverrouiller), « remove » (supprimer), « transfer » (virement interne), « occurrence » (rapprocher d’une opération prévue), « samePair » (« même opération » ou non). Chacun est offert (« offered ») s’il vaut pour chacune des opérations, sinon écarté avec sa raison : « refusal », un code, « count », combien des opérations désignées l’empêchent, et « message », la phrase. « automatable » : il se garde en automatisme. Offert, il porte ce qu’il faut pour le faire : « resumedBy », pour supprimer, les opérations dont le rapprochement est à défaire d’abord ; « accounts », les comptes du virement ; « flows », les flux dont rapprocher une occurrence, le plus proche en montant d’abord ; « pairs », les paires, chacune proposée ou dite différente (« status »), avec ce qui s’y peut (« gestures » : same, different, notDifferent) et s’il faut dire laquelle garde son classement (« keepOne »). Les cinq premiers se font par appliquer-choix ; les autres par supprimer, designer-virement, reprendre-occurrence ou reprendre-groupe, et accepter-paire, refuser-paire ou retirer-paire-distincte. « gathering » : l’automatisme qui retient chacune des opérations désignées et chacune de leurs semblables, « automation » — « selection », sa sélection, et « says », la même en clair —, avec « others », les autres opérations qu’il retiendrait, dans l’ordre de la liste, et « count », leur nombre ; « automation » est null quand aucun ne les réunit, et « refusal » et « message » disent pourquoi. Aucune opération désignée, une opération inconnue ou supprimée : refusé en le disant. Cette lecture n’écrit rien.',
+      'pour des opérations désignées une à une, une seule comprise (#1023, D26) : « choices », ce qui peut se faire sur elles toutes — « category », « tirelire », « allocation » (une ventilation), « oneOff » (opération ponctuelle), « unlock » (déverrouiller), « remove » (supprimer), « transfer » (virement interne), « occurrence » (rapprocher d’une opération prévue), « samePair » (« même opération » ou non), « label » (renommer : un libellé de l’utilisateur, à côté de celui de la banque ; écarté s’il y a une saisie, dont le libellé se modifie par saisir). Chacun est offert (« offered ») s’il vaut pour chacune des opérations, sinon écarté avec sa raison : « refusal », un code, « count », combien des opérations désignées l’empêchent, et « message », la phrase. « automatable » : il se garde en automatisme. Offert, il porte ce qu’il faut pour le faire : « resumedBy », pour supprimer, les opérations dont le rapprochement est à défaire d’abord ; « accounts », les comptes du virement ; « flows », les flux dont rapprocher une occurrence, le plus proche en montant d’abord ; « pairs », les paires, chacune proposée ou dite différente (« status »), avec ce qui s’y peut (« gestures » : same, different, notDifferent) et s’il faut dire laquelle garde son classement (« keepOne »). Les cinq premiers se font par appliquer-choix ; les autres par supprimer, designer-virement, reprendre-occurrence ou reprendre-groupe, accepter-paire, refuser-paire ou retirer-paire-distincte, et libeller, pour renommer. Une opération renommée porte, à côté de son libellé, celui de la banque (« bankLabel »). « gathering » : l’automatisme qui retient chacune des opérations désignées et chacune de leurs semblables, « automation » — « selection », sa sélection, et « says », la même en clair —, avec « others », les autres opérations qu’il retiendrait, dans l’ordre de la liste, et « count », leur nombre ; « automation » est null quand aucun ne les réunit, et « refusal » et « message » disent pourquoi. Aucune opération désignée, une opération inconnue ou supprimée : refusé en le disant. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, OPERATIONS],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readOperationChoices, readGatheringAutomation, gatheringAutomation, gatheringSelection, samePairReplacesProtected, selectionEnClair],
@@ -9374,6 +9384,36 @@ export const COMMANDES: readonly Commande[] = [
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       return { targets: r.targets, count: r.targets.length, action: r.action, preview: r.preview, classified: r.classified, automation: r.automation, others: r.others };
     }),
+  },
+  {
+    nom: 'libeller',
+    portee: { dit: 'Donne à des opérations importées le libellé que l’utilisateur veut, ou le leur retire' },
+    rend:
+      'le geste qui renomme des opérations importées désignées une à une, une seule comprise (#1026) : avec --libelle, le même libellé pour toutes ; avec --retirer, elles reprennent celui de la banque. Le libellé de la banque ne change jamais, et c’est lui, et lui seul, que lisent la recherche, les automatismes, les flux, l’import et les opérations semblables : renommer ne change rien d’autre que le nom montré, ni l’état de l’opération (D22), et les automatismes ne se rejouent pas. Les espaces autour du texte sont retirés ; donner à une opération son libellé de la banque revient à retirer le sien. « label », le libellé donné, null s’il se retire ; « operations », chaque opération désignée, dans l’ordre de la liste de l’écran Opérations : sa date, son montant, son libellé de la banque (« bankLabel »), son libellé montré avant et après (« before », « after ») et si elle change (« changes ») ; « count », le nombre de celles qui changent ; « message », ce qui se dit de celles qui restent telles quelles, vide si toutes changent. Refusé, sans rien écrire : une opération inconnue ou supprimée ; une saisie, dont le libellé se modifie par saisir ; un texte vide, ou qui porte un retour à la ligne ou une tabulation ; une demande qui ne changerait aucune des opérations.',
+    arguments: [
+      FICHIER_ECRIT,
+      OPERATIONS,
+      { forme: '--libelle <texte>', dit: 'le libellé à leur donner' },
+      { forme: '--retirer', dit: 'leur retirer leur libellé de l’utilisateur, au lieu de leur en donner un' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, labelOperations, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operations', (await fichierEssai(dossier)).importee, '--libelle', 'Loyer de janvier'] },
+    lancer: geste(
+      ['--operations', '--libelle'],
+      ({ store, ledger, lu }) => {
+        requis(lu, '--operations', 'les opérations désignées');
+        const label = lu.options.get('--libelle');
+        if ((label !== undefined) === lu.options.has('--retirer')) throw new MalAppelee('Donnez un libellé, --libelle <texte>, ou --retirer : l’un des deux, et un seul.');
+        const r = labelOperations(ledger, { operationIds: listeIds(lu, '--operations')!, label: label ?? null });
+        if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+        ecrire(store, r.ecriture, 'Aucun libellé ne change.');
+        const { ok: _ok, ecriture: _ecriture, ...rendu } = r;
+        return rendu;
+      },
+      ['--retirer'],
+    ),
   },
   {
     nom: 'supprimer-automatisme',
@@ -9491,9 +9531,9 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'afficher',
-    dit: 'ce que l’application dit une fois des données reprises d’un fichier au format 11, celui de Tirelire v0.4 (#818), retenu à côté d’elles jusqu’à ce qu’on l’ait vu ; remplacer-donnees le dit sur le moment, « converted »',
+    dit: 'les formats d’avant qui se reprennent (#818, #1026), tels que l’écran et la ligne de commande les nomment, et ce que l’application dit une fois des données reprises d’un fichier au format 11, celui de Tirelire v0.4, retenu à côté d’elles jusqu’à ce qu’on l’ait vu ; remplacer-donnees le dit sur le moment, « converted »',
     fonctions: [
-      coeur.noteTakeover, coeur.readTakeover, coeur.takeoverTexts,
+      coeur.noteTakeover, coeur.readTakeover, coeur.takeoverTexts, coeur.formerOrigin, coeur.formerFormatsText, coeur.TakeoverNeeded,
     ],
   },
   {
@@ -9675,7 +9715,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.refusDeRapprochement, coeur.refusPatch, coeur.resumerOf, coeur.resumersOf,
       coeur.resumesSomething, coeur.runPipeline, coeur.tracksOperations, coeur.countedOperations,
       coeur.defaultMainAccount, coeur.dueDateFlowForNeed, coeur.fixedShare, coeur.flowTirelire,
-      coeur.flowTirelireIds, coeur.isLocked, coeur.needActive, coeur.needForDueDateFlow,
+      coeur.flowTirelireIds, coeur.isLocked, coeur.shownLabel, coeur.bankLabelOf, coeur.needActive, coeur.needForDueDateFlow,
       coeur.realizedOccurrence, coeur.resumedOperationIds, coeur.shortfallAnswerId, coeur.dateOfx,
       coeur.decoderEntites, coeur.estOfx, coeur.lireOctetsOfx, coeur.lireOfx, coeur.montantOfx,
       coeur.octetsOfx, coeur.prepareOfxImport, coeur.orderFromTransfer, coeur.recordOrderFromTransfer,
@@ -9738,7 +9778,7 @@ export function aide(commandes: readonly Commande[] = COMMANDES): string {
     `Les commandes qui écrivent dans le fichier (« Écrit dans le fichier : oui ») proposent, puis écrivent sur validation. Appelées sans --valider, elles n’écrivent rien et rendent ce qu’elles écriraient : ${LIGNES_PROPOSEES} ; removed, une ligne que le remplacement de toutes les données ôte du fichier), l’horloge qui la date (« hlc »), et ${COLONNES_PROPOSEES} ; « proposal », la proposition. Pour écrire, relancez la même commande, avec les mêmes arguments et --valider <proposition> : elle écrit exactement les lignes et les valeurs proposées (« written » vrai), ou refuse, code 1, sans rien écrire, si ce qui s’écrirait n’est plus ce qu’elle a rendu — le fichier a changé, la demande n’est plus la même, ou la proposition est déjà écrite — : il faut une nouvelle proposition. synchroniser se propose et se valide de même, mais sa proposition ne montre pas les lignes à recevoir : les connaître demanderait d’interroger le relais, ce qui ne se fait qu’une fois validé ; le résultat dit ce qui a été reçu. essayer-copilote aussi, sans rien écrire dans le fichier : la valider est accepter l’adresse, puis faire partir l’essai. Les cinq qui joignent Enable Banking de même : ce qui change se garde à côté du fichier, et ce que lire-banque a lu s’écrit dans un fichier à part, que importer prend.`,
     '',
     `La ligne de commande écrit comme une instance (D58) : ce qui la décrit — son identité, son horloge, ce qu’elle sait des autres, la clé du jeu de données, l’adresse du relais et ce qu’elle en a lu, le réglage du copilote et sa clé, la clé privée et les accords des banques renseignées, les jours de sa dernière sauvegarde et de sa dernière synchronisation — se garde à côté du fichier, dans <fichier.sqlite>.instance.json, jamais dans le fichier ni dans un paquet. Ce fichier se garde donc comme une clé : ni montré, ni partagé. Elle naît à la première commande qui écrit, nomme l’appareil, invite, fait un paquet, arrête le relais, renseigne un copilote ou sauvegarde, d’une identité qu’aucune ligne du fichier ne porte ; si le fichier n’est plus tel qu’elle l’a laissé — une sauvegarde remise à sa place, un autre export —, c’est une nouvelle instance qui l’ouvre : elle a une autre identité, garde l’horloge, le nom et la dernière synchronisation de la précédente et, si le jeu de données est le même, sa clé et les instances connues, déduit des lignes du fichier ce qu’elle sait, et n’a pas encore de sauvegarde. Un fichier, un paquet ou un état d’instance d’un autre format que celui de ${LIEU.celuiDuLieu} est refusé, code 1, sans rien écrire.`,
-    `Un fichier ${FORMAT_11_ORIGIN}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier <fichier au format ${FORMAT_11.format}>.`,
+    `${UN_FICHIER_D_AVANT.replace(/^u/, 'U')}, se lit : chaque lecture le dit sur la sortie d’erreur, et rien n’y est écrit. Une commande qui écrirait, dedans ou à côté, est refusée, code 1 : convertissez-le d’abord dans un autre fichier, remplacer-donnees <nouveau fichier> --par-fichier ${FORMER_FORMATS.map((f) => `<fichier au format ${f.format}>`).join(' ou ')}.`,
     `Un fichier .tirelire est un fichier chiffré, un jeu de données ou un budget JSON que l’application a enregistré. Il ne s’ouvre ici que repris dans un fichier de travail relié au même jeu de données (rejoindre), par remplacer-donnees --par-fichier ou appliquer-budget --budget : jamais par un code de secours ni par une passkey, qui restent dans l’application ; un code donné en argument est refusé, code 2. Il reste tel quel ; ce que les commandes écrivent, le fichier de travail et ses copies comprises, est en clair.`,
     '',
     'Les commandes :',

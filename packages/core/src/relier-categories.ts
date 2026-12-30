@@ -5,7 +5,7 @@
  * opération passée n'entre dans la tirelire que parce que ses parts y sont ventilées, et c'est
  * l'utilisateur qui le décide (D22, D26). Rien ne s'écrit ici (I10).
  */
-import { alive, isLocked, type Category, type Cents, type Id, type ISODate, type Ledger, type Operation, type SubOperation, type Tirelire } from './model.js';
+import { alive, isLocked, shownLabel, type Category, type Cents, type Id, type ISODate, type Ledger, type Operation, type SubOperation, type Tirelire } from './model.js';
 import { indexLedger, tirelireBalance } from './balances.js';
 import { previewAutomations } from './automations.js';
 import { applyPatchToLedger } from './matching.js';
@@ -180,7 +180,7 @@ export function linkCategories(ledger: Ledger, today: ISODate, request: LinkRequ
     const subs = idx.subOperationsByOperation.get(id) ?? [];
     for (const line of lines) {
       ecriture.subOperations.push(rattachee(line, subs, op, tirelireId, newId));
-      parts.push({ operationId: id, date: line.date, label: op.label, amount: line.amount, operationAmount: op.amount });
+      parts.push({ operationId: id, date: line.date, label: shownLabel(op), amount: line.amount, operationAmount: op.amount });
     }
   }
   parts.sort((a, b) => b.date.localeCompare(a.date) || a.operationId.localeCompare(b.operationId));

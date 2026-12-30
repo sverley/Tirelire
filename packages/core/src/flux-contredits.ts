@@ -12,7 +12,7 @@
  * Interne au cœur : `readAlerts` rend les propositions, `acceptAdjustment` les accepte.
  */
 import type { Category, Cents, Id, ISODate, Ledger, Need, Operation, Periodicity, PlannedFlow, PlannedFlowKind, SubOperation, Tirelire } from './model.js';
-import { activeAt, alive, flowTirelire, monthsOf, standingOrderTarget } from './model.js';
+import { activeAt, alive, flowTirelire, monthsOf, standingOrderTarget, shownLabel } from './model.js';
 import { payingFlow } from './charge-variable.js';
 import { occurrenceDates, reprisesDuFlux } from './correspondance.js';
 import { addDays, addMonths, addUnits, diffDays, maxDate, minDate, parseDate } from './dates.js';
@@ -231,7 +231,7 @@ function findAdjustments(ledger: Ledger, today: ISODate): Found[] {
     const x: FlowAdjustmentProposal = {
       ...base,
       operationId: operation.id,
-      operationLabel: operation.label,
+      operationLabel: shownLabel(operation),
       observedAmount: operation.amount,
       observedDate: operation.date,
       ...(matches ? { matchesOperation: true } : {}),

@@ -16,7 +16,7 @@
  */
 import { lectureUnie, surLectureUnie } from './copies.js';
 import type { AllocationLine, Cents, Id, ISODate, Ledger, Operation, Periodicity, PlannedFlow } from './model.js';
-import { alive } from './model.js';
+import { alive, shownLabel } from './model.js';
 import { addDays, addMonths, daysInMonth, diffDays, parseDate, shortDate, toDayNumber, MONTHS_FR, type YMD } from './dates.js';
 import { monthCarried, occurrencesBetween } from './periods.js';
 import { computePlan, newStandingOrder, occurrenceRequest, proposedOrderAllocation, type AccountCharges, type Plan } from './plan.js';
@@ -1384,7 +1384,7 @@ export function uncheckedMonthRefusal(ledger: Ledger, flow: ProposedFlow, operat
     .sort(byDate)
     .flatMap((o) => {
       const m = uncheckedMonthOf(flow.periodicity, o.date);
-      return m === undefined ? [] : [`« ${o.label} » du ${shortDate(o.date)} (${MONTHS_FR[m - 1]})`];
+      return m === undefined ? [] : [`« ${shownLabel(o)} » du ${shortDate(o.date)} (${MONTHS_FR[m - 1]})`];
     });
   if (!dites.length) return '';
   return dites.length > 1

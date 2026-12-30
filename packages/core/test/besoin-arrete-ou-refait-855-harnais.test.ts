@@ -322,7 +322,7 @@ describe('[niveau 1] #855 · 7 — un fichier d’avant', () => {
       expect(relu.load().needs).toEqual(s.load().needs);
     }
     conflitAvecLaSuppression(conflits, 35000, 'arrêté');
-    expect(FORMAT_VERSION).toBe(17);
+    expect(FORMAT_VERSION).toBe(18);
   });
 });
 

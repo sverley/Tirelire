@@ -4,7 +4,7 @@
  * rattachement : tout le reste se calcule (D89).
  */
 import { listFigure, type ListFigure } from './chiffre-de-liste.js';
-import { alive, activeAt, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, validityState, type Cents, type Id, type ISODate, type Ledger, type Need, type Periodicity, type PlannedFlow, type Tirelire } from './model.js';
+import { alive, activeAt, flowTirelireIds, monthsOf, needActive, needName, realizedOccurrence, validityState, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Need, type Periodicity, type PlannedFlow, type Tirelire } from './model.js';
 import { flowAllocation } from './automations.js';
 import { attribution, indexLedger, needCruise, tirelireBalance, type LedgerIndex, type TirelireEntry } from './balances.js';
 import { divideCents } from './money.js';
@@ -263,14 +263,14 @@ function absorbedOverruns(e: Tirelire, idx: LedgerIndex, from: ISODate, to: ISOD
       const amount = Math.min(pris, depasse);
       if (amount <= 0) continue;
       pris -= amount;
-      out.push({ operationId: x.operation.id, name: flow?.name ?? x.operation.label, date: jour, amount });
+      out.push({ operationId: x.operation.id, name: flow?.name ?? shownLabel(x.operation), date: jour, amount });
     }
     // Ce qui reste sans dépassement en face — une échéance payée avant d'être réunie — va à la plus forte dépense.
     const [forte] = lues.sort((a, b) => a.x.effect - b.x.effect);
     if (pris > 0 && forte) {
       const deja = out.find((o) => o.operationId === forte.x.operation.id && o.date === jour);
       if (deja) deja.amount += pris;
-      else out.push({ operationId: forte.x.operation.id, name: forte.flow?.name ?? forte.x.operation.label, date: jour, amount: pris });
+      else out.push({ operationId: forte.x.operation.id, name: forte.flow?.name ?? shownLabel(forte.x.operation), date: jour, amount: pris });
     }
   }
   return out;

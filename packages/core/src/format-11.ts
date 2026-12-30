@@ -1,10 +1,10 @@
 /**
- * La reprise d'un fichier au format 11, celui de la `v0.4` (D30, #818) : la seule conversion du code. Il lit ce
- * format et en tire les mêmes données au format de cette version, sans rien perdre que
+ * La reprise d'un fichier au format 11, celui de la `v0.4` (D30, #818) : une des conversions du code (`reprises.ts`). Il lit
+ * ce format et en tire les mêmes données au format de cette version, sans rien perdre que
  * `devices`. `docs/format-depot-sqlite.md` (« La reprise du format 11 ») dit ce qui change.
  *
  * Aucun nom de l'ancien format ne sort d'ici. Quand le format change, la conversion depuis le dernier format publié
- * s'ajoute, et celle-ci mène au nouveau format ; aucune ne se retire sans raison (D30).
+ * s'ajoute (`format-17.ts`), et celle-ci mène au nouveau format ; aucune ne se retire sans raison (D30).
  */
 import { COLONNES_IMPORT, REPORT, type Champ, type Description } from './formes.js';
 import { sourceCategoryText } from './model.js';
@@ -98,7 +98,7 @@ function convertirLaLigne(table: string, v: LigneLue['v']): LigneLue['v'] {
  * format de cette version (D58).
  */
 export function convertir(lue: Lecture): { lecture: Lecture; devices: string[] } {
-  if (lue.problemes.length) return { lecture: lue, devices: [] };
+  if (lue.problemes.length) return { lecture: { ...lue, horsLiens: lue.problemes }, devices: [] };
   const lignes = new Map([...lue.lignes].map(([table, l]) => [table, l.map((x) => ({ ...x, v: convertirLaLigne(table, x.v) }))]));
   const devices = lignes.get(APPAREILS.name)!.filter((l) => l.v['deleted_at'] === null).map((l) => l.id);
   lignes.delete(APPAREILS.name);
