@@ -1,4 +1,4 @@
-/** Tests du codeur de #1018 dans le navigateur : la mise en page du panneau avec la case du filtre (point 10), sur l'exemple (D108). */
+/** Harnais d'audit de #1018, dans le navigateur : la mise en page du panneau avec la case du filtre (point 10), sur l'exemple (D108). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
 import { allerÀ, navigateur, ouvrirLExemple, ouvrirLeSite, toutesLesOperations, type Site } from '../harnais.js';
@@ -23,7 +23,7 @@ const mesurer = (page: Page) =>
     };
   });
 
-describe.skipIf(!navigateur)('[niveau 4] #1018 · C9. · le panneau avec le filtre proposé', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1018 · C9. · le panneau avec le filtre proposé', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());
@@ -46,6 +46,7 @@ describe.skipIf(!navigateur)('[niveau 4] #1018 · C9. · le panneau avec le filt
         champ.dispatchEvent(new Event('change', { bubbles: true }));
       });
       await presser(page, 'Il retient aussi');
+      expect(await page.$$('.panneau-selection [data-retenue]')).toHaveLength(2);
       const attendu = { deborde: 0, corpsDeborde: 0, dehors: false };
       const m = await mesurer(page);
       expect(m).toMatchObject(attendu);
