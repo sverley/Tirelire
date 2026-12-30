@@ -4,18 +4,20 @@
   changera, opération par opération, puis attend son bouton (D26, D97, I10).
 -->
 <script lang="ts">
-  import { alive, applyToOperations, categoryRows, flowTargetsRefusalMessage, readGatheringAutomation, type AutomationSelection, type OperationChoices, type OperationReclassee, type OperationsActionRequest, type AllocationLine, type SamePairProposalAlert, type SamePairOperation } from '@tirelire/core';
+  import { alive, applyToOperations, categoryRows, flowTargetsRefusalMessage, readGatheringAutomation, type AutomationSelection, type OperationChoices, type OperationReclassee, type OperationsActionRequest, type AllocationLine, type SamePairProposalAlert, type SamePairOperation, type SimilarGroup } from '@tirelire/core';
   import ApercuReprises from './ApercuReprises.svelte';
   import ApercuVirements from './ApercuVirements.svelte';
   import { inputToCents, money, shortDate } from './format';
   import { GestesGroupes } from './gestesGroupes.svelte';
-  import { automatismeDit, classementDit, stateLabel } from './operationsEnMots';
+  import { automatismeDit, classementDit, stateLabel, vosClassements } from './operationsEnMots';
   import OptionsCategories from './OptionsCategories.svelte';
   import { app } from './state.svelte';
 
   let {
     ids,
     choix,
+    groupe,
+    choisie = $bindable(),
     paire,
     classementText,
     fluxOuvert,
@@ -30,6 +32,10 @@
   }: {
     ids: string[];
     choix: OperationChoices;
+    /** Le groupe d'opérations semblables dont toutes sont des non traitées (#1025). */
+    groupe: SimilarGroup | undefined;
+    /** La catégorie que l'utilisateur a choisie, vide comprise ; `undefined` tant qu'il n'a rien choisi. */
+    choisie: string | undefined;
     /** La proposition des deux opérations, quand elles sont peut-être la même. */
     paire: SamePairProposalAlert | undefined;
     classementText: (o: SamePairOperation) => string;
@@ -58,7 +64,9 @@
   const tirelires = $derived(alive(app.ledger.tirelires));
   const lignesDeCategories = $derived(categoryRows(app.ledger));
 
-  let categorie = $state('');
+  const proposee = $derived(groupe?.proposedCategory);
+  /** Le champ s'ouvre sur la catégorie que le groupe propose (#1025 ; D99, D102), et sur aucune sans elle. */
+  const categorie = $derived(choisie ?? proposee?.categoryId ?? '');
   let tirelire = $state('');
   let ponctuelle = $state<'' | 'yes' | 'no'>('');
   let etatVoulu = $state<'lock' | 'reconcile' | 'none' | 'unlock'>('lock');
@@ -70,7 +78,8 @@
 
   function ventiler() {
     parts = [{ categoryId: categorie, tirelireId: tirelire, kind: 'variable', value: '' }];
-    categorie = tirelire = '';
+    choisie = undefined;
+    tirelire = '';
   }
   const ajouterUnePart = () => parts.push({ categoryId: '', tirelireId: '', kind: parts.some((p) => p.kind === 'variable') ? 'fixed' : 'variable', value: '' });
 
@@ -136,11 +145,17 @@
     if (g.seul) return ongestegroupe(g);
     const montre = vu;
     if (!montre?.ok) return;
-    if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;
+    // Des opérations semblables se lisent d'un regard, et l'aperçu les montre : leur nombre ne demande rien de plus (#1025, point 4).
+    if (n > 20 && !groupe && !confirm(`Appliquer à ${n} opérations ?`)) return;
+    // Refusé, le geste garde sa catégorie : la relecture peut en proposer une autre, et le refus parle de celle-ci.
+    const voulue = categorie;
     const r = app.appliquerAuxOperations(demande, montre);
     if (!r) return;
     if (r.ok) onapplique(r.classified.length, r.automation ? automatismeDit(r.automation.says, r.others.length) : '');
-    else refus = r.message;
+    else {
+      if (!ventile) choisie = voulue;
+      refus = r.message;
+    }
   }
 
   const nomDuFlux = $derived(app.ledger.plannedFlows.find((f) => f.id === g.fluxChoisi)?.name);
@@ -180,13 +195,19 @@
     {#if !choix.category.offered}
       <p class="small muted ventilation-protegee" style="margin:0">{choix.category.message}</p>
     {:else if !ventile}
-      <div class="grid">
-        <label class="f">Catégorie
-          <select bind:value={categorie}>
-            <option value="">— (ne pas toucher)</option>
-            <OptionsCategories lignes={lignesDeCategories} />
-          </select>
-        </label>
+      <div class="grid" style="align-items:start">
+        <div>
+          <label class="f">Catégorie
+            <select bind:value={() => categorie, (v) => (choisie = v)}>
+              <option value="">— (ne pas toucher)</option>
+              <OptionsCategories lignes={lignesDeCategories} />
+            </select>
+          </label>
+          {#if proposee}
+            <!-- D'où vient la catégorie sur laquelle le champ s'est ouvert (#992) ; rien ne s'écrit avant le bouton. -->
+            <p class="small muted" data-categorie-proposee style="margin:4px 0 0;overflow-wrap:anywhere">Proposée : « {proposee.name} », d’après {proposee.from === 'classified' ? vosClassements(proposee.count) : 'la catégorie de la banque'}.</p>
+          {/if}
+        </div>
         {#if choix.tirelire.offered}{@render choixDeTirelire(tirelire, '— (ne pas toucher)', (v) => (tirelire = v))}{/if}
       </div>
       {#if choix.allocation.offered}<div class="actions" style="margin:0"><button class="btn small" type="button" onclick={ventiler}>Ventiler en parts</button></div>{/if}

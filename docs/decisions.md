@@ -3437,6 +3437,8 @@ Amendé le 30 décembre 2026 (#1024) : frapper la ligne d'une opération la sél
 
 Amendé le 30 décembre 2026 (#1038) : le libellé de l'utilisateur (D58) est un champ libre du panneau. Pour une opération, « Renommer » l'ouvre et il attend « Enregistrer » ; « Reprendre le libellé de la banque », un choix fermé, écrit au clic. Ni l'un ni l'autre ne verrouille l'opération : ce libellé ne change pas son état (D22). Pour plusieurs, rien ne s'écrit au clic : l'avant et l'après de chacune se lisent, puis le bouton écrit.
 
+Amendé le 30 décembre 2026 (#1025) : un groupe d'opérations semblables (D99) n'a pas d'autre panneau. Frapper sa ligne sélectionne ses non traitées et montre leurs lignes sous la sienne ; le panneau des opérations sélectionnées les classe, et en retirer une du geste, c'est la désélectionner. Il s'ouvre sur la catégorie que le groupe propose (D99, D102) sans rien écrire, et porte l'automatisme du groupe (D26, D36). Un seul panneau vaut ainsi pour une opération, pour plusieurs et pour un groupe (principe 13).
+
 ### D98 · Un matelas absorbe les aléas des charges
 
 Précise D28, D29 et D96 (#633 ; porteur, 22 décembre 2026, dans la description). Une charge ne tombe
@@ -3945,6 +3947,8 @@ groupe d'opérations semblables (D99), quand toutes ses non traitées qui porten
 même catégorie de l'application. Elle reste une proposition : le panneau du groupe s'ouvre sur elle, l'utilisateur la
 prend par le geste du groupe ou en choisit une autre, et rien ne s'écrit avant. Pour une opération comme pour un
 groupe, elle ne paraît qu'à défaut d'une catégorie proposée d'après les opérations classées à la main (D99).
+
+Amendé le 30 décembre 2026 (#1025) : le panneau d'un groupe est celui des opérations sélectionnées (D97) ; il s'ouvre sur la proposition quand elles sont toutes des non traitées d'un même groupe, quel que soit le geste qui les a sélectionnées.
 
 ### D103 · Le copilote : un LLM que l'utilisateur renseigne, qui lit le moteur et propose
 
