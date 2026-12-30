@@ -539,7 +539,7 @@ export interface KeptOrder {
 export const FLOW_STATE_ACTIONS = ['reconcile', 'lock'] as const;
 export type FlowStateAction = (typeof FLOW_STATE_ACTIONS)[number];
 
-/** L'action d'un flux (D24) : celle d'un automatisme, sans `oneOff`, et d'un état restreint. */
+/** L'action d'un flux (D24) : celle d'un automatisme, sans `oneOff` ni `userLabel`, et d'un état restreint. */
 export interface FlowAction {
   categoryId?: Id;
   tirelireId?: Id;
@@ -666,6 +666,16 @@ export function bankLabelOf(op: Pick<Operation, 'label' | 'userLabel'>): { bankL
 
 /** Un retour à la ligne ou une tabulation, qu'un libellé de l'utilisateur ne porte pas (#1026). */
 export const LINE_BREAK_OR_TAB = /[\t\n\v\f\r\u0085\u2028\u2029]/;
+
+/** Un libellé de l'utilisateur, tel qu'il s'enregistre : non vide, sans espace en tête ni en fin, sur une ligne (#1026, #1052). */
+export function isUserLabel(v: unknown): v is string {
+  return typeof v === 'string' && v !== '' && v === v.trim() && !LINE_BREAK_OR_TAB.test(v);
+}
+
+/** L'opération nommée par ce libellé ; `null`, ou celui de sa source : sans libellé de l'utilisateur (#1026). */
+export function withUserLabel({ userLabel: _before, ...op }: Operation, label: string | null): Operation {
+  return label === null || label === op.label ? op : { ...op, userLabel: label };
+}
 
 /** Une opération verrouillée est de la vérité : aucune règle ne la réécrit (D22). */
 export function isLocked(op: Operation): boolean {
@@ -983,6 +993,8 @@ export interface AutomationAction {
   tirelireId?: Id;
   allocation?: AllocationLine[];
   oneOff?: boolean;
+  /** Le libellé de l'utilisateur donné aux opérations importées (#1052, D23) : il les nomme, sans rien classer (D22). */
+  userLabel?: string;
   state?: AutomationStateAction;
 }
 

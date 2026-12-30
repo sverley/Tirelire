@@ -88,13 +88,13 @@ describe('[niveau 4] #535 · points 2, 8 et 9. le solde initial non saisi, dans 
     expect(hasOpeningBalance(defaultMainAccount())).toBe(false);
   });
 
-  it('[niveau 4] le budget JSON est passé à la version 7, puis 8 (#513), 9 (#680), 10 (#756) et 11 (#761), le fichier à la version 10, puis 11 (#513), 12 (#671), 13 (#630), 14 (#680, #748), 15 (#756), 16 (#487, #577, #578), 17 (#43) et 18 (#1026)', () => {
-    expect(BUDGET_JSON_VERSION).toBe(11);
-    expect(FORMAT_VERSION).toBe(18);
+  it('[niveau 4] le budget JSON est passé à la version 7, puis 8 (#513), 9 (#680), 10 (#756), 11 (#761) et 12 (#1052), le fichier à la version 10, puis 11 (#513), 12 (#671), 13 (#630), 14 (#680, #748), 15 (#756), 16 (#487, #577, #578), 17 (#43), 18 (#1026) et 19 (#1052)', () => {
+    expect(BUDGET_JSON_VERSION).toBe(12);
+    expect(FORMAT_VERSION).toBe(19);
   });
 
-  it('[niveau 4] la version précédente du budget JSON est refusée en le disant', () => {
-    const json = { ...(ecrireBudgetJson(cas(SAISI)) as Record<string, unknown>), version: BUDGET_JSON_VERSION - 1 };
+  it('[niveau 4] la version 10 du budget JSON est refusée en le disant', () => {
+    const json = { ...(ecrireBudgetJson(cas(SAISI)) as Record<string, unknown>), version: 10 };
     const r = lireBudgetJson(json);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.message).toMatch(/version/);

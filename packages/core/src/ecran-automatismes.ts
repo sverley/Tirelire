@@ -3,7 +3,7 @@
  * geste qui change son rang (D23, D31). Une seule lecture pour l'écran et la ligne de commande (D89, I12) ;
  * rien ne s'écrit avant validation (I10).
  */
-import { actionAllocation, applyAutomations, automationApplies, automationsByRank, previewAutomations } from './automations.js';
+import { actionAllocation, applyAutomations, automationApplies, automationsByRank, labelGivers, previewAutomations } from './automations.js';
 import { lectureUnie } from './copies.js';
 import type { Ecriture } from './ecran-operations.js';
 import { formatCents } from './money.js';
@@ -33,7 +33,7 @@ export interface AutomationReading {
   validity?: string;
   /** Ce qu'il pose. */
   effect: string;
-  /** Les opérations qu'il classe, de la plus récente à la plus ancienne. */
+  /** Les opérations qu'il classe, ou auxquelles il donne leur libellé (#1052), de la plus récente à la plus ancienne. */
   classified: AutomationOperation[];
   /** Le nombre des opérations verrouillées qu'il retient (D22). */
   lockedRetained: number;
@@ -48,6 +48,7 @@ const ETATS = { lock: 'Verrouiller', reconcile: 'Classer', none: 'Ne rien faire'
 
 const posesState = (a: AutomationAction) => !!a.state && a.state !== 'none';
 
+/** Ce que pose un automatisme, en mots. */
 function effectInWords(action: AutomationAction, categories: ReadonlyMap<Id, Category>, tirelires: ReadonlyMap<Id, Tirelire>): string {
   const named = (kind: 'catégorie' | 'tirelire', name: string | undefined) => (name === undefined ? `${kind} supprimée` : `${kind} « ${name} »`);
   const category = (id: Id) => named('catégorie', categories.get(id)?.name);
@@ -69,16 +70,24 @@ function effectInWords(action: AutomationAction, categories: ReadonlyMap<Id, Cat
     else if (defaut) parts.push(`${tirelire(defaut)} (de la catégorie)`);
   }
   if (action.oneOff !== undefined) parts.push(action.oneOff ? 'dépense ponctuelle' : 'pas une dépense ponctuelle');
-  // « Ne rien faire » ne pose rien (D23) : seul, il se lit « rien ».
+  const classes = parts.length > 0;
+  if (action.userLabel !== undefined) parts.push(`libellé « ${action.userLabel} »`);
+  // « Ne rien faire » ne pose rien (D23) : seul, il se lit « rien » ; à côté d'un libellé seul, il ne se dit pas.
   if (!parts.length && !posesState(action)) return 'rien';
-  if (action.state) parts.push(ETATS[action.state]);
+  if (action.state && (classes || posesState(action))) parts.push(ETATS[action.state]);
   return parts.join(' · ');
+}
+
+/** Ce que pose cette action d'un automatisme, dans les mots de l'écran Automatismes. */
+export function automationEffect(ledger: Ledger, action: AutomationAction): string {
+  return effectInWords(action, new Map(alive(ledger.categories).map((c) => [c.id, c])), new Map(alive(ledger.tirelires).map((t) => [t.id, t])));
 }
 
 /**
  * Les automatismes vivants, du rang 1 au dernier, chacun en clair avec les opérations qu'il classe
  * aujourd'hui : de chaque chose posée — ventilation, marque ponctuelle, état —, seul l'automatisme du plus
- * petit rang qui la pose sur une opération la lui donne (D23).
+ * petit rang qui la pose sur une opération la lui donne (D23). Celui qui donne un libellé compte de même l'opération qui le
+ * porte, même s'il ne la classe pas (#1052) ; celle que l'utilisateur a nommée autrement n'y est pas.
  */
 export function readAutomations(ledger: Ledger): AutomationReading[] {
   const uni = lectureUnie(ledger);
@@ -89,7 +98,9 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
     ventilation: !!actionAllocation(a.action, categories),
     oneOff: a.action.oneOff !== undefined,
     state: posesState(a.action),
+    label: a.action.userLabel !== undefined,
   }));
+  const giver = labelGivers(ledger);
   const classified: AutomationOperation[][] = automations.map(() => []);
   const locked = automations.map(() => 0);
   const overridden = automations.map(() => 0);
@@ -97,7 +108,7 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
   for (const op of operations) {
     const retaining = automations.flatMap((a, i) => {
       const p = poses[i]!;
-      return (p.ventilation || p.oneOff || p.state) && automationApplies(a, op) ? [i] : [];
+      return (p.ventilation || p.oneOff || p.state || p.label) && automationApplies(a, op) ? [i] : [];
     });
     if (isLocked(op)) {
       for (const i of retaining) locked[i]!++;
@@ -108,9 +119,10 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
       retaining.find((i) => poses[i]!.oneOff),
       retaining.find((i) => poses[i]!.state),
     ]);
+    const donor = automations.indexOf(giver(op)!);
     for (const i of retaining) {
-      if (winners.has(i)) classified[i]!.push(listed(op));
-      else overridden[i]!++;
+      if (winners.has(i) || (i === donor && shownLabel(op) === automations[i]!.action.userLabel)) classified[i]!.push(listed(op));
+      else if (i !== donor) overridden[i]!++;
     }
   }
   return automations.map((automation, i) => {

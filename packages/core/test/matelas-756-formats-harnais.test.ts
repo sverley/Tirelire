@@ -109,7 +109,7 @@ describe('[niveau 1] #756 · 1 — le format', () => {
     db.run(`UPDATE meta SET value = '16' WHERE key = 'format_version'`);
     await expect(rouvrir(db.export())).rejects.toMatchObject({ reason: 'ancien' });
     const json = ecrireBudgetJson(s.load());
-    expect(lireBudgetJson({ ...json, version: (json['version'] as number) - 1 }).ok).toBe(false);
+    expect(lireBudgetJson({ ...json, version: 10 }).ok).toBe(false);
   });
   it('le budget JSON porte le matelas et le rattachement, aller et retour ; un second matelas y est refusé', async () => {
     const s = await depot();

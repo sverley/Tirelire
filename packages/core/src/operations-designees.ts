@@ -3,16 +3,17 @@
  * l'automatisme qui les réunit, le geste qui leur applique une action en gardant ou non cet automatisme, et celui qui
  * leur donne un libellé (#1026). Les lectures n'écrivent rien (I10) ; le geste d'un groupe d'opérations semblables (#989, D99) est un cas de celui-ci.
  */
-import { alive, bankLabelOf, isLocked, LINE_BREAK_OR_TAB, shownLabel, type Automation, type AutomationAction, type AutomationSelection, type Cents, type Id, type ISODate, type Ledger, type Operation, type OperationState } from './model.js';
+import { alive, bankLabelOf, isLocked, shownLabel, withUserLabel, type Automation, type AutomationAction, type AutomationSelection, type Cents, type Id, type ISODate, type Ledger, type Operation, type OperationState } from './model.js';
 import { operationListOrder } from './alertes.js';
-import { applyAutomations, applyBulkAction, bottomRank } from './automations.js';
+import { applyAutomations, applyBulkAction, bottomRank, labelGivers } from './automations.js';
 import { gatheringSelection, type AutomationProposalOperation, type GatheringRefusal } from './automatismes-proposes.js';
 import { lectureUnie } from './copies.js';
-import { bulkOccurrenceRefusalMessage, bulkPreview, emptyEcriture, removeOperations, writeEcriture, type BulkPreviewLine, type Ecriture, type Refused } from './ecran-operations.js';
+import { bulkOccurrenceRefusalMessage, bulkPreview, emptyEcriture, readUserLabel, removeOperations, writeEcriture, type BulkPreviewLine, type Ecriture, type Refused } from './ecran-operations.js';
 import { validateShares } from './edit.js';
+import { automationEffect } from './ecran-automatismes.js';
 import { counterpartGroups } from './flux-depuis-operations.js';
 import { uuidv7 } from './ids.js';
-import { applyPatchToLedger } from './matching.js';
+import { applyPatchToLedger, type Patch } from './matching.js';
 import { distinctOperationsOf, sameOperationPairs, samePairReplacesProtected } from './paires.js';
 import { direLaissees, MESSAGE_PROTEGEE, ventilationsProtegees } from './protection.js';
 import { classementsChanges, type OperationReclassee } from './reclassement.js';
@@ -72,7 +73,7 @@ export interface OperationChoices {
   transfer: OperationChoice<'noOtherAccount', { accounts: Array<{ accountId: Id; name: string }> }>;
   occurrence: OperationChoice<'noFlow' | 'notConcerned' | 'mixed' | 'noFree', { flows: Array<{ flowId: Id; name: string }> }>;
   samePair: OperationChoice<'tooMany' | 'noPair', { pairs: ChoicePair[] }>;
-  /** Renommer (#1026) : par `labelOperations`. */
+  /** Renommer (#1026) : par `labelOperations`, ou avec le reste d'une action (#1052). */
   label: OperationChoice<'manualEntry'>;
 }
 
@@ -124,7 +125,7 @@ export function readOperationChoices(ledger: Ledger, operationIds: readonly Id[]
     },
     occurrence: { automatable: false, ...occurrenceChoice(ledger, ids) },
     samePair: { automatable: false, ...pairChoice(ledger, operations) },
-    label: { automatable: false, ...(manualEntryRefusal(operations) ?? { offered: true }) },
+    label: { automatable: true, ...(manualEntryRefusal(operations) ?? { offered: true }) },
   };
 }
 
@@ -235,9 +236,12 @@ export interface AppliedAction {
   ecriture: Ecriture;
 }
 
-/** L'action d'un automatisme : ce que l'action du geste classe, sans verrouiller (D22, D23). */
-function keptAction({ state: _state, ...classing }: AutomationAction): AutomationAction {
-  return { ...classing, state: 'reconcile' };
+/** L'action classe-t-elle : une catégorie, une tirelire, une ventilation ou la marque ponctuelle ? Un libellé et un état, non (D22). */
+const classes = (a: AutomationAction) => !!a.categoryId || !!a.tirelireId || !!a.allocation || a.oneOff !== undefined;
+
+/** L'action d'un automatisme : ce que l'action du geste donne, sans verrouiller (D22, D23) ; il ne pose pas d'état s'il ne fait que nommer (#1052). */
+function keptAction({ state: _state, ...given }: AutomationAction): AutomationAction {
+  return { ...given, state: classes(given) ? 'reconcile' : 'none' };
 }
 
 /**
@@ -299,6 +303,8 @@ export interface OperationsActionRequest {
 /** Ce que le geste montre avant d'écrire, et ce qu'il écrit. */
 export interface OperationsAction extends AppliedAction {
   ok: true;
+  /** L'automatisme enregistré, et ce qu'il pose, en mots (`effect`). */
+  automation: (NonNullable<AppliedAction['automation']> & { effect: string }) | null;
   targets: Id[];
   action: AutomationAction;
   /** L'aperçu de l'action groupée (D26) sur les opérations désignées. */
@@ -327,6 +333,33 @@ function actionProblem(ledger: Ledger, operations: Operation[], action: Automati
   return '';
 }
 
+/** L'action, son libellé tel qu'il s'enregistre, ou le refus de `labelOperations` : une saisie parmi les opérations, un libellé qui n'en est pas un (#1052). */
+function withReadLabel(operations: Operation[], action: AutomationAction): { ok: true; action: AutomationAction } | Refused {
+  if (action.userLabel === undefined) return { ok: true, action };
+  const manual = manualEntryRefusal(operations);
+  if (manual) return { ok: false, message: manual.message };
+  const read = readUserLabel(action.userLabel);
+  return read.ok ? { ok: true, action: { ...action, userLabel: read.label } } : read;
+}
+
+const NOTHING_CHANGES = 'Cette action ne changerait rien.';
+
+/**
+ * L'action groupée (D26) sur les opérations visées, sans rien écrire : ce qu'elle écrit (`applyBulkAction`), et l'action telle
+ * qu'elle s'applique. Refusé, si elle donne un libellé (#1052) : ce que `labelOperations` refuse, et une action qui ne donne que
+ * lui quand ni un libellé ni un état ne changerait.
+ */
+export function bulkActionOn(ledger: Ledger, targets: Id[], given: AutomationAction): { ok: true; action: AutomationAction; patch: Patch } | Refused {
+  const chosen = new Set(targets);
+  const read = withReadLabel(alive(ledger.operations).filter((o) => chosen.has(o.id)), given);
+  if (!read.ok) return read;
+  const { action } = read;
+  const patch = applyBulkAction(ledger, targets, action);
+  if (targets.length && action.userLabel !== undefined && !classes(action) && !classementsChanges(ledger, applyPatchToLedger(ledger, patch)).length)
+    return { ok: false, message: direLaissees(patch.protegees?.length ?? 0) || NOTHING_CHANGES };
+  return { ok: true, action, patch };
+}
+
 /**
  * Appliquer une action aux opérations désignées, sans rien écrire (#1023, point 3) : ce que l'action groupée leur
  * écrit (D26) et, avec l'automatisme qui les réunit, celui-ci au dernier rang, qui classe sans verrouiller, puis le
@@ -344,22 +377,24 @@ export function applyToOperations(ledger: Ledger, request: OperationsActionReque
   if (!choices.ok) return choices;
   const wanted = [action.categoryId && choices.category, action.tirelireId && choices.tirelire, action.allocation && choices.allocation, action.state === 'unlock' && choices.unlock];
   for (const c of wanted) if (c && !c.offered) return refuse(c.message);
+  const read = withReadLabel(d.operations, action);
+  if (!read.ok) return read;
 
   let automation: GroupAutomation | null = null;
   if (request.withAutomation) {
     if (action.state === 'unlock') return refuse('Déverrouiller ne se garde pas en automatisme.');
-    if (!action.categoryId && !action.tirelireId && !action.allocation && action.oneOff === undefined) return refuse('Cette action ne classe rien : elle ne se garde pas en automatisme.');
+    if (!classes(action) && action.userLabel === undefined) return refuse('Cette action ne classe rien : elle ne se garde pas en automatisme.');
     const g = readGatheringAutomation(ledger, targets);
     if (!g.ok) return g;
     if (!g.automation) return refuse(g.message);
     automation = g.automation;
   }
-  const done = actAndKeep(ledger, targets, action, automation);
-  if (!automation && !done.classified.length && !done.others.length) return refuse(direLaissees(done.ecriture.protegees?.length ?? 0) || 'Cette action ne changerait rien.');
+  const done = actAndKeep(ledger, targets, read.action, automation);
+  if (!automation && !done.classified.length && !done.others.length) return refuse(direLaissees(done.ecriture.protegees?.length ?? 0) || NOTHING_CHANGES);
   const chosen = new Set(targets);
   // Avec l'automatisme, les autres lignes que le rejeu change sont dans `others`.
-  const preview = bulkPreview(ledger, targets, action, done.ecriture).filter((l) => !automation || chosen.has(l.operationId));
-  return { ok: true, targets, action, preview, ...done };
+  const preview = bulkPreview(ledger, targets, read.action, done.ecriture).filter((l) => !automation || chosen.has(l.operationId));
+  return { ok: true, targets, action: read.action, preview, ...done, automation: done.automation && { ...done.automation, effect: automationEffect(ledger, done.automation.rule.action) } };
 }
 
 /** Valider le geste montré : écrit exactement cela, en une écriture, ou rien si les données ont changé et qu'il ne ferait plus la même chose. */
@@ -399,9 +434,20 @@ export interface LabelChange {
   operations: LabelLine[];
   /** Le nombre de celles qui changent. */
   count: number;
-  /** Ce qui se dit de celles qui restent telles quelles ; vide si toutes changent. */
+  /** Ce qui se dit de celles qui restent telles quelles, et, au retrait, de celles qu'un automatisme renommera (#1052) ; vide sinon. */
   message: string;
   ecriture: Ecriture;
+}
+
+/** Retirer son libellé à une opération qu'un automatisme nomme ne dure que jusqu'au prochain passage : lequel, et pour combien (#1052). */
+function givenAgain(ledger: Ledger, operations: Operation[]): string[] {
+  const giver = labelGivers(ledger);
+  const byGiver = new Map<Automation, number>();
+  for (const o of operations) {
+    const a = giver(o);
+    if (a && a.action.userLabel !== o.label) byGiver.set(a, (byGiver.get(a) ?? 0) + 1);
+  }
+  return [...byGiver].map(([a, n]) => `L’automatisme « ${a.name || selectionEnClair(a.selection, ledger.accounts).text} » redonnera son libellé, « ${a.action.userLabel} », à ${among(n, operations.length)} au prochain passage.`);
 }
 
 /**
@@ -415,19 +461,19 @@ export function labelOperations(ledger: Ledger, request: LabelRequest): LabelCha
   if (!d.ok) return d;
   const manual = manualEntryRefusal(d.operations);
   if (manual) return no(manual.message);
-  const label = request.label?.trim() ?? null;
-  if (label === '') return no('Le libellé est vide.');
-  if (request.label !== null && LINE_BREAK_OR_TAB.test(request.label)) return no('Un libellé tient sur une ligne : il ne porte ni retour à la ligne, ni tabulation.');
+  const read = request.label === null ? null : readUserLabel(request.label);
+  if (read && !read.ok) return read;
+  const label = read?.label ?? null;
 
-  const given = ({ userLabel: _before, ...o }: Operation): Operation => (label === null || label === o.label ? o : { ...o, userLabel: label });
   const chosen = new Set(d.operations.map((o) => o.id));
-  const pairs = ledger.operations.filter((o) => chosen.has(o.id)).sort(operationListOrder).map((before) => ({ before, after: given(before) }));
+  const pairs = ledger.operations.filter((o) => chosen.has(o.id)).sort(operationListOrder).map((before) => ({ before, after: withUserLabel(before, label) }));
   const changed = pairs.filter((p) => p.before.userLabel !== p.after.userLabel);
   const [total, kept] = [pairs.length, pairs.length - changed.length];
   const many = kept > 1;
   const why = label === null ? `${many ? 'n’ont' : 'n’a'} pas de libellé à retirer` : `${many ? 'portent' : 'porte'} déjà ce libellé`;
-  const message = kept ? `${sentence(among(kept, total))} ${why}.` : '';
-  if (!changed.length) return no(message);
+  const same = kept ? `${sentence(among(kept, total))} ${why}.` : '';
+  if (!changed.length) return no(same);
+  const message = [same, ...(label === null ? givenAgain(ledger, d.operations) : [])].filter(Boolean).join(' ');
   return {
     ok: true,
     label,

@@ -27,7 +27,7 @@ Un objet JSON, encodé en UTF-8 :
 | Clé | Obligatoire | Forme |
 | --- | --- | --- |
 | `format` | oui | `"tirelire-budget"` |
-| `version` | oui | `11`, la seule version lue aujourd'hui ; les versions 1 à 10 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513 ; la version 9 porte les reports d'une tirelire en liste, #680 ; la version 10 porte le matelas, #756 ; la version 11 porte les automatismes, #761) |
+| `version` | oui | `12`, la version écrite, ou `11`, celle des `v0.5` et `v0.6`, lue de même : seul le numéro diffère, et aucun de ses automatismes ne porte `userLabel` ; les versions 1 à 10 sont refusées (la version 6 porte le solde initial d'une tirelire par compte, #483 ; la version 7 rend facultatif, ensemble, le solde initial d'un compte, #535 ; la version 8 porte les mois d'un flux mensuel qui n'en a pas tous, #513 ; la version 9 porte les reports d'une tirelire en liste, #680 ; la version 10 porte le matelas, #756 ; la version 11 porte les automatismes, #761 ; la version 12 porte, dans leur action, le libellé de l'utilisateur, #1052) |
 | `accounts`, `tirelires`, `needs`, `categories`, `planned_flows`, `automations` | non | une liste de lignes : présente, la table entière ; absente, la table n'est pas définie |
 | `settings` | non | un objet, une clé par réglage : présente, le réglage est défini ; absente, il ne l'est pas |
 
@@ -155,7 +155,7 @@ qui en résulte ne porte ni vivante ni supprimée refuse le tout. Une seule faut
 ligne, la colonne — et dit combien d'autres il y a. Rien n'est écrit. Une ligne qui entre retirée est
 présente dans le projet qui en résulte : une ligne qui la désigne n'y fait pas faute.
 
-**Écrire un état.** Le cœur écrit en version 11 les parties choisies d'un projet, toutes par défaut :
+**Écrire un état.** Le cœur écrit en version 12 les parties choisies d'un projet, toutes par défaut :
 ses lignes vivantes et les lignes retirées qu'elles désignent (« Les lignes retirées »), sans les
 colonnes vides, et ses réglages ; les automatismes, dans leur ordre, sans leur clé de rang. Relire ce qu'il a écrit redonne les mêmes lignes, colonne pour
 colonne, retirées comprises.
@@ -243,7 +243,7 @@ enregistrés.
 | `variable` | non | booléen : un montant variable, dont l'occurrence n'est jamais rapprochée sans confirmation (D12) |
 | `active_from` | non | date : début de validité |
 | `active_to` | non | date : fin de validité |
-| `action` | non | objet : ce que le flux fait de l'opération qui rapproche une occurrence (D24), la forme « action » des automatismes du fichier SQLite — `categoryId`, `tirelireId` (celle qu'une échéance vide), `allocation` (une liste de parts, une seule variable, D27) et `state`, `reconcile` (le défaut) ou `lock` (D22, D23), chacun facultatif. Une part fixe d'`allocation` s'écrit dans le sens d'`amount`, négative pour un flux qui débite ; pour un ordre permanent (`transfer`), l'autre signe se lit de même (D60) |
+| `action` | non | objet : ce que le flux fait de l'opération qui rapproche une occurrence (D24), la forme « action » des automatismes du fichier SQLite — `categoryId`, `tirelireId` (celle qu'une échéance vide), `allocation` (une liste de parts, une seule variable, D27) et `state`, `reconcile` (le défaut) ou `lock` (D22, D23), chacun facultatif ; ni `oneOff` ni `userLabel`. Une part fixe d'`allocation` s'écrit dans le sens d'`amount`, négative pour un flux qui débite ; pour un ordre permanent (`transfer`), l'autre signe se lit de même (D60) |
 | `kept` | non | objet `{ "amount": <montant>, "parts": [{ "tirelireId": <tirelire>, "amount": <montant> }] }`, `parts` facultatif : l'ordre permanent gardé tel quel, et ce que le budget demandait alors (#205) |
 | `buffer_tirelire_id` | non | la tirelire dont le matelas couvre cette charge fixe (D98) ; seulement pour un `fixedCharge` |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
@@ -264,7 +264,7 @@ L'écran Automatismes (« Exporter les automatismes ») et la ligne de commande 
 | `id` | non | identifiant de la ligne ; absent, déduit du nom |
 | `name` | non | texte : le nom de l'automatisme ; sans `id` ni `name`, la ligne est refusée |
 | `selection` | oui | objet : les opérations retenues, la forme « sélection » du fichier SQLite — `labelPattern`, `accountId`, `amountMin`, `amountMax`, `dateFrom`, `dateTo`, chacun facultatif ; tous les critères renseignés doivent être remplis |
-| `action` | oui | objet : ce qu'il fait de ces opérations, la forme « action » du fichier SQLite — `categoryId`, `tirelireId`, `allocation` (une liste de parts, une seule variable, D27), `oneOff` (dépense exceptionnelle) et `state`, chacun facultatif. Sans `state`, il ne change pas l'état de l'opération, qui reste non traitée si rien d'autre ne la classe ; `reconcile` la dit classée, `lock` la verrouille (D22) |
+| `action` | oui | objet : ce qu'il fait de ces opérations, la forme « action » du fichier SQLite — `categoryId`, `tirelireId`, `allocation` (une liste de parts, une seule variable, D27), `oneOff` (dépense exceptionnelle), `userLabel` (le libellé de l'utilisateur qu'il donne aux opérations importées, un texte sans espace autour, sur une ligne, #1052) et `state`, chacun facultatif. Sans `state`, il ne change pas l'état de l'opération, qui reste non traitée si rien d'autre ne la classe ; `reconcile` la dit classée, `lock` la verrouille (D22) |
 | `valid_from` | non | date : le premier jour des opérations qu'il peut retenir |
 | `valid_to` | non | date : le dernier jour des opérations qu'il peut retenir |
 | `deleted_at` | non | horodatage : la ligne est retirée, depuis ce moment (« Les lignes retirées ») ; absent, elle est vivante |
@@ -298,7 +298,7 @@ Le budget de l'exemple embarqué, sans ses opérations ni ses automatismes. Lu s
 ```json
 {
   "format": "tirelire-budget",
-  "version": 11,
+  "version": 12,
   "accounts": [
     {
       "id": "acc-principal",

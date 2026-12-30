@@ -150,7 +150,7 @@ async function projet(c, SQL, now) {
   poser(
     'automations',
     { id: 'a-halles', name: 'Halles', selection: { labelPattern: 'HALLES', accountId: 'acc-principal', amountMin: -20000, amountMax: 0, dateFrom: '2026-01-01', dateTo: '2026-12-31' }, action: { categoryId: 'alimentation', state: 'reconcile' }, rank: 'a0', validFrom: '2026-01-01', validTo: '2026-12-31' },
-    { id: 'a-cafe', selection: { labelPattern: 'CAFE' }, action: { state: 'none' }, rank: 'a1' },
+    { id: 'a-cafe', selection: { labelPattern: 'CAFE' }, action: { state: 'none', userLabel: 'Café de la gare' }, rank: 'a1' },
     { id: 'a-mutuelle', selection: { labelPattern: 'MUTUELLE' }, action: { tirelireId: 'sante', oneOff: false, state: 'lock' }, rank: 'a2' },
     { id: 'a-avoir', selection: { labelPattern: 'AVOIR' }, action: { allocation: [{ categoryId: 'maison', share: fixe(500) }, { tirelireId: 'courses', share: pourCent(20) }, { share: reste }], state: 'unlock' }, rank: 'a3' },
     { id: 'a-retire', selection: { labelPattern: 'RIEN' }, action: { categoryId: 'vieille', oneOff: true }, rank: 'a4' },

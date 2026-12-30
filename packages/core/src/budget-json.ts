@@ -36,7 +36,11 @@ import { messageDeRefus, verifierLiens, type LigneLue, type Probleme } from './v
 /** Le nom du format, que porte la clé `format` du JSON. */
 export const BUDGET_JSON_FORMAT = 'tirelire-budget';
 /** La version du format que cette application lit et écrit, que porte la clé `version` (D30). */
-export const BUDGET_JSON_VERSION = 11;
+export const BUDGET_JSON_VERSION = 12;
+/** Les versions qui se lisent : la 11, celle des `v0.5` et `v0.6`, est une 12 dont aucun automatisme ne porte `userLabel` (D30, #1052). */
+const VERSIONS_LUES: readonly unknown[] = [11, BUDGET_JSON_VERSION];
+/** Ces versions, en mots, pour un refus. */
+export const BUDGET_JSON_READ_TEXT = `les versions ${VERSIONS_LUES.join(' et ')} du budget JSON`;
 
 /** Les tables du budget, dans l'ordre où elles se lisent, par clé de `Ledger`. */
 export const CLES_TABLES_BUDGET = ['accounts', 'tirelires', 'needs', 'categories', 'plannedFlows', 'automations'] as const;
@@ -145,12 +149,12 @@ export function lireBudgetJson(source: string | unknown): LectureBudgetJson {
   if (!estObjet(brut)) return refus([{ table: 'budget', message: `Un budget JSON est un objet, pas ${decrire(brut)}.` }]);
   if (brut['format'] !== BUDGET_JSON_FORMAT)
     return refus([{ table: 'budget', colonne: 'format', message: `format vaut ${decrire(brut['format'])} : un budget JSON porte « ${BUDGET_JSON_FORMAT} ».` }]);
-  if (brut['version'] !== BUDGET_JSON_VERSION)
+  if (!VERSIONS_LUES.includes(brut['version']))
     return refus([
       {
         table: 'budget',
         colonne: 'version',
-        message: `version vaut ${decrire(brut['version'])} : cette version de Tirelire ne lit que la version ${BUDGET_JSON_VERSION} du budget JSON (D30).${LIEU.budgetDUneAutreVersion}`,
+        message: `version vaut ${decrire(brut['version'])} : cette version de Tirelire ne lit que ${BUDGET_JSON_READ_TEXT} (D30).${LIEU.budgetDUneAutreVersion}`,
       },
     ]);
 

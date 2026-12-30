@@ -82,29 +82,29 @@ describe('[niveau 0] #43 · 1, 2 et 5. Ce qu’une version ne comprend pas voyag
   });
 
   it('5. un paquet au format_min plus grand relève celui du fichier, qui ne baisse plus ; relayé, il fait refuser l’ancienne', async () => {
-    const exigeante = await version('tout', { min: 19 });
+    const exigeante = await version('tout', { min: 20 });
     const e = await ouvrir(exigeante);
     const i = await ouvrir(intermediaire);
     const a = await ouvrir(ancienne);
     const r = await ouvrir(recente);
     remplir(e);
-    expect(e.formatMin).toBe(19);
-    expect(i.formatMin).toBe(18);
+    expect(e.formatMin).toBe(20);
+    expect(i.formatMin).toBe(19);
     await intermediaire.coeur.receiveBundleFile(i, await paquet(e, exigeante));
-    expect(i.formatMin).toBe(19);
+    expect(i.formatMin).toBe(20);
     await intermediaire.coeur.receiveBundleFile(i, await paquet(a, ancienne));
-    expect(i.formatMin).toBe(19);
-    expect(intermediaire.exportRequest(i)).toMatchObject({ version: 19, min: 19 });
-    expect((await intermediaire.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export() })).formatMin).toBe(19);
-    expect((await recente.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export(), verifier: true })).formatMin).toBe(19);
+    expect(i.formatMin).toBe(20);
+    expect(intermediaire.exportRequest(i)).toMatchObject({ version: 20, min: 20 });
+    expect((await intermediaire.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export() })).formatMin).toBe(20);
+    expect((await recente.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export(), verifier: true })).formatMin).toBe(20);
 
     const avant = etat(a);
     expect(await essayer(async () => ancienne.coeur.receiveBundleFile(a, await paquet(i, intermediaire)))).toMatchObject({ reason: 'recent', message: expect.stringContaining('mettez à jour Tirelire sur cet appareil') });
     expect(await essayer(() => ancienne.coeur.LedgerStore.create({ sqlJs: SQL, bytes: i.export(), verifier: true }))).toMatchObject({ reason: 'recent' });
     expect(etat(a)).toEqual(avant);
-    expect(a.formatMin).toBe(18);
+    expect(a.formatMin).toBe(19);
     await recente.coeur.receiveBundleFile(r, await paquet(i, intermediaire));
-    expect(r.formatMin).toBe(19);
+    expect(r.formatMin).toBe(20);
   });
 });
 
@@ -137,7 +137,7 @@ describe('[niveau 1] #43 · 3. Une plus récente lit une plus ancienne', () => {
 
 describe('[niveau 0] #43 · 4. Ce qui se refuse avant toute écriture', () => {
   it('4. en direct, chacun dit quel appareil mettre à jour ; rien ne s’écrit', async () => {
-    const exigeante = await version('tout', { min: 19 });
+    const exigeante = await version('tout', { min: 20 });
     const e = await ouvrir(exigeante);
     const a = await ouvrir(ancienne);
     remplir(e);
@@ -151,7 +151,7 @@ describe('[niveau 0] #43 · 4. Ce qui se refuse avant toute écriture', () => {
   });
 
   it('4. au relais, la lecture s’arrête juste avant le dépôt illisible, et reprend là après la mise à jour', async () => {
-    const exigeante = await version('tout', { min: 19 });
+    const exigeante = await version('tout', { min: 20 });
     const [r, e, a] = [await ouvrir(recente), await ouvrir(exigeante), await ouvrir(ancienne)];
     r.upsert('categories', { id: 'un', name: 'Un', nature: 'expense' });
     remplir(e);

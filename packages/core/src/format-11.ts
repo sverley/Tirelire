@@ -6,6 +6,7 @@
  * Aucun nom de l'ancien format ne sort d'ici. Quand le format change, la conversion depuis le dernier format publié
  * s'ajoute (`format-17.ts`), et celle-ci mène au nouveau format ; aucune ne se retire sans raison (D30).
  */
+import { ACTION_SANS_LIBELLE } from './format-17.js';
 import { COLONNES_IMPORT, REPORT, type Champ, type Description } from './formes.js';
 import { sourceCategoryText } from './model.js';
 import { CLE_REPRISE } from './sauvegarde.js';
@@ -48,6 +49,8 @@ const unReport = (REPORT as Extract<Description, { genre: 'liste' }>).de as Extr
 /** Ce qui, sous le même nom, disait autre chose : moins de valeurs, ou une autre forme. */
 const AUTREMENT: Record<string, Partial<ColumnDef>> = {
   'tirelires.rollover': { shape: { ...unReport, cas: Object.fromEntries(Object.entries(unReport.cas).map(([mode, champs]) => [mode, sans(champs, 'from')])) } },
+  'automations.action': { shape: ACTION_SANS_LIBELLE },
+  'planned_flows.action': { shape: ACTION_SANS_LIBELLE },
   'needs.kind': { values: ['recurring', 'dueDate', 'goal', 'payout'] },
   'adjustment_answers.kind': { values: ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] },
   'import_profiles.columns': { shape: { ...colonnesDUnProfil, champs: sans(colonnesDUnProfil.champs, 'tirelire', 'transferAccount') } },
