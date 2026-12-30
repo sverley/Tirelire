@@ -271,9 +271,17 @@ import {
   bulkOfferedFlows,
   bulkPreview,
   classifySimilarGroup,
+  actAndKeep,
+  applyToOperations,
+  gatheringAutomation,
+  readGatheringAutomation,
+  readOperationChoices,
+  samePairReplacesProtected,
+  shownAction,
+  validateOperationsAction,
   decidedCategories,
   partsByOperation,
-  proposedSelection,
+  gatheringSelection,
   validateGroupClassification,
   readProposedCategory,
   readSimilarGroups,
@@ -9249,7 +9257,7 @@ export const COMMANDES: readonly Commande[] = [
       'les opérations non traitées, chacune une fois, dans l’ordre de la liste « Non traitées » de l’écran Opérations, dans « entries » (#989). Des opérations semblables — même compte, même sens, même contrepartie et même motif de paiement stable (D95) — dont au moins deux sont non traitées se lisent en une entrée « kind » group, à la place de la première : « key », ce qui désigne le groupe pour classer-semblables ; « accountId » ; « sense » (expense, income) ; « counterpart », la contrepartie, à défaut le motif de paiement ; « operations », ses non traitées, « count » leur nombre et « total » la somme de leurs montants, en centimes ; « automation », l’automatisme que le groupe propose pour les prochaines — « selection », sa sélection, et « says », la même en clair —, null s’il n’en propose pas ; « proposedCategory », la catégorie proposée pour ses non traitées (#992), avec la tirelire qu’elle propose, et d’où elle vient (« from ») : classified, d’après les opérations du groupe classées à la main, « count » celles qui la portent, à défaut bank, d’après la catégorie de la banque quand toutes celles qui en portent une nomment la même ; null si rien ne se propose ; elle ne classe rien : classer-semblables demande toujours sa catégorie. Toute autre opération se lit seule, « kind » single, dans « operation ». Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readSimilarGroups, decidedCategories, partsByOperation, proposedSelection, selectionEnClair],
+    fait: [...OUVERTURE, readSimilarGroups, decidedCategories, partsByOperation, gatheringAutomation, gatheringSelection, selectionEnClair],
     lancer: lecture([], ({ ledger }) => ({ entries: readSimilarGroups(ledger) })),
   },
   {
@@ -9259,7 +9267,7 @@ export const COMMANDES: readonly Commande[] = [
       'les opérations non traitées semblables à une opération vivante, quel que soit son état, elle exceptée (#989) : « operations », dans l’ordre de la liste « Non traitées », « count » leur nombre, « total » la somme de leurs montants en centimes ; « group », ce qui désigne le groupe pour classer-semblables (« key »), son compte, son sens, sa contrepartie et l’automatisme qu’il propose (« automation », avec sa sélection et sa phrase « says », null s’il n’en propose pas), null si l’opération n’est d’aucun groupe. Sans semblable, la liste est vide. Une opération inconnue ou supprimée : refusée en le disant. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, { forme: '--operation <id>', dit: 'l’opération' }],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readSimilarTo, proposedSelection, selectionEnClair],
+    fait: [...OUVERTURE, readSimilarTo, gatheringAutomation, gatheringSelection, selectionEnClair],
     lancer: lecture(['--operation'], ({ ledger }, lu) => {
       const r = readSimilarTo(ledger, operationVivante(ledger, requis(lu, '--operation', 'l’opération')).id);
       if (!r.ok) throw new Arret(1, r.message);
@@ -9282,7 +9290,7 @@ export const COMMANDES: readonly Commande[] = [
       VALIDER,
     ],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, classifySimilarGroup, validateGroupClassification, writeEcriture],
+    fait: [verifierFichier, LedgerStore, classifySimilarGroup, actAndKeep, shownAction, validateGroupClassification, writeEcriture],
     ecrit: { essai: async (dossier) => ['--groupe', await semblablesEssai(dossier), '--categorie', 'cat-courses', '--automatisme', 'avec'] },
     lancer: geste(['--groupe', '--categorie', '--retirer', '--automatisme'], ({ store, ledger, lu }) => {
       const automatisme = parmi(lu, '--automatisme', ['avec', 'sans'] as const);
@@ -9298,6 +9306,59 @@ export const COMMANDES: readonly Commande[] = [
       const r = vu.ok ? validateGroupClassification(store, demande, vu) : vu;
       if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
       return { classified: r.classified, automation: r.automation, others: r.others };
+    }),
+  },
+  {
+    nom: 'choix-operations',
+    portee: { dit: 'Ce qui peut se faire sur des opérations désignées, et l’automatisme qui les réunit' },
+    rend:
+      'pour des opérations désignées une à une, une seule comprise (#1023, D26) : « choices », ce qui peut se faire sur elles toutes — « category », « tirelire », « allocation » (une ventilation), « oneOff » (opération ponctuelle), « unlock » (déverrouiller), « remove » (supprimer), « transfer » (virement interne), « occurrence » (rapprocher d’une opération prévue), « samePair » (« même opération » ou non). Chacun est offert (« offered ») s’il vaut pour chacune des opérations, sinon écarté avec sa raison : « refusal », un code, « count », combien des opérations désignées l’empêchent, et « message », la phrase. « automatable » : il se garde en automatisme. Offert, il porte ce qu’il faut pour le faire : « resumedBy », pour supprimer, les opérations dont le rapprochement est à défaire d’abord ; « accounts », les comptes du virement ; « flows », les flux dont rapprocher une occurrence, le plus proche en montant d’abord ; « pairs », les paires, chacune proposée ou dite différente (« status »), avec ce qui s’y peut (« gestures » : same, different, notDifferent) et s’il faut dire laquelle garde son classement (« keepOne »). Les cinq premiers se font par appliquer-choix ; les autres par supprimer, designer-virement, reprendre-occurrence ou reprendre-groupe, et accepter-paire, refuser-paire ou retirer-paire-distincte. « gathering » : l’automatisme qui retient chacune des opérations désignées et chacune de leurs semblables, « automation » — « selection », sa sélection, et « says », la même en clair —, avec « others », les autres opérations qu’il retiendrait, dans l’ordre de la liste, et « count », leur nombre ; « automation » est null quand aucun ne les réunit, et « refusal » et « message » disent pourquoi. Aucune opération désignée, une opération inconnue ou supprimée : refusé en le disant. Cette lecture n’écrit rien.',
+    arguments: [...SOURCE, DATE, OPERATIONS],
+    sorties: SORTIES_LECTURE,
+    fait: [...OUVERTURE, readOperationChoices, readGatheringAutomation, gatheringAutomation, gatheringSelection, samePairReplacesProtected, selectionEnClair],
+    lancer: lecture(['--operations'], ({ ledger }, lu) => {
+      requis(lu, '--operations', 'les opérations désignées');
+      const ids = listeIds(lu, '--operations')!;
+      const lus = [readOperationChoices(ledger, ids), readGatheringAutomation(ledger, ids)] as const;
+      if (!lus[0].ok) throw new Arret(1, lus[0].message);
+      if (!lus[1].ok) throw new Arret(1, lus[1].message);
+      const { ok: _choix, operationIds, ...choices } = lus[0];
+      const { ok: _reunit, operationIds: _ids, ...gathering } = lus[1];
+      return { operationIds, choices, gathering };
+    }),
+  },
+  {
+    nom: 'appliquer-choix',
+    portee: { dit: 'Applique une action à des opérations désignées, et garde s’il le faut l’automatisme qui les réunit' },
+    rend:
+      'le geste qui applique une action à des opérations désignées une à une (#1023) : ce que l’action groupée leur écrit (D26, action-groupee), une catégorie, une tirelire, ou à leur place une ventilation (--parts), ponctuelle ou non, et l’état. Avec --automatisme avec, l’automatisme que choix-operations rend pour elles s’enregistre au dernier rang, avec ce que l’action classe et « Classer », et les automatismes se rejouent, le tout en une écriture. « targets », les opérations désignées, « count », leur nombre, « action » et « preview », comme action-groupee ; « classified » : celles qui changent, avant et après ; « automation » : l’automatisme (« rule »), sa sélection et sa phrase « says », null sans lui ; « others » : les autres opérations qui changent, avant et après. Refusé, sans rien écrire : une opération, une catégorie ou une tirelire inconnue ou supprimée ; une ventilation avec une catégorie ou une tirelire, sans part, ou dont les parts ne tiennent pas dans l’une des opérations ; un choix que choix-operations écarte, avec sa raison ; une action qui ne changerait rien ; « avec » quand aucun automatisme ne réunit les opérations, quand l’action ne classe rien, ou avec l’état unlock.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      OPERATIONS,
+      ...ACTIONS,
+      { forme: '--parts <json>', dit: 'une ventilation, à la place de --categorie et --tirelire, en tableau JSON : chaque part { "kind": "fixed", "amount": centimes signés comme l’opération } ou { "kind": "percent", "pct": n } ou { "kind": "variable" }, avec, s’il y a lieu, « categoryId » et « tirelireId »' },
+      { forme: '--automatisme avec|sans', dit: 'garder ou non l’automatisme qui réunit ces opérations ; rien ne se choisit d’office' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, applyToOperations, actAndKeep, shownAction, validateOperationsAction, bulkPreview, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--operations', (await fichierEssai(dossier)).importee, '--ponctuelle', 'oui', '--automatisme', 'sans'] },
+    lancer: geste(['--operations', ...OPTIONS_ACTIONS, '--parts', '--automatisme'], ({ store, ledger, lu }) => {
+      const automatisme = parmi(lu, '--automatisme', ['avec', 'sans'] as const);
+      if (!automatisme) throw new MalAppelee('Dites si l’automatisme qui réunit ces opérations se garde : --automatisme avec ou --automatisme sans.');
+      requis(lu, '--operations', 'les opérations désignées');
+      const allocation = lu.options.has('--parts') ? partsVentilation(ledger, lu, []) : undefined;
+      if (allocation?.some((p) => p.id || p.replenishment || p.date)) throw new MalAppelee('--parts : une part ne porte ici que « kind », son montant ou son pourcentage, « categoryId » et « tirelireId ».');
+      const demande = {
+        operationIds: listeIds(lu, '--operations')!,
+        action: { ...actionDemandee(ledger, lu), ...(allocation ? { allocation } : {}) },
+        withAutomation: automatisme === 'avec',
+      };
+      const vu = applyToOperations(ledger, demande);
+      const r = vu.ok ? validateOperationsAction(store, demande, vu) : vu;
+      if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+      return { targets: r.targets, count: r.targets.length, action: r.action, preview: r.preview, classified: r.classified, automation: r.automation, others: r.others };
     }),
   },
   {
