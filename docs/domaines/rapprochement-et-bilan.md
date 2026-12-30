@@ -46,6 +46,8 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    dépassent, le suivi dit le **train de vie** à tenir (glossaire, D96, #57). « À ajuster » porte les gestes de chaque proposition, sur place ;
    plusieurs s'y cochent, se simulent et s'acceptent ensemble, et cocher n'écrit rien (D96, #570).
    Dans « Où j'en suis », chaque liste se lit d'abord par son chiffre, et se replie quand elle est longue (D110).
+   Il montre le solde d'un compte et d'une tirelire dans le temps, réel jusqu'à la date de lecture puis prévu, en une
+   courbe (D104, #1044).
 3. Le suivi dit d'un matelas ce qu'il retient, son plafond et ce que les dépassements lui ont pris, et
    propose d'arrêter sa part quand il est plein, de la reprendre quand il a été entamé (D96, D98). Il
    le lit à part du coussin, de la marge et de l'épargne (D98,

@@ -82,18 +82,19 @@ describe('[niveau 2] #475 · le Bilan, « Où j’en suis »', () => {
     l.plannedFlows.filter((f) => f.kind === 'fixedCharge')[0]!.amount = -900000;
     await poser(l, LECTURE);
     await allerAuBilan('Où j’en suis');
-    expect(parNom('Solde prévu')).toEqual([]);
+    expect(parNom('Solde')).toEqual([]);
     let manques = 0;
     for (const p of bilanPeriods(app.ledger, LECTURE as never)) {
       await presser(tous<HTMLButtonElement>('main .actions button').find((b) => t(b).startsWith(p.label))!);
       await deplier();
       const s = readSituation(app.ledger, p, LECTURE as never);
-      expect(tous('[data-solde-prevu]').map((e) => e.dataset['soldePrevu'])).toEqual(s.paths.map((c) => c.accountId));
+      expect(tous('[data-solde-prevu]').map((e) => e.dataset['soldePrevu'])).toEqual(s.curves.map((c) => c.id));
       for (const c of s.paths) {
+        const courbe = s.curves.find((x) => x.kind === 'account' && x.id === c.accountId)!;
         const e = document.querySelector(`[data-solde-prevu="${c.accountId}"]`)!;
-        expect(t(e.querySelector('p'))).toBe(`Au plus bas : ${euros(c.lowest.amount)} le ${net(shortDate(c.lowest.date))}`);
-        expect(e.querySelector('path')!.getAttribute('d')).not.toMatch(/NaN|Infinity/);
-        const montants = c.points.map((x) => x.amount);
+        expect(t(e.querySelector('p'))).toBe(`Au plus bas du ${net(shortDate(c.from))} au ${net(shortDate(c.to))} : ${euros(c.lowest.amount)} le ${net(shortDate(c.lowest.date))}`);
+        expect(tous('path', e).map((x) => x.getAttribute('d')).join()).not.toMatch(/NaN|Infinity/);
+        const montants = [...courbe.real, ...courbe.planned].map((x) => x.amount);
         expect(!!e.querySelector('.ligne-zero')).toBe(Math.min(...montants) <= 0 && Math.max(...montants) >= 0);
         const manque = s.forecast.accounts.find((a) => a.id === c.accountId)!.shortfall;
         if (manque) manques++;
@@ -264,7 +265,7 @@ describe('[niveau 2] #475 · partout', () => {
     expect(parNom('Marge du budget')).toHaveLength(1);
     await allerAuBilan('Où j’en suis');
     await presser(tous<HTMLButtonElement>('main button[aria-expanded="false"]').find((b) => t(b).startsWith('Détail'))!);
-    for (const debut of ['Solde prévu', 'Voyage', 'Matelas']) expect(parNom(debut).length, debut).toBeGreaterThan(0);
+    for (const debut of ['Solde', 'Voyage', 'Matelas']) expect(parNom(debut).length, debut).toBeGreaterThan(0);
   });
   it('[niveau 1] I10 · point 16 : tout ouvrir n’écrit rien ; et le pire cas se rend', async () => {
     await poser(completEtLong(), JOUR);

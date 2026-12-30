@@ -16,13 +16,13 @@ import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAle
 import { figureOfAmounts, goalsFigure, listFigure, signedTotals, type ListFigure } from './chiffre-de-liste.js';
 import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
-import { needCruise } from './balances.js';
+import { accountBalanceStart, indexLedger, needCruise, tirelireBalance, tirelireTimeline, transferEffectOn, type LedgerIndex } from './balances.js';
 import { addDays, addMonths, longDate } from './dates.js';
 import { ATTENDUS_AVANT, flowAdjustments } from './flux-contredits.js';
-import { doubtedOccurrences, occurrenceKey, type MissingFlow } from './matching.js';
+import { doubtedOccurrences, occurrenceKey, tracksOperations, type MissingFlow } from './matching.js';
 import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
-import { alive, monthsOf, needActive, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
-import type { Period } from './periods.js';
+import { alive, hasOpeningBalance, monthsOf, needActive, shownLabel, type Account, type Cents, type Id, type ISODate, type Ledger, type Need, type Tirelire } from './model.js';
+import { budgetPeriodContaining, previousPeriod, type Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, surplusReading, transfersBack, type PlacementGap, type Plan, type PlanTransfer, type SurplusReading, type TransferAdvance } from './plan.js';
 import { returnsForPeriod } from './retours-echeance.js';
 import { hasBudget } from './lecture-budget.js';
@@ -60,6 +60,8 @@ export interface Situation {
   covers: Array<ShortfallCover & { accountId: Id }>;
   /** Le solde prévu jour par jour des comptes ; absent d'un solde inconnu, et d'un compte où rien ne bouge sur ces jours (#475). */
   paths: BalancePath[];
+  /** Le solde dans le temps, réel puis prévu, des comptes puis des tirelires ; absent d'un solde inconnu, et là où rien ne bouge (#1044). */
+  curves: BalanceCurve[];
 }
 
 /**
@@ -165,6 +167,87 @@ function balancePaths(forecast: Forecast, period: Period, today: ISODate): Balan
   });
 }
 
+/**
+ * Le solde d'un compte ou d'une tirelire dans le temps (#1044) : réel du premier jour à la date de lecture, prévu
+ * (D88) de la date de lecture à la fin de la période choisie. Les points sont donnés au premier jour de chaque tracé,
+ * puis à chaque jour où le solde bouge ; entre deux, il ne change pas.
+ */
+export interface BalanceCurve {
+  kind: 'account' | 'tirelire';
+  id: Id;
+  /** Le premier jour : celui de la période qui précède celle où l'on lit, ou le premier où le solde est connu s'il est plus tardif ; la date de lecture sans partie réelle. */
+  from: ISODate;
+  to: ISODate;
+  /** Le solde réel à la fin du premier jour, puis de chaque jour où il bouge, jusqu'à la date de lecture ; vide quand le premier jour n'est pas avant elle. */
+  real: BalancePoint[];
+  /** Le solde prévu : à la date de lecture, opérations prévues encore attendues comprises, puis à la fin de chaque jour où il bouge. */
+  planned: BalancePoint[];
+  /** Les jours où se cherche le manque, et le point le plus bas du solde prévu sur ces jours : négatif, c'est le manque. */
+  searched: { from: ISODate; to: ISODate };
+  lowest: BalancePoint;
+}
+
+/** Sans les jours dont les mouvements s'annulent : le premier point, puis ceux où le solde change. */
+const whereItMoves = (points: BalancePoint[]): BalancePoint[] => points.filter((p, i) => i === 0 || p.amount !== points[i - 1]!.amount);
+
+/** Le premier jour où le solde d'un compte est connu : celui de son solde initial, à défaut celui de sa première opération importée. */
+function firstKnownDay(ledger: Ledger, a: Account): ISODate | undefined {
+  if (hasOpeningBalance(a)) return a.openingDate;
+  let first: ISODate | undefined;
+  for (const o of alive(ledger.operations)) if (o.accountId === a.id && o.origin === 'imported' && o.date >= accountBalanceStart(a) && (first === undefined || o.date < first)) first = o.date;
+  return first;
+}
+
+/** Ce qui a fait bouger le solde réel d'un compte après `from`, jusqu'à la date de lecture (`accountBalance`). */
+function realAccountMovements(ledger: Ledger, idx: LedgerIndex, a: Account, from: ISODate, today: ISODate): BalancePoint[] {
+  const imported = tracksOperations(ledger, a.id);
+  return [...idx.operationsById.values()].flatMap((o) => (o.date > from && o.date <= today ? [{ date: o.date, amount: transferEffectOn(o, a.id, imported) }] : []));
+}
+
+/**
+ * Ce qui a fait bouger le solde réel d'une tirelire après `from`, jusqu'à la date de lecture : ses écritures, ses
+ * dotations au premier jour de leur période, et ses libérations au lendemain de la leur, le jour où
+ * `tirelireComponents` cesse de les compter (I2, D29).
+ */
+function realTirelireMovements(idx: LedgerIndex, t: Tirelire, from: ISODate, today: ISODate): BalancePoint[] {
+  return [
+    ...(idx.entriesByTirelire.get(t.id) ?? []).map((x) => ({ date: x.date, amount: x.effect })),
+    ...tirelireTimeline(t, idx, today).flatMap((s) => [
+      { date: s.period.start, amount: s.dotation },
+      { date: addDays(s.period.end, 1), amount: -s.release },
+    ]),
+  ].filter((m) => m.date > from && m.date <= today);
+}
+
+/** Les comptes au solde connu, puis les tirelires, dont le solde bouge entre le premier jour et la fin de la période. */
+function balanceCurves(ledger: Ledger, forecast: Forecast, period: Period, today: ISODate): BalanceCurve[] {
+  const idx = indexLedger(ledger);
+  const remonte = previousPeriod(budgetPeriodContaining(today, idx.startDay), idx.startDay).start;
+  const searched = { from: period.start > today ? period.start : today, to: period.end };
+  const curve = (kind: BalanceCurve['kind'], b: ForecastBalance, known: ISODate | undefined, atReading: () => Cents, movements: (from: ISODate) => BalancePoint[]): BalanceCurve[] => {
+    const first = known !== undefined && known > remonte ? known : remonte;
+    let real: BalancePoint[] = [];
+    if (known !== undefined && first < today) {
+      const ms = movements(first);
+      real = whereItMoves(balancePoints(atReading() - ms.reduce((s, m) => s + m.amount, 0), ms, first));
+    }
+    const planned = whereItMoves(balancePoints(b.start, b.movements, today));
+    if (real.length < 2 && planned.length < 2 && planned[0]!.amount === (real[0]?.amount ?? b.start)) return [];
+    return [{ kind, id: b.id, from: real[0]?.date ?? today, to: period.end, real, planned, searched, lowest: lowestPoint(balancePoints(b.start, b.movements, searched.from)) }];
+  };
+  return [
+    ...forecast.accounts.flatMap((b) => {
+      if (b.unknownBalance) return [];
+      const a = idx.accountsById.get(b.id)!;
+      return curve('account', b, firstKnownDay(ledger, a), () => b.start, (from) => realAccountMovements(ledger, idx, a, from, today));
+    }),
+    ...forecast.tirelires.flatMap((b) => {
+      const t = idx.tireliresById.get(b.id)!;
+      return curve('tirelire', b, t.openingDate, () => tirelireBalance(t, idx, today), (from) => realTirelireMovements(idx, t, from, today));
+    }),
+  ];
+}
+
 /** Un attendu « à confirmer » (#836) : l'occurrence, et ce qui se propose pour elle. */
 export interface ToConfirmOccurrence extends MissingFlow {
   proposals: MissingFlowOption[];
@@ -202,6 +285,7 @@ function lireLaSituation(ledger: Ledger, period: Period, today: ISODate): Situat
       return cover ? [{ accountId: a.id, ...cover }] : [];
     }),
     paths: balancePaths(forecast, period, today),
+    curves: balanceCurves(ledger, forecast, period, today),
     missing: readAlerts(ledger, { today, from: period.start }, ['missingFlow']),
     outsideWindow: readAlerts(ledger, { today, from: period.start }, ['outsideWindow']),
     toConfirm: readToConfirm(ledger, plan, period, today),

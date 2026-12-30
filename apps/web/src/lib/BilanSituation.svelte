@@ -1,7 +1,7 @@
 <!--
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
   cours, ou l'une des trois suivantes —, chaque liste sous son chiffre, repliée quand elle est longue (D110, #1030) : le solde réel et le solde prévu des comptes et des tirelires,
-  leur manque et les virements qui le couvrent (#590), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
+  leur manque et les virements qui le couvrent (#590), leur courbe, réelle jusqu'à la date de lecture puis prévue (#1044), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
   date de lecture ; ce que chaque prochaine échéance a réuni et ce qui lui manquera (#1043) ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus, et ceux qu'une opération paie hors de la fenêtre (#951) ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
 
@@ -12,7 +12,7 @@
   import { money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
   import { centsToInput, inputToCents } from './format';
-  import CourbeEnEscalier from './graphiques/CourbeEnEscalier.svelte';
+  import CourbeDeSolde from './graphiques/CourbeDeSolde.svelte';
   import BarreVersMontant from './graphiques/BarreVersMontant.svelte';
   import Echeances from './rapport/Echeances.svelte';
   import Objectifs from './rapport/Objectifs.svelte';
@@ -174,6 +174,7 @@
     explication="Le solde au {shortDate(f.today)}, plus les opérations saisies et les opérations prévues par les flux enregistrés, jusqu’à la fin de la période. Un virement proposé mais pas enregistré ne compte pas. Une opération prévue se corrige ou se masque depuis le détail.">
   {#each f.accounts as a (a.id)}
     {@const cle = `compte:${a.id}`}
+    {@const courbe = situation.curves.find((c) => c.kind === 'account' && c.id === a.id)}
     <div class="row">
       <div class="label">
         {a.name}
@@ -193,20 +194,13 @@
         <button class="btn small" onclick={() => app.switchTab('import')}>Importer la suite</button>
       </div>
     {/if}
-    {#if a.movements.length || a.hosted.length}
+    {#if a.movements.length || a.hosted.length || courbe}
       <div class="actions" style="margin:0 0 6px">
         <button class="btn small" aria-expanded={deplies.includes(cle)} onclick={() => basculerSolde(cle)}>{deplies.includes(cle) ? 'Masquer le détail' : `Détail · ${a.movements.length} opération${a.movements.length > 1 ? 's' : ''}`}</button>
       </div>
     {/if}
     {#if deplies.includes(cle)}
-      {@const chemin = situation.paths.find((c) => c.accountId === a.id)}
-      {#if chemin}
-        <!-- Son solde prévu jour par jour (#475, point 3) : le point le plus bas, quand il est négatif, est le manque dit au-dessus. -->
-        <div data-solde-prevu={a.id}>
-          <p class="small" style="margin:4px 0" class:neg={chemin.lowest.amount < 0}>Au plus bas : <span class="num">{money(chemin.lowest.amount)}</span> le {shortDate(chemin.lowest.date)}</p>
-          <CourbeEnEscalier nom={a.name} from={chemin.from} to={chemin.to} points={chemin.points.map((p) => ({ date: p.date, montant: p.amount }))} bas={{ date: chemin.lowest.date, montant: chemin.lowest.amount }} />
-        </div>
-      {/if}
+      {#if courbe}<CourbeDeSolde nom={a.name} {courbe} lecture={f.today} />{/if}
       {@render mouvements(a.movements, cle)}
       {#if a.hosted.length}
         <div class="orders">
@@ -226,6 +220,7 @@
   <ListeDuBloc bloc={lu(chiffres.tirelires)} noms={['tirelire', 'tirelires']} texte={soldes(chiffres.tirelires, ['tirelire', 'tirelires'])} bind:ouvert={ouverts.tirelires}>
   {#each f.tirelires as t (t.id)}
     {@const cle = `tirelire:${t.id}`}
+    {@const courbe = situation.curves.find((c) => c.kind === 'tirelire' && c.id === t.id)}
     {@const besoins = besoinsDe(t.id)}
     <div class="row">
       <div class="label">
@@ -235,12 +230,13 @@
       </div>
       <div class="{moneyClass(t.end)}" style="font-size:17px">{money(t.end)}</div>
     </div>
-    {#if t.movements.length || besoins.length}
+    {#if t.movements.length || besoins.length || courbe}
       <div class="actions" style="margin:0 0 6px">
         <button class="btn small" aria-expanded={deplies.includes(cle)} onclick={() => basculerSolde(cle)}>{deplies.includes(cle) ? 'Masquer le détail' : `Détail · ${t.movements.length} opération${t.movements.length > 1 ? 's' : ''}`}</button>
       </div>
     {/if}
     {#if deplies.includes(cle)}
+      {#if courbe}<CourbeDeSolde nom={t.name} {courbe} lecture={f.today} />{/if}
       {@render mouvements(t.movements, cle)}
       {#if besoins.length}
         <div class="orders">
