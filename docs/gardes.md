@@ -451,6 +451,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   les fermer, rien ne sort ni ne se date (D107, #905). Une exception, que ce harnais ne garde pas : le fichier des automatismes, qui sort en
   clair une fois l'avertissement confirmé (D107, amendement #1014).
   Témoin rouge : « témoin rouge · un fichier enregistré en clair »
+- **Harnais** · `apps/web/test/exporter-automatismes-1014-harnais.test.ts` — « [niveau 0] I7 · #1014 · d’un appareil protégé, seul le fichier des automatismes sort en clair, une fois averti » :
+  l'avertissement se redemande à chaque export ; rien ne sort au bouton seul, ni après « Annuler », ni en quittant l'écran ; après « Enregistrer en clair »,
+  le fichier ne porte que `format`, `version` et `automations`, et aucune requête ne part ; sur le même appareil, la copie de Réglages et le
+  brouillon de l'assistant, entier ou réduit aux automatismes, sortent toujours chiffrés (D107, amendement #1014).
+  Témoin rouge : « témoin rouge · un budget entier sorti à la place des automatismes »
 - **Harnais** · `apps/web/test/verrouiller-906-harnais.test.ts` — « [niveau 0] I7 · #906 · verrouillée, rien ne se lit ni ne se fait sans la passkey ou le code » et
   « [niveau 0] I7 · #906 · la protection refaite, les anciens n’ouvrent plus » : le délai écoulé, l'heure reculée ou sur demande, la page cache
   tout, le geste qui la réveille ne fait rien d'autre, la caméra et le copilote s'arrêtent, et elle ne s'ouvre que par ce que l'appareil garde à
@@ -876,6 +881,9 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   les courbes des détails d’« Où j’en suis », leurs chiffres en texte et les points qu’elles dessinent, réels puis prévus, sont ceux que rend
   la commande `situation` sur le même fichier, à la même date, pour chaque période ; ni l’écran ni la commande n’écrivent (D89, I10, #1044).
   Témoin rouge : « témoin rouge · une commande dont un point prévu a un centime de plus que la courbe »
+- **Harnais** · `apps/web/test/exporter-automatismes-1014-harnais.test.ts` — « [niveau 1] I12 · #1014 · le fichier de l’écran est celui de la commande `exporter-automatismes` » :
+  d'un appareil protégé comme d'un appareil sans chiffrement, octet pour octet (#1014).
+  Témoin rouge : « témoin rouge · la commande qui rend le budget entier »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun

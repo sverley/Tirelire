@@ -1,4 +1,7 @@
-/** #1014, tests du codeur : le fichier des automatismes, rendu par le cœur et par la ligne de commande, puis repris. Sur l'exemple (D108). */
+/**
+ * Harnais d'audit de #1014, au cœur, hors registre : le fichier des automatismes, rendu par le cœur et par la ligne de commande, puis repris
+ * (points 1, 2 et 5) — tests du codeur, repris et complétés par l'auditeur. Sur l'exemple (D108).
+ */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -40,7 +43,7 @@ function machine() {
   };
 }
 
-describe('[niveau 4] #1014 · le fichier des automatismes', () => {
+describe('[niveau 2] #1014 · le fichier des automatismes', () => {
   it('1 · format, version et automations, celle du budget entier, l’action entière ; rien n’est écrit', async () => {
     const s = await depot();
     const l = s.load();
@@ -98,7 +101,8 @@ describe('[niveau 4] #1014 · le fichier des automatismes', () => {
     };
     const autres = await sans();
     const essai = await jouer('appliquer-budget', 'copie.sqlite', '--budget', chemin('auto.json'), '--date', JOUR);
-    expect(essai.summary).toHaveProperty('reclassifiedOperations');
+    expect(essai.summary.reclassifiedOperations.length).toBeGreaterThan(0);
+    expect(await regles('copie.sqlite')).not.toEqual(voulues);
     await jouer('appliquer-budget', 'copie.sqlite', '--budget', chemin('auto.json'), '--date', JOUR, '--valider', essai.proposal);
     expect(await regles('copie.sqlite')).toEqual(voulues);
     expect(await sans()).toEqual(autres);

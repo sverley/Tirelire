@@ -1,9 +1,12 @@
-/** #1014, point 6 (C9, D54), test du codeur : l'écran Automatismes avec le bouton, le lien, l'avertissement ouvert, puis le message d'un export. */
+/**
+ * Harnais d'audit de #1014, point 6 (C9, D54, D55) : l'écran Automatismes avec le bouton, le lien, l'avertissement ouvert, puis le message
+ * d'un export. Test du codeur, repris par l'auditeur.
+ */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { allerÀ, cliquer, navigateur, ouvrirLeSite, ouvrirLExemple, type Site } from '../harnais.js';
 import { mesurer } from './mesures.js';
 
-describe.skipIf(!navigateur)('[niveau 4] C9 · #1014 · exporter les automatismes', () => {
+describe.skipIf(!navigateur)('[niveau 1] C9 · #1014 · exporter les automatismes', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()));
   afterAll(async () => site?.fermer());
