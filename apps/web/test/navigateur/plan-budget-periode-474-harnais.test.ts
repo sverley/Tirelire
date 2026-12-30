@@ -23,6 +23,9 @@ describe.skipIf(!navigateur)('[niveau 1] #474 · 8 — le Plan sur un téléphon
   it.each([320, 375])('[niveau 1] à %i px, la période en cours puis une période à venir, un détail déplié', async (largeur) => {
     const page = await ouvrirLExemple(site, largeur);
     await allerÀ(page, 'Plan');
+    // La liste des périodes est repliée sous son chiffre (#1029) : l'ouvrir, à chaque période regardée.
+    const ouvrirLesPeriodes = () => page.evaluate(() => (document.querySelector('main [data-periode]')!.closest('details') as HTMLDetailsElement).open = true);
+    await ouvrirLesPeriodes();
     await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('main [data-periode] button')].find((b) => b.textContent?.startsWith('Détail'))!.click());
     await pause();
     for (const quoi of ['en cours', 'à venir']) {
@@ -31,6 +34,9 @@ describe.skipIf(!navigateur)('[niveau 1] #474 · 8 — le Plan sur un téléphon
           const b = [...document.querySelectorAll<HTMLButtonElement>('main button')].filter((x) => /^\S+ \d{4}$/.test(x.textContent!.trim()));
           b[b.findIndex((x) => x.classList.contains('primary')) + 1]!.click();
         });
+        await pause();
+        await ouvrirLesPeriodes();
+        await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('main [data-periode] button')].find((b) => b.textContent?.startsWith('Détail'))!.click());
         await pause();
       }
       const texte = await page.evaluate(() => document.querySelector('main')!.textContent!.replace(/\s+/g, ' '));

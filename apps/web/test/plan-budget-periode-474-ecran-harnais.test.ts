@@ -33,7 +33,12 @@ function avecVersement(): Ledger {
 }
 const main = () => t(document.querySelector('main'));
 const tuiles = () => tous('main .stats .stat').map((s) => [t(s.querySelector('.k')), t(s.querySelector('.v'))]);
-const liste = () => tous(':scope > .row:not(.total)', tous('main h2').find((h) => t(h) === 'Tirelires')!.nextElementSibling!);
+/** Sous le titre « Tirelires » : le chiffre de la section, puis sa carte, repliée quand la liste est longue (#1029). */
+const liste = () => {
+  let e = tous('main h2').find((h) => t(h) === 'Tirelires')!.nextElementSibling!;
+  if (e.hasAttribute('data-chiffre')) e = e.nextElementSibling!;
+  return tous(':scope > .row:not(.total)', e.hasAttribute('data-repli') ? e.querySelector(':scope > .card')! : e);
+};
 
 describe('[niveau 2] #474 · 1 à 4 — le Plan d’une période, en cours ou à venir', () => {
   it('[niveau 2] le texte de la période, les montants, les cartes et les lignes des tirelires, sur quatre périodes', async () => {
@@ -43,6 +48,8 @@ describe('[niveau 2] #474 · 1 à 4 — le Plan d’une période, en cours ou à
     await ouvrirSur(l);
     for (const p of periodsAround(l, LECTURE, 0, 3)) {
       expect(await cliquerExactement(p.label)).toBe(true);
+      // Un compte en place se réduit à une ligne : déplier sa carte avant de la lire (#1029).
+      for (const ligne of tous<HTMLButtonElement>('main .ligne-compte[aria-expanded="false"]')) await presser(ligne);
       const plan = computePlan(l, periodReadingDate(p, LECTURE), LECTURE);
       expect(main()).toContain(`Période du ${shortDate(p.start)} au ${shortDate(p.end)} : ce que votre budget prévoit pour elle.`);
       expect(main()).not.toMatch(/soldes? au|solde prévu|en avance|croisière|coussin|non affecté|· demandé/i);

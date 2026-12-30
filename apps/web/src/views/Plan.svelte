@@ -1,7 +1,7 @@
 <script lang="ts">
   import { app } from '../lib/state.svelte';
   import { ACCOUNT_KINDS, money, moneyClass, shortDate, STATUS_LABELS, NEED_KINDS_SHORT } from '../lib/format';
-  import { onMount } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
   import DivisionOrdres from '../lib/DivisionOrdres.svelte';
@@ -18,7 +18,9 @@
   import AvertissementsDuBudget from '../lib/AvertissementsDuBudget.svelte';
   import { gesteDuPlan } from '../lib/avertissements';
   import { etatEnMots } from '../lib/etatOrdre';
-  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, orderCards, proposedCharges, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, orderAllocation, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, divisionOffered, type Period, type OrderReading, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
+  import PhraseDesOrdres from '../lib/PhraseDesOrdres.svelte';
+  import { chiffreEnMots, nombre, poignee } from '../lib/rapport/chiffre';
+  import { alive, budgetPeriodContaining, computePlan, longDate, periodsAround, periodReadingDate, proposedOrderAllocation, readAlerts, readPlanScreenWarnings, unknownBalanceProposals, hasUserData, readBilanOpening, isPlainLabel, soleOrder, recordedOrders, signaledPartRequests, hasOrderInstruction, bankOrderStatus, orderCards, proposedCharges, planCardGestures, proposedOrder, proposalShown, recordProposedOrder, orderPanelStart, orderAllocation, recordOrderPanel, orderPostponement, keepOrder, resumeOrder, transfersToOrderByAccount, divisionOffered, planScreenFigures, listFigure, type ListFigure, type Period, type OrderReading, type PlanTransfer, type PlanWarningAlert, type AllocationLine } from '@tirelire/core';
 
   const accountsById = $derived(new Map(app.ledger.accounts.map((a) => [a.id, a])));
   const periods = $derived(periodsAround(app.ledger, app.asOf, 2, 3));
@@ -61,6 +63,52 @@
   }
 
   /*
+   * À faire d'abord, ce qui est en place replié (#1029, D110). Le cœur dit chaque carte et compte ; l'écran
+   * ne garde que ce qui est ouvert. `figees` : le côté d'une carte sur laquelle un geste a porté, tant que
+   * l'écran reste sur la même période, pour qu'un geste ne la replie ni ne la déplace.
+   */
+  const chiffres = $derived(planScreenFigures(app.ledger, plan));
+  const aFaireAuCoeur = $derived(new Map(chiffres.cards.map((c) => [c.accountId, c])));
+  const estAFaire = (id: string) => !!aFaireAuCoeur.get(id)?.toDo;
+  let figees = $state<Record<string, boolean>>({});
+  const coteAFaire = (id: string) => figees[id] ?? estAFaire(id);
+  function figer(id: string) {
+    if (!(id in figees)) figees[id] = estAFaire(id);
+  }
+  // La carte nommée par « Voir au Plan » arrive dépliée, et sa liste aussi (point 7).
+  let ouvertes = $state<string[]>(compteDemande ? [compteDemande] : []);
+  let listeOuverte = $state(untrack(() => !!compteDemande && !estAFaire(compteDemande)));
+  let periodeLue: string | undefined;
+  $effect.pre(() => {
+    const cle = periode.key;
+    untrack(() => {
+      if (periodeLue !== undefined && periodeLue !== cle) {
+        figees = {};
+        ouvertes = [];
+        listeOuverte = false;
+        detaille = [];
+        divise = undefined;
+        ordreEdite = undefined;
+      }
+      periodeLue = cle;
+    });
+  });
+  function basculerCarte(id: string) {
+    ouvertes = ouvertes.includes(id) ? ouvertes.filter((x) => x !== id) : [...ouvertes, id];
+  }
+  /** Les ordres d'un compte lus un par un, comme sa ligne les dit (point 4). */
+  function ordresEnPlace(id: string): string {
+    const etats = aFaireAuCoeur.get(id)?.states ?? [];
+    const enPlace = etats.filter((x) => x === 'inPlace').length;
+    const gardes = etats.filter((x) => x === 'kept').length;
+    return [enPlace ? nombre(enPlace, ['ordre en place', 'ordres en place']) : '', gardes ? nombre(gardes, ['ordre gardé tel quel', 'ordres gardés tels quels']) : ''].filter(Boolean).join(', ');
+  }
+  /** Les besoins et les lignes propres à un lissage décidé, comme le « Détail » d'une période les compte (#666). */
+  const lignesTirelires = $derived(
+    [chiffres.tirelires.count ? nombre(chiffres.tirelires.count, ['besoin', 'besoins']) : '', chiffres.tirelires.smoothings ? nombre(chiffres.tirelires.smoothings, ['lissage décidé', 'lissages décidés']) : ''].filter(Boolean).join(' et '),
+  );
+
+  /*
    * Les alertes de la période regardée, lues au cœur (#463) : la date de lecture, et la période
    * regardée pour seule période lue. Ses avertissements, sauf les trois qui se lisent sur un solde et
    * que le Bilan montre (#473, point 6), chacun avec le geste qui mène à ce qui le corrige (#548) ; les
@@ -78,6 +126,8 @@
    * complément, le règlement, le non affecté à rapatrier — ne se montre pas (#473, point 6).
    */
   const cartes = $derived(plan.transfers.filter((t) => t.permanent > 0 || t.bankOrder || t.proposal));
+  const cartesAFaire = $derived(cartes.filter((t) => coteAFaire(t.accountId)));
+  const cartesEnPlace = $derived(cartes.filter((t) => !coteAFaire(t.accountId)));
   const nomDuCompte = (id: string) => app.ledger.accounts.find((a) => a.id === id)?.name ?? id;
   const soldeInconnu = (id: string) => (plan.unknownBalances ?? []).includes(id);
   /** Une proposition par compte au solde inconnu qui héberge une tirelire ou reçoit un virement du plan (#535, point 3). */
@@ -129,6 +179,10 @@
    * et les gestes qu'elle offre (#545).
    */
   const gestes = (t: PlanTransfer) => planCardGestures(app.ledger, t);
+
+  /** Ce qu'une carte dit à côté du nom de son compte : son genre, clos, retiré, solde inconnu. */
+  const genreDeCarte = (t: PlanTransfer) =>
+    `${ACCOUNT_KINDS[t.accountKind]}${t.accountRetired ? ' · compte retiré : le budget n’y demande rien' : t.accountClosedOn ? ` · compte clos le ${longDate(t.accountClosedOn)} : le budget n’y demande rien` : ''}${!plan.simulated && soldeInconnu(t.accountId) ? ' · Solde inconnu' : ''}`;
 
   /** Le nom d'un geste pour un lecteur d'écran : il nomme l'ordre, quand la carte en a plusieurs (#844). */
   const nomDuGeste = (texte: string, ordre?: OrderReading) => (ordre ? `${texte} : « ${ordre.flowName} »` : undefined);
@@ -319,88 +373,56 @@
   {/if}
 {/snippet}
 
-{#if !hasData}
-  <div class="card accent">
-    <h2 style="margin-top:0">Bienvenue dans Tirelire</h2>
-    <p>Répondez à quelques questions et Tirelire construit votre budget : ce qui rentre, ce qui part, et ce qu'il faut mettre de côté pour les dépenses qui ne tombent pas tous les mois. Ou chargez l'exemple pour voir le plan tout de suite.</p>
-    <div class="actions">
-      <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
-      <button class="btn" onclick={() => app.loadExample()}>Charger l'exemple</button>
-      <button class="btn" onclick={() => app.go('settings')}>Importer une sauvegarde</button>
-    </div>
-    <!-- L'autre usage d'une base vide (U5, #39) : importer et classer, sans budget. -->
-    <p>Vous voulez seulement suivre vos dépenses ? Importez vos relevés et classez-les par catégorie : ni budget ni tirelire n'est nécessaire.</p>
-    <div class="actions" style="margin-bottom:0">
-      <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
-    </div>
-  </div>
-{:else if sansBudget}
-  <!-- Sans budget (U5, #39), le Plan n'a rien à montrer : il dit ce que l'usage fait, puis ce qu'un budget ajouterait. -->
-  <div class="card accent" data-sans-budget>
-    <h2 style="margin-top:0">Pas de budget pour l'instant</h2>
-    {#if avecOperations}
-      <p>Vos opérations se classent et s'analysent sans budget. Si vous en construisez un, le Plan dira, période par période, ce qu'il faut mettre de côté et virer.</p>
-      <div class="actions" style="margin-bottom:0">
-        <button class="btn primary" onclick={voirLesDepenses}>Voir ce qui a été dépensé</button>
-        <button class="btn" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
-      </div>
+{#snippet enTeteDeCarte(t: PlanTransfer)}
+    <span class="label">
+      <strong>{t.accountName}</strong>
+      <span class="sub">{genreDeCarte(t)}</span>
+    </span>
+    <span class="{moneyClass(-t.permanent)}" style="font-size:18px">{money(t.permanent)}</span>
+{/snippet}
+
+<!-- La ligne d'une carte en place (point 4) : le compte, ce que le budget y demande, l'état de son ordre et son montant. -->
+{#snippet ligneDeCarte(t: PlanTransfer)}
+    <span class="label">
+      <strong>{t.accountName}</strong>
+      <span class="sub">{genreDeCarte(t)}</span>
+      <span class="sub">le budget demande {money(t.permanent)} par période</span>
+      {#if t.perOrder}
+        <span class="sub">{ordresEnPlace(t.accountId)}</span>
+      {:else if t.bankOrder}
+        <span class="sub">{etatEnMots(bankOrderStatus(t, pasArrondi), t.permanent, t.bankOrder.occurrence)}</span>
+      {/if}
+    </span>
+    {#if !t.perOrder && t.bankOrder}<span class="num">{money(t.bankOrder.occurrence?.amount ?? t.bankOrder.amount)}</span>{/if}
+{/snippet}
+
+<!-- Une carte : entière, ou, en place et de ce côté, réduite à une ligne qui la rouvre (#1029). Une carte à faire ne se replie jamais. -->
+{#snippet carte(t: PlanTransfer)}
+  {@const pliable = !coteAFaire(t.accountId) && !estAFaire(t.accountId)}
+  {@const ouverte = !pliable || ouvertes.includes(t.accountId)}
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <div class="card" data-compte-plan={t.accountId} tabindex="-1" onclickcapture={() => figer(t.accountId)}>
+    {#if pliable}
+      <button type="button" class="row ligne-compte" aria-expanded={ouverte} onclick={() => basculerCarte(t.accountId)}>
+        {#if ouverte}{@render enTeteDeCarte(t)}{:else}{@render ligneDeCarte(t)}{/if}
+      </button>
     {:else}
-      <p>Si vous en construisez un, le Plan dira, période par période, ce qu'il faut mettre de côté et virer.</p>
-      <div class="actions" style="margin-bottom:0">
-        <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
-        <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
-      </div>
+      <div class="row">{@render enTeteDeCarte(t)}</div>
     {/if}
-  </div>
-  {@render soldesASaisir()}
-{:else}
-  <div class="actions" style="margin-top:0">
-    {#each periods as p (p.key)}
-      <button class="btn small" class:primary={p.key === plan.period.key} onclick={() => goTo(p)}>{p.label}</button>
-    {/each}
-  </div>
-  <p class="muted small">
-    Période du {shortDate(plan.period.start)} au {shortDate(plan.period.end)} : ce que votre budget prévoit pour elle.
-  </p>
-
-  <div class="stats">
-    <div class="stat"><div class="v">{money(plan.totals.incomes)}</div><div class="k">Revenus prévus</div></div>
-    <div class="stat"><div class="v">{money(plan.totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
-    <div class="stat"><div class="v">{money(plan.totals.requested)}</div><div class="k">Dotations</div></div>
-    <div class="stat"><div class="v">{money(plan.totals.funded)}</div><div class="k">Couvert par les revenus</div></div>
-    <div class="stat">
-      <div class="v {moneyClass(plan.totals.margin)}">{money(plan.totals.margin)}</div>
-      <div class="k">Marge{plan.totals.cushion ? ` (minimum ${money(plan.totals.cushion)})` : ''}</div>
-    </div>
-  </div>
-  <BarrePartagee totaux={plan.totals} legende />
-
-  <AvertissementsDuBudget {avertissements} {geste} />
-
-  {@render soldesASaisir()}
-
-  {#if cartes.length || plan.transfers.length === 0}<h2>Virements permanents depuis le compte principal</h2>{/if}
-  {#if plan.transfers.length === 0}
-    <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
-  {/if}
-  {#each cartes as t (t.accountId)}
-    <div class="card" data-compte-plan={t.accountId} tabindex="-1">
-      <div class="row">
-        <div class="label">
-          <strong>{t.accountName}</strong>
-          <span class="sub">{ACCOUNT_KINDS[t.accountKind]}{#if t.accountRetired} · compte retiré : le budget n’y demande rien{:else if t.accountClosedOn} · compte clos le {longDate(t.accountClosedOn)} : le budget n’y demande rien{/if}{#if !plan.simulated && soldeInconnu(t.accountId)} · Solde inconnu{/if}</span>
-        </div>
-        <div class="{moneyClass(-t.permanent)}" style="font-size:18px">{money(t.permanent)}</div>
-      </div>
+    {#if ouverte}
       <!-- Le libellé se lit avec chaque ordre, sa copie et son jour (#13, points 5 et 6) ; une carte sans ordre ni proposition le dit ici. -->
       {#if !hasOrderInstruction(app.ledger, t)}
         {#each t.labels as l (l)}{#if isPlainLabel(l)}<LibelleACopier libelle={l} />{:else}<MotifReconnu motif={l} />{/if}{/each}
       {/if}
       {#if t.permanent > 0 || t.bankOrder}
         <div class="row">
-          <div class="label">Virement permanent<span class="sub">somme des montants par période des tirelires placées là et des charges fixes payées de ce compte, moins les revenus qui y arrivent, recalculée</span></div>
+          <div class="label">Virement permanent</div>
           <div class="num">{money(t.permanent)}</div>
         </div>
+        <details class="explication" data-explication>
+          <summary>Comment lire ce chiffre</summary>
+          <p class="small">somme des montants par période des tirelires placées là et des charges fixes payées de ce compte, moins les revenus qui y arrivent, recalculée</p>
+        </details>
         {#if detaille.includes(t.accountId)}
           <div class="orders">
             {#each t.charges?.lines ?? [] as c (c.flowId)}
@@ -450,14 +472,27 @@
           {@render ordrePermanent(t)}
         {/if}
       {/if}
-    </div>
-  {/each}
+    {/if}
+  </div>
+{/snippet}
 
-  <h2>Tirelires</h2>
-  {#if plan.lines.length === 0}
-    <p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur.</p>
+<!--
+  Une section (points 11 et 12) : son chiffre d'abord, avec le total qu'elle montrait en dernière ligne,
+  puis ses lignes, repliées quand la liste est longue. Une seule ligne n'a pas de chiffre à part.
+-->
+{#snippet section(f: ListFigure, texte: string, noms: string, lignes: import('svelte').Snippet)}
+  {#if f.lines > 1}<p class="chiffre" data-chiffre>{texte}</p>{/if}
+  {#if f.long}
+    <details class="explication" data-repli>
+      <summary>Voir les {noms}</summary>
+      <div class="card">{@render lignes()}</div>
+    </details>
   {:else}
-  <div class="card">
+    <div class="card">{@render lignes()}</div>
+  {/if}
+{/snippet}
+
+{#snippet lignesDesTirelires()}
     {#each [...transferLines, ...virtualLines] as l (l.needId ?? `lissage:${l.tirelireId}`)}
       <div class="row">
         <div class="label">
@@ -472,42 +507,133 @@
         <div class="num" style="font-size:17px">{money(l.funded)}</div>
       </div>
     {/each}
-    <div class="row total"><div class="label">Couvert par les revenus</div><div class="num">{money(plan.totals.funded)}</div></div>
-  </div>
-  {/if}
+{/snippet}
 
-  <h2>Revenus</h2>
-  <div class="card">
+{#snippet lignesDesRevenus()}
     {#each plan.incomes as f (f.flowId)}
       <div class="row">
         <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span>{#if f.reserve}<span class="sub num">Mis de côté : {f.reserve.map((p) => `${money(Math.abs(p.amount))} « ${p.tirelireName} »`).join(', ')}</span>{/if}</div>
         <div class="num pos">{money(f.amount)}</div>
       </div>
-    {:else}
-      <div class="muted">Aucun revenu prévu.</div>
     {/each}
-    <div class="row total"><div class="label">Total</div><div class="num">{money(plan.totals.incomes)}</div></div>
-  </div>
+{/snippet}
 
-  <h2>Charges fixes de la période</h2>
-  <div class="card">
+{#snippet lignesDesCharges()}
     {#each plan.fixedCharges as f (f.flowId)}
       <div class="row">
         <div class="label">{f.name}{f.variable ? ' (variable)' : ''}<span class="sub">{f.dates.map(shortDate).join(', ')}</span>{#if f.reserve}<span class="sub num">Payé par tirelire : {f.reserve.map((p) => `${money(Math.abs(p.amount))} « ${p.tirelireName} »`).join(', ')}</span>{/if}</div>
         <div class="num">{money(f.amount)}</div>
       </div>
-    {:else}
-      <div class="muted">Aucune charge fixe.</div>
     {/each}
-    <div class="row total"><div class="label">Total</div><div class="num">{money(-plan.totals.fixedCharges)}</div></div>
+{/snippet}
+
+{#if !hasData}
+  <div class="card accent">
+    <h2 style="margin-top:0">Bienvenue dans Tirelire</h2>
+    <p>Répondez à quelques questions et Tirelire construit votre budget : ce qui rentre, ce qui part, et ce qu'il faut mettre de côté pour les dépenses qui ne tombent pas tous les mois. Ou chargez l'exemple pour voir le plan tout de suite.</p>
+    <div class="actions">
+      <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
+      <button class="btn" onclick={() => app.loadExample()}>Charger l'exemple</button>
+      <button class="btn" onclick={() => app.go('settings')}>Importer une sauvegarde</button>
+    </div>
+    <!-- L'autre usage d'une base vide (U5, #39) : importer et classer, sans budget. -->
+    <p>Vous voulez seulement suivre vos dépenses ? Importez vos relevés et classez-les par catégorie : ni budget ni tirelire n'est nécessaire.</p>
+    <div class="actions" style="margin-bottom:0">
+      <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
+    </div>
   </div>
+{:else if sansBudget}
+  <!-- Sans budget (U5, #39), le Plan n'a rien à montrer : il dit ce que l'usage fait, puis ce qu'un budget ajouterait. -->
+  <div class="card accent" data-sans-budget>
+    <h2 style="margin-top:0">Pas de budget pour l'instant</h2>
+    {#if avecOperations}
+      <p>Vos opérations se classent et s'analysent sans budget. Si vous en construisez un, le Plan dira, période par période, ce qu'il faut mettre de côté et virer.</p>
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn primary" onclick={voirLesDepenses}>Voir ce qui a été dépensé</button>
+        <button class="btn" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
+      </div>
+    {:else}
+      <p>Si vous en construisez un, le Plan dira, période par période, ce qu'il faut mettre de côté et virer.</p>
+      <div class="actions" style="margin-bottom:0">
+        <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
+        <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
+      </div>
+    {/if}
+  </div>
+  {@render soldesASaisir()}
+{:else}
+  <div class="actions" style="margin-top:0">
+    {#each periods as p (p.key)}
+      <button class="btn small" class:primary={p.key === plan.period.key} onclick={() => goTo(p)}>{p.label}</button>
+    {/each}
+  </div>
+  <div class="stats">
+    <div class="stat"><div class="v">{money(plan.totals.incomes)}</div><div class="k">Revenus prévus</div></div>
+    <div class="stat"><div class="v">{money(plan.totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
+    <div class="stat"><div class="v">{money(plan.totals.requested)}</div><div class="k">Dotations</div></div>
+    <div class="stat"><div class="v">{money(plan.totals.funded)}</div><div class="k">Couvert par les revenus</div></div>
+    <div class="stat">
+      <div class="v {moneyClass(plan.totals.margin)}">{money(plan.totals.margin)}</div>
+      <div class="k">Marge{plan.totals.cushion ? ` (minimum ${money(plan.totals.cushion)})` : ''}</div>
+    </div>
+  </div>
+  <BarrePartagee totaux={plan.totals} legende />
+  <p class="muted small">
+    Période du {shortDate(plan.period.start)} au {shortDate(plan.period.end)} : ce que votre budget prévoit pour elle.
+  </p>
+
+  <AvertissementsDuBudget {avertissements} {geste} />
+
+  <!-- Recréés avec la période : tout repli y est fermé à chaque changement (#1029, point 7). -->
+  {#key plan.period.key}
+  {@render soldesASaisir()}
+
+  {#if cartes.length || plan.transfers.length === 0}<h2>Virements permanents depuis le compte principal</h2>{/if}
+  {#if plan.transfers.length === 0}
+    <div class="empty">Aucun virement : toutes les tirelires sont sur le compte principal.</div>
+  {/if}
+  {#if cartes.length}<p class="chiffre" data-chiffre data-virements><PhraseDesOrdres n={chiffres.transfers} /></p>{/if}
+  {#each cartesAFaire as t (t.accountId)}{@render carte(t)}{/each}
+  {#if listFigure(cartesEnPlace.length).long}
+    <details class="explication" data-repli bind:open={listeOuverte}>
+      <summary>{poignee(cartesEnPlace.length, ['compte en place', 'comptes en place'])}</summary>
+      {#each cartesEnPlace as t (t.accountId)}{@render carte(t)}{/each}
+    </details>
+  {:else}
+    {#each cartesEnPlace as t (t.accountId)}{@render carte(t)}{/each}
+  {/if}
+
+    <h2>Tirelires</h2>
+    {#if plan.lines.length === 0}
+      <p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur.</p>
+    {:else}
+      {@render section(chiffres.tirelires, `${lignesTirelires} · couvert par les revenus ${money(plan.totals.funded)}`, lignesTirelires, lignesDesTirelires)}
+    {/if}
+
+    <h2>Revenus</h2>
+    {#if plan.incomes.length === 0}
+      <div class="card"><div class="muted">Aucun revenu prévu.</div></div>
+    {:else}
+      {@render section(chiffres.incomes, chiffreEnMots(chiffres.incomes, ['revenu', 'revenus']), nombre(plan.incomes.length, ['revenu', 'revenus']), lignesDesRevenus)}
+    {/if}
+
+    <h2>Charges fixes de la période</h2>
+    {#if plan.fixedCharges.length === 0}
+      <div class="card"><div class="muted">Aucune charge fixe.</div></div>
+    {:else}
+      {@render section(chiffres.fixedCharges, chiffreEnMots(chiffres.fixedCharges, ['charge fixe', 'charges fixes']), nombre(plan.fixedCharges.length, ['charge fixe', 'charges fixes']), lignesDesCharges)}
+    {/if}
+  {/key}
 
   <AnneeDesMatelas date={periodeAsOf} />
 
-  <BudgetParPeriode {geste} />
+  <BudgetParPeriode {geste} periodeRegardee={plan.period.key} />
 {/if}
 
 <style>
+  .chiffre { margin: 4px 0 8px; font-weight: 600; overflow-wrap: anywhere; }
+  .ligne-compte { width: 100%; min-height: 44px; border-width: 0 0 1px; background: none; padding-inline: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+  .row strong { overflow-wrap: anywhere; }
   .ordre-du-compte { border: 1px solid var(--line-strong); border-radius: 8px; padding: 6px 8px; margin: 8px 0; min-width: 0; overflow-wrap: anywhere; }
   .dans-aucun-ordre, .ordres-meme-tirelire { margin: 6px 0; overflow-wrap: anywhere; }
 </style>

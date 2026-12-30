@@ -37,7 +37,7 @@ import {
   type Ledger,
   type Operation,
 } from '@tirelire/core';
-import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, rendu, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, rendu, t, tous, presser } from './ecran';
 
 const COMPTE = 'Livret A';
 const LECTURE_EXEMPLE = '2026-09-06';
@@ -79,10 +79,16 @@ async function ouvrirSur(l: Ledger): Promise<void> {
   await allerA('Plan');
 }
 
+/** Les comptes en place se réduisent à une ligne : déplier leurs cartes avant de les lire (#1029). */
+async function deplierLesCartes(): Promise<void> {
+  for (const ligne of tous<HTMLButtonElement>('main .ligne-compte[aria-expanded="false"]')) await presser(ligne);
+}
+
 /** Choisit une période par son bouton, et vérifie que l'écran l'a prise. */
 async function allerALaPeriode(periode: string): Promise<void> {
   expect(await cliquerExactement(periode), `bouton de la période « ${periode} » introuvable`).toBe(true);
   expect(lireLEcran().periode, `la période « ${periode} » n’est pas affichée`).toBe(periode);
+  await deplierLesCartes();
 }
 
 /** La période choisie, la légende sous les boutons de période (« Période du … au … »), et tout le texte de l'écran. */
@@ -119,7 +125,10 @@ function carte(compte = COMPTE): Carte | null {
 /** La liste « Tirelires » de l'écran : une ligne par besoin, avec le compte où il se place et son montant par période, que l'ordre permanent vire (#474, point 3). */
 function tirelires(): { lignes: Array<{ nom: string; compte: string; demande: number }>; texte: string } {
   const h = tous('main h2').find((x) => t(x) === 'Tirelires');
-  const c = h?.nextElementSibling;
+  // Sous le titre : le chiffre de la section, puis sa carte, repliée quand la liste est longue (#1029).
+  let e = h?.nextElementSibling;
+  if (e?.hasAttribute('data-chiffre')) e = e.nextElementSibling;
+  const c = e?.hasAttribute('data-repli') ? e.querySelector(':scope > .card') : e;
   if (!c) return { lignes: [], texte: '' };
   const lignes = tous(':scope > .row:not(.total)', c).map((r) => {
     // Un besoin nommé autrement que sa tirelire dit d'abord « dans … » : ce n'est ni son compte ni son montant.

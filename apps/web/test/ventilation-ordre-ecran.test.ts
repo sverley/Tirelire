@@ -33,6 +33,12 @@ async function ouvrirLExemple(): Promise<void> {
   await rendu();
 }
 
+/** La carte d'un compte en place se réduit à une ligne : la déplier avant de la lire (#1029). */
+async function deplierLeLivret(): Promise<void> {
+  const ligne = document.querySelector<HTMLButtonElement>('[data-compte-plan="acc-livret"] .ligne-compte[aria-expanded="false"]');
+  if (ligne) await presser(ligne);
+}
+
 /** Les ordres vers le Livret A, tels que le projet enregistré les porte. */
 const ordresEnregistres = (): PlannedFlow[] => alive(projet().plannedFlows).filter((f) => f.kind === 'transfer' && f.counterpartAccountId === 'acc-livret');
 
@@ -89,6 +95,7 @@ describe('#419 · #394 — l’écran Plan valide un ordre avec sa ventilation, 
     expect(await cliquerDansLaCarte('Confirmer mon nouvel ordre')).toBe(true);
     await rouvrirLApplication();
     await allerA('Plan');
+    await deplierLeLivret();
     const [apres] = ordresEnregistres();
     expect(ordresEnregistres()).toHaveLength(1);
     expect({ id: apres!.id, name: apres!.name, periodicity: apres!.periodicity }).toEqual({ id: avant!.id, name: avant!.name, periodicity: avant!.periodicity });

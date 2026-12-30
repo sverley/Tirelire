@@ -28,12 +28,13 @@ function besoinsDifférés(jour: string): { ledger: Ledger; vide: string; dotée
 describe('[niveau 4] #323 · le Plan dit ce que couvrent les revenus', () => {
   it('point 1 — la tuile et le total des tirelires disent « Couvert par les revenus », pour plan.totals.funded ; « viré » n’y paraît plus', () => {
     expect(source).toMatch(/\{money\(plan\.totals\.funded\)\}<\/div><div class="k">Couvert par les revenus<\/div>/);
-    expect(source).toMatch(/<div class="label">Couvert par les revenus<\/div><div class="num">\{money\(plan\.totals\.funded\)\}<\/div>/);
+    // Le total des tirelires est passé en tête, avec son nom (#1029).
+    expect(source).toContain('· couvert par les revenus ${money(plan.totals.funded)}');
     expect(source).not.toMatch(/viré/i);
   });
 
   it('point 2 — sans ligne de tirelire, une phrase remplace la carte', () => {
-    expect(source).toMatch(/<h2>Tirelires<\/h2>\s*\{#if plan\.lines\.length === 0\}\s*<p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur\.<\/p>\s*\{:else\}\s*<div class="card">/);
+    expect(source).toMatch(/<h2>Tirelires<\/h2>\s*\{#if plan\.lines\.length === 0\}\s*<p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur\.<\/p>\s*\{:else\}\s*\{@render section\(chiffres\.tirelires,/);
   });
 
   it('point 3 — la phrase ajoutée vouvoie', () => {

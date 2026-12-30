@@ -12,8 +12,12 @@
 {#if lus.buffers.length}
   <h2>L’année des charges qui ont un matelas</h2>
   <div class="card" data-annee-matelas>
+    <div class="row ensemble"><div class="label">Ensemble</div><div class="num">{money(lus.year.total)}</div></div>
     <div class="row"><div class="label">Charges</div><div class="num">{money(lus.year.charges)}</div></div>
     <div class="row"><div class="label">Matelas{#if lus.buffers.some((b) => b.stopped)}<span class="sub">une part arrêtée n’y met rien</span>{/if}</div><div class="num">{money(lus.year.buffer)}</div></div>
-    <div class="row total"><div class="label">Ensemble</div><div class="num">{money(lus.year.total)}</div></div>
   </div>
 {/if}
+
+<style>
+  .ensemble { font-weight: 600; }
+</style>
