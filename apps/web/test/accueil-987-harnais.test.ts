@@ -45,7 +45,9 @@ const ditLAccueil = (selecteur: string) =>
 
 /** Ce que « Où j'en suis » dit, sous le titre « Comptes » ou « Tirelires » : ses lignes au solde connu. */
 function ditOuJEnSuis(titre: 'Comptes' | 'Tirelires') {
-  const carte = tous('main h3').find((h) => t(h) === titre)?.nextElementSibling;
+  // Une liste longue se replie sous son chiffre (#1030) : ses lignes sont alors sous le repli.
+  const suite = tous('main h3').find((h) => t(h) === titre)?.nextElementSibling;
+  const carte = suite?.querySelector(':scope > details[data-repli]') ?? suite;
   return tous(':scope > .row', carte ?? document.createElement('div')).flatMap((r) => {
     const label = r.querySelector('.label')!;
     const subs = tous(':scope > .sub', label).map((s) => t(s));

@@ -1,6 +1,6 @@
 <!--
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
-  cours, ou l'une des trois suivantes —, le solde réel et le solde prévu des comptes et des tirelires,
+  cours, ou l'une des trois suivantes —, chaque liste sous son chiffre, repliée quand elle est longue (D110, #1030) : le solde réel et le solde prévu des comptes et des tirelires,
   leur manque et les virements qui le couvrent (#590), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
   date de lecture ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus, et ceux qu'une opération paie hors de la fenêtre (#951) ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
@@ -18,8 +18,10 @@
   import AttendusNonRecus from './AttendusNonRecus.svelte';
   import BilanMatelas from './BilanMatelas.svelte';
   import RemedeManque from './RemedeManque.svelte';
+  import ListeDuBloc from './rapport/ListeDuBloc.svelte';
+  import { chiffreEnMots, nombre } from './rapport/chiffre';
   import { supprimerOperations } from './suppression';
-  import { alive, applyMatch, resumeOccurrenceOnce, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, reviewSeasons, type ForecastMovement, type Operation } from '@tirelire/core';
+  import { alive, applyMatch, resumeOccurrenceOnce, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, reviewSeasons, situationFigures, ORDER_STATES, type BalanceFigure, type ForecastMovement, type ListFigure, type OrderState, type Operation } from '@tirelire/core';
 
   const periodes = $derived(bilanPeriods(app.ledger, app.asOf));
   let choisie = $state<string | undefined>(undefined);
@@ -32,6 +34,21 @@
   /** L'avancement des objectifs (#475, point 4) : à la date de lecture, quelle que soit la période choisie. */
   const objectifs = $derived(readGoalProgress(app.ledger, app.asOf));
   const ordres = $derived(situation.plan.transfers.filter((t) => t.occurrences?.length));
+
+  /* Le chiffre de chaque liste, lu au cœur (D110, D89). */
+  const chiffres = $derived(situationFigures(situation, objectifs?.status === 'read' ? objectifs.values.goals : null, saisons));
+  /** Les replis ouverts : fermés à l'arrivée, gardés tant que la lecture reste à l'écran (#1030, point 7). */
+  let ouverts = $state({ comptes: false, tirelires: false, objectifs: false, saisons: false, horsFenetre: false, aConfirmer: false, ordres: false });
+  const soldes = (f: BalanceFigure, noms: readonly [string, string]) => `${chiffreEnMots(f, noms)}${f.short ? ` · ${f.short} en manque` : ''}`;
+  const ETATS: Record<OrderState, readonly [string, string]> = {
+    matched: ['rapprochée', 'rapprochées'],
+    awaited: ['attendue', 'attendues'],
+    toConfirm: ['à confirmer', 'à confirmer'],
+    outsideWindow: ['arrivée hors de la fenêtre', 'arrivées hors de la fenêtre'],
+    missing: ['non reçue', 'non reçues'],
+  };
+  const etats = $derived(ORDER_STATES.filter((e) => chiffres.standingOrders.byState[e]).map((e) => nombre(chiffres.standingOrders.byState[e], ETATS[e])).join(', '));
+  const lu = (figure: ListFigure) => ({ figure, options: {}, values: {} });
 
   /*
    * Le solde prévu (D52, D88) : un chiffre par compte et par tirelire, et, sur demande seulement, ce
@@ -106,9 +123,6 @@
 </div>
 
 <h2>Soldes prévus au {shortDate(f.period.end)}</h2>
-<p class="muted small">
-  Le solde au {shortDate(f.today)}, plus les opérations saisies et les opérations prévues par les flux enregistrés, jusqu’à la fin de la période. Un virement proposé mais pas enregistré ne compte pas. Une opération prévue se corrige ou se masque depuis le détail.
-</p>
 {#snippet mouvements(liste: ForecastMovement[], contexte: string)}
   <div class="orders">
     {#each liste as m, i (i)}
@@ -153,6 +167,8 @@
 {/snippet}
 <h3>Comptes</h3>
 <div class="card">
+  <ListeDuBloc bloc={lu(chiffres.accounts)} noms={['compte', 'comptes']} texte={soldes(chiffres.accounts, ['compte', 'comptes'])} bind:ouvert={ouverts.comptes}
+    explication="Le solde au {shortDate(f.today)}, plus les opérations saisies et les opérations prévues par les flux enregistrés, jusqu’à la fin de la période. Un virement proposé mais pas enregistré ne compte pas. Une opération prévue se corrige ou se masque depuis le détail.">
   {#each f.accounts as a (a.id)}
     {@const cle = `compte:${a.id}`}
     <div class="row">
@@ -199,10 +215,12 @@
       {/if}
     {/if}
   {/each}
+  </ListeDuBloc>
 </div>
 {#if f.tirelires.length}
 <h3>Tirelires</h3>
 <div class="card">
+  <ListeDuBloc bloc={lu(chiffres.tirelires)} noms={['tirelire', 'tirelires']} texte={soldes(chiffres.tirelires, ['tirelire', 'tirelires'])} bind:ouvert={ouverts.tirelires}>
   {#each f.tirelires as t (t.id)}
     {@const cle = `tirelire:${t.id}`}
     {@const besoins = besoinsDe(t.id)}
@@ -230,6 +248,7 @@
       {/if}
     {/if}
   {/each}
+  </ListeDuBloc>
 </div>
 {/if}
 
@@ -242,13 +261,14 @@
   {/if}
 {/if}
 
+{#snippet dateDesObjectifs()}<p class="muted small">Au {shortDate(app.asOf)}, quelle que soit la période choisie.</p>{/snippet}
 {#if objectifs}
   <h2>Objectifs</h2>
-  <p class="muted small">Au {shortDate(app.asOf)}, quelle que soit la période choisie.</p>
   <div class="card" data-objectifs>
     {#if objectifs.status === 'read'}
-      <Objectifs bloc={{ values: objectifs.values, missing: objectifs.missing, options: {} }} />
+      <Objectifs bloc={{ values: objectifs.values, missing: objectifs.missing, options: {}, figure: chiffres.goals! }} apres={dateDesObjectifs} bind:ouvert={ouverts.objectifs} />
     {:else}
+      {@render dateDesObjectifs()}
       {#each objectifs.missing as m (m.needId)}<p class="small" style="margin:4px 0;overflow-wrap:anywhere">{m.message}</p>{/each}
     {/if}
   </div>
@@ -259,6 +279,7 @@
 {#if saisons.length}
   <h2>Revenus saisonniers</h2>
   <div class="card">
+    <ListeDuBloc bloc={lu(chiffres.seasons)} noms={['revenu saisonnier', 'revenus saisonniers']} texte="{chiffreEnMots(chiffres.seasons, ['revenu saisonnier', 'revenus saisonniers'])} reçus" bind:ouvert={ouverts.saisons}>
     {#each saisons as x (x.flowId)}
       <div class="row" style="border-bottom:0" data-saison={x.flowId}>
         <div class="label">
@@ -269,15 +290,17 @@
       </div>
       <div style="padding-bottom:10px"><BarreVersMontant nom="{x.name}, {x.season.label} : {money(x.received)} reçus sur {money(x.declared)}" montant={x.received} sur={x.declared} /></div>
     {/each}
+    </ListeDuBloc>
   </div>
 {/if}
 
-<AttendusNonRecus missing={situation.missing} />
+<AttendusNonRecus missing={situation.missing} figure={chiffres.missing} />
 
 {#if situation.outsideWindow.length}
   <!-- Hors de la fenêtre (#951) : ni non reçu, ni à confirmer ; le message et le geste viennent du cœur. -->
   <h2>Attendus, arrivés hors de la fenêtre</h2>
   <div class="card">
+    <ListeDuBloc bloc={lu(chiffres.outsideWindow)} noms={['attendu hors de la fenêtre', 'attendus hors de la fenêtre']} bind:ouvert={ouverts.horsFenetre}>
     {#each situation.outsideWindow as m (`${m.flowId}|${m.expectedDate}`)}
       <div class="row" data-hors-fenetre="{m.flowId}|{m.expectedDate}">
         <div class="label" style="flex-basis:100%">{m.message}</div>
@@ -288,14 +311,16 @@
         {/each}
       </div>
     {/each}
+    </ListeDuBloc>
   </div>
 {/if}
 
 {#if situation.toConfirm.length}
   <!-- À confirmer (#836) : la fenêtre est close, et la seule proposition tient lieu de paiement tant qu'on n'a pas répondu. -->
   <h2>Attendus, à confirmer</h2>
-  <p class="muted small">Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.</p>
   <div class="card">
+    {#snippet ceQueConfirmerEcrit()}<p class="muted small">Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.</p>{/snippet}
+    <ListeDuBloc bloc={lu(chiffres.toConfirm)} noms={['attendu à confirmer', 'attendus à confirmer']} apres={ceQueConfirmerEcrit} bind:ouvert={ouverts.aConfirmer}>
     {#each situation.toConfirm as m (`${m.flowId}|${m.expectedDate}`)}
       <div class="row" data-a-confirmer="{m.flowId}|{m.expectedDate}">
         <div class="label">{m.name}<span class="sub">attendu le {shortDate(m.expectedDate)}, fenêtre close le {shortDate(m.windowEnd)} · à confirmer</span></div>
@@ -309,12 +334,17 @@
         </div>
       {/each}
     {/each}
+    </ListeDuBloc>
   </div>
 {/if}
 
 {#if ordres.length}
   <h2>Ordres permanents</h2>
-  <p class="muted small">Chaque occurrence des ordres vers un compte suivi, dans la période : rapprochée d’une opération du relevé, attendue, ou attendue et non reçue ; une opération peut aussi être arrivée hors de la fenêtre.{#if ordres.some((t) => (t.occurrences ?? []).some((o) => o.status === 'aConfirmer'))} Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.{/if}</p>
+  {#snippet ceQueConfirmerEcritDUnOrdre()}
+    {#if chiffres.standingOrders.byState.toConfirm}<p class="muted small">Confirmer rapproche l’opération proposée de celle qui était prévue, et la compte à sa place.</p>{/if}
+  {/snippet}
+  <ListeDuBloc bloc={lu(chiffres.standingOrders)} noms={['occurrence', 'occurrences']} texte="{nombre(chiffres.standingOrders.count, ['occurrence', 'occurrences'])} · {etats}" apres={ceQueConfirmerEcritDUnOrdre} bind:ouvert={ouverts.ordres}
+    explication="Chaque occurrence des ordres vers un compte suivi, dans la période : rapprochée d’une opération du relevé, attendue, ou attendue et non reçue ; une opération peut aussi être arrivée hors de la fenêtre.">
   {#each ordres as t (t.accountId)}
     <div class="card" data-ordres-compte={t.accountId}>
       <div class="row"><div class="label"><strong>{t.accountName}</strong></div></div>
@@ -353,4 +383,5 @@
       {/each}
     </div>
   {/each}
+  </ListeDuBloc>
 {/if}

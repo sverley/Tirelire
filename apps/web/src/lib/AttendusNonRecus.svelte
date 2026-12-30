@@ -8,13 +8,17 @@
   lignes ne se gardent que dans ce composant, et ce qu'elles disent se lit sur le grand livre.
 -->
 <script lang="ts">
-  import { applyMatch, correctionRemovalIds, hidePlannedOperation, isChargeFlow, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
+  import { applyMatch, correctionRemovalIds, hidePlannedOperation, isChargeFlow, occurrenceAnswer, offeredOperations, plannedCorrection, plannedCorrectionStart, resumeOccurrence, undoOccurrence, type ListFigure, type MissingFlowAlert, type OccurrenceAnswer, type OfferedOperation, type Patch } from '@tirelire/core';
   import { app } from './state.svelte';
   import { centsToInput, inputToCents, money, moneyClass, shortDate } from './format';
   import { revealed } from './actions';
   import { supprimerOperations } from './suppression';
+  import ListeDuBloc from './rapport/ListeDuBloc.svelte';
+  import { chiffreEnMots } from './rapport/chiffre';
 
-  let { missing }: { missing: MissingFlowAlert[] } = $props();
+  /** `figure` compte les attendus qui restent non reçus, lus au cœur (#1030). */
+  let { missing, figure }: { missing: MissingFlowAlert[]; figure: ListFigure } = $props();
+  let ouvert = $state(false);
 
   /** Le nombre d'opérations offertes montrées d'abord (point 3). */
   const PREMIERES = 5;
@@ -106,6 +110,7 @@
 {#if lignes.length}
   <h2>Attendus, non reçus</h2>
   <div class="card" class:warn={missing.length > 0}>
+    <ListeDuBloc bloc={{ figure: { ...figure, lines: lignes.length }, options: {}, values: {} }} noms={['attendu', 'attendus']} texte={chiffreEnMots(figure, ['attendu non reçu', 'attendus non reçus'])} bind:ouvert>
     {#each lignes as { m, cle, reponse } (cle)}
       {@const options = offertes.get(cle) ?? []}
       <div class="row" data-attendu={cle}>
@@ -163,5 +168,6 @@
         </form>
       {:else if erreur?.cle === cle}<div class="err">{erreur.message}</div>{/if}
     {/each}
+    </ListeDuBloc>
   </div>
 {/if}

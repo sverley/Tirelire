@@ -41,7 +41,8 @@ function soldesPrevus(): { comptes: Ligne[]; tirelires: Ligne[] } | null {
   const lire = (titre: string) => {
     let el = h2.nextElementSibling;
     while (el && !(el.tagName === 'H3' && t(el) === titre)) el = el.nextElementSibling;
-    const carte = el?.nextElementSibling;
+    // Une liste longue se replie sous son chiffre (#1030) : ses lignes sont alors sous le repli.
+    const carte = el?.nextElementSibling?.querySelector(':scope > details[data-repli]') ?? el?.nextElementSibling;
     const out: Ligne[] = [];
     for (const enfant of carte ? [...carte.children] : []) {
       if (enfant.classList.contains('row')) {
@@ -68,7 +69,8 @@ function soldesPrevus(): { comptes: Ligne[]; tirelires: Ligne[] } | null {
 async function deplier(nom: string): Promise<boolean> {
   const h2 = tous('main h2').find((h) => /^Soldes prévus/.test(t(h)));
   for (let el = h2?.nextElementSibling ?? null; el; el = el.nextElementSibling) {
-    for (const r of tous(':scope > .row', el)) {
+    // Une liste longue se replie sous son chiffre (#1030) : ses lignes sont alors sous le repli.
+    for (const r of tous(':scope > .row', el.querySelector(':scope > details[data-repli]') ?? el)) {
       if (t(r.querySelector('.label')?.firstChild as Element | null) !== nom) continue;
       const b = r.nextElementSibling?.querySelector<HTMLButtonElement>('button');
       if (!b) return false;
