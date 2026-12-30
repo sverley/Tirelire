@@ -1,4 +1,6 @@
 /**
+ * Harnais d'audit de #1044 (4/4), dans le navigateur.
+ *
  * #1044, dans le navigateur (C9) : les courbes d'« Où j'en suis », détails ouverts, sur un téléphone (point 12), et le
  * contraste de leurs deux traits et du repère (point 11), sur l'exemple et sur le fichier inventé.
  */
@@ -59,7 +61,7 @@ function mesurerLesTraces() {
   return { pales: [...new Set(pales)], recouvertes, traces: document.querySelectorAll('main [data-graphique]').length };
 }
 
-describe.skipIf(!navigateur)('[niveau 4] C9 · #1044 · les courbes sur un téléphone (points 11 et 12)', () => {
+describe.skipIf(!navigateur)('[niveau 3] C9 · #1044 · les courbes sur un téléphone (points 11 et 12)', () => {
   let serveur: PreviewServer;
   let chrome: Browser;
   const sortie = mkdtempSync(join(tmpdir(), 'tirelire-1044-'));

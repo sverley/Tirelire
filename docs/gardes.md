@@ -871,6 +871,10 @@ Chemins : `packages/core/src/**`, `packages/core/bin/commandes.ts`, `apps/web/sr
   le retenu, le montant, la date et le manque de chaque échéance, en chiffres et en barre, dans le rapport et dans « Où j'en suis », et le besoin que l'accueil
   montre pour chaque tirelire, sont ceux que rendent ces commandes sur le même fichier, à la même date (D89, D104, #1043).
   Témoin rouge : « témoin rouge · une commande dont une échéance retient un centime de plus que l’écran »
+- **Harnais** · `apps/web/test/soldes-dans-le-temps-1044-harnais.test.ts` — « [niveau 1] I12 · #1044 · la courbe d’un solde est celle de la commande situation » :
+  les courbes des détails d’« Où j’en suis », leurs chiffres en texte et les points qu’elles dessinent, réels puis prévus, sont ceux que rend
+  la commande `situation` sur le même fichier, à la même date, pour chaque période ; ni l’écran ni la commande n’écrivent (D89, I10, #1044).
+  Témoin rouge : « témoin rouge · une commande dont un point prévu a un centime de plus que la courbe »
 - **Vérification manuelle** · `VM-I12-ligne-de-commande` — Pour un geste ou une lecture d'écran que
   la PR ajoute ou change : le refaire par la ligne de commande sur une copie du même fichier, à la
   même date de lecture, et constater le même résultat ; relire que la PR n'ajoute à l'interface aucun

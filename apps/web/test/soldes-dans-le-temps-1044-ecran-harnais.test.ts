@@ -1,5 +1,7 @@
 // @vitest-environment jsdom
 /**
+ * Harnais d'audit de #1044 (3/4) — à l'écran.
+ *
  * #1044, sur l'application montée sans navigateur : la courbe du détail d'un compte et d'une tirelire d'« Où j'en suis »,
  * ses chiffres en texte et son nom (points 2, 5 à 8, 11, 13 à 16). Le fichier inventé du point 14 (D84).
  */
@@ -32,7 +34,7 @@ beforeEach(async () => {
   await ouvrirLApplication();
 });
 
-describe('[niveau 4] #1044 · « Où j’en suis »', () => {
+describe('[niveau 2] #1044 · « Où j’en suis »', () => {
   it('points 2, 4, 5, 7, 8, 11 : à chaque période, les tracés, les phrases et le nom sont ceux du cœur, sans rien écrire', async () => {
     await poser(dansLeTemps());
     const avant = JSON.stringify(projet());
