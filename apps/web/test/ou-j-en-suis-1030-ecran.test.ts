@@ -27,7 +27,7 @@ const chiffres = () => {
 
 describe('[niveau 4] #1030 · le chiffre d’abord', () => {
   it('[niveau 4] points 2, 3, 6 et 9 — sur l’exemple : les comptes se montrent, les tirelires se replient, l’explication est repliée', async () => {
-    await ouvrir(exampleLedger(app?.asOf ?? '2026-12-28'));
+    await ouvrir(exampleLedger());
     const f = chiffres();
     const comptes = section('Comptes');
     expect(comptes.firstElementChild!.matches('[data-chiffre]')).toBe(true);
@@ -42,7 +42,7 @@ describe('[niveau 4] #1030 · le chiffre d’abord', () => {
   });
 
   it('[niveau 4] points 3 et 9 — une liste d’une ligne n’a pas de chiffre : la ligne, puis la phrase, puis l’explication', async () => {
-    await ouvrir(exampleLedger('2026-12-28'));
+    await ouvrir(exampleLedger());
     expect(readBuffers(app.ledger, app.asOf).figure.count).toBe(1);
     const matelas = section('Matelas');
     expect(matelas.querySelector('[data-chiffre]')).toBeNull();
