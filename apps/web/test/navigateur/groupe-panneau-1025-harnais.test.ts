@@ -1,13 +1,14 @@
 /**
- * Tests du codeur de #1025, point 9 (C9, D54, D55) : un groupe d'opérations semblables ouvert, à 320, 375 et 1 280 px, sur
- * l'exemple. Ce qu'il fait se vérifie sans navigateur (`groupe-panneau-1025.test.ts`).
+ * Harnais d'audit de #1025, point 9 (C9, D54, D55) : un groupe d'opérations semblables ouvert, à 320, 375 et 1 280 px, sur
+ * l'exemple. Test du codeur, repris et complété par l'auditeur. Ce qu'il fait se vérifie sans navigateur
+ * (`groupe-panneau-1025-harnais.test.ts`).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { allerÀ, navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
 
 const pause = (ms = 300) => new Promise((r) => setTimeout(r, ms));
 
-describe.skipIf(!navigateur)('[niveau 4] #1025 · 9. un groupe ouvert, et son panneau', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1025 · 9 · C9. un groupe ouvert, et son panneau', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());
@@ -46,7 +47,7 @@ describe.skipIf(!navigateur)('[niveau 4] #1025 · 9. un groupe ouvert, et son pa
         const p = boite(document.querySelector('.panneau-selection')!);
         const corps = document.querySelector('.panneau-corps')!;
         const siennes = [...document.querySelectorAll('main .ligne-groupe, main [data-operation].du-groupe')];
-        const cibles = [...document.querySelectorAll('main .ligne-groupe, main .du-groupe label.cocher, main .du-groupe > button.label')];
+        const cibles = [...document.querySelectorAll('main .ligne-groupe, main .du-groupe label.cocher, main .du-groupe > button.label, main form.plusieurs label.check, main form.plusieurs button, main form.plusieurs select')];
         const recouverts = [...siennes, ...document.querySelectorAll('.panneau-selection .row')].filter((r) => {
           const texte = r.querySelector('button.label strong') ?? r.querySelector('.label strong') ?? r.querySelector('.label');
           const [l, n] = [texte, r.querySelector('.num')].map((e) => {
@@ -66,7 +67,9 @@ describe.skipIf(!navigateur)('[niveau 4] #1025 · 9. un groupe ouvert, et son pa
           hauteurs: [...document.querySelectorAll('main [data-operation].du-groupe')].map((r) => boite(r).height),
         };
       });
-      expect(m).toMatchObject({ deborde: 0, corpsDeborde: 0, dehors: false, recouverts: 0, petites: 0, cibles: 5 });
+      expect(m).toMatchObject({ deborde: 0, corpsDeborde: 0, dehors: false, recouverts: 0, petites: 0 });
+      // La ligne du groupe et, pour chacune de ses deux, la case et le libellé, plus le panneau : ses choix, sa case, ses boutons.
+      expect(m.cibles).toBeGreaterThanOrEqual(5 + 6);
       for (const h of m.hauteurs) expect(h).toBeLessThanOrEqual(ligneAuPlus);
       // Chacune de ses lignes s'amène, en défilant, tout entière au-dessus du panneau ; elle s'y décoche et s'y recoche.
       for (const i of [1, 0]) {

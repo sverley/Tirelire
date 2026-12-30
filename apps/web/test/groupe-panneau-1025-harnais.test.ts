@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #1025 : ouvrir un groupe d'opérations semblables, c'est sélectionner ses non traitées. Sur l'exemple et
- * son groupe « CARTE PHARMACIE » ; des données inventées pour ce qu'il ne montre pas (point 11, D108).
+ * Harnais d'audit de #1025 : ouvrir un groupe d'opérations semblables, c'est sélectionner ses non traitées. Tests du codeur,
+ * repris et complétés par l'auditeur. Sur l'exemple et son groupe « CARTE PHARMACIE » ; des données inventées pour ce qu'il
+ * ne montre pas (point 11, D108). La mise en page (point 9) est dans `navigateur/groupe-panneau-1025-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -72,7 +73,7 @@ function invente(): Ledger {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('[niveau 4] #1025 · 1 et 2. ouvrir un groupe, c’est sélectionner', () => {
+describe('[niveau 2] #1025 · 1 et 2. ouvrir un groupe, c’est sélectionner', () => {
   it('sa ligne frappée montre ses opérations cochées et le panneau de plusieurs ; frappée de nouveau, tout se referme', async () => {
     await ouvrir();
     const dite = t(groupe());
@@ -159,7 +160,7 @@ describe('[niveau 4] #1025 · 1 et 2. ouvrir un groupe, c’est sélectionner', 
   });
 });
 
-describe('[niveau 4] #1025 · 3. la catégorie proposée', () => {
+describe('[niveau 2] #1025 · 3. la catégorie proposée', () => {
   it('le champ s’ouvre sur elle et l’aperçu se lit ; choisir autre chose, décocher ou recocher ne changent ni la ligne ni le champ', async () => {
     await ouvrir(troisPharmacies());
     await presser(groupe());
@@ -208,10 +209,19 @@ describe('[niveau 4] #1025 · 3. la catégorie proposée', () => {
     await cocher(lignes(EPICERIE)[0]!);
     expect([nomDuPanneau(), categorie().value]).toEqual(['2 opérations sélectionnées', '']);
   });
+
+  it('ni quand le panneau d’une seule du groupe s’intercale : il se rouvre vide sur une sélection mêlée', async () => {
+    await ouvrir(troisPharmacies());
+    await presser(groupe());
+    await saisir(categorie(), [...categorie().options].find((o) => t(o) === 'Courses')!.value);
+    await frapper(lignes(PHARMACIE)[0]!);
+    await cocher(lignes(EPICERIE)[0]!);
+    expect([nomDuPanneau(), categorie().value, proposee()]).toEqual(['2 opérations sélectionnées', '', null]);
+  });
 });
 
-describe('[niveau 4] #1025 · 4, 5 et 6. le geste, et son automatisme', () => {
-  it('sur l’exemple : 2 gestes, 3 avec une autre catégorie, un de plus avec la case ; le groupe a disparu et le message est celui du panneau', async () => {
+describe('[niveau 2] #1025 · 4, 5 et 6. le geste, et son automatisme', () => {
+  it('[niveau 1] I6 · sur l’exemple : 2 gestes, 3 avec une autre catégorie, un de plus avec la case ; le groupe a disparu et le message est celui du panneau', async () => {
     for (const autre of [false, true])
       for (const garder of [false, true]) {
         await ouvrir();
@@ -289,7 +299,7 @@ describe('[niveau 4] #1025 · 4, 5 et 6. le geste, et son automatisme', () => {
     expect([laCase(), panneau().querySelector('.phrase-automatisme')]).toEqual([undefined, null]);
   });
 
-  it('des données changées depuis l’aperçu, qui changent aussi la proposition : rien ne s’écrit, le message se lit et la catégorie reste', async () => {
+  it('[niveau 0] des données changées depuis l’aperçu, qui changent aussi la proposition : rien ne s’écrit, le message se lit et la catégorie reste', async () => {
     await ouvrir();
     await presser(groupe());
     const [premiere] = lesIds();
@@ -304,7 +314,7 @@ describe('[niveau 4] #1025 · 4, 5 et 6. le geste, et son automatisme', () => {
   });
 });
 
-describe('[niveau 4] #1025 · 7 et 8. I10 et I12', () => {
+describe('[niveau 0] #1025 · 7 et 8. I10 et I12', () => {
   it('ouvrir, refermer, décocher, recocher, lire, cocher la case : le fichier est le même, ligne pour ligne', async () => {
     await ouvrir(troisPharmacies());
     const avant = fichier();
@@ -333,6 +343,7 @@ describe('[niveau 4] #1025 · 7 et 8. I10 et I12', () => {
       await presser(groupe());
       expect(ids(lignes(PHARMACIE))).toEqual(g.operations.map((o: { operationId: string }) => o.operationId));
       expect(t(groupe())).toContain(`${g.count} opérations semblables`);
+      expect(t(groupe().querySelector('.num'))).toBe(t({ textContent: money(g.total) } as Element));
       expect(categorie().value).toBe(g.proposedCategory.categoryId);
       const [retiree, ...gardees] = ids(lignes(PHARMACIE));
       await cocher(lignes(PHARMACIE)[0]!);
