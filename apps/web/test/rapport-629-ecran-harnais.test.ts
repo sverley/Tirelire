@@ -62,7 +62,7 @@ describe('[niveau 2] #629 · ouvrir (points 1 et 2)', () => {
     await poser(tousLesBlocs());
     await ouvrir();
     const r = readReport(app.ledger, GENERAL, JOUR);
-    expect(h1()).toBe(`${r.actions} points à faire`);
+    expect(h1()).toBe(`${r.headline.toDo} points à faire, ${r.headline.toAdjust} à ajuster`);
     expect(tous('main .points button').map(t)).toEqual(r.headline.blocks.map((b) => `${b.name} ${b.actions}`));
     await presser(tous('main .points button')[1]!);
     expect((document.activeElement as HTMLElement).dataset['bloc']).toBe(r.headline.blocks[1]!.block);
@@ -108,7 +108,7 @@ describe('[niveau 2] #629 · lire (points 3 à 6, 15)', () => {
     expect(blocs()).toEqual(REPORT_BLOCKS.map((d) => d.id));
     expect(tous('main [data-bloc]').every((x) => x.dataset['statut'] === 'read')).toBe(true);
     expect(tous('main h1, main h2, main h3').map((x) => `${x.tagName} ${t(x)}`).slice(1)).toEqual(
-      REPORT_BLOCKS.flatMap((d, i) => [...(d.part !== REPORT_BLOCKS[i - 1]?.part ? [`H2 ${{ bank: 'À la banque', accounts: 'Ce que disent les comptes', toAdjust: 'À ajuster' }[d.part]}`] : []), `H3 ${d.name}`]),
+      REPORT_BLOCKS.flatMap((d, i) => [...(d.part !== REPORT_BLOCKS[i - 1]?.part ? [`H2 ${{ observed: 'Ce qui se constate', toDo: 'À faire', toAdjust: 'À ajuster' }[d.part]}`] : []), `H3 ${d.name}`]),
     );
   });
   it('un autre patron : ordre changé, bloc retiré, bloc répété avec une autre durée, bloc inconnu laissé de côté', async () => {
@@ -118,7 +118,7 @@ describe('[niveau 2] #629 · lire (points 3 à 6, 15)', () => {
     await presser(tous('[data-bilan-affiche]')[0]!);
     await presser(tous('[data-patron="a"]')[0]!);
     expect(blocs()).toEqual(['missingFlows', 'durationTotals', 'incomeSplit', 'durationTotals']);
-    expect(tous('main h2').map(t)).toEqual(['Ce que disent les comptes', 'À la banque', 'Ce que disent les comptes', 'Laissé de côté']);
+    expect(tous('main h2').map(t)).toEqual(['À faire', 'Ce qui se constate', 'Laissé de côté']);
     expect(tous('[data-duree-lue]').map(t).map((x) => x.split(' · ')[1])).toEqual(['3 périodes, celle en cours comprise', 'tout l’historique']);
     expect(t(tous('[data-laisse-de-cote]')[0])).toContain('« demain »');
   });

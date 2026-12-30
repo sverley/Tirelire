@@ -3863,6 +3863,7 @@ un bloc ne demande pas de code ; un bloc nouveau en demande, à un seul endroit.
   qui restent où ils sont (I10).
 - **Un bloc dit quelque chose, ou ne paraît pas.** Celui qui ne peut pas conclure le dit, avec ce qui lui
   manque.
+- **Trois parties** (#1028). Chaque bloc du catalogue appartient à une partie, et à une seule : « Ce qui se constate », ce qui se lit sans rien demander ; « À faire », ce qui demande un geste à la banque ou dans l'application, sans changer le budget ; « À ajuster », ce que le réel propose de changer au budget (D96). Un bloc qui constate ne porte aucun point ; un point à faire et un point à ajuster se comptent à part, jamais en un seul nombre. La partie est du catalogue, pas du modèle : le fichier n'en garde rien, et un modèle garde l'ordre de ses blocs.
 - **Un modèle livré ne porte rien d'un projet** : aucun nom, aucun identifiant. Le sien n'est jamais
   réemployé. Un bloc, une option ou un genre de périmètre que la version ne connaît pas se nomment et se
   laissent de côté (C8).
