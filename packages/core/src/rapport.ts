@@ -18,6 +18,7 @@ import { detectSeries } from './flux-depuis-operations.js';
 import { maxDate, shortDate } from './dates.js';
 import { isOnce } from './depense-unique.js';
 import { formatCents } from './money.js';
+import { dueDateShortfalls } from './shortfall.js';
 import { alive, needActive, needName, realizedOccurrence, standingOrderTarget, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import { flowPartsReader, scopeOf, SCOPE_KINDS, type FlowPart, type Scope, type ScopeElements, type ScopeKind } from './perimetre.js';
 import { budgetPeriodContaining, nextOccurrence, nextPeriod, type Period } from './periods.js';
@@ -447,8 +448,18 @@ export interface UpcomingDueDate {
   tirelireName: string;
   dueDate: ISODate;
   amount: Cents;
-  /** Ce que le Plan dit que le besoin retient ; nul s'il n'a pas de ligne dans la période en cours. */
-  held: Cents | null;
+  /** Ce que la tirelire retient pour lui à la date de lecture, comme pour un objectif (`heldToday`). */
+  held: Cents;
+  /** Ce qui manquera à sa date (D88), tel que « À ajuster » l'annonce ; zéro quand le solde prévu y suffit. */
+  shortfall: Cents;
+}
+
+/** Ce que la tirelire d'un besoin retient pour lui à la date de lecture : son solde réel, partagé entre ses besoins en vigueur (D29). */
+function heldToday(c: Context, n: Need): Cents {
+  const idx = c.idx();
+  const tirelire = idx.tireliresById.get(n.tirelireId)!;
+  const actifs = (idx.needsByTirelire.get(tirelire.id) ?? []).filter((x) => needActive(x, c.today));
+  return needSnapshots(tirelire, actifs, tirelireBalance(tirelire, idx, c.today), c.period, idx.startDay).find((x) => x.needId === n.id)?.held ?? 0;
 }
 
 /**
@@ -456,20 +467,33 @@ export interface UpcomingDueDate {
  * version suivante porte la date : c'est elle qui se lit, avec ce que retient celle qui la précède.
  */
 function upcomingDueDates(c: Context): Reading<{ dueDates: UpcomingDueDate[] }> | undefined {
+  const lines = dueDateLines(c);
+  return lines.length ? read({ dueDates: lines.map((x) => x.dueDate) }) : undefined;
+}
+
+/** Les mêmes, chacune avec le besoin en vigueur dont elle dit le retenu : le sien, ou la version qui le précède. */
+function dueDateLines(c: Context): Array<{ dueDate: UpcomingDueDate; currentId: Id }> {
   const { ledger, today, scope } = c;
   const { tireliresById } = c.idx();
   const besoins = alive(ledger.needs).filter((n) => n.kind === 'dueDate' && !!n.periodicity && tireliresById.has(n.tirelireId) && (!scope || scope.tirelire(n.tirelireId)));
-  const held = new Map(c.plan().lines.map((l) => [l.needId, l.held]));
-  const dueDates = besoins.flatMap((n): UpcomingDueDate[] => {
+  if (!besoins.length) return [];
+  const shortfalls = new Map(dueDateShortfalls(ledger, today).map((s) => [s.needId, s.amount]));
+  const lines = besoins.flatMap((n) => {
     const tirelire = tireliresById.get(n.tirelireId)!;
     const name = needName(n, tirelire);
     const current = needActive(n, today) ? n : besoins.find((x) => needActive(x, today) && !!x.activeTo && !!n.activeFrom && x.activeTo < n.activeFrom && x.tirelireId === n.tirelireId && needName(x, tirelire) === name);
     if (!current) return [];
     const dueDate = nextOccurrence(n.periodicity!, maxDate(today, n.activeFrom ?? today));
     if (n.activeTo && dueDate > n.activeTo) return [];
-    return [{ needId: n.id, name, tirelireId: tirelire.id, tirelireName: tirelire.name, dueDate, amount: n.amount ?? 0, held: held.get(n.id) ?? held.get(current.id) ?? null }];
+    const line: UpcomingDueDate = { needId: n.id, name, tirelireId: tirelire.id, tirelireName: tirelire.name, dueDate, amount: n.amount ?? 0, held: heldToday(c, current), shortfall: shortfalls.get(n.id) ?? 0 };
+    return [{ dueDate: line, currentId: current.id }];
   });
-  return dueDates.length ? read({ dueDates: dueDates.sort((a, b) => byDate(a.dueDate, b.dueDate) || a.name.localeCompare(b.name, 'fr')) }) : undefined;
+  return lines.sort(({ dueDate: a }, { dueDate: b }) => byDate(a.dueDate, b.dueDate) || a.name.localeCompare(b.name, 'fr'));
+}
+
+/** Les prochaines échéances de tout le projet à la date de lecture : le bloc `upcomingDueDates`, que « Où j'en suis » montre aussi (#1043). Vide sans échéance. */
+export function readUpcomingDueDates(ledger: Ledger, today: ISODate): UpcomingDueDate[] {
+  return enLecture(ledger, () => dueDateLines(contextOf(ledger, today, undefined)).map((x) => x.dueDate));
 }
 
 /** L'avancement d'un besoin objectif ou d'une dépense unique (D50), à la date de lecture. */
@@ -521,7 +545,7 @@ function spentBy(c: Context, tirelireId: Id, openingDate: ISODate): Cents {
 function goalProgress(c: Context, _periods: Period[], options: ReportBlockOptions): Reading<GoalProgress> | undefined {
   const { ledger, today, scope } = c;
   const idx = c.idx();
-  const { tireliresById, startDay } = idx;
+  const { tireliresById } = idx;
   const concerned = alive(ledger.needs).filter((n) => (n.kind === 'goal' || (n.kind === 'dueDate' && isOnce(n))) && needActive(n, today) && tireliresById.has(n.tirelireId) && (!scope || scope.tirelire(n.tirelireId)));
   if (!concerned.length) return undefined;
   const missing: ReportMissing[] = [];
@@ -529,7 +553,7 @@ function goalProgress(c: Context, _periods: Period[], options: ReportBlockOption
     const tirelire = tireliresById.get(n.tirelireId)!;
     const name = needName(n, tirelire);
     const actifs = (idx.needsByTirelire.get(tirelire.id) ?? []).filter((x) => needActive(x, today));
-    const held = needSnapshots(tirelire, actifs, tirelireBalance(tirelire, idx, today), c.period, startDay).find((x) => x.needId === n.id)?.held ?? 0;
+    const held = heldToday(c, n);
     const spent = spentBy(c, tirelire.id, tirelire.openingDate);
     const counted = options.countSpent === true && actifs.length === 1 ? spent : 0;
     const target = n.amount ?? null;
@@ -562,6 +586,49 @@ export function readGoalProgress(ledger: Ledger, today: ISODate): Exclude<Readin
 function lireLesObjectifs(ledger: Ledger, today: ISODate): Exclude<Reading<GoalProgress>, { status: 'notApplicable' }> | undefined {
   const c = contextOf(ledger, today, undefined);
   return goalProgress(c, [c.period], { countSpent: false }) as ReturnType<typeof readGoalProgress>;
+}
+
+/** Ce qu'une tirelire doit contenir, par un seul de ses besoins : ce qu'il a réuni face à son montant (#1043). */
+export interface TirelireGauge {
+  needId: Id;
+  /** Le nom du besoin. */
+  name: string;
+  held: Cents;
+  /** Positif. */
+  amount: Cents;
+  /** La date d'une échéance ; absente d'un objectif. */
+  dueDate?: ISODate;
+  /** Ce qui manquera à cette date ; zéro pour un objectif. */
+  shortfall: Cents;
+  /** Le nombre des autres échéances et objectifs de la tirelire. */
+  others: number;
+}
+
+/**
+ * Pour chaque tirelire, le besoin que l'accueil montre : ses échéances en manque d'abord, puis les autres, la date la
+ * plus proche en tête, puis ses objectifs, dans leur ordre. Les valeurs sont celles des blocs `upcomingDueDates` et
+ * `goalProgress`. Absente quand aucun de ces besoins n'a de montant. Une dépense unique, que les deux blocs disent, compte une fois.
+ */
+export function readTirelireGauges(ledger: Ledger, today: ISODate): Map<Id, TirelireGauge> {
+  return enLecture(ledger, () => {
+    const c = contextOf(ledger, today, undefined);
+    const lines = dueDateLines(c);
+    const dues = lines.map((x) => x.dueDate);
+    const enDate = new Set(lines.flatMap((x) => [x.dueDate.needId, x.currentId]));
+    const goals = goalProgress(c, [c.period], { countSpent: false });
+    const all: Array<Pick<UpcomingDueDate, 'needId' | 'name' | 'tirelireId' | 'held' | 'shortfall'> & { amount: Cents | null; dueDate?: ISODate }> = [
+      ...dues.filter((d) => d.shortfall > 0),
+      ...dues.filter((d) => d.shortfall <= 0),
+      ...(goals?.status === 'read' ? goals.values.goals : []).filter((g) => !enDate.has(g.needId)).map((g) => ({ needId: g.needId, name: g.name, tirelireId: g.tirelireId, held: g.held, amount: g.target, shortfall: 0 })),
+    ];
+    const gauges = new Map<Id, TirelireGauge>();
+    for (const x of all) {
+      if (gauges.has(x.tirelireId) || !x.amount || x.amount <= 0) continue;
+      const others = all.filter((y) => y.tirelireId === x.tirelireId).length - 1;
+      gauges.set(x.tirelireId, { needId: x.needId, name: x.name, held: x.held, amount: x.amount, ...(x.dueDate ? { dueDate: x.dueDate } : {}), shortfall: x.shortfall, others });
+    }
+    return gauges;
+  });
 }
 
 /** La première période suivante au début de laquelle les dotations déclarées du besoin auront comblé `remaining` (D29, D96). */
@@ -915,7 +982,7 @@ export const REPORT_BLOCKS = [
     id: 'upcomingDueDates',
     part: 'observed',
     name: 'Prochaines échéances',
-    reads: 'La prochaine date de chaque besoin à échéance, son montant, et ce que le Plan dit qu’il retient.',
+    reads: 'La prochaine date de chaque besoin à échéance, son montant, ce que sa tirelire retient pour lui à la date de lecture et ce qui manquera à cette date.',
     shownWhen: 'Un besoin à échéance en vigueur a une date à venir.',
     options: {},
     acceptsScope: true,

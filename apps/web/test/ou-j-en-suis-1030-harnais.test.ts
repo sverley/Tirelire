@@ -43,7 +43,7 @@ const ETATS: [string, string, string][] = [
 const n = (x: number, un: string, plusieurs: string) => `${x} ${x > 1 ? plusieurs : un}`;
 
 /** La figure de la commande que chaque liste de l'écran montre. */
-const CLE: Record<string, string> = { Comptes: 'accounts', Tirelires: 'tirelires', Objectifs: 'goals', Matelas: 'matelas', 'Revenus saisonniers': 'seasons', 'Attendus, non reçus': 'missing', 'Attendus, arrivés hors de la fenêtre': 'outsideWindow', 'Attendus, à confirmer': 'toConfirm', 'Ordres permanents': 'standingOrders' };
+const CLE: Record<string, string> = { Comptes: 'accounts', Tirelires: 'tirelires', 'Prochaines échéances': 'dueDates', Objectifs: 'goals', Matelas: 'matelas', 'Revenus saisonniers': 'seasons', 'Attendus, non reçus': 'missing', 'Attendus, arrivés hors de la fenêtre': 'outsideWindow', 'Attendus, à confirmer': 'toConfirm', 'Ordres permanents': 'standingOrders' };
 
 /** Les chiffres de la commande, en mots, comme le besoin les écrit (points 2 et 3). */
 function attendus(f: Record<string, Chiffre>): Record<string, string> {
@@ -52,6 +52,7 @@ function attendus(f: Record<string, Chiffre>): Record<string, string> {
   return {
     Comptes: dit(f['accounts']!, 'compte', 'comptes'),
     Tirelires: dit(f['tirelires']!, 'tirelire', 'tirelires'),
+    'Prochaines échéances': dit(f['dueDates']!, 'échéance', 'échéances'),
     Objectifs: dit(f['goals']!, 'objectif', 'objectifs'),
     Matelas: dit(f['matelas']!, 'matelas', 'matelas'),
     'Revenus saisonniers': `${dit(f['seasons']!, 'revenu saisonnier', 'revenus saisonniers')} reçus`,
@@ -85,7 +86,7 @@ function memesChiffres(figures: Record<string, Chiffre>): void {
   const voulu = attendus(figures);
   // Une liste d'une ligne n'a pas de chiffre à part (point 2).
   const combien = Object.values(figures).map((c) => c.count);
-  expect(combien).toHaveLength(9);
+  expect(combien).toHaveLength(10);
   expect(montres()).toEqual(Object.fromEntries(Object.entries(voulu).filter(([titre]) => figures[CLE[titre]!]!.count > 1)));
 }
 

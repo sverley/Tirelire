@@ -13,7 +13,7 @@
  * Rien ne s'écrit ici (I10).
  */
 import { readAlerts, type Alert, type DueDateShortfallAlert, type MissingFlowAlert, type MissingFlowOption, type OutsideWindowAlert, type PlanWarningAlert, type ProvisionAtTargetAlert, type GoalReachedAlert, type PayoutAdjustmentAlert, type DeficitCatchUpAlert, type BufferFullAlert, type BufferSpentAlert, type CushionCutAlert, type AwaitingReserveAlert, type RecurringAdjustmentAlert, type DueDateAdjustmentAlert, type PlacementAdjustmentAlert, type FlowAdjustmentAlert, type LifestyleAlert } from './alertes.js';
-import { goalsFigure, listFigure, signedTotals, type ListFigure } from './chiffre-de-liste.js';
+import { figureOfAmounts, goalsFigure, listFigure, signedTotals, type ListFigure } from './chiffre-de-liste.js';
 import { balancePoints, computeForecast, lowestPoint, type BalancePoint, type Forecast, type ForecastBalance, type Shortfall } from './forecast.js';
 import { bilanPeriods, readReserves } from './reserves.js';
 import { needCruise } from './balances.js';
@@ -221,6 +221,8 @@ export type BalanceFigure = ListFigure & { short: number };
 export interface SituationFigures {
   accounts: BalanceFigure;
   tirelires: BalanceFigure;
+  /** Les prochaines échéances de tout le projet à la date de lecture, total de leurs montants (#1043) : le chiffre du bloc du rapport. */
+  dueDates: ListFigure;
   /** Absent quand les objectifs ne peuvent pas conclure, ou qu'il n'y en a pas. */
   goals: ListFigure | null;
   /** Le total reçu. */
@@ -252,11 +254,12 @@ function orderState(o: NonNullable<PlanTransfer['occurrences']>[number]): OrderS
   return o.outsideWindow ? 'outsideWindow' : 'missing';
 }
 
-/** Les chiffres d'« Où j'en suis », sur ce que la lecture montre : la situation, les objectifs et les saisons. */
+/** Les chiffres d'« Où j'en suis », sur ce que la lecture montre : la situation, les objectifs, les saisons et les prochaines échéances. */
 export function situationFigures(
   s: Situation,
   goals: ReadonlyArray<{ target: Cents | null }> | null,
   seasons: ReadonlyArray<{ received: Cents }>,
+  dueDates: ReadonlyArray<{ amount: Cents }>,
 ): SituationFigures {
   const occurrences = new Map(s.plan.transfers.flatMap((t) => (t.occurrences ?? []).map((o) => [occurrenceKey(o.flowId, o.date), o] as const)));
   const byState: Record<OrderState, number> = { matched: 0, awaited: 0, toConfirm: 0, outsideWindow: 0, missing: 0 };
@@ -264,6 +267,7 @@ export function situationFigures(
   return {
     accounts: balanceFigure(s.forecast.accounts),
     tirelires: balanceFigure(s.forecast.tirelires),
+    dueDates: figureOfAmounts(dueDates.map((d) => d.amount)),
     goals: goals ? goalsFigure(goals) : null,
     seasons: listFigure(seasons.length, seasons.length ? [{ amount: seasons.reduce((n, x) => n + x.received, 0) }] : []),
     missing: expectedFigure(s.missing),

@@ -2,7 +2,7 @@
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
   cours, ou l'une des trois suivantes —, chaque liste sous son chiffre, repliée quand elle est longue (D110, #1030) : le solde réel et le solde prévu des comptes et des tirelires,
   leur manque et les virements qui le couvrent (#590), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
-  date de lecture ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus, et ceux qu'une opération paie hors de la fenêtre (#951) ; l'état des occurrences des ordres. Ce que le Plan montrait,
+  date de lecture ; ce que chaque prochaine échéance a réuni et ce qui lui manquera (#1043) ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus, et ceux qu'une opération paie hors de la fenêtre (#951) ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
 
   Le choix de la période est un curseur de ce groupe : il ne déplace pas la date de lecture (D52).
@@ -14,6 +14,7 @@
   import { centsToInput, inputToCents } from './format';
   import CourbeEnEscalier from './graphiques/CourbeEnEscalier.svelte';
   import BarreVersMontant from './graphiques/BarreVersMontant.svelte';
+  import Echeances from './rapport/Echeances.svelte';
   import Objectifs from './rapport/Objectifs.svelte';
   import AttendusNonRecus from './AttendusNonRecus.svelte';
   import BilanMatelas from './BilanMatelas.svelte';
@@ -21,7 +22,7 @@
   import ListeDuBloc from './rapport/ListeDuBloc.svelte';
   import { chiffreEnMots, nombre } from './rapport/chiffre';
   import { supprimerOperations } from './suppression';
-  import { alive, applyMatch, resumeOccurrenceOnce, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, reviewSeasons, situationFigures, ORDER_STATES, type BalanceFigure, type ForecastMovement, type ListFigure, type OrderState, type Operation } from '@tirelire/core';
+  import { alive, applyMatch, resumeOccurrenceOnce, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, readUpcomingDueDates, reviewSeasons, situationFigures, ORDER_STATES, type BalanceFigure, type ForecastMovement, type ListFigure, type OrderState, type Operation } from '@tirelire/core';
 
   const periodes = $derived(bilanPeriods(app.ledger, app.asOf));
   let choisie = $state<string | undefined>(undefined);
@@ -33,12 +34,14 @@
   const saisons = $derived(reviewSeasons(app.ledger, app.asOf));
   /** L'avancement des objectifs (#475, point 4) : à la date de lecture, quelle que soit la période choisie. */
   const objectifs = $derived(readGoalProgress(app.ledger, app.asOf));
+  /** Les prochaines échéances (#1043) : de même, à la date de lecture. */
+  const echeances = $derived(readUpcomingDueDates(app.ledger, app.asOf));
   const ordres = $derived(situation.plan.transfers.filter((t) => t.occurrences?.length));
 
   /* Le chiffre de chaque liste, lu au cœur (D110, D89). */
-  const chiffres = $derived(situationFigures(situation, objectifs?.status === 'read' ? objectifs.values.goals : null, saisons));
+  const chiffres = $derived(situationFigures(situation, objectifs?.status === 'read' ? objectifs.values.goals : null, saisons, echeances));
   /** Les replis ouverts : fermés à l'arrivée, gardés tant que la lecture reste à l'écran (#1030, point 7). */
-  let ouverts = $state({ comptes: false, tirelires: false, objectifs: false, saisons: false, horsFenetre: false, aConfirmer: false, ordres: false });
+  let ouverts = $state({ comptes: false, tirelires: false, echeances: false, objectifs: false, saisons: false, horsFenetre: false, aConfirmer: false, ordres: false });
   const soldes = (f: BalanceFigure, noms: readonly [string, string]) => `${chiffreEnMots(f, noms)}${f.short ? ` · ${f.short} en manque` : ''}`;
   const ETATS: Record<OrderState, readonly [string, string]> = {
     matched: ['rapprochée', 'rapprochées'],
@@ -261,14 +264,20 @@
   {/if}
 {/if}
 
-{#snippet dateDesObjectifs()}<p class="muted small">Au {shortDate(app.asOf)}, quelle que soit la période choisie.</p>{/snippet}
+{#snippet aLaDateDeLecture()}<p class="muted small">Au {shortDate(app.asOf)}, quelle que soit la période choisie.</p>{/snippet}
+{#if echeances.length}
+  <h2>Prochaines échéances</h2>
+  <div class="card" data-echeances>
+    <Echeances bloc={{ values: { dueDates: echeances }, options: {}, figure: chiffres.dueDates }} apres={aLaDateDeLecture} bind:ouvert={ouverts.echeances} />
+  </div>
+{/if}
 {#if objectifs}
   <h2>Objectifs</h2>
   <div class="card" data-objectifs>
     {#if objectifs.status === 'read'}
-      <Objectifs bloc={{ values: objectifs.values, missing: objectifs.missing, options: {}, figure: chiffres.goals! }} apres={dateDesObjectifs} bind:ouvert={ouverts.objectifs} />
+      <Objectifs bloc={{ values: objectifs.values, missing: objectifs.missing, options: {}, figure: chiffres.goals! }} apres={aLaDateDeLecture} bind:ouvert={ouverts.objectifs} />
     {:else}
-      {@render dateDesObjectifs()}
+      {@render aLaDateDeLecture()}
       {#each objectifs.missing as m (m.needId)}<p class="small" style="margin:4px 0;overflow-wrap:anywhere">{m.message}</p>{/each}
     {/if}
   </div>

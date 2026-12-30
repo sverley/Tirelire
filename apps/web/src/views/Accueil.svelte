@@ -8,6 +8,8 @@
   import { app } from '../lib/state.svelte';
   import { money, moneyClass, shortDate } from '../lib/format';
   import { pointsAAjuster, repereDeLecture } from '../lib/rapport/bilans';
+  import BarreVersMontant from '../lib/graphiques/BarreVersMontant.svelte';
+  import { reuniEnMots } from '../lib/graphiques/manque';
   import { noterLePatron } from '../lib/rapport/patrons.svelte';
 
   const accueil = $derived(readHome(app.ledger, app.asOf));
@@ -94,6 +96,13 @@
           <li class="ligne" data-tirelire={t.id}>
             <span class="nom">{t.name}</span><span class={moneyClass(t.balance)}>{money(t.balance)}</span>
             {#if t.shortfall}<span class="sub neg">Manque : <span class="num">{money(t.shortfall.amount)}</span> le {shortDate(t.shortfall.date)}</span>{/if}
+            {#if t.gauge}
+              {@const g = t.gauge}
+              <div class="reuni" data-reuni={g.needId}>
+                <BarreVersMontant nom={reuniEnMots(g.name, g.held, g.amount, g.dueDate, g.shortfall)} montant={g.held} sur={g.amount} manque={g.shortfall} />
+                <p>{#if g.name !== t.name}<span class="besoin" title={g.name}>{g.name}</span>{' : '}{/if}{money(g.held)} sur {money(g.amount)}{g.dueDate ? ` · ${shortDate(g.dueDate)}` : ''}{#if g.shortfall > 0 && !g.alreadySaid}{' · '}<span class="neg">il manquera {money(g.shortfall)}</span>{/if}{g.others ? ` · et ${g.others} autre${g.others > 1 ? 's' : ''}` : ''}</p>
+              </div>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -139,4 +148,8 @@
   .compte .nom { display: block; white-space: nowrap; text-overflow: ellipsis; }
   .sub { grid-column: 1 / -1; font-size: 13px; line-height: 1.3; }
   .sub:not(.neg) { color: var(--muted); }
+  /* Dans l’écart des rangées, pour que la barre et son texte tiennent dans 32 px (#1043, point 11). */
+  .reuni { grid-column: 1 / -1; min-width: 0; margin-top: -4px; }
+  .reuni p { margin: 1px 0 0; font-size: 12px; line-height: 16px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .besoin { display: inline-block; max-width: 33%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
 </style>
