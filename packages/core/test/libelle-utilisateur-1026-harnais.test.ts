@@ -1,5 +1,6 @@
 /**
- * Tests du codeur de #1026 : le libellé que l'utilisateur donne à une opération importée, à côté de celui de la banque.
+ * Harnais d'audit de #1026, composé parmi les tests du codeur : le libellé que l'utilisateur donne à une opération importée, à côté de
+ * celui de la banque. Chaque suite dit le point du « Fait quand » qu'elle tranche ; la reprise du format 17 et la synchronisation sont dans `reprise-format-17-1026-harnais.test.ts`.
  * Sur l'exemple de l'application (D108) ; inventés (D84), les seuls fichiers fabriqués à refuser et les saisies désignées.
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -64,7 +65,7 @@ function atelier(octets: Uint8Array = EXEMPLE) {
 }
 const renommer = (a: ReturnType<typeof atelier>, id = ID, texte = NOUVEAU) => a.faire('libeller', '--operations', id, '--libelle', texte);
 
-describe('[niveau 4] #1026 · 1. le format', () => {
+describe('[niveau 2] #1026 · 1. le format', () => {
   const forge = (sql: string, octets = EXEMPLE) => {
     const db = new SQL.Database(octets);
     db.run(`PRAGMA ignore_check_constraints = 1; ${sql}`);
@@ -101,8 +102,8 @@ describe('[niveau 4] #1026 · 1. le format', () => {
   });
 });
 
-describe('[niveau 4] #1026 · 3. renommer, par la ligne de commande', () => {
-  it('propose sans écrire, puis écrit le seul libellé et l’horloge ; --retirer rend celui de la banque', async () => {
+describe('[niveau 2] #1026 · 3. renommer, par la ligne de commande', () => {
+  it('[niveau 0] propose sans écrire, puis écrit le seul libellé et l’horloge ; --retirer rend celui de la banque', async () => {
     const a = atelier();
     const avant = a.octets();
     const p = await a.jouer('libeller', '--operations', ID, '--libelle', `  ${NOUVEAU} `);
@@ -152,14 +153,14 @@ describe('[niveau 4] #1026 · 3. renommer, par la ligne de commande', () => {
     ] as const) {
       const r = await a.jouer('libeller', ...args);
       expect([r.code, r.erreur], args.join(' ')).toEqual([code, expect.stringMatching(dit)]);
+      expect(a.octets(), args.join(' ')).toBe(avant);
     }
     await a.faire('supprimer', '--operations', ID);
     expect((await a.jouer('libeller', '--operations', ID, '--libelle', 'x')).code).toBe(1);
-    expect(avant).not.toBe(a.octets());
   });
 });
 
-describe('[niveau 4] #1026 · 4. choix-operations', () => {
+describe('[niveau 2] #1026 · 4. choix-operations', () => {
   it('le choix « label » : offert sur des importées, écarté pour des saisies, jamais un automatisme', async () => {
     const l = (await magasin([SAISIE])).load();
     expect(readOperationChoices(l, [ID])).toMatchObject({ label: { offered: true, automatable: false } });
@@ -208,7 +209,7 @@ async function lireTout(a: ReturnType<typeof atelier>): Promise<Record<string, s
   return rendus;
 }
 
-describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui change', () => {
+describe('[niveau 2] #1026 · 5, 6 et 8. ce qui se lit, et rien d’autre qui change', () => {
   it('chaque lecture du catalogue rend ce qu’elle rendait, au libellé montré et à bankLabel près', async () => {
     const [avant, apres] = [atelier(), atelier()];
     await renommer(apres);
@@ -223,6 +224,8 @@ describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui chang
       if (!rendu.startsWith('0\n{')) continue;
       const voir = (v: unknown): void => {
         if (!v || typeof v !== 'object') return;
+        // Ce qui compare, ou dit ce qu'il compare, n'en porte jamais le nouveau (point 5).
+        for (const [cle, x] of Object.entries(v)) if (/^(says|details|normalizedLabel|bankLabel|selection|counterpart)$|pattern/i.test(cle)) expect(JSON.stringify(x) ?? '', `${nom} · ${cle}`).not.toContain(NOUVEAU);
         const o = v as Record<string, unknown>;
         if ((o['operationId'] === ID || o['id'] === ID) && typeof o['label'] === 'string') expect(o['label'], nom).toBe(NOUVEAU);
         for (const [cle, x] of Object.entries(o)) {
@@ -244,7 +247,7 @@ describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui chang
     expect(await trouve('epicerie')).toEqual([ID]);
   });
 
-  it('réimporter le relevé ne change ni n’ajoute rien ; supprimée, l’opération perd son libellé', async () => {
+  it('[niveau 0] réimporter le relevé ne change ni n’ajoute rien ; supprimée, l’opération part avec son libellé', async () => {
     const a = atelier();
     writeFileSync(join(a.cwd, 'releve.csv'), `Date;Libellé;Montant\n10/09/2026;${BANQUE};-41,20\n11/09/2026;${BANQUE};-12,00\n`);
     const importer = () => a.faire('importer', '--releve', 'releve.csv', '--compte-cible', 'acc-principal');
@@ -252,13 +255,16 @@ describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui chang
     const id = (await a.jouer('operations', '--filtre', 'all', '--du', '2026-09-10', '--au', '2026-09-10')).json()['operations'][0].operationId as string;
     await renommer(a, id);
     const avant = a.lignes()['operations'];
-    const encore = await a.jouer('importer', '--releve', 'releve.csv', '--compte-cible', 'acc-principal');
-    if (encore.code === 0 && encore.json()['proposal']) await importer();
-    expect(a.lignes()['operations']).toEqual(avant);
+    // Le même relevé, une ligne neuve en plus : elle seule entre.
+    writeFileSync(join(a.cwd, 'releve.csv'), `Date;Libellé;Montant\n10/09/2026;${BANQUE};-41,20\n11/09/2026;${BANQUE};-12,00\n12/09/2026;CARTE LIBRAIRIE;-9,00\n`);
+    await importer();
+    const apres = a.lignes()['operations']!;
+    expect(apres.filter((o) => o['label'] !== 'CARTE LIBRAIRIE')).toEqual(avant);
+    expect(apres.length).toBe(avant!.length + 1);
     await a.faire('supprimer', '--operations', id);
-    await importer().catch(() => undefined);
-    const vivante = a.lignes()['operations']!.find((o) => o['id'] === id && !o['deleted_at']);
-    expect(vivante?.['user_label'] ?? null).toBeNull();
+    const lue = await a.jouer('operations', '--filtre', 'all');
+    expect(lue.sortie).not.toContain(NOUVEAU);
+    expect(a.lignes()['operations']!.some((o) => o['id'] === id && !o['deleted_at'])).toBe(false);
   });
 
   /** Ce que porte un fichier, sans les identifiants et les horloges que chaque passage tire, ni le libellé de l'utilisateur. */
@@ -267,11 +273,11 @@ describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui chang
   const CATEGORIE = exampleLedger().categories.find((c) => c.name === 'Alimentation')!.id;
   const LIVRET = 'acc-livret';
   it.each<[string, string[][]]>([
-    ['un automatisme, puis son retrait', [['automatisme', '--libelle', 'EPICERIE DU QUARTIER', '--categorie', CATEGORIE]]],
+    ['enregistrer un automatisme', [['automatisme', '--libelle', 'EPICERIE DU QUARTIER', '--categorie', CATEGORIE]]],
     ['classer par action groupée, puis déverrouiller', [['action-groupee', '--operations', ID, '--categorie', CATEGORIE], ['deverrouiller', '--operation', ID]]],
     ['ventiler, puis tout remettre à zéro', [['ventiler', '--operation', ID, '--parts', JSON.stringify([{ kind: 'fixed', amount: -10000, categoryId: CATEGORIE }, { kind: 'variable' }])], ['remettre-a-zero', '--operation', ID]]],
     ['désigner un virement', [['designer-virement', '--operation', ID, '--compte', LIVRET, '--laisser-non-affecte']]],
-  ])('%s : le même résultat que sans le renommage, et le libellé reste', async (_, gestes) => {
+  ])('[niveau 0] %s : le même résultat que sans le renommage, et le libellé reste', async (_, gestes) => {
     const [sans, avec] = [atelier(), atelier()];
     await renommer(avec);
     for (const g of gestes) {
@@ -282,7 +288,7 @@ describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui chang
     }
   });
 
-  it('rapprocher d’une opération prévue, puis défaire', async () => {
+  it('[niveau 0] rapprocher d’une opération prévue, puis défaire', async () => {
     const [sans, avec] = [atelier(), atelier()];
     const loyer = exampleLedger().operations.find((o) => o.label === 'VIR LOYER DU LOCATAIRE' && o.state === 'untreated')!.id;
     await renommer(avec, loyer);
@@ -293,7 +299,7 @@ describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui chang
     }
   });
 
-  it('dire deux opérations la même : chacune garde son libellé', async () => {
+  it('[niveau 0] dire deux opérations la même : chacune garde son libellé', async () => {
     const autre = { ...op(exampleLedger()), id: 'op-jumelle', date: '2026-09-04', label: 'CARTE EPICERIE QUARTIER', normalizedLabel: normalizeLabel('CARTE EPICERIE QUARTIER') };
     const octets = (await magasin([autre])).export();
     const [sans, avec] = [atelier(octets), atelier(octets)];
@@ -304,7 +310,7 @@ describe('[niveau 4] #1026 · 5 et 6. ce qui se lit, et rien d’autre qui chang
   });
 });
 
-describe('[niveau 4] #1026 · 7 et 8. l’état ne change pas', () => {
+describe('[niveau 2] #1026 · 7. l’état ne change pas', () => {
   it('non traitée, classée ou verrouillée, elle le reste ; un automatisme la classe ensuite', async () => {
     const a = atelier();
     const l = exampleLedger();

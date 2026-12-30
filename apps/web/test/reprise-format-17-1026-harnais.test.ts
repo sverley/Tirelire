@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #1026 : ce que l'application tenait au format 17 se reprend par « Ouvrir mes données », entier, et l'appareil reste
+ * Harnais d'audit de #1026, composé parmi les tests du codeur : ce que l'application tenait au format 17 se reprend par « Ouvrir mes données », entier, et l'appareil reste
  * dans son groupe. La référence du format, et ce groupe, sont inventés (D84, D108).
  */
 import { FORMAT_VERSION, LedgerStore, makeBundleFile, memberList, receiveBundleFile } from '@tirelire/core';
@@ -23,7 +23,7 @@ async function auGroupe() {
   return { ici, autre, octets: auFormat17(sqlJs, ici), instance: ici.instanceState() };
 }
 
-describe('[niveau 4] #1026 · 2. « Ouvrir mes données », au format 17', () => {
+describe('[niveau 0] #1026 · 2. « Ouvrir mes données », au format 17', () => {
   it('l’écran nomme le format 17 et ses versions ; sans le geste, rien ne change ; la copie est celle d’avant', async () => {
     const { octets, instance } = await auGroupe();
     const avant = await apresLaV04({ octets, instance });
@@ -66,7 +66,7 @@ describe('[niveau 4] #1026 · 2. « Ouvrir mes données », au format 17', () =>
     expect(app.ready).toBe(true);
   });
 
-  it('« Importer un fichier… » : la question nomme le format 17, sans avis ensuite', async () => {
+  it('[niveau 3] « Importer un fichier… » : la question nomme le format 17, sans avis ensuite', async () => {
     await ouvrirLApplication();
     await ecran('Réglages');
     await donner('Importer un fichier', REFERENCE);

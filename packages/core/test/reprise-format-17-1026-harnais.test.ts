@@ -1,5 +1,5 @@
 /**
- * Tests du codeur de #1026 : un fichier au format 17 se reprend sans perte (D30), ses paquets se refusent, et le libellé de l'utilisateur
+ * Harnais d'audit de #1026, composé parmi les tests du codeur : un fichier au format 17 se reprend sans perte (D30), ses paquets se refusent, et le libellé de l'utilisateur
  * se synchronise (I8, D58). Les références des formats et les deux instances sont inventées (D84, D108).
  */
 import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -13,7 +13,7 @@ import { FORMAT_VERSION, labelOperations, LedgerStore, writeEcriture, type Ledge
 import { auFormat17 } from './format-17-essai.js';
 import { fichierDe, lignesDe } from './formats-publies/verifier.js';
 import { aCote, dansSonJeu, rejoint, relie } from './jeu-d-essai.js';
-import { signe } from './salon-d-essai.js';
+import { Salon, signe } from './salon-d-essai.js';
 import { fichierV04 } from './version-precedente/projet.js';
 import { direct, essayer, etat, fichier, relais } from './versions-43-scene.js';
 import { version, type Version } from './versions-simulees.js';
@@ -30,7 +30,15 @@ const renommer = (s: Store, id: string, label: string | null) => {
   if (!r.ok) throw new Error(r.message);
   writeEcriture(s, r.ecriture);
 };
+/** L'identité du jeu que porte un fichier, sans l'ouvrir. */
+const identite = (octets: Uint8Array) => {
+  const db = new SQL.Database(octets);
+  const lue = db.exec("SELECT value FROM meta WHERE key = 'dataset_id'")[0]?.values[0]?.[0];
+  db.close();
+  return typeof lue === 'string' && lue ? lue : expect.unreachable('un jeu sans identité');
+};
 const libelle = (s: Store, id: string) => s.load().operations.find((o) => o.id === id)?.userLabel;
+const nomDe = (s: Store, categorie: string) => s.load().categories.find((c) => c.id === categorie)?.name;
 
 function atelier(fichiers: Record<string, Uint8Array>) {
   const cwd = mkdtempSync(join(tmpdir(), 'reprise-1026-'));
@@ -43,12 +51,14 @@ function atelier(fichiers: Record<string, Uint8Array>) {
   return { cwd, jouer, lire: (n: string) => new Uint8Array(readFileSync(join(cwd, n))) };
 }
 
-describe('[niveau 4] #1026 · 2. la reprise du format 17', () => {
+describe('[niveau 0] #1026 · 2. la reprise du format 17', () => {
   it('le cœur : les mêmes lignes et la même identité du jeu, aucun libellé, aucune paire, aucun avis du format 11', async () => {
     const s = await ouvrir(reference);
     expect(s.convertedFrom).toEqual({ format: 17, release: 'v0.5 et v0.6' });
     expect(s.takeover).toBeUndefined();
     expect(lignes(s.export())).toEqual(lignes(reference));
+    expect(identite(s.export())).toBe(identite(reference));
+    expect(s.formatMin).toBe(FORMAT_VERSION);
     expect(s.load().operations.every((o) => o.userLabel === undefined)).toBe(true);
     const db = new SQL.Database(s.export());
     expect(db.exec("SELECT value FROM meta WHERE key = 'format_version'")[0]!.values).toEqual([[String(FORMAT_VERSION)]]);
@@ -56,7 +66,7 @@ describe('[niveau 4] #1026 · 2. la reprise du format 17', () => {
     expect((await ouvrir(s.export())).convertedFrom).toBeUndefined();
   });
 
-  it('la ligne de commande : lu sans être modifié, nommé par son numéro, converti dans un autre fichier', async () => {
+  it('[niveau 1] la ligne de commande : lu sans être modifié, nommé par son numéro, converti dans un autre fichier', async () => {
     const a = atelier({ 'avant.sqlite': reference });
     expect((await a.jouer('verifier-fichier', 'avant.sqlite')).sortie).toContain(`avant.sqlite : s’ouvre. Il est ${DIX_SEPT}`);
     const lu = await a.jouer('soldes', 'avant.sqlite');
@@ -70,7 +80,8 @@ describe('[niveau 4] #1026 · 2. la reprise du format 17', () => {
     expect(JSON.stringify(converted)).not.toMatch(/format 11|v0\.4/);
     expect((await a.jouer('remplacer-donnees', 'neuf.sqlite', '--par-fichier', 'avant.sqlite', '--valider', proposal)).code).toBe(0);
     expect(a.lire('avant.sqlite')).toEqual(new Uint8Array(reference));
-    expect(lignes(a.lire('neuf.sqlite'))['operations']).toEqual(lignes(reference)['operations']);
+    expect(lignes(a.lire('neuf.sqlite'))).toEqual(lignes(reference));
+    expect(identite(a.lire('neuf.sqlite'))).toBe(identite(reference));
     expect((await ouvrir(a.lire('neuf.sqlite'))).convertedFrom).toBeUndefined();
   });
 
@@ -102,6 +113,34 @@ describe('[niveau 4] #1026 · 2. la reprise du format 17', () => {
     }
   });
 
+  it('ce qui attendait au relais au format 17 se passe, puis se redemande : un appareil qui ne l’avait pas lu ne perd rien', async () => {
+    const a = dansSonJeu(await ouvrir(reference));
+    const b = rejoint(a, await LedgerStore.create({ sqlJs: SQL }));
+    const salon = new Salon();
+    for (let i = 0; i < 3; i++) for (const s of [a, b]) (salon.lire(s), salon.deposer(s));
+    a.upsert('categories', { id: 'pas-lue', name: 'Déposée, pas lue', nature: 'expense' });
+    salon.deposer(a);
+    b.upsert('categories', { id: 'pas-deposee', name: 'Pas encore déposée', nature: 'expense' });
+    // Tout ce que le salon garde est du format 17 ; chacun est repris, et croit savoir ce qu'il a déposé.
+    for (const d of salon.depots) Object.assign(d.message, { version: 17, min: 17 });
+    const [ra, rb] = await Promise.all([a, b].map((s) => ouvrir(auFormat17(SQL, s), s.instanceState())));
+    expect(salon.lire(rb!)).toMatchObject({ applied: 0, tooRecent: false });
+    expect(nomDe(rb!, 'pas-lue')).toBeUndefined();
+    salon.deposer(rb!);
+    for (let i = 0; i < 3; i++) for (const s of [ra!, rb!]) (salon.lire(s), salon.deposer(s));
+    expect(etat(ra!)).toEqual(etat(rb!));
+    for (const id of ['pas-lue', 'pas-deposee']) expect(nomDe(rb!, id), id).toBeDefined();
+  });
+
+  it('ce que l’appareil tenait au format 17 se reprend même quand un lien reste à recevoir d’un autre', async () => {
+    const s = dansSonJeu(await ouvrir(reference));
+    s.upsert('subOperations', { id: 'part-orpheline', operationId: 'op-pas-encore-recue', share: { kind: 'variable' } });
+    const octets = auFormat17(SQL, s);
+    const repris = await LedgerStore.create({ sqlJs: SQL, bytes: octets, instance: s.instanceState(), reprendre: true });
+    expect(lignes(repris.export())).toEqual(lignes(octets));
+    expect(aCote(repris)).toEqual(aCote(s));
+  });
+
   it('un paquet du format 17 est refusé en le disant, en direct, par fichier et par le relais, des deux côtés, sans rien écrire', async () => {
     const dixSept = await version('rien', { numero: 17, min: 17 });
     for (const voie of ['direct', 'fichier', 'relais'] as const) {
@@ -128,7 +167,7 @@ describe('[niveau 4] #1026 · 2. la reprise du format 17', () => {
   });
 });
 
-describe('[niveau 4] #1026 · 9. la synchronisation', () => {
+describe('[niveau 1] #1026 · 9. la synchronisation', () => {
   const OPERATION = { id: 'op-1', accountId: 'acc-principal', origin: 'imported' as const, date: '2026-01-05', label: 'CARTE 4711', normalizedLabel: 'CARTE 4711', amount: -3000, state: 'untreated' as const };
   it.each([['en direct', direct], ['par paquet', fichier], ['par le relais', relais()]])('%s : le libellé voyage, et son retrait aussi', async (_, voie) => {
     const [a, b] = [await relie({ sqlJs: SQL }), await relie({ sqlJs: SQL })];
