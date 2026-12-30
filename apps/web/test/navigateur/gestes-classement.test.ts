@@ -134,9 +134,9 @@ const nonTraitées = (page: Page, libellé: string) =>
     for (const g of [...document.querySelectorAll<HTMLButtonElement>('main .ligne-groupe')]) {
       g.click();
       await new Promise((fin) => setTimeout(fin, 100));
-      const membres = [...document.querySelectorAll('main .panneau-groupe .membre')]
-        .filter((m) => (m.querySelector('.ouvrir-operation')?.textContent ?? '').trim() === l)
-        .map((m) => m.getAttribute('data-membre')!);
+      const membres = [...document.querySelectorAll('main [data-operation]')]
+        .filter((m) => (m.querySelector(':scope > button.label strong')?.textContent ?? '').trim() === l)
+        .map((m) => m.getAttribute('data-operation')!);
       g.click();
       await new Promise((fin) => setTimeout(fin, 100));
       if (membres.length) return membres;
@@ -153,14 +153,14 @@ async function ouvrirLaLigne(page: Page, id: string) {
   }, id);
   await pause(200);
   if (ouvert) return true;
-  // Réunie à des semblables (#990), l'opération se mesure depuis son groupe ouvert : le geste qui l'ouvre est son libellé.
+  // Réunie à des semblables (#990), l'opération se mesure depuis son groupe ouvert (#1025) : le geste qui l'ouvre est sa ligne, sous celle du groupe.
   const groupes = await page.evaluate(() => document.querySelectorAll('main .ligne-groupe').length);
   for (let i = 0; i < groupes; i++) {
     const trouvée = await page.evaluate(
       async ({ id, i }: { id: string; i: number }) => {
         (document.querySelectorAll('main .ligne-groupe')[i] as HTMLButtonElement).click();
         await new Promise((fin) => setTimeout(fin, 100));
-        const b = document.querySelector<HTMLButtonElement>(`main .panneau-groupe [data-membre="${id}"] .ouvrir-operation`);
+        const b = document.querySelector<HTMLButtonElement>(`main [data-operation="${id}"] > button.label`);
         b?.click();
         return !!b;
       },

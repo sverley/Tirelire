@@ -16,7 +16,7 @@
   import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
   import Renommer from '../lib/Renommer.svelte';
   import { GestesGroupes } from '../lib/gestesGroupes.svelte';
-  import { automatismeDit, classementDit as enMots, stateLabel } from '../lib/operationsEnMots';
+  import { automatismeDit, classementDit as enMots, stateLabel, vosClassements } from '../lib/operationsEnMots';
   import { amarrer, montrerHorsDuPanneau } from '../lib/panneauFixe';
   import { texteSaisie } from '../lib/saisieLue';
   import {
@@ -96,7 +96,6 @@
     type OperationChoices,
     classifySimilarGroup,
     type AutomationProposalOperation,
-    type ProposedCategory,
     type SimilarGroup,
   } from '@tirelire/core';
   import { SvelteSet } from 'svelte/reactivity';
@@ -399,25 +398,48 @@
    * sans critère de recherche, sans la case de la période ni la restriction du Bilan.
    */
   const reunies = $derived(filter === 'untreated' && !periodOnly && !selectionActive && !app.nonClassees && !app.operationsDuGroupe);
-  const groupesLus = $derived(reunies ? readSimilarGroups(app.ledger).flatMap((e) => (e.kind === 'group' ? [e] : [])) : []);
+  /** La lecture des groupes, quoi que montre la liste : le panneau s'y réfère aussi (#1025). */
+  const lecture = $derived(readSimilarGroups(app.ledger).flatMap((e) => (e.kind === 'group' ? [e] : [])));
+  const groupesLus = $derived(reunies ? lecture : []);
   const groupeDe = $derived(new Map(groupesLus.flatMap((g) => g.operations.map((o) => [o.operationId, g] as const))));
-  /** Ce que l'utilisateur choisit avant le geste, sans rien écrire (I10) : garder l'automatisme, et les opérations qu'il retire. */
-  type ChoixDuGeste = { automatisme: boolean; retirees: SvelteSet<string> };
-  const aucunChoix = (): ChoixDuGeste => ({ automatisme: false, retirees: new SvelteSet() });
-  /** Le panneau ouvert d'un groupe ; son titre est figé à l'ouverture (D59). Rien ne s'en conserve (I10). */
-  let groupeOuvert = $state<(ChoixDuGeste & { key: string; titre: string; categoryId: string; proposee: ProposedCategory | null }) | undefined>(undefined);
-  /** Les choix de la proposition que porte le panneau d'une opération (#991). */
-  let choixSemblables = $state<ChoixDuGeste>(aucunChoix());
-  let refusGroupe = $state('');
+  /**
+   * Le groupe ouvert (#1025) : ses non traitées, sélectionnées en le frappant, ont leur ligne sous la sienne, tant que
+   * l'une d'elles est sélectionnée. Son panneau est celui des opérations sélectionnées ; rien ne s'en conserve (I10).
+   */
+  let cleOuverte = $state<string | undefined>(undefined);
+  const groupeOuvert = $derived(cleOuverte === undefined ? undefined : groupesLus.find((g) => g.key === cleOuverte && g.operations.some((o) => selected.has(o.operationId))));
+  /** Le groupe dont toutes les opérations sélectionnées sont des non traitées, quel que soit le geste qui les a sélectionnées (D102). */
+  const groupeDesChoisies = $derived.by(() => {
+    if (choisies.length < 2) return undefined;
+    return lecture.find((g) => {
+      const siennes = new Set(g.operations.map((o) => o.operationId));
+      return choisies.every((id) => siennes.has(id));
+    });
+  });
+  /** La catégorie que l'utilisateur a choisie au panneau de plusieurs opérations ; gardée d'une case à l'autre du groupe ouvert, même à une seule cochée. */
+  let categorieChoisie = $state<string | undefined>(undefined);
+  /** Change à chaque ouverture d'un groupe : son panneau ne garde rien de ce que portait le précédent. */
+  let ouverture = $state(0);
+  // Avant le rendu : un groupe refermé ne se rouvre pas de lui-même, et le panneau suivant n'hérite pas de son choix.
+  $effect.pre(() => {
+    if (groupeOuvert) return;
+    cleOuverte = undefined;
+    if (choisies.length < 2) categorieChoisie = undefined;
+  });
+
+  /** Ce que l'utilisateur choisit pour les semblables d'une opération (#991), sans rien écrire (I10) : garder l'automatisme, et les opérations qu'il retire. */
+  const aucunChoix = () => ({ automatisme: false, retirees: new SvelteSet<string>() });
+  let choixSemblables = $state(aucunChoix());
+  let refusSemblables = $state('');
 
   /** Ce que la ligne d'une opération propose ne se cache pas dans un groupe (#990, point 1). */
   const porteUneProposition = (id: string) =>
     repartitions.has(id) || repartitionsEnDoute.has(id) || ordresProposes.has(id) || !!comptesProposes.get(id)?.length || pairesProposees.has(id) || memesProposees.has(id) || proposals.has(id);
-  /** Une opération d'un groupe garde aussi sa ligne le temps qu'on agit sur elle : sélectionnée depuis son groupe ou sa ligne, question posée, ou geste du rapport. */
+  /** Une opération d'un groupe fermé garde aussi sa ligne le temps qu'on agit sur elle : sélectionnée seule, question posée, ou geste du rapport. */
   const sortie = (id: string) => porteUneProposition(id) || id === editingId || (sorties.has(id) && selected.has(id)) || id === gesteVirement?.ligne || id === operationDemandee;
 
   /** La liste telle qu'elle se montre : un groupe à la place de la première de ses opérations, les autres à la leur. */
-  type Entree = { groupe: SimilarGroup & { key: string } } | { op: Operation };
+  type Entree = { groupe: SimilarGroup & { key: string } } | { op: Operation; duGroupe?: boolean };
   const entrees = $derived.by(() => {
     const vus = new Set<string>();
     const liste: Entree[] = [];
@@ -427,8 +449,9 @@
       else if (!vus.has(groupe.key)) {
         vus.add(groupe.key);
         liste.push({ groupe });
-        // Sous lui, dans l'ordre de la lecture, celles dont la ligne reste, que le groupe soit ouvert ou fermé.
-        for (const membre of groupe.operations) if (sortie(membre.operationId)) liste.push({ op: operationParId(membre.operationId) });
+        // Sous lui, dans l'ordre de la lecture : toutes quand il est ouvert, celles dont la ligne reste quand il est fermé.
+        const duGroupe = groupe.key === groupeOuvert?.key;
+        for (const membre of groupe.operations) if (duGroupe || sortie(membre.operationId)) liste.push({ op: operationParId(membre.operationId), duGroupe });
       }
     }
     // En tête quand la recherche, l'affichage ou la tranche ne la montrent pas (#991).
@@ -436,32 +459,30 @@
     return liste;
   });
 
+  /** Frapper la ligne d'un groupe (#1025, point 1) : ses non traitées deviennent les seules sélectionnées ; ouvert, plus aucune ne l'est. */
   function basculerGroupe(g: SimilarGroup) {
-    refusGroupe = '';
+    derniereTouchee = g.key;
     if (groupeOuvert?.key === g.key) {
-      groupeOuvert = undefined;
-      return;
+      fermer();
+    } else {
+      panneauFlux = undefined;
+      categorieChoisie = undefined;
+      ouverture += 1;
+      sorties = new Set();
+      cleOuverte = g.key;
+      selected = new Set(g.operations.map((o) => o.operationId));
+      // Ses lignes aussi viennent au-dessus du panneau, autant que la sienne, montrée ensuite, y laisse de place.
+      montrerHorsDuPanneau(g.operations.at(-1)!.operationId);
     }
-    // Un seul panneau à la fois, celui d'un groupe ou celui d'une opération.
-    fermer();
-    panneauFlux = undefined;
-    groupeOuvert = { key: g.key, titre: `Classer « ${g.counterpart} » — ${g.count} opérations semblables`, categoryId: g.proposedCategory?.categoryId ?? '', proposee: g.proposedCategory, ...aucunChoix() };
+    montrerHorsDuPanneau(g.key);
   }
 
-  /** Les opérations classées à la main d'où vient une catégorie proposée (#992). */
-  const vosClassements = (n: number) => (n === 1 ? 'une opération semblable que vous avez classée' : `${n} opérations semblables que vous avez classées`);
-
-  function retirerDuGeste(choix: ChoixDuGeste, id: string) {
-    refusGroupe = '';
-    if (!choix.retirees.delete(id)) choix.retirees.add(id);
+  function retirerDuGeste(id: string) {
+    refusSemblables = '';
+    if (!choixSemblables.retirees.delete(id)) choixSemblables.retirees.add(id);
   }
 
-  /** Ouvrir une opération depuis son groupe : le même panneau que depuis sa ligne. */
-  function ouvrirDuGroupe(o: AutomationProposalOperation) {
-    selectionnerSeule(o.operationId);
-  }
-
-  /** De même depuis le panneau d'une semblable (#991) : sa ligne vient à l'écran. */
+  /** Ouvrir une semblable depuis le panneau d'une opération (#991) : le même panneau que depuis sa ligne, qui vient à l'écran. */
   async function ouvrirUneSemblable(o: AutomationProposalOperation) {
     selectionnerSeule(o.operationId);
     atteinte = o.operationId;
@@ -482,45 +503,44 @@
     return { ...lue.group, operations: lue.operations, count: lue.count, total: lue.total, categoryId: ligne.categoryId };
   });
 
-  /** Ce que le geste demanderait, pour ce qui est choisi à cet instant : du panneau d'un groupe, ou de celui d'une opération. */
-  const demandeGroupe = $derived.by(() => {
-    const ouvert = groupeOuvert;
-    const g = ouvert ? groupesLus.find((x) => x.key === ouvert.key) : semblables;
+  /** Ce que le geste sur les semblables demanderait, pour ce qui est choisi à cet instant. */
+  const demandeSemblables = $derived.by(() => {
+    const g = semblables;
     if (!g) return undefined;
-    const choix = ouvert ?? choixSemblables;
+    const { retirees, automatisme } = choixSemblables;
     return {
       key: g.key,
-      categoryId: ouvert ? ouvert.categoryId : semblables!.categoryId,
-      excluded: g.operations.map((o) => o.operationId).filter((id) => choix.retirees.has(id)),
+      categoryId: g.categoryId,
+      excluded: g.operations.map((o) => o.operationId).filter((id) => retirees.has(id)),
       // Sans semblable à classer, le geste n'est que l'automatisme : son bouton le garde, sans case.
-      withAutomation: !!g.automation && (choix.automatisme || !g.count),
-      restantes: g.operations.filter((o) => !choix.retirees.has(o.operationId)).length,
+      withAutomation: !!g.automation && (automatisme || !g.count),
+      restantes: g.operations.filter((o) => !retirees.has(o.operationId)).length,
       automatismeSeul: !g.count,
     };
   });
   /** La proposition du geste (#989, point 4), refaite à chaque changement ; rien n'est écrit. */
-  const propositionGroupe = $derived(demandeGroupe?.categoryId ? classifySimilarGroup(app.ledger, demandeGroupe) : undefined);
-  const classees = $derived(new Map(propositionGroupe?.ok ? propositionGroupe.classified.map((c) => [c.operationId, c]) : []));
+  const propositionSemblables = $derived(demandeSemblables && classifySimilarGroup(app.ledger, demandeSemblables));
+  const classees = $derived(new Map(propositionSemblables?.ok ? propositionSemblables.classified.map((c) => [c.operationId, c]) : []));
 
   /** Le bouton du geste : le nombre d'opérations que sa proposition classe. */
   const classerDit = $derived.by(() => {
-    const n = propositionGroupe?.ok ? propositionGroupe.classified.length : (demandeGroupe?.restantes ?? 0);
+    const n = propositionSemblables?.ok ? propositionSemblables.classified.length : (demandeSemblables?.restantes ?? 0);
     return n === 1 ? 'Classer l’opération' : `Classer les ${n} opérations`;
   });
 
   const classementDit = (c: Parameters<typeof enMots>[1]) => enMots(app.ledger, c);
 
   /** Le geste écrit la proposition montrée, ou rien (#989, point 4). */
-  function classerGroupe() {
-    const demande = demandeGroupe;
-    const vu = propositionGroupe;
+  function classerSemblables() {
+    const demande = demandeSemblables;
+    const vu = propositionSemblables;
     if (!demande || !vu?.ok) return;
-    refusGroupe = '';
+    refusSemblables = '';
     const categorie = categoryName(demande.categoryId);
     const r = app.classerSemblables(demande, vu);
     if (!r) return;
     if (!r.ok) {
-      refusGroupe = r.message;
+      refusSemblables = r.message;
       return;
     }
     const n = r.classified.length;
@@ -531,7 +551,6 @@
     ]
       .filter(Boolean)
       .join(' ');
-    groupeOuvert = undefined;
     fermer();
   }
   const totalOps = $derived(alive(app.ledger.operations).length);
@@ -595,7 +614,10 @@
   function frapper(id: string) {
     if (editingId !== id) return selectionnerSeule(id);
     fermer();
-    montrerHorsDuPanneau(id);
+    const la = ligneRestante(id);
+    montrerHorsDuPanneau(la);
+    // Sa ligne s'en va avec le groupe qui se referme : le focus passe à celle du groupe.
+    if (la !== id) allerALaLigne(la);
   }
   /** Plus aucune opération sélectionnée : le panneau se ferme. */
   function fermer() {
@@ -604,17 +626,22 @@
 
   /** Au clavier : de la ligne au panneau, et du panneau à la ligne d'où l'on vient, sans traverser le reste de la liste. */
   let derniereTouchee: string | undefined;
+  /** Où revenir : la ligne de cette opération ou de ce groupe ; à défaut, celle du groupe fermé qui réunit l'opération. */
+  function ligneRestante(id: string): string {
+    const g = groupeDe.get(id);
+    return g && g.key !== groupeOuvert?.key && !sortie(id) ? g.key : id;
+  }
   function allerAuPanneau() {
     document.querySelector<HTMLElement>('.panneau-selection button')?.focus();
   }
   function allerALaLigne(id = derniereTouchee) {
-    const lignes = [...document.querySelectorAll<HTMLElement>('main [data-operation]')];
-    const ligne = lignes.find((e) => e.dataset['operation'] === id) ?? lignes.find((e) => selected.has(e.dataset['operation']!));
-    (ligne ?? document.querySelector('.liste-operations'))?.querySelector<HTMLElement>('button')?.focus();
+    const lignes = [...document.querySelectorAll<HTMLElement>('main [data-operation], main [data-groupe]')];
+    const ligne = lignes.find((e) => (e.dataset['operation'] ?? e.dataset['groupe']) === id) ?? lignes.find((e) => selected.has(e.dataset['operation'] ?? ''));
+    (ligne?.matches('button') ? ligne : (ligne ?? document.querySelector('.liste-operations'))?.querySelector<HTMLElement>('button'))?.focus();
   }
   function fermerDepuisLePanneau() {
     fermer();
-    allerALaLigne();
+    allerALaLigne(derniereTouchee && ligneRestante(derniereTouchee));
   }
 
   /*
@@ -635,7 +662,6 @@
         return;
       }
       bulkOpen = false;
-      groupeOuvert = undefined;
       panneauFlux = undefined;
       saved = '';
       refus = [];
@@ -648,7 +674,7 @@
     newCategory = '';
     oneOff = !!op.oneOff;
     choixSemblables = aucunChoix();
-    refusGroupe = '';
+    refusSemblables = '';
   }
 
   /** Ouvre la division d'un niveau : celle de l'opération (`undefined`) ou d'une sous-opération. */
@@ -793,7 +819,7 @@
    */
   function ecrireDivision(op: Operation, newCategoryName: string): boolean {
     error = '';
-    refusGroupe = '';
+    refusSemblables = '';
     const r = saveDivision(app.ledger, op.id, drafts(), {
       oneOff,
       ...(level !== undefined ? { level } : {}),
@@ -843,7 +869,9 @@
     if (next.has(id)) next.delete(id);
     else next.add(id);
     selected = next;
-    montrerHorsDuPanneau(id);
+    const la = ligneRestante(id);
+    montrerHorsDuPanneau(la);
+    if (la !== id) allerALaLigne(la);
   }
 
   function selectAllVisible() {
@@ -1166,17 +1194,17 @@
   }
 </script>
 
-<!-- Le geste sur des semblables, le même au panneau d'un groupe (#990) et à celui d'une opération (#991). -->
-{#snippet operationsDuGeste(operations: AutomationProposalOperation[], choix: ChoixDuGeste, ouvrir: (o: AutomationProposalOperation) => void)}
+<!-- Le geste sur les semblables d'une opération, dans son panneau (#991). -->
+{#snippet operationsDuGeste(operations: AutomationProposalOperation[])}
   <div>
     {#each operations as o (o.operationId)}
       {@const change = classees.get(o.operationId)}
       <div class="row membre" data-membre={o.operationId}>
         <label class="cocher" aria-label="Classer l’opération {o.label} du {shortDate(o.date)}">
-          <input type="checkbox" checked={!choix.retirees.has(o.operationId)} onchange={() => retirerDuGeste(choix, o.operationId)} />
+          <input type="checkbox" checked={!choixSemblables.retirees.has(o.operationId)} onchange={() => retirerDuGeste(o.operationId)} />
         </label>
         <div class="label">
-          <button class="ouvrir-operation" type="button" onclick={() => ouvrir(o)}>{o.label}</button>
+          <button class="ouvrir-operation" type="button" onclick={() => ouvrirUneSemblable(o)}>{o.label}</button>
           <span class="sub">{shortDate(o.date)}</span>
           {#if change}<span class="sub avant-apres">{classementDit(change.before)} → {classementDit(change.after)}</span>{/if}
         </div>
@@ -1190,18 +1218,18 @@
   <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{says}</p>
 {/snippet}
 
-{#snippet caseDeLAutomatisme(says: string, choix: ChoixDuGeste)}
+{#snippet caseDeLAutomatisme(says: string)}
   <div>
-    <label class="f check"><input type="checkbox" bind:checked={choix.automatisme} onchange={() => (refusGroupe = '')} /> Classer de même les prochaines opérations semblables</label>
+    <label class="f check"><input type="checkbox" bind:checked={choixSemblables.automatisme} onchange={() => (refusSemblables = '')} /> Classer de même les prochaines opérations semblables</label>
     {@render phraseDeLAutomatisme(says)}
   </div>
 {/snippet}
 
 {#snippet autresEtRefus()}
-  {#if propositionGroupe?.ok && propositionGroupe.automation && propositionGroupe.others.length}
+  {#if propositionSemblables?.ok && propositionSemblables.automation && propositionSemblables.others.length}
     <div class="autres-classees">
       <h3 style="margin-top:0">L’automatisme classe aussi, sans les verrouiller</h3>
-      {#each propositionGroupe.others as c (c.operationId)}
+      {#each propositionSemblables.others as c (c.operationId)}
         <div class="row">
           <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{classementDit(c.before)} → {classementDit(c.after)}</span></div>
           <div class="num {c.amount > 0 ? 'pos' : ''}">{money(c.amount)}</div>
@@ -1209,39 +1237,16 @@
       {/each}
     </div>
   {/if}
-  {#if propositionGroupe && !propositionGroupe.ok}<div class="err">{propositionGroupe.message}</div>{/if}
-  {#if refusGroupe}<div class="err">{refusGroupe}</div>{/if}
+  {#if propositionSemblables && !propositionSemblables.ok}<div class="err">{propositionSemblables.message}</div>{/if}
+  {#if refusSemblables}<div class="err">{refusSemblables}</div>{/if}
 {/snippet}
 
 {#snippet ligneGroupe(g: SimilarGroup)}
-  <!-- Des non traitées semblables, en une ligne (#990) : la frapper ouvre ou referme son panneau. -->
+  <!-- Des non traitées semblables, en une ligne (#990) : la frapper sélectionne ses non traitées, dont les lignes suivent la sienne, ou les désélectionne (#1025). -->
   <button class="row ligne-groupe" type="button" data-groupe={g.key} aria-expanded={groupeOuvert?.key === g.key} onclick={() => basculerGroupe(g)}>
     <span class="label"><strong>{g.counterpart}</strong><span class="sub">{accountName(g.accountId)} · {g.count} opérations semblables</span></span>
     <span class="num {g.total > 0 ? 'pos' : ''}">{money(g.total)}</span>
   </button>
-  {#if groupeOuvert?.key === g.key && demandeGroupe}
-    {@const ouvert = groupeOuvert}
-    <form class="edit attached panneau-groupe" use:revealed onsubmit={(e) => { e.preventDefault(); classerGroupe(); }}>
-      <p class="titre-panneau">{ouvert.titre}</p>
-      {@render operationsDuGeste(g.operations, ouvert, ouvrirDuGroupe)}
-      <label class="f">Catégorie
-        <select bind:value={ouvert.categoryId} onchange={() => (refusGroupe = '')}>
-          <option value="">—</option>
-          <OptionsCategories />
-        </select>
-      </label>
-      {#if ouvert.proposee}
-        <!-- D'où vient la catégorie sur laquelle la liste s'est ouverte (#992) ; rien ne s'écrit avant le bouton. -->
-        <p class="small muted" data-categorie-proposee style="margin:0;overflow-wrap:anywhere">Proposée : « {ouvert.proposee.name} », d’après {ouvert.proposee.from === 'classified' ? vosClassements(ouvert.proposee.count) : 'la catégorie de la banque'}.</p>
-      {/if}
-      {#if g.automation}{@render caseDeLAutomatisme(g.automation.says, ouvert)}{/if}
-      {@render autresEtRefus()}
-      <div class="actions" style="margin:0">
-        <button class="btn primary" type="submit" disabled={!propositionGroupe?.ok}>{classerDit}</button>
-        <button class="btn" type="button" onclick={() => (groupeOuvert = undefined)}>Fermer</button>
-      </div>
-    </form>
-  {/if}
 {/snippet}
 
 <!-- Le geste qui écrit un virement montre sa répartition avant d'écrire (#877, point 5) : là d'où il part, la ligne ou le panneau. -->
@@ -1425,13 +1430,13 @@
             <h3 class="label" style="margin:0">Classer de même {semblables.count === 1 ? '1 opération semblable' : `les ${semblables.count} opérations semblables`}</h3>
             <span class="num {semblables.total > 0 ? 'pos' : ''}">{money(semblables.total)}</span>
           </div>
-          {@render operationsDuGeste(semblables.operations, choixSemblables, ouvrirUneSemblable)}
-          {#if semblables.automation}{@render caseDeLAutomatisme(semblables.automation.says, choixSemblables)}{/if}
+          {@render operationsDuGeste(semblables.operations)}
+          {#if semblables.automation}{@render caseDeLAutomatisme(semblables.automation.says)}{/if}
         {:else if semblables.automation}
           {@render phraseDeLAutomatisme(semblables.automation.says)}
         {/if}
         {@render autresEtRefus()}
-        <button class="btn primary" type="button" disabled={!propositionGroupe?.ok} onclick={classerGroupe}>{semblables.count ? classerDit : 'Classer de même les prochaines opérations semblables'}</button>
+        <button class="btn primary" type="button" disabled={!propositionSemblables?.ok} onclick={classerSemblables}>{semblables.count ? classerDit : 'Classer de même les prochaines opérations semblables'}</button>
       </div>
     {/if}
     {#if error}<div class="err">{error}</div>{/if}
@@ -1709,7 +1714,7 @@
   {@render fluxDeSelection()}
 {/if}
 
-{#if refusGroupe && !demandeGroupe}<div class="card"><div class="err">{refusGroupe}</div></div>{/if}
+{#if refusSemblables && !demandeSemblables}<div class="card"><div class="err">{refusSemblables}</div></div>{/if}
 
 <div class="card liste-operations">
   {#each entrees as entree ('groupe' in entree ? `groupe:${entree.groupe.key}` : entree.op.id)}
@@ -1721,7 +1726,7 @@
     <!-- Une correction, un lissage : la ligne dit ce qu'ils sont (#472, points 4 et 5), le même texte qu'à la Saisie. -->
     {@const lue = entryReading(app.ledger, op)}
     {@const props = proposals.get(op.id) ?? []}
-    <div class="row" class:selectionnee={selected.has(op.id)} style="flex-wrap:wrap" data-operation={op.id} tabindex="-1">
+    <div class="row" class:selectionnee={selected.has(op.id)} class:du-groupe={entree.duGroupe} style="flex-wrap:wrap" data-operation={op.id} tabindex="-1">
       <!-- L'étiquette porte la cible : une case à cocher nue fait 13 px de côté, on la manque au doigt. -->
       <label class="cocher" aria-label="Sélectionner l’opération {shownLabel(op)}">
         <input type="checkbox" checked={selected.has(op.id)} onchange={() => toggle(op.id)} />
@@ -1844,7 +1849,7 @@
         <button class="btn small renommer" type="button" aria-expanded={renommage !== undefined} onclick={() => (renommage ??= editingId ? shownLabel(operationParId(editingId)) : '')}>Renommer</button>
       {/if}
     </div>
-    {#key editingId}
+    {#key editingId ?? ouverture}
       <div class="panneau-corps">
         <!-- Renommer (#1038) : le champ, fermé jusqu'au bouton de la tête, et le retour au libellé de la banque. -->
         {#key cleDeSelection}
@@ -1857,6 +1862,8 @@
           <PanneauPlusieurs
             ids={choisies}
             {choix}
+            groupe={groupeDesChoisies}
+            bind:choisie={categorieChoisie}
             paire={pairesMemes.find((p) => choisies.includes(p.firstId) && choisies.includes(p.secondId))}
             {classementText}
             fluxOuvert={panneauFlux?.source === 'selection'}

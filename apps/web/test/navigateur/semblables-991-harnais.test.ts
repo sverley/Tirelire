@@ -61,7 +61,8 @@ describe.skipIf(!navigateur)('#991 · la proposition des semblables à 375 px', 
 
   it('[niveau 3] point 8 — la proposition, case cochée, puis l’automatisme seul', async () => {
     await page.click('main .ligne-groupe');
-    await page.click('main .panneau-groupe .ouvrir-operation');
+    await pause(400); // Le groupe ouvert amène ses lignes hors du panneau (#1025).
+    await page.click('main [data-operation].du-groupe > button.label');
     await classer();
     await page.click('main .semblables .membre label.cocher');
     await page.click('main .semblables label.check');

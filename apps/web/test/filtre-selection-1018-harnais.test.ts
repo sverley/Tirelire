@@ -77,6 +77,8 @@ it('[niveau 2] #1018 · 3, 7, 9. case cochée, « Appliquer » écrit l’action
   const avant = projet();
   await lesDeux();
   await presser(laCase()!);
+  // Non traitées d'un même groupe, elles s'ouvrent sur la catégorie proposée (#1025) : on la retire.
+  await saisir(categorie(), '');
   expect(t(panneau().querySelector('.apercu-refuse'))).toBe('Cette action ne classe rien : elle ne se garde pas en automatisme.');
   expect(bouton('Appliquer à')!.disabled).toBe(true);
   await choisirUneCategorie();

@@ -40,14 +40,14 @@ export function amarrer(panneau: HTMLElement) {
 }
 
 /**
- * Amène la ligne d'une opération entre l'en-tête et ce qui couvre le bas de la fenêtre — le panneau, s'il est en bas —,
+ * Amène la ligne d'une opération, ou celle d'un groupe (#1025), entre l'en-tête et ce qui couvre le bas de la fenêtre — le panneau, s'il est en bas —,
  * sans déplacer le focus, ni la page si la ligne y est déjà. Une ligne plus haute que la place a sa case, en haut, à l'écran.
  * Attend deux rendus : le panneau est alors mesuré, et sa hauteur réservée.
  */
-export function montrerHorsDuPanneau(operationId: string): void {
+export function montrerHorsDuPanneau(id: string): void {
   requestAnimationFrame(() =>
     requestAnimationFrame(() => {
-      const ligne = [...document.querySelectorAll<HTMLElement>('[data-operation]')].find((e) => e.getAttribute('data-operation') === operationId);
+      const ligne = [...document.querySelectorAll<HTMLElement>('main [data-operation], main [data-groupe]')].find((e) => (e.dataset['operation'] ?? e.dataset['groupe']) === id);
       if (!ligne) return;
       const r = ligne.getBoundingClientRect();
       const panneau = document.querySelector('.panneau-selection')?.getBoundingClientRect();

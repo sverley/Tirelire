@@ -254,12 +254,12 @@ export async function toutesLesOperations(): Promise<void> {
   await saisir(s, 'all');
 }
 
-/** Sur « Non traitées », ouvre l'opération de ce groupe de semblables dont la ligne contient tous ces textes : elle prend sa ligne, panneau ouvert (#990). */
+/** Sur « Non traitées », ouvre l'opération d'un groupe de semblables dont la ligne contient tous ces textes : la ligne du groupe, puis la sienne, sous elle (#1025). */
 export async function sortirDuGroupe(...textes: string[]): Promise<void> {
   for (const g of tous<HTMLButtonElement>('main .ligne-groupe')) {
     await presser(g);
-    const m = tous('main .panneau-groupe .membre').find((x) => textes.every((v) => t(x).includes(v)));
-    if (m) return presser(m.querySelector<HTMLButtonElement>('.ouvrir-operation')!);
+    const m = tous('main [data-operation].du-groupe').find((x) => textes.every((v) => t(x).includes(v)));
+    if (m) return presser(m.querySelector<HTMLButtonElement>('button.label')!);
     await presser(g);
   }
   throw new Error(`aucun groupe ne tient « ${textes.join(' ')} »`);
