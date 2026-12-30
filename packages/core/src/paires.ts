@@ -10,7 +10,7 @@ import { ECART_MEME_OPERATION, bestCandidate, datesDe, distinctPairsBetween, res
 import { toDayNumber } from './dates.js';
 import { emptyPatch, type Patch } from './matching.js';
 import { alive, distinctPair, isLocked, type DistinctPair, type Id, type Ledger, type Operation, type SubOperation } from './model.js';
-import { gardeInconnu } from './protection.js';
+import { gardeInconnu, ventilationsProtegees } from './protection.js';
 import { liveSubOperations } from './suboperations.js';
 
 /** Deux opérations importées qui se proposent au rapprochement l'une de l'autre. */
@@ -381,6 +381,11 @@ export function acceptSamePair(ledger: Ledger, a: Id, b: Id, keptId?: Id): { ok:
   livre.rapprocher(headId, headId === a ? b : a);
   livre.automatiser([headId]);
   return { ok: true, headId, patch: livre.patch() };
+}
+
+/** Accepter la paire remplacerait-il une ventilation d'une version plus récente (D100) ? Le geste serait alors refusé. */
+export function samePairReplacesProtected(ledger: Ledger, { firstId, secondId, headId }: SamePair): boolean {
+  return ventilationsProtegees(ledger.subOperations).has(headId) && new Livre(ledger).remplaceProtegee(headId, headId === firstId ? secondId : firstId);
 }
 
 /**

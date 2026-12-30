@@ -94,21 +94,25 @@ export function decidedCategories(operations: Operation[], partsOf: ReadonlyMap<
 
 const compareText = (a: string, b: string) => a.localeCompare(b, 'fr');
 
+/** Pourquoi aucune sélection ne réunit des opérations : aucun motif, ou elle retiendrait ce qu'un flux ou un appariement a établi. */
+export type GatheringRefusal = 'noPattern' | 'established';
+
 /**
- * La sélection que proposent des opérations d'un même groupe (D99, « Ce qu'il retient ») : leur compte, leur
- * sens pour seule borne de montant, et un motif de libellé formé comme celui d'une série, qui reconnaît
- * chacune de `founders`. `selected` : les opérations de `ledger`, uni (#577), qu'elle retient. `undefined` quand aucun
- * motif ne les reconnaît toutes, ou qu'elle retiendrait ce qu'un flux ou un appariement a établi (D33).
+ * La sélection qui réunit des opérations (D99, « Ce qu'il retient » ; D26, #1023) : leur compte et leur sens, pour
+ * seule borne de montant, quand elles les partagent, et un motif de libellé formé comme celui d'une série, qui
+ * reconnaît chacune de `founders`. `selected` : les opérations de `ledger`, uni (#577), qu'elle retient. Refusée quand
+ * aucun motif ne les reconnaît toutes, ou qu'elle retiendrait ce qu'un flux ou un appariement a établi (D33).
  */
-export function proposedSelection(ledger: Ledger, founders: Operation[]): { selection: AutomationSelection; selected: Operation[] } | undefined {
+export function gatheringSelection(ledger: Ledger, founders: Operation[]): { selection: AutomationSelection; selected: Operation[] } | { refusal: GatheringRefusal } {
   const pattern = seriesPattern(founders, (labelPattern) => (o) => selects({ labelPattern }, o))?.pattern;
-  if (!pattern) return undefined;
-  const { accountId, amount } = founders[0]!;
+  if (!pattern) return { refusal: 'noPattern' };
+  const accountId = shared(founders.map((o) => o.accountId));
+  const sign = shared(founders.map((o) => Math.sign(o.amount)));
   // Le sens est la seule borne de montant : au plus -1 centime, ou au moins 1.
-  const selection: AutomationSelection = { labelPattern: pattern, accountId, ...(amount < 0 ? { amountMax: -1 } : { amountMin: 1 }) };
+  const selection: AutomationSelection = { labelPattern: pattern, ...(accountId ? { accountId } : {}), ...(sign === -1 ? { amountMax: -1 } : sign === 1 ? { amountMin: 1 } : {}) };
   const selected = alive(ledger.operations).filter((o) => selects(selection, o));
   // Gardé, l'automatisme écrirait par-dessus ce qu'un flux ou un appariement a donné (D33).
-  return selected.some(established) ? undefined : { selection, selected };
+  return selected.some(established) ? { refusal: 'established' } : { selection, selected };
 }
 
 /**
@@ -140,8 +144,8 @@ export function automationProposals(ledger: Ledger): AutomationProposal[] {
     if (!leading || leading[1].length < FOUNDERS_MIN) continue;
     const [categoryId, founders] = leading;
 
-    const proposed = proposedSelection(ledger, founders);
-    if (!proposed) continue;
+    const proposed = gatheringSelection(ledger, founders);
+    if ('refusal' in proposed) continue;
     const { selection, selected } = proposed;
     const { accountId, amount } = founders[0]!;
     const sense = amount < 0 ? 'expense' : 'income';

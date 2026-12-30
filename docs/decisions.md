@@ -737,6 +737,18 @@ opérations. Aperçu avant application, avec l'avant et l'après. Chemin inverse
 sélection manuelle peut proposer un filtre qui tente de la reproduire, et donc engendrer une règle.
 C'est la porte d'entrée vers les règles pour qui n'en écrirait jamais.
 
+Amendé le 30 décembre 2026 (#1023) : des opérations désignées une à une, une seule comprise, se lisent avec ce qui
+peut se faire sur elles toutes ; un choix qui ne vaut pas pour chacune est écarté, avec sa raison. Le filtre du chemin
+inverse est l'automatisme qui les réunit : le compte et le sens quand elles et leurs semblables les partagent, et un
+motif de libellé formé comme celui d'un groupe d'opérations semblables (D99), qui reconnaît chacune d'elles et chacune
+de leurs semblables ; pour des opérations d'un même groupe, c'est l'automatisme de ce groupe. Il ne se propose pas
+quand aucun motif ne les reconnaît toutes, quand il ne se dit pas en clair, ni quand il retiendrait une opération qui
+en rapproche une autre ou un virement interne (D33). Il se lit avec les autres opérations présentes qu'il retient. Le
+geste qui applique l'action peut le garder : il prend de l'action ce qui classe, classe sans verrouiller et
+s'enregistre au dernier rang, dans la même écriture, puis les automatismes se rejouent (D23, D99). Déverrouiller,
+supprimer, désigner un virement interne, rapprocher et dire deux opérations la même ne se gardent pas en automatisme :
+un automatisme classe (D23, D24). Le geste d'un groupe (D99) est ce geste, sur ses non traitées.
+
 ### D27 · Ventilation à parts, dont une part variable
 
 Une ligne de ventilation porte un **montant fixe**, un **pourcentage** du montant de l'opération, ou

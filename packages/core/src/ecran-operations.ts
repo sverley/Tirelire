@@ -602,9 +602,8 @@ export interface BulkPreviewLine {
   repartition?: Pick<TransferRepartition, 'parts' | 'text' | 'note'>;
 }
 
-/** L'aperçu d'une action groupée (D26) : chaque opération qui change, son libellé, son état avant et après, et la répartition d'un virement. */
-export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAction): BulkPreviewLine[] {
-  const patch = applyBulkAction(ledger, targets, action);
+/** L'aperçu d'une action groupée (D26) : chaque opération qui change, son libellé, son état avant et après, et la répartition d'un virement. `patch` : ce que le geste écrit, s'il est déjà calculé. */
+export function bulkPreview(ledger: Ledger, targets: Id[], action: AutomationAction, patch: Patch = applyBulkAction(ledger, targets, action)): BulkPreviewLine[] {
   const repartitions = transferRepartitions(applyPatchToLedger(ledger, patch));
   return patch.operations.map((next) => {
     const before = ledger.operations.find((o) => o.id === next.id)!;
