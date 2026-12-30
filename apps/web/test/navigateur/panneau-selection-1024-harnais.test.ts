@@ -1,7 +1,7 @@
 /**
- * Tests du codeur de #1024 dans le navigateur — le panneau des opérations sélectionnées : sa place (point 3) et la mise en
+ * Harnais d'audit de #1024 dans le navigateur, des tests du codeur retenus et complétés — le panneau des opérations sélectionnées : sa place (point 3) et la mise en
  * page (point 9), à 320, 375 et 1 280 px, sur l'exemple (D108). Ce qu'il porte se vérifie sans navigateur
- * (`panneau-selection-1024-ecran.test.ts`).
+ * (`panneau-selection-1024-ecran-harnais.test.ts`).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
@@ -67,7 +67,7 @@ const caseVisible = (page: Page, nom: string) =>
     return b.top >= haut - 0.5 && b.bottom <= bas + 0.5 && b.left >= 0 && (!p || b.bottom <= p.top + 0.5 || b.right <= p.left + 0.5);
   }, nom);
 
-describe.skipIf(!navigateur)('[niveau 4] #1024 · la place et la mise en page du panneau', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1024 · C9. · la place et la mise en page du panneau', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());
@@ -93,6 +93,14 @@ describe.skipIf(!navigateur)('[niveau 4] #1024 · la place et la mise en page du
       await frapper(page, RESTO);
       expect(await caseVisible(page, RESTO)).toBe(true);
       const une = await verifier('une');
+      // Une ligne frappée au bas de la fenêtre, là où le panneau du téléphone la couvrirait : sa case reste hors de lui (point 3).
+      await frapper(page, RESTO);
+      await page.evaluate((n: string) => {
+        const l = document.querySelector(`label.cocher[aria-label="Sélectionner l’opération ${n}"]`)!.closest('[data-operation]')!;
+        window.scrollBy(0, l.getBoundingClientRect().bottom - document.querySelector('.tabbar')!.getBoundingClientRect().top);
+      }, RESTO);
+      await frapper(page, RESTO);
+      expect(await caseVisible(page, RESTO), 'frappée au bas de la fenêtre').toBe(true);
       await cocher(page, EPICERIE);
       expect(await caseVisible(page, EPICERIE)).toBe(true);
       const deux = await verifier('plusieurs');

@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Tests du codeur de #1024 — le panneau des opérations sélectionnées, sur l'application montée sans navigateur : points 1, 2
- * et 4 à 8. Sur l'exemple (D108) ; les cas limites du point 11 sont inventés (D84). La place du panneau et ses mesures sont
- * dans `navigateur/panneau-selection-1024.test.ts`.
+ * Harnais d'audit de #1024 — le panneau des opérations sélectionnées, sur l'application montée sans navigateur : points 1, 2
+ * et 4 à 8, des tests du codeur retenus et complétés. Sur l'exemple (D108) ; les cas limites du point 11 sont inventés (D84). La place du panneau et ses mesures sont
+ * dans `navigateur/panneau-selection-1024-harnais.test.ts`.
  */
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -64,7 +64,7 @@ function invente(): Ledger {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe('[niveau 4] #1024 · points 1 et 2 — sélectionner ouvre le panneau', () => {
+describe('[niveau 2] #1024 · points 1 et 2 — sélectionner ouvre le panneau', () => {
   it('frapper sélectionne seule, la case ajoute ou retire, « Fermer » vide ; rien ne s’écrit (point 7)', async () => {
     await ouvrir();
     const avant = fichier();
@@ -123,7 +123,7 @@ describe('[niveau 4] #1024 · points 1 et 2 — sélectionner ouvre le panneau',
   });
 });
 
-describe('[niveau 4] #1024 · point 4 — une opération', () => {
+describe('[niveau 2] #1024 · point 4 — une opération', () => {
   it('le panneau porte sa proposition, ses gestes et la section du rapprochement ; un choix fermé écrit au clic', async () => {
     await ouvrir();
     await cocher(LOYER);
@@ -156,8 +156,8 @@ describe('[niveau 4] #1024 · point 4 — une opération', () => {
   });
 });
 
-describe('[niveau 4] #1024 · point 5 — plusieurs opérations', () => {
-  it('l’aperçu d’abord, le bouton ensuite : il écrit l’aperçu, ne laisse aucune sélection et dit combien ont changé', async () => {
+describe('[niveau 2] #1024 · point 5 — plusieurs opérations', () => {
+  it('[niveau 1] l’aperçu d’abord, le bouton ensuite : il écrit l’aperçu, ne laisse aucune sélection et dit combien ont changé', async () => {
     await ouvrir();
     const ids = [idDe(RESTO), idDe(EPICERIE)];
     await cocher(RESTO);
@@ -178,7 +178,7 @@ describe('[niveau 4] #1024 · point 5 — plusieurs opérations', () => {
     }
   });
 
-  it('les huit premières, puis toutes ; celles qui ne changent pas sont comptées ; au-delà de 20, une confirmation refusée n’écrit rien', async () => {
+  it('[niveau 1] les huit premières, puis toutes ; celles qui ne changent pas sont comptées ; au-delà de 20, une confirmation refusée n’écrit rien', async () => {
     const l = invente();
     for (let i = 0; i < 22; i++) ajouter(l, `CARTE NUMERO ${String.fromCharCode(65 + i)}`, i ? {} : { state: 'locked', lockedOrigin: 'user' } as Partial<Operation>);
     await ouvrir(l, '2026-09-06');
@@ -222,7 +222,7 @@ describe('[niveau 4] #1024 · point 5 — plusieurs opérations', () => {
     for (const id of ids) expect(projet().subOperations.filter((s) => s.operationId === id && !s.deletedAt).map((s) => [s.categoryId, s.share])).toEqual([[x, { kind: 'variable' }], [y, { kind: 'percent', pct: 40 }]]);
   });
 
-  it('des données changées entre l’aperçu et le bouton : rien ne s’écrit, et l’écran le dit', async () => {
+  it('[niveau 1] des données changées entre l’aperçu et le bouton : rien ne s’écrit, et l’écran le dit', async () => {
     await ouvrir();
     const id = idDe(RESTO);
     await cocher(RESTO);
@@ -254,7 +254,7 @@ describe('[niveau 4] #1024 · point 5 — plusieurs opérations', () => {
     expect(projet().distinctPairs?.filter((p) => !p.deletedAt) ?? []).toHaveLength(1);
   });
 
-  it('supprimer : le nombre dans la question ; refusée, rien ; acceptée, elles ne sont plus sélectionnées', async () => {
+  it('[niveau 0] supprimer : le nombre dans la question ; refusée, rien ; acceptée, elles ne sont plus sélectionnées', async () => {
     await ouvrir();
     const ids = [idDe(RESTO), idDe(EPICERIE)];
     await cocher(RESTO);
@@ -274,7 +274,54 @@ describe('[niveau 4] #1024 · point 5 — plusieurs opérations', () => {
   });
 });
 
-describe('[niveau 4] #1024 · point 8 — la ligne de commande', () => {
+describe('[niveau 1] #1024 · I10. point 7 — rien ne s’écrit sans le geste', () => {
+  it('frapper, cocher, « Tout cocher », remplir un champ à plusieurs, choisir un flux, lire l’aperçu : le fichier est le même', async () => {
+    await ouvrir();
+    const avant = fichier();
+    const apres = (quoi: string) => expect(fichier(), quoi).toBe(avant);
+    await frapper(RESTO);
+    apres('frapper');
+    await cocher(EPICERIE);
+    apres('cocher');
+    await saisir(champ('Catégorie')!, [...champ('Catégorie')!.options].find((o) => o.value)!.value);
+    await saisir(champ('Ponctuelle')!, 'yes');
+    apres('les champs et l’aperçu');
+    expect(changements()).toHaveLength(2);
+    const flux = champ('Rapprocher d’une opération prévue')!;
+    await saisir(flux, [...flux.options].find((o) => o.value)!.value);
+    expect(panneau().querySelector('.apercu-reprises')).not.toBeNull();
+    apres('le flux et son aperçu');
+    await fermerLePanneau();
+    await toutesLesOperations();
+    await cliquer('Tout cocher');
+    apres('« Tout cocher »');
+  });
+});
+
+describe('[niveau 2] #1024 · point 5 — à l’ouverture, et les raisons', () => {
+  it('« Fermer », puis d’autres opérations : aucun flux n’est choisi d’avance, et « Classer » est là', async () => {
+    await ouvrir();
+    await cocher(RESTO);
+    await cocher(EPICERIE);
+    const flux = champ('Rapprocher d’une opération prévue')!;
+    await saisir(flux, [...flux.options].find((o) => o.value)!.value);
+    await fermerLePanneau();
+    await cocher(EPICERIE);
+    await cocher(RESTO);
+    expect(champ('Rapprocher d’une opération prévue')!.value).toBe('');
+    expect(champ('Catégorie')).toBeDefined();
+  });
+
+  it('[niveau 3] des sens différents : la raison de la lecture se lit à la place du rapprochement', async () => {
+    await ouvrir();
+    await cocher(LOYER);
+    await cocher(RESTO);
+    expect(champ('Rapprocher d’une opération prévue')).toBeUndefined();
+    expect(t(panneau().querySelector('.reprise-refus'))).toMatch(/^Rapprocher d’une opération prévue\. .+/);
+  });
+});
+
+describe('[niveau 1] #1024 · I12. point 8 — la ligne de commande', () => {
   it('offre et écarte ce que rend choix-operations ; montre puis écrit ce que rend appliquer-choix, sans l’automatisme', async () => {
     await ouvrir();
     const dossier = mkdtempSync(join(tmpdir(), 'tirelire-1024-'));
