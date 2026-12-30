@@ -1,0 +1,295 @@
+<!--
+  Le panneau de plusieurs opérations sélectionnées (#1024, point 5) : ce qui vaut pour toutes, d'après la lecture du cœur
+  (#1023), un choix écarté disant sa raison quand elle aide. Rien ne s'y écrit au clic : chaque geste montre ce qu'il
+  changera, opération par opération, puis attend son bouton (D26, D97, I10).
+-->
+<script lang="ts">
+  import { alive, applyToOperations, categoryRows, flowTargetsRefusalMessage, type OperationChoices, type OperationReclassee, type OperationsActionRequest, type AllocationLine, type SamePairProposalAlert, type SamePairOperation } from '@tirelire/core';
+  import ApercuReprises from './ApercuReprises.svelte';
+  import ApercuVirements from './ApercuVirements.svelte';
+  import { inputToCents, money, shortDate } from './format';
+  import type { GestesGroupes } from './gestesGroupes.svelte';
+  import { classementDit } from './operationsEnMots';
+  import OptionsCategories from './OptionsCategories.svelte';
+  import { app } from './state.svelte';
+
+  let {
+    ids,
+    choix,
+    g,
+    paire,
+    classementText,
+    fluxOuvert,
+    onapplique,
+    ongestegroupe,
+    onflux,
+    onmeme,
+    ondifferentes,
+    onplusdifferentes,
+    onsupprimer,
+  }: {
+    ids: string[];
+    choix: OperationChoices;
+    g: GestesGroupes;
+    /** La proposition des deux opérations, quand elles sont peut-être la même. */
+    paire: SamePairProposalAlert | undefined;
+    classementText: (o: SamePairOperation) => string;
+    fluxOuvert: boolean;
+    onapplique: (changees: number) => void;
+    /** Rapprocher, ou confirmer les virements : ce que `g` montre. */
+    ongestegroupe: () => void;
+    onflux: (ids: string[]) => void;
+    onmeme: (p: SamePairProposalAlert, gardee?: string) => void;
+    ondifferentes: (firstId: string, secondId: string) => void;
+    onplusdifferentes: (firstId: string, secondId: string) => void;
+    onsupprimer: () => void;
+  } = $props();
+
+  const n = $derived(ids.length);
+  const tirelires = $derived(alive(app.ledger.tirelires));
+  const lignesDeCategories = $derived(categoryRows(app.ledger));
+
+  let categorie = $state('');
+  let tirelire = $state('');
+  let ponctuelle = $state<'' | 'yes' | 'no'>('');
+  let etatVoulu = $state<'lock' | 'reconcile' | 'none' | 'unlock'>('lock');
+  const etat = $derived(etatVoulu === 'unlock' && !choix.unlock.offered ? 'lock' : etatVoulu);
+  /** Une ventilation, à la place de la catégorie et de la tirelire ; sans aucune part, il n'y en a pas. */
+  type Part = { categoryId: string; tirelireId: string; kind: 'variable' | 'fixed' | 'percent'; value: string };
+  let parts = $state<Part[]>([]);
+  const ventile = $derived(choix.allocation.offered && parts.length > 0);
+
+  function ventiler() {
+    parts = [{ categoryId: categorie, tirelireId: tirelire, kind: 'variable', value: '' }];
+    categorie = tirelire = '';
+  }
+  const ajouterUnePart = () => parts.push({ categoryId: '', tirelireId: '', kind: parts.some((p) => p.kind === 'variable') ? 'fixed' : 'variable', value: '' });
+
+  /** Le nombre tapé pour une part ; `undefined` tant qu'il manque ou ne se lit pas. */
+  function nombre(p: Part): number | undefined {
+    if (p.kind === 'fixed') return inputToCents(p.value);
+    const pct = Number(p.value.replace(',', '.'));
+    return p.value.trim() && Number.isFinite(pct) ? pct : undefined;
+  }
+  const incomplete = $derived(ventile && parts.some((p) => p.kind !== 'variable' && nombre(p) === undefined));
+
+  const demande = $derived.by((): OperationsActionRequest => {
+    const classe = (c: { categoryId: string; tirelireId: string }) => ({
+      ...(c.categoryId ? { categoryId: c.categoryId } : {}),
+      ...(c.tirelireId && choix.tirelire.offered ? { tirelireId: c.tirelireId } : {}),
+    });
+    const allocation = (): AllocationLine[] =>
+      parts.map((p) => ({ ...classe(p), share: p.kind === 'variable' ? { kind: 'variable' } : p.kind === 'fixed' ? { kind: 'fixed', amount: nombre(p) ?? 0 } : { kind: 'percent', pct: nombre(p) ?? 0 } }));
+    return {
+      operationIds: ids,
+      action: {
+        ...(ventile ? { allocation: allocation() } : choix.category.offered ? classe({ categoryId: categorie, tirelireId: tirelire }) : {}),
+        ...(ponctuelle ? { oneOff: ponctuelle === 'yes' } : {}),
+        state: etat,
+      },
+      withAutomation: false,
+    };
+  });
+  /** Ce que le geste changerait, ou pourquoi le cœur le refuse ; rien n'est écrit. */
+  const vu = $derived(g.seul ? undefined : incomplete ? { ok: false as const, message: 'Donnez le montant ou le pourcentage de chaque part.' } : applyToOperations(app.ledger, demande));
+  const repartitions = $derived(new Map(vu?.ok ? vu.preview.flatMap((p) => (p.repartition ? [[p.operationId, [p.repartition.text, p.repartition.note].filter(Boolean).join('. ')] as const] : [])) : []));
+
+  const PREMIERES = 8;
+  let toutMontrer = $state(false);
+  let refus = $state('');
+  // Une autre demande, ou d'autres opérations : le refus d'avant ne parle plus d'elle.
+  const cle = $derived(JSON.stringify(demande));
+  $effect(() => {
+    void cle;
+    refus = '';
+  });
+
+  /** Écrit exactement l'aperçu montré, ou rien, en le disant (#1023, point 3). */
+  function appliquer() {
+    if (g.seul) return ongestegroupe();
+    const montre = vu;
+    if (!montre?.ok) return;
+    if (n > 20 && !confirm(`Appliquer à ${n} opérations ?`)) return;
+    const r = app.appliquerAuxOperations(demande, montre);
+    if (!r) return;
+    if (r.ok) onapplique(r.classified.length);
+    else refus = r.message;
+  }
+
+  const nomDuFlux = $derived(app.ledger.plannedFlows.find((f) => f.id === g.fluxChoisi)?.name);
+  const montantDuFlux = (id: string) => app.ledger.plannedFlows.find((f) => f.id === id)?.amount ?? 0;
+  const sansFlux = $derived(flowTargetsRefusalMessage(g.nouveauFlux.refusal));
+  /** Une raison qui tient à une partie seulement des opérations se dit ; à toutes, le choix est simplement absent. */
+  const raisonDuRapprochement = $derived.by(() => {
+    const o = choix.occurrence;
+    if (o.offered) return '';
+    return o.refusal === 'mixed' || o.refusal === 'noFree' || (o.refusal === 'notConcerned' && o.count < n) ? o.message : '';
+  });
+</script>
+
+{#snippet changement(c: OperationReclassee)}
+  <div class="row" data-change={c.operationId}>
+    <div class="label">{c.label}
+      <span class="sub">{shortDate(c.date)}</span>
+      <span class="sub avant-apres">{classementDit(app.ledger, c.before)} → {classementDit(app.ledger, c.after)}</span>
+      {#if repartitions.has(c.operationId)}<span class="sub">{repartitions.get(c.operationId)}</span>{/if}
+    </div>
+    <div class="num {c.amount > 0 ? 'pos' : ''}" style="white-space:nowrap">{money(c.amount)}</div>
+  </div>
+{/snippet}
+
+{#snippet choixDeTirelire(valeur: string, vide: string, onchoix: (v: string) => void)}
+  <label class="f">Tirelire
+    <select value={valeur} onchange={(e) => onchoix(e.currentTarget.value)}>
+      <option value="">{vide}</option>
+      {#each tirelires as x (x.id)}<option value={x.id}>{x.name}</option>{/each}
+    </select>
+  </label>
+{/snippet}
+
+<form class="edit plusieurs" onsubmit={(e) => { e.preventDefault(); appliquer(); }}>
+  {#if !g.seul}
+    <h3 style="margin:0">Classer</h3>
+    {#if !choix.category.offered}
+      <p class="small muted ventilation-protegee" style="margin:0">{choix.category.message}</p>
+    {:else if !ventile}
+      <div class="grid">
+        <label class="f">Catégorie
+          <select bind:value={categorie}>
+            <option value="">— (ne pas toucher)</option>
+            <OptionsCategories lignes={lignesDeCategories} />
+          </select>
+        </label>
+        {#if choix.tirelire.offered}{@render choixDeTirelire(tirelire, '— (ne pas toucher)', (v) => (tirelire = v))}{/if}
+      </div>
+      {#if choix.allocation.offered}<div class="actions" style="margin:0"><button class="btn small" type="button" onclick={ventiler}>Ventiler en parts</button></div>{/if}
+    {:else}
+      {#each parts as p, i (i)}
+        <div class="grid part">
+          <label class="f">Catégorie
+            <select bind:value={p.categoryId}>
+              <option value="">—</option>
+              <OptionsCategories lignes={lignesDeCategories} />
+            </select>
+          </label>
+          {#if choix.tirelire.offered}{@render choixDeTirelire(p.tirelireId, '— (sans tirelire)', (v) => (p.tirelireId = v))}{/if}
+          <label class="f">Part
+            <select bind:value={p.kind}>
+              <option value="variable">Le reste</option>
+              <option value="fixed">Montant fixe</option>
+              <option value="percent">Pourcentage</option>
+            </select>
+          </label>
+          {#if p.kind !== 'variable'}
+            <label class="f">{p.kind === 'percent' ? '%' : 'Montant'} <input bind:value={p.value} inputmode="decimal" placeholder={p.kind === 'percent' ? '50' : '-10,00'} /></label>
+          {/if}
+          <button class="btn small danger" type="button" style="align-self:end" onclick={() => parts.splice(i, 1)}>Retirer</button>
+        </div>
+      {/each}
+      <div class="actions" style="margin:0">
+        <button class="btn small" type="button" onclick={ajouterUnePart}>Ajouter une ligne</button>
+        <button class="btn small" type="button" onclick={() => (parts = [])}>Ne pas ventiler</button>
+      </div>
+    {/if}
+    <div class="grid">
+      <label class="f">Ponctuelle
+        <select bind:value={ponctuelle}>
+          <option value="">— (ne pas toucher)</option>
+          <option value="yes">Oui</option>
+          <option value="no">Non</option>
+        </select>
+      </label>
+      <label class="f">État
+        <select value={etat} onchange={(e) => (etatVoulu = e.currentTarget.value as typeof etatVoulu)}>
+          <option value="lock">Verrouiller</option>
+          <option value="reconcile">Classer automatiquement</option>
+          <option value="none">Ne rien faire</option>
+          {#if choix.unlock.offered}<option value="unlock">Déverrouiller</option>{/if}
+        </select>
+      </label>
+    </div>
+    {#if !choix.unlock.offered && choix.unlock.count < n}<p class="small muted non-verrouillees" style="margin:0">{choix.unlock.message}</p>{/if}
+
+    <h3 style="margin:0">Ce qui changera</h3>
+    {#if vu?.ok}
+      <div class="card apercu-classement" style="margin:0">
+        {#each toutMontrer ? vu.classified : vu.classified.slice(0, PREMIERES) as c (c.operationId)}{@render changement(c)}{/each}
+        {#if vu.classified.length > PREMIERES && !toutMontrer}
+          <button class="btn small" type="button" onclick={() => (toutMontrer = true)}>Montrer les {vu.classified.length - PREMIERES} autres</button>
+        {/if}
+        {#if vu.others.length}
+          <!-- L'autre ligne d'un virement apparié suit la sienne (#857, point 8) : elle se voit avant, elle aussi. -->
+          <p class="small muted" style="margin:6px 0 0">Change aussi, sans être sélectionnée :</p>
+          {#each vu.others as c (c.operationId)}{@render changement(c)}{/each}
+        {/if}
+      </div>
+      {#if n > vu.classified.length}
+        {@const k = n - vu.classified.length}
+        <p class="small muted inchangees" style="margin:0">{k} opération{k > 1 ? 's sélectionnées ne changent' : ' sélectionnée ne change'} pas.</p>
+      {/if}
+    {:else if vu}
+      <p class="small apercu-refuse" style="margin:0">{vu.message}</p>
+    {/if}
+    {#if refus}<div class="err" role="alert">{refus}</div>{/if}
+    <div class="actions" style="margin:0"><button class="btn primary" type="submit" disabled={!vu?.ok}>Appliquer à {n} opérations</button></div>
+  {/if}
+
+  {#if g.compteChoisi}
+    <!-- Un compte choisi : un seul geste à la fois (#637, point 2). -->
+  {:else if choix.occurrence.offered}
+    <label class="f">Rapprocher d’une opération prévue
+      <select bind:value={g.flux}>
+        <option value="">— (ne pas rapprocher)</option>
+        {#each choix.occurrence.flows as f (f.flowId)}<option value={f.flowId}>{f.name} · {money(montantDuFlux(f.flowId))}</option>{/each}
+      </select>
+    </label>
+  {:else if raisonDuRapprochement}
+    <p class="sub reprise-refus" style="margin:0">Rapprocher d’une opération prévue. {raisonDuRapprochement}</p>
+  {/if}
+  {#if g.comptes.length && !g.fluxChoisi}
+    <label class="f compte-virements">Confirmer les virements avec un compte
+      <select bind:value={g.compte}>
+        <option value="">— (ne pas confirmer)</option>
+        {#each g.comptes as c (c.accountId)}<option value={c.accountId}>{c.accountName} · {c.count} opération(s)</option>{/each}
+      </select>
+    </label>
+  {/if}
+  {#if g.seul}
+    {#if g.fluxChoisi}
+      <p class="sub" style="margin:0">Chaque opération est rapprochée de l’occurrence libre de « {nomDuFlux} » la plus proche de sa date, et se verrouille : l’opération prévue ne compte plus, celle du relevé compte à sa place. Seuls ces rapprochements s’appliquent : ni catégorie, ni tirelire, ni état.</p>
+      <ApercuReprises {g} />
+    {:else}
+      <p class="sub" style="margin:0">Chaque opération cochée devient un virement avec « {g.virements?.accountName} » et se verrouille. Seules ces confirmations s’appliquent : ni catégorie, ni tirelire, ni état.</p>
+      <ApercuVirements {g} />
+    {/if}
+    <div class="actions" style="margin:0"><button class="btn primary" type="submit" disabled={g.enAttente}>Appliquer maintenant{g.compteChoisi ? ` : confirmer ${g.aConfirmer} virement(s)` : ''}</button></div>
+  {:else}
+    {#if g.nouveauFlux.proposal}
+      <div class="actions flux-selection" style="margin:0">
+        <button class="btn small" type="button" aria-expanded={fluxOuvert} onclick={() => onflux(g.nouveauFlux.concerned)}>En faire un flux prévu</button>
+        <span class="sub">{g.nouveauFlux.concerned.length} opération(s) concernée(s) sur {n} visée(s)</span>
+      </div>
+    {:else if sansFlux}
+      <p class="sub flux-refus" style="margin:0">En faire un flux prévu : aucun flux, {sansFlux} ({g.nouveauFlux.concerned.length} opération(s) concernée(s) sur {n} visée(s))</p>
+    {/if}
+    {#if choix.samePair.offered}
+      {#each choix.samePair.pairs as p (p.status)}
+        {@const [a, b] = p.operations}
+        <div class="actions paire-selectionnee" style="margin:0">
+          {#if p.gestures.includes('same') && paire}
+            {#if p.keepOne}
+              {#each paire.operations as o (o.id)}
+                <button class="btn small meme-operation" type="button" onclick={() => onmeme(paire, o.id)}>Même opération, garder « {classementText(o)} » ({shortDate(o.date)})</button>
+              {/each}
+            {:else}
+              <button class="btn small meme-operation" type="button" onclick={() => onmeme(paire)}>Même opération</button>
+            {/if}
+          {/if}
+          {#if p.gestures.includes('different')}<button class="btn small operations-differentes" type="button" onclick={() => ondifferentes(a.operationId, b.operationId)}>Deux opérations différentes</button>{/if}
+          {#if p.gestures.includes('notDifferent')}<button class="btn small" type="button" onclick={() => onplusdifferentes(a.operationId, b.operationId)}>Ne plus les dire différentes</button>{/if}
+        </div>
+      {/each}
+    {/if}
+    <div class="actions" style="margin:0"><button class="btn danger" type="button" onclick={onsupprimer}>Supprimer les {n} opérations</button></div>
+  {/if}
+</form>

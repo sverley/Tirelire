@@ -162,7 +162,7 @@ describe('#457 · 3, 12 — depuis la sélection', () => {
   it('[niveau 2] 3, 12 — par la recherche, « Actions sur N opérations », « En faire un flux prévu » : toutes cochées, enregistrées ensemble', async () => {
     await ouvrirSur(historique());
     await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, 'LOYER');
-    expect(await cliquer('Actions sur 6 opération(s)')).toBe(true);
+    expect(await cliquer('Actions sur la recherche (6)')).toBe(true);
     expect(t(document.querySelector('.flux-selection'))).toContain('6 opération(s) concernée(s) sur 6 visée(s)');
     expect(await cliquer('En faire un flux prévu')).toBe(true);
     expect(t(panneau()!.querySelector('.titre-panneau'))).toBe('En faire un flux prévu — 6 opérations');
@@ -189,7 +189,6 @@ describe('#457 · 3, 12 — depuis la sélection', () => {
     };
     await cocher(LOYER);
     await cocher(EPARGNE);
-    await cliquer('Actions sur 2 opération(s)');
     expect(t(document.querySelector('.flux-refus'))).toContain('mêlent des virements vers des comptes d’accueil et d’autres opérations');
   });
 });
@@ -203,7 +202,7 @@ describe('[niveau 0] #457 · 10 · I10 — rien ne s’écrit avant le geste', (
     await presser(cases()[3]!);
     await cliquer('Modifier avant d’enregistrer');
     await saisir(tous<HTMLLabelElement>('.panneau-flux label.f').find((x) => t(x).startsWith('Nom'))!.querySelector('input')!, 'Mon loyer');
-    expect(await cliquer('Fermer')).toBe(true);
+    await presser(tous('button', panneau()!).find((b) => t(b) === 'Fermer')!);
     expect(panneau()).toBeNull();
     expect(ecrit()).toBe(avant);
     // Refuser ne bloque rien : le geste reste offert.
@@ -214,7 +213,7 @@ describe('[niveau 0] #457 · 10 · I10 — rien ne s’écrit avant le geste', (
     await ouvrirSur(historique());
     const avant = ecrit();
     await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, 'LOYER');
-    expect(await cliquer('Actions sur 6 opération(s)')).toBe(true);
+    expect(await cliquer('Actions sur la recherche (6)')).toBe(true);
     expect(await cliquer('En faire un flux prévu')).toBe(true);
     await presser(cases()[0]!);
     await cliquer('Modifier avant d’enregistrer');

@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, type Ledger, type Operation, type PlannedFlow } from '@tirelire/core';
 import { shortDate } from '../src/lib/format';
 import { consigneDe, estUnLibelle } from '../src/lib/consigneOrdre';
-import { allerA, app, cliquer, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous } from './ecran';
+import { allerA, app, cliquer, cliquerExactement, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, panneauDeSelection } from './ecran';
 
 const CC = 'acc-principal';
 const LIVRET = 'livret';
@@ -84,11 +84,12 @@ function lignes(): Array<{ libelle: string; texte: string; ligne: HTMLElement }>
 }
 const ligneDu = (date: string) => lignes().find((l) => l.texte.includes(date));
 
+/** Ouvre l'opération de cette date, et rend son panneau. */
 async function ouvrirLOperation(date: string): Promise<HTMLElement> {
   const l = ligneDu(date);
   expect(l, `pas de ligne du ${date}`).toBeTruthy();
   await presser(l!.ligne.querySelector<HTMLButtonElement>(':scope > button.label')!);
-  return ligneDu(date)!.ligne;
+  return panneauDeSelection()!;
 }
 
 async function enregistrerTelQuel(ligne: HTMLElement): Promise<void> {

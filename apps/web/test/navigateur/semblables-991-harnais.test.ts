@@ -50,7 +50,7 @@ describe.skipIf(!navigateur)('#991 · la proposition des semblables à 375 px', 
 
   /** Choisir la première catégorie dans le panneau de l'opération ouverte. */
   const classer = async () => {
-    await page.waitForSelector('main [data-operation] form.edit');
+    await page.waitForSelector('main .panneau-selection form.edit');
     await page.evaluate(() => {
       const s = [...document.querySelectorAll('main form.edit label.f')].find((l) => l.textContent?.trim().startsWith('Catégorie'))!.querySelector('select')!;
       s.value = [...s.options].find((o) => o.value)!.value;

@@ -10,7 +10,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, shortDate, type Ledger, type Operation } from '@tirelire/core';
-import { allerA, app, cliquer, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, toutesLesOperations } from './ecran';
+import { allerA, app, cliquer, ecran, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, toutesLesOperations, panneauDeSelection } from './ecran';
 
 const CC = 'acc-principal';
 const LIVRET = 'livret';
@@ -58,14 +58,14 @@ async function toutDecocher(): Promise<void> {
 async function lecture(): Promise<{ gestes: string[]; propositions: string[]; flux: string; plan: string }> {
   await allerA('Opérations');
   await toutesLesOperations();
-  // Le geste paraît sur la ligne cochée seule (#993, point 1) : chaque ligne est cochée, lue, puis décochée.
+  // Le geste est dans le panneau de l'opération sélectionnée (#1024, point 4) : chaque ligne est cochée, lue, puis décochée.
   const gestes: string[] = [];
   for (const id of tous('main [data-operation]').map((r) => r.getAttribute('data-operation'))) {
     const caseDeLaLigne = () => document.querySelector<HTMLElement>(`main [data-operation="${id}"] label.cocher input`)!;
     await presser(caseDeLaLigne());
-    const bouton = document.querySelector(`main [data-operation="${id}"] > button.reprendre-occurrence`);
+    const offert = tous('h3', panneauDeSelection()!).some((h) => t(h) === 'Rapprocher d’une opération prévue');
     await presser(caseDeLaLigne());
-    if (bouton) gestes.push(t(bouton.parentElement));
+    if (offert) gestes.push(t(caseDeLaLigne().closest('[data-operation]')));
   }
   const propositions = tous<HTMLElement>('main .card > .row').map(t).filter((x) => x.includes('Proposition : en faire'));
   expect(await ecran('Flux prévus')).toBe(true);
@@ -121,7 +121,7 @@ describe('[niveau 2] #495 · 1, 2, 4 — une sélection, aucune occurrence coch�
     await ouvrirSur(projetDeDepart());
     const r = await apresEtRedemarre(async () => {
       await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, 'LOYER');
-      expect(await cliquer('Actions sur 6 opération(s)')).toBe(true);
+      expect(await cliquer('Actions sur la recherche (6)')).toBe(true);
       expect(await cliquer('En faire un flux prévu')).toBe(true);
       await toutDecocher();
       expect(await cliquer('Enregistrer ce flux prévu')).toBe(true);

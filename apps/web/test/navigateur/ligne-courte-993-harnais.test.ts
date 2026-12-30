@@ -85,14 +85,21 @@ describe.skipIf(!navigateur)('[niveau 3] #993 · ligne d’opération courte', (
       const repos = await toutes(page);
       expect(await miseEnPage(page)).toEqual({ deborde: 0, recouverts: 0, petites: [] });
 
+      // Panneau ouvert (#1024, point 9) : à 320 et 375 px aucune ligne ne change de hauteur ; à 1 280 px, elles restent dans leurs bornes.
+      const panneauOuvert = async () => {
+        if (largeur !== 1280) return expect(await toutes(page)).toEqual(repos);
+        const [l, r, e] = await hauteurs(page);
+        expect(r).toBeLessThanOrEqual(courte);
+        expect(e).toBeLessThanOrEqual(courte);
+        expect(l).toBeLessThanOrEqual(proposee);
+      };
       await cocher(page, RESTO);
-      const seule = await toutes(page);
-      const cochee = (await hauteurs(page))[1]!;
-      if (largeur === 375) expect(cochee).toBeLessThanOrEqual(160);
-      expect(cochee, 'la ligne cochée seule porte le bouton').toBeGreaterThan(resto!);
-      expect(Object.keys(seule).filter((id) => seule[id] !== repos[id]), 'une autre ligne change de hauteur').toHaveLength(1);
+      await panneauOuvert();
       expect(await miseEnPage(page)).toEqual({ deborde: 0, recouverts: 0, petites: [] });
 
+      await cocher(page, EPICERIE);
+      await panneauOuvert();
+      await cocher(page, RESTO);
       await cocher(page, EPICERIE);
       expect(await toutes(page)).toEqual(repos);
       await page.close();
@@ -117,7 +124,7 @@ describe.skipIf(!navigateur)('[niveau 3] #993 · ligne d’opération courte', (
         page.evaluate(() => {
           const r = document.querySelector('main [data-operation="op-993"]')!;
           const s = r.querySelector('button.label strong')!;
-          const entier = r.querySelector('.libelle-entier');
+          const entier = document.querySelector('.panneau-selection .libelle-entier');
           return {
             ligne: r.getBoundingClientRect().height,
             libelle: s.getBoundingClientRect().height,

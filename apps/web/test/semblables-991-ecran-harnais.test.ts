@@ -18,7 +18,7 @@ import {
   type Ledger,
   type Operation,
 } from '@tirelire/core';
-import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, sortirDuGroupe, t, tous, toutesLesOperations } from './ecran';
+import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, sortirDuGroupe, t, tous, toutesLesOperations, panneauDeSelection } from './ecran';
 
 async function ouvrirLesOperations(): Promise<void> {
   await ouvrirLApplication();
@@ -37,8 +37,9 @@ const ouvrirLeRestaurant = async () => {
   await ouvrirLaLigne(nonTraitee('CARTE RESTAURANT EN FAMILLE').id);
 };
 
-const panneau = () => document.querySelector<HTMLFormElement>('main [data-operation] form.edit');
-const ouverte = () => panneau()?.closest('[data-operation]')?.getAttribute('data-operation');
+const panneau = () => panneauDeSelection();
+/** L'opération du panneau : la seule dont la case est cochée. */
+const ouverte = () => tous<HTMLInputElement>('main [data-operation] > label.cocher input').find((c) => c.checked)?.closest('[data-operation]')?.getAttribute('data-operation');
 const proposition = () => document.querySelector<HTMLElement>('main .semblables');
 const membres = () => tous('main .semblables .membre');
 const bouton = () => tous<HTMLButtonElement>('main .semblables > button').at(-1)!;

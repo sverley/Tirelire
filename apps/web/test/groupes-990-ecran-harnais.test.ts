@@ -18,7 +18,7 @@ import {
   type Ledger,
   type Operation,
 } from '@tirelire/core';
-import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
+import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, t, tous, panneauDeSelection } from './ecran';
 
 async function ouvrirLesOperations(): Promise<void> {
   await ouvrirLApplication();
@@ -105,7 +105,7 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
 
   it('[niveau 2] point 8 — les compteurs de la recherche portent sur les mêmes opérations, groupées ou non', async () => {
     await ouvrirLesOperations();
-    expect(t(boutonPrincipal('Actions sur'))).toBe('Actions sur 5 opération(s)');
+    expect(t(boutonPrincipal('Actions sur'))).toBe('Actions sur la recherche (5)');
     expect(t(boutonPrincipal('Tout cocher'))).toBe('Tout cocher (5)');
     expect(t(document.querySelector('main'))).not.toContain('de plus');
   });
@@ -188,13 +188,13 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     await ouvrirLesOperations();
     const seule = () => tous('main .card > [data-operation]')[0]!;
     await presser(seule().querySelector<HTMLButtonElement>('button.label')!);
-    expect(tous('main [data-operation] form.edit')).toHaveLength(1);
+    expect(panneauDeSelection()).not.toBeNull();
     await presser(ligne()!);
     expect(panneau()).not.toBeNull();
-    expect(tous('main [data-operation] form.edit')).toHaveLength(0);
+    expect(panneauDeSelection()).toBeNull();
     await presser(seule().querySelector<HTMLButtonElement>('button.label')!);
     expect(panneau()).toBeNull();
-    expect(tous('main [data-operation] form.edit')).toHaveLength(1);
+    expect(panneauDeSelection()).not.toBeNull();
   });
 
   it('[niveau 0] point 4 — valider écrit ce que la commande écrirait, ferme le panneau et le dit', async () => {
@@ -263,11 +263,11 @@ describe('#990 — les semblables réunies à l’écran Opérations', () => {
     expect(panneau()).toBeNull();
     const rangee = lignesSeules('CARTE PHARMACIE');
     expect(rangee).toHaveLength(1);
-    // Sa ligne est sous celle du groupe et, cochée seule, porte le geste « Rapprocher d’une opération prévue » (#993, point 1).
+    // Sa ligne est sous celle du groupe, seule sélectionnée ; son panneau porte « Rapprocher d’une opération prévue » (#1024, points 1 et 4).
     expect(ligne()!.nextElementSibling).toBe(rangee[0]);
-    await presser(rangee[0]!.querySelector<HTMLElement>('label.cocher input')!);
-    expect(rangee[0]!.querySelector('.reprendre-occurrence')).not.toBeNull();
-    const select = rangee[0]!.querySelector<HTMLSelectElement>('form.edit select')!;
+    expect(rangee[0]!.querySelector<HTMLInputElement>('label.cocher input')!.checked).toBe(true);
+    expect(tous('h3', panneauDeSelection()!).map(t)).toContain('Rapprocher d’une opération prévue');
+    const select = panneauDeSelection()!.querySelector<HTMLSelectElement>('form.edit select')!;
     select.value = catSante();
     select.dispatchEvent(new Event('change', { bubbles: true }));
     await rendu();

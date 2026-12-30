@@ -34,7 +34,7 @@ import {
   type Ledger,
   type Operation,
 } from '@tirelire/core';
-import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { JOUR, allerA, allerAuBilan, app, attendre, cliquer, cliquerExactement, ecran, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, panneauDeSelection } from './ecran';
 
 /** Un montant tel que l'écran l'écrit, espaces resserrés comme `t` les resserre. */
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
@@ -318,8 +318,9 @@ describe('#420 · #306 point 9 — une saisie qu’une opération reprend ne se 
           await toutesLesOperations();
           const ligne = tous('main .row').find((r) => t(r.querySelector('button.label strong')) === saisie.label);
           if (!ligne) return false;
-          await presser(ligne.querySelector('button.label') as HTMLButtonElement);
-          const b = tous<HTMLButtonElement>('button', ligne).find((x) => t(x) === bouton);
+          // Refusée, la suppression laisse l'opération sélectionnée : sa ligne ne se frappe pas de nouveau.
+          if (!panneauDeSelection()) await presser(ligne.querySelector('button.label') as HTMLButtonElement);
+          const b = tous<HTMLButtonElement>('button', panneauDeSelection()!).find((x) => t(x) === bouton);
           if (!b) return false;
           await presser(b);
           return true;

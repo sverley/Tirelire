@@ -21,7 +21,7 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLedger, euros, normalizeLabel, type Ledger, type Operation, type PlannedFlow } from '@tirelire/core';
 import { shortDate } from '../src/lib/format';
-import { allerA, app, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { allerA, app, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, panneauDeSelection } from './ecran';
 
 const CC = 'acc-principal';
 const LEA = 'acc-lea';
@@ -110,7 +110,7 @@ describe('#488 · 4. désigner à la main un virement, sur l’écran Opération
     await ouvrir(projetDeDepart());
     const l = ligneDe('VIR SEPA MISE DE COTE')!;
     await presser(l.ligne.querySelector<HTMLButtonElement>(':scope > button.label')!);
-    const choix = ligneDe('VIR SEPA MISE DE COTE')!.ligne.querySelector<HTMLSelectElement>('select.btn')!;
+    const choix = panneauDeSelection()!.querySelector<HTMLSelectElement>('select.btn')!;
     await saisir(choix, LIVRET);
     expect([de('vers-livret').transferOperationId, de('vers-livret').state]).toEqual(['recu-livret', 'locked']);
     expect([de('recu-livret').transferOperationId, de('recu-livret').transferAccountId, de('recu-livret').state]).toEqual(['vers-livret', CC, 'locked']);
@@ -128,7 +128,7 @@ describe('#488 · 5. « Tout remettre à zéro » sur un côté apparié', () =>
     const filtre = tous<HTMLSelectElement>('main select').find((s) => [...s.options].some((o) => o.value === 'all'))!;
     await saisir(filtre, 'all');
     await presser(ligneDe('VIR SEPA MISE DE COTE')!.ligne.querySelector<HTMLButtonElement>(':scope > button.label')!);
-    const remettre = tous<HTMLButtonElement>('button', ligneDe('VIR SEPA MISE DE COTE')!.ligne).find((b) => t(b) === 'Tout remettre à zéro')!;
+    const remettre = tous<HTMLButtonElement>('button', panneauDeSelection()!).find((b) => t(b) === 'Tout remettre à zéro')!;
     await presser(remettre);
     expect([de('vers-livret').transferOperationId, de('vers-livret').transferAccountId, de('vers-livret').state]).toEqual([undefined, undefined, 'untreated']);
     expect([de('recu-livret').transferOperationId, de('recu-livret').transferAccountId, de('recu-livret').state]).toEqual([undefined, undefined, 'locked']);
@@ -145,7 +145,7 @@ describe('#488 · 5. « Tout remettre à zéro » sur un côté apparié', () =>
     const confirmer = window.confirm;
     window.confirm = () => true;
     try {
-      await presser(tous<HTMLButtonElement>('button', ligneDe('VIR SEPA MISE DE COTE')!.ligne).find((b) => t(b) === 'Supprimer')!);
+      await presser(tous<HTMLButtonElement>('button', panneauDeSelection()!).find((b) => t(b) === 'Supprimer')!);
     } finally {
       window.confirm = confirmer;
     }

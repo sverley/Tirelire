@@ -265,6 +265,13 @@ export async function sortirDuGroupe(...textes: string[]): Promise<void> {
   throw new Error(`aucun groupe ne tient « ${textes.join(' ')} »`);
 }
 
+/** Le panneau des opérations sélectionnées de l'écran Opérations (#1024), fixé hors de la liste ; `null` quand aucune ne l'est. */
+export const panneauDeSelection = (): HTMLElement | null => document.querySelector<HTMLElement>('main .panneau-selection');
+/** Ce que ce panneau nomme : le libellé de l'opération, ou leur nombre. */
+export const nomDuPanneau = (): string => t(panneauDeSelection()?.querySelector('.libelle-entier'));
+/** « Fermer », en tête de ce panneau. */
+export const fermerLePanneau = (): Promise<void> => presser(panneauDeSelection()!.querySelector<HTMLElement>('.panneau-tete button')!);
+
 /** Va sur un onglet de la barre du bas, par son libellé. */
 export async function allerA(onglet: string): Promise<void> {
   const b = tous<HTMLButtonElement>('.tabbar button').find((x) => t(x).includes(onglet));

@@ -58,7 +58,7 @@ async function choisir(i: number, debut: string, choix: string | number): Promis
 }
 
 async function bouton(nom: string, n = 0): Promise<void> {
-  const b = tous<HTMLButtonElement>('form.edit button').filter((x) => t(x) === nom)[n];
+  const b = tous<HTMLButtonElement>('form.edit button, .panneau-tete button').filter((x) => t(x) === nom)[n];
   if (!b) throw new Error(`bouton « ${nom} » introuvable : ${texte()}`);
   await presser(b);
 }

@@ -156,10 +156,8 @@ describe('[niveau 2] #626 — l’assistant, les Opérations, le Bilan', () => {
     expect(t(document.querySelector('main')!)).toContain('« Location d’été, mai à août 2026 »');
     const lue = tous<HTMLElement>('main .row').find((r) => t(r).includes('CHEQUE'))!;
     await presser(bouton('CHEQUE', lue)!);
-    // Le geste de la ligne paraît sur la ligne cochée seule (#993, point 1).
-    await presser(lue.querySelector<HTMLElement>('label.cocher input')!);
-    await presser(bouton('Rapprocher d’une opération prévue')!);
-    expect(t(document.querySelector('main')!)).toContain('Location d’été, mai à août 2026');
+    // La section « Rapprocher d’une opération prévue » du panneau (#1024, point 4).
+    expect(t(document.querySelector('main .panneau-selection .occurrence-offerte'))).toContain('Location d’été, mai à août 2026');
     await allerAuBilan('Où j’en suis');
     const point = document.querySelector<HTMLElement>('main [data-saison]')!;
     expect(t(point)).toContain('Location d’été, mai à août 2026');

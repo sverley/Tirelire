@@ -52,15 +52,13 @@ describe('[niveau 3] #469 · 1, 2 — l’état et le rapprochement, à l’écr
     expect(projet().operations.find((o) => o.id === 'loyer-sept')?.plannedFlowId).toBeUndefined();
   });
 
-  it('le geste de la ligne dit ce qu’il fait, et rapproche', async () => {
+  it('le geste du panneau de l’opération dit ce qu’il fait, et rapproche', async () => {
     await surLesOperations('untreated');
-    // Il paraît sur la ligne cochée seule (#993, point 1).
+    // Il est dans le panneau de l'opération, cochée seule (#1024, point 4).
     await presser(ligne('loyer-oct').querySelector<HTMLElement>('label.cocher input')!);
-    const b = tous<HTMLButtonElement>('button.reprendre-occurrence', ligne('loyer-oct'))[0]!;
-    expect(t(b)).toBe('Rapprocher d’une opération prévue');
-    await presser(b);
-    expect(t(ligne('loyer-oct').querySelector('form.reprise-ligne'))).toContain('compte à la place de celle qui était prévue, qui ne compte plus');
-    await presser(tous<HTMLButtonElement>('.occurrence-offerte button', ligne('loyer-oct')).find((x) => t(x) === 'Rapprocher')!);
+    expect(tous('main .panneau-selection h3').map(t)).toContain('Rapprocher d’une opération prévue');
+    expect(t(document.querySelector('main .panneau-selection'))).toContain('l’opération prévue ne compte plus, celle-ci compte à sa place');
+    await presser(tous<HTMLButtonElement>('main .panneau-selection .occurrence-offerte button').find((x) => t(x) === 'Rapprocher')!);
     expect(projet().operations.find((o) => o.id === 'loyer-oct')?.plannedFlowId).toBe('f-loyer');
   });
 

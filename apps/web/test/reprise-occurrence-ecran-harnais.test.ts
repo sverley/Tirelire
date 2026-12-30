@@ -23,12 +23,11 @@
  */
 import { describe, expect, it } from 'vitest';
 import { alive, emptyLedger, euros, formatCents, type Ledger, type Operation, type PlannedFlow } from '@tirelire/core';
-import { allerA, allerAuBilan, app, cliquer, cliquerExactement, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, sortirDuGroupe, toutesLesOperations } from './ecran';
+import { allerA, allerAuBilan, app, cliquer, cliquerExactement, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, sortirDuGroupe, toutesLesOperations, panneauDeSelection, nomDuPanneau, fermerLePanneau } from './ecran';
 
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 const CC = 'acc-principal';
 const TITRE = 'Rapprocher d’une opération prévue';
-const GESTE = 'Rapprocher d’une opération prévue';
 const ATTENDU = 'Paie | attendu le 25 déc. 2026, fenêtre close le 28 déc. 2026';
 
 function flux(f: Partial<PlannedFlow> & Pick<PlannedFlow, 'id' | 'name' | 'amount'>): PlannedFlow {
@@ -76,13 +75,15 @@ async function toutes(): Promise<void> {
 
 /** La ligne de l'opération de ce libellé, dans la liste. */
 const ligne = (libelle: string): HTMLElement | undefined => tous('main .card > .row').find((r) => t(r.querySelector(':scope > button.label strong')) === libelle);
-const geste = (libelle: string) => tous<HTMLButtonElement>(':scope > button', ligne(libelle)!).find((b) => t(b) === GESTE);
+/** La section du rapprochement, dans le panneau de l'opération sélectionnée seule (#1024, point 4). */
+const section = () => tous('h3', panneauDeSelection() ?? document.createElement('i')).some((h) => t(h) === TITRE);
 const ouvrirLOperation = (libelle: string) => presser(ligne(libelle)!.querySelector(':scope > button.label') as HTMLElement);
 const cocher = (libelle: string) => presser(ligne(libelle)!.querySelector('label.cocher input') as HTMLElement);
-/** Le geste de la ligne paraît sur la ligne cochée seule (#993, point 1) : la case cochée, lu, puis décochée. */
+/** Le geste est dans le panneau de l'opération sélectionnée seule : la case cochée, lu, puis décochée. */
 async function gesteSiCochee(libelle: string): Promise<boolean> {
+  if (panneauDeSelection()) await fermerLePanneau();
   await cocher(libelle);
-  const offert = !!geste(libelle);
+  const offert = section();
   await cocher(libelle);
   return offert;
 }
@@ -109,10 +110,10 @@ const premiereOccurrence = (dans: Element) => dans.querySelector('.occurrence-of
 /** Le choix du flux dans la section ou le panneau : la liste qui offre la paie. */
 const choixDuFlux = (dans: Element) => tous<HTMLSelectElement>('select', dans).find((s) => [...s.options].some((o) => t(o).startsWith('Paie ·')))!;
 const reprendre = (occ: Element) => presser(tous<HTMLButtonElement>('button', occ).find((b) => t(b) === 'Rapprocher')!);
-/** Le panneau des actions groupées ouvert sur les cibles cochées, et son choix d'un flux. */
+/** Le panneau des opérations cochées, et son choix d'un flux. */
 async function actionsSur(libelles: string[]): Promise<{ form: HTMLElement; choix: HTMLSelectElement }> {
   for (const l of libelles) await cocher(l);
-  expect(await cliquer(`Actions sur ${libelles.length} opération(s)`)).toBe(true);
+  expect(nomDuPanneau()).toContain(`${libelles.length} opérations sélectionnées`);
   const form = document.querySelector('main form.edit') as HTMLElement;
   const champ = tous('label.f', form).find((x) => t(x).startsWith(TITRE));
   return { form, choix: champ?.querySelector('select') as HTMLSelectElement };
@@ -134,18 +135,17 @@ async function laRepriseTient(id: string, date: string, fluxAvant: string): Prom
 }
 
 describe('[niveau 1] #445 · 5. (I5) depuis l’accueil, en deux gestes', () => {
-  it('l’onglet Opérations, sur son filtre d’ouverture, puis la case de la ligne, qui fait paraître le geste qui le nomme : le panneau de la reprise s’ouvre', async () => {
+  it('l’onglet Opérations, sur son filtre d’ouverture, puis la case de la ligne : son panneau porte la reprise', async () => {
     // Une seule paie à traiter : réunie à une semblable, son geste serait dans le groupe ouvert (#990).
     const b = budget();
     b.operations = b.operations.filter((o) => o.id !== 'salaire-jan');
     await ouvrirSur(b, '');
     await allerA('Opérations');
-    expect(geste('SALAIRE-DEC'), 'au repos, la ligne ne porte pas le geste').toBeUndefined();
+    expect(panneauDeSelection(), 'au repos, aucun panneau').toBeNull();
     await cocher('SALAIRE-DEC');
-    expect(geste('SALAIRE-DEC'), 'cochée seule, la ligne ne porte pas le geste').toBeDefined();
-    await presser(geste('SALAIRE-DEC')!);
-    expect(t(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne .titre-panneau'))).toBe(`${TITRE} — SALAIRE-DEC`);
-    expect(premiereOccurrence(ligne('SALAIRE-DEC')!), 'le panneau n’offre aucune occurrence').toBeTruthy();
+    expect(nomDuPanneau()).toBe('SALAIRE-DEC');
+    expect(section(), 'le panneau ne porte pas la section').toBe(true);
+    expect(premiereOccurrence(panneauDeSelection()!), 'le panneau n’offre aucune occurrence').toBeTruthy();
   });
 });
 
@@ -154,16 +154,15 @@ describe('[niveau 0] #445 · 7. la reprise s’écrit, verrouillée, avec la ven
     await ouvrirSur(budget());
     const fluxAvant = JSON.stringify(projet().plannedFlows);
     await ouvrirLOperation('SALAIRE-DEC');
-    await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.edit')!)!);
+    await reprendre(premiereOccurrence(panneauDeSelection()!.querySelector('form.edit')!)!);
     await laRepriseTient('salaire-dec', '2026-12-25', fluxAvant);
   });
 
-  it('depuis la ligne, sans l’ouvrir (point 5)', async () => {
+  it('depuis la case de la ligne (point 5)', async () => {
     await ouvrirSur(budget());
     const fluxAvant = JSON.stringify(projet().plannedFlows);
     await cocher('SALAIRE-DEC');
-    await presser(geste('SALAIRE-DEC')!);
-    await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!)!);
+    await reprendre(premiereOccurrence(panneauDeSelection()!)!);
     await laRepriseTient('salaire-dec', '2026-12-25', fluxAvant);
   });
 
@@ -186,17 +185,15 @@ describe('[niveau 0] #445 · 9. rien ne s’écrit avant le geste (I10)', () => 
     await toutes();
     // La section de l'opération ouverte, un autre flux choisi, puis l'opération refermée.
     await ouvrirLOperation('SALAIRE-DEC');
-    const form = ligne('SALAIRE-DEC')!.querySelector('form.edit')!;
+    const form = panneauDeSelection()!.querySelector('form.edit')!;
     expect(tous('h3', form).map(t)).toContain(TITRE);
     await saisir(choixDuFlux(form), 'f-prime');
     await ouvrirLOperation('SALAIRE-DEC');
     // Le panneau de la ligne cochée, un autre flux choisi, puis « Fermer ».
     await cocher('SALAIRE-DEC');
-    await presser(geste('SALAIRE-DEC')!);
-    await saisir(choixDuFlux(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!), 'f-prime');
-    await cliquerExactement('Fermer');
-    expect(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')).toBeNull();
-    await cocher('SALAIRE-DEC');
+    await saisir(choixDuFlux(panneauDeSelection()!), 'f-prime');
+    await fermerLePanneau();
+    expect(panneauDeSelection()).toBeNull();
     // Le panneau des actions groupées, un flux choisi et son aperçu, puis « Fermer ».
     const { form: groupe, choix } = await actionsSur(['SALAIRE-DEC', 'SALAIRE-JAN']);
     await saisir(choix, 'f-paie');
@@ -212,7 +209,7 @@ describe('[niveau 2] #445 · 4. depuis l’opération ouverte', () => {
     await ouvrirSur(budget());
     const avant = instantané();
     await ouvrirLOperation('SALAIRE-DEC');
-    const form = ligne('SALAIRE-DEC')!.querySelector('form.edit')!;
+    const form = panneauDeSelection()!.querySelector('form.edit')!;
     expect(tous('h3', form).map(t), 'l’opération ouverte ne montre pas la section').toContain(TITRE);
     expect([...form.querySelectorAll('select')].some((s) => [...s.options].map(t).join('|') === `Paie · ${fmt(euros(2500))}|Prime · ${fmt(euros(300))}`), 'les flux offerts, du plus proche en montant').toBe(true);
     const occ = premiereOccurrence(form)!;
@@ -230,7 +227,7 @@ describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite',
     expect(await attendusNonRecus()).not.toContain(ATTENDU);
     expect(await horsDeLaFenetre(), 'le décor ne montre pas l’occurrence du 25 décembre').toContain('2 opérations sont arrivées hors de la fenêtre');
     await sortirDuGroupe('SALAIRE-DEC');
-    await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.edit')!)!);
+    await reprendre(premiereOccurrence(panneauDeSelection()!.querySelector('form.edit')!)!);
     // Aussitôt : la ligne, restée à l'écran malgré le filtre « Non traitées », dit ce qu'elle reprend.
     expect(t(ligne('SALAIRE-DEC'))).toContain(`rapprochée de « Paie » prévu le 25 déc. 2026 · écart ${fmt(-euros(20))}`);
     expect(await gesteSiCochee('SALAIRE-DEC'), 'une opération qui reprend ne porte plus le geste').toBe(false);
@@ -249,8 +246,8 @@ describe('[niveau 2] #445 · 7 et 8. aussitôt, sans recharger ; puis défaite',
   });
 });
 
-describe('[niveau 2] #445 · 5. sur la ligne cochée seule, sans l’ouvrir', () => {
-  it('le geste, sur les seules lignes concernées ; le panneau qui nomme l’opération ; le choix d’un flux ; la fermeture qui n’écrit rien ; le reste de la ligne inchangé', async () => {
+describe('[niveau 2] #445 · 5. sur la ligne cochée seule', () => {
+  it('le geste, sur les seules lignes concernées ; le panneau qui nomme l’opération ; le choix d’un flux ; la fermeture qui n’écrit rien ', async () => {
     await ouvrirSur(budget());
     await toutes();
     expect(await gesteSiCochee('SALAIRE-DEC')).toBe(true);
@@ -260,29 +257,19 @@ describe('[niveau 2] #445 · 5. sur la ligne cochée seule, sans l’ouvrir', ()
 
     const avant = instantané();
     await cocher('SALAIRE-DEC');
-    await presser(geste('SALAIRE-DEC')!);
-    const panneau = ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!;
-    expect(panneau, 'le geste n’ouvre pas de panneau sous la ligne').toBeTruthy();
-    expect(t(panneau.querySelector('.titre-panneau'))).toBe(`${TITRE} — SALAIRE-DEC`);
-    expect(tous('form.edit', ligne('SALAIRE-DEC')!).length, 'le geste a ouvert l’opération').toBe(1);
+    const panneau = panneauDeSelection()!;
+    expect(nomDuPanneau()).toBe('SALAIRE-DEC');
     // Choisir un autre flux montre ses occurrences, sans rien écrire.
-    await saisir(panneau.querySelector('select') as HTMLSelectElement, 'f-prime');
+    await saisir(choixDuFlux(panneau), 'f-prime');
     expect(t(premiereOccurrence(panneau))).toContain('Occurrence du 15 déc. 2026');
-    await cliquerExactement('Fermer');
-    expect(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')).toBeNull();
+    await fermerLePanneau();
+    expect(panneauDeSelection()).toBeNull();
     expect(instantané(), 'ouvrir, choisir, fermer a écrit').toBe(avant);
 
-    await presser(geste('SALAIRE-DEC')!);
-    await reprendre(premiereOccurrence(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')!)!);
-    expect(lu('salaire-dec')).toMatchObject({ plannedFlowId: 'f-paie', plannedDate: '2026-12-25', state: 'locked' });
-    expect(ligne('SALAIRE-DEC')!.querySelector('form.reprise-ligne')).toBeNull();
     await cocher('SALAIRE-DEC');
-
-    // Le reste de la ligne ne change pas : sa case se coche, et la toucher ouvre l'opération.
-    await cocher('LOYER-DEC');
-    expect(tous<HTMLButtonElement>('main button').some((b) => t(b) === 'Actions sur 1 opération(s)')).toBe(true);
-    await ouvrirLOperation('LOYER-DEC');
-    expect(ligne('LOYER-DEC')!.querySelector('form.edit:not(.reprise-ligne)')).toBeTruthy();
+    await reprendre(premiereOccurrence(panneauDeSelection()!)!);
+    expect(lu('salaire-dec')).toMatchObject({ plannedFlowId: 'f-paie', plannedDate: '2026-12-25', state: 'locked' });
+    expect(panneauDeSelection()).toBeNull();
   });
 });
 
@@ -290,14 +277,17 @@ describe('[niveau 2] #445 · 6. par la sélection', () => {
   it('le flux offert ; l’aperçu pour chaque cible, avec l’écart ; ni catégorie ni automatisme avec une reprise ; « Appliquer » ne fait que les reprises', async () => {
     await ouvrirSur(budget());
     await toutes();
-    const { form, choix } = await actionsSur(['SALAIRE-DEC', 'SALAIRE-JAN', 'COURSES']);
+    // Une saisie de plus, et le choix, qui ne vaut plus pour toutes, est écarté en le disant (#1024, point 5).
+    await actionsSur(['COURSES', 'SALAIRE-DEC', 'SALAIRE-JAN']);
+    expect(t(panneauDeSelection()!.querySelector('.reprise-refus'))).toMatch(/1 des 3 opérations désignées ne le peut pas/);
+    await fermerLePanneau();
+    const { form, choix } = await actionsSur(['SALAIRE-DEC', 'SALAIRE-JAN']);
     expect([...choix.options].map(t)).toEqual(['— (ne pas rapprocher)', `Paie · ${fmt(euros(2500))}`, `Prime · ${fmt(euros(300))}`]);
     const avant = instantané();
     await saisir(choix, 'f-paie');
     const apercu = tous('.apercu-reprises .row', form).map(t);
     expect(apercu.find((x) => x.startsWith('SALAIRE-DEC'))).toContain(`rapprochée de « Paie » prévu le 25 déc. 2026 · écart ${fmt(-euros(20))}`);
     expect(apercu.find((x) => x.startsWith('SALAIRE-JAN'))).toContain(`rapprochée de « Paie » prévu le 25 janv. 2027 · écart ${fmt(-euros(10))}`);
-    expect(apercu.find((x) => x.startsWith('COURSES'))).toContain('non concernée');
     expect(tous<HTMLButtonElement>('button', form).map(t), 'une reprise ne s’enregistre pas en automatisme').not.toContain('Enregistrer l’automatisme');
     expect(tous('label.f', form).map(t).some((x) => x.startsWith('Catégorie')), 'ni catégorie ne s’applique avec une reprise').toBe(false);
     expect(instantané(), 'choisir un flux et lire l’aperçu a écrit').toBe(avant);
@@ -313,7 +303,7 @@ describe('[niveau 2] #445 · 6. par la sélection', () => {
   it('sans flux offert, le panneau le dit ; dans un projet sans flux, ni geste, ni section, ni mot (U5)', async () => {
     await ouvrirSur(budget());
     await actionsSur(['SALAIRE-DEC', 'LOYER-DEC']);
-    expect(t(document.querySelector('main form.edit'))).toContain(`${TITRE} : aucun flux n’est offert, les opérations visées ne partagent pas un même compte et un même sens.`);
+    expect(t(document.querySelector('main form.edit'))).toContain(`${TITRE}. Les 2 opérations désignées : aucun flux n’est offert, les opérations visées ne partagent pas un même compte et un même sens.`);
 
     const sansFlux = budget();
     sansFlux.plannedFlows = [];
@@ -323,9 +313,9 @@ describe('[niveau 2] #445 · 6. par la sélection', () => {
     }
     await ouvrirSur(sansFlux);
     await toutes();
-    expect(tous<HTMLButtonElement>('main button').some((b) => t(b) === GESTE), 'une ligne porte le geste dans un projet sans flux').toBe(false);
+    expect(tous<HTMLButtonElement>('main button').some((b) => t(b) === TITRE), 'une ligne porte le geste dans un projet sans flux').toBe(false);
     await ouvrirLOperation('SALAIRE-DEC');
-    expect(tous('h3', ligne('SALAIRE-DEC')!).map(t), 'sans flux offert, la section est montrée').not.toContain(TITRE);
+    expect(section(), 'sans flux offert, la section est montrée').toBe(false);
     await ouvrirLOperation('SALAIRE-DEC');
     expect(await cliquer('Actions sur')).toBe(true);
     expect(t(document.querySelector('main form.edit'))).not.toContain('occurrence');
@@ -344,7 +334,7 @@ describe('[niveau 2] #445 · 6. par la sélection', () => {
   it('sans cible concernée, il ne parle pas de la reprise : U1, un projet qui a des flux et aucun import, ses saisies visées', async () => {
     await ouvrirSur(avecFlux([opération({ id: 'courses', date: '2026-12-10', amount: -euros(50), origin: 'manual', state: 'locked' })]));
     await toutes();
-    expect(await cliquer('Actions sur 1 opération(s)')).toBe(true);
+    expect(await cliquer('Actions sur la recherche (1)')).toBe(true);
     expect(panneau()).toContain('Actions à appliquer');
     expect(panneau()).not.toContain('occurrence');
   });
@@ -359,7 +349,6 @@ describe('[niveau 2] #445 · 6. par la sélection', () => {
     );
     await toutes();
     for (const l of ['COURSES', 'SALAIRE-NOV']) await cocher(l);
-    expect(await cliquer('Actions sur 2 opération(s)')).toBe(true);
     expect(panneau()).not.toContain('occurrence');
     await cocher('SALAIRE-DEC');
     expect(panneau()).toContain(TITRE);

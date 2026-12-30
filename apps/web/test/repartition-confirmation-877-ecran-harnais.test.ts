@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import { countedLines, resetOperation, type Ledger } from '@tirelire/core';
-import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
+import { allerA, app, fixerLeJour, ouvrirLApplication, presser, projet, rendu, saisir, t, tous, panneauDeSelection, fermerLePanneau } from './ecran';
 import { CHARGES, JOUR, complement, divers, livre, op, recu, retour } from '../../../packages/core/test/repartition-confirmation-877';
 
 fixerLeJour(JOUR);
@@ -18,7 +18,8 @@ async function ouvrir(l: Ledger) {
 }
 const ligne = (id: string) => document.querySelector(`main [data-operation="${id}"]`)!;
 const bouton = (id: string, texte: RegExp) => tous<HTMLButtonElement>('button', ligne(id)).find((b) => texte.test(t(b)))!;
-const panneau = (id: string) => ligne(id).querySelector('.repartition-du-geste');
+/** La question, là d'où part le geste : sur la ligne, ou dans le panneau de l'opération (#1024). */
+const panneau = (id: string) => ligne(id).querySelector('.repartition-du-geste') ?? panneauDeSelection()?.querySelector('.repartition-du-geste') ?? null;
 const etat = () => JSON.stringify([projet().operations, projet().subOperations]);
 const lire = (id: string) => projet().operations.find((o) => o.id === id)!;
 const parts = (id: string) => Object.fromEntries(countedLines(lire(id), projet().subOperations).filter((l) => l.tirelireId).map((l) => [l.tirelireId!, l.amount]));
@@ -36,14 +37,14 @@ async function grouper(compte = CHARGES) {
   await presser(tous<HTMLButtonElement>('main button').find((b) => /^Actions sur/.test(t(b)))!);
   await saisir(tous('label', groupe()).find((x) => t(x).startsWith('Confirmer les virements avec un compte'))!.querySelector('select')!, compte);
 }
-const listeVers = (id: string) => tous<HTMLSelectElement>('select', ligne(id)).find((s) => t(s.options[0]).startsWith('Virement interne vers'))!;
+const listeVers = () => tous<HTMLSelectElement>('select', panneauDeSelection()!).find((s) => t(s.options[0]).startsWith('Virement interne vers'))!;
 
 describe('[niveau 1] #877 · I10. rien ne s’écrit avant la réponse', () => {
   const gestes: Array<[string, Ledger, string, () => Promise<void>]> = [
     ['confirmer', livre(), 'retour', () => presser(bouton('retour', /^Virement depuis Charges$/))],
     ['choisir le compte', livre([complement]), 'complement', async () => {
       await presser(ligne('complement').querySelector<HTMLButtonElement>('button.label')!);
-      await saisir(listeVers('complement'), CHARGES);
+      await saisir(listeVers(), CHARGES);
     }],
     ['apparier', livre([complement, recu]), 'recu', () => presser(bouton('recu', /^Apparier$/))],
   ];
@@ -52,7 +53,7 @@ describe('[niveau 1] #877 · I10. rien ne s’écrit avant la réponse', () => {
     const avant = etat();
     await geste();
     expect([!!panneau(id), etat()]).toEqual([true, avant]);
-    await presser(bouton(id, /^Fermer$/));
+    await presser(tous<HTMLButtonElement>('button', panneau(id)!).find((b) => t(b) === 'Fermer')!);
     expect([panneau(id), etat()]).toEqual([null, avant]);
   });
 
@@ -100,8 +101,8 @@ describe('[niveau 2] #877 · une opération', () => {
     await ouvrir(livre([complement]));
     const avant = etat();
     await presser(ligne('complement').querySelector<HTMLButtonElement>('button.label')!);
-    await saisir(listeVers('complement'), CHARGES);
-    expect([champs('complement'), etat(), listeVers('complement').value]).toEqual([['90,00', '60,00'], avant, '']);
+    await saisir(listeVers(), CHARGES);
+    expect([champs('complement'), etat(), listeVers().value]).toEqual([['90,00', '60,00'], avant, '']);
     await presser(tous<HTMLButtonElement>('button', panneau('complement')!).find((b) => t(b) === 'Valider la répartition')!);
     expect(parts('complement')).toEqual({ eau: -9000, assurance: -6000 });
     for (const id of ['complement', 'recu']) {
@@ -157,8 +158,11 @@ describe('[niveau 2] #877 · plusieurs', () => {
     const l = livre([retour, epargne]);
     await ouvrir({ ...l, accounts: [...l.accounts, { id: 'livret', name: 'Livret', kind: 'epargne', openingBalance: 0, openingDate: '2026-08-01' }] });
     await presser(ligne('retour').querySelector<HTMLButtonElement>('button.label')!);
-    await saisir(listeVers('retour'), CHARGES);
+    await saisir(listeVers(), CHARGES);
     expect(panneau('retour')).not.toBeNull();
+    // Le panneau fermé, la question reste sur la ligne.
+    await fermerLePanneau();
+    expect(ligne('retour').querySelector('.repartition-du-geste')).not.toBeNull();
     await grouper('livret');
     await presser(appliquer());
     expect([lire('retour').transferAccountId, panneau('retour')]).toEqual(['livret', null]);

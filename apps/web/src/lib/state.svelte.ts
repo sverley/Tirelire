@@ -100,6 +100,9 @@ import {
   VentilationProtegee,
   writeEcriture,
   validateGroupClassification,
+  validateOperationsAction,
+  type OperationsAction,
+  type OperationsActionRequest,
   type GroupClassification,
   type GroupClassificationRequest,
   reportPatterns,
@@ -1860,9 +1863,18 @@ class AppState {
    * et relit. `undefined` quand le dépôt le refuse (`avisVentilation`).
    */
   classerSemblables(demande: GroupClassificationRequest, vu: GroupClassification): ReturnType<typeof validateGroupClassification> | undefined {
+    return this.ecrireLaProposition(() => validateGroupClassification(this.store, demande, vu));
+  }
+
+  /** De même, l'action montrée sur des opérations sélectionnées (#1023, #1024). */
+  appliquerAuxOperations(demande: OperationsActionRequest, vu: OperationsAction): ReturnType<typeof validateOperationsAction> | undefined {
+    return this.ecrireLaProposition(() => validateOperationsAction(this.store, demande, vu));
+  }
+
+  private ecrireLaProposition<T>(valider: () => T): T | undefined {
     this.avisVentilation = undefined;
     try {
-      const r = validateGroupClassification(this.store, demande, vu);
+      const r = valider();
       this.reload();
       this.direLesLaissees();
       return r;

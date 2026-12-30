@@ -141,6 +141,9 @@ describe('#637 — le panneau', () => {
     const cocher = (date: number) => tous<HTMLInputElement>('main label.cocher input').filter((c) => !c.closest('form'))[date]!;
     await presser(cocher(0));
     await presser(cocher(1));
+    // Sélectionnées, elles ont leur panneau (#1024) : aucun compte n'y est choisi d'office.
+    expect(choix().value).toBe('');
+    await saisir(choix(), CHARGES);
     expect(lignes()).toHaveLength(1);
     expect(coche(0).checked).toBe(true);
     await presser(cocher(2));

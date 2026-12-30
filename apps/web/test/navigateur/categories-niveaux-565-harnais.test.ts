@@ -163,7 +163,8 @@ describe.skipIf(!navigateur)('[niveau 1] #565 · les niveaux de catégories à 3
     await pause();
     await cliquer(page, 'Ajouter une part');
     await choisirEtMesurer(page, 'Opérations, flux depuis une opération');
-    await cliquer(page, 'Fermer');
+    // Le « Fermer » du flux, non celui de la tête du panneau des opérations sélectionnées (#1024).
+    await page.evaluate(() => [...document.querySelectorAll<HTMLButtonElement>('.panneau-corps button')].find((b) => b.textContent?.trim() === 'Fermer')!.click());
     await choisirEtMesurer(page, 'Opérations, panneau d’une opération');
 
     await cliquer(page, 'Saisie manuelle');
