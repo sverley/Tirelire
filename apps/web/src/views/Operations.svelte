@@ -416,15 +416,26 @@
       return choisies.every((id) => siennes.has(id));
     });
   });
-  /** La catégorie que l'utilisateur a choisie au panneau de plusieurs opérations ; gardée d'une case à l'autre du groupe ouvert, même à une seule cochée. */
+  /** La catégorie que l'utilisateur a choisie au panneau de plusieurs opérations ; gardée d'une case à l'autre tant qu'il reste ouvert. */
   let categorieChoisie = $state<string | undefined>(undefined);
+  /** Celle du groupe ouvert, mise de côté à une seule cochée : elle ne revient que sur des opérations de ce groupe, jamais sur une sélection mêlée. */
+  let categorieDeCote: string | undefined;
   /** Change à chaque ouverture d'un groupe : son panneau ne garde rien de ce que portait le précédent. */
   let ouverture = $state(0);
   // Avant le rendu : un groupe refermé ne se rouvre pas de lui-même, et le panneau suivant n'hérite pas de son choix.
   $effect.pre(() => {
-    if (groupeOuvert) return;
-    cleOuverte = undefined;
-    if (choisies.length < 2) categorieChoisie = undefined;
+    if (!groupeOuvert) {
+      cleOuverte = undefined;
+      categorieDeCote = undefined;
+      if (choisies.length < 2) categorieChoisie = undefined;
+    } else if (choisies.length < 2) {
+      categorieDeCote = categorieChoisie ?? categorieDeCote;
+      categorieChoisie = undefined;
+    } else if (categorieChoisie !== undefined) {
+      categorieDeCote = undefined;
+    } else if (groupeDesChoisies && categorieDeCote !== undefined) {
+      categorieChoisie = categorieDeCote;
+    }
   });
 
   /** Ce que l'utilisateur choisit pour les semblables d'une opération (#991), sans rien écrire (I10) : garder l'automatisme, et les opérations qu'il retire. */
@@ -467,6 +478,7 @@
     } else {
       panneauFlux = undefined;
       categorieChoisie = undefined;
+      categorieDeCote = undefined;
       ouverture += 1;
       sorties = new Set();
       cleOuverte = g.key;
