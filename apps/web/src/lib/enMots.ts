@@ -226,7 +226,7 @@ function jsonLisible(colonne: string, v: unknown, nommer: Nommer): string {
     case 'action': {
       const a = v as AutomationAction;
       const parts = (a.allocation ?? []).map((l) => [partLisible(l.share), ...visee(l)].join(', '));
-      return [...visee(a), ...(parts.length ? [`parts : ${parts.join(' ; ')}`] : []), ...(a.oneOff === undefined ? [] : [a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire']), ...(a.state ? [`état : ${EFFETS_SUR_L_ETAT[a.state] ?? a.state}`] : [])].join(' ; ') || 'rien';
+      return [...visee(a), ...(parts.length ? [`parts : ${parts.join(' ; ')}`] : []), ...(a.oneOff === undefined ? [] : [a.oneOff ? 'dépense exceptionnelle' : 'dépense ordinaire']), ...(a.userLabel === undefined ? [] : [`libellé « ${a.userLabel} »`]), ...(a.state ? [`état : ${EFFETS_SUR_L_ETAT[a.state] ?? a.state}`] : [])].join(' ; ') || 'rien';
     }
     case 'selection': {
       const s = v as AutomationSelection;

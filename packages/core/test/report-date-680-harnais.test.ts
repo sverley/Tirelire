@@ -280,14 +280,14 @@ describe('[niveau 1] #680 — le format (point 12)', () => {
     expect(lu.ok ? '' : lu.message).toMatch(attendu);
   });
 
-  it('une liste datée s’écrit, se rouvre et se lit au budget JSON ; la version d’avant se refuse', async () => {
+  it('une liste datée s’écrit, se rouvre et se lit au budget JSON ; la version 10 se refuse', async () => {
     expect(rowProblem(TABLES.tirelires!, 't', { ...ligne(null), placement: '[]', opening_balances: '[]', rollover: JSON.stringify(bonne) })).toBeUndefined();
     const store = await relie({ sqlJs: SQL });
     store.upsert('tirelires', { ...banc(undefined).t(), rollover: bonne });
     const rouvert = await relie({ sqlJs: SQL, bytes: store.export() });
     expect(rouvert.load().tirelires[0]!.rollover).toEqual(bonne);
     expect(lireBudgetJson({ format: BUDGET_JSON_FORMAT, version: BUDGET_JSON_VERSION, tirelires: [ligne(bonne)] }).ok).toBe(true);
-    expect(lireBudgetJson({ format: BUDGET_JSON_FORMAT, version: BUDGET_JSON_VERSION - 1, tirelires: [ligne(bonne)] }).ok).toBe(false);
+    expect(lireBudgetJson({ format: BUDGET_JSON_FORMAT, version: 10, tirelires: [ligne(bonne)] }).ok).toBe(false);
   });
 
   it('deux instances qui datent chacune le report de la même tirelire convergent, et le conflit se montre (I8, D58)', async () => {

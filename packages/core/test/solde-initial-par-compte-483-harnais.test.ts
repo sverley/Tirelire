@@ -177,8 +177,8 @@ describe('[niveau 2] #483 · 6 — le format', () => {
     }
   });
 
-  it('[niveau 1] un budget JSON de la version précédente est refusé en le disant', () => {
-    const lu = lireBudgetJson(budget([], BUDGET_JSON_VERSION - 1));
+  it('[niveau 1] un budget JSON de la version 10 est refusé en le disant', () => {
+    const lu = lireBudgetJson(budget([], 10));
     expect(lu.ok).toBe(false);
     if (!lu.ok) expect(lu.message).toMatch(/version/);
   });

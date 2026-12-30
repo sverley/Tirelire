@@ -14,7 +14,7 @@ export interface FormerFormat {
 
 /** `sameRows` : une ligne de ce format est, telle quelle, une ligne de celui d'aujourd'hui. */
 const REPRISES: ReadonlyArray<{ de: FormerFormat; lu: FormatLu; sameRows?: true; convertir: (lue: Lecture) => { lecture: Lecture; devices?: string[] } }> = [
-  // Une ligne du format 17 est une ligne du format 18 sans libellé de l'utilisateur.
+  // Une ligne du format 17 est une ligne de celui d'aujourd'hui sans libellé de l'utilisateur, ni sur une opération, ni dans une action.
   { de: FORMAT_17, lu: LECTURE_FORMAT_17, sameRows: true, convertir: (lecture) => ({ lecture }) },
   { de: FORMAT_11, lu: LECTURE_FORMAT_11, convertir },
 ];

@@ -2125,6 +2125,7 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
   // Une opération que l'ordre d'un compte vient de reprendre a désormais sa destination connue.
   const t2 = pairInternalTransfers(l);
   if (t2.operations.length) l = apply(t2);
+  const avantPassage = l;
   const r = applyAutomations(l);
   l = apply(r);
   return {
@@ -2135,7 +2136,8 @@ export function runPipeline(ledger: Ledger, from: ISODate, to: ISODate, apply: (
     autoMatched: autoMatchedList.length,
     autoMatchedList,
     proposals: proposals.filter((p) => !p.auto),
-    ruled: r.operations.length,
+    // Une opération que les automatismes n'ont fait que nommer n'en est pas classée (#1052, D22).
+    ruled: avantPassage.automations.some((a) => !a.deletedAt && a.action.userLabel !== undefined) ? previewAutomations(avantPassage).filter((d) => d.reclassified).length : r.operations.length,
   };
 }
 

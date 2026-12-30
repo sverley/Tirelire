@@ -11,6 +11,9 @@
  * Les règles s'appliquent du rang le plus élevé au rang 1 : la plus prioritaire écrit en dernier,
  * chaque champ renseigné écrasant ce qu'une règle moins prioritaire avait posé, les champs vides
  * laissant en place. Il n'y a pas de détection de conflit ; le rang tranche.
+ *
+ * Une règle peut aussi donner leur libellé de l'utilisateur aux opérations (#1052) : celui-là ne repart pas de l'import, et
+ * un libellé donné à la main n'est jamais remplacé (`labelAfter`).
  */
 import { gardeInconnu, memeStructure, ventilationsProtegees } from './protection.js';
 import { copiesByOperation, lectureUnie, surLectureUnie } from './copies.js';
@@ -18,7 +21,7 @@ import { liveSubOperations } from './suboperations.js';
 import { avecParts, deuxDecisions, retainedSide, transferReader, uneSeuleRepartition, verrouQuiRenverse, type TransferSide } from './repartition-virement.js';
 import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Automation, AutomationAction, AutomationSelection, AutomationStateAction, AllocationLine, FlowAction, PlannedFlow } from './model.js';
 import { signedAllocation } from './ventilation-ordre.js';
-import { alive, isLocked } from './model.js';
+import { alive, isLocked, shownLabel, withUserLabel } from './model.js';
 import { emptyPatch, readLabelPattern, sourceVentilation, type Patch } from './matching.js';
 import { partKey, uuidv7 } from './ids.js';
 
@@ -258,14 +261,44 @@ export function outcomeFor(op: Operation, automations: Automation[], categories:
   return out;
 }
 
+/** Ces automatismes, sans ceux qui ne nomment pas : ceux qui donnent un libellé de l'utilisateur (#1052). */
+const naming = (rules: Automation[]): Automation[] => rules.filter((r) => r.action.userLabel !== undefined);
+
+/**
+ * Le libellé montré d'une opération après un passage (#1052, D22, D23). `rules` : les automatismes qui nomment, du rang 1 au
+ * dernier ; le premier qui la retient est son donneur. `before` : ceux d'avant, quand le geste en retire ou en modifie. Le
+ * fichier ne dit pas d'où vient un libellé : un libellé que porte l'un de ceux qui la retiennent, ou la retenaient, est tenu
+ * pour donné par eux, et suit le donneur ; tout autre vient de l'utilisateur, et reste.
+ */
+function labelAfter(op: Operation, rules: Automation[], before: Automation[]): string {
+  if (op.origin !== 'imported' || isLocked(op) || !(rules.length || before.length)) return shownLabel(op);
+  const retaining = rules.filter((r) => automationApplies(r, op));
+  const given = (r: Automation) => r.action.userLabel === op.userLabel;
+  if (op.userLabel !== undefined && !retaining.some(given) && !before.some((r) => given(r) && automationApplies(r, op))) return op.userLabel;
+  return retaining[0]?.action.userLabel ?? op.label;
+}
+
+/** L'automatisme qui donne son libellé à chaque opération que les automatismes peuvent nommer ; aucun aux autres (#1052). */
+export function labelGivers(ledger: Ledger): (op: Operation) => Automation | undefined {
+  const uni = lectureUnie(ledger);
+  const rules = naming(automationsByRank(uni));
+  const counted = new Set(uni.operations.map((o) => o.id));
+  return (op) => (op.origin === 'imported' && !op.deletedAt && !isLocked(op) && counted.has(op.id) ? rules.find((r) => automationApplies(r, op)) : undefined);
+}
+
 /** Différence lisible entre ce qu'une opération porte et ce qu'elle porterait (aperçu, D23). */
 export interface AutomationDiff {
   operation: Operation;
   /** `allocation` : la division de l'opération elle-même ; `subOperations` : tous ses niveaux. */
   before: { state: OperationState; oneOff: boolean; allocation: SubOperation[]; subOperations: SubOperation[] };
   after: Outcome;
+  /** Son libellé montré, avant et après, si ce passage le change (#1052). */
+  label?: { before: string; after: string };
+  /** Son classement change : son état, sa marque ou sa ventilation. */
+  reclassified: boolean;
+  /** Son classement ou son libellé change. */
   changed: boolean;
-  /** Elle changerait, et reste telle quelle : sa ventilation vient d'une version plus récente (D100). */
+  /** Son classement changerait, et reste tel quel : sa ventilation vient d'une version plus récente (D100). */
   leftAsIs?: true;
 }
 
@@ -383,6 +416,7 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
   const libres = new Map(alive(ledger.operations).flatMap((o) => (isLocked(o) ? [] : [[o.id, o] as const])));
   const lus = new Map<Id, AutomationDiff | undefined>();
   const protegees = ventilationsProtegees(file.subOperations);
+  const [names, namesBefore] = [naming(rules), naming(before ?? [])];
   const lire = (op: Operation): AutomationDiff | undefined => {
     if (lus.has(op.id)) return lus.get(op.id);
     lus.set(op.id, undefined); // une saisie qui se rapprocherait elle-même se lit telle qu'elle est
@@ -395,9 +429,10 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
       if (!sameVentilation(subs, source)) Object.assign(after, { keepsVentilation: false, restored: source, allocation: source.filter((s) => !s.parentId).map(lineOf) });
     }
     const ventilationChanged = !!after.restored || (!after.keepsVentilation && (subs.length !== now.allocation.length || !sameAllocation(now.allocation, after.allocation)));
-    const changed = now.state !== after.state || now.oneOff !== after.oneOff || ventilationChanged;
-    const diff: AutomationDiff = { operation: op, before: now, after, changed };
-    if (changed && protegees.has(op.id) && !after.keepsVentilation && !memeStructure(subs, ventilationApres(diff).subOperations, !!after.restored)) Object.assign(diff, { changed: false, leftAsIs: true });
+    const reclassified = now.state !== after.state || now.oneOff !== after.oneOff || ventilationChanged;
+    const label = { before: shownLabel(op), after: labelAfter(op, names, namesBefore) };
+    const diff: AutomationDiff = { operation: op, before: now, after, ...(label.before === label.after ? {} : { label }), reclassified, changed: false };
+    if (reclassified && protegees.has(op.id) && !after.keepsVentilation && !memeStructure(subs, ventilationApres(diff).subOperations, !!after.restored)) Object.assign(diff, { reclassified: false, leftAsIs: true });
     lus.set(op.id, diff);
     return diff;
   };
@@ -418,6 +453,7 @@ function preview(ledger: Ledger, file: Ledger, extra?: Automation, previous?: Au
   };
   const diffs = new Map([...libres.values()].map((op) => [op.id, lire(op)!]));
   sansTirelireDeLAutreLigne(ledger, diffs, protegees);
+  for (const d of diffs.values()) d.changed = d.reclassified || !!d.label;
   return [...diffs.values()];
 }
 
@@ -443,8 +479,8 @@ function sansTirelireDeLAutreLigne(ledger: Ledger, diffs: Map<Id, AutomationDiff
   const relire = (d: AutomationDiff) => {
     const { before, after } = d;
     const ventilation = !!after.restored || (!after.keepsVentilation && (before.subOperations.length !== before.allocation.length || !sameAllocation(before.allocation, after.allocation)));
-    d.changed = before.state !== after.state || before.oneOff !== after.oneOff || ventilation;
-    if (d.changed && ventilation && protegees.has(d.operation.id) && !memeStructure(before.subOperations, ventilationApres(d).subOperations, !!after.restored)) Object.assign(d, { changed: false, leftAsIs: true });
+    d.reclassified = before.state !== after.state || before.oneOff !== after.oneOff || ventilation;
+    if (d.reclassified && ventilation && protegees.has(d.operation.id) && !memeStructure(before.subOperations, ventilationApres(d).subOperations, !!after.restored)) Object.assign(d, { reclassified: false, leftAsIs: true });
   };
   const aRetirer: AutomationDiff[] = [];
   for (const id of ids) {
@@ -497,7 +533,12 @@ function automatiser(ledger: Ledger, file: Ledger, previous?: Automation[]): Pat
   for (const d of preview(ledger, file, undefined, previous)) {
     if (d.leftAsIs) (patch.protegees ??= []).push(d.operation.id);
     if (!d.changed) continue;
-    const next: Operation = { ...d.operation, state: d.after.state };
+    const nommee = d.label ? withUserLabel(d.operation, d.label.after) : d.operation;
+    if (!d.reclassified) {
+      patch.operations.push(nommee);
+      continue;
+    }
+    const next: Operation = { ...nommee, state: d.after.state };
     if (d.after.oneOff) next.oneOff = true;
     else delete next.oneOff;
     patch.operations.push(next);
@@ -518,7 +559,24 @@ function automatiser(ledger: Ledger, file: Ledger, previous?: Automation[]): Pat
  * verrouille par défaut — c'est un geste de l'utilisateur, donc de la vérité (D22).
  */
 export function applyBulkAction(ledger: Ledger, operationIds: Id[], action: AutomationAction): Patch {
-  return surLectureUnie(ledger, (l) => appliquerAuGroupe(l, operationIds, action));
+  const patch = surLectureUnie(ledger, (l) => appliquerAuGroupe(l, operationIds, action));
+  return action.userLabel === undefined ? patch : nommerLeGroupe(ledger, operationIds, action.userLabel, patch);
+}
+
+/**
+ * Le libellé que l'action donne à chaque opération importée visée, quel que soit celui qu'elle portait (#1052) : une copie d'une
+ * autre source comprise, comme `labelOperations`. Une opération que l'action laisse telle quelle (D100) garde le sien.
+ */
+function nommerLeGroupe(ledger: Ledger, operationIds: Id[], label: string, patch: Patch): Patch {
+  const visees = new Set(operationIds);
+  const laissees = new Set(patch.protegees ?? []);
+  const ecrites = new Map(patch.operations.map((o) => [o.id, o]));
+  for (const op of alive(ledger.operations)) {
+    if (!visees.has(op.id) || laissees.has(op.id) || op.origin !== 'imported') continue;
+    const next = withUserLabel(ecrites.get(op.id) ?? op, label);
+    if (ecrites.has(op.id) || next.userLabel !== op.userLabel) ecrites.set(op.id, next);
+  }
+  return { ...patch, operations: [...ecrites.values()] };
 }
 
 /** Ce que l'action écrit sur une opération ; `subs`, ses parts ensuite. */

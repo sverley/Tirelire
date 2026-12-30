@@ -1,5 +1,5 @@
 /** Ce que l'écran Opérations dit d'une opération, d'un classement et d'une occurrence, en mots. */
-import { alive, type ClassementDOperation, type Ledger, type OfferedOccurrence, type OperationState, type PartDeClassement, type Share } from '@tirelire/core';
+import { alive, type ClassementDOperation, type Ledger, type OfferedOccurrence, type OperationReclassee, type OperationState, type PartDeClassement, type Share } from '@tirelire/core';
 import { money, shortDate } from './format';
 
 /** D22 : l'état dit qui a le droit d'écrire, pas ce que l'opération est. */
@@ -19,6 +19,12 @@ export function classementDit(ledger: Ledger, c: ClassementDOperation): string {
   const lues = feuilles(c.parts);
   const dit = lues.length > 1 ? lues.map((f) => `${f.nom || 'sans catégorie'} (${partDite(f.share)})`).join(' + ') : lues[0]?.nom;
   return `${dit || 'sans catégorie'} · ${stateLabel(c.state)}${c.oneOff ? ' · ponctuelle' : ''}`;
+}
+
+/** Ce qu'un geste change d'une opération, avant et après : son classement et, s'il change, son libellé montré (#1052). */
+export function changementDit(ledger: Ledger, c: OperationReclassee): string {
+  const cote = (x: ClassementDOperation, libelle?: string) => `${libelle === undefined ? '' : `« ${libelle} » · `}${classementDit(ledger, x)}`;
+  return `${cote(c.before, c.relabel?.before)} → ${cote(c.after, c.relabel?.after)}`;
 }
 
 /** Les opérations classées à la main d'où vient une catégorie proposée (#992). */

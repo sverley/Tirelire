@@ -1,5 +1,5 @@
 {
- "format": 18,
+ "format": 19,
  "luLe": "2026-03-20",
  "lectures": {
   "soldes": {
@@ -1403,7 +1403,7 @@
       "answer": {
        "kind": "smoothing",
        "answerId": "reponse:b-toiture:2026-06-20",
-       "operationId": "019d0a6b-33b8-7287-acd1-f620456a8fb4",
+       "operationId": "019d0a6b-4f10-7287-acd1-f620456a8fb4",
        "operationLabel": "Lissage — Toiture",
        "parts": [
         {
@@ -1462,7 +1462,7 @@
     "total": 35,
     "operations": [
      {
-      "operationId": "019d0a6b-33b8-7287-acd1-f620456a8fb4",
+      "operationId": "019d0a6b-4f10-7287-acd1-f620456a8fb4",
       "operationLabel": "Lissage — Toiture",
       "date": "2026-04-03",
       "label": "Lissage — Toiture",
@@ -1752,9 +1752,10 @@
      },
      {
       "operationId": "op_eccc4b425996301b",
-      "operationLabel": "CARTE CAFE DE LA GARE",
+      "operationLabel": "Café de la gare",
       "date": "2026-01-16",
-      "label": "CARTE CAFE DE LA GARE",
+      "label": "Café de la gare",
+      "bankLabel": "CARTE CAFE DE LA GARE",
       "accountId": "acc-principal",
       "accountName": "Courant",
       "amount": -320,
@@ -1772,7 +1773,7 @@
        "operations": [
         {
          "id": "op_b84008950bc9ea38",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-15",
@@ -1781,7 +1782,7 @@
         },
         {
          "id": "op_eccc4b425996301b",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-16",
@@ -1789,14 +1790,15 @@
          "parts": []
         }
        ],
-       "message": "« CARTE CAFE DE LA GARE » du 15 janv. 2026 et « CARTE CAFE DE LA GARE » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
+       "message": "« Café de la gare » du 15 janv. 2026 et « Café de la gare » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
       }
      },
      {
       "operationId": "op_571cc1f646edafa9",
-      "operationLabel": "CARTE CAFE DE LA GARE",
+      "operationLabel": "Café de la gare",
       "date": "2026-01-15",
-      "label": "CARTE CAFE DE LA GARE",
+      "label": "Café de la gare",
+      "bankLabel": "CARTE CAFE DE LA GARE",
       "accountId": "acc-principal",
       "accountName": "Courant",
       "amount": -320,
@@ -1807,9 +1809,10 @@
      },
      {
       "operationId": "op_b84008950bc9ea38",
-      "operationLabel": "CARTE CAFE DE LA GARE",
+      "operationLabel": "Café de la gare",
       "date": "2026-01-15",
-      "label": "CARTE CAFE DE LA GARE",
+      "label": "Café de la gare",
+      "bankLabel": "CARTE CAFE DE LA GARE",
       "accountId": "acc-principal",
       "accountName": "Courant",
       "amount": -320,
@@ -1827,7 +1830,7 @@
        "operations": [
         {
          "id": "op_b84008950bc9ea38",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-15",
@@ -1836,7 +1839,7 @@
         },
         {
          "id": "op_eccc4b425996301b",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-16",
@@ -1844,7 +1847,7 @@
          "parts": []
         }
        ],
-       "message": "« CARTE CAFE DE LA GARE » du 15 janv. 2026 et « CARTE CAFE DE LA GARE » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
+       "message": "« Café de la gare » du 15 janv. 2026 et « Café de la gare » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
       }
      },
      {
@@ -2063,9 +2066,10 @@
     "operations": [
      {
       "operationId": "op_eccc4b425996301b",
-      "operationLabel": "CARTE CAFE DE LA GARE",
+      "operationLabel": "Café de la gare",
       "date": "2026-01-16",
-      "label": "CARTE CAFE DE LA GARE",
+      "label": "Café de la gare",
+      "bankLabel": "CARTE CAFE DE LA GARE",
       "accountId": "acc-principal",
       "accountName": "Courant",
       "amount": -320,
@@ -2083,7 +2087,7 @@
        "operations": [
         {
          "id": "op_b84008950bc9ea38",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-15",
@@ -2092,7 +2096,7 @@
         },
         {
          "id": "op_eccc4b425996301b",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-16",
@@ -2100,14 +2104,15 @@
          "parts": []
         }
        ],
-       "message": "« CARTE CAFE DE LA GARE » du 15 janv. 2026 et « CARTE CAFE DE LA GARE » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
+       "message": "« Café de la gare » du 15 janv. 2026 et « Café de la gare » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
       }
      },
      {
       "operationId": "op_571cc1f646edafa9",
-      "operationLabel": "CARTE CAFE DE LA GARE",
+      "operationLabel": "Café de la gare",
       "date": "2026-01-15",
-      "label": "CARTE CAFE DE LA GARE",
+      "label": "Café de la gare",
+      "bankLabel": "CARTE CAFE DE LA GARE",
       "accountId": "acc-principal",
       "accountName": "Courant",
       "amount": -320,
@@ -2118,9 +2123,10 @@
      },
      {
       "operationId": "op_b84008950bc9ea38",
-      "operationLabel": "CARTE CAFE DE LA GARE",
+      "operationLabel": "Café de la gare",
       "date": "2026-01-15",
-      "label": "CARTE CAFE DE LA GARE",
+      "label": "Café de la gare",
+      "bankLabel": "CARTE CAFE DE LA GARE",
       "accountId": "acc-principal",
       "accountName": "Courant",
       "amount": -320,
@@ -2138,7 +2144,7 @@
        "operations": [
         {
          "id": "op_b84008950bc9ea38",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-15",
@@ -2147,7 +2153,7 @@
         },
         {
          "id": "op_eccc4b425996301b",
-         "label": "CARTE CAFE DE LA GARE",
+         "label": "Café de la gare",
          "accountId": "acc-principal",
          "accountName": "Courant",
          "date": "2026-01-16",
@@ -2155,7 +2161,7 @@
          "parts": []
         }
        ],
-       "message": "« CARTE CAFE DE LA GARE » du 15 janv. 2026 et « CARTE CAFE DE LA GARE » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
+       "message": "« Café de la gare » du 15 janv. 2026 et « Café de la gare » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
       }
      },
      {
@@ -2303,7 +2309,7 @@
       "operations": [
        {
         "id": "op_571cc1f646edafa9",
-        "label": "CARTE CAFE DE LA GARE",
+        "label": "Café de la gare",
         "accountId": "acc-principal",
         "accountName": "Courant",
         "date": "2026-01-15",
@@ -2311,7 +2317,7 @@
        },
        {
         "id": "op_b84008950bc9ea38",
-        "label": "CARTE CAFE DE LA GARE",
+        "label": "Café de la gare",
         "accountId": "acc-principal",
         "accountName": "Courant",
         "date": "2026-01-15",
@@ -2319,7 +2325,7 @@
        },
        {
         "id": "op_eccc4b425996301b",
-        "label": "CARTE CAFE DE LA GARE",
+        "label": "Café de la gare",
         "accountId": "acc-principal",
         "accountName": "Courant",
         "date": "2026-01-16",
@@ -2370,7 +2376,7 @@
       "operations": [
        {
         "id": "op_b84008950bc9ea38",
-        "label": "CARTE CAFE DE LA GARE",
+        "label": "Café de la gare",
         "accountId": "acc-principal",
         "accountName": "Courant",
         "date": "2026-01-15",
@@ -2379,7 +2385,7 @@
        },
        {
         "id": "op_eccc4b425996301b",
-        "label": "CARTE CAFE DE LA GARE",
+        "label": "Café de la gare",
         "accountId": "acc-principal",
         "accountName": "Courant",
         "date": "2026-01-16",
@@ -2387,7 +2393,7 @@
         "parts": []
        }
       ],
-      "message": "« CARTE CAFE DE LA GARE » du 15 janv. 2026 et « CARTE CAFE DE LA GARE » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
+      "message": "« Café de la gare » du 15 janv. 2026 et « Café de la gare » du 16 janv. 2026, −3,20 € sur « Courant », viennent de deux relevés et sont peut-être la même opération : en attendant votre réponse, les deux comptent."
      },
      {
       "code": "transferSplit",
@@ -2458,7 +2464,7 @@
       "answer": {
        "kind": "smoothing",
        "answerId": "reponse:b-toiture:2026-06-20",
-       "operationId": "019d0a6b-33b8-7287-acd1-f620456a8fb4",
+       "operationId": "019d0a6b-4f10-7287-acd1-f620456a8fb4",
        "operationLabel": "Lissage — Toiture",
        "parts": [
         {
@@ -3434,7 +3440,7 @@
        "answer": {
         "kind": "smoothing",
         "answerId": "reponse:b-toiture:2026-06-20",
-        "operationId": "019d0a6b-33b8-7287-acd1-f620456a8fb4",
+        "operationId": "019d0a6b-4f10-7287-acd1-f620456a8fb4",
         "operationLabel": "Lissage — Toiture",
         "parts": [
          {
@@ -3464,7 +3470,7 @@
        "answer": {
         "kind": "smoothing",
         "answerId": "reponse:b-toiture:2026-06-20",
-        "operationId": "019d0a6b-33b8-7287-acd1-f620456a8fb4",
+        "operationId": "019d0a6b-4f10-7287-acd1-f620456a8fb4",
         "operationLabel": "Lissage — Toiture",
         "parts": [
          {
@@ -4913,7 +4919,8 @@
        "labelPattern": "CAFE"
       },
       "action": {
-       "state": "none"
+       "state": "none",
+       "userLabel": "Café de la gare"
       },
       "rank": "a1"
      },
@@ -4960,7 +4967,7 @@
     "fileName": "tirelire-budget-2026-03-20.json",
     "budget": {
      "format": "tirelire-budget",
-     "version": 11,
+     "version": 12,
      "accounts": [
       {
        "id": "acc-principal",
@@ -5630,7 +5637,8 @@
         "labelPattern": "CAFE"
        },
        "action": {
-        "state": "none"
+        "state": "none",
+        "userLabel": "Café de la gare"
        }
       },
       {
@@ -5670,16 +5678,10 @@
     "pattern": {
      "id": "general",
      "name": "Rapport général",
-     "description": "Ce qu’il faut mettre en place à la banque pour suivre le plan, ce que les comptes disent de l’usage de l’argent, et ce qu’il y aurait à ajuster.",
+     "description": "Où en sont le budget et les comptes, ce qui est à faire à la banque ou dans l’application, et ce qu’il y aurait à ajuster.",
      "blocks": [
       {
        "block": "incomeSplit"
-      },
-      {
-       "block": "standingTransfers"
-      },
-      {
-       "block": "oneOffTransfers"
       },
       {
        "block": "upcomingDueDates"
@@ -5703,6 +5705,12 @@
        "block": "budgetComparison"
       },
       {
+       "block": "standingTransfers"
+      },
+      {
+       "block": "oneOffTransfers"
+      },
+      {
        "block": "transfersToConfirm"
       },
       {
@@ -5722,31 +5730,37 @@
       {
        "block": "standingTransfers",
        "name": "Virements permanents",
+       "part": "toDo",
        "actions": 1
       },
       {
        "block": "oneOffTransfers",
        "name": "À faire une seule fois",
+       "part": "toDo",
        "actions": 8
       },
       {
        "block": "missingFlows",
        "name": "Attendu, pas reconnu",
+       "part": "toDo",
        "actions": 17
       },
       {
        "block": "adjustments",
        "name": "Montants du budget à revoir",
+       "part": "toAdjust",
        "actions": 8
       }
      ],
+     "toDo": 26,
+     "toAdjust": 8,
      "missing": []
     },
     "blocks": [
      {
       "block": "incomeSplit",
       "name": "Répartition des revenus prévus",
-      "part": "bank",
+      "part": "observed",
       "options": {},
       "status": "read",
       "values": {
@@ -5768,262 +5782,9 @@
       "actions": 0
      },
      {
-      "block": "standingTransfers",
-      "name": "Virements permanents",
-      "part": "bank",
-      "options": {},
-      "figure": {
-       "count": 2,
-       "lines": 2,
-       "long": false,
-       "totals": []
-      },
-      "status": "read",
-      "values": {
-       "accounts": [
-        {
-         "accountId": "livret",
-         "accountName": "Livret",
-         "requested": 31515,
-         "breakdown": [
-          {
-           "tirelireId": "energie",
-           "tirelireName": "Énergie",
-           "cruise": 2000
-          },
-          {
-           "tirelireId": "impots",
-           "tirelireName": "Impôts",
-           "cruise": 24167
-          },
-          {
-           "tirelireId": "sante",
-           "tirelireName": "Santé",
-           "cruise": 5348
-          }
-         ],
-         "charges": null,
-         "order": {
-          "state": "kept",
-          "recordedAmount": 25000,
-          "recorded": [
-           {
-            "flowId": "f-ordre-livret",
-            "flowName": "Virement Livret",
-            "amount": 25000,
-            "instruction": {
-             "label": "EPARGNE MENSUELLE",
-             "day": 7,
-             "periodicity": {
-              "interval": 1,
-              "unit": "month",
-              "anchorDate": "2026-01-07"
-             },
-             "windowDays": 5
-            }
-           }
-          ],
-          "signaledParts": [
-           {
-            "tirelireId": "impots",
-            "tirelireName": "Impôts",
-            "requested": 24167
-           },
-           {
-            "tirelireId": "sante",
-            "tirelireName": "Santé",
-            "requested": 5348
-           }
-          ]
-         }
-        },
-        {
-         "accountId": "reserve",
-         "accountName": "Réserve",
-         "requested": 4000,
-         "breakdown": [
-          {
-           "tirelireId": "voyage",
-           "tirelireName": "Voyage",
-           "cruise": 4000
-          }
-         ],
-         "charges": null,
-         "order": {
-          "state": "toChange",
-          "recordedAmount": 6000,
-          "recorded": [
-           {
-            "flowId": "f-ordre-reserve",
-            "flowName": "Virement Réserve",
-            "amount": 6000,
-            "instruction": {
-             "day": 9,
-             "periodicity": {
-              "interval": 1,
-              "unit": "month",
-              "anchorDate": "2026-01-09"
-             },
-             "windowDays": 5
-            }
-           }
-          ],
-          "signaledParts": [
-           {
-            "tirelireId": "voyage",
-            "tirelireName": "Voyage",
-            "requested": 4000
-           }
-          ],
-          "proposed": {
-           "amount": 4000,
-           "instruction": {
-            "day": 9,
-            "periodicity": {
-             "interval": 1,
-             "unit": "month",
-             "anchorDate": "2026-01-09"
-            },
-            "windowDays": 5
-           }
-          }
-         }
-        }
-       ],
-       "counts": {
-        "toUpdate": 1,
-        "inPlace": 0,
-        "kept": 1
-       }
-      },
-      "missing": [],
-      "actions": 1
-     },
-     {
-      "block": "oneOffTransfers",
-      "name": "À faire une seule fois",
-      "part": "bank",
-      "options": {},
-      "figure": {
-       "count": 8,
-       "lines": 9,
-       "long": true,
-       "totals": [
-        {
-         "amount": 532069
-        }
-       ],
-       "watch": 1
-      },
-      "status": "read",
-      "values": {
-       "transfers": [
-        {
-         "kind": "exceptional",
-         "status": "todo",
-         "tirelireId": "impots",
-         "tirelireName": "Impôts",
-         "fromAccountId": "acc-principal",
-         "fromAccountName": "Courant",
-         "toAccountId": "livret",
-         "toAccountName": "Livret",
-         "amount": 18334
-        },
-        {
-         "kind": "exceptional",
-         "status": "todo",
-         "tirelireId": "sante",
-         "tirelireName": "Santé",
-         "fromAccountId": "acc-principal",
-         "fromAccountName": "Courant",
-         "toAccountId": "livret",
-         "toAccountName": "Livret",
-         "amount": 9154
-        },
-        {
-         "kind": "exceptional",
-         "status": "todo",
-         "tirelireId": "energie",
-         "tirelireName": "Énergie",
-         "fromAccountId": "acc-principal",
-         "fromAccountName": "Courant",
-         "toAccountId": "livret",
-         "toAccountName": "Livret",
-         "amount": 2167
-        },
-        {
-         "kind": "toReturn",
-         "status": "todo",
-         "fromAccountId": "livret",
-         "fromAccountName": "Livret",
-         "toAccountId": "acc-principal",
-         "toAccountName": "Courant",
-         "amount": 293414
-        },
-        {
-         "kind": "toReturn",
-         "status": "todo",
-         "fromAccountId": "reserve",
-         "fromAccountName": "Réserve",
-         "toAccountId": "acc-principal",
-         "toAccountName": "Courant",
-         "amount": 80000
-        },
-        {
-         "kind": "back",
-         "fromAccountId": "livret",
-         "fromAccountName": "Livret",
-         "toAccountId": "acc-principal",
-         "toAccountName": "Courant",
-         "amount": 60000,
-         "status": "todo",
-         "tirelireId": "primes",
-         "tirelireName": "Primes"
-        },
-        {
-         "kind": "back",
-         "fromAccountId": "livret",
-         "fromAccountName": "Livret",
-         "toAccountId": "acc-principal",
-         "toAccountName": "Courant",
-         "amount": 30000,
-         "status": "todo",
-         "tirelireId": "voyage",
-         "tirelireName": "Voyage"
-        },
-        {
-         "kind": "betweenAccounts",
-         "fromAccountId": "livret",
-         "fromAccountName": "Livret",
-         "toAccountId": "reserve",
-         "toAccountName": "Réserve",
-         "amount": 39000,
-         "status": "todo",
-         "tirelireId": "voyage",
-         "tirelireName": "Voyage"
-        },
-        {
-         "kind": "waitingSplit",
-         "status": "watch",
-         "operationId": "op_89cbefc127d9e123",
-         "operationLabel": "VIR EPARGNE MENSUELLE",
-         "date": "2025-12-07",
-         "label": "VIR EPARGNE MENSUELLE",
-         "fromAccountId": "acc-principal",
-         "fromAccountName": "Courant",
-         "toAccountId": "livret",
-         "toAccountName": "Livret",
-         "amount": 25000
-        }
-       ]
-      },
-      "missing": [],
-      "actions": 8
-     },
-     {
       "block": "upcomingDueDates",
       "name": "Prochaines échéances",
-      "part": "bank",
+      "part": "observed",
       "options": {},
       "figure": {
        "count": 2,
@@ -6046,7 +5807,8 @@
          "tirelireName": "Impôts",
          "dueDate": "2026-06-20",
          "amount": 200000,
-         "held": 2501
+         "held": 26668,
+         "shortfall": 0
         },
         {
          "needId": "b-impots",
@@ -6056,7 +5818,8 @@
          "tirelireName": "Impôts",
          "dueDate": "2026-10-15",
          "amount": 90000,
-         "held": 90000
+         "held": 90000,
+         "shortfall": 0
         }
        ]
       },
@@ -6066,7 +5829,7 @@
      {
       "block": "goalProgress",
       "name": "Avancement des objectifs",
-      "part": "bank",
+      "part": "observed",
       "options": {
        "countSpent": false
       },
@@ -6113,7 +5876,7 @@
      {
       "block": "durationTotals",
       "name": "Entré, dépensé, mis de côté",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 6
       },
@@ -6261,7 +6024,7 @@
      {
       "block": "tirelireTransfers",
       "name": "Évolution des tirelires",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": "all"
       },
@@ -6325,7 +6088,7 @@
      {
       "block": "regularTransfers",
       "name": "Versements réguliers",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": "all"
       },
@@ -6436,7 +6199,7 @@
      {
       "block": "categorySpending",
       "name": "Où part l’argent",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 6
       },
@@ -6708,7 +6471,7 @@
      {
       "block": "budgetComparison",
       "name": "Tirelires, budget face au réel",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 6
       },
@@ -6767,9 +6530,262 @@
       "actions": 0
      },
      {
+      "block": "standingTransfers",
+      "name": "Virements permanents",
+      "part": "toDo",
+      "options": {},
+      "figure": {
+       "count": 2,
+       "lines": 2,
+       "long": false,
+       "totals": []
+      },
+      "status": "read",
+      "values": {
+       "accounts": [
+        {
+         "accountId": "livret",
+         "accountName": "Livret",
+         "requested": 31515,
+         "breakdown": [
+          {
+           "tirelireId": "energie",
+           "tirelireName": "Énergie",
+           "cruise": 2000
+          },
+          {
+           "tirelireId": "impots",
+           "tirelireName": "Impôts",
+           "cruise": 24167
+          },
+          {
+           "tirelireId": "sante",
+           "tirelireName": "Santé",
+           "cruise": 5348
+          }
+         ],
+         "charges": null,
+         "order": {
+          "state": "kept",
+          "recordedAmount": 25000,
+          "recorded": [
+           {
+            "flowId": "f-ordre-livret",
+            "flowName": "Virement Livret",
+            "amount": 25000,
+            "instruction": {
+             "label": "EPARGNE MENSUELLE",
+             "day": 7,
+             "periodicity": {
+              "interval": 1,
+              "unit": "month",
+              "anchorDate": "2026-01-07"
+             },
+             "windowDays": 5
+            }
+           }
+          ],
+          "signaledParts": [
+           {
+            "tirelireId": "impots",
+            "tirelireName": "Impôts",
+            "requested": 24167
+           },
+           {
+            "tirelireId": "sante",
+            "tirelireName": "Santé",
+            "requested": 5348
+           }
+          ]
+         }
+        },
+        {
+         "accountId": "reserve",
+         "accountName": "Réserve",
+         "requested": 4000,
+         "breakdown": [
+          {
+           "tirelireId": "voyage",
+           "tirelireName": "Voyage",
+           "cruise": 4000
+          }
+         ],
+         "charges": null,
+         "order": {
+          "state": "toChange",
+          "recordedAmount": 6000,
+          "recorded": [
+           {
+            "flowId": "f-ordre-reserve",
+            "flowName": "Virement Réserve",
+            "amount": 6000,
+            "instruction": {
+             "day": 9,
+             "periodicity": {
+              "interval": 1,
+              "unit": "month",
+              "anchorDate": "2026-01-09"
+             },
+             "windowDays": 5
+            }
+           }
+          ],
+          "signaledParts": [
+           {
+            "tirelireId": "voyage",
+            "tirelireName": "Voyage",
+            "requested": 4000
+           }
+          ],
+          "proposed": {
+           "amount": 4000,
+           "instruction": {
+            "day": 9,
+            "periodicity": {
+             "interval": 1,
+             "unit": "month",
+             "anchorDate": "2026-01-09"
+            },
+            "windowDays": 5
+           }
+          }
+         }
+        }
+       ],
+       "counts": {
+        "toUpdate": 1,
+        "inPlace": 0,
+        "kept": 1
+       }
+      },
+      "missing": [],
+      "actions": 1
+     },
+     {
+      "block": "oneOffTransfers",
+      "name": "À faire une seule fois",
+      "part": "toDo",
+      "options": {},
+      "figure": {
+       "count": 8,
+       "lines": 9,
+       "long": true,
+       "totals": [
+        {
+         "amount": 532069
+        }
+       ],
+       "watch": 1
+      },
+      "status": "read",
+      "values": {
+       "transfers": [
+        {
+         "kind": "exceptional",
+         "status": "todo",
+         "tirelireId": "impots",
+         "tirelireName": "Impôts",
+         "fromAccountId": "acc-principal",
+         "fromAccountName": "Courant",
+         "toAccountId": "livret",
+         "toAccountName": "Livret",
+         "amount": 18334
+        },
+        {
+         "kind": "exceptional",
+         "status": "todo",
+         "tirelireId": "sante",
+         "tirelireName": "Santé",
+         "fromAccountId": "acc-principal",
+         "fromAccountName": "Courant",
+         "toAccountId": "livret",
+         "toAccountName": "Livret",
+         "amount": 9154
+        },
+        {
+         "kind": "exceptional",
+         "status": "todo",
+         "tirelireId": "energie",
+         "tirelireName": "Énergie",
+         "fromAccountId": "acc-principal",
+         "fromAccountName": "Courant",
+         "toAccountId": "livret",
+         "toAccountName": "Livret",
+         "amount": 2167
+        },
+        {
+         "kind": "toReturn",
+         "status": "todo",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 293414
+        },
+        {
+         "kind": "toReturn",
+         "status": "todo",
+         "fromAccountId": "reserve",
+         "fromAccountName": "Réserve",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 80000
+        },
+        {
+         "kind": "back",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 60000,
+         "status": "todo",
+         "tirelireId": "primes",
+         "tirelireName": "Primes"
+        },
+        {
+         "kind": "back",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "acc-principal",
+         "toAccountName": "Courant",
+         "amount": 30000,
+         "status": "todo",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        },
+        {
+         "kind": "betweenAccounts",
+         "fromAccountId": "livret",
+         "fromAccountName": "Livret",
+         "toAccountId": "reserve",
+         "toAccountName": "Réserve",
+         "amount": 39000,
+         "status": "todo",
+         "tirelireId": "voyage",
+         "tirelireName": "Voyage"
+        },
+        {
+         "kind": "waitingSplit",
+         "status": "watch",
+         "operationId": "op_89cbefc127d9e123",
+         "operationLabel": "VIR EPARGNE MENSUELLE",
+         "date": "2025-12-07",
+         "label": "VIR EPARGNE MENSUELLE",
+         "fromAccountId": "acc-principal",
+         "fromAccountName": "Courant",
+         "toAccountId": "livret",
+         "toAccountName": "Livret",
+         "amount": 25000
+        }
+       ]
+      },
+      "missing": [],
+      "actions": 8
+     },
+     {
       "block": "missingFlows",
       "name": "Attendu, pas reconnu",
-      "part": "accounts",
+      "part": "toDo",
       "options": {},
       "figure": {
        "count": 17,
@@ -6987,7 +7003,7 @@
          "answer": {
           "kind": "smoothing",
           "answerId": "reponse:b-toiture:2026-06-20",
-          "operationId": "019d0a6b-33b8-7287-acd1-f620456a8fb4",
+          "operationId": "019d0a6b-4f10-7287-acd1-f620456a8fb4",
           "operationLabel": "Lissage — Toiture",
           "parts": [
            {
@@ -7344,21 +7360,25 @@
       {
        "block": "oneOffTransfers",
        "name": "À faire une seule fois",
+       "part": "toDo",
        "actions": 2
       },
       {
        "block": "adjustments",
        "name": "Montants du budget à revoir",
+       "part": "toAdjust",
        "actions": 1
       }
      ],
+     "toDo": 2,
+     "toAdjust": 1,
      "missing": []
     },
     "blocks": [
      {
       "block": "goalProgress",
       "name": "Avancement des objectifs",
-      "part": "bank",
+      "part": "observed",
       "options": {
        "countSpent": true
       },
@@ -7405,7 +7425,7 @@
      {
       "block": "durationTotals",
       "name": "Entré, dépensé, mis de côté",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": "all"
       },
@@ -7515,7 +7535,7 @@
      {
       "block": "tirelireTransfers",
       "name": "Évolution des tirelires",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": "all"
       },
@@ -7556,7 +7576,7 @@
      {
       "block": "standingTransfers",
       "name": "Virements permanents",
-      "part": "bank",
+      "part": "toDo",
       "options": {},
       "figure": {
        "count": 1,
@@ -7593,7 +7613,7 @@
      {
       "block": "oneOffTransfers",
       "name": "À faire une seule fois",
-      "part": "bank",
+      "part": "toDo",
       "options": {},
       "figure": {
        "count": 2,
@@ -7717,12 +7737,6 @@
        }
       },
       {
-       "block": "missingFlows",
-       "options": {
-        "periods": 12
-       }
-      },
-      {
        "block": "categorySpending",
        "options": {
         "periods": 12
@@ -7736,6 +7750,12 @@
       },
       {
        "block": "upcomingDueDates"
+      },
+      {
+       "block": "missingFlows",
+       "options": {
+        "periods": 12
+       }
       },
       {
        "block": "standingTransfers"
@@ -7759,13 +7779,15 @@
     "headline": {
      "state": "nothingKnown",
      "blocks": [],
+     "toDo": 0,
+     "toAdjust": 0,
      "missing": []
     },
     "blocks": [
      {
       "block": "durationTotals",
       "name": "Entré, dépensé, mis de côté",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 12
       },
@@ -8027,7 +8049,7 @@
      {
       "block": "categorySpending",
       "name": "Où part l’argent",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 12
       },
@@ -8274,13 +8296,13 @@
     "actions": 0,
     "silent": [
      {
-      "block": "missingFlows"
-     },
-     {
       "block": "budgetComparison"
      },
      {
       "block": "upcomingDueDates"
+     },
+     {
+      "block": "missingFlows"
      },
      {
       "block": "standingTransfers"
@@ -8372,16 +8394,19 @@
       {
        "block": "adjustments",
        "name": "Montants du budget à revoir",
+       "part": "toAdjust",
        "actions": 2
       }
      ],
+     "toDo": 0,
+     "toAdjust": 2,
      "missing": []
     },
     "blocks": [
      {
       "block": "durationTotals",
       "name": "Entré, dépensé, mis de côté",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 12
       },
@@ -8643,7 +8668,7 @@
      {
       "block": "categorySpending",
       "name": "Où part l’argent",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 12
       },
@@ -8925,13 +8950,15 @@
     "headline": {
      "state": "nothingKnown",
      "blocks": [],
+     "toDo": 0,
+     "toAdjust": 0,
      "missing": []
     },
     "blocks": [
      {
       "block": "durationTotals",
       "name": "Entré, dépensé, mis de côté",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 4
       },
@@ -9041,7 +9068,7 @@
      {
       "block": "goalProgress",
       "name": "Avancement des objectifs",
-      "part": "bank",
+      "part": "observed",
       "options": {
        "countSpent": false
       },
@@ -9088,7 +9115,7 @@
      {
       "block": "budgetComparison",
       "name": "Tirelires, budget face au réel",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 3
       },
@@ -9140,7 +9167,7 @@
      {
       "block": "tirelireTransfers",
       "name": "Évolution des tirelires",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": "all"
       },
@@ -9197,7 +9224,7 @@
      {
       "block": "categorySpending",
       "name": "Où part l’argent",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 6
       },
@@ -9310,12 +9337,6 @@
        }
       },
       {
-       "block": "missingFlows",
-       "options": {
-        "periods": 12
-       }
-      },
-      {
        "block": "categorySpending",
        "options": {
         "periods": 12
@@ -9329,6 +9350,12 @@
       },
       {
        "block": "upcomingDueDates"
+      },
+      {
+       "block": "missingFlows",
+       "options": {
+        "periods": 12
+       }
       },
       {
        "block": "standingTransfers"
@@ -9359,21 +9386,25 @@
       {
        "block": "missingFlows",
        "name": "Attendu, pas reconnu",
+       "part": "toDo",
        "actions": 17
       },
       {
        "block": "adjustments",
        "name": "Montants du budget à revoir",
+       "part": "toAdjust",
        "actions": 4
       }
      ],
+     "toDo": 17,
+     "toAdjust": 4,
      "missing": []
     },
     "blocks": [
      {
       "block": "durationTotals",
       "name": "Entré, dépensé, mis de côté",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 12
       },
@@ -9633,205 +9664,9 @@
       "actions": 0
      },
      {
-      "block": "missingFlows",
-      "name": "Attendu, pas reconnu",
-      "part": "accounts",
-      "options": {
-       "periods": 12
-      },
-      "figure": {
-       "count": 17,
-       "lines": 17,
-       "long": true,
-       "totals": [
-        {
-         "of": "expense",
-         "amount": 56900
-        }
-       ]
-      },
-      "status": "read",
-      "values": {
-       "flows": [
-        {
-         "code": "missingFlow",
-         "flowId": "f-marche",
-         "flowName": "Marché",
-         "name": "Marché",
-         "expectedDate": "2026-03-07",
-         "amount": -1500,
-         "windowEnd": "2026-03-12",
-         "message": "« Marché », attendu le 7 mars 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 12 mars 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-ordre-livret",
-         "flowName": "Virement Livret",
-         "name": "Virement Livret",
-         "expectedDate": "2026-03-07",
-         "amount": -25000,
-         "windowEnd": "2026-03-12",
-         "message": "« Virement Livret », attendu le 7 mars 2026 pour −250,00 €, n’est pas reçu : sa fenêtre s’est close le 12 mars 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-parcmetre",
-         "flowName": "Parcmètre",
-         "name": "Parcmètre",
-         "expectedDate": "2026-03-05",
-         "amount": -200,
-         "windowEnd": "2026-03-10",
-         "message": "« Parcmètre », attendu le 5 mars 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 10 mars 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-cantine",
-         "flowName": "Cantine",
-         "name": "Cantine",
-         "expectedDate": "2026-02-28",
-         "amount": -5500,
-         "windowEnd": "2026-03-05",
-         "message": "« Cantine », attendu le 28 févr. 2026 pour −55,00 €, n’est pas encore payé : sa fenêtre s’est close le 5 mars 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-parcmetre",
-         "flowName": "Parcmètre",
-         "name": "Parcmètre",
-         "expectedDate": "2026-02-23",
-         "amount": -200,
-         "windowEnd": "2026-02-28",
-         "message": "« Parcmètre », attendu le 23 févr. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 28 févr. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-marche",
-         "flowName": "Marché",
-         "name": "Marché",
-         "expectedDate": "2026-02-21",
-         "amount": -1500,
-         "windowEnd": "2026-02-26",
-         "message": "« Marché », attendu le 21 févr. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 26 févr. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-parcmetre",
-         "flowName": "Parcmètre",
-         "name": "Parcmètre",
-         "expectedDate": "2026-02-13",
-         "amount": -200,
-         "windowEnd": "2026-02-18",
-         "message": "« Parcmètre », attendu le 13 févr. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 18 févr. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-ordre-reserve",
-         "flowName": "Virement Réserve",
-         "name": "Virement Réserve",
-         "expectedDate": "2026-02-09",
-         "amount": -6000,
-         "windowEnd": "2026-02-14",
-         "message": "« Virement Réserve », attendu le 9 févr. 2026 pour −60,00 €, n’est pas reçu : sa fenêtre s’est close le 14 févr. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-marche",
-         "flowName": "Marché",
-         "name": "Marché",
-         "expectedDate": "2026-02-07",
-         "amount": -1500,
-         "windowEnd": "2026-02-12",
-         "message": "« Marché », attendu le 7 févr. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 12 févr. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-parcmetre",
-         "flowName": "Parcmètre",
-         "name": "Parcmètre",
-         "expectedDate": "2026-02-03",
-         "amount": -200,
-         "windowEnd": "2026-02-08",
-         "message": "« Parcmètre », attendu le 3 févr. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 8 févr. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-cantine",
-         "flowName": "Cantine",
-         "name": "Cantine",
-         "expectedDate": "2026-01-28",
-         "amount": -5500,
-         "windowEnd": "2026-02-02",
-         "message": "« Cantine », attendu le 28 janv. 2026 pour −55,00 €, n’est pas encore payé : sa fenêtre s’est close le 2 févr. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-marche",
-         "flowName": "Marché",
-         "name": "Marché",
-         "expectedDate": "2026-01-24",
-         "amount": -1500,
-         "windowEnd": "2026-01-29",
-         "message": "« Marché », attendu le 24 janv. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 29 janv. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-parcmetre",
-         "flowName": "Parcmètre",
-         "name": "Parcmètre",
-         "expectedDate": "2026-01-24",
-         "amount": -200,
-         "windowEnd": "2026-01-29",
-         "message": "« Parcmètre », attendu le 24 janv. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 29 janv. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-parcmetre",
-         "flowName": "Parcmètre",
-         "name": "Parcmètre",
-         "expectedDate": "2026-01-14",
-         "amount": -200,
-         "windowEnd": "2026-01-19",
-         "message": "« Parcmètre », attendu le 14 janv. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 19 janv. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-marche",
-         "flowName": "Marché",
-         "name": "Marché",
-         "expectedDate": "2026-01-10",
-         "amount": -1500,
-         "windowEnd": "2026-01-15",
-         "message": "« Marché », attendu le 10 janv. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 15 janv. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-ordre-reserve",
-         "flowName": "Virement Réserve",
-         "name": "Virement Réserve",
-         "expectedDate": "2026-01-09",
-         "amount": -6000,
-         "windowEnd": "2026-01-14",
-         "message": "« Virement Réserve », attendu le 9 janv. 2026 pour −60,00 €, n’est pas reçu : sa fenêtre s’est close le 14 janv. 2026."
-        },
-        {
-         "code": "missingFlow",
-         "flowId": "f-parcmetre",
-         "flowName": "Parcmètre",
-         "name": "Parcmètre",
-         "expectedDate": "2026-01-04",
-         "amount": -200,
-         "windowEnd": "2026-01-09",
-         "message": "« Parcmètre », attendu le 4 janv. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 9 janv. 2026."
-        }
-       ]
-      },
-      "missing": [],
-      "actions": 17
-     },
-     {
       "block": "categorySpending",
       "name": "Où part l’argent",
-      "part": "accounts",
+      "part": "observed",
       "options": {
        "periods": 12
       },
@@ -10291,6 +10126,202 @@
        }
       ],
       "actions": 0
+     },
+     {
+      "block": "missingFlows",
+      "name": "Attendu, pas reconnu",
+      "part": "toDo",
+      "options": {
+       "periods": 12
+      },
+      "figure": {
+       "count": 17,
+       "lines": 17,
+       "long": true,
+       "totals": [
+        {
+         "of": "expense",
+         "amount": 56900
+        }
+       ]
+      },
+      "status": "read",
+      "values": {
+       "flows": [
+        {
+         "code": "missingFlow",
+         "flowId": "f-marche",
+         "flowName": "Marché",
+         "name": "Marché",
+         "expectedDate": "2026-03-07",
+         "amount": -1500,
+         "windowEnd": "2026-03-12",
+         "message": "« Marché », attendu le 7 mars 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 12 mars 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-ordre-livret",
+         "flowName": "Virement Livret",
+         "name": "Virement Livret",
+         "expectedDate": "2026-03-07",
+         "amount": -25000,
+         "windowEnd": "2026-03-12",
+         "message": "« Virement Livret », attendu le 7 mars 2026 pour −250,00 €, n’est pas reçu : sa fenêtre s’est close le 12 mars 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-parcmetre",
+         "flowName": "Parcmètre",
+         "name": "Parcmètre",
+         "expectedDate": "2026-03-05",
+         "amount": -200,
+         "windowEnd": "2026-03-10",
+         "message": "« Parcmètre », attendu le 5 mars 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 10 mars 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-cantine",
+         "flowName": "Cantine",
+         "name": "Cantine",
+         "expectedDate": "2026-02-28",
+         "amount": -5500,
+         "windowEnd": "2026-03-05",
+         "message": "« Cantine », attendu le 28 févr. 2026 pour −55,00 €, n’est pas encore payé : sa fenêtre s’est close le 5 mars 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-parcmetre",
+         "flowName": "Parcmètre",
+         "name": "Parcmètre",
+         "expectedDate": "2026-02-23",
+         "amount": -200,
+         "windowEnd": "2026-02-28",
+         "message": "« Parcmètre », attendu le 23 févr. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 28 févr. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-marche",
+         "flowName": "Marché",
+         "name": "Marché",
+         "expectedDate": "2026-02-21",
+         "amount": -1500,
+         "windowEnd": "2026-02-26",
+         "message": "« Marché », attendu le 21 févr. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 26 févr. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-parcmetre",
+         "flowName": "Parcmètre",
+         "name": "Parcmètre",
+         "expectedDate": "2026-02-13",
+         "amount": -200,
+         "windowEnd": "2026-02-18",
+         "message": "« Parcmètre », attendu le 13 févr. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 18 févr. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-ordre-reserve",
+         "flowName": "Virement Réserve",
+         "name": "Virement Réserve",
+         "expectedDate": "2026-02-09",
+         "amount": -6000,
+         "windowEnd": "2026-02-14",
+         "message": "« Virement Réserve », attendu le 9 févr. 2026 pour −60,00 €, n’est pas reçu : sa fenêtre s’est close le 14 févr. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-marche",
+         "flowName": "Marché",
+         "name": "Marché",
+         "expectedDate": "2026-02-07",
+         "amount": -1500,
+         "windowEnd": "2026-02-12",
+         "message": "« Marché », attendu le 7 févr. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 12 févr. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-parcmetre",
+         "flowName": "Parcmètre",
+         "name": "Parcmètre",
+         "expectedDate": "2026-02-03",
+         "amount": -200,
+         "windowEnd": "2026-02-08",
+         "message": "« Parcmètre », attendu le 3 févr. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 8 févr. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-cantine",
+         "flowName": "Cantine",
+         "name": "Cantine",
+         "expectedDate": "2026-01-28",
+         "amount": -5500,
+         "windowEnd": "2026-02-02",
+         "message": "« Cantine », attendu le 28 janv. 2026 pour −55,00 €, n’est pas encore payé : sa fenêtre s’est close le 2 févr. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-marche",
+         "flowName": "Marché",
+         "name": "Marché",
+         "expectedDate": "2026-01-24",
+         "amount": -1500,
+         "windowEnd": "2026-01-29",
+         "message": "« Marché », attendu le 24 janv. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 29 janv. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-parcmetre",
+         "flowName": "Parcmètre",
+         "name": "Parcmètre",
+         "expectedDate": "2026-01-24",
+         "amount": -200,
+         "windowEnd": "2026-01-29",
+         "message": "« Parcmètre », attendu le 24 janv. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 29 janv. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-parcmetre",
+         "flowName": "Parcmètre",
+         "name": "Parcmètre",
+         "expectedDate": "2026-01-14",
+         "amount": -200,
+         "windowEnd": "2026-01-19",
+         "message": "« Parcmètre », attendu le 14 janv. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 19 janv. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-marche",
+         "flowName": "Marché",
+         "name": "Marché",
+         "expectedDate": "2026-01-10",
+         "amount": -1500,
+         "windowEnd": "2026-01-15",
+         "message": "« Marché », attendu le 10 janv. 2026 pour −15,00 €, n’est pas encore payé : sa fenêtre s’est close le 15 janv. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-ordre-reserve",
+         "flowName": "Virement Réserve",
+         "name": "Virement Réserve",
+         "expectedDate": "2026-01-09",
+         "amount": -6000,
+         "windowEnd": "2026-01-14",
+         "message": "« Virement Réserve », attendu le 9 janv. 2026 pour −60,00 €, n’est pas reçu : sa fenêtre s’est close le 14 janv. 2026."
+        },
+        {
+         "code": "missingFlow",
+         "flowId": "f-parcmetre",
+         "flowName": "Parcmètre",
+         "name": "Parcmètre",
+         "expectedDate": "2026-01-04",
+         "amount": -200,
+         "windowEnd": "2026-01-09",
+         "message": "« Parcmètre », attendu le 4 janv. 2026 pour −2,00 €, n’est pas encore payé : sa fenêtre s’est close le 9 janv. 2026."
+        }
+       ]
+      },
+      "missing": [],
+      "actions": 17
      },
      {
       "block": "adjustments",

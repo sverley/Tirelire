@@ -31,7 +31,7 @@ export function checkRow(row: RowState): void {
   let problem: string | undefined;
   if (t) problem = rowProblem(t, row.id, ranger(t, row.v).cols);
   else if (row.t === SETTINGS_TABLE && (row.id === 'siteId' || estUnReglage(row.id))) problem = settingProblem(row.id, row.v['value'] ?? null);
-  if (problem) throw new FormatRefused('etranger', `Ligne reçue refusée : ${problem} Rien n’a été écrit.`);
+  if (problem) throw new FormatRefused('etranger', `Ligne reçue refusée${problem.includes(row.id) ? '' : ` (${row.t} « ${row.id} »)`} : ${problem} Rien n’a été écrit.`);
 }
 
 /** La ligne que vaut cette ligne du fichier : une part vaut la ventilation de son niveau. */

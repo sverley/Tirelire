@@ -40,12 +40,12 @@ const parQui = (reference: string): string[] => {
 const ICI_REFERENCE = `fichier-${FORMAT_VERSION}`;
 /** Le format suivant, que rien n'a publié, et une version qui publierait celui du code. */
 const SUIVANT = FORMAT_VERSION + 1;
-const avecV07: Publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.7', fichier: FORMAT_VERSION, budget: 11 }] };
+const avecV07: Publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.7', fichier: FORMAT_VERSION, budget: coeur.BUDGET_JSON_VERSION }] };
 const apresV1: Publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v1', fichier: 17, budget: 11 }] };
 
 /** Ce qu'une version de ce format ne peut pas écrire, avec sa raison ; le reste, son fichier le porte. */
 const NE_S_ECRIT_PAS: Record<number, Record<string, string>> = {
-  [FORMAT_VERSION]: Object.fromEntries(['oneOff = true', 'oneOff = false', 'state = "none"', 'state = "unlock"'].map((x) => [`planned_flows.action.${x}`, 'la contrainte planned_flows.action le refuse (D22, D23)'])),
+  [FORMAT_VERSION]: Object.fromEntries(['oneOff = true', 'oneOff = false', 'userLabel', 'state = "none"', 'state = "unlock"'].map((x) => [`planned_flows.action.${x}`, 'la contrainte planned_flows.action le refuse (D22, D23, D26)'])),
 };
 
 describe('[niveau 1] #821 · 1. La référence porte tout son format', () => {
@@ -148,8 +148,8 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
     const dit = await verifier(await simuler({ numeros: { FORMAT_VERSION: SUIVANT } }));
     expect(dit).toHaveLength(FICHIERS.fichier.length);
     expect(dit[0]).toMatch(new RegExp(`fichier-${SUIVANT}/projet\\.sql manque : FORMAT_VERSION .* vaut ${SUIVANT}.*ecrire-reference\\.mjs`));
-    const budget12 = { ...ICI, coeur: { ...coeur, BUDGET_JSON_VERSION: 12 } } as unknown as Code;
-    expect((await verifier(budget12))[0]).toMatch(/budget-12\/budget\.json manque : BUDGET_JSON_VERSION .* vaut 12/);
+    const budget13 = { ...ICI, coeur: { ...coeur, BUDGET_JSON_VERSION: 13 } } as unknown as Code;
+    expect((await verifier(budget13))[0]).toMatch(/budget-13\/budget\.json manque : BUDGET_JSON_VERSION .* vaut 13/);
   });
 
   it('un format changé sous le même numéro : la table, la colonne, la valeur, le champ et le réglage se nomment', async () => {
@@ -167,7 +167,7 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
       },
     });
     const dit = (await verifier(autre, avecV07)).join('\n');
-    for (const quoi of [`Format ${FORMAT_VERSION} du fichier : inventes est ajouté`, 'accounts.teinte est ajouté', 'accounts.bank est retiré', 'needs.kind change', 'automations.selection.invente est ajouté', 'settings « invente » est ajouté', 'Format 11 du budget JSON : accounts.teinte est ajouté'])
+    for (const quoi of [`Format ${FORMAT_VERSION} du fichier : inventes est ajouté`, 'accounts.teinte est ajouté', 'accounts.bank est retiré', 'needs.kind change', 'automations.selection.invente est ajouté', 'settings « invente » est ajouté', `Format ${coeur.BUDGET_JSON_VERSION} du budget JSON : accounts.teinte est ajouté`])
       expect(dit).toContain(quoi);
     expect(dit).toContain('montez FORMAT_VERSION');
   });
@@ -184,8 +184,8 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
   it('depuis la v0.5, toute référence publiée reste ; avant v1, elle ne part que si le code n’ouvre plus ce format, pour une raison ; à partir de v1, aucune', async () => {
     const sansLire17 = await simuler({ sansReprendre: [17] });
     const sans17: Lecteur = (nom) => (nom.startsWith('fichier-17') ? undefined : surLeDisque(nom));
-    const suivantes = ['v0.7', 'v0.8'].map((nom) => ({ nom, fichier: 18, budget: 11 }));
-    const v1 = { nom: 'v1', fichier: 18, budget: 11 };
+    const suivantes = ['v0.7', 'v0.8'].map((nom) => ({ nom, fichier: 19, budget: 12 }));
+    const v1 = { nom: 'v1', fichier: 19, budget: 12 };
     const versions = [...PUBLIES.versions, ...suivantes];
     const retrait = { reference: 'fichier-17', par: 'v0.8', issue: '#1', raison: 'inventée' };
     const du17 = async (code: Code, p: Partial<Publies>, lecteur: Lecteur = sans17) => (await verifier(code, { ...PUBLIES, ...p }, lecteur)).filter((x) => x.includes('fichier-17'));

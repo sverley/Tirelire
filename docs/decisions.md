@@ -683,6 +683,12 @@ le lit ni ne l'écrit, et l'import ne le touche pas ; il n'y a donc rien à prot
 autre chose : une opération non traitée que l'on renomme sortirait de ce qui reste à classer sans être classée
 (principe 4).
 
+Amendé le 30 décembre 2026 (#1052), pour l'écriture : un automatisme peut donner ce libellé (D23) ; aucun ne le lit
+toujours. Il ne nomme que des opérations importées non verrouillées, sans changer leur état du fait du libellé : nommer
+ne classe pas. Il ne remplace jamais un libellé donné à la main. Le fichier ne dit pas d'où vient un libellé : est tenu
+pour donné par les automatismes celui que porte, caractère pour caractère, l'un de ceux qui retiennent l'opération, ou
+qui la retenaient avant le geste ; tout autre vient de l'utilisateur, et reste.
+
 ### D23 · Règles : sélection, action, rang
 
 Une règle a une **sélection** (libellé, montant, compte, date, période de validité) et une
@@ -700,6 +706,13 @@ s'exportent avec leurs périodes de validité, ce qui les rend rejouables dans l
 sur un historique importé. Conséquence à traiter dans l'interface : avec *Ne rien faire*, une
 opération peut porter une classification tout en restant non traitée — « rien dessus » et « quelque
 chose que personne n'a regardé » doivent se distinguer.
+
+Amendé le 30 décembre 2026 (#1052) : l'action porte aussi un libellé de l'utilisateur, champ facultatif comme les
+autres : l'automatisme le donne aux opérations importées qu'il retient (porteur : « Oui il garde le libellé s'il a été
+modifié avec ce filtre, comme pour les autres champs, il ne conserve que ce qui est modifié par ce filtre »). Le rang
+tranche de même : le premier qui nomme et retient l'opération lui donne son libellé, et un automatisme mieux rangé qui
+ne nomme pas laisse en place celui d'un autre. La sélection ne lit que le libellé de la banque (D58). L'action d'un flux
+(D24) ne nomme pas.
 
 ### D24 · Un flux est un automatisme
 
@@ -754,6 +767,12 @@ geste qui applique l'action peut le garder : il prend de l'action ce qui classe,
 s'enregistre au dernier rang, dans la même écriture, puis les automatismes se rejouent (D23, D99). Déverrouiller,
 supprimer, désigner un virement interne, rapprocher et dire deux opérations la même ne se gardent pas en automatisme :
 un automatisme classe (D23, D24). Le geste d'un groupe (D99) est ce geste, sur ses non traitées.
+
+Amendé le 30 décembre 2026 (#1052) : une action donne aussi un libellé de l'utilisateur, le même à toutes les opérations
+visées, quel que soit celui qu'elles portaient ; l'état reste celui de l'action, et le geste qui ne fait que renommer
+(#1026) reste à part, sans toucher à l'état. L'automatisme gardé prend de l'action ce qu'elle donne, libellé compris, et rien
+de ce que les opérations portaient déjà (porteur : « il ne conserve que ce qui est modifié par ce filtre »). S'il ne
+fait que nommer, il ne pose pas d'état : les opérations qu'il retient restent à classer (D22).
 
 ### D27 · Ventilation à parts, dont une part variable
 
@@ -871,7 +890,7 @@ refusé en le disant : c'est sa raison, et rien n'oblige à en écrire une. Le c
 anciens que ce que ces conversions lisent — ni colonne
 retirée, ni table laissée pour un pair en arrière, ni synonyme d'une valeur ancienne. Un paquet de
 synchronisation ou un budget JSON d'une autre version reste refusé. Une exception : dans l'ancien salon d'un jeu d'avant le
-groupe, la reprise de ce jeu lit encore un dépôt au format 17, dont les lignes sont celles du format 18 sans le libellé de
+groupe, la reprise de ce jeu lit encore un dépôt au format 17, dont les lignes sont celles du format 19 sans le libellé de
 l'utilisateur (`docs/synchronisation.md`, « Ce qui s'y lit et s'y écrit encore » ; #1026). À partir de `v1`, toute
 version lit les formats publiés depuis `v1` : un changement de format fournit une migration ou reste
 rétrocompatible. Une migration s'écrit quand un format publié depuis `v1` l'exige, et seulement
@@ -887,6 +906,11 @@ Trois nombres le disent (#43), tous des versions du format : celle qui s'écrit,
 pour lire et modifier ce qui est écrit, et la plus ancienne qui se lit sans conversion. Avant `v1`, un changement du format monte les trois ensemble ; à partir de
 `v1`, la dernière ne bouge plus. Une version plus grande que celle de l'application ne refuse donc rien à elle
 seule : seul `format_min` le fait.
+
+Amendé le 30 décembre 2026 (#1052, format 19, budget JSON 12), pour « un budget JSON d'une autre version reste refusé » : la
+version 11, publiée par les `v0.5` et `v0.6`, se lit par la version 12, dont elle ne diffère que par un champ facultatif,
+le libellé qu'un automatisme donne (D23). Le changement de format est accordé par le porteur : « Oui il garde le libellé s'il a
+été modifié avec ce filtre, comme pour les autres champs, il ne conserve que ce qui est modifié par ce filtre ».
 
 ### D31 · Rang d'une règle = clé triable
 
@@ -939,6 +963,11 @@ flux ou la saisie qu'elle rapproche, sinon rien, comme un virement interne simpl
 prend sa ventilation corrigée. C'est la seule exception à « modifier le flux ne réécrit aucune opération » (D24) : elle
 ne joue qu'à ce geste, sur les seules opérations que la règle classait, jamais à un import ni sur une opération
 verrouillée (D22). Le geste montre les opérations qui changent, puis les écrit avec le retrait de la règle (I10).
+
+Amendé le 30 décembre 2026 (#1052) : le libellé de l'utilisateur n'est pas établi par l'import, et un passage ne le remet
+pas à zéro. Quand une règle qui en donne un est retirée, ou modifiée pour ne plus nommer ou retenir une opération, celle-ci, si
+elle porte exactement ce libellé et n'est pas verrouillée, prend celui de la règle suivante qui la nomme, sinon n'en a
+plus ; un autre libellé reste (D22). Un changement de rang suit la même règle.
 
 ### D35 · Version « serveur web » = PWA statique + relais PHP sur hébergement mutualisé
 
@@ -2216,6 +2245,9 @@ et aucun geste ne le réécrit : la clé (D09), le libellé normalisé, les moti
 opérations ne lisent que lui et `details`. Le libellé de l'utilisateur ne sert qu'à nommer l'opération à qui
 la lit ; il voyage avec sa ligne, comme toute colonne. Une saisie n'en porte pas : son libellé est déjà celui
 de l'utilisateur.
+
+Amendé le 30 décembre 2026 (#1052, format 19) : `user_label` est une colonne saisie qu'un automatisme peut aussi écrire, comme
+`one_off` (D22, D23). Ce qu'il y met se stocke, parce qu'il ne se distingue pas, à la lecture, d'un libellé donné à la main.
 
 ### D59 · Un panneau d'édition nomme ce qu'il modifie, et un harnais garde la règle
 

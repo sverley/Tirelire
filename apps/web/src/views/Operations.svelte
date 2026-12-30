@@ -16,7 +16,7 @@
   import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
   import Renommer from '../lib/Renommer.svelte';
   import { GestesGroupes } from '../lib/gestesGroupes.svelte';
-  import { automatismeDit, classementDit as enMots, stateLabel, vosClassements } from '../lib/operationsEnMots';
+  import { automatismeDit, changementDit, stateLabel, vosClassements } from '../lib/operationsEnMots';
   import { amarrer, montrerHorsDuPanneau } from '../lib/panneauFixe';
   import { texteSaisie } from '../lib/saisieLue';
   import {
@@ -539,8 +539,6 @@
     const n = propositionSemblables?.ok ? propositionSemblables.classified.length : (demandeSemblables?.restantes ?? 0);
     return n === 1 ? 'Classer l’opération' : `Classer les ${n} opérations`;
   });
-
-  const classementDit = (c: Parameters<typeof enMots>[1]) => enMots(app.ledger, c);
 
   /** Le geste écrit la proposition montrée, ou rien (#989, point 4). */
   function classerSemblables() {
@@ -1218,7 +1216,7 @@
         <div class="label">
           <button class="ouvrir-operation" type="button" onclick={() => ouvrirUneSemblable(o)}>{o.label}</button>
           <span class="sub">{shortDate(o.date)}</span>
-          {#if change}<span class="sub avant-apres">{classementDit(change.before)} → {classementDit(change.after)}</span>{/if}
+          {#if change}<span class="sub avant-apres">{changementDit(app.ledger, change)}</span>{/if}
         </div>
         <div class="num {o.amount > 0 ? 'pos' : ''}">{money(o.amount)}</div>
       </div>
@@ -1243,7 +1241,7 @@
       <h3 style="margin-top:0">L’automatisme classe aussi, sans les verrouiller</h3>
       {#each propositionSemblables.others as c (c.operationId)}
         <div class="row">
-          <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{classementDit(c.before)} → {classementDit(c.after)}</span></div>
+          <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{changementDit(app.ledger, c)}</span></div>
           <div class="num {c.amount > 0 ? 'pos' : ''}">{money(c.amount)}</div>
         </div>
       {/each}

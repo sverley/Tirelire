@@ -171,7 +171,7 @@ describe('[niveau 0] #940 · I7 · ce qu’un fichier fermé laisse lire, et ce 
     await chiffrerDans('rien.tirelire', 'secret-inventé');
     expect(await refuse(/--budget : b\.tirelire s’est ouvert/, ['appliquer-budget', 'travail.sqlite', '--budget', 'b.tirelire'])).not.toMatch(/secret/);
     expect(await refuse(/--lecture : b\.tirelire s’est ouvert/, ['appliquer-budget', 'travail.sqlite', '--budget', 'budget.json', '--lecture', 'b.tirelire'])).not.toMatch(/secret/);
-    expect(await refuse(/pas de la version 11/, ['appliquer-budget', 'travail.sqlite', '--budget', 'v.tirelire'])).not.toMatch(/987/);
+    expect(await refuse(/les versions 11 et 12/, ['appliquer-budget', 'travail.sqlite', '--budget', 'v.tirelire'])).not.toMatch(/987/);
     for (const args of [['appliquer-budget', 'travail.sqlite', '--budget'], ['remplacer-donnees', 'travail.sqlite', '--par-fichier']]) expect(await refuse(/s’est ouvert/, [...args, 'rien.tirelire'])).not.toMatch(/secret/);
   });
 });

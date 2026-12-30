@@ -70,7 +70,7 @@ describe('[niveau 0] #1026 · 2. la reprise du format 17', () => {
     const a = atelier({ 'avant.sqlite': reference });
     expect((await a.jouer('verifier-fichier', 'avant.sqlite')).sortie).toContain(`avant.sqlite : s’ouvre. Il est ${DIX_SEPT}`);
     const lu = await a.jouer('soldes', 'avant.sqlite');
-    expect([lu.code, lu.erreur]).toEqual([0, expect.stringContaining(`avant.sqlite est ${DIX_SEPT} : il se lit repris au format 18`)]);
+    expect([lu.code, lu.erreur]).toEqual([0, expect.stringContaining(`avant.sqlite est ${DIX_SEPT} : il se lit repris au format ${FORMAT_VERSION}`)]);
     const refus = await a.jouer('regler', 'avant.sqlite', '--jour', '12');
     expect([refus.code, refus.erreur]).toEqual([1, expect.stringContaining('n’écrit ni dedans, ni à côté')]);
     expect(readdirSync(a.cwd)).toEqual(['avant.sqlite']);
