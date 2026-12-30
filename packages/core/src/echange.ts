@@ -12,16 +12,18 @@ export function bundleFileName(siteId: string, at: Date = new Date()): string {
   return `tirelire-paquet-${siteId}-${at.toISOString().slice(0, 10)}.json`;
 }
 
+/** Le nom d'une ligne : le sien ; d'une opération, son libellé montré (`shownLabel`, #1026). */
+const named = (r: RowState): SqlValue | undefined => r.v['name'] ?? r.v['user_label'] ?? r.v['label'];
+
 /** Le nom que l'application montre d'une ligne telle qu'elle voyage : son nom, son libellé, ou à défaut son identifiant. */
 export function rowName(row: RowState): string {
-  const n = row.v['name'] ?? row.v['label'];
+  const n = named(row);
   return typeof n === 'string' && n ? n : row.id;
 }
 
 /** Le nom d'une ligne en conflit : celui de la version retenue, sinon celui de l'écartée, sinon son identifiant. */
 export function conflictName(c: Conflict): string {
-  const pick = (r: RowState) => r.v['name'] ?? r.v['label'];
-  const n = pick(c.kept) ?? pick(c.discarded);
+  const n = named(c.kept) ?? named(c.discarded);
   return typeof n === 'string' && n ? n : c.rowId;
 }
 

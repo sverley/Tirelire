@@ -30,18 +30,22 @@ beforeAll(async () => void (sqlJs = await initSqlJs()));
 const octetsDe = (v: unknown) => new TextEncoder().encode(typeof v === 'string' ? v : JSON.stringify(v));
 /** Les références, dont quelques fichiers sont remplacés, ou retirés (`undefined`). */
 const avec = (changes: Record<string, Uint8Array | undefined>): Lecteur => (nom) => (nom in changes ? changes[nom] : surLeDisque(nom));
-/** Une référence du format 17 se fait passer pour celle d'un autre numéro. */
+/** La référence d'un format se fait passer pour celle d'un autre numéro. */
 const sousLeNumero = (de: string, vers: string): Lecteur => (nom) => surLeDisque(nom.startsWith(`${vers}/`) ? nom.replace(vers, de) : nom);
 /** Les versions qui ont publié cette référence, dans leur ordre. */
 const parQui = (reference: string): string[] => {
   const [, genre, numero] = /^(\w+)-(\d+)/.exec(reference)!;
   return PUBLIES.versions.filter((v) => v[genre as 'fichier' | 'budget' | 'enveloppe'] === Number(numero)).map((v) => v.nom);
 };
+const ICI_REFERENCE = `fichier-${FORMAT_VERSION}`;
+/** Le format suivant, que rien n'a publié, et une version qui publierait celui du code. */
+const SUIVANT = FORMAT_VERSION + 1;
+const avecV07: Publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.7', fichier: FORMAT_VERSION, budget: 11 }] };
 const apresV1: Publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v1', fichier: 17, budget: 11 }] };
 
 /** Ce qu'une version de ce format ne peut pas écrire, avec sa raison ; le reste, son fichier le porte. */
 const NE_S_ECRIT_PAS: Record<number, Record<string, string>> = {
-  17: Object.fromEntries(['oneOff = true', 'oneOff = false', 'state = "none"', 'state = "unlock"'].map((x) => [`planned_flows.action.${x}`, 'la contrainte planned_flows.action le refuse (D22, D23)'])),
+  [FORMAT_VERSION]: Object.fromEntries(['oneOff = true', 'oneOff = false', 'state = "none"', 'state = "unlock"'].map((x) => [`planned_flows.action.${x}`, 'la contrainte planned_flows.action le refuse (D22, D23)'])),
 };
 
 describe('[niveau 1] #821 · 1. La référence porte tout son format', () => {
@@ -71,28 +75,28 @@ describe('[niveau 0] #821 · 2 à 5. Chaque référence due se relit', () => {
   }, 60_000);
 
   const change = (n: number) => {
-    const l = jsonDe<Lectures>(surLeDisque, 'fichier-17/lectures.json');
+    const l = jsonDe<Lectures>(surLeDisque, `${ICI_REFERENCE}/lectures.json`);
     const compte = (l.lectures['soldes']!.rendu['accounts'] as Array<{ balance: number }>)[0]!;
     const avant = compte.balance + n;
     compte.balance = avant;
-    return { lecteur: avec({ 'fichier-17/lectures.json': octetsDe(l) }), avant, apres: avant - n };
+    return { lecteur: avec({ [`${ICI_REFERENCE}/lectures.json`]: octetsDe(l) }), avant, apres: avant - n };
   };
 
   it('un écart d’un centime rougit : la version, la lecture et l’endroit sont nommés ; inscrit avec son issue, il passe', async () => {
     const { lecteur, avant, apres } = change(1);
     const dit = await relire(ICI, sqlJs, { lecteur });
     expect(dit).toHaveLength(2); // par le fichier, et par le paquet
-    expect(dit[0]).toContain(`${parQui('fichier-17').join(', ')} (fichier-17), le fichier · soldes · accounts[0].balance : ${avant} alors, ${apres} ici.`);
-    const voulu: Ecart = { reference: 'fichier-17', lecture: 'soldes', ou: 'accounts[0].balance', avant, apres, issue: '#0' };
+    expect(dit[0]).toContain(`${parQui(ICI_REFERENCE).join(', ') || 'le code du moment'} (${ICI_REFERENCE}), le fichier · soldes · accounts[0].balance : ${avant} alors, ${apres} ici.`);
+    const voulu: Ecart = { reference: ICI_REFERENCE, lecture: 'soldes', ou: 'accounts[0].balance', avant, apres, issue: '#0' };
     // Inscrit, il passe ; un autre qui ne se constate pas se retire.
     expect(await relire(ICI, sqlJs, { lecteur, ecarts: [...ECARTS, voulu, { ...voulu, avant: avant + 1 }] })).toEqual([expect.stringContaining('ne se constate plus')]);
   }, 60_000);
 
   it('une ligne perdue, une valeur ou une horloge changée se nomment', async () => {
-    const sql = new TextDecoder().decode(surLeDisque('fichier-17/projet.sql'));
+    const sql = new TextDecoder().decode(surLeDisque(`${ICI_REFERENCE}/projet.sql`));
     const change = `${sql}\nUPDATE report_templates SET name = 'Autre', description = 'Une autre phrase' WHERE id = 'r-perso'; DELETE FROM distinct_pairs WHERE deleted_at IS NOT NULL;`;
     // Le paquet, lui, porte encore les lignes d'avant.
-    const dit = (await relire(ICI, sqlJs, { lecteur: avec({ 'fichier-17/projet.sql': octetsDe(change) }) })).join('\n');
+    const dit = (await relire(ICI, sqlJs, { lecteur: avec({ [`${ICI_REFERENCE}/projet.sql`]: octetsDe(change) }) })).join('\n');
     for (const ou of ['name', 'description']) expect(dit).toContain(`le paquet · lignes · report_templates.r-perso.${ou}`);
   }, 60_000);
 
@@ -141,10 +145,9 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
   });
 
   it('un numéro changé sans sa référence, du fichier ou du budget JSON : le test dit laquelle, et comment l’écrire', async () => {
-    const v18 = await simuler({ numeros: { FORMAT_VERSION: 18 } });
-    const dit = await verifier(v18);
+    const dit = await verifier(await simuler({ numeros: { FORMAT_VERSION: SUIVANT } }));
     expect(dit).toHaveLength(FICHIERS.fichier.length);
-    expect(dit[0]).toMatch(/fichier-18\/projet\.sql manque : FORMAT_VERSION .* vaut 18.*ecrire-reference\.mjs/);
+    expect(dit[0]).toMatch(new RegExp(`fichier-${SUIVANT}/projet\\.sql manque : FORMAT_VERSION .* vaut ${SUIVANT}.*ecrire-reference\\.mjs`));
     const budget12 = { ...ICI, coeur: { ...coeur, BUDGET_JSON_VERSION: 12 } } as unknown as Code;
     expect((await verifier(budget12))[0]).toMatch(/budget-12\/budget\.json manque : BUDGET_JSON_VERSION .* vaut 12/);
   });
@@ -163,8 +166,8 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
         f.REGLAGES['invente'] = { genre: 'valeur', test: () => true, attendu: 'tout' };
       },
     });
-    const dit = (await verifier(autre)).join('\n');
-    for (const quoi of ['Format 17 du fichier : inventes est ajouté', 'accounts.teinte est ajouté', 'accounts.bank est retiré', 'needs.kind change', 'automations.selection.invente est ajouté', 'settings « invente » est ajouté', 'Format 11 du budget JSON : accounts.teinte est ajouté'])
+    const dit = (await verifier(autre, avecV07)).join('\n');
+    for (const quoi of [`Format ${FORMAT_VERSION} du fichier : inventes est ajouté`, 'accounts.teinte est ajouté', 'accounts.bank est retiré', 'needs.kind change', 'automations.selection.invente est ajouté', 'settings « invente » est ajouté', 'Format 11 du budget JSON : accounts.teinte est ajouté'])
       expect(dit).toContain(quoi);
     expect(dit).toContain('montez FORMAT_VERSION');
   });
@@ -179,8 +182,7 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
   });
 
   it('depuis la v0.5, toute référence publiée reste ; avant v1, elle ne part que si le code n’ouvre plus ce format, pour une raison ; à partir de v1, aucune', async () => {
-    const v18 = await simuler({ numeros: { FORMAT_VERSION: 18 } });
-    const sansLire17 = await simuler({ numeros: { FORMAT_VERSION: 18, FORMAT_MIN: 18, OLDEST_READ: 18 } });
+    const sansLire17 = await simuler({ sansReprendre: [17] });
     const sans17: Lecteur = (nom) => (nom.startsWith('fichier-17') ? undefined : surLeDisque(nom));
     const suivantes = ['v0.7', 'v0.8'].map((nom) => ({ nom, fichier: 18, budget: 11 }));
     const v1 = { nom: 'v1', fichier: 18, budget: 11 };
@@ -189,13 +191,13 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
     const du17 = async (code: Code, p: Partial<Publies>, lecteur: Lecteur = sans17) => (await verifier(code, { ...PUBLIES, ...p }, lecteur)).filter((x) => x.includes('fichier-17'));
     const manquent = Array.from({ length: 6 }, () => expect.stringMatching(/fichier-17\/.* manque/));
     // Due tant que rien ne la retire : la v0.6 dernière publiée, suivie de deux versions d'un autre format, ou de v1.
-    expect(await du17(v18, {}, surLeDisque)).toEqual([]);
+    expect(await du17(ICI, {}, surLeDisque)).toEqual([]);
     for (const v of [PUBLIES.versions, versions, [...versions, v1]]) expect(await du17(sansLire17, { versions: v })).toEqual(manquent);
     // Retirée par une version d'avant v1, publiée ou en préparation, dont le code refuse ce format : elle peut partir, et v1 ne la redemande pas.
     for (const v of [versions, versions.slice(0, -1), [...versions, v1]]) expect(await du17(sansLire17, { versions: v, retirees: [retrait] })).toEqual([]);
     expect(await relire(sansLire17, sqlJs, { publies: { ...PUBLIES, versions, retirees: [retrait] }, lecteur: sans17 })).toEqual([]);
     // Un code qui l'ouvre encore ne la retire pas.
-    expect(await du17(v18, { versions, retirees: [retrait] })).toEqual([expect.stringContaining('le code ouvre encore ce format')]);
+    expect(await du17(ICI, { versions, retirees: [retrait] })).toEqual([expect.stringContaining('le code ouvre encore ce format')]);
     // Sans raison, sans issue, ou à partir de v1 : le retrait ne vaut rien, et la référence reste due.
     for (const [r, v, dit] of [
       [{ ...retrait, raison: ' ' }, versions, 'dit l’issue qui le décide et sa raison'],
@@ -212,31 +214,31 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
   }, 60_000);
 
   it('la référence d’un format que rien n’a publié se réécrit ; publiée, elle demande son empreinte', async () => {
-    const v18 = await simuler({ numeros: { FORMAT_VERSION: 18 } });
-    // La clé de meta « format_version » ne change pas la description : 17 et 18 ont ici le même format.
-    const lecteur = sousLeNumero('fichier-17', 'fichier-18');
-    expect(await verifier(v18, PUBLIES, lecteur)).toEqual([]);
-    expect(await verifier(v18, PUBLIES, (nom) => (nom === 'fichier-18/cle.txt' ? octetsDe('autre') : lecteur(nom)))).toEqual([]);
-    const publiee = await verifier(v18, { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.7', fichier: 18, budget: 11 }] }, lecteur);
+    const suivant = await simuler({ numeros: { FORMAT_VERSION: SUIVANT } });
+    // La clé de meta « format_version » ne change pas la description : ce format et le suivant ont ici le même.
+    const lecteur = sousLeNumero(ICI_REFERENCE, `fichier-${SUIVANT}`);
+    expect(await verifier(suivant, PUBLIES, lecteur)).toEqual([]);
+    expect(await verifier(suivant, PUBLIES, (nom) => (nom === `fichier-${SUIVANT}/cle.txt` ? octetsDe('autre') : lecteur(nom)))).toEqual([]);
+    const publiee = await verifier(suivant, { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'v0.7', fichier: SUIVANT, budget: 11 }] }, lecteur);
     expect(publiee).toHaveLength(FICHIERS.fichier.length);
     expect(publiee[0]).toContain('n’a pas d’empreinte : la v0.7 a publié ce format');
   });
 });
 
-describe('[niveau 1] #821 · 9. Avec un code dont le format serait 18', () => {
+describe('[niveau 1] #821 · 9. Avec un code dont le format serait le suivant', () => {
   it('qui lit encore le 17 : le fichier de la v0.5 s’ouvre, avec les mêmes chiffres, et son paquet aussi', async () => {
-    const v18 = await simuler({ numeros: { FORMAT_VERSION: 18, FORMAT_MIN: 18 } });
-    expect(await relire(v18, sqlJs)).toEqual([]);
+    const suivant = await simuler({ numeros: { FORMAT_VERSION: SUIVANT, FORMAT_MIN: SUIVANT } });
+    expect(await relire(suivant, sqlJs, { publies: avecV07 })).toEqual([]);
   }, 60_000);
 
   it('qui ne le lit plus : le fichier rougit ; le paquet, refusé en le disant, ne rougit qu’à partir de v1', async () => {
-    const v18 = await simuler({ numeros: { FORMAT_VERSION: 18, FORMAT_MIN: 18, OLDEST_READ: 18 } });
-    expect(await relire(v18, sqlJs)).toEqual([expect.stringContaining(`${parQui('fichier-17').join(', ')} (fichier-17), le fichier ne s’ouvre pas`)]);
-    expect(await relire(v18, sqlJs, { publies: apresV1 })).toEqual([expect.stringContaining('le fichier ne s’ouvre pas'), expect.stringContaining('le paquet ne se reçoit pas')]);
+    const suivant = await simuler({ numeros: { FORMAT_VERSION: SUIVANT, FORMAT_MIN: SUIVANT, OLDEST_READ: SUIVANT }, sansReprendre: [17] });
+    expect(await relire(suivant, sqlJs)).toEqual([expect.stringContaining(`${parQui('fichier-17').join(', ')} (fichier-17), le fichier ne s’ouvre pas`)]);
+    expect(await relire(suivant, sqlJs, { publies: apresV1 })).toEqual([expect.stringContaining('le fichier ne s’ouvre pas'), expect.stringContaining('le paquet ne se reçoit pas')]);
   }, 60_000);
 
   it('un budget JSON d’une version d’avant : refusé en nommant les deux versions avant v1, dû à partir de v1', async () => {
-    const versions = [{ nom: 'v0.5', fichier: 17, budget: 10 }];
+    const versions = [{ nom: 'v0.5', fichier: FORMAT_VERSION, budget: 10 }];
     const lecteur: Lecteur = (nom) => {
       const o = sousLeNumero('budget-11', 'budget-10')(nom);
       return nom === 'budget-10/budget.json' ? octetsDe({ ...jsonDe<object>(surLeDisque, 'budget-11/budget.json'), version: 10 }) : o;

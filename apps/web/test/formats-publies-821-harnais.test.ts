@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 /**
  * Harnais d'audit de #821 (C8, C4, D30), du registre : les formats publiés, dans l'application. Ce que la dernière version publiée tenait dans le navigateur
- * s'ouvre directement, avec les mêmes chiffres ; un fichier ou un paquet d'un format plus récent est refusé, et rien ne
+ * s'ouvre, repris s'il le faut, avec les mêmes chiffres ; un fichier ou un paquet d'un format plus récent est refusé, et rien ne
  * change dans le navigateur. Les références sont celles de `packages/core/test/formats-publies`, inventées (D84).
  */
 import { FORMAT_11_ORIGIN, FORMAT_VERSION, sealMessage, exportBundle, LedgerStore } from '@tirelire/core';
@@ -13,7 +13,7 @@ import { PUBLIES } from '../../../packages/core/test/formats-publies/publies';
 import { fichierDe, jsonDe, lignesDe, surLeDisque } from '../../../packages/core/test/formats-publies/verifier';
 import { app, attendre, ecran, fixerLeJour, ouvrirLApplication, pause, projet, rendu, rouvrirLApplication } from './ecran';
 import { poserLeJeu } from './garde';
-import { champ, donner, garde, page, retenu } from './jeuxDEssai';
+import { champ, donner, garde, page, presser, retenu } from './jeuxDEssai';
 import { commencer, faireEntrer, neuf, sqlJs } from './salonDEssai';
 
 // La ligne de commande lit ici le disque, comme hors d'une page.
@@ -51,9 +51,14 @@ async function rouvrirSur(octets: Uint8Array) {
 }
 
 describe('[niveau 0] #821 · 6. Ce que la dernière version publiée tenait dans le navigateur', () => {
-  it('s’ouvre directement, sans écran de reprise ni question, avec les mêmes soldes, plan et opérations', async () => {
+  it('s’ouvre directement, ou par « Ouvrir mes données » seul quand le format a changé depuis, sans autre question, avec les mêmes soldes, plan et opérations', async () => {
     const octets = fichierDe(sqlJs, PUBLIE.fichier);
     await rouvrirSur(octets);
+    if (PUBLIE.fichier !== FORMAT_VERSION) {
+      expect(app.ready).toBe(false);
+      await presser('Ouvrir mes données');
+      await attendre(() => app.ready, 'l’ouverture');
+    }
     expect(app.ready).toBe(true);
     expect(app.refused).toBeUndefined();
     expect(page()).not.toContain(FORMAT_11_ORIGIN);

@@ -34,7 +34,7 @@ async function lancer(...args: string[]) {
 }
 /** Un fichier de travail inventé, dont l'instance tient cette clé de jeu. */
 async function travailRelie(cle: string) {
-  writeFileSync(join(dossier, 'travail.sqlite'), fichierDe(sqlJs, 17));
+  writeFileSync(join(dossier, 'travail.sqlite'), fichierDe(sqlJs, coeur.FORMAT_VERSION));
   expect((await lancer('inviter', 'travail.sqlite', '--sortie', 'invitation.txt')).code).toBe(0);
   const etat = join(dossier, 'travail.sqlite.instance.json');
   const lu = JSON.parse(readFileSync(etat, 'utf8')) as { instance: { local: Record<string, string> } };
@@ -89,7 +89,7 @@ describe('[niveau 2] #940 · les cas d’un fichier chiffré', () => {
 
   it('6 et 12. par la ligne de commande : abîmé ou plus récent, chacun le sien, relié ou non, sans rien écrire', async () => {
     await travailRelie((jeu as { jeu: string }).jeu);
-    writeFileSync(join(dossier, 'seul.sqlite'), fichierDe(sqlJs, 17));
+    writeFileSync(join(dossier, 'seul.sqlite'), fichierDe(sqlJs, coeur.FORMAT_VERSION));
     const textes = {
       recent: await change((s) => void (s.v = 2)),
       tronque: (await change(() => undefined)).slice(0, 400),
@@ -109,7 +109,7 @@ describe('[niveau 2] #940 · les cas d’un fichier chiffré', () => {
   });
 
   it('16. sauvegarder : une copie en clair, .sqlite, identique à l’octet près', async () => {
-    writeFileSync(join(dossier, 'copie.sqlite'), fichierDe(sqlJs, 17));
+    writeFileSync(join(dossier, 'copie.sqlite'), fichierDe(sqlJs, coeur.FORMAT_VERSION));
     const { copy } = JSON.parse((await lancer('sauvegarder', 'copie.sqlite')).sortie) as { copy: string };
     expect(copy).toMatch(/\.sqlite$/);
     expect(readFileSync(copy, 'base64')).toBe(readFileSync(join(dossier, 'copie.sqlite'), 'base64'));

@@ -7,8 +7,8 @@
  * ici, donne une nouvelle instance (#741).
  *
  * Un fichier d'un autre format n'est ni ouvert, ni effacé, ni remplacé : `OuvertureRefusee` le
- * rend tel quel, pour que l'utilisateur l'enregistre avant de choisir. Les données de la version précédente se
- * refusent de même (`a-reprendre`) tant que l'utilisateur n'a pas demandé à les ouvrir ; elles se reprennent alors (#818).
+ * rend tel quel, pour que l'utilisateur l'enregistre avant de choisir. Les données d'un format d'avant se
+ * refusent de même (`a-reprendre`) tant que l'utilisateur n'a pas demandé à les ouvrir ; elles se reprennent alors (#818, #1026).
  *
  * Une troisième entrée, la marque, change à chaque écriture. La page retient celle de l'état qu'elle a
  * lu ou écrit ; toute écriture la compare, dans sa transaction, à celle qui est enregistrée, et se
@@ -32,7 +32,7 @@
  */
 import initSqlJs from 'sql.js';
 import wasmUrl from 'sql.js/dist/sql-wasm.wasm?url';
-import { FormatRefused, instanceApresRemplacement, LedgerStore, noteTakeover, ProfileRefused, uuidv7, type InstanceState } from '@tirelire/core';
+import { FormatRefused, instanceApresRemplacement, LedgerStore, noteTakeover, ProfileRefused, TakeoverNeeded, uuidv7, type FormerFormat, type InstanceState } from '@tirelire/core';
 import { abriter, quitterLAbri, reprendre as reprendreLAbri, viderLesAbris, type EtatComplet, type EtatEcrit } from './abri';
 import { auPlus, AutresPagesOuvertes, EnregistrementRefuse, EtatPlusRecent, JeuRetire, openIdb, STORE } from './base';
 import { lieuDe, listeDe, lireLInstance, lireLeRegistre, PREMIER, type Lieu } from './jeux';
@@ -52,6 +52,8 @@ export class OuvertureRefusee extends Error {
     message: string,
     readonly bytes: Uint8Array,
     readonly reason: FormatRefused['reason'],
+    /** Le format d'avant dont elles se reprennent, sur un geste (#818, #1026). */
+    readonly from?: FormerFormat,
   ) {
     super(message);
     this.name = 'OuvertureRefusee';
@@ -226,8 +228,8 @@ export interface OpenedStore {
  * `surEtatPlusRecent` est appelée, avec ce refus, quand l'enregistrement qui suit un changement se refuse (#593) ;
  * `surEnregistrement`, après chaque essai d'enregistrement : `refuse` dit alors où l'on en est (#594).
  * `instanceTenue` est l'état de l'instance que la page tient déjà, plus à jour que l'enregistré. `lieu` : le jeu
- * à ouvrir, le premier si rien n'est dit. `convertir` : l'utilisateur demande à ouvrir ce que la version précédente
- * gardait ici (#818) ; vierge, cela s'ouvre sans rien lui demander. `surProtection` : une autre page va protéger ces
+ * à ouvrir, le premier si rien n'est dit. `convertir` : l'utilisateur demande à ouvrir ce qu'une version d'avant
+ * gardait ici (#818, #1026) ; vierge, cela s'ouvre sans rien lui demander. `surProtection` : une autre page va protéger ces
  * données (#908), et attend que celle-ci enregistre et ferme son dépôt ; sans elle, le dépôt enregistre et lâche la base.
  * `legs` : des modifications que rien ne garde encore ; elles s'enregistrent, ou restent en mémoire et se disent refusées.
  */
@@ -268,20 +270,20 @@ export async function openStore(
   // importé, départ à neuf) est celui d'une nouvelle instance, par la règle du cœur (D58, #561, #741).
   const continuing = !contenu && saved !== undefined;
   const instance = known && !continuing ? instanceApresRemplacement(known) : known;
-  const creer = (verifier: boolean) => LedgerStore.create({ sqlJs, ...(source ? { bytes: source } : {}), ...(verifier ? { verifier } : {}), ...(instance ? { instance } : {}) });
+  const creer = (o: { verifier?: true; reprendre?: true }) => LedgerStore.create({ sqlJs, ...(source ? { bytes: source } : {}), ...o, ...(instance ? { instance } : {}) });
   let store: LedgerStore;
   try {
     // Un fichier que l'utilisateur ouvre — restauration, fichier fabriqué — se vérifie en entier ;
     // celui que l'application tient déjà ne passe que par le contrôle du format (#198).
-    store = await creer(!!bytes).catch(async (err: unknown) => {
-      if (!(err instanceof FormatRefused) || err.reason !== 'a-reprendre') throw err;
-      const repriseFaite = await creer(true);
+    store = await creer(bytes ? { verifier: true } : {}).catch(async (err: unknown) => {
+      if (!(err instanceof TakeoverNeeded)) throw err;
+      const repriseFaite = await creer({ reprendre: true });
       if (convertir || repriseFaite.isBlank()) return repriseFaite;
       repriseFaite.close();
       throw err;
     });
   } catch (err) {
-    if (err instanceof FormatRefused && source) throw new OuvertureRefusee(err.message, source, err.reason);
+    if (err instanceof FormatRefused && source) throw new OuvertureRefusee(err.message, source, err.reason, err instanceof TakeoverNeeded ? err.from : undefined);
     throw err;
   }
   abri?.effacerLesPerimes();
@@ -342,9 +344,9 @@ export async function openStore(
   /**
    * Compte les changements ; `enregistres` est le dernier que porte un enregistrement abouti. Un nouveau
    * contenu est lui-même un changement, tant qu'il n'est pas enregistré ; ce qui revient de l'abri aussi, et
-   * l'identité que le fichier n'avait pas encore (D100), comme ce qui se reprend de la version précédente (#818).
+   * l'identité que le fichier n'avait pas encore (D100), et ce qui se reprend d'un format d'avant (#818, #1026).
    */
-  let changements = contenu || repris || (continuing && store.datasetIdDrawn) ? 1 : 0;
+  let changements = contenu || repris || (continuing && (store.datasetIdDrawn || store.convertedFrom)) ? 1 : 0;
   let enregistres = 0;
   /** Le dernier changement mis à l'abri. */
   let abrites = 0;

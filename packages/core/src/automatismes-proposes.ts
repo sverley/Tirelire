@@ -6,7 +6,7 @@
  */
 import { lectureUnie } from './copies.js';
 import type { Automation, AutomationAction, AutomationSelection, Category, Cents, Id, ISODate, Ledger, Operation, SubOperation } from './model.js';
-import { alive, isLocked, sourceCategoryText } from './model.js';
+import { alive, isLocked, sourceCategoryText, shownLabel } from './model.js';
 import { actionAllocation, automationApplies, automationsByRank, outcomeFor, selects } from './automations.js';
 import { counterpartGroups, seriesPattern } from './flux-depuis-operations.js';
 import { resumesSomething } from './matching.js';
@@ -19,6 +19,7 @@ const FOUNDERS_MIN = 3;
 export interface AutomationProposalOperation {
   operationId: Id;
   date: ISODate;
+  /** Le libellé montré (`shownLabel`, #1026). */
   label: string;
   amount: Cents;
 }
@@ -47,7 +48,7 @@ export interface AutomationProposal {
   bankCategory?: string;
 }
 
-const named = (o: Operation): AutomationProposalOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
+const named = (o: Operation): AutomationProposalOperation => ({ operationId: o.id, date: o.date, label: shownLabel(o), amount: o.amount });
 
 /**
  * Un flux, une saisie ou l'appariement d'un virement interne a établi ce que l'opération porte (D24, D33).

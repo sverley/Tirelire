@@ -1,14 +1,14 @@
 /**
  * Des opérations désignées une à une, une seule comprise (#1023, D26) : ce qui peut se faire sur elles toutes,
- * l'automatisme qui les réunit, et le geste qui leur applique une action en gardant ou non cet automatisme. Les
- * lectures n'écrivent rien (I10) ; le geste d'un groupe d'opérations semblables (#989, D99) est un cas de celui-ci.
+ * l'automatisme qui les réunit, le geste qui leur applique une action en gardant ou non cet automatisme, et celui qui
+ * leur donne un libellé (#1026). Les lectures n'écrivent rien (I10) ; le geste d'un groupe d'opérations semblables (#989, D99) est un cas de celui-ci.
  */
-import { alive, isLocked, type Automation, type AutomationAction, type AutomationSelection, type Id, type Ledger, type Operation, type OperationState } from './model.js';
+import { alive, bankLabelOf, isLocked, LINE_BREAK_OR_TAB, shownLabel, type Automation, type AutomationAction, type AutomationSelection, type Cents, type Id, type ISODate, type Ledger, type Operation, type OperationState } from './model.js';
 import { operationListOrder } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank } from './automations.js';
 import { gatheringSelection, type AutomationProposalOperation, type GatheringRefusal } from './automatismes-proposes.js';
 import { lectureUnie } from './copies.js';
-import { bulkOccurrenceRefusalMessage, bulkPreview, removeOperations, writeEcriture, type BulkPreviewLine, type Ecriture, type Refused } from './ecran-operations.js';
+import { bulkOccurrenceRefusalMessage, bulkPreview, emptyEcriture, removeOperations, writeEcriture, type BulkPreviewLine, type Ecriture, type Refused } from './ecran-operations.js';
 import { validateShares } from './edit.js';
 import { counterpartGroups } from './flux-depuis-operations.js';
 import { uuidv7 } from './ids.js';
@@ -20,7 +20,10 @@ import { bulkOccurrencePlan, bulkOfferedFlows, canResumeOccurrence } from './rep
 import { selectionEnClair } from './selection-en-clair.js';
 import type { LedgerStore } from './store.js';
 
-const named = (o: Operation): AutomationProposalOperation => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount });
+/** Une opération nommée ; renommée, avec son libellé de la banque (#1026). */
+export type NamedOperation = AutomationProposalOperation & { bankLabel?: string };
+
+const named = (o: Operation): NamedOperation => ({ operationId: o.id, date: o.date, label: shownLabel(o), ...bankLabelOf(o), amount: o.amount });
 
 /** Les opérations désignées, chacune une fois, ou le refus : aucune, ou une qui n'est pas vivante. */
 function designated(ledger: Ledger, operationIds: readonly Id[]): { ok: true; operations: Operation[] } | Refused {
@@ -48,7 +51,7 @@ export type OperationChoice<C extends string = never, D = unknown> = { automatab
 /** Une paire d'opérations qui sont peut-être la même, ou que l'utilisateur a dites différentes. */
 export interface ChoicePair {
   /** Une opération désignée d'abord. */
-  operations: [AutomationProposalOperation, AutomationProposalOperation];
+  operations: [NamedOperation, NamedOperation];
   status: 'proposed' | 'distinct';
   /** La dire « la même », la dire « différente », ou ne plus la dire différente. */
   gestures: Array<'same' | 'different' | 'notDifferent'>;
@@ -65,15 +68,26 @@ export interface OperationChoices {
   oneOff: OperationChoice;
   unlock: OperationChoice<'notLocked'>;
   /** `resumedBy` : les opérations dont le rapprochement est à défaire d'abord. */
-  remove: OperationChoice<never, { resumedBy: AutomationProposalOperation[] }>;
+  remove: OperationChoice<never, { resumedBy: NamedOperation[] }>;
   transfer: OperationChoice<'noOtherAccount', { accounts: Array<{ accountId: Id; name: string }> }>;
   occurrence: OperationChoice<'noFlow' | 'notConcerned' | 'mixed' | 'noFree', { flows: Array<{ flowId: Id; name: string }> }>;
   samePair: OperationChoice<'tooMany' | 'noPair', { pairs: ChoicePair[] }>;
+  /** Renommer (#1026) : par `labelOperations`. */
+  label: OperationChoice<'manualEntry'>;
 }
 
 /** « l'opération désignée », « les 3 opérations désignées », « 2 des 3 opérations désignées ». */
 const among = (n: number, total: number) => (total === 1 ? 'l’opération désignée' : n === total ? `les ${total} opérations désignées` : `${n} des ${total} opérations désignées`);
 const sentence = (s: string) => s[0]!.toUpperCase() + s.slice(1);
+
+type Refuse = <C extends string>(refusal: C, count: number, message: string) => ChoiceRefusal<C>;
+const refuse: Refuse = (refusal, count, message) => ({ offered: false, refusal, count, message });
+
+/** Une saisie n'a que son libellé, qui se modifie où elle se saisit (#1026) : ce qui empêche de renommer ces opérations. */
+function manualEntryRefusal(operations: Operation[]): ChoiceRefusal<'manualEntry'> | undefined {
+  const n = operations.filter((o) => o.origin !== 'imported').length;
+  return n ? refuse('manualEntry', n, `Le libellé d’une saisie se modifie à l’écran Saisie manuelle : ${among(n, operations.length)} en ${n > 1 ? 'sont' : 'est une'}.`) : undefined;
+}
 
 /** Ce qui peut se faire sur toutes les opérations désignées (#1023, point 1) ; refusé si aucune ne l'est, ou si l'une n'est pas vivante. */
 export function readOperationChoices(ledger: Ledger, operationIds: readonly Id[]): OperationChoices | Refused {
@@ -82,7 +96,6 @@ export function readOperationChoices(ledger: Ledger, operationIds: readonly Id[]
   const { operations } = d;
   const ids = operations.map((o) => o.id);
   const total = ids.length;
-  const refuse = <C extends string>(refusal: C, count: number, message: string): ChoiceRefusal<C> => ({ offered: false, refusal, count, message });
 
   const protegees = ventilationsProtegees(ledger.subOperations);
   const nProtected = ids.filter((id) => protegees.has(id)).length;
@@ -109,14 +122,13 @@ export function readOperationChoices(ledger: Ledger, operationIds: readonly Id[]
         ? { offered: true, accounts: accounts.map((a) => ({ accountId: a.id, name: a.name })) }
         : refuse('noOtherAccount', total, `Le fichier n’a aucun autre compte que ${total === 1 ? 'celui de l’opération désignée' : `ceux des ${total} opérations désignées`}.`)),
     },
-    occurrence: { automatable: false, ...occurrenceChoice(ledger, ids, refuse) },
-    samePair: { automatable: false, ...pairChoice(ledger, operations, refuse) },
+    occurrence: { automatable: false, ...occurrenceChoice(ledger, ids) },
+    samePair: { automatable: false, ...pairChoice(ledger, operations) },
+    label: { automatable: false, ...(manualEntryRefusal(operations) ?? { offered: true }) },
   };
 }
 
-type Refuse = <C extends string>(refusal: C, count: number, message: string) => ChoiceRefusal<C>;
-
-function occurrenceChoice(ledger: Ledger, ids: Id[], refuse: Refuse) {
+function occurrenceChoice(ledger: Ledger, ids: Id[]) {
   const total = ids.length;
   if (!alive(ledger.plannedFlows).length) return refuse('noFlow', total, `Le fichier n’a aucun flux prévu dont rapprocher ${among(total, total)}.`);
   const counted = new Map(lectureUnie(ledger).operations.map((o) => [o.id, o]));
@@ -130,7 +142,7 @@ function occurrenceChoice(ledger: Ledger, ids: Id[], refuse: Refuse) {
   return refuse(why, total, `${sentence(among(total, total))} : ${bulkOccurrenceRefusalMessage(why)}`);
 }
 
-function pairChoice(ledger: Ledger, operations: Operation[], refuse: Refuse) {
+function pairChoice(ledger: Ledger, operations: Operation[]) {
   const total = operations.length;
   if (total > 2) return refuse('tooMany', total, `« Même opération » se dit d’une opération ou de deux : ${total} sont désignées.`);
   const [a, b] = operations as [Operation, Operation?];
@@ -180,7 +192,7 @@ const NOT_GATHERED: Record<GatheringRefusal | 'notPlain', string> = {
 };
 
 /** Une opération que l'automatisme retiendrait en plus, avec son état. */
-export interface AlsoSelected extends AutomationProposalOperation {
+export interface AlsoSelected extends NamedOperation {
   state: OperationState;
 }
 
@@ -309,7 +321,7 @@ function actionProblem(ledger: Ledger, operations: Operation[], action: Automati
       try {
         validateShares(o.amount, allocation);
       } catch (err) {
-        return `« ${o.label} » du ${o.date} : ${(err as Error).message}`;
+        return `« ${shownLabel(o)} » du ${o.date} : ${(err as Error).message}`;
       }
     }
   return '';
@@ -357,4 +369,79 @@ export function validateOperationsAction(store: LedgerStore, request: Operations
   if (shownAction(now) !== shownAction(seen)) return PROPOSAL_CHANGED;
   writeEcriture(store, now.ecriture);
   return now;
+}
+
+// ── Le libellé de l'utilisateur (#1026) ───────────────────────────────────────────────────────
+
+export interface LabelRequest {
+  operationIds: Id[];
+  /** Le libellé à donner à chacune ; `null` : leur retirer celui de l'utilisateur. */
+  label: string | null;
+}
+
+/** Une opération désignée : son libellé de la banque, et son libellé montré, avant et après. */
+export interface LabelLine {
+  operationId: Id;
+  date: ISODate;
+  amount: Cents;
+  bankLabel: string;
+  before: string;
+  after: string;
+  /** Faux : elle reste telle quelle. */
+  changes: boolean;
+}
+
+export interface LabelChange {
+  ok: true;
+  /** Le libellé donné, sans les espaces qui l'entourent ; `null`, retiré. */
+  label: string | null;
+  /** Les opérations désignées, dans l'ordre de la liste. */
+  operations: LabelLine[];
+  /** Le nombre de celles qui changent. */
+  count: number;
+  /** Ce qui se dit de celles qui restent telles quelles ; vide si toutes changent. */
+  message: string;
+  ecriture: Ecriture;
+}
+
+/**
+ * Donner ce libellé aux opérations importées désignées, ou leur retirer le leur, sans rien écrire (I10). Le libellé de la
+ * banque ne change pas, et le donner revient à retirer celui de l'utilisateur ; l'état reste ce qu'il est (D22), et les
+ * automatismes ne se rejouent pas. Refusé : une saisie, un libellé vide ou de plusieurs lignes, rien à changer.
+ */
+export function labelOperations(ledger: Ledger, request: LabelRequest): LabelChange | Refused {
+  const no = (message: string): Refused => ({ ok: false, message });
+  const d = designated(ledger, request.operationIds);
+  if (!d.ok) return d;
+  const manual = manualEntryRefusal(d.operations);
+  if (manual) return no(manual.message);
+  const label = request.label?.trim() ?? null;
+  if (label === '') return no('Le libellé est vide.');
+  if (request.label !== null && LINE_BREAK_OR_TAB.test(request.label)) return no('Un libellé tient sur une ligne : il ne porte ni retour à la ligne, ni tabulation.');
+
+  const given = ({ userLabel: _before, ...o }: Operation): Operation => (label === null || label === o.label ? o : { ...o, userLabel: label });
+  const chosen = new Set(d.operations.map((o) => o.id));
+  const pairs = ledger.operations.filter((o) => chosen.has(o.id)).sort(operationListOrder).map((before) => ({ before, after: given(before) }));
+  const changed = pairs.filter((p) => p.before.userLabel !== p.after.userLabel);
+  const [total, kept] = [pairs.length, pairs.length - changed.length];
+  const many = kept > 1;
+  const why = label === null ? `${many ? 'n’ont' : 'n’a'} pas de libellé à retirer` : `${many ? 'portent' : 'porte'} déjà ce libellé`;
+  const message = kept ? `${sentence(among(kept, total))} ${why}.` : '';
+  if (!changed.length) return no(message);
+  return {
+    ok: true,
+    label,
+    operations: pairs.map(({ before, after }) => ({
+      operationId: before.id,
+      date: before.date,
+      amount: before.amount,
+      bankLabel: before.label,
+      before: shownLabel(before),
+      after: shownLabel(after),
+      changes: before.userLabel !== after.userLabel,
+    })),
+    count: changed.length,
+    message,
+    ecriture: { ...emptyEcriture(), operations: changed.map((p) => p.after) },
+  };
 }

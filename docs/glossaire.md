@@ -185,6 +185,17 @@ jamais enregistrée, désignée par son flux et sa date. Un flux n'est pas une o
 automatisme qui en produit. Elle contient des **sous-opérations**, peut en **rapprocher** une autre,
 et est reconnue comme virement interne ou en attente de tri (D88).
 
+## Libellé
+
+Ce qui nomme une opération. Une opération importée en a deux. Le **libellé de la banque** est celui que sa
+source donne — la banque, ou un agrégateur — ; il ne se modifie pas, et c'est lui que lisent la clé de
+l'opération, les motifs de libellé des automatismes et des flux, la recherche et les opérations semblables
+(D09, D23, D36, D95). Le **libellé de l'utilisateur** est celui qu'il lui donne, s'il le veut ; il ne sert
+qu'à la nommer, se change et se retire, et ne change pas l'état de l'opération (D22, D58). L'application
+montre le libellé de l'utilisateur quand il existe, celui de la banque sinon, et garde ce dernier lisible. Une
+saisie n'a qu'un libellé, celui que l'utilisateur lui a donné en la saisissant. À ne pas confondre avec le
+**libellé complet** que fournit la banque (`details`).
+
 ## Sous-opération
 
 Une part d'une opération ; les sous-opérations d'une opération s'additionnent jusqu'à son montant —

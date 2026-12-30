@@ -73,6 +73,7 @@ const COLONNES: Record<string, string> = {
   buffer_tirelire_id: 'Matelas de la tirelire',
   origin: 'Origine',
   posting_date: 'Date de comptabilisation',
+  user_label: 'Libellé donné par l’utilisateur',
   details: 'Détail',
   state: 'État',
   one_off: 'Dépense exceptionnelle',

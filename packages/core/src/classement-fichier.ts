@@ -9,7 +9,7 @@ import { transferRepartitions } from './virement-partage.js';
 import { partKey } from './ids.js';
 import { matchAccountByNumber, type ImportProfile, type ParsedRow } from './importer.js';
 import { emptyPatch, pairDesignatedTransfers, type Patch } from './matching.js';
-import { alive, foldName, isLocked, recognizedCategory, type Cents, type Id, type ISODate, type Ledger, type Operation, type SubOperation } from './model.js';
+import { alive, foldName, isLocked, recognizedCategory, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Operation, type SubOperation } from './model.js';
 import { countedLines, liveSubOperations } from './suboperations.js';
 
 /** Une opération importée, et la ligne du relevé qui l'a donnée. */
@@ -108,7 +108,7 @@ export function classerDapresFichier(ledger: Ledger, lignes: LigneClassante[]): 
       bilan.disagreements.push({
         operationId: op.id,
         date: op.date,
-        label: op.label,
+        label: shownLabel(op),
         amount: op.amount,
         subject: 'allocation',
         file,
@@ -134,7 +134,7 @@ export function classerDapresFichier(ledger: Ledger, lignes: LigneClassante[]): 
       return op.transferAccountId ? undefined : accountId;
     }
     if (op.transferAccountId)
-      bilan.disagreements.push({ operationId: op.id, date: op.date, label: op.label, amount: op.amount, subject: 'transfer', file: accountId ? { accountId } : {}, chain: { accountId: op.transferAccountId } });
+      bilan.disagreements.push({ operationId: op.id, date: op.date, label: shownLabel(op), amount: op.amount, subject: 'transfer', file: accountId ? { accountId } : {}, chain: { accountId: op.transferAccountId } });
     return undefined;
   };
 

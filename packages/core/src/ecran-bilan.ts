@@ -20,7 +20,7 @@ import { addDays, addMonths, longDate } from './dates.js';
 import { ATTENDUS_AVANT, flowAdjustments } from './flux-contredits.js';
 import { doubtedOccurrences, occurrenceKey, type MissingFlow } from './matching.js';
 import { endsBeforeNextPeriod, reviseNeed } from './ecran-tirelires.js';
-import { alive, monthsOf, needActive, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
+import { alive, monthsOf, needActive, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Need } from './model.js';
 import type { Period } from './periods.js';
 import { computePlan, gapsBetweenOtherAccounts, periodReadingDate, principalNetOut, principalNetOutLeftAside, surplusReading, transfersBack, type PlacementGap, type Plan, type PlanTransfer, type SurplusReading, type TransferAdvance } from './plan.js';
 import { returnsForPeriod } from './retours-echeance.js';
@@ -174,7 +174,7 @@ function readToConfirm(ledger: Ledger, plan: Plan, period: Period, today: ISODat
   const lues = doubtedOccurrences(ledger, addDays(period.start, -ATTENDUS_AVANT), today).filter((o) => !ordres.has(occurrenceKey(o.flowId, o.expectedDate)));
   if (!lues.length) return [];
   const corrections = flowAdjustments(ledger, today);
-  const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
+  const libelles = new Map(ledger.operations.map((o) => [o.id, shownLabel(o)]));
   return lues
     .filter((o) => !corrections.some((x) => x.flowId === o.flowId && o.proposals!.some((p) => p.retained && p.operationId === x.operationId)))
     .map((o) => ({ ...o, proposals: o.proposals!.map((p) => ({ ...p, operationLabel: libelles.get(p.operationId) ?? '' })) }));

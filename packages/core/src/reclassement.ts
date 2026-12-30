@@ -4,7 +4,7 @@
  * de commande.
  */
 import type { AutomationDiff } from './automations.js';
-import { alive, type Id, type ISODate, type Ledger, type Operation, type OperationState, type Share, type SubOperation } from './model.js';
+import { alive, shownLabel, type Id, type ISODate, type Ledger, type Operation, type OperationState, type Share, type SubOperation } from './model.js';
 import { liveSubOperations } from './suboperations.js';
 
 /** Une part du classement d'une opération : sa catégorie, sa tirelire, ce qu'elle prend, et ce qui la divise encore. */
@@ -47,7 +47,7 @@ const niveaux = (subs: SubOperation[], parent?: Id): PartDeClassement[] =>
       return { ...partDeClassement(s), ...(parts.length ? { parts } : {}) };
     });
 
-const reclassee = (o: Operation, before: ClassementDOperation, after: ClassementDOperation): OperationReclassee => ({ operationId: o.id, date: o.date, label: o.label, amount: o.amount, accountId: o.accountId, before, after });
+const reclassee = (o: Operation, before: ClassementDOperation, after: ClassementDOperation): OperationReclassee => ({ operationId: o.id, date: o.date, label: shownLabel(o), amount: o.amount, accountId: o.accountId, before, after });
 
 const plusRecenteDAbord = (a: OperationReclassee, b: OperationReclassee) => (a.date < b.date ? 1 : a.date > b.date ? -1 : 0);
 

@@ -59,7 +59,8 @@ import {
   type TableDef,
 } from './schema.js';
 import { lireBase, messageDeRefus, type Completion, type Lecture, type Probleme } from './verification.js';
-import { convertir, LECTURE_FORMAT_11, FORMAT_11, FORMAT_11_ORIGIN, type Takeover } from './format-11.js';
+import type { Takeover } from './format-11.js';
+import { formerFormatsText, formerOrigin, repriseDe, type FormerFormat } from './reprises.js';
 
 /** Pour chaque instance, la plus grande horloge vue d'elle (D58). */
 export type Knowledge = Record<string, string>;
@@ -156,11 +157,10 @@ export class VentilationProtegee extends RowRefused {
   }
 }
 
-export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
+export const REFUSAL_MESSAGES: Record<Exclude<RefusalReason, 'a-reprendre'>, string> = {
   illisible: 'Ce fichier n’est pas une base de données : ce n’est pas un fichier Tirelire.',
   etranger: 'Ce fichier est une base de données, mais pas un fichier Tirelire : il n’en porte pas le marqueur de format.',
-  ancien: `Ce fichier, écrit par une version antérieure de Tirelire, est d’un format qui n’est plus lu : cette version ouvre le format ${FORMAT_VERSION}, et le ${FORMAT_11.format}, celui de Tirelire ${FORMAT_11.release}.${LIEU.fichierAncien}`,
-  'a-reprendre': `Ces données sont ${FORMAT_11_ORIGIN} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`,
+  ancien: `Ce fichier, écrit par une version antérieure de Tirelire, est d’un format qui n’est plus lu : cette version ouvre le format ${FORMAT_VERSION}${formerFormatsText()}.${LIEU.fichierAncien}`,
   recent: `Ce fichier est d’un format plus récent que le ${FORMAT_VERSION}, celui de cette version de Tirelire : ${LIEU.mettezAJourPourUnFichier}.`,
   invalide: 'Ce fichier Tirelire ne s’ouvre pas, il ne respecte pas le format.',
   'autre-jeu':
@@ -178,6 +178,14 @@ export const REFUSAL_MESSAGES: Record<RefusalReason, string> = {
   radie: 'Cet appareil a été radié du groupe : il garde ses données, mais n’envoie et ne reçoit plus rien. Pour revenir, demandez une nouvelle invitation.',
 };
 
+/** Ce que l'application tient est d'un format d'avant (D30, #818, #1026) : il se reprend par un geste, et rien n'a changé. */
+export class TakeoverNeeded extends FormatRefused {
+  constructor(readonly from: FormerFormat) {
+    super('a-reprendre', `Ces données sont ${formerOrigin(from)} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`);
+    this.name = 'TakeoverNeeded';
+  }
+}
+
 /** Des lignes ou une invitation d'un autre jeu de données (D100) : rien n'a été écrit. */
 export class OtherDatasetRefused extends FormatRefused {
   constructor() {
@@ -194,10 +202,12 @@ export interface StoreOptions {
    * il est vérifié en entier, et ce qui lui manque et se déduit se complète (#198). Sans cette option,
    * le fichier que l'application tient déjà ne passe que par le contrôle du format.
    *
-   * Un fichier au format 11 ne se reprend qu'avec elle (D30, #818) ; sans elle, il est refusé
-   * (`a-reprendre`) : ce que l'application tient ne se convertit pas sans un geste.
+   * Un fichier d'un format d'avant ne se reprend qu'avec elle, ou avec `reprendre` (D30, #818, #1026) ; sans l'une ni
+   * l'autre, il est refusé (`a-reprendre`) : ce que l'application tient ne se convertit pas sans un geste.
    */
   verifier?: boolean;
+  /** Le geste qui reprend ce que l'application tenait dans un format d'avant : un lien perdu, qu'un échange à venir peut combler, ne l'arrête pas. */
+  reprendre?: boolean;
   /** L'instance qui ouvre le fichier ; sans elle, une instance neuve. */
   instance?: InstanceState;
   /** Raccourci : identifiant de l'instance, sans le reste de son état. */
@@ -297,6 +307,8 @@ export class LedgerStore {
   readonly gardees: Probleme[] = [];
   /** Ce que l'ouverture a repris d'un fichier au format 11 (#818) ; absent pour un autre. */
   readonly takeover?: Takeover;
+  /** Le format d'avant dont l'ouverture a repris le fichier (D30) ; absent s'il était de celui-ci. */
+  readonly convertedFrom?: FormerFormat;
   /** Les lignes d'une table connue qui restent gardées à part, par `cleDe`. */
   private readonly aPart = new Set<string>();
   /** Les opérations dont la ventilation vient d'une version plus récente ; relu après chaque geste et chaque réception. */
@@ -343,21 +355,23 @@ export class LedgerStore {
     let lecture: Lecture | undefined;
     let tenue: Lecture | undefined;
     let devices: string[] | undefined;
-    if (opts.bytes && opts.verifier) {
-      const ouvert = openChecked(SQL, opts.bytes);
+    const ouvert = opts.bytes && openChecked(SQL, opts.bytes);
+    const previous = ouvert?.previous;
+    if (ouvert && (opts.verifier || (previous && opts.reprendre))) {
       const { min } = ouvert;
       try {
         ({ lecture, devices } = lireEnEntier(ouvert));
       } finally {
         ouvert.db.close();
       }
-      if (lecture.problemes.length) throw new FichierRefuse(lecture.problemes);
+      const problemes = opts.verifier ? lecture.problemes : lecture.horsLiens;
+      if (problemes.length) throw new FichierRefuse(problemes);
       db = rebuild(SQL, lecture, min);
-    } else if (opts.bytes) {
-      const { db: lu, version, min, previous } = openChecked(SQL, opts.bytes);
+    } else if (ouvert) {
+      const { db: lu, version, min } = ouvert;
       if (previous) {
         lu.close();
-        throw refused('a-reprendre');
+        throw new TakeoverNeeded(previous);
       }
       if (version === FORMAT_VERSION && !aRanger(lu)) {
         db = lu;
@@ -386,6 +400,7 @@ export class LedgerStore {
     const store = new LedgerStore(db, instance, opts.now ?? (() => Date.now()), identiteTiree);
     if (lecture) store.complete(lecture.completion);
     if (devices) store.takeOver(devices);
+    if (previous) (store as { convertedFrom?: FormerFormat }).convertedFrom = previous;
     for (const l of (lecture ?? tenue)?.inconnues ?? []) if (tableByName(l.table) || (l.table === SETTINGS_TABLE && estUnReglage(l.id))) store.aPart.add(cleDe(l.table, l.id));
     store.gardees.push(...((lecture ?? tenue)?.gardees ?? []));
     return store;
@@ -1295,9 +1310,9 @@ function bornWithMainAccount(db: Database): void {
  * Ouvre un fichier seulement si cette version sait le lire (D30, D100) : pas plus ancien que la plus ancienne qu'elle
  * lit, et lisible par elle s'il vient d'une plus récente (`format_min`). Rien n'est écrit dans le fichier
  * refusé : sql.js travaille sur une copie, et l'appelant n'enregistre rien tant que l'ouverture
- * n'a pas réussi. `previous` : il est de la `v0.4`, et se lit pour être repris (#818).
+ * n'a pas réussi. `previous` : le format d'avant dont il est, et se lit pour être repris (#818, #1026).
  */
-function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; version: number; min: number; previous?: true } {
+function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; version: number; min: number; previous?: FormerFormat } {
   let db: Database;
   let tables: Set<string>;
   try {
@@ -1324,24 +1339,25 @@ function openChecked(SQL: SqlJsStatic, bytes: Uint8Array): { db: Database; versi
     throw refused(earlier && format === undefined ? 'ancien' : 'etranger');
   }
   const version = Number(meta.get('format_version'));
-  if (version === FORMAT_11.format) return { db, version, min: FORMAT_MIN, previous: true };
   const brut = meta.get(FORMAT_MIN_KEY) ?? null;
   const min = brut === null ? version : Number(brut);
   // Une version plus grande ne refuse pas à elle seule : seul `format_min` dit si celle-ci peut lire (D100).
-  if (!Number.isFinite(version) || version < OLDEST_READ || min > FORMAT_VERSION) {
+  const previous = repriseDe(version)?.de;
+  if (!Number.isFinite(version) || (version < OLDEST_READ && !previous) || min > FORMAT_VERSION) {
     db.close();
-    throw refused(Number.isFinite(version) && version >= OLDEST_READ ? 'recent' : 'ancien');
+    throw refused(Number.isFinite(version) && (previous || version >= OLDEST_READ) ? 'recent' : 'ancien');
   }
   if (brut !== null && !/^\d+$/.test(String(brut))) {
     db.close();
     throw new FichierRefuse([{ table: 'meta', id: FORMAT_MIN_KEY, colonne: 'value', message: `meta « ${FORMAT_MIN_KEY} » vaut « ${String(brut)} », qui n’est pas une version du format.` }]);
   }
-  return { db, version, min };
+  return { db, version, min, ...(previous ? { previous } : {}) };
 }
 
-/** La vérification entière d'un fichier que l'utilisateur ouvre ; `devices`, s'il est au format 11, qui se convertit (#818). */
+/** La vérification entière d'un fichier que l'utilisateur ouvre ; s'il est d'un format d'avant, il se convertit (#818, #1026) ; `devices`, du format 11. */
 function lireEnEntier({ db, version, previous }: ReturnType<typeof openChecked>): { lecture: Lecture; devices?: string[] } {
-  return previous ? convertir(lireBase(db, { format: LECTURE_FORMAT_11 })) : { lecture: lireBase(db, { plusRecent: version > FORMAT_VERSION }) };
+  const reprise = previous && repriseDe(previous.format);
+  return reprise ? reprise.convertir(lireBase(db, { format: reprise.lu })) : { lecture: lireBase(db, { plusRecent: version > FORMAT_VERSION }) };
 }
 
 /** Une base vide, au format de cette version ; `drawDatasetId` lui donne son identité. */
@@ -1379,7 +1395,7 @@ function rebuild(SQL: SqlJsStatic, lecture: Lecture, min: number): Database {
 
 /** Ce que l'ouverture d'un fichier répondrait, sans rien ouvrir ni écrire (#198, point 5). */
 export type Verdict =
-  | { ouvre: true; completion: Completion; /** Ce que le fichier garde sans que cette version puisse s'en servir (D100). */ gardees: Probleme[]; /** Il vient de la `v0.4` : l'ouverture le reprend (#818). */ previous?: true }
+  | { ouvre: true; completion: Completion; /** Ce que le fichier garde sans que cette version puisse s'en servir (D100). */ gardees: Probleme[]; /** Il est d'un format d'avant (`from`) : l'ouverture le reprend (#818, #1026). */ previous?: true; from?: FormerFormat }
   | { ouvre: false; message: string; reason: RefusalReason; problemes: Probleme[] };
 
 /**
@@ -1403,10 +1419,10 @@ export async function verifierFichier(bytes: Uint8Array, opts: { sqlJs?: SqlJsSt
     ouvert.db.close();
   }
   if (lecture.problemes.length) return { ouvre: false, message: messageDeRefus(lecture.problemes), reason: 'invalide', problemes: lecture.problemes };
-  return { ouvre: true, completion: lecture.completion, gardees: lecture.gardees, ...(ouvert.previous ? { previous: true as const } : {}) };
+  return { ouvre: true, completion: lecture.completion, gardees: lecture.gardees, ...(ouvert.previous ? { previous: true as const, from: ouvert.previous } : {}) };
 }
 
-function refused(reason: RefusalReason): FormatRefused {
+function refused(reason: keyof typeof REFUSAL_MESSAGES): FormatRefused {
   return new FormatRefused(reason, REFUSAL_MESSAGES[reason]);
 }
 

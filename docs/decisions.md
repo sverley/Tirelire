@@ -677,6 +677,12 @@ Ce que l'hypothèse de la donnée propre cachait : une opération importée, une
 opération corrigée n'ont pas la même autorité ; sans état, la synchronisation écrase la correction
 par l'import.
 
+Amendé le 30 décembre 2026 (#1026) : donner à une opération importée un libellé de l'utilisateur, le changer
+ou le retirer ne change pas son état. Ce libellé est à part de celui de la banque (D58) : aucun automatisme ne
+le lit ni ne l'écrit, et l'import ne le touche pas ; il n'y a donc rien à protéger. Verrouiller cacherait
+autre chose : une opération non traitée que l'on renomme sortirait de ce qui reste à classer sans être classée
+(principe 4).
+
 ### D23 · Règles : sélection, action, rang
 
 Une règle a une **sélection** (libellé, montant, compte, date, période de validité) et une
@@ -2198,6 +2204,14 @@ verrouillage est une décision de l'utilisateur (D12, D22), et le moteur d'autom
 qu'elles établissent (D33). Le libellé normalisé, lui, se déduit du libellé seul (`normalizeLabel`)
 : il ne se stocke pas, il se recalcule à la lecture du fichier. Le rang parmi les identiques du jour
 n'entre que dans la clé (D09).
+
+Amendé le 30 décembre 2026 (#1026, format 18) : une opération importée garde à part le libellé que
+l'utilisateur lui donne, `user_label`, une colonne saisie, facultative. `label` reste ce que la source donne,
+et aucun geste ne le réécrit : la clé (D09), le libellé normalisé, les motifs des automatismes et des flux
+(D23, D24), la recherche (D36), la contrepartie et le motif de paiement (D95), la ressemblance entre deux
+opérations ne lisent que lui et `details`. Le libellé de l'utilisateur ne sert qu'à nommer l'opération à qui
+la lit ; il voyage avec sa ligne, comme toute colonne. Une saisie n'en porte pas : son libellé est déjà celui
+de l'utilisateur.
 
 ### D59 · Un panneau d'édition nomme ce qu'il modifie, et un harnais garde la règle
 

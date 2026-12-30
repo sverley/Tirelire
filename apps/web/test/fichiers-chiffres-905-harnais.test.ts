@@ -5,7 +5,7 @@
  * titre dit le point du « Fait quand » qu'il tranche. Les niveaux 2 et 3 sont dans `fichiers-chiffres-905-ecran-harnais.test.ts` ; ce qui
  * demande une vraie page, dans `navigateur/fichiers-chiffres-905-harnais.test.ts`. Données inventées (D84).
  */
-import { datasetFileKeys, FORMAT_VERSION, newRescueCode, readFileKind, sealFile, type FileKey } from '@tirelire/core';
+import { datasetFileKeys, newRescueCode, readFileKind, sealFile, type FileKey } from '@tirelire/core';
 import { dansSonJeu } from './jeuDEssai';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { executer } from '../../../packages/core/bin/commandes';
@@ -34,9 +34,11 @@ chaqueTestSurUnAppareilNeuf();
 async function verifierQuElleSOuvre(copie: Uint8Array, cles: FileKey[]): Promise<void> {
   for (const cle of cles) expect(readFileKind(await ouvrirAvec(copie, cle)).kind).toBe('dataset');
 }
+/** Le format que la v0.5 et la v0.6 ont écrit, et que porte la référence chiffrée. */
+const PUBLIE = 17;
 /** Ces données rendent les soldes, le plan et les opérations de la référence. Partagée avec le témoin rouge. */
 async function verifierLesChiffres(donnees: Uint8Array): Promise<void> {
-  const { luLe, lectures } = jsonDe<Lectures>(surLeDisque, `fichier-${FORMAT_VERSION}/lectures.json`);
+  const { luLe, lectures } = jsonDe<Lectures>(surLeDisque, `fichier-${PUBLIE}/lectures.json`);
   const voulues = ['soldes', 'plan', 'operations'];
   const lu = await lire(donnees, executer, luLe, Object.fromEntries(voulues.map((n) => [n, lectures[n]!.commande])));
   for (const n of voulues) expect(differences(lectures[n]!.rendu, lu.lectures[n]!.rendu, { exact: false }), n).toEqual([]);
@@ -266,7 +268,7 @@ describe('[niveau 1] C8 · #905 · ce que la v0.5 a enregistré en clair s’ouv
   it('18 · les références : en clair de la v0.5, et chiffrées par chaque serrure, avec leurs chiffres', async () => {
     const cles = jsonDe<{ code: string; passkey: string; jeu: string }>(surLeDisque, 'enveloppe-1/cles.json');
     const chiffree = surLeDisque('enveloppe-1/jeu.tirelire')!;
-    const clair = fichierDe(sqlJs, 17);
+    const clair = fichierDe(sqlJs, PUBLIE);
     const remplacer = async (o: Uint8Array, ouvre?: () => Promise<void>) => {
       await app.eraseAll();
       await ecran('Réglages');
@@ -294,7 +296,7 @@ describe('[niveau 1] C8 · #905 · ce que la v0.5 a enregistré en clair s’ouv
   });
 
   it.fails('témoin rouge · une référence dont une opération manque', async () => {
-    await verifierLesChiffres(fichierDe(sqlJs, 17, (db) => db.run('DELETE FROM operations WHERE id IN (SELECT id FROM operations LIMIT 1)')));
+    await verifierLesChiffres(fichierDe(sqlJs, PUBLIE, (db) => db.run('DELETE FROM operations WHERE id IN (SELECT id FROM operations LIMIT 1)')));
   });
 
   it('6, 13 · un budget en clair de la v0.5, par un fichier ou collé : l’assistant, sans rien demander ni avertir', async () => {

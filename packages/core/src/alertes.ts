@@ -21,7 +21,7 @@
  */
 import { lectureUnie } from './copies.js';
 import type { Cents, Id, ISODate, Ledger, Operation, Tirelire, PlannedFlow } from './model.js';
-import { alive } from './model.js';
+import { alive, shownLabel } from './model.js';
 import { addDays, diffDays, shortDate } from './dates.js';
 import { formatCents } from './money.js';
 import { budgetPeriodContaining, nextPeriod, type Period } from './periods.js';
@@ -606,7 +606,7 @@ export function missingFlowAlerts(ledger: Ledger, today: ISODate, periodStart: I
 }
 
 function sayMissing(ledger: Ledger, missing: MissingFlow[]): MissingFlowAlert[] {
-  const libelles = new Map(ledger.operations.map((o) => [o.id, o.label]));
+  const libelles = new Map(ledger.operations.map((o) => [o.id, shownLabel(o)]));
   const charges = chargeFlowIds(ledger);
   return missing.map(({ proposals, ...m }) => {
     const n = proposals?.length ?? 0;
@@ -899,7 +899,7 @@ function untreatedOperations(ledger: Ledger): UntreatedOperationsAlert[] {
     {
       code: 'untreatedOperations',
       count: n,
-      operations: ops.map((o) => ({ id: o.id, label: o.label, accountId: o.accountId, date: o.date, amount: o.amount })),
+      operations: ops.map((o) => ({ id: o.id, label: shownLabel(o), accountId: o.accountId, date: o.date, amount: o.amount })),
       message: n > 1 ? `${n} opérations non traitées : aucun automatisme ne les a classées, et vous ne les avez pas modifiées.` : `1 opération non traitée : aucun automatisme ne l’a classée, et vous ne l’avez pas modifiée.`,
     },
   ];
@@ -1008,14 +1008,14 @@ function matchProposals(ledger: Ledger, today: ISODate): MatchProposalAlert[] {
     return {
       code: 'matchProposal',
       ...m,
-      operationLabel: op.label,
+      operationLabel: shownLabel(op),
       operationDate: op.date,
       operationAmount: op.amount,
       flowName,
       ...(saisie ? { resumedOperationLabel: saisie.label } : {}),
       ...(douteuse ? { windowEnd: douteuse.windowEnd } : {}),
       message:
-        `L’opération « ${op.label} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut être rapprochée de l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
+        `L’opération « ${shownLabel(op)} » du ${shortDate(op.date)}, de ${formatCents(op.amount)}, peut être rapprochée de l’opération prévue « ${flowName} » du ${shortDate(m.expectedDate)}, de ${formatCents(m.expectedAmount)}` +
         (saisie ? `, par la saisie « ${saisie.label} » qui la corrige` : '') +
         (m.auto ? ' : elle s’appliquerait sans confirmation.' : ' : à confirmer.') +
         (douteuse
@@ -1037,7 +1037,7 @@ function samePairProposals(ledger: Ledger): SamePairProposalAlert[] {
     const lignes = countedLines(o, subs.filter((s) => s.operationId === id)).filter((l) => l.categoryId || l.tirelireId);
     return {
       id,
-      label: o.label,
+      label: shownLabel(o),
       accountId: o.accountId,
       date: o.date,
       amount: o.amount,
@@ -1067,7 +1067,7 @@ function transferPairProposals(ledger: Ledger): TransferPairProposalAlert[] {
   if (!proposees.length) return [];
   const ops = new Map(ledger.operations.map((o) => [o.id, o]));
   const comptes = new Map(ledger.accounts.map((a) => [a.id, a.name]));
-  const vue = (o: Operation): AlertOperation => ({ id: o.id, label: o.label, accountId: o.accountId, date: o.date, amount: o.amount });
+  const vue = (o: Operation): AlertOperation => ({ id: o.id, label: shownLabel(o), accountId: o.accountId, date: o.date, amount: o.amount });
   return proposees.map((p) => {
     const d = ops.get(p.debitId)!;
     const c = ops.get(p.creditId)!;
@@ -1077,7 +1077,7 @@ function transferPairProposals(ledger: Ledger): TransferPairProposalAlert[] {
       creditId: c.id,
       debit: vue(d),
       credit: vue(c),
-      message: `Le débit « ${d.label} » du ${shortDate(d.date)} sur « ${comptes.get(d.accountId) ?? d.accountId} » et le crédit « ${c.label} » du ${shortDate(c.date)} sur « ${comptes.get(c.accountId) ?? c.accountId} », de ${formatCents(c.amount)}, peuvent être les deux côtés d’un même virement interne : à confirmer.`,
+      message: `Le débit « ${shownLabel(d)} » du ${shortDate(d.date)} sur « ${comptes.get(d.accountId) ?? d.accountId} » et le crédit « ${shownLabel(c)} » du ${shortDate(c.date)} sur « ${comptes.get(c.accountId) ?? c.accountId} », de ${formatCents(c.amount)}, peuvent être les deux côtés d’un même virement interne : à confirmer.`,
     };
   });
 }
@@ -1103,11 +1103,11 @@ function transferAccountProposals(ledger: Ledger): TransferAccountProposalAlert[
       return {
         code: 'transferAccountProposal' as const,
         operationId: o.id,
-        operation: { id: o.id, label: o.label, accountId: o.accountId, date: o.date, amount: o.amount },
+        operation: { id: o.id, label: shownLabel(o), accountId: o.accountId, date: o.date, amount: o.amount },
         options,
         ...(d.retainedAccountId ? { retainedAccountId: d.retainedAccountId } : {}),
         message:
-          `L’opération « ${o.label} » du ${shortDate(o.date)}, de ${formatCents(o.amount)}, peut être un virement ${sens} ${liste} : à confirmer. ` +
+          `L’opération « ${shownLabel(o)} » du ${shortDate(o.date)}, de ${formatCents(o.amount)}, peut être un virement ${sens} ${liste} : à confirmer. ` +
           (retenu ? `En attendant, les calculs la comptent comme un virement ${sens} « ${retenu.accountName} ».` : 'En attendant, aucun compte ne se distingue : les calculs la comptent sur son seul compte.'),
       };
     });
@@ -1126,12 +1126,12 @@ function transfersToOrderAlerts(ledger: Ledger, today: ISODate): TransferToOrder
       return {
         code: 'transferToOrder',
         operationId: o.id,
-        operationLabel: o.label,
+        operationLabel: shownLabel(o),
         date: o.date,
         amount: o.amount,
         accountId,
         accountName,
-        message: `Le virement « ${o.label} » du ${shortDate(o.date)}, de ${formatCents(-o.amount)}, vers « ${accountName} » peut devenir votre ordre permanent vers ce compte.`,
+        message: `Le virement « ${shownLabel(o)} » du ${shortDate(o.date)}, de ${formatCents(-o.amount)}, vers « ${accountName} » peut devenir votre ordre permanent vers ce compte.`,
       };
     });
 }
