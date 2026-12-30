@@ -43,7 +43,8 @@ const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ').trim();
 /** Les lignes de la carte qui suit le titre `titre` (h3) de « Où j’en suis » : [libellé, montant de droite]. */
 function lignesSous(titre: string): Array<[string, string]> {
   const h = tous('main h3').find((x) => t(x) === titre);
-  const carte = h?.nextElementSibling;
+  // Une liste longue se replie sous son chiffre (#1030) : ses lignes sont alors sous le repli.
+  const carte = h?.nextElementSibling?.querySelector(':scope > details[data-repli]') ?? h?.nextElementSibling;
   if (!carte) return [];
   return tous(':scope > .row', carte).map((r) => [t(r.querySelector('.label')), t(r.lastElementChild)]);
 }

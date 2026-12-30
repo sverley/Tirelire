@@ -46,6 +46,9 @@ export function figureOfAmounts(amounts: ReadonlyArray<Cents | null>): ListFigur
   return listFigure(amounts.length, known.length ? [{ amount: sum(known) }] : [], { withoutAmount: known.length ? amounts.length - known.length : 0 });
 }
 
+/** Le chiffre des objectifs : leur nombre et le total de leurs montants ; un objectif sans montant se compte à part. */
+export const goalsFigure = (goals: ReadonlyArray<{ target: Cents | null }>): ListFigure => figureOfAmounts(goals.map((g) => g.target));
+
 /** Les totaux de deux sens opposés, chacun nommé ; celui qui est nul ne se dit pas, sauf si tous deux le sont. */
 export function twoWayTotals(first: Required<ListTotal>, second: Required<ListTotal>): ListTotal[] {
   const kept = [first, second].filter((t) => t.amount !== 0);

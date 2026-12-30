@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /** Harnais d'audit de #757, composé des tests du codeur et complété : le matelas aux écrans Tirelires, Flux prévus, Plan, Bilan, et dans l'assistant. Le calcul et la ligne de commande : `packages/core/test/matelas-757-harnais.test.ts`. Sans navigateur ; foyer inventé (D84). Niveau 2 (D83) : des règles de D98, D94 et D96 ; 3 : les mots. */
 import { beforeAll, describe, expect, it } from 'vitest';
-import { readAlerts } from '@tirelire/core';
+import { formatCents, readAlerts } from '@tirelire/core';
 import { MATELAS } from '../src/lib/explicationTirelires';
-import { allerA, allerAuBilan, app, arriverAuxComptes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, validerTelQuel } from './ecran';
+import { allerA, allerAuBilan, app, arriverAuxComptes, centimes, ecran, etape, fixerLeJour, ouvrirLApplication, presser, projet, rendu, rouvrirLApplication, saisir, t, tous, validerTelQuel } from './ecran';
 
 const M = (interval: number, anchorDate: string) => ({ interval, unit: 'month' as const, anchorDate });
 const bouton = (texte: string, dans: ParentNode = document) => tous<HTMLButtonElement>('button', dans).find((b) => t(b) === texte)!;
@@ -104,7 +104,18 @@ describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
     expect(lu).toContain('sur 50,00 €');
     expect(lu).toContain('5,00 € absorbés sur les douze dernières périodes');
     expect(lu).toMatch(/Assurance, .*5,00 €/);
-    expect(t(document.querySelector('[data-tous-les-matelas]'))).toContain('Tous les matelas');
+    // Ce qu'ils retiennent ensemble se lit dans le chiffre de la section (#1030) ; seul, sa ligne en tient lieu.
+    const carte = () => document.querySelector<HTMLElement>('[data-matelas]')!;
+    const retenu = () => tous('[data-matelas-de] > .num', carte()).map((x) => centimes(t(x).split('sur')[0]!));
+    expect(carte().querySelector('[data-chiffre]')).toBeNull();
+    expect(retenu()).toHaveLength(1);
+    app.upsert('needs', { id: 'mat-im', tirelireId: 'im', kind: 'buffer', amount: 12000, periodicity: M(12, '2026-01-01'), priority: 15 });
+    await rendu();
+    expect(retenu()).toHaveLength(2);
+    expect(t(carte().querySelector('[data-chiffre]'))).toBe(t({ textContent: `2 matelas · ${formatCents(retenu().reduce((a, b) => a + b, 0))}` } as Element));
+    app.remove('needs', 'mat-im');
+    await rendu();
+    expect(matelas()).toHaveLength(1);
   });
 
   it('point 1 : il se corrige dans son panneau, où sa part s’arrête, et se retire de la carte', async () => {

@@ -45,6 +45,7 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    fois ce qu'elle avance, ce qu'elle attend et quand (#665). Quand une dotation a changé et que les dépenses la
    dépassent, le suivi dit le **train de vie** à tenir (glossaire, D96, #57). « À ajuster » porte les gestes de chaque proposition, sur place ;
    plusieurs s'y cochent, se simulent et s'acceptent ensemble, et cocher n'écrit rien (D96, #570).
+   Dans « Où j'en suis », chaque liste se lit d'abord par son chiffre, et se replie quand elle est longue (D110).
 3. Le suivi dit d'un matelas ce qu'il retient, son plafond et ce que les dépassements lui ont pris, et
    propose d'arrêter sa part quand il est plein, de la reprendre quand il a été entamé (D96, D98). Il
    le lit à part du coussin, de la marge et de l'épargne (D98,

@@ -9,7 +9,7 @@
  */
 import { missingFlowAlerts, readAlerts, type AwaitingReserveAlert, type LifestyleAlert, type DueDateShortfallAlert, type MissingFlowAlert, type TransferAccountProposalAlert, type TransferPairProposalAlert } from './alertes.js';
 import { transferGroups, transfersAwaiting, type TransferGroup } from './virements-a-confirmer.js';
-import { figureOfAmounts, listFigure, signedTotals, twoWayTotals, type ListFigure } from './chiffre-de-liste.js';
+import { figureOfAmounts, goalsFigure, listFigure, signedTotals, twoWayTotals, type ListFigure } from './chiffre-de-liste.js';
 import { indexLedger, needCruise, needSnapshots, periodSnapshot, tirelireBalance, type LedgerIndex } from './balances.js';
 import { durationPeriods, readDurationTotals, type DurationTotals } from './bilan-duree.js';
 import { readToAdjust, type BalanceShortfall, type BalanceWarningAlert, type RealProposal, type ToAdjust } from './ecran-bilan.js';
@@ -957,7 +957,7 @@ export const REPORT_BLOCKS = [
     options: { countSpent: false },
     acceptsScope: true,
     read: goalProgress,
-    figure: ({ goals }) => figureOfAmounts(goals.map((g) => g.target)),
+    figure: ({ goals }) => goalsFigure(goals),
   }),
   define({
     id: 'durationTotals',
