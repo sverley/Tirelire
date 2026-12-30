@@ -1,5 +1,5 @@
 /**
- * Le libellé qu'un automatisme donne, dit par les écrans (#1052, point 7) : l'`action` d'une ligne changée, celle de la
+ * Harnais d'audit de #1052, composé parmi les tests du codeur : le libellé qu'un automatisme donne, dit par les écrans (point 7) : l'`action` d'une ligne changée, celle de la
  * différence d'un budget JSON, et les opérations qu'un geste renomme, avant et après (I10). L'exemple (D108).
  */
 import { describe, expect, it } from 'vitest';
@@ -13,7 +13,7 @@ const REGLE: Automation = { id: 'auto-epicerie', rank: 'a', selection: { labelPa
 const nommee = exemple.operations.find((o) => o.label === EPICERIE && o.state !== 'locked')!;
 const avec = { ...exemple, automations: [...exemple.automations, REGLE], operations: exemple.operations.map((o) => (o.id === nommee.id ? { ...o, userLabel: 'Épicerie' } : o)) };
 
-describe('[niveau 4] #1052 · 7. les écrans disent le libellé qu’un automatisme donne', () => {
+describe('[niveau 2] #1052 · 7. les écrans disent le libellé qu’un automatisme donne', () => {
   it('la valeur d’une action, dans un conflit ou une ligne changée', () => {
     expect(valeurEnMots('automations', 'action', JSON.stringify(REGLE.action), nomsDuProjet(avec))).toMatch(/^libellé « Épicerie » ; état : /);
   });

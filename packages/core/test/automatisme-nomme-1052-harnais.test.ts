@@ -1,8 +1,10 @@
 /**
- * Tests du codeur de #1052 : un automatisme donne aussi leur libellé de l'utilisateur aux opérations qu'il retient. Chaque suite dit
- * le point du « Fait quand » qu'elle vérifie. Sur l'exemple (D108) ; inventés (D84), les fichiers et les budgets à refuser,
+ * Harnais d'audit de #1052, composé parmi les tests du codeur : un automatisme donne aussi leur libellé de l'utilisateur aux opérations
+ * qu'il retient. Chaque suite dit le point du « Fait quand » qu'elle tranche ; ce que l'écran en dit est dans
+ * `apps/web/test/libelle-d-un-automatisme-1052-harnais.test.ts`. Sur l'exemple (D108) ; inventés (D84), les fichiers et les budgets à refuser,
  * deux automatismes qui nomment la même opération, et un libellé donné égal à celui de la banque.
  */
+import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -10,7 +12,7 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { executer } from '../bin/commandes.js';
 import {
-  applyAutomations, applyPatchToLedger, applyToOperations, automationsBudget, exampleLedger, exportBundle, FormatRefused, importBundle, importerBudgetJson, LEDGER_KEYS, LedgerStore,
+  applyAutomations, applyPatchToLedger, applyToOperations, automationsBudget, exampleLedger, exportBundle, FormatRefused, importBundle, LEDGER_KEYS, LedgerStore,
   lireBudgetJson, moveAutomation, normalizeLabel, readAutomations, readOperationChoices, removeAutomation, runPipeline, shownLabel, validateOperationsAction, writeEcriture,
   type Automation, type AutomationAction, type Ledger, type Operation,
 } from '../src/index.js';
@@ -80,7 +82,7 @@ const forge = (octets: Uint8Array, sql: string) => {
 };
 const FAUX: Array<[string, unknown]> = [['vide', ''], ['pas un texte', 12], ['un espace en tête', ' Courses'], ['un espace en fin', 'Courses '], ['un retour à la ligne', 'Cou\nrses'], ['une tabulation', 'Cou\trses']];
 
-describe('[niveau 4] #1052 · 1 et 2. le format, et la reprise', () => {
+describe('[niveau 2] #1052 · 1 et 2. le format, et la reprise', () => {
   it('un libellé valide s’ouvre, voyage en paquet et se lit', async () => {
     const [de, vers] = [await magasin(avec([nomme('auto-nomme', 'a', 'Épicerie')]), await relie({ sqlJs: SQL })), await relie({ sqlJs: SQL })];
     importBundle(vers, exportBundle(de));
@@ -109,7 +111,7 @@ describe('[niveau 4] #1052 · 1 et 2. le format, et la reprise', () => {
     expect(vers.isBlank()).toBe(true);
   });
 
-  it('un fichier au format 17 s’ouvre sans y gagner de libellé, et refuse d’en porter un', async () => {
+  it('[niveau 0] un fichier au format 17 s’ouvre sans y gagner de libellé, et refuse d’en porter un', async () => {
     const s = await magasin(undefined, await relie({ sqlJs: SQL }));
     const au17 = auFormat17(SQL, s);
     const repris = (await LedgerStore.create({ sqlJs: SQL, bytes: au17, verifier: true })).load();
@@ -119,7 +121,17 @@ describe('[niveau 4] #1052 · 1 et 2. le format, et la reprise', () => {
   });
 });
 
-describe('[niveau 4] #1052 · 2. la reprise du format 18', () => {
+/** Le SHA-256 de la référence du format 18, écrite par `main` : aucune version ne l'ayant publié, `publies.ts` ne peut pas la porter. */
+const EMPREINTES_18: Record<string, string> = {
+  'projet.sql': 'b4ae5f3d365cf52502ddb7315be1697737c9429be6941a513706f32380b7af93',
+  'instance.json': '62ac04ed02d6d2c18522acdd9758182485117a4f421c0e4ef56d51c90bc445eb',
+  'paquet.json': 'e5cb11d919eb6aafafd9c885e9b5ad5ed8f8f4087253966205a9ad879fa15d12',
+  'cle.txt': 'd5dda2d9af774586246fae8de101181a353871214e82a0511beef92674e2af08',
+  'lectures.json': 'c643df3f49e5d74bf43a7fd705176dc1b129783e1a7fdf5a9a053c280a0ab7eb',
+  'format.json': '5b3db97e3ab4d242702591e558058a6f8ac1697b149ffabe524f304936fa817d',
+};
+
+describe('[niveau 0] #1052 · 2. la reprise du format 18', () => {
   const reference = fichierDe(SQL, 18);
   const texte = (nom: string) => new TextDecoder().decode(surLeDisque(`fichier-18/${nom}`));
   /** Ce qu'en rend la ligne de commande, comme la référence l'a lu. */
@@ -127,6 +139,10 @@ describe('[niveau 4] #1052 · 2. la reprise du format 18', () => {
     const { luLe, lectures } = JSON.parse(texte('lectures.json')) as Lectures;
     return (await lire(octets, executer, luLe, Object.fromEntries(Object.entries(lectures).map(([nom, l]) => [nom, l.commande])))).lectures;
   };
+
+  it('la référence ne change pas d’un octet : retouchée, elle laisserait passer une perte', () => {
+    for (const [nom, attendue] of Object.entries(EMPREINTES_18)) expect(createHash('sha256').update(surLeDisque(`fichier-18/${nom}`)!).digest('hex'), nom).toBe(attendue);
+  });
 
   it('le fichier : les lignes et les chiffres de la référence, l’identité du jeu et les libellés de l’utilisateur, aucun libellé d’automatisme', async () => {
     const publies = { ...PUBLIES, versions: [...PUBLIES.versions, { nom: 'main', fichier: 18 }] };
@@ -143,7 +159,7 @@ describe('[niveau 4] #1052 · 2. la reprise du format 18', () => {
     expect(await relire(code, SQL, { publies, lecteur: (nom) => (nom === 'fichier-18/projet.sql' ? new TextEncoder().encode(sans) : surLeDisque(nom)) })).not.toEqual([]);
   }, 60_000);
 
-  it('un fichier au format 18 dont un automatisme nomme ne respecte pas son format : refusé en le nommant', async () => {
+  it('[niveau 2] un fichier au format 18 dont un automatisme nomme ne respecte pas son format : refusé en le nommant', async () => {
     const faux = forge(reference, `UPDATE automations SET action = json_set(action, '$.userLabel', 'Courses') WHERE id = 'a-cafe'`);
     await expect(LedgerStore.create({ sqlJs: SQL, bytes: faux, verifier: true })).rejects.toThrow(/a-cafe|userLabel/);
   });
@@ -165,7 +181,7 @@ describe('[niveau 4] #1052 · 2. la reprise du format 18', () => {
     expect(membre.isBlank()).toBe(true);
   }, 60_000);
 
-  it('la ligne de commande le nomme, le lit sans y écrire, et le convertit dans un autre fichier', async () => {
+  it('[niveau 1] la ligne de commande le nomme, le lit sans y écrire, et le convertit dans un autre fichier', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'reprise-18-'));
     writeFileSync(join(cwd, 'avant.sqlite'), reference);
     const jouer = async (...args: string[]) => {
@@ -184,7 +200,7 @@ describe('[niveau 4] #1052 · 2. la reprise du format 18', () => {
   });
 });
 
-describe('[niveau 4] #1052 · 3. le budget JSON', () => {
+describe('[niveau 2] #1052 · 3. le budget JSON', () => {
   it('écrit en 12, la clé présente si l’automatisme nomme et absente sinon ; la 11 se lit de même ; la 10 et un flux qui nomme sont refusés', () => {
     const l = avec([nomme('auto-nomme', 'a', 'Épicerie')]);
     const b = automationsBudget(l) as unknown as { version: number; automations: Array<{ id: string; action: object }> };
@@ -211,17 +227,22 @@ describe('[niveau 4] #1052 · 3. le budget JSON', () => {
     expect(apres.automations.find((a) => a.id === 'auto-nomme')!.action).toEqual({ userLabel: 'Épicerie', state: 'none' });
     expect(op(apres)).toMatchObject({ userLabel: 'Épicerie', state: 'untreated' });
 
-    budget.automations.find((a: { id: string }) => a.id === 'auto-nomme').action = { state: 'none' };
-    const r = importerBudgetJson(budget, apres);
-    expect(r).toMatchObject({ ok: true });
+    // Le libellé de l'automatisme change : l'opération qui portait l'ancien prend le nouveau.
+    const nommeur = budget.automations.find((a: { id: string }) => a.id === 'auto-nomme');
+    nommeur.action = { userLabel: 'Le quartier', state: 'none' };
+    writeFileSync(join(cible.cwd, 'auto.json'), JSON.stringify(budget));
+    await cible.faire('appliquer-budget', '--budget', 'auto.json', '--date', LE);
+    expect(op(await cible.lire()).userLabel).toBe('Le quartier');
+
+    nommeur.action = { state: 'none' };
     writeFileSync(join(cible.cwd, 'auto.json'), JSON.stringify(budget));
     const sans = await cible.faire('appliquer-budget', '--budget', 'auto.json', '--date', LE);
-    expect(JSON.stringify(sans['summary'].difference)).toContain('"userLabel":"Épicerie"');
+    expect(JSON.stringify(sans['summary'].difference)).toContain('"userLabel":"Le quartier"');
     expect(op(await cible.lire()).userLabel).toBeUndefined();
   });
 });
 
-describe('[niveau 4] #1052 · 4. ce qu’un passage écrit', () => {
+describe('[niveau 2] #1052 · 4. ce qu’un passage écrit', () => {
   it('le donneur est le mieux rangé de ceux qui nomment, l’état ne change pas, et un second passage n’écrit rien', () => {
     const l = avec([regle('auto-sans', 'z', 'EPICERIE', { oneOff: false, state: 'none' }), nomme('auto-1', 'y', 'Premier'), nomme('auto-2', 'b', 'Second')]);
     const apres = passer(l);
@@ -230,11 +251,13 @@ describe('[niveau 4] #1052 · 4. ce qu’un passage écrit', () => {
     expect(applyAutomations(apres)).toMatchObject({ operations: [], subOperations: [] });
   });
 
-  it('un libellé donné à la main reste ; celui d’un automatisme qui la retient suit le donneur', () => {
+  it('[niveau 0] un libellé donné à la main reste, après un retrait aussi ; celui d’un automatisme qui la retient suit le donneur', () => {
     const regles = [nomme('auto-1', 'y', 'Premier'), nomme('auto-2', 'b', 'Second')];
     expect(op(passer(avec(regles, { [ID]: { userLabel: 'À la main' } }))).userLabel).toBe('À la main');
     expect(op(passer(avec(regles, { [ID]: { userLabel: 'Second' } }))).userLabel).toBe('Premier');
     expect(op(passer(avec(regles, { [ID]: { userLabel: 'premier' } }))).userLabel).toBe('premier');
+    const nomme2 = avec(regles, { [ID]: { userLabel: 'À la main' } });
+    expect(op(passer({ ...nomme2, automations: EXEMPLE.automations }, nomme2.automations)).userLabel).toBe('À la main');
   });
 
   it('égal au libellé de la banque, il n’en laisse aucun ; une verrouillée, une saisie, une supprimée ne reçoivent rien', () => {
@@ -243,6 +266,16 @@ describe('[niveau 4] #1052 · 4. ce qu’un passage écrit', () => {
     for (const change of [{ state: 'locked' as const }, { deletedAt: '2026-09-05T00:00:00.000Z' }]) expect(op(passer(avec([nomme('auto-1', 'y', 'Premier')], { [ID]: change }))).userLabel).toBeUndefined();
     const saisie = avec([nomme('auto-1', 'y', 'Premier', 'Marché')]);
     expect(applyAutomations({ ...saisie, operations: [...saisie.operations, SAISIE] }).operations.find((o) => o.id === SAISIE.id)?.userLabel).toBeUndefined();
+  });
+
+  it('une opération que deux relevés portent est nommée une fois, un second passage n’écrit rien, et le retrait lui rend son libellé', () => {
+    const base = avec([nomme('auto-1', 'y', 'Premier')]);
+    const copie: Operation = { ...op(base), id: 'op-copie', key: 'autre-source', source: 'autre', label: `${EPICERIE} 04/09` } as Operation;
+    const l = { ...base, operations: [...base.operations.map((o) => (o.id === ID ? { ...o, resumedOperationId: copie.id } : o)), copie] };
+    const apres = passer(l);
+    expect([op(apres).userLabel, op(apres).resumedOperationId]).toEqual(['Premier', copie.id]);
+    expect(applyAutomations(apres).operations).toEqual([]);
+    expect(op(passer({ ...apres, automations: EXEMPLE.automations }, apres.automations))).not.toHaveProperty('userLabel');
   });
 
   it('à l’import, une opération que l’automatisme ne fait que nommer n’est pas comptée classée', () => {
@@ -255,7 +288,7 @@ describe('[niveau 4] #1052 · 4. ce qu’un passage écrit', () => {
   });
 });
 
-describe('[niveau 4] #1052 · 5. le retrait, et le rang', () => {
+describe('[niveau 2] #1052 · 5. le retrait, et le rang', () => {
   const regles = [nomme('auto-1', 'y', 'Premier'), nomme('auto-2', 'b', 'Second')];
   it('le libellé passe au donneur qui reste, puis s’en va ; un autre libellé et une verrouillée gardent le leur ; l’aperçu est ce qui s’écrit', async () => {
     const s = await magasin(passer(avec(regles)));
@@ -280,7 +313,7 @@ describe('[niveau 4] #1052 · 5. le retrait, et le rang', () => {
   });
 });
 
-describe('[niveau 4] #1052 · 6. les gestes, par la ligne de commande', () => {
+describe('[niveau 2] #1052 · 6. les gestes, par la ligne de commande', () => {
   it('action-groupee --nommer : le libellé et l’état dans la même écriture, l’avant et l’après d’abord', async () => {
     const a = await atelier();
     const avant = a.octets();
@@ -325,7 +358,7 @@ describe('[niveau 4] #1052 · 6. les gestes, par la ligne de commande', () => {
     expect(await a.jouer('appliquer-choix', '--operations', un, '--automatisme', 'avec')).toMatchObject({ code: 1, erreur: expect.stringContaining('ne se garde pas en automatisme') });
   });
 
-  it('écrit exactement ce qui a été montré, ou rien si les données ont changé', async () => {
+  it('[niveau 0] écrit exactement ce qui a été montré, ou rien si les données ont changé', async () => {
     const s = await magasin();
     const demande = { operationIds: [ID], action: { userLabel: 'Épicerie' }, withAutomation: false };
     const vu = applyToOperations(s.load(), demande);
@@ -347,7 +380,7 @@ describe('[niveau 4] #1052 · 6. les gestes, par la ligne de commande', () => {
   });
 });
 
-describe('[niveau 4] #1052 · 7. ce qui se lit', () => {
+describe('[niveau 2] #1052 · 7. ce qui se lit', () => {
   it('l’automatisme dit son libellé, et compte l’opération qui le porte, non celle que l’utilisateur a nommée', () => {
     const lire = (l: Ledger) => readAutomations(l).find((r) => r.automation.id === 'auto-nomme')!;
     const regles = [nomme('auto-nomme', 'a', 'Pharmacie', 'PHARMACIE')];
@@ -360,7 +393,7 @@ describe('[niveau 4] #1052 · 7. ce qui se lit', () => {
   });
 });
 
-describe('[niveau 4] #1052 · 8. la synchronisation', () => {
+describe('[niveau 1] #1052 · 8. la synchronisation', () => {
   it('deux instances ont les mêmes libellés après un passage, et celui donné à la main sur l’une reste sur l’autre', async () => {
     const [ici, la] = [await relie({ sqlJs: SQL }), await relie({ sqlJs: SQL })];
     await magasin(avec([nomme('auto-nomme', 'a', 'Pharmacie', 'PHARMACIE')]), ici);
