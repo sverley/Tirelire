@@ -88,8 +88,10 @@ describe.each([
     expect(ecarts(virements.filter((v) => v['kind'] === 'betweenAccounts'))).toEqual(ecarts(t.otherGaps));
     expect(bloc('oneOffTransfers').missing.map((m: Doc) => m.accountId)).toEqual(enterBalance.map((x: Doc) => x.accountId ?? x));
 
-    const retenu = new Map(plan.lines.map((l: Doc) => [l.needId, l.held]));
-    for (const d of bloc('upcomingDueDates').values.dueDates) expect(d.held, d.name).toBe(retenu.get(d.needId));
+    // Le retenu et le manque de chaque échéance sont ceux de la lecture situation, à la date de lecture (#1043).
+    expect(bloc('upcomingDueDates').values.dueDates.length).toBeGreaterThan(0);
+    expect(bloc('upcomingDueDates').values.dueDates).toEqual(lectures['situation']!['dueDates']);
+    expect(bloc('upcomingDueDates').figure).toEqual(lectures['situation']!['figures'].dueDates);
   });
   it('« Ce que disent les comptes » : le Bilan sur la durée, « Où j’en suis » et les alertes', () => {
     const { summary, rows, toClassify } = lectures['bilan']!;

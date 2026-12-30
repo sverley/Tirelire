@@ -51,6 +51,7 @@ Le Bilan accueille le suivi : il compare le prévu au réel et propose les ajust
    le lit à part du coussin, de la marge et de l'épargne (D98,
    #756, #757).
    Il montre aussi l'avancement des objectifs, par la même lecture que le rapport (#475).
+   Il montre aussi ce que chaque échéance retient face à son montant et ce qui lui manquera, par la même lecture que le rapport (#1043).
 4. Le **rapport** (glossaire, D101) reprend ce que le Plan, le suivi et le Bilan lisent déjà, dans l'ordre et sur
    le périmètre d'un modèle. Il ne calcule rien d'eux une seconde fois et n'écrit rien (#628). Il sépare ce qui se constate, ce qui est à faire et ce qui est à ajuster (D101). Une liste
    longue s'y replie sous son nombre et son total, et les virements à confirmer s'y réunissent par couple de comptes (D110). La ligne de
