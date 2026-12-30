@@ -3,24 +3,14 @@
  * séries (D95) se lisent réunies, le groupe propose son automatisme, et elles se classent d'un geste.
  * Les lectures n'écrivent rien (I10) et ne s'enregistrent pas : un groupe se recalcule (D89).
  */
-import { alive, sourceCategoryText, type Automation, type AutomationSelection, type Cents, type Id, type ISODate, type Ledger, type Operation } from './model.js';
+import { alive, sourceCategoryText, type Cents, type Id, type ISODate, type Ledger, type Operation } from './model.js';
 import { operationListOrder } from './alertes.js';
-import { applyAutomations, applyBulkAction, bottomRank } from './automations.js';
 import { counterpartGroups } from './flux-depuis-operations.js';
-import { decidedCategories, partsByOperation, proposedSelection, type AutomationProposalOperation } from './automatismes-proposes.js';
+import { decidedCategories, partsByOperation, type AutomationProposalOperation } from './automatismes-proposes.js';
 import { lectureUnie } from './copies.js';
-import { uuidv7 } from './ids.js';
-import { applyPatchToLedger } from './matching.js';
-import { classementsChanges, type OperationReclassee } from './reclassement.js';
-import { selectionEnClair } from './selection-en-clair.js';
-import { categoryTirelire, sourceCategoryProposal, writeEcriture, type Ecriture, type Refused } from './ecran-operations.js';
+import { actAndKeep, gatheringAutomation, PROPOSAL_CHANGED, shownAction, type AppliedAction, type GroupAutomation } from './operations-designees.js';
+import { categoryTirelire, sourceCategoryProposal, writeEcriture, type Refused } from './ecran-operations.js';
 import type { LedgerStore } from './store.js';
-
-/** L'automatisme qu'un groupe propose : sa sélection, et la même en clair. */
-export interface GroupAutomation {
-  selection: AutomationSelection;
-  says: string;
-}
 
 /** Ce qui désigne un groupe, le nomme, et ce qu'il propose. */
 export interface SimilarGroupIdentity {
@@ -85,13 +75,10 @@ function untreated(ledger: Ledger): Operation[] {
     .sort(operationListOrder);
 }
 
-/** L'automatisme que le groupe propose : celui d'un automatisme proposé (D99), dit en clair ; `null` s'il n'en propose pas. */
+/** L'automatisme que le groupe propose : celui qui réunit toutes ses opérations (D99) ; `null` s'il n'en propose pas. */
 function automationOf(ledger: Ledger, group: Group): GroupAutomation | null {
-  const selection = proposedSelection(lectureUnie(ledger), group.operations)?.selection;
-  if (!selection) return null;
-  const read = selectionEnClair(selection, ledger.accounts);
-  // Un motif qui ne se dit pas en clair ne se propose pas.
-  return read.regex ? null : { selection, says: read.text };
+  const g = gatheringAutomation(lectureUnie(ledger), group.operations);
+  return g.ok ? g.automation : null;
 }
 
 const identity = (ledger: Ledger, g: Group): SimilarGroupIdentity => ({ key: g.key, accountId: g.accountId, sense: g.sense, counterpart: g.counterpart, automation: automationOf(ledger, g) });
@@ -175,23 +162,16 @@ export interface GroupClassificationRequest {
   withAutomation: boolean;
 }
 
-/** Ce que le geste montre avant d'écrire, et ce qu'il écrit. */
-export interface GroupClassification {
+/** Ce que le geste montre avant d'écrire, et ce qu'il écrit ; les retirées qui changent sont dans `others`. */
+export interface GroupClassification extends AppliedAction {
   ok: true;
-  /** Les opérations qu'il classe, avant et après. */
-  classified: OperationReclassee[];
-  /** L'automatisme qu'il enregistre ; `null` sans lui. */
-  automation: (GroupAutomation & { rule: Automation }) | null;
-  /** Les autres opérations qui changent, les retirées comprises, avant et après. */
-  others: OperationReclassee[];
-  ecriture: Ecriture;
 }
 
 /**
  * Classer un groupe d'un geste (#989, point 4), sans rien écrire : les non traitées du groupe, moins les
  * retirées, reçoivent ce que l'action groupée leur écrirait avec cette catégorie et « Verrouiller » (D26,
  * D32). Avec l'automatisme, celui du groupe s'enregistre au dernier rang, classe sans verrouiller, et les
- * automatismes se rejouent. L'écriture porte tout, ou rien.
+ * automatismes se rejouent. L'écriture porte tout, ou rien. C'est le geste d'opérations désignées (`actAndKeep`, #1023).
  */
 export function classifySimilarGroup(ledger: Ledger, request: GroupClassificationRequest): GroupClassification | Refused {
   const refuse = (message: string): Refused => ({ ok: false, message });
@@ -208,45 +188,8 @@ export function classifySimilarGroup(ledger: Ledger, request: GroupClassificatio
   const targets = todo.filter((o) => !excluded.has(o.id)).map((o) => o.id);
   if (!automation && !targets.length) return refuse('Il ne reste aucune opération à classer.');
 
-  let ecriture: Ecriture = applyBulkAction(ledger, targets, { categoryId: request.categoryId, state: 'lock' });
-  let rule: Automation | undefined;
-  if (automation) {
-    rule = { id: uuidv7(), selection: automation.selection, action: { categoryId: request.categoryId, state: 'reconcile' }, rank: bottomRank(ledger) };
-    const classed = applyPatchToLedger(ledger, ecriture);
-    const replay = applyAutomations({ ...classed, automations: [...classed.automations, rule] });
-    ecriture = suiteDe(ecriture, replay, rule);
-  }
-  const changes = classementsChanges(ledger, applyPatchToLedger(ledger, ecriture));
-  const chosen = new Set(targets);
-  return {
-    ok: true,
-    classified: changes.filter((c) => chosen.has(c.operationId)),
-    automation: automation && rule ? { ...automation, rule } : null,
-    others: changes.filter((c) => !chosen.has(c.operationId)),
-    ecriture,
-  };
+  return { ok: true, ...actAndKeep(ledger, targets, { categoryId: request.categoryId, state: 'lock' }, automation) };
 }
-
-/** Le classement du groupe, puis le rejeu des automatismes, en une écriture : la dernière version de chaque ligne. */
-function suiteDe(first: Ecriture, then: Ecriture, rule: Automation): Ecriture {
-  const last = <T extends { id: Id }>(a: T[], b: T[]) => [...new Map([...a, ...b].map((r) => [r.id, r])).values()];
-  const removed = new Set([...(first.removedSubOperations ?? []), ...(then.removedSubOperations ?? [])]);
-  // Une part que le rejeu repose n'est pas à retirer ; une part qu'il retire ne se pose pas.
-  for (const s of then.subOperations) removed.delete(s.id);
-  const posed = last(first.subOperations, then.subOperations).filter((s) => !removed.has(s.id));
-  const protegees = [...new Set([...(first.protegees ?? []), ...(then.protegees ?? [])])];
-  return {
-    operations: last(first.operations, then.operations),
-    subOperations: posed,
-    removedSubOperations: [...removed],
-    automations: [rule],
-    ...(first.distinctPairs || then.distinctPairs ? { distinctPairs: last(first.distinctPairs ?? [], then.distinctPairs ?? []) } : {}),
-    ...(protegees.length ? { protegees } : {}),
-  };
-}
-
-/** Ce que le geste montre, sans les identifiants neufs qu'un nouveau calcul tire. */
-const shown = (c: GroupClassification) => JSON.stringify([c.classified, c.others, c.automation && [c.automation.says, c.automation.rule.selection, c.automation.rule.action]]);
 
 /**
  * Valider le geste montré : écrit exactement cela, en une écriture, ou rien si les données ont changé depuis
@@ -255,7 +198,7 @@ const shown = (c: GroupClassification) => JSON.stringify([c.classified, c.others
 export function validateGroupClassification(store: LedgerStore, request: GroupClassificationRequest, seen: GroupClassification): GroupClassification | Refused {
   const now = classifySimilarGroup(store.load(), request);
   if (!now.ok) return now;
-  if (shown(now) !== shown(seen)) return { ok: false, message: 'Les données ont changé depuis la proposition : rien n’est écrit, faites une nouvelle proposition.' };
+  if (shownAction(now) !== shownAction(seen)) return PROPOSAL_CHANGED;
   writeEcriture(store, now.ecriture);
   return now;
 }
