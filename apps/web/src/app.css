@@ -354,6 +354,9 @@ details.explication > p { margin: 0 0 8px; }
 @media (max-width: 640px) {
   .card.liste-operations { padding-inline: 10px; }
   .liste-operations .row[data-operation] > label.cocher { margin-left: -6px; }
+  /* Les lignes sous le libellé, en plus petit et plus serré : la hauteur tient aussi avec une police large. */
+  .liste-operations .row[data-operation] > button.label { line-height: 1.3; }
+  .liste-operations .row[data-operation] > button.label > .sub { font-size: 12px; }
 }
 .libelle-entier { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
 /* Des opérations semblables, au panneau d'un groupe (#990) et à celui d'une opération (#991) : la ligne entière et le libellé d'un membre sont des cibles de 44 px (C9). */
