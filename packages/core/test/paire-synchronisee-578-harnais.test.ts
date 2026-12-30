@@ -11,8 +11,6 @@
 import { describe, expect, it } from 'vitest';
 import initSqlJs from 'sql.js';
 import {
-  FORMAT_VERSION,
-  FormatRefused,
   LEDGER_KEYS,
   LedgerStore,
   PROCESS_ALERT_CODES,
@@ -443,14 +441,14 @@ describe('[niveau 1] #578 · 10 et 11. le format', () => {
       await expect(LedgerStore.create({ sqlJs: SQL, bytes: octets, verifier: true }), cas).rejects.toThrow(/distinct_pairs/);
     }
   });
-  it('un fichier de la version précédente est refusé en le disant ; sans la table, il s’ouvre sans paire', async () => {
+  it('un fichier du format 16, qu’aucune conversion ne reprend (D30), est refusé en le disant ; sans la table, il s’ouvre sans paire', async () => {
     const s = await exemple();
     const db = new SQL.Database(s.export());
     db.run('DROP TABLE distinct_pairs');
     const sans = await LedgerStore.create({ sqlJs: SQL, bytes: db.export(), verifier: true });
     expect(sans.load().distinctPairs).toEqual([]);
     const vieux = new SQL.Database(s.export());
-    vieux.run(`UPDATE meta SET value = '${FORMAT_VERSION - 1}' WHERE key = 'format_version'`);
-    await expect(LedgerStore.create({ sqlJs: SQL, bytes: vieux.export(), verifier: true })).rejects.toThrow(FormatRefused);
+    vieux.run(`UPDATE meta SET value = '16' WHERE key IN ('format_version', 'format_min')`);
+    await expect(LedgerStore.create({ sqlJs: SQL, bytes: vieux.export(), verifier: true })).rejects.toThrow(/version antérieure de Tirelire/);
   });
 });
