@@ -359,6 +359,7 @@ import {
   withOrderAllocation,
   type AllocationLine,
   type AutomationAction,
+  type AutomationEditRequest,
   type AutomationSelection,
   type Ecriture,
   type Id,
@@ -733,6 +734,9 @@ import {
   removeAutomation,
   readAutomations,
   moveAutomation,
+  editAutomation,
+  validateAutomationEdit,
+  automationsClassifying,
   readTirelireProposals,
   keepTirelireProposal,
   readArbitration,
@@ -2743,6 +2747,14 @@ const ACTIONS: readonly Argument[] = [
   { forme: '--nommer <texte>', dit: 'le libellé de l’utilisateur à leur donner, à côté de celui de la banque, comme libeller' },
   { forme: '--etat lock|reconcile|none|unlock', dit: '« Verrouiller », « Classer automatiquement », « Ne rien faire », « Déverrouiller » ; lock par défaut, comme l’écran' },
 ];
+/** Celles d'un automatisme qu'on modifie (#1013) : sans elles, il garde les siennes. */
+const ACTIONS_MODIFIEES: readonly Argument[] = [
+  { forme: '--categorie <id>', dit: 'la catégorie à poser' },
+  { forme: '--tirelire <id>', dit: 'la tirelire à poser' },
+  { forme: '--ponctuelle oui|non', dit: '« Dépense ponctuelle », ou non' },
+  { forme: '--nommer <texte>', dit: 'le libellé de l’utilisateur à donner aux opérations importées, à côté de celui de la banque' },
+  { forme: '--etat lock|reconcile|none|unlock', dit: '« Verrouiller », « Classer automatiquement », « Ne rien faire », « Déverrouiller »' },
+];
 const OPTIONS_ACTIONS = ['--categorie', '--tirelire', '--ponctuelle', '--nommer', '--etat'] as const;
 
 function listeIds(lu: Lu, option: string): string[] | undefined {
@@ -3040,6 +3052,35 @@ function actionDemandee(ledger: Ledger, lu: Lu): AutomationAction {
   const oneOff = ouiNon(lu, '--ponctuelle');
   const userLabel = lu.options.get('--nommer');
   return { ...(categoryId ? { categoryId } : {}), ...(tirelireId ? { tirelireId } : {}), ...(oneOff !== undefined ? { oneOff } : {}), ...(userLabel !== undefined ? { userLabel } : {}), state: parmi(lu, '--etat', ['lock', 'reconcile', 'none', 'unlock'] as const) ?? 'lock' };
+}
+
+/**
+ * Ce que les options demandent d'un automatisme (#1013), lues comme celles de la commande automatisme : ce qui est donné remplace ce
+ * qu'il porte, une valeur vide l'ôte, le reste demeure.
+ */
+function modificationDemandee(ledger: Ledger, lu: Lu, automationId: Id): AutomationEditRequest {
+  if (lu.options.has('--regex') && !lu.options.get('--libelle')) throw new MalAppelee('--regex dit comment lire --libelle : donnez les deux.');
+  vivants(ledger, lu, { '--compte': 'compte' });
+  const remplies = { ...lu, options: new Map([...lu.options].filter(([o, v]) => v !== '' || o === '--regex')) };
+  const de = alive(ledger.automations).find((a) => a.id === automationId);
+  // Des parts n'ont ni catégorie ni tirelire à côté d'elles : seules celles que la commande donne se demandent, et se refusent.
+  const { allocation, userLabel: _garde, categoryId, tirelireId, ...reste } = de?.action ?? {};
+  const selection = remplacer(de?.selection ?? {}, searchSelection(champsRecherche(remplies)), lu, { '--libelle': 'labelPattern', '--compte': 'accountId', '--montant-min': 'amountMin', '--montant-max': 'amountMax', '--du': 'dateFrom', '--au': 'dateTo' });
+  const porte: AutomationAction = { ...reste, ...(allocation ? {} : { ...(categoryId ? { categoryId } : {}), ...(tirelireId ? { tirelireId } : {}) }) };
+  const action = remplacer(porte, actionDemandee(ledger, remplies), lu, { '--categorie': 'categoryId', '--tirelire': 'tirelireId', '--ponctuelle': 'oneOff', '--etat': 'state' });
+  const userLabel = lu.options.get('--nommer');
+  return { automationId, selection, action: { ...action, ...(userLabel === undefined ? {} : { userLabel }) }, name: lu.options.get('--nom') ?? de?.name ?? '' };
+}
+
+/** `de`, où chaque option donnée remplace le champ qu'elle nomme par celui de `par`, ou l'ôte s'il n'y est pas. */
+function remplacer<T extends object>(de: T, par: T, lu: Lu, champs: Readonly<Record<string, keyof T>>): T {
+  const r = { ...de };
+  for (const [option, champ] of Object.entries(champs)) {
+    if (!lu.options.has(option)) continue;
+    delete r[champ];
+    if (par[champ] !== undefined) r[champ] = par[champ];
+  }
+  return r;
 }
 
 /** Une commande d'Opérations qui écrit : elle lit le fichier ouvert, fait le geste, et nomme ce qu'elle rend. */
@@ -4897,7 +4938,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operation',
     portee: { dit: 'Une opération en détail : sa ventilation, son rapprochement, et ce que l’application propose pour la classer' },
     rend:
-      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs, dont, pour une opération renommée, son libellé de la banque (« bankLabel », #1026) à côté de celui que l’utilisateur lui a donné (« label ») ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées, telles que les soldes les lisent ; « transferRepartition », pour une ligne d’un virement dont l’autre ligne est importée aussi, la répartition du virement, la même pour ses deux lignes (#857), null sinon : « parts », ce qu’elle donne à chaque tirelire, dans le signe de cette ligne ; « carrierId », la ligne qui la porte, absente si le virement est non affecté ; « uncountedTirelireIds », les tirelires que cette ligne porte ou qu’un automatisme lui donne, et qui ne comptent pas ; « note », ce que l’écran en dit — quand l’autre ligne la porte, « levels » montre au premier niveau ses parts, dans le signe de cette ligne, sans identifiant (« subOperationId » nul), et les ventiler ici corrige la répartition du virement — ; « transferRepartitionDoubt », quand chaque ligne a la sienne, différente et décidée, les deux (« sides »), celle que les calculs retiennent en attendant (« keptId »), null sinon ; elle se tranche par garder-repartition ; « resumption », ce dont elle est rapprochée — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la rapproche, et compte à sa place ; « matchProposals », les rapprochements proposés ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « transferSplit », la répartition proposée d’un virement dont le montant n’est pas celui de l’ordre, entre les tirelires de son compte (#817), null si aucune : « parts », pour chaque tirelire, sa part (« amount »), ce qui y comble un manque (« filled »), ce qui y est une avance sur les mois suivants (« advance », qui ne fait pas grossir la tirelire) et ce qui lui manque encore (« missing ») — sur un compte au solde inconnu, « unknownBalanceNote » dit ce que la proposition ne sait pas : seuls les virements prévus et non reçus y comptent comme un retard, « advance » est ce qui vient en plus, sans dire si c’est une avance, et il manque au moins « missing » ; sur un compte clos après le virement, « closedAccount » est vrai, et ni surplus ni manque ne se disent : « advance » et « missing » sont nuls — ; « unallocated », ce qui reste non affecté, dont « forCharges » pour les charges fixes du compte ; « occurrences », celles que le virement couvre, chacune avec sa « key » — rapprochée (« resumed ») ou dite « N’aura pas lieu » (« hidden ») — ; « oneOff », si l’opération serait marquée ponctuelle ; elle se valide par repartir-virement, ou se refuse par laisser-non-affecte ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Rapprocher d’une opération prévue » ; « offeredFlows », les flux et les occurrences dont elle peut être rapprochée — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies dont elle peut être rapprochée ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « proposedCategory », la catégorie que le panneau d’une opération sans ventilation propose (#992), avec la tirelire qu’elle propose, et d’où elle vient (« from ») : classified, d’après les opérations semblables classées à la main, « count » celles qui la portent, à défaut bank, d’après la catégorie de la banque ; null si rien ne se propose ; elle s’accepte de même ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578). Ce sont des propositions : rien ne se choisit d’office.',
+      'ce que l’écran Opérations montre d’une opération, sur sa ligne et ouverte : « operation », ses champs, dont, pour une opération renommée, son libellé de la banque (« bankLabel », #1026) à côté de celui que l’utilisateur lui a donné (« label ») ; « levels », sa division à chaque niveau — le niveau de l’opération (« levelId » nul) et celui de chaque sous-opération divisée —, avec le montant du niveau (« amount »), ce qui vaut pour lui, pris des niveaux qui le contiennent (« inherited »), et chaque part, sa forme (« share »), son montant, sa catégorie, sa tirelire ; « countedLines », ses lignes comptées, telles que les soldes les lisent ; « transferRepartition », pour une ligne d’un virement dont l’autre ligne est importée aussi, la répartition du virement, la même pour ses deux lignes (#857), null sinon : « parts », ce qu’elle donne à chaque tirelire, dans le signe de cette ligne ; « carrierId », la ligne qui la porte, absente si le virement est non affecté ; « uncountedTirelireIds », les tirelires que cette ligne porte ou qu’un automatisme lui donne, et qui ne comptent pas ; « note », ce que l’écran en dit — quand l’autre ligne la porte, « levels » montre au premier niveau ses parts, dans le signe de cette ligne, sans identifiant (« subOperationId » nul), et les ventiler ici corrige la répartition du virement — ; « transferRepartitionDoubt », quand chaque ligne a la sienne, différente et décidée, les deux (« sides »), celle que les calculs retiennent en attendant (« keptId »), null sinon ; elle se tranche par garder-repartition ; « resumption », ce dont elle est rapprochée — une occurrence d’un flux, une saisie, ou la même opération importée d’une autre source (#577) —, avec l’écart (« gap ») ; « resumedBy », l’opération qui la rapproche, et compte à sa place ; « matchProposals », les rapprochements proposés ; « transferPairs », les paires de virement interne qu’elle peut former ; « samePair », l’opération qui est peut-être la même, importée d’une autre source (#578) : les deux (« operations », avec le classement de chacune), celle qui rapprocherait l’autre et compterait à sa place (« headId »), s’il faut choisir le classement gardé (« choice »), et si elle s’accepte avec les autres évidentes d’un seul geste (« obvious »), null si aucune ; en attendant la réponse, les deux comptent ; « distinctPairs », les opérations dites différentes d’elle ; « transferToOrder », l’ordre permanent qu’elle peut devenir, et « olderTransfers », les virements plus anciens vers le même compte qui se proposent aussi ; « transferSplit », la répartition proposée d’un virement dont le montant n’est pas celui de l’ordre, entre les tirelires de son compte (#817), null si aucune : « parts », pour chaque tirelire, sa part (« amount »), ce qui y comble un manque (« filled »), ce qui y est une avance sur les mois suivants (« advance », qui ne fait pas grossir la tirelire) et ce qui lui manque encore (« missing ») — sur un compte au solde inconnu, « unknownBalanceNote » dit ce que la proposition ne sait pas : seuls les virements prévus et non reçus y comptent comme un retard, « advance » est ce qui vient en plus, sans dire si c’est une avance, et il manque au moins « missing » ; sur un compte clos après le virement, « closedAccount » est vrai, et ni surplus ni manque ne se disent : « advance » et « missing » sont nuls — ; « unallocated », ce qui reste non affecté, dont « forCharges » pour les charges fixes du compte ; « occurrences », celles que le virement couvre, chacune avec sa « key » — rapprochée (« resumed ») ou dite « N’aura pas lieu » (« hidden ») — ; « oneOff », si l’opération serait marquée ponctuelle ; elle se valide par repartir-virement, ou se refuse par laisser-non-affecte ; « flowProposal », le flux prévu qu’elle propose ; « offersOccurrence », si sa ligne porte « Rapprocher d’une opération prévue » ; « offeredFlows », les flux et les occurrences dont elle peut être rapprochée — d’un revenu saisonnier, sa saison, une fois (« season » : son premier et son dernier jour, et ses mois, « label »), que désigne sa « date » (#626) — ; « entryCandidates », les saisies dont elle peut être rapprochée ; « suggestedPattern », le motif proposé pour un automatisme ; « sourceCategory », la catégorie de la banque (« text »), et la catégorie de l’application qu’elle propose (« proposal » : « categoryId », et la tirelire que cette catégorie propose), null si aucune ; elle s’accepte par la commande ventiler, en une part variable de cette catégorie et de cette tirelire (#487) ; « proposedCategory », la catégorie que le panneau d’une opération sans ventilation propose (#992), avec la tirelire qu’elle propose, et d’où elle vient (« from ») : classified, d’après les opérations semblables classées à la main, « count » celles qui la portent, à défaut bank, d’après la catégorie de la banque ; null si rien ne se propose ; elle s’accepte de même ; « doubles », les doubles rapprochements dont elle est — « crossed », des opérations qui se rapprochent l’une l’autre, et celle qui compte jusqu’au choix (« countedId », #578) ; « classifiedBy », les automatismes qui la classent ou lui donnent le libellé qu’elle porte, du plus petit rang au plus grand (#1013), chacun avec « automationId », « rank » et « title » — ceux dont la liste de la commande automatismes la nomme —, vide pour une opération non traitée, verrouillée, ou classée autrement ; il se modifie par modifier-automatisme. Ce sont des propositions : rien ne se choisit d’office.',
     arguments: [...SOURCE, DATE, OPERATION],
     sorties: { ...SORTIES_LECTURE, 1: 'le fichier est refusé (le verdict de verifier-fichier), ou l’opération est inconnue : le dit, sur la sortie d’erreur' },
     fait: [
@@ -4925,6 +4966,7 @@ export const COMMANDES: readonly Commande[] = [
       recognizedCategory,
       doublesRapprochements,
       distinctOperationsOf,
+      automationsClassifying,
     ],
     lancer: lecture(['--operation'], ({ ledger }, lu, today) => {
       const op = operationVivante(ledger, requis(lu, '--operation', 'l’opération'));
@@ -4968,6 +5010,7 @@ export const COMMANDES: readonly Commande[] = [
         doubles: doublesRapprochements(ledger)
           .filter((d) => d.operations.some((o) => o.id === op.id))
           .map((d) => ({ ...(d.occurrence ? { flowId: d.occurrence.flowId, date: d.occurrence.date } : {}), ...(d.entry ? { entry: operationRendue(d.entry) } : {}), ...(d.crossed ? { crossed: d.crossed } : {}), operations: d.operations.map(operationRendue) })),
+        classifiedBy: automationsClassifying(ledger, op.id),
       };
     }),
   },
@@ -5497,7 +5540,7 @@ export const COMMANDES: readonly Commande[] = [
       'le geste « Enregistrer comme automatisme » (D23, D39) : la recherche et les actions deviennent un automatisme, au premier rang, avec son nom s’il est donné, qui s’applique aussitôt, et aux opérations qui viendront. Avec --nommer, il donne aussi ce libellé aux opérations importées non verrouillées qu’il retient (#1052) : un libellé donné à la main reste, et un automatisme de plus petit rang l’emporte. « automation » : l’automatisme ; « touched » : le nombre d’opérations qu’il change, classées ou seulement renommées, celui que l’écran affiche ; « preview » : chaque opération qui change, son état avant et après, et, si son libellé change, « relabel » : celui de la banque (« bankLabel »), et le libellé montré avant et après. Un libellé vide ou de plusieurs lignes : refusé. Sans critère de recherche : refusé avec le message de l’écran. Il ne porte jamais de rapprochement (D24).',
     arguments: [FICHIER_ECRIT, ...CRITERES, ...ACTIONS, { forme: '--nom <nom>', dit: 'le nom de l’automatisme' }, VALIDER],
     sorties: SORTIES_ECRITURE,
-    fait: [verifierFichier, LedgerStore, searchSelection, automationFromSearch, coeur.readUserLabel, previewAutomations, applyAutomations, coeur.relabelOf, topRank, writeEcriture],
+    fait: [verifierFichier, LedgerStore, searchSelection, automationFromSearch, coeur.readAutomationContent, coeur.readUserLabel, previewAutomations, applyAutomations, coeur.relabelOf, topRank, writeEcriture],
     ecrit: { essai: async (dossier) => (await fichierEssai(dossier), ['--libelle', 'Essai']) },
     lancer: geste(
       [...OPTIONS_CRITERES, ...OPTIONS_ACTIONS, '--nom'],
@@ -9506,6 +9549,27 @@ export const COMMANDES: readonly Commande[] = [
       if (!r.message) ecrire(store, r.ecriture, 'L’automatisme est déjà à ce rang.');
       return { automation: { automationId: id, title: r.title, from: r.from, to: r.to }, ...(r.message ? { message: r.message } : {}), count: r.changes.length, preview: r.changes };
     }),
+  },
+  {
+    nom: 'modifier-automatisme',
+    portee: { dit: 'Modifie ce qu’un automatisme retient, ce qu’il pose ou son nom, et rejoue les automatismes' },
+    rend:
+      'le geste « Enregistrer les modifications » de « Modifier », à l’écran « Automatismes » (#1013) : ce que la commande donne remplace ce que l’automatisme portait, critère par critère et action par action ; ce qu’elle ne donne pas reste, et une valeur vide — --compte "", --categorie "", --nom "" — l’ôte. Les options se lisent comme celles de la commande automatisme ; --regex va avec --libelle. Il garde son identifiant, son rang, ses dates de validité, et le libellé qu’il donne si --nommer n’en donne pas un autre : une opération non verrouillée qui porte l’ancien prend alors le nouveau, un libellé donné à la main reste (#1052). Une ventilation en parts est gardée telle quelle, et refuse une catégorie ou une tirelire. Les automatismes se rejouent, d’un seul tenant : une opération que plus aucun ne classe reprend ce que sa source lui donne (D33) ; une opération verrouillée ne change pas (D22). « automation » : l’automatisme modifié ; « title » et « selection », son titre à l’écran et ce qu’il retient, en clair ; « count » : le nombre d’opérations qui changent, 0 compris — l’automatisme s’écrit quand même — ; « preview » : l’aperçu de l’écran, chacune avec sa date, son libellé, son montant, et son classement avant et après, avec « relabel » si son libellé change. Rien ne diffère de l’automatisme enregistré : « message » le dit, et rien ne s’écrit. Un automatisme inconnu, plus aucun critère, un libellé vide ou de plusieurs lignes : refusé en le disant.',
+    arguments: [FICHIER_ECRIT, { forme: '--automatisme <id>', dit: 'l’automatisme, par son identifiant' }, ...CRITERES, ...ACTIONS_MODIFIEES, { forme: '--nom <nom>', dit: 'le nom de l’automatisme ; vide, il n’en a plus' }, VALIDER],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, searchSelection, editAutomation, validateAutomationEdit, coeur.readAutomationContent, coeur.readUserLabel, writeEcriture],
+    ecrit: { essai: async (dossier) => ['--automatisme', (await bilanEssai(dossier)).automatisme, '--nom', 'Courses modifiées'] },
+    lancer: geste(
+      ['--automatisme', ...OPTIONS_CRITERES, ...OPTIONS_ACTIONS, '--nom'],
+      ({ store, ledger, lu }) => {
+        const demande = modificationDemandee(ledger, lu, requis(lu, '--automatisme', 'l’automatisme'));
+        const vu = editAutomation(ledger, demande);
+        const r = vu.ok ? validateAutomationEdit(store, demande, vu) : vu;
+        if (!r.ok) throw new Arret(1, `${r.message} Rien n’a été écrit.`);
+        return { automation: r.automation, title: r.title, selection: r.selection, ...(r.message ? { message: r.message } : {}), count: r.changes.length, preview: r.changes };
+      },
+      ['--regex'],
+    ),
   },
 ];
 

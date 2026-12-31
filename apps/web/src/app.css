@@ -180,6 +180,9 @@ form.edit .titre-panneau { margin: 0; font-weight: 600; font-size: 15px; overflo
 form.edit.attached { margin-top: 0; border-top-left-radius: 0; border-top-right-radius: 0; border-left: 3px solid var(--accent); scroll-margin-top: 64px; scroll-margin-bottom: 76px; }
 .card.editing { margin-bottom: 0; border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
 .row.editing { border-bottom: 0; }
+.edit.modification, .classee-par { overflow-wrap: anywhere; }
+.classee-par { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.classee-par .btn { max-width: 100%; text-align: left; }
 form.edit .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 10px; }
 label.f { display: grid; gap: 3px; font-size: 13px; color: var(--ink-2); }
 label.f input, label.f select { padding: 7px 8px; border: 1px solid var(--line-strong); border-radius: 6px; background: var(--surface); color: var(--ink); width: 100%; min-height: 44px; }

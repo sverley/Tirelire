@@ -1095,6 +1095,8 @@ actions à appliquer à ce que la recherche retourne, on applique tout de suite 
 « Enregistrer » transforme le couple recherche + actions en automatisme. Créer un automatisme
 n'est donc jamais un geste à part : c'est garder une recherche qu'on vient de faire.
 
+Amendé le 30 décembre 2026 (#1013) : un automatisme enregistré se modifie par ce même écran. « Modifier », à l'écran Automatismes, ouvre la recherche remplie de sa sélection et de ses actions ; « Enregistrer les modifications » le remplace, à son identifiant et à son rang, après l'aperçu des opérations qui changent (D23, D33). « Nouvel automatisme » y ouvre la même recherche, vide. Le panneau d'une opération nomme les automatismes qui la classent et mène à eux ; il ne les compose pas (D97).
+
 ### D40 · L'assistant construit un budget, il ne configure pas des objets
 
 Le premier assistant reprenait les écrans de configuration étape par étape : créer un compte, puis

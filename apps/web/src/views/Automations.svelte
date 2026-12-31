@@ -1,16 +1,18 @@
 <script lang="ts">
   /*
    * Les automatismes, avec l'historique (#472, point 2, D96) : chaque automatisme en clair, avec les opérations
-   * qu'il classe et son rang (#1012), et le geste qui le supprime (#802). Le cœur lit et compose, l'écran
+   * qu'il classe et son rang (#1012), les gestes qui le modifient (#1013) et le suppriment (#802). Le cœur lit et compose, l'écran
    * affiche (D89) ; rien ne s'écrit avant validation (I10). Il ne liste que des automatismes : un flux n'en
    * est pas un (D24). Ceux que l'application propose viennent avant (#537).
    */
+  import { onMount } from 'svelte';
+  import { montrerLaCible } from '../lib/actions';
+  import ApercuReclassees from '../lib/ApercuReclassees.svelte';
   import { app } from '../lib/state.svelte';
   import AutomatismesProposes from '../lib/AutomatismesProposes.svelte';
-  import OperationsReclassees from '../lib/OperationsReclassees.svelte';
   import { enregistrerLesAutomatismes } from '../lib/fichierChiffre';
   import { money, shortDate } from '../lib/format';
-  import { moveAutomation, readAutomations, removeAutomation, todayISO, type Ledger, type OperationReclassee } from '@tirelire/core';
+  import { moveAutomation, readAutomations, removeAutomation, todayISO, type AutomationReading, type Ledger, type OperationReclassee } from '@tirelire/core';
 
   const automatismes = $derived(readAutomations($state.snapshot(app.ledger) as Ledger));
 
@@ -20,7 +22,6 @@
   let ouvertes = $state<Record<string, number>>({});
   /** Le panneau ouvert, un à la fois : un retrait (« × »), ou un rang demandé. Rien n'est écrit (I10). */
   let panneau = $state<{ id: string; rang?: number }>();
-  let vues = $state(TRANCHE);
   let refus = $state('');
   /** Ce que le geste changera, relu si les données changent pendant qu'on lit : ce qui s'écrit est ce qui se montre. */
   const retrait = $derived.by(() => {
@@ -32,7 +33,6 @@
 
   function ouvrir(id: string, rang?: number) {
     panneau = rang === undefined ? { id } : { id, rang };
-    vues = TRANCHE;
     refus = '';
   }
 
@@ -44,6 +44,23 @@
       refus = `Rien n’a été écrit, ${reste} : ${err instanceof Error ? err.message : String(err)}`;
     }
   }
+
+  /** « Modifier » (#1013) : la recherche de l'écran Opérations, le seul formulaire d'un automatisme (D39), s'ouvre remplie du sien. */
+  function modifier(a: AutomationReading) {
+    app.automatismeAModifier = { selection: a.automation.selection, action: a.automation.action, existant: a };
+    app.go('operations');
+  }
+
+  /** « Nouvel automatisme » : la même recherche, vide. */
+  function nouveau() {
+    app.automatismeAModifier = { selection: {}, action: {} };
+    app.go('operations');
+  }
+
+  /** L'automatisme que le panneau d'une opération a nommé, ou dont la modification s'annule : à l'écran, avec le focus. */
+  const demande = app.automatismeAMontrer;
+  app.automatismeAMontrer = undefined;
+  onMount(() => montrerLaCible('data-automatisme', demande));
 
   function basculer(id: string) {
     const { [id]: vu, ...autres } = ouvertes;
@@ -72,12 +89,7 @@
 </script>
 
 {#snippet apercu(operations: OperationReclassee[])}
-  {@const n = operations.length}
-  <p class="small">{n === 0 ? 'Aucune opération ne changera.' : n === 1 ? '1 opération changera :' : `${n} opérations changeront :`}</p>
-  <OperationsReclassees operations={operations.slice(0, vues)} ledger={app.ledger} />
-  {#if n > vues}
-    <div class="actions"><button class="btn small" type="button" onclick={() => (vues += TRANCHE)}>Afficher {Math.min(TRANCHE, n - vues)} de plus</button></div>
-  {/if}
+  <ApercuReclassees {operations} ledger={app.ledger} />
   {#if refus}<p class="err" role="alert">{refus}</p>{/if}
 {/snippet}
 
@@ -85,6 +97,7 @@
 <h1>Automatismes</h1>
 <AutomatismesProposes />
 <p class="muted small">Rejoués sur les opérations non verrouillées. Quand deux automatismes posent la même chose sur une opération, celui du haut de la liste (rang 1) l’emporte. On les crée depuis l’écran Opérations : on cherche, on ajoute des actions, on enregistre.</p>
+<div class="actions"><button class="btn" type="button" onclick={nouveau}>Nouvel automatisme</button></div>
 <div class="fichier">
   <p class="small">Le fichier des automatismes les porte tous, dans leur rang. Repris, il remplace tous les automatismes, après vous avoir montré ce qui change.</p>
   <div class="actions">
@@ -108,7 +121,7 @@
     {@const id = a.automation.id}
     {@const n = a.classified.length}
     {@const vuesDeLaListe = ouvertes[id]}
-    <div class="automatisme" data-automatisme={id}>
+    <div class="automatisme" data-automatisme={id} role="group" aria-label={a.title} tabindex="-1">
       <div class="row">
         <div class="label">
           <strong>{a.title}</strong>
@@ -120,6 +133,7 @@
         <button class="btn small danger" type="button" aria-label="Supprimer l’automatisme « {a.title} »" onclick={() => ouvrir(id)}>×</button>
       </div>
       <div class="actions nombres">
+        <button class="btn small" type="button" aria-label="Modifier l’automatisme « {a.title} »" onclick={() => modifier(a)}>Modifier</button>
         {#if n}
           <button class="btn small classees" type="button" aria-expanded={vuesDeLaListe !== undefined} onclick={() => basculer(id)}>{n} opération{s(n)} classée{s(n)}</button>
         {:else}

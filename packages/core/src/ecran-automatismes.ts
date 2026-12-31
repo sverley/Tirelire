@@ -1,16 +1,18 @@
 /**
- * L'écran Automatismes (#1012) : chaque automatisme dit en clair, avec les opérations qu'il classe, et le
- * geste qui change son rang (D23, D31). Une seule lecture pour l'écran et la ligne de commande (D89, I12) ;
+ * L'écran Automatismes (#1012) : chaque automatisme dit en clair, avec les opérations qu'il classe, et les
+ * gestes qui changent son rang (D23, D31) et le modifient (#1013). Une seule lecture pour l'écran et la ligne de commande (D89, I12) ;
  * rien ne s'écrit avant validation (I10).
  */
 import { actionAllocation, applyAutomations, automationApplies, automationsByRank, labelGivers, previewAutomations } from './automations.js';
 import { lectureUnie } from './copies.js';
-import type { Ecriture } from './ecran-operations.js';
+import { emptyEcriture, readAutomationContent, writeEcriture, type Ecriture, type Refused } from './ecran-operations.js';
+import { readLabelPattern } from './matching.js';
 import { formatCents } from './money.js';
-import { alive, isLocked, shownLabel, type AllocationLine, type Automation, type AutomationAction, type Category, type Cents, type Id, type ISODate, type Ledger, type Operation, type Tirelire } from './model.js';
+import { alive, isLocked, shownLabel, type AllocationLine, type Automation, type AutomationAction, type AutomationSelection, type Category, type Cents, type Id, type ISODate, type Ledger, type Operation, type Tirelire } from './model.js';
 import { clesDeRang } from './rang-automatismes.js';
 import { reclassements, type OperationReclassee } from './reclassement.js';
 import { selectionEnClair } from './selection-en-clair.js';
+import type { LedgerStore } from './store.js';
 
 /** Une opération que la liste d'un automatisme nomme. */
 export interface AutomationOperation {
@@ -83,17 +85,24 @@ export function automationEffect(ledger: Ledger, action: AutomationAction): stri
   return effectInWords(action, new Map(alive(ledger.categories).map((c) => [c.id, c])), new Map(alive(ledger.tirelires).map((t) => [t.id, t])));
 }
 
+/** Ce que des automatismes font d'une opération, par leurs places dans la liste. */
+interface Retained {
+  /** Ceux qui la retiennent et posent quelque chose. */
+  retaining: number[];
+  /** Ceux qui la classent. */
+  classifying: number[];
+  /** Celui dont vient son libellé, même si l'utilisateur l'a nommée autrement ; -1 si aucun. */
+  donor: number;
+}
+
 /**
- * Les automatismes vivants, du rang 1 au dernier, chacun en clair avec les opérations qu'il classe
- * aujourd'hui : de chaque chose posée — ventilation, marque ponctuelle, état —, seul l'automatisme du plus
- * petit rang qui la pose sur une opération la lui donne (D23). Celui qui donne un libellé compte de même l'opération qui le
- * porte, même s'il ne la classe pas (#1052) ; celle que l'utilisateur a nommée autrement n'y est pas.
+ * Ce que ces automatismes, du rang 1 au dernier, font de chaque opération du grand livre uni : de chaque chose posée —
+ * ventilation, marque ponctuelle, état —, seul celui du plus petit rang qui la pose la lui donne (D23) : il la classe. Celui
+ * qui donne un libellé la classe de même si elle le porte (#1052) ; l'utilisateur l'a nommée autrement, il n'y est pas.
+ * Aucun ne classe une opération verrouillée (D22). Un seul sens pour toutes les lectures (principe 13).
  */
-export function readAutomations(ledger: Ledger): AutomationReading[] {
-  const uni = lectureUnie(ledger);
-  const automations = automationsByRank(uni);
+function retention(ledger: Ledger, uni: Ledger, automations: Automation[]): (op: Operation) => Retained {
   const categories = new Map(alive(uni.categories).map((c) => [c.id, c]));
-  const tirelires = new Map(alive(uni.tirelires).map((t) => [t.id, t]));
   const poses = automations.map((a) => ({
     ventilation: !!actionAllocation(a.action, categories),
     oneOff: a.action.oneOff !== undefined,
@@ -101,27 +110,42 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
     label: a.action.userLabel !== undefined,
   }));
   const giver = labelGivers(ledger);
-  const classified: AutomationOperation[][] = automations.map(() => []);
-  const locked = automations.map(() => 0);
-  const overridden = automations.map(() => 0);
-  const operations = alive(uni.operations).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
-  for (const op of operations) {
+  return (op) => {
     const retaining = automations.flatMap((a, i) => {
       const p = poses[i]!;
       return (p.ventilation || p.oneOff || p.state || p.label) && automationApplies(a, op) ? [i] : [];
     });
-    if (isLocked(op)) {
-      for (const i of retaining) locked[i]!++;
-      continue;
-    }
+    if (isLocked(op)) return { retaining, classifying: [], donor: -1 };
     const winners = new Set([
       retaining.find((i) => poses[i]!.ventilation),
       retaining.find((i) => poses[i]!.oneOff),
       retaining.find((i) => poses[i]!.state),
     ]);
     const donor = automations.indexOf(giver(op)!);
+    return { retaining, classifying: retaining.filter((i) => winners.has(i) || (i === donor && shownLabel(op) === automations[i]!.action.userLabel)), donor };
+  };
+}
+
+/** Les automatismes vivants, du rang 1 au dernier, chacun en clair avec les opérations qu'il classe aujourd'hui (`retention`). */
+export function readAutomations(ledger: Ledger): AutomationReading[] {
+  const uni = lectureUnie(ledger);
+  const automations = automationsByRank(uni);
+  const categories = new Map(alive(uni.categories).map((c) => [c.id, c]));
+  const tirelires = new Map(alive(uni.tirelires).map((t) => [t.id, t]));
+  const retenue = retention(ledger, uni, automations);
+  const classified: AutomationOperation[][] = automations.map(() => []);
+  const locked = automations.map(() => 0);
+  const overridden = automations.map(() => 0);
+  const operations = alive(uni.operations).sort((a, b) => (a.date < b.date ? 1 : a.date > b.date ? -1 : a.id < b.id ? 1 : -1));
+  for (const op of operations) {
+    const { retaining, classifying, donor } = retenue(op);
+    if (isLocked(op)) {
+      for (const i of retaining) locked[i]!++;
+      continue;
+    }
+    const siens = new Set(classifying);
     for (const i of retaining) {
-      if (winners.has(i) || (i === donor && shownLabel(op) === automations[i]!.action.userLabel)) classified[i]!.push(listed(op));
+      if (siens.has(i)) classified[i]!.push(listed(op));
       else if (i !== donor) overridden[i]!++;
     }
   }
@@ -132,7 +156,7 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
       automation,
       rank: i + 1,
       ...(automation.name ? { name: automation.name } : {}),
-      title: automation.name || selection,
+      title: titleOf(automation, uni),
       selection,
       ...(validity ? { validity: `Valable ${validity}` } : {}),
       effect: effectInWords(automation.action, categories, tirelires),
@@ -141,6 +165,24 @@ export function readAutomations(ledger: Ledger): AutomationReading[] {
       overridden: overridden[i]!,
     };
   });
+}
+
+/** Un automatisme qui classe une opération, tel que son panneau le nomme. */
+export interface ClassifyingAutomation {
+  automationId: Id;
+  rank: number;
+  title: string;
+}
+
+const titleOf = (a: Automation, ledger: Ledger): string => a.name || selectionEnClair(a.selection, ledger.accounts).text;
+
+/** Les automatismes qui classent cette opération (#1013), du plus petit rang au plus grand : ceux dont la liste de `readAutomations` la nomme. */
+export function automationsClassifying(ledger: Ledger, operationId: Id): ClassifyingAutomation[] {
+  const uni = lectureUnie(ledger);
+  const op = alive(uni.operations).find((o) => o.id === operationId);
+  if (!op) return [];
+  const automations = automationsByRank(uni);
+  return retention(ledger, uni, automations)(op).classifying.map((i) => ({ automationId: automations[i]!.id, rank: i + 1, title: titleOf(automations[i]!, uni) }));
 }
 
 const listed = (o: Operation): AutomationOperation => ({ operationId: o.id, date: o.date, label: shownLabel(o), amount: o.amount });
@@ -209,7 +251,7 @@ export function moveAutomation(ledger: Ledger, id: Id, rank: number): Automation
   if (from < 0) return { ok: false, message: `Aucun automatisme n’a l’identifiant « ${id} ».` };
   if (!Number.isInteger(rank) || rank < 1 || rank > order.length) return { ok: false, message: `Le rang se choisit de 1 à ${order.length} : « ${rank} » n’y est pas.` };
   const automation = order[from]!;
-  const title = automation.name || selectionEnClair(automation.selection, ledger.accounts).text;
+  const title = titleOf(automation, ledger);
   const move = { ok: true as const, automation, title, from: from + 1, to: rank };
   if (from + 1 === rank) return { ...move, message: `Cet automatisme est déjà au rang ${rank}.`, changes: [], ecriture: { operations: [], subOperations: [] } };
   const wanted = order.filter((a) => a.id !== id);
@@ -222,4 +264,69 @@ export function moveAutomation(ledger: Ledger, id: Id, rank: number): Automation
     changes: reclassements(previewAutomations(after)),
     ecriture: { automations: written, ...applyAutomations(after) },
   };
+}
+
+/** Ce que « Modifier » demande d'un automatisme (#1013) : ce qu'il retiendra, ce qu'il posera, son nom. */
+export interface AutomationEditRequest {
+  automationId: Id;
+  selection: AutomationSelection;
+  /** Sans `userLabel`, le libellé qu'il donne est gardé (#1052) ; ses parts le sont toujours. */
+  action: Omit<AutomationAction, 'allocation'>;
+  name?: string;
+}
+
+export interface AutomationEdit {
+  ok: true;
+  previous: Automation;
+  automation: Automation;
+  /** Son titre à l'écran, une fois modifié. */
+  title: string;
+  /** Ce qu'il retiendra, en clair. */
+  selection: string;
+  /** Rien ne diffère de l'automatisme enregistré : le geste le dit, et n'écrit rien. */
+  message?: string;
+  /** Les opérations qui changent, avant et après, de la plus récente à la plus ancienne. */
+  changes: OperationReclassee[];
+  ecriture: Ecriture;
+}
+
+/** Ce qui se modifie d'un automatisme, pour dire s'il change : un état absent ne fait rien, comme « Ne rien faire » (D23), et un motif se lit sans ses blancs. */
+function editable({ selection, action, name }: Automation): string {
+  const trie = (o: object) => Object.entries(o).filter(([, v]) => v !== undefined).sort(([a], [b]) => (a < b ? -1 : 1));
+  return JSON.stringify([trie({ ...selection, labelPattern: readLabelPattern(selection.labelPattern) }), trie({ ...action, state: action.state ?? 'none' }), name || null]);
+}
+
+/**
+ * Modifie un automatisme (#1013) : l'aperçu, et l'écriture qui l'applique d'un seul tenant, l'automatisme et les opérations de
+ * l'aperçu, exactement telles (I10). Il garde son identifiant, son rang (D31), ses dates de validité, sa ventilation en parts et,
+ * si l'action n'en donne pas, son libellé. Une opération que plus aucun ne classe reprend ce que sa source lui donne (D33, #802).
+ */
+export function editAutomation(ledger: Ledger, request: AutomationEditRequest): AutomationEdit | Refused {
+  const previous = alive(ledger.automations).find((a) => a.id === request.automationId);
+  if (!previous) return { ok: false, message: `Aucun automatisme n’a l’identifiant « ${request.automationId} ».` };
+  const lu = readAutomationContent(request.selection, request.action, request.name);
+  if (!lu.ok) return lu;
+  const { selection, action, name } = lu.content;
+  const { categoryId, tirelireId, oneOff: _marque, state: _etat, ...gardee } = previous.action;
+  if (previous.action.allocation && (action.categoryId || action.tirelireId)) return { ok: false, message: 'Cet automatisme pose une ventilation en parts, qui ne se modifie pas ici : ni catégorie ni tirelire ne s’y ajoute.' };
+  const parts = previous.action.allocation ? { ...(categoryId ? { categoryId } : {}), ...(tirelireId ? { tirelireId } : {}) } : {};
+  const { name: _nom, ...reste } = previous;
+  const automation: Automation = { ...reste, ...(name ? { name } : {}), selection, action: { ...gardee, ...parts, ...action } };
+  const edit = { ok: true as const, previous, automation, title: titleOf(automation, ledger), selection: selectionEnClair(selection, ledger.accounts).text };
+  if (editable(automation) === editable(previous)) return { ...edit, automation: previous, message: 'Rien ne diffère de l’automatisme enregistré.', changes: [], ecriture: emptyEcriture() };
+  const after: Ledger = { ...ledger, automations: ledger.automations.map((a) => (a.id === previous.id ? automation : a)) };
+  return {
+    ...edit,
+    changes: reclassements(previewAutomations(after, undefined, ledger.automations)),
+    ecriture: { automations: [automation], ...applyAutomations(after, ledger.automations) },
+  };
+}
+
+/** Valider la modification montrée : écrit exactement cela, en une écriture, ou rien si les données ont changé et qu'elle ne ferait plus la même chose. */
+export function validateAutomationEdit(store: LedgerStore, request: AutomationEditRequest, seen: AutomationEdit): AutomationEdit | Refused {
+  const now = editAutomation(store.load(), request);
+  if (!now.ok) return now;
+  if (JSON.stringify(now) !== JSON.stringify(seen)) return { ok: false, message: 'Les données ont changé depuis l’aperçu : rien n’est écrit, relisez-le.' };
+  writeEcriture(store, now.ecriture);
+  return now;
 }

@@ -11,6 +11,7 @@
   import RepartitionsEnsemble from '../lib/RepartitionsEnsemble.svelte';
   import { texteRepartition } from '../lib/repartitionLue';
   import { montrerLaCible, revealed } from '../lib/actions';
+  import ApercuReclassees from '../lib/ApercuReclassees.svelte';
   import ApercuReprises from '../lib/ApercuReprises.svelte';
   import ApercuVirements from '../lib/ApercuVirements.svelte';
   import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
@@ -83,6 +84,11 @@
     resetOperation,
     bulkPreview as apercuGroupe,
     automationFromSearch,
+    automationsClassifying,
+    automationEffect,
+    selectionEnClair,
+    editAutomation,
+    type AutomationReading,
     olderTransfersToSameAccount,
     bulkOccurrenceRefusalMessage,
     flowTargetsRefusalMessage,
@@ -174,6 +180,14 @@
   let bulkState = $state<'lock' | 'reconcile' | 'none' | 'unlock'>('lock');
   let bulkOneOff = $state<'' | 'yes' | 'no'>('');
   let automationName = $state('');
+  /**
+   * L'automatisme enregistré que ce formulaire modifie (#1013), tel qu'il était à l'ouverture : tant qu'elle dure, un seul geste,
+   * celui qui le modifie. Une opération sélectionnée la masque sans l'abandonner ; quitter l'écran l'abandonne.
+   */
+  let modification = $state.raw<AutomationReading | undefined>(undefined);
+  let refusModification = $state('');
+  /** Les critères de la modification, gardés pendant qu'une sélection la masque : ce que l'on cherche alors n'y entre pas. */
+  let criteresMasques: typeof sel | undefined;
   let saved = $state('');
   /** Les gestes de rapprochement refusés par le cœur, avec leur raison (#481, point 1) : ce qui est déjà rapproché ne l'est pas deux fois. */
   let refus = $state<string[]>([]);
@@ -669,8 +683,11 @@
       if (atteinte && !selected.has(atteinte)) atteinte = undefined;
       if (!choisies.length) {
         if (panneauFlux && !bulkOpen) panneauFlux = undefined;
+        if (criteresMasques) sel = criteresMasques;
+        criteresMasques = undefined;
         return;
       }
+      if (modification) criteresMasques ??= { ...sel };
       bulkOpen = false;
       panneauFlux = undefined;
       saved = '';
@@ -922,15 +939,15 @@
    * retourne — `PanneauPlusieurs` a les siens, pour les opérations sélectionnées ; rien ne s'écrit avant « Appliquer » (I10).
    * Sans critère de recherche, rien n'est désigné : le formulaire ne parle pas d'un nouveau flux.
    */
-  const bulkFlux = $derived(bulkOpen ? bulkOfferedFlows(app.ledger, targets) : { flows: [] as PlannedFlow[] });
-  const deLaRecherche = new GestesGroupes({ ouvert: () => bulkOpen, ids: () => targets, flux: () => bulkFlux.flows, designees: () => selectionActive });
+  const bulkFlux = $derived(bulkOpen && !modification ? bulkOfferedFlows(app.ledger, targets) : { flows: [] as PlannedFlow[] });
+  const deLaRecherche = new GestesGroupes({ ouvert: () => bulkOpen && !modification, ids: () => targets, flux: () => bulkFlux.flows, designees: () => selectionActive });
   // Aucune cible concernée, ou un projet sans flux : le formulaire ne parle pas de la reprise (U1, U5).
   const bulkRefus = $derived(bulkOccurrenceRefusalMessage(bulkFlux.refusal));
   const fluxRefus = $derived(flowTargetsRefusalMessage(deLaRecherche.nouveauFlux.refusal));
 
   /** Aperçu obligatoire (D26) : ce que l'action changerait, avant de l'appliquer. */
   const bulkPreview = $derived(
-    !bulkOpen || deLaRecherche.seul ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({
+    !bulkOpen || modification || deLaRecherche.seul ? [] : apercuGroupe(app.ledger, targets, bulkActionValue()).map((p) => ({
       label: p.label,
       from: stateLabel(p.before),
       to: stateLabel(p.after),
@@ -1029,10 +1046,10 @@
     bulkOpen = false;
   }
 
-  /** La recherche remplie de la sélection d'un automatisme, telle quelle : son motif, son compte, ses montants. */
+  /** La recherche remplie de la sélection d'un automatisme, telle quelle. */
   function remplirLaRecherche(s: AutomationSelection) {
     app.nonClassees = app.operationsDuGroupe = undefined;
-    sel = { labelPattern: s.labelPattern ?? '', regex: true, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: '', dateTo: '' };
+    sel = { labelPattern: s.labelPattern ?? '', regex: s.labelPattern !== undefined, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: s.dateFrom ?? '', dateTo: s.dateTo ?? '' };
   }
 
   /**
@@ -1048,16 +1065,95 @@
     atteinte = undefined;
   }
 
-  /** « Modifier » un automatisme proposé (#537, point 8) : la recherche et les actions en sont remplies, l'aperçu ouvert. */
+  /**
+   * « Modifier » un automatisme, proposé (#537, point 8) ou enregistré, et « Nouvel automatisme » (#1013) : la recherche et les
+   * actions en sont remplies, l'aperçu ouvert.
+   */
   const aModifier = app.automatismeAModifier;
   if (aModifier) {
     app.automatismeAModifier = undefined;
-    filter = 'untreated';
-    remplirLaRecherche(aModifier.selection);
-    bulkCategory = aModifier.action.categoryId ?? '';
-    bulkTirelire = aModifier.action.tirelireId ?? '';
-    bulkState = aModifier.action.state ?? 'reconcile';
-    bulkOpen = true;
+    const { selection: s, action, existant } = aModifier;
+    const nouveau = !Object.keys(s).length;
+    // Un automatisme proposé se lit parmi les non traitées ; pour les deux autres, la liste montre tout ce qu'il retient.
+    filter = existant || nouveau ? 'all' : 'untreated';
+    remplirLaRecherche(s);
+    bulkCategory = action.categoryId ?? '';
+    bulkTirelire = action.tirelireId ?? '';
+    bulkOneOff = action.oneOff === undefined ? '' : action.oneOff ? 'yes' : 'no';
+    // Un état absent ne fait rien, comme « Ne rien faire » (D23).
+    bulkState = action.state ?? (existant ? 'none' : nouveau ? 'lock' : 'reconcile');
+    automationName = existant?.name ?? '';
+    modification = existant;
+    bulkOpen = !existant;
+    if (existant) onMount(() => montrerLaCible('data-modification', existant.automation.id));
+  }
+
+  /** Ce que le formulaire demande de l'automatisme (#1013) ; ses parts et son libellé, que le formulaire ne porte pas, sont gardés par le cœur. */
+  const demandeModification = $derived.by(() => {
+    if (!modification) return undefined;
+    const { categoryId, tirelireId, ...reste } = bulkActionValue();
+    const action = modification.automation.action.allocation ? reste : { ...reste, ...(categoryId ? { categoryId } : {}), ...(tirelireId ? { tirelireId } : {}) };
+    return { automationId: modification.automation.id, selection, action, name: automationName };
+  });
+  /** L'aperçu de la modification, relu à chaque changement ; rien n'est écrit. */
+  const apercuModification = $derived(demandeModification && !choisies.length ? editAutomation($state.snapshot(app.ledger) as Ledger, demandeModification) : undefined);
+  // Un critère ou un champ changé : le refus d'avant ne vaut plus.
+  $effect.pre(() => {
+    void demandeModification;
+    refusModification = '';
+  });
+
+  /** Ce que l'automatisme retiendra et posera, quand cela change : aucune opération peut n'en changer, la règle si. */
+  const regleModifiee = $derived.by(() => {
+    if (!apercuModification?.ok) return [];
+    const { previous, automation } = apercuModification;
+    const change = (verbe: string, lire: (a: typeof previous) => string) => {
+      const [avant, apres] = [lire(previous), lire(automation)];
+      return avant === apres ? [] : [`Il ${verbe} : ${apres}, au lieu de : ${avant}.`];
+    };
+    return [
+      ...change('retiendra', (a) => selectionEnClair(a.selection, app.ledger.accounts).text),
+      ...change('posera', (a) => automationEffect(app.ledger, a.action)),
+    ];
+  });
+
+  /** « Enregistrer les modifications » : ce que montre l'aperçu, ou rien, en le disant. La recherche garde ses critères. */
+  function enregistrerLaModification() {
+    const demande = demandeModification;
+    const vu = apercuModification;
+    if (!demande || !vu?.ok) return;
+    if (vu.message) {
+      refusModification = `${vu.message} Rien n’a été écrit.`;
+      return;
+    }
+    let r: ReturnType<typeof app.modifierUnAutomatisme>;
+    try {
+      r = app.modifierUnAutomatisme(demande, vu);
+    } catch (err) {
+      refusModification = `Rien n’a été écrit, l’automatisme n’a pas changé : ${err instanceof Error ? err.message : String(err)}`;
+      return;
+    }
+    if (!r?.ok) {
+      refusModification = r?.message ?? `Rien n’a été écrit. ${app.avisVentilation ?? ''}`;
+      return;
+    }
+    const n = r.changes.length;
+    saved = `Automatisme modifié : ${r.selection}. ${n} opération${n > 1 ? 's ont' : ' a'} changé.`;
+    modification = undefined;
+    bulkCategory = bulkTirelire = bulkOneOff = automationName = '';
+    bulkState = 'lock';
+  }
+
+  /** « Annuler » : rien n'est écrit, et l'on revient à l'automatisme. */
+  function annulerLaModification() {
+    app.automatismeAMontrer = modification?.automation.id;
+    app.rejoindreEcran('automations');
+  }
+
+  /** « Classée par l'automatisme » (#1013) : l'écran Automatismes, sur lui. */
+  function allerALAutomatisme(id: string) {
+    app.automatismeAMontrer = id;
+    app.go('automations');
   }
 
   function resetSearch() {
@@ -1271,6 +1367,47 @@
   {/if}
 {/snippet}
 
+<!-- Les champs de l'action et du nom d'un automatisme : à la création comme à la modification (#1013). `classer` : avec la catégorie et la tirelire. -->
+{#snippet champsDeLAction(classer: boolean)}
+    <div class="grid">
+      {#if classer}
+      <label class="f">Catégorie
+        <select bind:value={bulkCategory}>
+          <option value="">— (ne pas toucher)</option>
+          <OptionsCategories />
+        </select>
+      </label>
+      {#if tirelires.length}
+      <label class="f">Tirelire
+        <select bind:value={bulkTirelire}>
+          <option value="">— (ne pas toucher)</option>
+          {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
+        </select>
+      </label>
+      {/if}
+      {/if}
+      <label class="f">État
+        <select bind:value={bulkState}>
+          <option value="lock">Verrouiller</option>
+          <option value="reconcile">Classer automatiquement</option>
+          <option value="none">Ne rien faire</option>
+          <option value="unlock">Déverrouiller</option>
+        </select>
+      </label>
+      <label class="f">Ponctuelle
+        <select bind:value={bulkOneOff}>
+          <option value="">— (ne pas toucher)</option>
+          <option value="yes">Oui</option>
+          <option value="no">Non</option>
+        </select>
+      </label>
+    </div>
+{/snippet}
+
+{#snippet champDuNom()}
+    <label class="f">Nom de l’automatisme (facultatif) <input bind:value={automationName} placeholder="Courses du supermarché" /></label>
+{/snippet}
+
 {#snippet fluxDeSelection()}
   {#if panneauFlux?.source === 'selection'}
     {#key panneauFlux}
@@ -1293,6 +1430,7 @@
   {@const props = proposals.get(op.id) ?? []}
   {@const fluxPropose = fluxDe(op)}
   {@const proposee = readProposedCategory(app.ledger, op.id)}
+  {@const automatismes = automationsClassifying(app.ledger, op.id)}
   {@const fluxOffert = !ordresProposes.has(op.id) ? fluxPropose : undefined}
   {#if fluxPropose && ordresProposes.has(op.id)}
     <!-- Un virement vers un compte où le budget demande un ordre : le panneau, ouvert d'avance (#457, points 1 et 11 ; #435). -->
@@ -1307,6 +1445,15 @@
   {#if questionAuPanneau}{@render questionDuGeste()}{/if}
   <form class="edit" onsubmit={(e) => { e.preventDefault(); save(op); }}>
     {#if op.details}<p class="small muted">{op.details}</p>{/if}
+    {#if automatismes.length}
+      <!-- Une lecture, et un bouton qui mène ailleurs (#1013, D97) : rien ne s'y compose. -->
+      <div class="classee-par">
+        <span class="small">{automatismes.length > 1 ? 'Classée par les automatismes' : 'Classée par l’automatisme'}</span>
+        {#each automatismes as a (a.automationId)}
+          <button class="btn small" type="button" onclick={() => allerALAutomatisme(a.automationId)}>{a.title}</button>
+        {/each}
+      </div>
+    {/if}
     {#if (props.length && op.state !== 'locked') || fluxOffert}
       <div class="actions" style="margin:0">
         {#if op.state !== 'locked'}
@@ -1566,7 +1713,7 @@
 </div>
 
 <div class="actions" style="margin-top:0">
-  {#if !choisies.length}
+  {#if !choisies.length && !modification}
     <button class="btn small primary" onclick={() => (bulkOpen ? fermerLaRecherche() : (bulkOpen = true))}>
       {bulkOpen ? 'Masquer les actions' : `Actions sur la recherche (${targets.length}${pasEncoreAffichees ? `, dont ${pasEncoreAffichees} pas encore affichée(s)` : ''})`}
     </button>
@@ -1658,37 +1805,7 @@
     {:else if deLaRecherche.fluxChoisi}
       <p class="sub" style="margin:0">Chaque opération est rapprochée de l’occurrence libre de « {flowName(deLaRecherche.fluxChoisi)} » la plus proche de sa date, et se verrouille : l’opération prévue ne compte plus, celle du relevé compte à sa place. Seuls ces rapprochements s’appliquent : ni catégorie, ni tirelire, ni état.</p>
     {:else}
-    <div class="grid">
-      <label class="f">Catégorie
-        <select bind:value={bulkCategory}>
-          <option value="">— (ne pas toucher)</option>
-          <OptionsCategories />
-        </select>
-      </label>
-      {#if tirelires.length}
-      <label class="f">Tirelire
-        <select bind:value={bulkTirelire}>
-          <option value="">— (ne pas toucher)</option>
-          {#each tirelires as e}<option value={e.id}>{e.name}</option>{/each}
-        </select>
-      </label>
-      {/if}
-      <label class="f">État
-        <select bind:value={bulkState}>
-          <option value="lock">Verrouiller</option>
-          <option value="reconcile">Classer automatiquement</option>
-          <option value="none">Ne rien faire</option>
-          <option value="unlock">Déverrouiller</option>
-        </select>
-      </label>
-      <label class="f">Ponctuelle
-        <select bind:value={bulkOneOff}>
-          <option value="">— (ne pas toucher)</option>
-          <option value="yes">Oui</option>
-          <option value="no">Non</option>
-        </select>
-      </label>
-    </div>
+    {@render champsDeLAction(true)}
     {/if}
     {#if deLaRecherche.nouveauFlux.proposal}
       <div class="actions flux-selection" style="margin:0">
@@ -1710,7 +1827,7 @@
       {/each}
       {#if bulkPreview.length > 8}<div class="sub">…et {bulkPreview.length - 8} autre(s).</div>{/if}
     </div>
-    <label class="f">Nom de l’automatisme (facultatif) <input bind:value={automationName} placeholder="Courses du supermarché" /></label>
+    {@render champDuNom()}
     {/if}
     <div class="actions" style="margin:0">
       <button class="btn primary" type="submit" disabled={deLaRecherche.enAttente}>Appliquer maintenant{deLaRecherche.compteChoisi ? ` : confirmer ${deLaRecherche.aConfirmer} virement(s)` : ''}</button>
@@ -1722,6 +1839,35 @@
     {/if}
   </form>
   {@render fluxDeSelection()}
+{/if}
+
+{#if modification && !choisies.length}
+  {@const { automation, title, effect, validity } = modification}
+  {@const enParts = !!automation.action.allocation}
+  <form class="edit modification" data-modification={automation.id} aria-label="Modifier l’automatisme « {title} »" tabindex="-1" onsubmit={(e) => { e.preventDefault(); enregistrerLaModification(); }}>
+    <h3 style="margin-top:0">Modifier l’automatisme « {title} »</h3>
+    <p class="sub" style="margin-top:0">Ce qu’il retient se change dans la recherche, au-dessus.</p>
+    {#if enParts}<p class="small" style="margin:0">Il pose → {effect}. Ses parts sont gardées telles quelles.</p>{/if}
+    {#if automation.action.userLabel !== undefined}<p class="small" style="margin:0">Il donne le libellé « {automation.action.userLabel} », gardé tel quel.</p>{/if}
+    {#if validity}<p class="small" style="margin:0">{validity}. Ces dates sont gardées telles quelles.</p>{/if}
+    {@render champsDeLAction(!enParts)}
+    {@render champDuNom()}
+    <h3>Aperçu</h3>
+    {#if apercuModification?.ok}
+      <div class="card">
+        {#if apercuModification.message}<p class="small">{apercuModification.message}</p>{/if}
+        {#if regleModifiee.length}<p class="small"><strong>L’automatisme changera.</strong> {regleModifiee.join(' ')}</p>{/if}
+        <ApercuReclassees operations={apercuModification.changes} ledger={app.ledger} />
+      </div>
+    {:else if apercuModification}
+      <p class="err" role="alert">{apercuModification.message}</p>
+    {/if}
+    {#if refusModification}<p class="err" role="alert">{refusModification}</p>{/if}
+    <div class="actions" style="margin:0">
+      <button class="btn primary" type="submit" disabled={!apercuModification?.ok}>Enregistrer les modifications</button>
+      <button class="btn" type="button" onclick={annulerLaModification}>Annuler</button>
+    </div>
+  </form>
 {/if}
 
 {#if refusSemblables && !demandeSemblables}<div class="card"><div class="err">{refusSemblables}</div></div>{/if}
