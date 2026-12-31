@@ -1,5 +1,5 @@
 /**
- * Tests de codage de #1054, point 9 — à 320, 375 et 1 280 px, sur l'exemple : le panneau d'une opération classée, marquée
+ * Harnais d'audit de #1054, point 9 — à 320, 375 et 1 280 px, sur l'exemple : le panneau d'une opération classée, marquée
  * ponctuelle et renommée, la case cochée ; puis celui des deux « CARTE PHARMACIE », le libellé rempli. Rien ne défile en
  * largeur, le panneau tient dans la fenêtre, et ce que l'automatisme posera s'y lit en entier (C9, D54, D55).
  */
@@ -29,7 +29,7 @@ const mesurer = (page: Page) =>
     };
   });
 
-describe.skipIf(!navigateur)('#1054 · mise en page', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1054 · C9. · la proposition et l’effet de l’automatisme dans les deux panneaux', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();
@@ -55,7 +55,7 @@ describe.skipIf(!navigateur)('#1054 · mise en page', () => {
 
   for (const largeur of [320, 375, 1280])
     for (const libelle of ['Pharmacie du coin', LONG])
-      it(`[niveau 4] point 9 — ${largeur} px, libellé de ${libelle.length} caractères`, async () => {
+      it(`point 9 — ${largeur} px, libellé de ${libelle.length} caractères`, async () => {
         const contexte: BrowserContext = await site.chrome.createBrowserContext();
         const page = await contexte.newPage();
         const telephone = largeur < 700;

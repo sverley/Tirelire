@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Tests de codage de #1054 — depuis le panneau d'une opération ou de plusieurs, l'automatisme garde ce que le geste a
+ * Harnais d'audit de #1054 — depuis le panneau d'une opération ou de plusieurs, l'automatisme garde ce que le geste a
  * modifié : l'application montée sous jsdom, sur l'exemple ; des données inventées pour ce qu'il ne montre pas (D108).
  */
 import { describe, expect, it } from 'vitest';
@@ -78,7 +78,7 @@ function ecrit(l: Ledger, avant: Ledger) {
 }
 
 describe('#1054 — le geste d’une opération', () => {
-  it('[niveau 4] points 1, 3, 5 — la catégorie seule : l’automatisme ne porte qu’elle, et son effet se lit case cochée', async () => {
+  it('[niveau 2] points 1, 3, 5 — la catégorie seule : l’automatisme ne porte qu’elle, et son effet se lit case cochée', async () => {
     const id = await ouvrirUnePharmacie();
     const autre = autrePharmacie(id);
     await saisir(champ('Catégorie'), categorie('Courses'));
@@ -93,7 +93,7 @@ describe('#1054 — le geste d’une opération', () => {
     expect(message()).toContain('1 opération classée dans « Courses ».');
   });
 
-  it('[niveau 4] points 1, 3, 5 — catégorie, tirelire, « Ponctuelle » et libellé, comme appliquer-choix', async () => {
+  it('[niveau 1] I12 · points 1, 3, 5 — catégorie, tirelire, « Ponctuelle » et libellé, comme appliquer-choix', async () => {
     const id = await ouvrirUnePharmacie();
     const autre = autrePharmacie(id);
     await saisir(champ('Catégorie'), categorie('Courses'));
@@ -114,7 +114,7 @@ describe('#1054 — le geste d’une opération', () => {
     expect(JSON.stringify(operation(id)), 'l’opération ouverte n’est pas changée').toBe(ouvert);
   });
 
-  it('[niveau 4] points 1, 3 — renommée avant l’ouverture : le libellé ne se donne pas', async () => {
+  it('[niveau 2] points 1, 3 — renommée avant l’ouverture : le libellé ne se donne pas', async () => {
     const id = await ouvrirUnePharmacie();
     const autre = autrePharmacie(id);
     await renommer('Pharmacie du coin');
@@ -129,7 +129,7 @@ describe('#1054 — le geste d’une opération', () => {
     expect(automatisme().action).not.toHaveProperty('userLabel');
   });
 
-  it('[niveau 4] points 3, 6 — seulement renommée : « Nommer », la semblable reste non traitée', async () => {
+  it('[niveau 2] points 3, 6 — seulement renommée : « Nommer », la semblable reste non traitée', async () => {
     const id = await ouvrirUnePharmacie();
     const autre = autrePharmacie(id);
     await renommer('Pharmacie du coin');
@@ -146,7 +146,7 @@ describe('#1054 — le geste d’une opération', () => {
     expect(message()).toContain('1 opération nommée.');
   });
 
-  it('[niveau 4] point 3 — ventilée en deux parts : la semblable reçoit la même ventilation', async () => {
+  it('[niveau 2] point 3 — ventilée en deux parts : la semblable reçoit la même ventilation', async () => {
     const id = await ouvrirUnePharmacie();
     const autre = autrePharmacie(id);
     await saisir(champ('Catégorie'), categorie('Santé'));
@@ -163,7 +163,7 @@ describe('#1054 — le geste d’une opération', () => {
     expect(automatisme().action.allocation).toHaveLength(2);
   });
 
-  it('[niveau 4] points 3, 8 — une part fixe qui ne tient pas dans une semblable : refus du cœur, puis retirée', async () => {
+  it('[niveau 2] points 3, 8 — une part fixe qui ne tient pas dans une semblable : refus du cœur, puis retirée', async () => {
     await ouvrirLApplication();
     app.store.upsert('accounts', { id: 'cc', name: 'Courant', kind: 'courant' } as Ledger['accounts'][number]);
     app.store.upsert('categories', { id: 'cat', name: 'Divers', nature: 'expense' } as Ledger['categories'][number]);
@@ -191,13 +191,67 @@ describe('#1054 — le geste d’une opération', () => {
     expect(bouton().disabled).toBe(true);
   });
 
-  it('[niveau 4] point 1 — une part avec renflouement : le geste ne donne rien', async () => {
+  it('[niveau 2] point 1 — une part avec renflouement : le geste ne donne rien', async () => {
     await ouvrirUnePharmacie();
     await saisir(champ('Catégorie'), categorie('Santé'));
     await saisir(champ('Tirelire'), alive(projet().tirelires)[0]!.id);
     expect(proposition()).not.toBeNull();
     await saisir(champ('Renflouement'), 'external');
     expect(proposition()).toBeNull();
+  });
+});
+
+describe('#1054 — ce qui se montre et ce qui ne s’écrit pas', () => {
+  it('[niveau 2] points 2, 6 — sans semblable : l’automatisme et son bouton seuls, l’opération ne change pas', async () => {
+    await ouvrirLesOperations();
+    const id = alive(projet().operations).find((o) => o.label === 'CARTE RESTAURANT EN FAMILLE' && o.state === 'untreated')!.id;
+    await presser(tous(`main [data-operation="${id}"] > button.label`)[0]!);
+    expect(proposition()).toBeNull();
+    await renommer('Restaurant du coin');
+    expect(membres()).toHaveLength(0);
+    expect(caseAutomatisme()).toBeNull();
+    expect(effet()).toContain('libellé « Restaurant du coin »');
+    expect(t(bouton())).toBe('Nommer de même les prochaines opérations semblables');
+    const avant = structuredClone(projet());
+    const ouvert = JSON.stringify(operation(id));
+    await presser(bouton());
+    expect(nouveaux(avant).map((a) => a.action)).toEqual([{ userLabel: 'Restaurant du coin', state: 'none' }]);
+    expect(JSON.stringify(operation(id))).toBe(ouvert);
+  });
+
+  it('[niveau 2] point 5 — une semblable retirée, case cochée : l’automatisme la change, avant et après, libellé compris', async () => {
+    await ouvrirUnePharmacie();
+    await renommer('Pharmacie du coin');
+    await presser(membres()[0]!.querySelector('input')!);
+    expect(t(proposition()!.querySelector('.autres-classees'))).toBe('');
+    await presser(caseAutomatisme()!);
+    const autres = t(proposition()!.querySelector('.autres-classees'));
+    expect(autres).toContain('L’automatisme nomme aussi');
+    expect(autres).toContain('Pharmacie du coin');
+    await presser(caseAutomatisme()!);
+    expect(effet()).toBe('');
+    expect(t(proposition()!.querySelector('.autres-classees'))).toBe('');
+  });
+
+  it('[niveau 0] I10 · point 8 — semblable décochée, case cochée, champ « Libellé » rempli, aperçu lu : rien ne s’écrit', async () => {
+    const id = await ouvrirUnePharmacie();
+    await saisir(champ('Catégorie'), categorie('Courses'));
+    let fige = fichier();
+    const semblable = () => membres()[0]!.querySelector('input')!;
+    for (const geste of [semblable, semblable, () => caseAutomatisme()!]) {
+      await presser(geste());
+      expect(fichier()).toBe(fige);
+    }
+    await dansLePanneau('Fermer');
+    await toutesLesOperations();
+    await presser(tous(`main [data-operation="${id}"] > label.cocher input`)[0] ?? tous(`main [data-operation="${id}"] > button.label`)[0]!);
+    await presser(tous(`main [data-operation="${autrePharmacie(id)}"] > label.cocher input`)[0]!);
+    fige = fichier();
+    await dansLePanneau('Renommer');
+    await saisir(champ('Libellé') as HTMLInputElement, 'Pharmacie du coin');
+    await presser(panneau()!.querySelector<HTMLInputElement>('.reunion label.check input')!);
+    expect(fichier()).toBe(fige);
+    expect(t(panneau()!.querySelector('.apercu-classement'))).toContain('Pharmacie du coin');
   });
 });
 
@@ -210,7 +264,7 @@ describe('#1054 — plusieurs opérations', () => {
   const appliquer = () => tous<HTMLButtonElement>('button', panneau()!).find((b) => t(b).startsWith('Appliquer à'))!;
   const garder = () => panneau()!.querySelector<HTMLInputElement>('.reunion label.check input')!;
 
-  it('[niveau 4] points 4, 5 — le champ rempli est dans le geste ; fermé ou vide, l’automatisme n’en porte pas', async () => {
+  it('[niveau 1] I12 · points 4, 5 — le champ rempli est dans le geste ; fermé ou vide, l’automatisme n’en porte pas', async () => {
     const ids = await lesDeux();
     await saisir(champ('Catégorie'), categorie('Courses'));
     await dansLePanneau('Renommer');
@@ -229,7 +283,7 @@ describe('#1054 — plusieurs opérations', () => {
     expect(nouveaux(avant)[0]!.action.userLabel).toBe('Pharmacie du coin');
   });
 
-  it('[niveau 4] points 4, 6 — un libellé seul : « Nommer » ; « Renommer N » reste le geste qui ne verrouille pas', async () => {
+  it('[niveau 2] points 4, 6 — un libellé seul : « Nommer » ; « Renommer N » reste le geste qui ne verrouille pas', async () => {
     const ids = await lesDeux();
     await saisir(champ('Catégorie'), '');
     await dansLePanneau('Renommer');
@@ -238,5 +292,19 @@ describe('#1054 — plusieurs opérations', () => {
     await dansLePanneau(`Renommer ${ids.length} opérations`);
     expect(ids.map((id) => [operation(id).userLabel, operation(id).state])).toEqual(ids.map(() => ['Pharmacie du coin', 'untreated']));
     expect(t(panneau()!.querySelector('.reunion label.check'))).toBe('Classer de même les prochaines opérations semblables');
+  });
+
+  it('[niveau 2] point 4 — un geste qui ne changerait rien : le refus du cœur à la place de l’aperçu, bouton inactif', async () => {
+    const ids = await lesDeux();
+    await saisir(champ('Catégorie'), '');
+    await dansLePanneau('Renommer');
+    await saisir(champ('Libellé') as HTMLInputElement, 'Pharmacie du coin');
+    await dansLePanneau(`Renommer ${ids.length} opérations`);
+    await saisir(champ('État') as HTMLSelectElement, 'none');
+    await dansLePanneau('Renommer');
+    await saisir(champ('Libellé') as HTMLInputElement, 'Pharmacie du coin');
+    expect(t(panneau()!.querySelector('form.plusieurs .apercu-refuse'))).toBe('Cette action ne changerait rien.');
+    expect(panneau()!.querySelector('.apercu-classement')).toBeNull();
+    expect(appliquer().disabled).toBe(true);
   });
 });
