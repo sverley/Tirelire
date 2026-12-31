@@ -47,7 +47,7 @@
 
   /** « Modifier » (#1013) : la recherche de l'écran Opérations, le seul formulaire d'un automatisme (D39), s'ouvre remplie du sien. */
   function modifier(a: AutomationReading) {
-    app.automatismeAModifier = { selection: a.automation.selection, action: a.automation.action, enregistre: a };
+    app.automatismeAModifier = { selection: a.automation.selection, action: a.automation.action, existant: a };
     app.go('operations');
   }
 

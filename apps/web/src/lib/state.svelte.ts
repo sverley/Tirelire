@@ -341,10 +341,10 @@ class AppState {
   invitationRecue = $state('');
   /**
    * L'automatisme que l'écran Opérations ouvre, puis oublie : sa sélection dans la recherche, son action dans le bloc
-   * d'actions. Proposé, l'utilisateur le modifie avant de le créer (#537, point 8) ; `enregistre`, il le modifie sur place,
+   * d'actions. Proposé, l'utilisateur le modifie avant de le créer (#537, point 8) ; `existant`, il le modifie sur place,
    * lui vide, il en crée un (#1013). Rien ne s'enregistre.
    */
-  automatismeAModifier = $state.raw<{ selection: AutomationSelection; action: AutomationAction; enregistre?: AutomationReading } | undefined>(undefined);
+  automatismeAModifier = $state.raw<{ selection: AutomationSelection; action: AutomationAction; existant?: AutomationReading } | undefined>(undefined);
   /** L'automatisme que l'écran Automatismes amène à l'écran, puis oublie (#1013). */
   automatismeAMontrer = $state.raw<string | undefined>(undefined);
   /**

@@ -85,6 +85,8 @@
     bulkPreview as apercuGroupe,
     automationFromSearch,
     automationsClassifying,
+    automationEffect,
+    selectionEnClair,
     editAutomation,
     type AutomationReading,
     olderTransfersToSameAccount,
@@ -184,6 +186,8 @@
    */
   let modification = $state.raw<AutomationReading | undefined>(undefined);
   let refusModification = $state('');
+  /** Les critères de la modification, gardés pendant qu'une sélection la masque : ce que l'on cherche alors n'y entre pas. */
+  let criteresMasques: typeof sel | undefined;
   let saved = $state('');
   /** Les gestes de rapprochement refusés par le cœur, avec leur raison (#481, point 1) : ce qui est déjà rapproché ne l'est pas deux fois. */
   let refus = $state<string[]>([]);
@@ -679,8 +683,11 @@
       if (atteinte && !selected.has(atteinte)) atteinte = undefined;
       if (!choisies.length) {
         if (panneauFlux && !bulkOpen) panneauFlux = undefined;
+        if (criteresMasques) sel = criteresMasques;
+        criteresMasques = undefined;
         return;
       }
+      if (modification) criteresMasques ??= { ...sel };
       bulkOpen = false;
       panneauFlux = undefined;
       saved = '';
@@ -1065,20 +1072,20 @@
   const aModifier = app.automatismeAModifier;
   if (aModifier) {
     app.automatismeAModifier = undefined;
-    const { selection: s, action, enregistre } = aModifier;
+    const { selection: s, action, existant } = aModifier;
     const nouveau = !Object.keys(s).length;
     // Un automatisme proposé se lit parmi les non traitées ; pour les deux autres, la liste montre tout ce qu'il retient.
-    filter = enregistre || nouveau ? 'all' : 'untreated';
+    filter = existant || nouveau ? 'all' : 'untreated';
     remplirLaRecherche(s);
     bulkCategory = action.categoryId ?? '';
     bulkTirelire = action.tirelireId ?? '';
     bulkOneOff = action.oneOff === undefined ? '' : action.oneOff ? 'yes' : 'no';
     // Un état absent ne fait rien, comme « Ne rien faire » (D23).
-    bulkState = action.state ?? (enregistre ? 'none' : nouveau ? 'lock' : 'reconcile');
-    automationName = enregistre?.name ?? '';
-    modification = enregistre;
-    bulkOpen = !enregistre;
-    if (enregistre) onMount(() => montrerLaCible('data-modification', enregistre.automation.id));
+    bulkState = action.state ?? (existant ? 'none' : nouveau ? 'lock' : 'reconcile');
+    automationName = existant?.name ?? '';
+    modification = existant;
+    bulkOpen = !existant;
+    if (existant) onMount(() => montrerLaCible('data-modification', existant.automation.id));
   }
 
   /** Ce que le formulaire demande de l'automatisme (#1013) ; ses parts et son libellé, que le formulaire ne porte pas, sont gardés par le cœur. */
@@ -1094,6 +1101,20 @@
   $effect.pre(() => {
     void demandeModification;
     refusModification = '';
+  });
+
+  /** Ce que l'automatisme retiendra et posera, quand cela change : aucune opération peut n'en changer, la règle si. */
+  const regleModifiee = $derived.by(() => {
+    if (!apercuModification?.ok) return [];
+    const { previous, automation } = apercuModification;
+    const change = (verbe: string, lire: (a: typeof previous) => string) => {
+      const [avant, apres] = [lire(previous), lire(automation)];
+      return avant === apres ? [] : [`Il ${verbe} : ${apres}, au lieu de : ${avant}.`];
+    };
+    return [
+      ...change('retiendra', (a) => selectionEnClair(a.selection, app.ledger.accounts).text),
+      ...change('posera', (a) => automationEffect(app.ledger, a.action)),
+    ];
   });
 
   /** « Enregistrer les modifications » : ce que montre l'aperçu, ou rien, en le disant. La recherche garde ses critères. */
@@ -1835,6 +1856,7 @@
     {#if apercuModification?.ok}
       <div class="card">
         {#if apercuModification.message}<p class="small">{apercuModification.message}</p>{/if}
+        {#if regleModifiee.length}<p class="small"><strong>L’automatisme changera.</strong> {regleModifiee.join(' ')}</p>{/if}
         <ApercuReclassees operations={apercuModification.changes} ledger={app.ledger} />
       </div>
     {:else if apercuModification}
