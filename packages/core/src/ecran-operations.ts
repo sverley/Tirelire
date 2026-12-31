@@ -750,6 +750,17 @@ export function readUserLabel(text: string): { ok: true; label: string } | Refus
 }
 
 /**
+ * Ce qu'un automatisme retient, ce qu'il pose et son nom, tels qu'ils s'enregistrent : à la création comme à la modification
+ * (#1013), les mêmes refus — aucun critère, ou un libellé que `labelOperations` refuse —, et un nom vide n'en est pas un.
+ */
+export function readAutomationContent(selection: AutomationSelection, action: AutomationAction, name?: string): { ok: true; content: Pick<Automation, 'selection' | 'action' | 'name'> } | Refused {
+  if (Object.keys(selection).length === 0) return { ok: false, message: 'Renseignez au moins un critère de recherche avant d’enregistrer.' };
+  const label = action.userLabel === undefined ? undefined : readUserLabel(action.userLabel);
+  if (label && !label.ok) return label;
+  return { ok: true, content: { selection, action: label ? { ...action, userLabel: label.label } : action, ...(name?.trim() ? { name: name.trim() } : {}) } };
+}
+
+/**
  * La recherche et les actions deviennent un automatisme, au premier rang (D23, D39), qui s'applique
  * aussitôt : son écriture, le nombre d'opérations qu'il reprend, et ce qui change sur chacune. Sans
  * critère de recherche : le message de l'écran. Il ne porte jamais de reprise (D24). Un libellé qu'il donne est refusé
@@ -761,10 +772,9 @@ export function automationFromSearch(
   action: AutomationAction,
   name?: string,
 ): { ok: true; automation: Automation; touched: number; changes: AutomationDiff[]; ecriture: Ecriture } | Refused {
-  if (Object.keys(selection).length === 0) return { ok: false, message: 'Renseignez au moins un critère de recherche avant d’enregistrer.' };
-  const label = action.userLabel === undefined ? undefined : readUserLabel(action.userLabel);
-  if (label && !label.ok) return label;
-  const automation: Automation = { id: uuidv7(), selection, action: label ? { ...action, userLabel: label.label } : action, rank: topRank(ledger), ...(name?.trim() ? { name: name.trim() } : {}) };
+  const lu = readAutomationContent(selection, action, name);
+  if (!lu.ok) return lu;
+  const automation: Automation = { id: uuidv7(), ...lu.content, rank: topRank(ledger) };
   return { ok: true, automation, ...recordAutomation(ledger, automation) };
 }
 

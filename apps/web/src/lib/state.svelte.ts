@@ -101,6 +101,10 @@ import {
   writeEcriture,
   validateGroupClassification,
   validateOperationsAction,
+  validateAutomationEdit,
+  type AutomationEdit,
+  type AutomationEditRequest,
+  type AutomationReading,
   labelOperations,
   PROPOSAL_CHANGED,
   type LabelRequest,
@@ -336,10 +340,13 @@ class AppState {
    */
   invitationRecue = $state('');
   /**
-   * Un automatisme proposé que l'utilisateur modifie (#537, point 8) : l'écran Opérations s'ouvre avec sa
-   * sélection dans la recherche et son action dans le bloc d'actions, puis l'oublie. Rien ne s'enregistre.
+   * L'automatisme que l'écran Opérations ouvre, puis oublie : sa sélection dans la recherche, son action dans le bloc
+   * d'actions. Proposé, l'utilisateur le modifie avant de le créer (#537, point 8) ; `enregistre`, il le modifie sur place,
+   * lui vide, il en crée un (#1013). Rien ne s'enregistre.
    */
-  automatismeAModifier = $state.raw<{ selection: AutomationSelection; action: AutomationAction } | undefined>(undefined);
+  automatismeAModifier = $state.raw<{ selection: AutomationSelection; action: AutomationAction; enregistre?: AutomationReading } | undefined>(undefined);
+  /** L'automatisme que l'écran Automatismes amène à l'écran, puis oublie (#1013). */
+  automatismeAMontrer = $state.raw<string | undefined>(undefined);
   /**
    * La restriction qu'une ligne « non classé » du Bilan pose sur l'écran Opérations (#563, point 8). Elle
    * tient tant que l'utilisateur ne l'ôte pas et ne quitte pas ce parcours.
@@ -1876,6 +1883,11 @@ class AppState {
     return this.ecrireLaProposition(() => validateGroupClassification(this.store, demande, vu));
   }
 
+  /** De même, la modification montrée d'un automatisme (#1013). */
+  modifierUnAutomatisme(demande: AutomationEditRequest, vu: AutomationEdit): ReturnType<typeof validateAutomationEdit> | undefined {
+    return this.ecrireLaProposition(() => validateAutomationEdit(this.store, demande, vu));
+  }
+
   /** De même, l'action montrée sur des opérations sélectionnées (#1023, #1024). */
   appliquerAuxOperations(demande: OperationsActionRequest, vu: OperationsAction): ReturnType<typeof validateOperationsAction> | undefined {
     return this.ecrireLaProposition(() => validateOperationsAction(this.store, demande, vu));
@@ -2325,7 +2337,7 @@ class AppState {
     this.conversation.effacer(); // elle ne parlait que du jeu quitté, même si le suivant a le même copilote
     this.invitationRecue = '';
     this.suiteDeRejoindre = undefined;
-    this.automatismeAModifier = undefined;
+    this.automatismeAModifier = this.automatismeAMontrer = undefined;
     this.nonClassees = this.operationsDuGroupe = this.bilanAuRetour = this.groupeDuBilan = undefined;
     this.rapport = {};
     this.lecture = 'situation';
