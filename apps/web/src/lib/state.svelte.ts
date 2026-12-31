@@ -99,7 +99,6 @@ import {
   direLaissees,
   VentilationProtegee,
   writeEcriture,
-  validateGroupClassification,
   validateOperationsAction,
   validateAutomationEdit,
   type AutomationEdit,
@@ -112,8 +111,6 @@ import {
   type Refused,
   type OperationsAction,
   type OperationsActionRequest,
-  type GroupClassification,
-  type GroupClassificationRequest,
   reportPatterns,
   hasUserData,
 } from '@tirelire/core';
@@ -1876,19 +1873,14 @@ class AppState {
   }
 
   /**
-   * Le geste qui classe un groupe d'opérations semblables (#989, #990) : écrit la proposition montrée, ou rien,
-   * et relit. `undefined` quand le dépôt le refuse (`avisVentilation`).
+   * La modification montrée d'un automatisme (#1013) : écrite telle quelle, ou rien, puis relue. `undefined` quand le
+   * dépôt la refuse (`avisVentilation`).
    */
-  classerSemblables(demande: GroupClassificationRequest, vu: GroupClassification): ReturnType<typeof validateGroupClassification> | undefined {
-    return this.ecrireLaProposition(() => validateGroupClassification(this.store, demande, vu));
-  }
-
-  /** De même, la modification montrée d'un automatisme (#1013). */
   modifierUnAutomatisme(demande: AutomationEditRequest, vu: AutomationEdit): ReturnType<typeof validateAutomationEdit> | undefined {
     return this.ecrireLaProposition(() => validateAutomationEdit(this.store, demande, vu));
   }
 
-  /** De même, l'action montrée sur des opérations sélectionnées (#1023, #1024). */
+  /** De même, l'action montrée sur des opérations sélectionnées ou sur les semblables d'une opération (#1023, #1024, #1054). */
   appliquerAuxOperations(demande: OperationsActionRequest, vu: OperationsAction): ReturnType<typeof validateOperationsAction> | undefined {
     return this.ecrireLaProposition(() => validateOperationsAction(this.store, demande, vu));
   }

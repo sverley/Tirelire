@@ -17,7 +17,7 @@
   import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
   import Renommer from '../lib/Renommer.svelte';
   import { GestesGroupes } from '../lib/gestesGroupes.svelte';
-  import { automatismeDit, changementDit, stateLabel, vosClassements } from '../lib/operationsEnMots';
+  import { automatismeDit, changementDit, neFaitQueNommer, stateLabel, vosClassements } from '../lib/operationsEnMots';
   import { amarrer, montrerHorsDuPanneau } from '../lib/panneauFixe';
   import { texteSaisie } from '../lib/saisieLue';
   import {
@@ -100,7 +100,9 @@
     shownLabel,
     bankLabelOf,
     type OperationChoices,
-    classifySimilarGroup,
+    applyToOperations,
+    type AutomationAction,
+    type OperationsActionRequest,
     type AutomationProposalOperation,
     type SimilarGroup,
   } from '@tirelire/core';
@@ -161,6 +163,11 @@
   let oneOff = $state(false);
   /** L'opération que son panneau a écrite depuis son ouverture : sa ligne reste listée tant qu'il est ouvert (#81, point 2), et ses semblables s'y proposent (#991). */
   let ecrite = $state<string | undefined>(undefined);
+  /**
+   * Ce que l'opération portait quand son panneau s'est ouvert sur elle, et s'il a écrit sa division depuis : le geste
+   * de cette opération (#1054) est ce qu'il lui a écrit, et rien de ce qu'elle portait déjà.
+   */
+  let aLOuverture = $state<{ id: string; oneOff: boolean; userLabel: string | undefined; divisee: boolean } | undefined>(undefined);
   /** L'opération ouverte depuis les semblables d'une autre (#991) : elle a sa ligne tant que son panneau est ouvert, même hors de ce que la liste montre. */
   let atteinte = $state<string | undefined>(undefined);
   let error = $state('');
@@ -517,41 +524,79 @@
   }
 
   /**
-   * Les semblables de l'opération ouverte (#991) : lues au cœur dès que son panneau l'a écrite en une seule
-   * ligne qui porte une catégorie, celle du geste ; rien quand le groupe n'a ni non traitée ni automatisme.
+   * Ce que le geste de l'opération ouverte donne (#1054, point 1) : son classement au premier niveau dès que le panneau a
+   * écrit sa division, « Ponctuelle » et le libellé s'ils ont changé depuis son ouverture. `undefined` quand il ne donne
+   * rien, ou quand elle porte une ventilation qu'une action ne dit pas.
    */
+  const geste = $derived.by((): AutomationAction | undefined => {
+    if (!editingId || aLOuverture?.id !== editingId || level !== undefined) return undefined;
+    const op = operationParId(editingId);
+    if ((allocByOp.get(op.id) ?? []).some((a) => a.parentId || a.replenishment || a.date)) return undefined;
+    const donne: AutomationAction = {};
+    if (aLOuverture.divisee && op.state === 'locked') {
+      const parts = partsMontrees(op, undefined);
+      const classement = (p: SubOperationDraft) => ({
+        ...(p.categoryId ? { categoryId: p.categoryId } : {}),
+        ...(p.tirelireId ? { tirelireId: p.tirelireId } : {}),
+      });
+      if (parts.length > 1) donne.allocation = parts.map((p) => ({ ...classement(p), share: p.share }));
+      else if (parts[0]) {
+        const { categoryId, tirelireId } = parts[0];
+        if (categoryId) donne.categoryId = categoryId;
+        // La tirelire que la catégorie propose ne se garde pas : l'automatisme la suit (D32).
+        if (tirelireId && tirelireId !== (categoryId ? categoryTirelire(app.ledger, categoryId) : undefined)) donne.tirelireId = tirelireId;
+      }
+    }
+    if (!!op.oneOff !== aLOuverture.oneOff) donne.oneOff = !!op.oneOff;
+    if (op.userLabel !== undefined && op.userLabel !== aLOuverture.userLabel) donne.userLabel = op.userLabel;
+    return Object.keys(donne).length ? donne : undefined;
+  });
+  const nommeSeulement = $derived(!!geste && neFaitQueNommer(geste));
+  const verbe = $derived(nommeSeulement ? 'Nommer' : 'Classer');
+
+  /** Les semblables de l'opération ouverte (#991), lues au cœur dès que le geste donne quelque chose ; rien quand le groupe n'a ni non traitée ni automatisme. */
   const semblables = $derived.by(() => {
-    if (!editingId || ecrite !== editingId || level !== undefined || operationsParId.get(editingId)?.state !== 'locked') return undefined;
-    const [ligne, autre] = allocByOp.get(editingId) ?? [];
-    if (!ligne?.categoryId || autre) return undefined;
+    if (!editingId || !geste) return undefined;
     const lue = readSimilarTo(app.ledger, editingId);
     if (!lue.ok || !lue.group || (!lue.count && !lue.group.automation)) return undefined;
-    return { ...lue.group, operations: lue.operations, count: lue.count, total: lue.total, categoryId: ligne.categoryId };
+    return { ...lue.group, operations: lue.operations, count: lue.count, total: lue.total };
   });
 
-  /** Ce que le geste sur les semblables demanderait, pour ce qui est choisi à cet instant. */
-  const demandeSemblables = $derived.by(() => {
+  /**
+   * Ce que le bouton demande (#1054, point 3) : le geste d'opérations désignées, sur les semblables non retirées, ou sur
+   * l'opération ouverte quand il n'en reste aucune.
+   */
+  const demandeSemblables = $derived.by((): (OperationsActionRequest & { restantes: number; automatismeSeul: boolean }) | undefined => {
     const g = semblables;
-    if (!g) return undefined;
+    if (!g || !geste || !editingId) return undefined;
     const { retirees, automatisme } = choixSemblables;
+    const restantes = g.operations.map((o) => o.operationId).filter((id) => !retirees.has(id));
+    const classe = !!(geste.categoryId || geste.tirelireId || geste.allocation);
     return {
-      key: g.key,
-      categoryId: g.categoryId,
-      excluded: g.operations.map((o) => o.operationId).filter((id) => retirees.has(id)),
-      // Sans semblable à classer, le geste n'est que l'automatisme : son bouton le garde, sans case.
+      operationIds: restantes.length ? restantes : [editingId],
+      action: { ...geste, state: classe ? 'lock' : 'none' },
+      // Sans semblable, le geste n'est que l'automatisme : son bouton le garde, sans case.
       withAutomation: !!g.automation && (automatisme || !g.count),
-      restantes: g.operations.filter((o) => !retirees.has(o.operationId)).length,
+      restantes: restantes.length,
       automatismeSeul: !g.count,
     };
   });
-  /** La proposition du geste (#989, point 4), refaite à chaque changement ; rien n'est écrit. */
-  const propositionSemblables = $derived(demandeSemblables && classifySimilarGroup(app.ledger, demandeSemblables));
+  /** Ce que le geste changerait, ou pourquoi le cœur le refuse, refait à chaque changement ; rien n'est écrit. */
+  const propositionSemblables = $derived.by(() => {
+    const d = demandeSemblables;
+    if (!d) return undefined;
+    // Toutes retirées et la case décochée : le bouton n'a rien à écrire, pas même à l'opération ouverte.
+    if (!d.restantes && !d.withAutomation) return { ok: false as const, message: `Il ne reste aucune opération à ${verbe.toLowerCase()}.` };
+    return applyToOperations(app.ledger, d);
+  });
   const classees = $derived(new Map(propositionSemblables?.ok ? propositionSemblables.classified.map((c) => [c.operationId, c]) : []));
+  /** Ce que l'automatisme gardé posera, dans les mots du cœur (point 5) ; rien tant qu'il n'est pas gardé. */
+  const effetGarde = $derived(propositionSemblables?.ok ? propositionSemblables.automation?.effect : undefined);
 
-  /** Le bouton du geste : le nombre d'opérations que sa proposition classe. */
+  /** Le bouton du geste : le nombre d'opérations que sa proposition change. */
   const classerDit = $derived.by(() => {
     const n = propositionSemblables?.ok ? propositionSemblables.classified.length : (demandeSemblables?.restantes ?? 0);
-    return n === 1 ? 'Classer l’opération' : `Classer les ${n} opérations`;
+    return n === 1 ? `${verbe} l’opération` : `${verbe} les ${n} opérations`;
   });
 
   /** Le geste écrit la proposition montrée, ou rien (#989, point 4). */
@@ -560,8 +605,10 @@
     const vu = propositionSemblables;
     if (!demande || !vu?.ok) return;
     refusSemblables = '';
-    const categorie = categoryName(demande.categoryId);
-    const r = app.classerSemblables(demande, vu);
+    const { categoryId } = demande.action;
+    const categorie = categoryId ? categoryName(categoryId) : undefined;
+    const nomme = nommeSeulement;
+    const r = app.appliquerAuxOperations(demande, vu);
     if (!r) return;
     if (!r.ok) {
       refusSemblables = r.message;
@@ -569,9 +616,10 @@
     }
     const n = r.classified.length;
     const autres = r.others.length;
+    const fait = `${nomme ? 'nommée' : 'classée'}${n > 1 ? 's' : ''}${categorie ? ` dans « ${categorie} »` : ''}`;
     saved = [
-      demande.automatismeSeul ? '' : `${n} opération${n > 1 ? 's classées' : ' classée'} dans « ${categorie} ».`,
-      r.automation ? automatismeDit(r.automation.says, autres) : '',
+      demande.automatismeSeul ? '' : `${n} opération${n > 1 ? 's' : ''} ${fait}.`,
+      r.automation ? automatismeDit(r.automation.says, autres, nomme) : '',
     ]
       .filter(Boolean)
       .join(' ');
@@ -700,6 +748,7 @@
     openLevel(op, undefined);
     newCategory = '';
     oneOff = !!op.oneOff;
+    aLOuverture = { id: op.id, oneOff: !!op.oneOff, userLabel: op.userLabel, divisee: false };
     choixSemblables = aucunChoix();
     refusSemblables = '';
   }
@@ -858,6 +907,7 @@
     }
     if (!app.applyEcriture(r.ecriture)) return false;
     ecrite = op.id;
+    if (aLOuverture?.id === op.id) aLOuverture.divisee = true;
     return true;
   }
 
@@ -1306,7 +1356,7 @@
     {#each operations as o (o.operationId)}
       {@const change = classees.get(o.operationId)}
       <div class="row membre" data-membre={o.operationId}>
-        <label class="cocher" aria-label="Classer l’opération {o.label} du {shortDate(o.date)}">
+        <label class="cocher" aria-label="{verbe} l’opération {o.label} du {shortDate(o.date)}">
           <input type="checkbox" checked={!choixSemblables.retirees.has(o.operationId)} onchange={() => retirerDuGeste(o.operationId)} />
         </label>
         <div class="label">
@@ -1322,11 +1372,12 @@
 
 {#snippet phraseDeLAutomatisme(says: string)}
   <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{says}</p>
+  {#if effetGarde}<p class="small effet-automatisme" style="margin:0;overflow-wrap:anywhere">{effetGarde}</p>{/if}
 {/snippet}
 
 {#snippet caseDeLAutomatisme(says: string)}
   <div>
-    <label class="f check"><input type="checkbox" bind:checked={choixSemblables.automatisme} onchange={() => (refusSemblables = '')} /> Classer de même les prochaines opérations semblables</label>
+    <label class="f check"><input type="checkbox" bind:checked={choixSemblables.automatisme} onchange={() => (refusSemblables = '')} /> {verbe} de même les prochaines opérations semblables</label>
     {@render phraseDeLAutomatisme(says)}
   </div>
 {/snippet}
@@ -1334,7 +1385,7 @@
 {#snippet autresEtRefus()}
   {#if propositionSemblables?.ok && propositionSemblables.automation && propositionSemblables.others.length}
     <div class="autres-classees">
-      <h3 style="margin-top:0">L’automatisme classe aussi, sans les verrouiller</h3>
+      <h3 style="margin-top:0">L’automatisme {verbe === 'Nommer' ? 'nomme' : 'classe'} aussi, sans les verrouiller</h3>
       {#each propositionSemblables.others as c (c.operationId)}
         <div class="row">
           <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{changementDit(app.ledger, c)}</span></div>
@@ -1584,7 +1635,7 @@
       <div class="semblables">
         {#if semblables.count}
           <div class="row">
-            <h3 class="label" style="margin:0">Classer de même {semblables.count === 1 ? '1 opération semblable' : `les ${semblables.count} opérations semblables`}</h3>
+            <h3 class="label" style="margin:0">{verbe} de même {semblables.count === 1 ? '1 opération semblable' : `les ${semblables.count} opérations semblables`}</h3>
             <span class="num {semblables.total > 0 ? 'pos' : ''}">{money(semblables.total)}</span>
           </div>
           {@render operationsDuGeste(semblables.operations)}
@@ -1593,7 +1644,7 @@
           {@render phraseDeLAutomatisme(semblables.automation.says)}
         {/if}
         {@render autresEtRefus()}
-        <button class="btn primary" type="button" disabled={!propositionSemblables?.ok} onclick={classerSemblables}>{semblables.count ? classerDit : 'Classer de même les prochaines opérations semblables'}</button>
+        <button class="btn primary" type="button" disabled={!propositionSemblables?.ok} onclick={classerSemblables}>{semblables.count ? classerDit : `${verbe} de même les prochaines opérations semblables`}</button>
       </div>
     {/if}
     {#if error}<div class="err">{error}</div>{/if}
@@ -2020,6 +2071,7 @@
             {choix}
             groupe={groupeDesChoisies}
             bind:choisie={categorieChoisie}
+            libelle={renommage}
             paire={pairesMemes.find((p) => choisies.includes(p.firstId) && choisies.includes(p.secondId))}
             {classementText}
             fluxOuvert={panneauFlux?.source === 'selection'}

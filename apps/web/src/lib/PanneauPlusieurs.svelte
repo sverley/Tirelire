@@ -9,7 +9,7 @@
   import ApercuVirements from './ApercuVirements.svelte';
   import { inputToCents, money, shortDate } from './format';
   import { GestesGroupes } from './gestesGroupes.svelte';
-  import { automatismeDit, changementDit, stateLabel, vosClassements } from './operationsEnMots';
+  import { automatismeDit, changementDit, neFaitQueNommer, stateLabel, vosClassements } from './operationsEnMots';
   import OptionsCategories from './OptionsCategories.svelte';
   import { app } from './state.svelte';
 
@@ -18,6 +18,7 @@
     choix,
     groupe,
     choisie = $bindable(),
+    libelle,
     paire,
     classementText,
     fluxOuvert,
@@ -36,6 +37,8 @@
     groupe: SimilarGroup | undefined;
     /** La catégorie que l'utilisateur a choisie, vide comprise ; `undefined` tant qu'il n'a rien choisi. */
     choisie: string | undefined;
+    /** Le texte du champ « Libellé » ouvert par « Renommer » (#1038) ; rempli, il fait partie du geste (#1054, point 4). */
+    libelle: string | undefined;
     /** La proposition des deux opérations, quand elles sont peut-être la même. */
     paire: SamePairProposalAlert | undefined;
     classementText: (o: SamePairOperation) => string;
@@ -120,11 +123,13 @@
       action: {
         ...(ventile ? { allocation: allocation() } : choix.category.offered ? classe({ categoryId: categorie, tirelireId: tirelire }) : {}),
         ...(ponctuelle ? { oneOff: ponctuelle === 'yes' } : {}),
+        ...(libelle?.trim() ? { userLabel: libelle } : {}),
         state: etat,
       },
       withAutomation: garder && !!reunion,
     };
   });
+  const nommeSeulement = $derived(neFaitQueNommer(demande.action));
   /** Ce que le geste changerait, ou pourquoi le cœur le refuse ; rien n'est écrit. */
   const vu = $derived(g.seul ? undefined : incomplete ? { ok: false as const, message: 'Donnez le montant ou le pourcentage de chaque part.' } : applyToOperations(app.ledger, demande));
   const repartitions = $derived(new Map(vu?.ok ? vu.preview.flatMap((p) => (p.repartition ? [[p.operationId, [p.repartition.text, p.repartition.note].filter(Boolean).join('. ')] as const] : [])) : []));
@@ -149,9 +154,10 @@
     if (n > 20 && !groupe && !confirm(`Appliquer à ${n} opérations ?`)) return;
     // Refusé, le geste garde sa catégorie : la relecture peut en proposer une autre, et le refus parle de celle-ci.
     const voulue = categorie;
+    const nomme = nommeSeulement;
     const r = app.appliquerAuxOperations(demande, montre);
     if (!r) return;
-    if (r.ok) onapplique(r.classified.length, r.automation ? automatismeDit(r.automation.says, r.others.length) : '');
+    if (r.ok) onapplique(r.classified.length, r.automation ? automatismeDit(r.automation.says, r.others.length, nomme) : '');
     else {
       if (!ventile) choisie = voulue;
       refus = r.message;
@@ -261,8 +267,9 @@
     {#if reunion}
       <!-- Le filtre que proposent les opérations sélectionnées (#1018), dans les mots du panneau d'un groupe (#990). -->
       <div class="reunion">
-        <label class="f check"><input type="checkbox" bind:checked={garder} /> Classer de même les prochaines opérations semblables</label>
+        <label class="f check"><input type="checkbox" bind:checked={garder} /> {nommeSeulement ? 'Nommer' : 'Classer'} de même les prochaines opérations semblables</label>
         <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{reunion.automation.says}</p>
+        {#if vu?.ok && vu.automation}<p class="small effet-automatisme" style="margin:0;overflow-wrap:anywhere">{vu.automation.effect}</p>{/if}
         <div class="actions" style="margin:6px 0 0">
           {#if reunion.count}
             <button class="btn small aussi-retenues" type="button" aria-expanded={retenuesMontrees} onclick={() => (retenuesMontrees = !retenuesMontrees)}>Il retient aussi {reunion.count === 1 ? '1 autre opération' : `${reunion.count} autres opérations`}</button>
@@ -291,7 +298,7 @@
         {/if}
         {#if vu.others.length && vu.automation}
           <div class="autres-classees">
-            <h3>L’automatisme classe aussi, sans les verrouiller</h3>
+            <h3>L’automatisme {nommeSeulement ? 'nomme' : 'classe'} aussi, sans les verrouiller</h3>
             {#each vu.others as c (c.operationId)}{@render changement(c)}{/each}
           </div>
         {:else if vu.others.length}
