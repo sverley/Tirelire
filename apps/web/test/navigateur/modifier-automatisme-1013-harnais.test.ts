@@ -1,5 +1,5 @@
 /*
- * Test du codeur de #1013, point 8 du « Fait quand » (C9, D54, D55) : « Modifier », la modification ouverte et le panneau d'une
+ * Harnais d'audit de #1013, point 8 du « Fait quand » (C9, D54, D55) : « Modifier », la modification ouverte et le panneau d'une
  * opération que deux automatismes classent, à 320, 375 et 1 280 px. Motif de 80 caractères et opérations inventés (D84).
  */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -28,7 +28,7 @@ async function fichier(): Promise<string> {
   return chemin;
 }
 
-describe.skipIf(!navigateur)('[niveau 4] #1013 · 8 · C9. modifier un automatisme, et l’atteindre depuis une opération', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1013 · 8 · C9. modifier un automatisme, et l’atteindre depuis une opération', () => {
   let site: Site;
   let chemin: string;
   beforeAll(async () => {

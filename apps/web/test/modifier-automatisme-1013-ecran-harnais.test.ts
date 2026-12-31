@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /*
- * Tests du codeur de #1013 : modifier un automatisme, en créer un, et l'atteindre depuis une opération (points 2 à 6), sur
+ * Harnais d'audit de #1013 : modifier un automatisme, en créer un, et l'atteindre depuis une opération (points 2 à 6), sur
  * l'exemple (D108) ; un automatisme en parts, daté et qui nomme est inventé (D84).
  */
 import { expect, it, vi } from 'vitest';
@@ -23,7 +23,7 @@ async function lExemple() {
   return readAutomations(projet()).find((r) => r.classified.length > 2 && r.automation.action.categoryId !== 'cat-abos')!;
 }
 
-it('[niveau 4] #1013 · 2. « Modifier » ouvre la recherche remplie, l’aperçu est celui du cœur, « Enregistrer les modifications » l’écrit', async () => {
+it('[niveau 1] I10 · #1013 · 2, 6. « Modifier » ouvre la recherche remplie, l’aperçu est celui du cœur, « Enregistrer les modifications » l’écrit', async () => {
   const { automation: a, title, classified } = await lExemple();
   const avant = nue();
   const modifier = bouton('Modifier', ligne(a.id));
@@ -78,7 +78,7 @@ it('[niveau 4] #1013 · 2. « Modifier » ouvre la recherche remplie, l’aperç
   for (const o of vu.ecriture.operations) expect(projet().operations.find((x) => x.id === o.id)).toEqual(o);
 });
 
-it('[niveau 4] #1013 · 2. ventilation en parts, dates de validité et libellé : dits, gardés, et leurs champs absents', async () => {
+it('[niveau 1] I10 · #1013 · 2. ventilation en parts, dates de validité et libellé : dits, gardés, et leurs champs absents', async () => {
   await lExemple();
   const a: Automation = {
     id: 'essai', rank: 'z', selection: { labelPattern: 'ESSAI', dateFrom: '2026-02-01', dateTo: '2026-11-30' }, validFrom: '2026-01-01', validTo: '2026-12-31',
@@ -96,7 +96,7 @@ it('[niveau 4] #1013 · 2. ventilation en parts, dates de validité et libellé 
   expect(projet().automations.find((x) => x.id === 'essai')).toEqual({ ...a, name: 'En parts' });
 });
 
-it('[niveau 4] #1013 · 3. « Nouvel automatisme » ouvre la recherche vide et le bloc de création ; quitter l’écran abandonne une modification', async () => {
+it('[niveau 1] I10 · #1013 · 2, 3, 6. « Nouvel automatisme » ouvre la recherche vide et le bloc de création ; quitter l’écran abandonne une modification', async () => {
   const { automation: a } = await lExemple();
   const avant = nue();
   await presser(bouton('Modifier', ligne(a.id)));
@@ -110,7 +110,7 @@ it('[niveau 4] #1013 · 3. « Nouvel automatisme » ouvre la recherche vide et l
   expect(nue()).toBe(avant);
 });
 
-it('[niveau 4] #1013 · 4 et 5. du panneau d’une opération à son automatisme en 1 geste, à sa modification au 2e ; une verrouillée n’en dit rien', async () => {
+it('[niveau 1] I10 · #1013 · 4, 5, 6. du panneau d’une opération à son automatisme en 1 geste, à sa modification au 2e ; une verrouillée n’en dit rien', async () => {
   const { automation: a, title, classified } = await lExemple();
   const verrouillee = alive(app.ledger.operations).find((o) => o.state === 'locked')!;
   const avant = nue();
@@ -128,4 +128,32 @@ it('[niveau 4] #1013 · 4 et 5. du panneau d’une opération à son automatisme
   await presser(bouton('Modifier', ligne(a.id)));
   expect(bloc()).not.toBeNull();
   expect(nue()).toBe(avant);
+});
+
+it('[niveau 1] I10 · #1013 · 2. ce que l’on cherche pendant qu’une sélection masque la modification n’entre pas dans l’automatisme : elle revient dans le même état', async () => {
+  const { automation: a } = await lExemple();
+  await presser(bouton('Modifier', ligne(a.id)));
+  const criteres = () => [champ('Libellé contient')!.value, champ('Compte')!.value, champ('Montant de')!.value, champ('à')!.value];
+  const avant = criteres();
+  await saisir(champ('Libellé contient')!, 'PHARMACIE');
+  const modifies = criteres();
+  expect(modifies).not.toEqual(avant);
+  const cases = () => tous<HTMLInputElement>('main [data-operation] input[type="checkbox"]');
+  expect(cases().length).toBeGreaterThan(1);
+  for (const n of [0, 1]) await presser(cases()[n]!);
+  await presser(bouton('Chercher ces opérations'));
+  expect(criteres()).not.toEqual(modifies);
+  await presser(bouton('Décocher'));
+  expect(bloc()).not.toBeNull();
+  expect(criteres()).toEqual(modifies);
+});
+
+it('[niveau 3] #1013 · 2, 3. la case de la période, l’affichage et la restriction du Bilan ne cachent rien de ce que l’automatisme retient', async () => {
+  const { automation: a } = await lExemple();
+  for (const nom of ['Modifier', 'Nouvel automatisme']) {
+    app.nonClassees = { sign: -1, periods: [{ start: '2020-01-01', end: '2020-01-31', label: 'Janvier 2020', key: '2020-01' }] };
+    await presser(nom === 'Modifier' ? bouton(nom, ligne(a.id)) : bouton(nom));
+    expect([app.nonClassees, tous<HTMLInputElement>('main .affichage input[type="checkbox"]').map((c) => c.checked), affichage(), panneauDeSelection()]).toEqual([undefined, [false], 'all', null]);
+    if (nom === 'Modifier') await presser(bouton('Annuler', bloc()));
+  }
 });

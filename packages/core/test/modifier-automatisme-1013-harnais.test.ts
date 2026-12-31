@@ -1,5 +1,5 @@
 /*
- * Tests du codeur de #1013 : le geste qui modifie un automatisme, ceux qui classent une opération, et leurs commandes
+ * Harnais d'audit de #1013 : le geste qui modifie un automatisme, ceux qui classent une opération, et leurs commandes
  * (points 1, 4, 6 et 7). Sur l'exemple (D108), sauf ce que le point 10 fait inventer (D84).
  */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
@@ -44,8 +44,25 @@ const classement = (l: Ledger) =>
 /** Aucun passage ne change plus rien (I10). */
 const stable = (l: Ledger) => expect(applyAutomations(l)).toMatchObject({ operations: [], subOperations: [] });
 
-describe('[niveau 4] #1013 · le geste du cœur', () => {
-  it('sur l’exemple : l’aperçu dit ce qui change, puis exactement cela s’écrit ; identifiant et rang restent, et le résultat est celui d’un automatisme créé ainsi', async () => {
+describe('[niveau 1] #1013 · 1. I10, le geste du cœur', () => {
+  it('[niveau 0] sur l’exemple, pour chaque automatisme : aucune opération ne change sans être dans l’aperçu, et le passage ne change plus rien', () => {
+    const l = exampleLedger();
+    let montrees = 0;
+    for (const { automation: a } of readAutomations(l)) {
+      for (const plus of [{ selection: { labelPattern: 'ZZZ' } }, { selection: { labelPattern: 'CARTE' } }, { action: { categoryId: 'cat-abos', state: 'lock' as const } }, { action: { oneOff: true } }]) {
+        const r = bon(editAutomation(l, de(a, plus)));
+        const apres = { ...applyPatchToLedger(l, r.ecriture), automations: l.automations.map((x) => (x.id === a.id ? r.automation : x)) };
+        const avant = new Map(classement(l).map((c) => [c[0], JSON.stringify(c)]));
+        const changees = classement(apres).filter((c) => avant.get(c[0]) !== JSON.stringify(c)).map((c) => c[0]);
+        expect(r.changes.map((c) => c.operationId).sort()).toEqual(changees);
+        stable(apres);
+        montrees += changees.length;
+      }
+    }
+    expect(montrees).toBeGreaterThan(0);
+  });
+
+  it('[niveau 0] sur l’exemple : l’aperçu dit ce qui change, puis exactement cela s’écrit ; identifiant et rang restent, et le résultat est celui d’un automatisme créé ainsi', async () => {
     const s = await depot(exampleLedger());
     const avant = s.load();
     const lu = readAutomations(avant).find((r) => r.classified.length > 2 && r.automation.action.categoryId !== 'cat-abos')!;
@@ -66,7 +83,7 @@ describe('[niveau 4] #1013 · le geste du cœur', () => {
     expect(bon(editAutomation(apres, de(ecrit, { name: ' ' }))).automation).not.toHaveProperty('name');
   });
 
-  it('une opération qu’il ne retient plus : à l’automatisme suivant, à sa source, ou à rien ; une verrouillée ne change pas', () => {
+  it('[niveau 0] D22, D33 · une opération qu’il ne retient plus : à l’automatisme suivant, à sa source, ou à rien ; une verrouillée ne change pas', () => {
     const base = fabrique([], [op('saisie', 'ABC saisie', { origin: 'manual', amount: -1000 }), op('rapprochee', 'ABC a'), op('seule', 'ABC b'), op('deux', 'ABC DEF'), op('fermee', 'ABC c', { state: 'locked' })]);
     const reprise = applyPatchToLedger(base, resumeEntry(base, 'rapprochee', 'saisie'));
     const libre = { ...reprise, operations: reprise.operations.map((o) => (o.id === 'saisie' ? { ...o, state: 'locked' as const } : o.id === 'rapprochee' ? { ...o, state: 'reconciled' as const } : o)), subOperations: [{ id: 'part', operationId: 'saisie', share: { kind: 'variable' as const }, categoryId: 'courses' }] };
@@ -82,7 +99,7 @@ describe('[niveau 4] #1013 · le geste du cœur', () => {
     stable(apres);
   });
 
-  it('ce que le geste garde : parts, dates de validité, libellé ; une catégorie à côté des parts est refusée', () => {
+  it('[niveau 0] ce que le geste garde : parts, dates de validité, libellé ; une catégorie à côté des parts est refusée', () => {
     const parts = [{ categoryId: 'courses', share: { kind: 'percent' as const, pct: 40 } }, { categoryId: 'loisirs', share: { kind: 'variable' as const } }];
     const a = auto('a', 'm', 'ABC', { allocation: parts, state: 'reconcile', userLabel: 'Nommée' }, { validFrom: '2026-01-01', validTo: '2026-12-31' });
     const l = fabrique([a], [op('1', 'ABC un'), op('2', 'XYZ deux')]);
@@ -92,7 +109,7 @@ describe('[niveau 4] #1013 · le geste du cœur', () => {
     for (const action of [{ categoryId: 'courses' }, { tirelireId: 't' }]) expect(editAutomation(l, de(a, { action }))).toMatchObject({ ok: false, message: expect.stringContaining('ventilation en parts') });
   });
 
-  it('un libellé donné : les opérations qui portent l’ancien le prennent, celle que l’utilisateur a nommée garde le sien (#1052)', () => {
+  it('[niveau 0] un libellé donné : les opérations qui portent l’ancien le prennent, celle que l’utilisateur a nommée garde le sien (#1052)', () => {
     const a = auto('a', 'm', 'ABC', { categoryId: 'courses', userLabel: 'Ancien' });
     const l = fabrique([a], [op('1', 'ABC un'), op('2', 'ABC deux', { userLabel: 'À la main' })]);
     const r = bon(editAutomation(l, de(a, { action: { categoryId: 'courses', userLabel: 'Nouveau' } })));
@@ -100,7 +117,7 @@ describe('[niveau 4] #1013 · le geste du cœur', () => {
     expect(editAutomation(l, de(a, { action: { userLabel: ' ' } }))).toMatchObject({ ok: false, message: 'Le libellé est vide.' });
   });
 
-  it('refus, aperçu vide, et rien qui diffère', async () => {
+  it('[niveau 2] refus, aperçu vide, et rien qui diffère', async () => {
     const a = auto('a', 'm', 'ABC', { categoryId: 'courses' });
     const l = fabrique([a, auto('mort', 'z', 'ABC', {}, { deletedAt: 'x' })], [op('1', 'ABC un')]);
     for (const id of ['inconnu', 'mort']) expect(editAutomation(l, { ...de(a), automationId: id }).ok).toBe(false);
@@ -112,7 +129,7 @@ describe('[niveau 4] #1013 · le geste du cœur', () => {
     expect([nomme.message, nomme.changes, nomme.ecriture.automations!.length]).toEqual([undefined, [], 1]);
   });
 
-  it('les données ont changé entre l’aperçu et le bouton : rien n’est écrit', async () => {
+  it('[niveau 0] les données ont changé entre l’aperçu et le bouton : rien n’est écrit', async () => {
     const a = auto('a', 'm', 'ABC', { categoryId: 'courses' });
     const s = await depot(fabrique([a], [op('1', 'ABC un')]));
     const demande = de(a, { action: { categoryId: 'loisirs' } });
@@ -124,7 +141,7 @@ describe('[niveau 4] #1013 · le geste du cœur', () => {
   });
 });
 
-it('[niveau 4] #1013 · 4. « Un automatisme y est si et seulement si l’opération est dans la liste des opérations qu’il classe »', () => {
+it('[niveau 2] #1013 · 4. « Un automatisme y est si et seulement si l’opération est dans la liste des opérations qu’il classe »', () => {
   const inventee = fabrique(
     [auto('haut', 'm', 'ABC', { categoryId: 'loisirs' }), auto('etat', 'h', 'ABC', { state: 'reconcile', userLabel: 'Nom' }, { name: 'État' }), auto('bas', 'd', 'ABC', { categoryId: 'courses' })],
     [op('1', 'ABC un'), op('2', 'ABC deux', { state: 'locked' }), op('3', 'ZZZ')],
@@ -136,7 +153,7 @@ it('[niveau 4] #1013 · 4. « Un automatisme y est si et seulement si l’opéra
   }
 });
 
-it('[niveau 4] #1013 · 7. la commande : ce qu’elle donne remplace, le reste demeure ; l’aperçu sans écrire, puis le fichier du geste', async () => {
+it('[niveau 1] I12 · #1013 · 7. la commande : ce qu’elle donne remplace, le reste demeure ; l’aperçu sans écrire, puis le fichier du geste', async () => {
   const s = await depot(exampleLedger());
   const chemin = join(mkdtempSync(join(tmpdir(), 't1013-')), 'b.sqlite');
   const octets = s.export();
