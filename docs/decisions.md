@@ -3483,6 +3483,8 @@ Amendé le 30 décembre 2026 (#1038) : le libellé de l'utilisateur (D58) est un
 
 Amendé le 30 décembre 2026 (#1025) : un groupe d'opérations semblables (D99) n'a pas d'autre panneau. Frapper sa ligne sélectionne ses non traitées et montre leurs lignes sous la sienne ; le panneau des opérations sélectionnées les classe, et en retirer une du geste, c'est la désélectionner. Il s'ouvre sur la catégorie que le groupe propose (D99, D102) sans rien écrire, et porte l'automatisme du groupe (D26, D36). Un seul panneau vaut ainsi pour une opération, pour plusieurs et pour un groupe (principe 13).
 
+Amendé le 31 décembre 2026 (#1054) : la proposition des semblables porte ce que le panneau a écrit à l'opération depuis son ouverture — son classement, catégorie, tirelire ou ventilation ; « Ponctuelle » et le libellé de l'utilisateur quand ils ont changé — et rien de ce qu'elle portait déjà (porteur : « il ne conserve que ce qui est modifié par ce filtre »). Elle se propose dès que le panneau a écrit l'une de ces choses, et son bouton est le geste d'opérations désignées (D26), sur les semblables. Un geste qui ne fait que nommer ne verrouille pas les semblables (D22). Pour plusieurs opérations, le champ « Libellé », tant qu'il porte un texte, fait partie du geste du panneau, et l'automatisme gardé le porte ; « Renommer » seul reste le geste qui ne touche pas à l'état.
+
 ### D98 · Un matelas absorbe les aléas des charges
 
 Précise D28, D29 et D96 (#633 ; porteur, 22 décembre 2026, dans la description). Une charge ne tombe

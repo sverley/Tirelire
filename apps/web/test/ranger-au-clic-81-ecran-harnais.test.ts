@@ -199,7 +199,9 @@ describe('[niveau 0] #81 · le panneau d’une opération écrit au clic', () =>
     await saisir(champLibre('Nouvelle catégorie'), 'Inventée');
     expect(JSON.stringify(etat(libelle))).toBe(vierge);
     await bouton('Enregistrer');
-    expect(panneau()).toBeNull();
+    // Une ventilation se propose aux prochaines opérations semblables : le panneau reste ouvert (#1054), « Fermer » le referme.
+    expect(panneau()!.querySelector('.semblables')).not.toBeNull();
+    await bouton('Fermer');
     const creee = alive(projet().categories).find((c) => c.name === 'Inventée')!;
     expect(etat(libelle).subs.map((s) => [s.share.kind, s.categoryId]).sort()).toEqual([['percent', creee.id], ['variable', creee.id]]);
 
@@ -252,7 +254,7 @@ describe('[niveau 0] #81 · le panneau d’une opération écrit au clic', () =>
     await choisir(0, 'Catégorie', 1);
     expect(texte()).toContain(garder);
     const seconde = await choisir(0, 'Catégorie', 2);
-    await choisir(0, 'Tirelire', 2);
+    const tirelire = await choisir(0, 'Tirelire', 2);
     await bouton('Diviser');
     expect(texte()).not.toContain(garder);
     await bouton('Remonter d’un niveau');
@@ -260,8 +262,8 @@ describe('[niveau 0] #81 · le panneau d’une opération écrit au clic', () =>
     expect(nouveaux()).toEqual([]);
     await bouton(garder);
     expect(panneau()).toBeNull();
-    // La catégorie de la ligne, sans la tirelire : c'est celle de la catégorie (D32).
-    expect(nouveaux().map((a) => a.action)).toEqual([{ categoryId: seconde, state: 'reconcile' }]);
+    // La catégorie de la ligne, et la tirelire choisie, qui n'est pas celle que la catégorie propose (D32 ; #1054).
+    expect(nouveaux().map((a) => a.action)).toEqual([{ categoryId: seconde, tirelireId: tirelire, state: 'reconcile' }]);
     expect(etat(libelle).automatismes).toHaveLength(n + 1);
   });
 

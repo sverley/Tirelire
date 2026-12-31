@@ -105,7 +105,9 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(t(membres()[0]!.querySelector('.avant-apres'))).toContain('→ Santé');
     await choisir(categorie('Sorties'));
     expect(t(membres()[0]!.querySelector('.avant-apres'))).toContain('→ Sorties');
+    // Sans catégorie ni tirelire, le geste ne donne rien ; la tirelire restée seule serait encore à donner (#1054).
     await choisir('');
+    await saisir([...panneau()!.querySelectorAll('label.f')].find((l) => t(l).startsWith('Tirelire'))!.querySelector('select')!, '');
     expect(proposition()).toBeNull();
     await choisir(categorie('Santé'));
     expect(proposition()).not.toBeNull();
@@ -119,7 +121,8 @@ describe('#991 — classer une opération propose ses semblables', () => {
     await choisir(categorie('Santé'));
     await dansLePanneau('Ajouter une ligne');
     await dansLePanneau('Enregistrer');
-    expect(panneau(), 'deux lignes : « Enregistrer » referme, comme avant').toBeNull();
+    expect(panneau(), 'deux lignes : la ventilation se propose aux semblables, et « Enregistrer » laisse le panneau ouvert (#1054)').not.toBeNull();
+    expect(proposition()).not.toBeNull();
   });
 
   it('[niveau 2] point 1 — déjà classée, l’opération ne propose rien à l’ouverture ; « Enregistrer » propose et laisse le panneau ouvert', async () => {
@@ -304,7 +307,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
 
   it('[niveau 0] point 5 — des données changées depuis la proposition : rien n’est écrit, le message du cœur est montré', async () => {
     // Une autre écriture, que l'écran n'a pas relue : la semblable a changé de montant, puis elle est déjà classée.
-    for (const [change, dit] of [[{ amount: -1 }, 'Les données ont changé depuis la proposition'], [{ state: 'locked' }, 'Il ne reste aucune opération à classer.']] as const) {
+    for (const [change, dit] of [[{ amount: -1 }, 'Les données ont changé depuis la proposition'], [{ state: 'locked' }, 'Les données ont changé depuis la proposition']] as const) {
       await ouvrirUnePharmacie();
       await choisir(categorie('Santé'));
       const autre = pharmacies().find((o) => o.id !== ouverte())!;
@@ -323,7 +326,8 @@ describe('#991 — classer une opération propose ses semblables', () => {
     await choisir('cat');
     app.store.upsert('operations', { ...alive(projet().operations).find((o) => o.id === 'b')!, state: 'locked' });
     await presser(bouton());
-    expect(t(document.querySelector('main'))).toContain('Il ne reste aucune opération à classer.');
+    // Le geste d'opérations désignées (#1054) : son refus est celui des données changées (#1023).
+    expect(t(document.querySelector('main'))).toContain('Les données ont changé depuis la proposition');
   });
 
   it('[niveau 1] point 7 — 3 gestes pour garder l’automatisme sans semblable, 4 avec, les présentes classées du même geste', async () => {

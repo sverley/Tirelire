@@ -1,5 +1,5 @@
 /** Ce que l'écran Opérations dit d'une opération, d'un classement et d'une occurrence, en mots. */
-import { alive, type ClassementDOperation, type Ledger, type OfferedOccurrence, type OperationReclassee, type OperationState, type PartDeClassement, type Share } from '@tirelire/core';
+import { type AutomationAction, alive, type ClassementDOperation, type Ledger, type OfferedOccurrence, type OperationReclassee, type OperationState, type PartDeClassement, type Share } from '@tirelire/core';
 import { money, shortDate } from './format';
 
 /** D22 : l'état dit qui a le droit d'écrire, pas ce que l'opération est. */
@@ -30,9 +30,13 @@ export function changementDit(ledger: Ledger, c: OperationReclassee): string {
 /** Les opérations classées à la main d'où vient une catégorie proposée (#992). */
 export const vosClassements = (n: number): string => (n === 1 ? 'une opération semblable que vous avez classée' : `${n} opérations semblables que vous avez classées`);
 
+/** L'action d'un geste ne donne qu'un libellé (#1054, point 6) : il nomme, il ne classe pas. */
+export const neFaitQueNommer = ({ categoryId, tirelireId, allocation, oneOff, userLabel }: AutomationAction): boolean =>
+  userLabel !== undefined && !categoryId && !tirelireId && !allocation && oneOff === undefined;
+
 /** L'automatisme qu'un geste vient d'enregistrer, et les autres opérations qu'il a changées (#990, point 4). */
-export const automatismeDit = (says: string, autres: number): string =>
-  `Automatisme enregistré : ${says}.${autres ? ` Il a classé ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}`;
+export const automatismeDit = (says: string, autres: number, nomme = false): string =>
+  `Automatisme enregistré : ${says}.${autres ? ` Il a ${nomme ? 'nommé' : 'classé'} ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}`;
 
 /** Ce qu'une opération reprendra : l'occurrence, ou la saisie qui la corrige ou la masque (D88). */
 export function occurrenceText(nomDuFlux: string, occ: OfferedOccurrence): string {
