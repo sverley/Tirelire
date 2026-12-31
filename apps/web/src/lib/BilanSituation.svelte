@@ -2,7 +2,7 @@
   « Où j'en suis », le premier groupe du Bilan (#473, point 2) : pour la période choisie — la période en
   cours, ou l'une des trois suivantes —, chaque liste sous son chiffre, repliée quand elle est longue (D110, #1030) : le solde réel et le solde prévu des comptes et des tirelires,
   leur manque et les virements qui le couvrent (#590), leur courbe, réelle jusqu'à la date de lecture puis prévue (#1044), les opérations qui les font et leurs corrections ; le non affecté du compte principal à la
-  date de lecture ; ce que chaque prochaine échéance a réuni et ce qui lui manquera (#1043) ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus, et ceux qu'une opération paie hors de la fenêtre (#951) ; l'état des occurrences des ordres. Ce que le Plan montrait,
+  date de lecture ; ce qui est dépensé dans la période en cours face au montant par période (#1045) ; ce que chaque prochaine échéance a réuni et ce qui lui manquera (#1043) ; l'avancement des objectifs (#475) ; ce que chaque saison a donné (#626) ; les attendus non reçus, et ceux qu'une opération paie hors de la fenêtre (#951) ; l'état des occurrences des ordres. Ce que le Plan montrait,
   sur les mêmes fonctions du cœur (`readSituation`, D89) ; les gestes écrivent les mêmes lignes.
 
   Le choix de la période est un curseur de ce groupe : il ne déplace pas la date de lecture (D52).
@@ -16,13 +16,14 @@
   import BarreVersMontant from './graphiques/BarreVersMontant.svelte';
   import Echeances from './rapport/Echeances.svelte';
   import Objectifs from './rapport/Objectifs.svelte';
+  import DepensesEnCours from './DepensesEnCours.svelte';
   import AttendusNonRecus from './AttendusNonRecus.svelte';
   import BilanMatelas from './BilanMatelas.svelte';
   import RemedeManque from './RemedeManque.svelte';
   import ListeDuBloc from './rapport/ListeDuBloc.svelte';
   import { chiffreEnMots, nombre } from './rapport/chiffre';
   import { supprimerOperations } from './suppression';
-  import { alive, applyMatch, resumeOccurrenceOnce, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readSituation, readUpcomingDueDates, reviewSeasons, situationFigures, ORDER_STATES, type BalanceFigure, type ForecastMovement, type ListFigure, type OrderState, type Operation } from '@tirelire/core';
+  import { alive, applyMatch, resumeOccurrenceOnce, bilanPeriods, correctionRemovalIds, hidePlannedOperation, movementCorrection, plannedCorrection, plannedCorrectionStart, readGoalProgress, readCurrentSpending, readSituation, readUpcomingDueDates, reviewSeasons, situationFigures, ORDER_STATES, type BalanceFigure, type ForecastMovement, type ListFigure, type OrderState, type Operation } from '@tirelire/core';
 
   const periodes = $derived(bilanPeriods(app.ledger, app.asOf));
   let choisie = $state<string | undefined>(undefined);
@@ -36,6 +37,8 @@
   const objectifs = $derived(readGoalProgress(app.ledger, app.asOf));
   /** Les prochaines échéances (#1043) : de même, à la date de lecture. */
   const echeances = $derived(readUpcomingDueDates(app.ledger, app.asOf));
+  /** Les dépenses de la période en cours (#1045) : de même. */
+  const enCours = $derived(readCurrentSpending(app.ledger, app.asOf));
   const ordres = $derived(situation.plan.transfers.filter((t) => t.occurrences?.length));
 
   /* Le chiffre de chaque liste, lu au cœur (D110, D89). */
@@ -259,6 +262,10 @@
   {:else}
     <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
   {/if}
+{/if}
+
+{#if enCours}
+  <DepensesEnCours depenses={enCours} />
 {/if}
 
 {#snippet aLaDateDeLecture()}<p class="muted small">Au {shortDate(app.asOf)}, quelle que soit la période choisie.</p>{/snippet}
