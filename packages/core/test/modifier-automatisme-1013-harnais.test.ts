@@ -55,6 +55,9 @@ describe('[niveau 1] #1013 · 1. I10, le geste du cœur', () => {
         const avant = new Map(classement(l).map((c) => [c[0], JSON.stringify(c)]));
         const changees = classement(apres).filter((c) => avant.get(c[0]) !== JSON.stringify(c)).map((c) => c[0]);
         expect(r.changes.map((c) => c.operationId).sort()).toEqual(changees);
+        // Et chacune devient ce que l'aperçu en a dit.
+        const apresDe = new Map(classement(apres).map((c) => [c[0], c]));
+        for (const c of r.changes) expect([c.after.state, c.after.oneOff, c.after.parts.map((p) => [p.categoryId ?? null, p.tirelireId ?? null, p.share])]).toEqual([1, 2, 4].map((i) => apresDe.get(c.operationId)![i]));
         stable(apres);
         montrees += changees.length;
       }
