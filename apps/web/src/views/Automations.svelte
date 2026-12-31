@@ -192,7 +192,7 @@
       {/if}
     </div>
   {:else}
-    <div class="muted">Aucun automatisme pour l'instant. « Nouvel automatisme » en crée un depuis une recherche.</div>
+    <div class="muted">Aucun automatisme pour l'instant.</div>
   {/each}
 </div>
 
