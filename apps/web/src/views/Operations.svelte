@@ -532,24 +532,24 @@
     if (!editingId || aLOuverture?.id !== editingId || level !== undefined) return undefined;
     const op = operationParId(editingId);
     if ((allocByOp.get(op.id) ?? []).some((a) => a.parentId || a.replenishment || a.date)) return undefined;
-    const donne: AutomationAction = {};
+    const aGarder: AutomationAction = {};
     if (aLOuverture.divisee && op.state === 'locked') {
       const parts = partsMontrees(op, undefined);
       const classement = (p: SubOperationDraft) => ({
         ...(p.categoryId ? { categoryId: p.categoryId } : {}),
         ...(p.tirelireId ? { tirelireId: p.tirelireId } : {}),
       });
-      if (parts.length > 1) donne.allocation = parts.map((p) => ({ ...classement(p), share: p.share }));
+      if (parts.length > 1) aGarder.allocation = parts.map((p) => ({ ...classement(p), share: p.share }));
       else if (parts[0]) {
         const { categoryId, tirelireId } = parts[0];
-        if (categoryId) donne.categoryId = categoryId;
+        if (categoryId) aGarder.categoryId = categoryId;
         // La tirelire que la catégorie propose ne se garde pas : l'automatisme la suit (D32).
-        if (tirelireId && tirelireId !== (categoryId ? categoryTirelire(app.ledger, categoryId) : undefined)) donne.tirelireId = tirelireId;
+        if (tirelireId && tirelireId !== (categoryId ? categoryTirelire(app.ledger, categoryId) : undefined)) aGarder.tirelireId = tirelireId;
       }
     }
-    if (!!op.oneOff !== aLOuverture.oneOff) donne.oneOff = !!op.oneOff;
-    if (op.userLabel !== undefined && op.userLabel !== aLOuverture.userLabel) donne.userLabel = op.userLabel;
-    return Object.keys(donne).length ? donne : undefined;
+    if (!!op.oneOff !== aLOuverture.oneOff) aGarder.oneOff = !!op.oneOff;
+    if (op.userLabel !== undefined && op.userLabel !== aLOuverture.userLabel) aGarder.userLabel = op.userLabel;
+    return Object.keys(aGarder).length ? aGarder : undefined;
   });
   const nommeSeulement = $derived(!!geste && neFaitQueNommer(geste));
   const verbe = $derived(nommeSeulement ? 'Nommer' : 'Classer');
@@ -1385,7 +1385,7 @@
 {#snippet autresEtRefus()}
   {#if propositionSemblables?.ok && propositionSemblables.automation && propositionSemblables.others.length}
     <div class="autres-classees">
-      <h3 style="margin-top:0">L’automatisme {verbe === 'Nommer' ? 'nomme' : 'classe'} aussi, sans les verrouiller</h3>
+      <h3 style="margin-top:0">{verbe === 'Nommer' ? 'L’automatisme nomme aussi' : 'L’automatisme classe aussi'}, sans les verrouiller</h3>
       {#each propositionSemblables.others as c (c.operationId)}
         <div class="row">
           <div class="label">{c.label}<span class="sub">{shortDate(c.date)}</span><span class="sub avant-apres">{changementDit(app.ledger, c)}</span></div>

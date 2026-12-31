@@ -298,7 +298,7 @@
         {/if}
         {#if vu.others.length && vu.automation}
           <div class="autres-classees">
-            <h3>L’automatisme {nommeSeulement ? 'nomme' : 'classe'} aussi, sans les verrouiller</h3>
+            <h3>{nommeSeulement ? 'L’automatisme nomme aussi' : 'L’automatisme classe aussi'}, sans les verrouiller</h3>
             {#each vu.others as c (c.operationId)}{@render changement(c)}{/each}
           </div>
         {:else if vu.others.length}
