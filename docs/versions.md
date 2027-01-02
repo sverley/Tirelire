@@ -134,7 +134,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
      au registre sous I7, C8 et I12) et par l'application
      (`apps/web/test/fichiers-chiffres-905-harnais.test.ts`, au registre sous I7, C5 et C8), et celui de la page qui se
      verrouille et de la protection refaite (`apps/web/test/verrouiller-906-harnais.test.ts`, au registre sous I7, C4 et C5), et celui de l'appareil sans
-     chiffrement (`apps/web/test/sans-chiffrement-983-harnais.test.ts`, au registre sous I7, I12, C4 et C5), et celui du fichier des
+     chiffrement (`apps/web/test/sans-chiffrement-983-harnais.test.ts`, au registre sous I7, I12, C4 et C5), celui du code de secours que l'on a déjà, donné pour protéger l'appareil
+     (`apps/web/test/code-deja-1060-harnais.test.ts`, au registre sous I7 et C5), et celui du fichier des
      automatismes, seul à sortir en clair d'un appareil protégé (`apps/web/test/exporter-automatismes-1014-harnais.test.ts`, au registre sous I7 et I12) ; ceux des appareils et des LLM de confiance :
      entrer (`packages/core/test/entree-933-harnais.test.ts` et
      `packages/core/test/entree-933-document-harnais.test.ts`, au registre sous I7, I8 et C8), radier

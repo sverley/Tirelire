@@ -52,7 +52,7 @@ describe('[niveau 2] #983 · choisir au premier lancement', () => {
     delete (window as { PublicKeyCredential?: unknown }).PublicKeyCredential;
     try {
       await ouvrirLApplication('/', 'auVerrou');
-      expect(tous('main button').map(t)).toEqual(['Continuer avec un code', 'Continuer sans chiffrement…']);
+      expect(tous('main button').map(t)).toEqual(['Continuer avec un code', 'J’ai déjà un code de secours', 'Continuer sans chiffrement…']);
       await appuyer('Continuer avec un code');
       const code = leCode();
       await appuyer('Continuer sans chiffrement…');
