@@ -12,7 +12,7 @@ import { executer } from '../bin/commandes.js';
 
 const op = (label: string, details?: string): Operation => ({ id: label, accountId: 'cc', origin: 'imported', date: '2026-03-12', label, normalizedLabel: normalizeLabel(label), ...(details ? { details } : {}), amount: -1000, state: 'untreated' });
 const retient = (texte: string | string[], label: string, details?: string) => selects(searchSelection({ labelPattern: texte }), op(label, details));
-const exemple = () => exampleLedger(JOUR_DE_L_EXEMPLE);
+const exemple = () => exampleLedger();
 
 describe('[niveau 4] #1075 · la recherche floue', () => {
   it.each([
