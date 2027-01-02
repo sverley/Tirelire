@@ -1,8 +1,9 @@
 // @vitest-environment jsdom
 // Harnais d'audit de #1098, composé parmi les tests du codeur : les étiquettes et le numéro de chèque sur la ligne d'une opération, les colonnes du profil et la banque
-// à renseigner, à l'écran. Fichier inventé (D84).
+// à renseigner, à l’écran, et ce qu’en dit un conflit de synchronisation. Valeurs inventées (D84).
 import { describe, expect, it } from 'vitest';
 import { alive } from '@tirelire/core';
+import { valeurEnMots } from '../src/lib/enMots';
 import { allerA, app, attendre, cliquer, ouvrirLApplication, projet, rendu, saisir, t, tous } from './ecran';
 
 const main = () => t(document.querySelector('main'));
@@ -46,5 +47,14 @@ describe('#1098 · à l’écran', () => {
     await rendu();
     await saisir(tous('main select').find((s) => [...(s as HTMLSelectElement).options].some((o) => o.value === 'untreated')) as HTMLSelectElement, 'all');
     expect(t(ligne('CHEQUE INVENTE').querySelector('[data-etiquettes]'))).toBe('étiquettes : Travaux, Maison');
+  });
+
+  it('[niveau 3] 7, 9 : un conflit de synchronisation dit en mots les étiquettes, les trois colonnes et un compte ignoré', () => {
+    const dire = (table: string, col: string, v: unknown) => valeurEnMots(table, col, JSON.stringify(v), (_, id) => (id === 'rose' ? 'Livret rose' : undefined));
+    expect(dire('operations', 'suggested_tags', ['Travaux', 'Maison'])).toBe('Travaux, Maison');
+    expect(dire('import_profiles', 'columns', { tags: 'Labels', checkNumber: '', accountBank: 'Nom de la connexion' })).toBe(
+      'étiquettes : « Labels », numéro de chèque : aucune, banque du compte : « Nom de la connexion »',
+    );
+    expect(dire('import_profiles', 'account_map', { 'Livret rose': 'rose', 'Livret gris': '' })).toBe('« Livret rose » : « Livret rose », « Livret gris » : ignoré');
   });
 });
