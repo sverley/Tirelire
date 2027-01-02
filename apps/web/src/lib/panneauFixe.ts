@@ -15,17 +15,15 @@ function clavier(): number {
 /** Tient le panneau entre l'en-tête et la barre d'onglets, au-dessus du clavier logiciel, et réserve sa hauteur au bas de la page. */
 export function amarrer(panneau: HTMLElement) {
   const racine = document.documentElement;
-  const entete = document.querySelector<HTMLElement>('.topbar');
   const bas = document.querySelector<HTMLElement>('.bas');
   const mesurer = () => {
-    racine.style.setProperty('--entete-hauteur', `${entete?.offsetHeight ?? 0}px`);
     racine.style.setProperty('--bas-hauteur', `${bas?.offsetHeight ?? 0}px`);
     racine.style.setProperty('--clavier-hauteur', `${clavier()}px`);
     racine.style.setProperty('--panneau-hauteur', `${panneau.offsetHeight}px`);
   };
   mesurer();
   const observateur = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(mesurer);
-  for (const e of [panneau, entete, bas]) if (e) observateur?.observe(e);
+  for (const e of [panneau, bas]) if (e) observateur?.observe(e);
   const vue = window.visualViewport;
   vue?.addEventListener('resize', mesurer);
   vue?.addEventListener('scroll', mesurer);
@@ -34,7 +32,7 @@ export function amarrer(panneau: HTMLElement) {
       observateur?.disconnect();
       vue?.removeEventListener('resize', mesurer);
       vue?.removeEventListener('scroll', mesurer);
-      for (const v of ['--entete-hauteur', '--bas-hauteur', '--clavier-hauteur', '--panneau-hauteur']) racine.style.removeProperty(v);
+      for (const v of ['--bas-hauteur', '--clavier-hauteur', '--panneau-hauteur']) racine.style.removeProperty(v);
     },
   };
 }

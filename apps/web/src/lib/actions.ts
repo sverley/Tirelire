@@ -3,6 +3,30 @@
  */
 
 /**
+ * Donne à la page la hauteur réelle de l'en-tête collant, marge du système mise à part (`--entete-utile`) : `app.css`
+ * en tire `--entete-hauteur`, sous laquelle le défilement s'arrête. Elle varie avec les polices, qui replient la date
+ * sur deux lignes, et avec le nom du jeu (#299). La marge (#892) s'ajoute en CSS : elle compte dès qu'elle change.
+ */
+export function mesurerEntete(entete: HTMLElement) {
+  const racine = document.documentElement;
+  const mesurer = () => {
+    const style = getComputedStyle(entete);
+    // L'en-tête a le même rembourrage en haut et en bas ; ce que le haut a de plus est la marge du système.
+    const marge = parseFloat(style.paddingTop) - parseFloat(style.paddingBottom) || 0;
+    if (entete.offsetHeight) racine.style.setProperty('--entete-utile', `${entete.offsetHeight - marge}px`);
+  };
+  mesurer();
+  const observateur = typeof ResizeObserver === 'undefined' ? undefined : new ResizeObserver(mesurer);
+  observateur?.observe(entete, { box: 'border-box' });
+  return {
+    destroy() {
+      observateur?.disconnect();
+      racine.style.removeProperty('--entete-utile');
+    },
+  };
+}
+
+/**
  * Amène l'élément dans le champ de vision quand il apparaît, en déplaçant le moins possible.
  *
  * Sert aux panneaux d'édition, qui s'ouvrent sous la ligne qu'ils modifient : sur un téléphone,

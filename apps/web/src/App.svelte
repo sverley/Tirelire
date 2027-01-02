@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount, untrack } from 'svelte';
   import { app, type View } from './lib/state.svelte';
-  import { montrerLaCible, revealed } from './lib/actions';
+  import { mesurerEntete, montrerLaCible, revealed } from './lib/actions';
   import { shortDate } from './lib/format';
   import { isNative } from './lib/platform';
   import { adresseDuLien } from './lib/pageDeRetour';
@@ -296,7 +296,7 @@
 
 <!-- Verrouillée (#906), la page n'a que l'en-tête et l'écran du verrou pour qui regarde, écoute, cherche ou imprime. Ce qui était
      en cours reste monté dans les « ouvert », caché en entier, et revient tel quel. -->
-<header class="topbar">
+<header class="topbar" use:mesurerEntete>
   <div class="ouvert" hidden={app.verrouillee} inert={app.verrouillee}>
     {#if app.page === 'active' && app.history.length > 0}
       <button class="back" aria-label="Retour" onclick={() => app.back()}>‹</button>
