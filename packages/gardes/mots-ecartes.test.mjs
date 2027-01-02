@@ -69,6 +69,15 @@ describe('#1077 · les mots que l’écran ne dit plus', () => {
     assert.deepEqual(fichiers.flatMap((f) => manquements(f, readFileSync(join(RACINE, f), 'utf8'), mots)), []);
   });
 
+  test('point 4 · ce que le copilote a lu se dit, à l’écran, sans mot écarté [niveau 2]', () => {
+    // « portee.dit » titre chaque lecture de l'écran Conversation ; le reste de la table n'est lu que par la ligne de commande.
+    const table = readFileSync(join(RACINE, 'packages/core/bin/commandes.ts'), 'utf8');
+    const dits = [...table.matchAll(/\bportee: \{\s*dit:\s*'((?:[^'\\]|\\.)*)'/g)].map((m) => m[1]);
+    assert.ok(dits.length > 60, `${dits.length} lus`);
+    const mots = interdits(GLOSSAIRE, RESTE_A_POSER);
+    assert.deepEqual(dits.filter((d) => mots.some((m) => m.motif.test(d))), []);
+  });
+
   test('point 4 · ce qu’il laisse passer est dans la phrase du glossaire, et rien d’autre [niveau 2]', () => {
     const phrase = plat(sectionDesMots(GLOSSAIRE)).split('Ne sont pas ces termes, et restent : ')[1];
     assert.ok(phrase, 'la phrase manque');
