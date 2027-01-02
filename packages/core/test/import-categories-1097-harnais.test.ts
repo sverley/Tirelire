@@ -119,6 +119,20 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect(['A', 'C', 'E', 'F'].map(mere)).toEqual(['Santé', 'Revenus', 'Loisirs', 'Maison']);
   });
 
+  it('[niveau 2] 1, 3, 7 : une catégorie et une sous-catégorie de même nom, de deux natures : chaque ligne va à celle que le fichier nomme, quel que soit le sens du montant', async () => {
+    const lignes = ['01/09/2026;REMB;50,00;Divers;', '01/09/2026;ACHAT;-10,00;Divers;', '01/09/2026;JEU;-5,00;Loisirs;Divers', '01/09/2026;GAIN;2,00;Loisirs;Divers'];
+    const attendu = ['Divers', 'Divers', 'Divers (Loisirs)', 'Divers (Loisirs)'];
+    for (const ordre of [lignes, [...lignes].reverse()])
+      for (const classer of [false, true]) {
+        const s = await vierge();
+        const r = await importer(s, csv(...ordre), { classer });
+        expect(arbre(s)).toEqual(['Loisirs|Divers (Loisirs)|expense', '|Divers|income', '|Loisirs|expense'].sort());
+        const posee = (l: string) => cats(s).find((x) => x.id === liveSubOperations(s.load().subOperations).find((p) => p.operationId === op(s, l).id)?.categoryId)?.name;
+        expect(['REMB', 'ACHAT', 'JEU', 'GAIN'].map((l) => (classer ? posee(l) : propose(s, l)))).toEqual(attendu);
+        if (classer) expect(r.classement!.unknownNames).toEqual([]);
+      }
+  });
+
   it('[niveau 2] 3 : supprimée, elle ne revient pas ; renommée, le fichier suivant la reconnaît', async () => {
     const s = await vierge();
     await importer(s, csv('01/09/2026;A;-1,00;Loisirs;Sorties', '01/09/2026;B;-1,00;Santé;'));
