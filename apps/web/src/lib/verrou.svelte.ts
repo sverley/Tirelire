@@ -71,7 +71,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   /** L'application est ouverte, sans chiffrement, et l'on protège l'appareil depuis Réglages (#983). */
   depuisReglages = $state(false);
   /** Le code qui protégera a été donné, et non tiré (#1060) : les écrans ne disent pas qu'on vient de le garder. */
-  donne = $state(false);
+  codeRepris = $state(false);
   /** L'écran d'où l'on vient donner son code (#1060). */
   private avantSaisie: Ecran = 'passkey';
   /** L'écran où revenir si l'on renonce à se passer de protection. */
@@ -123,7 +123,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
 
   private oublier(): void {
     this.oublierLesSecrets();
-    this.perdu = this.copieFaite = this.donne = false;
+    this.perdu = this.copieFaite = this.codeRepris = false;
     this.aChercher = '';
   }
 
@@ -216,7 +216,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   quitterSaisie(): void {
     if (this.occupe) return;
     this.code = this.avis = '';
-    this.donne = false;
+    this.codeRepris = false;
     this.ecran = this.avantSaisie;
   }
 
@@ -232,7 +232,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
     this.nom ||= nomDeProtection();
     this.passkey = this.nomDeLaPasskey = undefined;
     this.avecPasskey = false;
-    this.donne = true;
+    this.codeRepris = true;
     return this.garder();
   }
 
@@ -283,7 +283,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
       // Un code donné ouvre toujours ce qu'il ouvrait (#1060) : il ne se dit ni inutile, ni à jeter.
       const duCode = !this.code
         ? '.'
-        : this.donne
+        : this.codeRepris
           ? ` : le code que vous avez donné ici n’a pas servi à protéger cet appareil. Il ouvre toujours ce qu’il ouvrait déjà${this.copieFaite ? ', et la copie que vous venez d’enregistrer' : ''}.`
           : ` : le code que vous venez de voir ici ${this.copieFaite ? 'n’ouvre pas cet appareil, mais il ouvre la copie que vous venez d’enregistrer. Gardez-le pour cette copie.' : 'n’ouvre rien, ne le gardez pas.'}`;
       await this.situer(`Tirelire vient d’être protégé depuis une autre page de ce navigateur. Ouvrez-le avec la passkey ou le code que cette autre page vous a donnés${duCode}`);

@@ -103,7 +103,7 @@
 {:else if v.ecran === 'copie'}
   <svelte:element this={titre}>Protéger vos données</svelte:element>
   <p>Rien n’a encore changé sur cet appareil. Avant de protéger vos données, vous pouvez en enregistrer une copie, que Tirelire saura rouvrir.</p>
-  <p class="small">Cette copie est chiffrée : {v.donne ? 'le code que vous venez de donner l’ouvrira' : v.avecPasskey ? 'votre passkey et le code que vous venez de garder l’ouvriront' : 'le code que vous venez de garder l’ouvrira'}, même si vous vous arrêtez ici, avant de protéger.</p>
+  <p class="small">Cette copie est chiffrée : {v.codeRepris ? 'le code que vous venez de donner l’ouvrira' : v.avecPasskey ? 'votre passkey et le code que vous venez de garder l’ouvriront' : 'le code que vous venez de garder l’ouvrira'}, même si vous vous arrêtez ici, avant de protéger.</p>
   <div class="actions">
     {#each v.copies as c (c.id)}
       <button class="btn" onclick={() => v.copier(c.id)} disabled={occupe}>{c.nom ? `Enregistrer une copie de « ${c.nom} »` : 'Enregistrer une copie'}</button>
