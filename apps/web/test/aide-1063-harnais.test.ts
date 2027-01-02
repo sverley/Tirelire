@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
-/** #1063, points 5, 7, 8 et 10, sans navigateur : le repère et le panneau de l'aide, et « Bienvenue dans Tirelire » sur une base vide. */
+// Harnais d'audit de #1063, premier fichier, sans navigateur, hors registre : les points 5, 7, 8 et 10 (le point 6 est dans
+// navigateur/aide-1063-harnais.test.ts ; le point 9, dans sans-budget-39-second-harnais.test.ts).
 import { describe, expect, it } from 'vitest';
-import { app, ouvrirLApplication, presser, rendu, t, tous } from './ecran';
+import { app, attendre, ouvrirLApplication, presser, projet, rendu, t, tous } from './ecran';
 
 const carte = () => document.querySelector<HTMLElement>('main .card.accent')!;
 const repere = () => carte().querySelector<HTMLButtonElement>('.aide-repere')!;
@@ -22,8 +23,8 @@ function tientLaRegle(e: Element): void {
   expect([...e.querySelectorAll('details')].filter((d) => !d.querySelector('li, .row, .ligne, input, select, textarea, button'))).toEqual([]);
 }
 
-describe('#1063 [niveau 4] « Bienvenue dans Tirelire »', () => {
-  it('[niveau 4] point 7 : le titre et son repère, quatre boutons, aucun paragraphe', async () => {
+describe('#1063 « Bienvenue dans Tirelire »', () => {
+  it('[niveau 3] point 7 : le titre et son repère, quatre boutons, aucun paragraphe', async () => {
     await ouvrirLApplication();
     expect(t(carte().querySelector('h2'))).toBe('Bienvenue dans Tirelire');
     expect([repere().textContent, repere().getAttribute('aria-label'), repere().getAttribute('aria-haspopup')]).toEqual(['?', 'Aide : Par où commencer', 'dialog']);
@@ -35,7 +36,23 @@ describe('#1063 [niveau 4] « Bienvenue dans Tirelire »', () => {
     tientLaRegle(carte());
   });
 
-  it('[niveau 4] point 8 : l’aide « Par où commencer », dans l’ordre, puis « Pour aller plus loin »', async () => {
+  it.each([
+    ['Construire mon budget', 'wizard'],
+    ['Charger l\'exemple', 'plan'],
+    ['Importer un relevé', 'import'],
+    ['Importer une sauvegarde', 'settings'],
+  ])('[niveau 2] point 7 : « %s » fait son geste, sans ouvrir l’aide', async (libelle, vue) => {
+    await ouvrirLApplication();
+    const comptes = projet().accounts.length;
+    await presser(tous('.actions button', carte()).find((b) => t(b) === libelle)!);
+    // L'exemple s'enregistre après le geste : on l'attend, avant que le test suivant n'ouvre sa page.
+    if (libelle === 'Charger l\'exemple') await attendre(() => projet().accounts.length > comptes, 'l’exemple');
+    expect(app.view).toBe(vue);
+    expect(projet().accounts.length > comptes).toBe(libelle === 'Charger l\'exemple');
+    expect(document.querySelector('dialog')).toBeNull();
+  });
+
+  it('[niveau 3] point 8 : l’aide « Par où commencer », dans l’ordre, puis « Pour aller plus loin »', async () => {
     await ouvrirLApplication();
     await ouvrir();
     const d = boite()!;
@@ -54,10 +71,20 @@ describe('#1063 [niveau 4] « Bienvenue dans Tirelire »', () => {
     tientLaRegle(d);
   });
 
-  it('[niveau 4] point 5 : le clavier sur « Fermer », la tabulation reste ; chaque voie referme et revient au repère', async () => {
+  it('[niveau 2] point 5 : un bouton qui annonce une boîte de dialogue modale ; le clavier sur « Fermer », la tabulation reste ; chaque voie referme et revient au repère', async () => {
     await ouvrirLApplication();
+    // Un bouton natif : le navigateur en fait le même geste au toucher, au clic, à Entrée et à Espace.
+    expect([repere().tagName, repere().type]).toEqual(['BUTTON', 'button']);
+    expect(t(document.body)).not.toContain('Une tirelire est une somme réservée');
+    // jsdom n'a pas `showModal` : on constate que la boîte s'ouvre par lui, donc modale, le reste de la page hors d'atteinte.
+    const modales: Element[] = [];
+    HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+      modales.push(this);
+      this.setAttribute('open', '');
+    };
     for (const voie of ['Fermer', 'Échap', 'dehors'] as const) {
       await ouvrir();
+      expect(modales.at(-1)).toBe(boite());
       const b = boite()!.querySelector('button')!;
       expect(document.activeElement).toBe(b);
       for (const shiftKey of [false, true]) {
@@ -72,7 +99,7 @@ describe('#1063 [niveau 4] « Bienvenue dans Tirelire »', () => {
     }
   });
 
-  it('[niveau 4] point 5 : l’aide se referme quand l’écran change et quand l’application se verrouille', async () => {
+  it('[niveau 2] point 5 : l’aide se referme quand l’écran change et quand l’application se verrouille', async () => {
     await ouvrirLApplication();
     await ouvrir();
     app.go('settings');

@@ -1,8 +1,9 @@
-/** #1063, point 6 (D54, D55) : le repère et l'aide ouverte à 320, 375 et 412 px, sur « Bienvenue dans Tirelire ». */
+// Harnais d'audit de #1063, second fichier, dans le navigateur, hors registre : le point 6 (C9, D54, D55). Le reste est dans
+// ../aide-1063-harnais.test.ts.
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { navigateur, nouvellePage, ouvrirLeSite, type Site } from '../harnais.js';
 
-describe.skipIf(!navigateur)('#1063 [niveau 4] la place de l’aide', () => {
+describe.skipIf(!navigateur)('[niveau 1] C9 · #1063 · la place de l’aide (point 6)', () => {
   let site: Site;
   beforeAll(async () => {
     site = await ouvrirLeSite();
@@ -11,7 +12,7 @@ describe.skipIf(!navigateur)('#1063 [niveau 4] la place de l’aide', () => {
     await site?.fermer();
   });
 
-  it.each([[320, 812], [375, 812], [412, 915], [320, 420]])('[niveau 4] à %i x %i px', async (largeur, hauteur) => {
+  it.each([[320, 812], [375, 812], [412, 915], [320, 420]])('[niveau 1] à %i x %i px', async (largeur, hauteur) => {
     const page = await nouvellePage(site, largeur, hauteur);
     await page.goto(site.url, { waitUntil: 'networkidle0' });
     await page.waitForSelector('main .aide-repere');
@@ -22,13 +23,6 @@ describe.skipIf(!navigateur)('#1063 [niveau 4] la place de l’aide', () => {
     });
     expect(repere).toEqual({ l: expect.any(Number), h: expect.any(Number), apres: true, memeLigne: true });
     expect(Math.min(repere.l, repere.h)).toBeGreaterThanOrEqual(44);
-    for (const touche of ['Enter', 'Space'] as const) {
-      await page.focus('main .aide-repere');
-      await page.keyboard.press(touche);
-      await page.waitForSelector('dialog.aide-panneau');
-      await page.keyboard.press('Escape');
-      await page.waitForFunction(() => !document.querySelector('dialog') && document.activeElement?.classList.contains('aide-repere'));
-    }
     await page.click('main .aide-repere');
     await page.waitForSelector('dialog.aide-panneau');
     const aide = await page.evaluate(() => {
@@ -59,8 +53,6 @@ describe.skipIf(!navigateur)('#1063 [niveau 4] la place de l’aide', () => {
     await page.mouse.wheel({ deltaY: 600 });
     await new Promise((fin) => setTimeout(fin, 200));
     expect(await page.evaluate(() => window.scrollY)).toBe(avant);
-    await page.mouse.click(2, 2);
-    await page.waitForFunction(() => !document.querySelector('dialog'));
     await page.close();
   });
 });
