@@ -4,6 +4,7 @@
   import { onMount, untrack } from 'svelte';
   import { montrerLaCible } from '../lib/actions';
   import { centsToInput, inputToCents } from '../lib/format';
+  import Aide from '../lib/Aide.svelte';
   import DivisionOrdres from '../lib/DivisionOrdres.svelte';
   import VentilationOrdre from '../lib/VentilationOrdre.svelte';
   import PanneauVentilation from '../lib/PanneauVentilation.svelte';
@@ -529,17 +530,24 @@
 
 {#if !hasData}
   <div class="card accent">
-    <h2 style="margin-top:0">Bienvenue dans Tirelire</h2>
-    <p>Répondez à quelques questions et Tirelire construit votre budget : ce qui rentre, ce qui part, et ce qu'il faut mettre de côté pour les dépenses qui ne tombent pas tous les mois. Ou chargez l'exemple pour voir le plan tout de suite.</p>
-    <div class="actions">
+    <div class="titre-aide">
+      <h2>Bienvenue dans Tirelire</h2>
+      <Aide titre="Par où commencer">
+        <p>Une tirelire est une somme réservée à un usage précis, avec son propre solde : les vacances, la taxe foncière, les courses.</p>
+        <p><strong>Construire mon budget</strong> : répondez à quelques questions, et Tirelire construit votre budget : ce qui rentre, ce qui part, et ce qu'il faut mettre de côté pour les dépenses qui ne tombent pas tous les mois.</p>
+        <p><strong>Charger l'exemple</strong> : un budget inventé, pour voir le plan tout de suite.</p>
+        <p><strong>Importer un relevé</strong> : pour seulement suivre vos dépenses. Vos relevés se classent par catégorie ; ni budget ni tirelire n'est nécessaire.</p>
+        <p><strong>Importer une sauvegarde</strong> : pour reprendre une copie que vous avez enregistrée depuis Tirelire.</p>
+        {#snippet plus()}
+          <p>Un budget et des relevés vont ensemble : une fois vos virements permanents en place, Tirelire vérifie sur vos relevés qu'ils ont eu lieu.</p>
+        {/snippet}
+      </Aide>
+    </div>
+    <div class="actions" style="margin-bottom:0">
       <button class="btn primary" onclick={() => app.demanderAssistant()}>Construire mon budget</button>
       <button class="btn" onclick={() => app.loadExample()}>Charger l'exemple</button>
-      <button class="btn" onclick={() => app.go('settings')}>Importer une sauvegarde</button>
-    </div>
-    <!-- L'autre usage d'une base vide (U5, #39) : importer et classer, sans budget. -->
-    <p>Vous voulez seulement suivre vos dépenses ? Importez vos relevés et classez-les par catégorie : ni budget ni tirelire n'est nécessaire.</p>
-    <div class="actions" style="margin-bottom:0">
       <button class="btn" onclick={() => app.switchTab('import')}>Importer un relevé</button>
+      <button class="btn" onclick={() => app.go('settings')}>Importer une sauvegarde</button>
     </div>
   </div>
 {:else if sansBudget}
