@@ -35,7 +35,7 @@ describe('[niveau 2] #1060 · le second choix paraît là où un code protège s
     expect([h1(), boutons().includes(DEJA)]).toEqual([CODE, false]);
     installerLesPasskeys();
     await ouvrirLApplication('/', 'auVerrou');
-    expect(boutons()).not.toContain(DEJA);
+    expect(boutons()[boutons().indexOf('Protéger par un code seul') + 1]).toBe(DEJA);
     await appuyer('J’ai déjà Tirelire ailleurs');
     expect(boutons()).not.toContain(DEJA);
     fenetre.donner = 'annule';

@@ -54,7 +54,7 @@ describe('[niveau 2] #909 · la passkey, au premier lancement', () => {
   });
 
   it('5 · la fenêtre annulée : dit ; recommencer, ou le code seul, jamais d’office', async () => {
-    expect(bouton('Protéger par un code seul')).toBeUndefined();
+    expect(primaires()).toEqual(['Créer ma passkey']);
     fenetre.creer = 'annule';
     await appuyer('Créer ma passkey');
     expect([h1(), primaires()]).toEqual([PASSKEY, ['Recommencer']]);
