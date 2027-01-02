@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-// Tests du codeur de #1099 : les opérations en attente à l'écran, montées comme dans l'APK devant la banque simulée.
-// Les numéros sont ceux du « Fait quand ». Tout y est inventé (D84), sur l'exemple (D108).
+// Harnais d'audit de #1099, hors registre : les opérations en attente à l'écran, montées comme dans l'APK devant la banque simulée.
+// Tests du codeur retenus par l'auditeur ; au registre : `attente-1099-harnais.test.ts`. Les numéros sont ceux du « Fait quand ». Tout y est inventé (D84), sur l'exemple (D108).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { bilanPeriods, forecastFromReading } from '@tirelire/core';
 import { allerA, allerAuBilan, app, attendre, cliquer, presser, projet, rendu, t, tous } from './ecran';
@@ -21,7 +21,7 @@ const auJour = async () => {
 };
 const requetes = () => natifs.length;
 
-describe('[niveau 4] #1099 · l’aperçu d’une lecture', () => {
+describe('[niveau 2] #1099 · l’aperçu d’une lecture', () => {
   beforeEach(async () => {
     await ouvrir();
     await auJour();
@@ -45,7 +45,7 @@ describe('[niveau 4] #1099 · l’aperçu d’une lecture', () => {
     expect(prevu().movements.filter((m) => m.origin === 'attente')).toHaveLength(2);
   });
 
-  it('10. plus de cinq se replient sous leur chiffre (D110)', async () => {
+  it('[niveau 3] 10. plus de cinq se replient sous leur chiffre (D110)', async () => {
     banque.comptes[0]!.operations = [1, 2, 3, 4, 5, 6].map((n) => attente(app.asOf, `-${n}.00`, `ACHAT INVENTE ${n}`));
     await lire();
     const repli = apercu().querySelector<HTMLDetailsElement>('[data-en-attente] details[data-repli]')!;
@@ -54,7 +54,7 @@ describe('[niveau 4] #1099 · l’aperçu d’une lecture', () => {
     expect(t(apercu().querySelector('[data-chiffre]'))).toMatch(/^6 opérations en attente · sorties 21,00/);
   });
 
-  it('11. « Voir le journal » mène au journal déplié ; il ne s’offre pas quand tout est lu', async () => {
+  it('[niveau 3] 11. « Voir le journal » mène au journal déplié ; il ne s’offre pas quand tout est lu', async () => {
     banque.comptes[0]!.operations = [op(app.asOf, '-5.00', 'PREMIERE INVENTEE')];
     await lire();
     expect(bouton('Voir le journal')).toBeUndefined();
@@ -70,7 +70,7 @@ describe('[niveau 4] #1099 · l’aperçu d’une lecture', () => {
     expect(document.querySelector<HTMLDetailsElement>('main [data-journal-de-la-banque]')!.open).toBe(false);
   });
 
-  it('12. « Remonter plus loin » ferme l’aperçu et déplie le choix de la date, sans rien lire', async () => {
+  it('[niveau 3] 12. « Remonter plus loin » ferme l’aperçu et déplie le choix de la date, sans rien lire', async () => {
     banque.comptes[0]!.operations = [op(app.asOf, '-5.00', 'PREMIERE INVENTEE')];
     await lire();
     const n = requetes();
@@ -97,7 +97,7 @@ describe('[niveau 4] #1099 · l’aperçu d’une lecture', () => {
   });
 });
 
-describe('[niveau 4] #1099 · à l’ouverture', () => {
+describe('[niveau 2] #1099 · à l’ouverture', () => {
   applicationNeuve();
 
   it('13. le solde prévu suit sans geste ; l’écran de la banque dit combien ; l’accueil n’annonce rien pour elles seules ; 4. « Tout effacer » l’emporte', async () => {
@@ -121,7 +121,7 @@ describe('[niveau 4] #1099 · à l’ouverture', () => {
   });
 });
 
-describe('[niveau 4] #1099 · dans l’application web', () => {
+describe('[niveau 3] #1099 · dans l’application web', () => {
   it('14. ce que l’APK lit arrive par la synchronisation, une fois comptabilisé par la banque', async () => {
     await ouvrir(false);
     await allerA('Import');

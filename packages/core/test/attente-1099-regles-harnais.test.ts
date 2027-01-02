@@ -1,4 +1,5 @@
-// Tests du codeur de #1099 : ce qu'une opération en attente fait au solde prévu, et ce que l'appareil en garde.
+// Harnais d'audit de #1099, hors registre : les règles d'une opération en attente, ce que l'appareil en garde, et ce qu'en lisent la ligne
+// de commande et le copilote. Tests du codeur retenus et complétés par l'auditeur ; au registre : `attente-1099-harnais.test.ts`.
 // Les numéros sont ceux du « Fait quand ». Tout y est inventé (D84), sur l'exemple (D108).
 import { describe, expect, it } from 'vitest';
 import {
@@ -7,6 +8,8 @@ import {
 } from '../src/index.js';
 import { accorder, banque, banqueNeuve, BANQUE, decor, envoi, finie, J, lire, P, plan, pret, terminal } from './banque-1000-essai.js';
 import { op } from './banque-simulee-1000.js';
+import { jouer, page, reussi } from './copilote-615.js';
+import { JOUR, saison } from './solde-au-livre-1050-donnees.js';
 
 const LU = JOUR_DE_L_EXEMPLE;
 const attend = (date: string, label: string, amount: number): PendingOperation => ({ date, label, amount });
@@ -16,7 +19,7 @@ const enAttente = (l: Ledger, n = 0, today = LU, id = P) => prevu(l, n, today, i
 const ligne = (id: string, date: string, label: string, amount: number, plus: Partial<Operation> = {}): Operation => ({ id, accountId: P, date, label, normalizedLabel: normalizeLabel(label), amount, origin: 'imported', state: 'untreated', ...plus });
 const plus = (l: Ledger, ...ops: Operation[]): Ledger => ({ ...l, operations: [...l.operations, ...ops] });
 
-describe('[niveau 4] #1099 · ce qui est en attente, lu de la banque', () => {
+describe('[niveau 2] #1099 · ce qui est en attente, lu de la banque', () => {
   const T = op('2026-03-05', '-12.30', 'CARTE INVENTEE');
   const lue = (plus: object) => bankRow({ ...T, ...plus } as never, 1, 'h', '2026-03-09');
 
@@ -35,7 +38,7 @@ describe('[niveau 4] #1099 · ce qui est en attente, lu de la banque', () => {
   });
 });
 
-describe('[niveau 4] #1099 · ce qu’elle fait au solde prévu', () => {
+describe('[niveau 2] #1099 · ce qu’elle fait au solde prévu', () => {
   const sans = prevu(exampleLedger());
 
   it('5. elle compte à sa date, passée ou à venir, dans le solde prévu et le manque ; elle va au non affecté (I2)', () => {
@@ -111,13 +114,29 @@ describe('[niveau 4] #1099 · ce qu’elle fait au solde prévu', () => {
     expect(enAttente(arrivee, 1, LU, 'acc-livret')).toEqual([]);
   });
 
+  it('7. une saison se lit d’un bloc (#626) : ses versements en attente lui reviennent tous, et elle compte pour ce qui en reste attendu', () => {
+    const l = saison();
+    const deux = [attend(JOUR, 'LOCATION MAI', 60_000), attend(JOUR, 'LOCATION MAI BIS', 30_000)];
+    const lu = (x: Ledger) => prevu(x, 0, JOUR);
+    const avecElles = avec(deux, l, P, JOUR);
+    expect(lu(l).movements.length).toBeGreaterThan(0);
+    expect(lu(avecElles)).toEqual(lu(l));
+    expect(enAttente(avec([attend(JOUR, 'AUTRE RECETTE', 30_000)], l, P, JOUR), 0, JOUR)).toEqual(['AUTRE RECETTE']);
+  });
+
+  it('7. datée d’après la fin du solde prévu, elle n’y compte pas, et n’y prend la place d’aucune autre', () => {
+    const fin = bilanPeriods(exampleLedger(), LU)[0]!.end;
+    const l = avec([attend(addDays(fin, 1), 'CARTE INVENTEE', -700), attend(fin, 'CARTE INVENTEE', -700)], plus(exampleLedger(), ligne('s1', fin, 'Noté', -700, { origin: 'manual' })));
+    expect([enAttente(l), enAttente(l, 1)]).toEqual([[], ['CARTE INVENTEE']]);
+  });
+
   it('8. elle vaut du jour de la lecture au septième qui suit', () => {
     const l = avec([attend(J(1), 'BOULANGERIE INVENTEE', -1_111)]);
     expect([-1, 0, 7, 8].map((n) => enAttente(l, 0, addDays(LU, n)).length)).toEqual([0, 1, 1, 0]);
   });
 });
 
-describe('[niveau 4] #1099 · ce que l’appareil en garde', () => {
+describe('[niveau 2] #1099 · ce que l’appareil en garde', () => {
   const PLEIN = () => [op(J(2), '-4.00', 'COMPTABILISEE'), op(J(1), '-3.00', 'A VENIR', { status: 'OTHR' })];
   const gardees = (s: { getLocal(k: string): string | undefined; load(): Ledger }) => (s.load().pending ?? []).flatMap((p) => p.operations.map((o) => o.label));
 
@@ -183,7 +202,7 @@ describe('[niveau 4] #1099 · ce que l’appareil en garde', () => {
   });
 });
 
-describe('[niveau 4] #1099 · par la ligne de commande', () => {
+describe('[niveau 2] #1099 · par la ligne de commande', () => {
   banqueNeuve();
 
   it('15. lire-banque distingue en attente et laissées de côté, et dit pourquoi elle part de sa date ; situation et plan comptent les mêmes ; importer ne les importe pas', async () => {
@@ -209,5 +228,14 @@ describe('[niveau 4] #1099 · par la ligne de commande', () => {
     const r = await t.jouer('situation', '--date', LU);
     expect(r.code, r.erreur).toBe(0);
     expect(r.sortie).not.toContain('"attente"');
+  });
+
+  it('15. le copilote lit, des données de la page, ce que l’écran montre', async () => {
+    const s = await page();
+    s.setLocal('banque-attente', JSON.stringify([{ bank: BANQUE, key: 'h', accountId: P, readOn: LU, operations: [attend(J(1), 'BOULANGERIE INVENTEE', -1_111)] }]));
+    const compte = reussi(await jouer(s, 'situation')).rendu.forecast.accounts.find((a: any) => a.id === P);
+    expect(compte).toMatchObject({ end: prevu(s.load()).end });
+    expect(compte.movements).toContainEqual(expect.objectContaining({ date: J(1), label: 'BOULANGERIE INVENTEE', amount: -1_111, origin: 'attente' }));
+    expect(JSON.stringify(reussi(await jouer(s, 'operations')).rendu)).not.toContain('BOULANGERIE INVENTEE');
   });
 });
