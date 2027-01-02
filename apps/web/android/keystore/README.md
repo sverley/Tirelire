@@ -74,7 +74,7 @@ Pour copier le contenu du fichier : `clip < tirelire-publication.txt` sous Windo
 `pbcopy < tirelire-publication.txt` sous macOS ; sous Linux, l'ouvrir dans un éditeur de texte.
 
 Effacer ensuite le texte, `rm tirelire-publication.txt`, vider le presse-papiers en copiant autre chose,
-et fermer la fenêtre. La prochaine version publie son APK : le job « Clé de signature de l'APK » le dit.
+et fermer la fenêtre. L'APK de la prochaine version est signé par cette clé : le job « Clé de signature de l'APK » le dit.
 
 ## Quand la clé change
 
