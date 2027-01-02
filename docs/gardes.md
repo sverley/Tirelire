@@ -103,7 +103,7 @@ Chemins : `packages/core/src/balances.ts`, `packages/core/src/model.ts`, `packag
   Témoin rouge : « témoin rouge · une ligne dont le départ se retrouve sans ce que l’attendu change à la libération »
 - **Harnais** · `packages/core/test/attente-1099-harnais.test.ts` — « [niveau 1] I2 · #1099 · ce qui est en attente compte une fois et une seule dans le solde prévu, et jamais dans le réel » :
   ce que la banque annonce va au non affecté prévu de son compte, pour son montant ; une opération importée, une saisie ou une occurrence prévue qui la dit déjà dans le même calcul
-  en écarte une seule, et rien de ce qui tombe après la fin du calcul n'en écarte ; ni un solde réel, ni une tirelire, ni ce que le budget demande n'en changent (D88, #1099).
+  en écarte une seule par compte où elle compte — un virement, une sur chacun de ses deux comptes —, et rien de ce qui tombe après la fin du calcul n'en écarte ; ni un solde réel, ni une tirelire, ni ce que le budget demande n'en changent (D88, #1099).
   Témoin rouge : « témoin rouge · une opération déjà importée qui compterait encore »
 - **À bâtir** · un même cas où un compte porte plusieurs tirelires et une tirelire se répartit sur
   plusieurs comptes (#38).
