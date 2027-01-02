@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** #1073, points 7 à 12 : l'automatisme se voit et se valide, aux deux panneaux ; l'application montée sous jsdom, sur l'exemple (D108). */
+/** Harnais d'audit de #1073 — points 7 à 12 : l'automatisme se voit et se valide, aux deux panneaux ; l'application montée sous jsdom, sur l'exemple (D108). */
 import { describe, expect, it } from 'vitest';
 import { alive, LEDGER_KEYS, readGatheringAutomation } from '@tirelire/core';
 import { money, shortDate } from '../src/lib/format';
@@ -42,8 +42,8 @@ function commeLeCoeur(ids: string[]) {
   return lue;
 }
 
-describe('[niveau 4] #1073 · le panneau de plusieurs', () => {
-  it('points 8, 9, 11 : la case montre l’automatisme entier sans rien écrire, et le bouton nommé enregistre celui-là seul', async () => {
+describe('[niveau 2] #1073 · le panneau de plusieurs', () => {
+  it('[niveau 0] I10 · points 8, 9, 11 : la case montre l’automatisme entier sans rien écrire, et le bouton nommé enregistre celui-là seul', async () => {
     await ouvrir();
     const ids = [nonTraitee(RESTAURANT), nonTraitee(EPICERIE)];
     for (const id of ids) await cocher(id);
@@ -87,7 +87,7 @@ describe('[niveau 4] #1073 · le panneau de plusieurs', () => {
     expect([projet().operations.find((o) => o.id === 'muette')!.state, projet().automations.length]).toEqual(['locked', n]);
   });
 
-  it('point 8 : huit opérations, puis « Montrer les N autres »', async () => {
+  it('[niveau 0] I10 · points 8, 11 : huit opérations, puis « Montrer les N autres », qui n’écrit rien', async () => {
     await ouvrir();
     const modele = projet().operations.find((o) => o.label === PHARMACIE)!;
     for (let i = 0; i < 9; i++) app.upsert('operations', { ...modele, id: `librairie-${i}`, label: 'CARTE LIBRAIRIE', normalizedLabel: 'CARTE LIBRAIRIE', state: 'untreated', date: `2026-09-0${i + 1}` });
@@ -99,13 +99,15 @@ describe('[niveau 4] #1073 · le panneau de plusieurs', () => {
     expect(bouton('Montrer l’autre opération')).toBeDefined();
     app.upsert('operations', { ...modele, id: 'librairie-9', label: 'CARTE LIBRAIRIE', normalizedLabel: 'CARTE LIBRAIRIE', state: 'locked', date: '2026-08-01' });
     await rendu();
+    const fige = fichier();
     await presser(bouton('Montrer les 2 autres')!);
     expect(montrees()).toHaveLength(10);
+    expect(fichier()).toBe(fige);
   });
 });
 
-describe('[niveau 4] #1073 · le panneau d’une opération', () => {
-  it('points 8, 9, 11 : avec une semblable, la case montre et le bouton dit qu’il enregistre', async () => {
+describe('[niveau 2] #1073 · le panneau d’une opération', () => {
+  it('[niveau 0] I10 · points 8, 9, 11 : avec une semblable, la case montre et le bouton dit qu’il enregistre', async () => {
     await ouvrir();
     const id = nonTraitee(PHARMACIE);
     await ouvrirLaLigne(id);
@@ -124,11 +126,21 @@ describe('[niveau 4] #1073 · le panneau d’une opération', () => {
     await presser(semblable);
     await presser(laCase()!);
     expect([titres().includes(TITRE), fichier() === fige]).toEqual([false, true]);
+    // Une deuxième semblable : le nombre se dit, et le bouton enregistre le seul automatisme montré.
+    app.upsert('operations', { ...projet().operations.find((o) => o.id === id)!, id: 'pharmacie-de-plus', state: 'untreated' });
+    await rendu();
+    await presser(laCase()!);
+    const lue = commeLeCoeur([id]);
+    expect(t(bouton('Classer les 2'))).toBe('Classer les 2 opérations et enregistrer l’automatisme');
+    const avant = new Set(projet().automations.map((a) => a.id));
+    await presser(bouton('Classer les 2')!);
+    expect(projet().automations.filter((a) => !avant.has(a.id)).map((a) => a.selection)).toEqual([lue.automation!.selection]);
   });
 
-  it('points 10, 11 et 12 : sans semblable, tout se montre et un bouton enregistre, au troisième geste', async () => {
+  it('[niveau 0] I10 · points 10, 11 et 12 : sans semblable, tout se montre et un bouton enregistre, au troisième geste', async () => {
     await ouvrir();
     const id = nonTraitee(RESTAURANT);
+    const n = projet().automations.length;
     await ouvrirLaLigne(id); // 1
     await choisir(); // 2
     const fige = fichier();
@@ -138,8 +150,7 @@ describe('[niveau 4] #1073 · le panneau d’une opération', () => {
     expect(laCase()).toBeUndefined();
     expect(bouton('Classer de même les prochaines')).toBeUndefined();
     await rendu();
-    expect(fichier()).toBe(fige);
-    const n = projet().automations.length;
+    expect([fichier() === fige, projet().automations.length]).toEqual([true, n]);
     await presser(bouton('Enregistrer l’automatisme')!); // 3
     expect(projet().automations).toHaveLength(n + 1);
   });

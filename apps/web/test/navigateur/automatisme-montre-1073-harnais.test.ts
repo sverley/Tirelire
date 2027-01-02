@@ -1,4 +1,4 @@
-/** #1073, point 13 (C9, D54, D55) : les deux panneaux, l'automatisme à enregistrer montré, à 320, 375 et 1 280 px, sur l'exemple (D108). */
+/** Harnais d'audit de #1073 — point 13 (C9, D54, D55) : les deux panneaux, l'automatisme à enregistrer montré, à 320, 375 et 1 280 px, sur l'exemple (D108). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
 import { allerÀ, navigateur, ouvrirLExemple, ouvrirLeSite, toutesLesOperations, type Site } from '../harnais.js';
@@ -24,7 +24,7 @@ const choisirUneCategorie = (page: Page) =>
     s.dispatchEvent(new Event('change', { bubbles: true }));
   });
 
-describe.skipIf(!navigateur)('[niveau 4] #1073 · C9. · l’automatisme à enregistrer, dans les deux panneaux', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1073 · C9. · l’automatisme à enregistrer, dans les deux panneaux', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());
@@ -42,6 +42,26 @@ describe.skipIf(!navigateur)('[niveau 4] #1073 · C9. · l’automatisme à enre
         const m = await mesurer(page);
         expect(m).toMatchObject({ deborde: 0, corpsDeborde: 0, dehors: false });
         if (largeur < 1000) expect(m.petites).toEqual([]);
+        // La liste repousse le bouton : le panneau défile jusqu'à lui, à la molette comme au doigt.
+        const { x, y, deltaY } = await page.evaluate(() => {
+          const c = document.querySelector('.panneau-selection .panneau-corps')!.getBoundingClientRect();
+          const b = [...document.querySelectorAll('.panneau-selection button')].find((e) => e.textContent!.endsWith('et enregistrer l’automatisme'))!.getBoundingClientRect();
+          const y = c.top + c.height / 2;
+          return { x: c.left + c.width / 2, y, deltaY: b.top + b.height / 2 - y };
+        });
+        await page.mouse.move(x, y);
+        await page.mouse.wheel({ deltaY });
+        await pause();
+        const bouton = await page.evaluate(() => {
+          const b = [...document.querySelectorAll('.panneau-selection button')].find((x) => x.textContent!.endsWith('et enregistrer l’automatisme'))!;
+          const r = b.getBoundingClientRect();
+          const la = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+          return !!la && b.contains(la);
+        });
+        expect(bouton, 'le bouton qui enregistre, atteint en défilant').toBe(true);
+        if (process.env['CAPTURES']) await page.screenshot({ path: `${process.env['CAPTURES']}/bas-${largeur}-${Date.now()}.png` });
+        await page.mouse.wheel({ deltaY: -deltaY });
+        await pause();
       };
       await presser('CARTE RESTAURANT EN FAMILLE', 'label.cocher input');
       await presser('CARTE EPICERIE DU QUARTIER', 'label.cocher input');

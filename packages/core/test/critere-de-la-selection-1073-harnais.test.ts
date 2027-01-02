@@ -1,4 +1,4 @@
-/** #1073, points 1 à 6 : le critère désigne toute la sélection ; sur l'exemple (D108), et sur des libellés inventés pour les cas limites. */
+/** Harnais d'audit de #1073 — points 1 à 6 et 14 : le critère désigne toute la sélection ; sur l'exemple (D108), et sur des libellés inventés pour les cas limites. */
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -34,7 +34,7 @@ function reunir(l: Ledger, ids: string[]): GatheringReading {
 const phrase = (l: Ledger, ids: string[]) => reunir(l, ids).automation?.says;
 const FIN = ' · compte « Courant » · dépense';
 
-describe('[niveau 4] #1073 · le critère de plusieurs groupes', () => {
+describe('[niveau 2] #1073 · le critère de plusieurs groupes', () => {
   it('points 2 et 3 : les lignes du tableau, avec une troisième opération de même tête ou de même ville, qui n’est pas retenue', () => {
     for (const [a, b, c, textes] of [
       ['CARTE BOULANGERIE MARTIN', 'CARTE GARAGE DUPUIS', 'CARTE FLEURISTE', ['CARTE BOULANGERIE MARTIN', 'CARTE GARAGE DUPUIS']],
@@ -93,7 +93,7 @@ describe('[niveau 4] #1073 · le critère de plusieurs groupes', () => {
   });
 });
 
-describe('[niveau 4] #1073 · jamais le seul vocabulaire bancaire, et la raison', () => {
+describe('[niveau 2] #1073 · jamais le seul vocabulaire bancaire, et la raison', () => {
   it('points 4 et 5 : un groupe qui n’a que les mots de la banque n’a aucun automatisme, et n’en laisse aucun à la sélection', () => {
     for (const label of ['CARTE', 'PRLV SEPA', 'PAIEMENT PAR CARTE', 'PAIEMENT PAR CARTE 1234', 'ACHAT CB 12', 'FACTURE CARTE DU 010926', 'VIREMENT INSTANTANE', 'VIR INST']) {
       const l = projet(label, label, 'BOULANGERIE MARTIN');
@@ -123,7 +123,7 @@ describe('[niveau 4] #1073 · jamais le seul vocabulaire bancaire, et la raison'
   });
 });
 
-it('[niveau 4] #1073 · point 6 : appliquer-choix enregistre le critère que rend choix-operations, ou refuse avec sa phrase, sans rien écrire', async () => {
+it('[niveau 1] #1073 · I12 · points 6 et 14 : appliquer-choix enregistre le critère que rend choix-operations, ou refuse avec sa phrase, sans rien écrire', async () => {
   const dossier = mkdtempSync(join(tmpdir(), 'crit-'));
   const chemin = join(dossier, 'budget.sqlite');
   const l = exampleLedger();
@@ -146,6 +146,11 @@ it('[niveau 4] #1073 · point 6 : appliquer-choix enregistre le critère que ren
   const refuse = await jouer(...avec([ids[0]!, 'muette']));
   expect([refuse.code, refuse.erreur.includes(refus.message)]).toEqual([1, true]);
   const { gathering } = (await jouer('choix-operations', '--operations', ids.join(','))).json();
+  const lue = reunir(l, ids);
+  if (!lue.automation) throw new Error(lue.message);
+  expect(gathering.automation.says).toBe(lue.automation.says);
+  expect(gathering.retained).toHaveLength(6);
+  expect(gathering.retained.map((o: { operationId: string; state: string }) => [o.operationId, o.state])).toEqual(lue.retained.map((o) => [o.operationId, o.state]));
   const p = await jouer(...avec(ids));
   const avant = new Uint8Array(readFileSync(chemin));
   expect(avant).toEqual(s.export());
