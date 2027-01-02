@@ -1,12 +1,12 @@
 /**
- * #1072, points 3, 4 et 9, dans le navigateur : ce qu'un gestionnaire de mots de passe voit du code neuf, ce que la frappe et le collage
- * y font, et la mise en page. Le reste est dans `../code-gestionnaire-1072.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #1072, troisième fichier (les tests navigateur ont leur dossier) : points 3, 4 et 9 : ce qu'un gestionnaire de mots de passe voit du code neuf, ce que la frappe et le collage
+ * y font, et la mise en page. Le reste est dans `../code-gestionnaire-1072-harnais.test.ts` et `-ecran-harnais`. Données inventées (D84).
  */
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { navigateur, ouvrirLeSite, type Site } from '../harnais';
 
-describe.skipIf(!navigateur)('[niveau 4] #1072 · le code du gestionnaire, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1072 · le code du gestionnaire, dans le navigateur', () => {
   let site: Site;
   let chrome: Browser;
   beforeAll(async () => {
@@ -77,7 +77,7 @@ describe.skipIf(!navigateur)('[niveau 4] #1072 · le code du gestionnaire, dans 
     });
   }
 
-  it('4 · frappe, coupe, collage et composition n’y changent rien ; Entrée valide, et ce code ouvre', async () => {
+  it('[niveau 0] 4 · frappe, coupe, collage et composition n’y changent rien ; Entrée valide, et ce code ouvre', async () => {
     const p = await ouvrir(375);
     await presser(p, 'Protéger par un code seul');
     await titre(p, 'Gardez votre code de secours');

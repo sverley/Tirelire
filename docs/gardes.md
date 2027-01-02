@@ -395,6 +395,10 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   change rien ; à aucun moment la passkey, le code de secours, la clé du profil ni ce qui en dérive ne sont
   dans ce que le navigateur garde, un fichier enregistré, l'adresse, un message ou une requête (D107, #909).
   Témoin rouge : « témoin rouge · un écran verrouillé qui montre le nom d’un jeu »
+- **Harnais** · `apps/web/test/code-gestionnaire-1072-harnais.test.ts` — « [niveau 0] I7 · #1072 · le code choisi d’emblée et son identifiant ne se gardent ni ne sortent » :
+  la protection faite ou abandonnée, le formulaire quitte la page, et ni le code ni l'identifiant ne sont dans ce que le navigateur garde, dans
+  l'adresse ou dans une requête (D107, #1072).
+  Témoin rouge : « témoin rouge · un appareil qui garde le code affiché »
 - **Vérification manuelle** · `VM-I7-ouvrir` — Si la PR touche la protection de l'appareil, son ouverture ou
   la passkey : sur Chrome Android et sur un ordinateur, ouvrir avec la passkey, appareil hors ligne ; sur
   l'ordinateur, ouvrir avec la passkey créée sur le téléphone ; quand un APK est construit, l'ouvrir par le
@@ -939,6 +943,10 @@ Chemins : `apps/web/src/**/*.svelte`, `apps/web/src/**/*.ts`
   l'application invite comme elle rejoint par des textes copiés, approuve par le code de secours, et mène aux paquets ; un texte collé au mauvais
   endroit se dit, avec celui qu'il faut (#925).
   Témoin rouge : « témoin rouge · un texte au mauvais endroit que rien ne dit »
+- **Harnais** · `apps/web/test/code-gestionnaire-1072-harnais.test.ts` — « [niveau 1] C2 · #1072 · sans passkey, ou sans vouloir d’elle, on se protège et on ouvre par un code que le gestionnaire garde et remplit » :
+  dès le premier écran, sans passkey créée ni demandée, le code seul se choisit, et un formulaire visible, rempli et modifiable le donne au
+  gestionnaire ; rempli à son tour, le champ du code ouvre, un code que l'on a déjà compris (D107, #1072).
+  Témoin rouge : « témoin rouge · un formulaire en lecture seule, que les gestionnaires ignorent »
 - **Vérification manuelle** · `VM-C2-equivalent` — Pour chaque capacité propre à une plateforme
   que la PR utilise (caméra, QR code, installation, partage, fichiers) : suivre le même parcours
   sans elle, sur un ordinateur sans caméra ou un navigateur qui ne l'offre pas, et constater qu'il
@@ -1043,6 +1051,10 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/lib/base.ts`, `apps/web/src/li
   protéger de nouveau gardent chaque jeu, ses saisies à l'abri, son identité et son groupe ; refusé à n'importe quelle écriture, devant un jeu abîmé, des données en
   clair à côté ou une page figée, rien ne change ; une autre page enregistre d'abord, puis n'écrit plus sous l'ancien profil (D107, #983).
   Témoin rouge : « témoin rouge · un retrait qui perd le jeu qui n’était pas ouvert »
+- **Harnais** · `apps/web/test/code-gestionnaire-1072-harnais.test.ts` — « [niveau 0] C4 · #1072 · le code que le gestionnaire garde est celui qui ouvrira » :
+  quoi qu'un outil pose dans les champs du code neuf, annoncé ou non, ils portent à l'envoi le nom et le code affichés, et ce code
+  ouvre (D107, #1072).
+  Témoin rouge : « témoin rouge · un champ qui garde ce qu’un outil y pose »
 - **Vérification manuelle** · `VM-C4-effacement` — Dans l'application web sur Chromium (la
   distribution vérifiée, une cible active de `cibles.md` ; ni l'APK ni Safari ne se vérifient ici) : ouvrir la version de la
   branche là où celle de `main` a des données, même adresse et même navigateur, et constater

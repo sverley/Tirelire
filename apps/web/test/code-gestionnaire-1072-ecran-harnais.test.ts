@@ -1,63 +1,33 @@
 // @vitest-environment jsdom
 /**
- * Un code que le gestionnaire de mots de passe garde et remplit (#1072, D107), sans navigateur ; chaque titre dit le point du « Fait
- * quand ». Ce que seul un navigateur mesure ou frappe est dans `navigateur/code-gestionnaire-1072.test.ts`. Données inventées (D84).
+ * Harnais d'audit de #1072, second fichier, hors registre : les choix et leur ordre, Réglages, la protection refaite, donner le code ailleurs
+ * que sur l'écran verrouillé, et essayer une autre passkey. Sans navigateur ; chaque titre dit le point du « Fait quand ». Les niveaux 0 et 1
+ * sont dans `code-gestionnaire-1072-harnais.test.ts`. Données inventées (D84).
  */
 import { describe, expect, it } from 'vitest';
 import { newRescueCode } from '@tirelire/core';
-import { app, ecran, ouvrirLApplication, pause, rendu, rouvrirLApplication, t, tous } from './ecran';
+import { champ, DEJA, remplirEtValider, SEUL, valeurs, verifierLeFormulaire } from './codeDuGestionnaireDEssai';
+import { app, attendre, ecran, ouvrirLApplication, rendu, t, tous } from './ecran';
 import { avecLeCodeSeul, dAilleurs, donnerDansReglages, parCode } from './fichiersChiffresDEssai';
 import { bouton, page } from './jeuxDEssai';
 import { demandes, fenetre, passkeys, retirerLesPasskeys } from './passkeyDEssai';
-import { appuyer, avis, chaqueTestSurUnAppareilNeuf, CODE, h1, instantane, leCode, ouverte, PASSKEY, primaires, VERROU } from './protectionDEssai';
+import { appuyer, avis, chaqueTestSurUnAppareilNeuf, CODE, h1, leCode, ouverte, PASSKEY, primaires } from './protectionDEssai';
 import { appuyerIci, section } from './verrouillerDEssai';
 
 chaqueTestSurUnAppareilNeuf();
 
-const SEUL = 'Protéger par un code seul';
-const DEJA = 'J’ai déjà un code de secours';
 const AUTRE = 'Essayer une autre passkey';
 const SANS = 'Continuer sans chiffrement…';
 const boutons = () => tous<HTMLButtonElement>('main button').map(t);
 const ici = () => tous<HTMLButtonElement>('[data-reglage="protection"] button').map(t);
-const neuf = () => [document.querySelector<HTMLInputElement>('main input[name="username"]')!, document.querySelector<HTMLInputElement>('main input[name="password"]')!] as const;
-const valeurs = () => neuf().map((c) => c.value);
-const champ = () => document.querySelector<HTMLInputElement>('main input[autocomplete="current-password"]')!;
 const premier = () => ouvrirLApplication('/', 'auVerrou');
 
-/** Point 3 : deux champs visibles, étiquetés, remplis, dans le formulaire du bouton, sans double caché. */
-function verifierLeFormulaire(): void {
-  const [nom, mdp] = neuf();
-  const f = nom.form!;
-  expect([...f.elements].filter((e) => e instanceof HTMLInputElement)).toEqual([nom, mdp]);
-  expect([nom, mdp].map((c) => [t(c.labels![0]), c.type, c.autocomplete, c.readOnly, c.disabled, c.className, c.tabIndex, c.getAttribute('aria-hidden')])).toEqual([
-    ['Identifiant', 'text', 'username', false, false, '', 0, null],
-    ['Mot de passe', 'password', 'new-password', false, false, '', 0, null],
-  ]);
-  expect(nom.value).toMatch(/^Tirelire · /);
-  expect(mdp.value).toBe(leCode());
-  expect(t(f.querySelector('button[type="submit"]'))).toBe('J’ai gardé ce code');
-  expect(!!bouton('Copier le code')).toBe(true);
-  for (const dit of ['rien à y taper', 'copiez-le et créez-y une entrée', 'écrit sur un papier rangé ailleurs', 'est perdu, sauf sur un autre appareil relié']) expect(page()).toContain(dit);
-}
-
-describe('[niveau 4] #1072 · choisir le code d’emblée', () => {
-  it('1, 2, 3 · au premier lancement : l’ordre des choix, la phrase, puis le code seul, sans passkey ; il ouvre ensuite', async () => {
+describe('[niveau 2] #1072 · choisir le code d’emblée', () => {
+  it('1 · au premier lancement : l’ordre des choix, un seul bouton primaire, et la phrase, sans nommer de gestionnaire', async () => {
     await premier();
     expect([boutons(), primaires()]).toEqual([['Créer ma passkey', SEUL, DEJA, 'J’ai déjà Tirelire ailleurs', SANS], ['Créer ma passkey']]);
     expect(page()).toMatch(/code de secours peut protéger cet appareil à lui seul.*gestionnaire de mots de passe peut le garder et le remplir/);
-    await appuyer(SEUL);
-    expect([h1(), demandes.length, primaires()]).toEqual([CODE, 0, ['J’ai gardé ce code']]);
-    expect(page()).toContain('l’unique moyen');
-    verifierLeFormulaire();
-    const code = leCode();
-    await appuyer('J’ai gardé ce code');
-    await ouverte();
-    expect(document.querySelector('main input[name="username"]')).toBeNull();
-    await rouvrirLApplication('/', 'auVerrou');
-    champ().value = code;
-    await appuyer('Ouvrir avec le code');
-    await ouverte();
+    expect(page()).not.toMatch(/bitwarden|keepass/i);
   });
 
   it('1 · après un échec, les mêmes choix, sans doublon ; sans passkey possible, la même phrase', async () => {
@@ -111,71 +81,35 @@ describe('[niveau 4] #1072 · choisir le code d’emblée', () => {
   });
 });
 
-describe('[niveau 4] #1072 · ce qui se garde est ce qui ouvrira', () => {
-  it('3, 4 · avec une passkey aussi ; ce qu’un outil pose dans les champs ne change rien, annoncé ou non', async () => {
-    await premier();
-    await appuyer('Créer ma passkey');
-    verifierLeFormulaire();
-    const vrais = valeurs();
-    for (const c of neuf()) {
-      c.value = 'autre chose';
-      c.dispatchEvent(new Event('input', { bubbles: true }));
-    }
-    expect(valeurs()).toEqual(vrais);
-    for (const c of neuf()) c.value = 'sans rien dire';
-    let lus: string[] = [];
-    const f = neuf()[0].form!;
-    f.addEventListener('submit', () => (lus = valeurs()), { once: true });
-    await appuyer('J’ai gardé ce code');
-    expect(lus).toEqual(vrais);
-    await ouverte();
-    await rouvrirLApplication('/', 'auVerrou');
-    champ().value = vrais[1]!;
-    await appuyer('Ouvrir avec le code');
-    await ouverte();
-  });
-
-  it('8 · ni l’identifiant ni le code ne se gardent', async () => {
-    await premier();
-    await appuyer(SEUL);
-    const [nom, code] = valeurs() as [string, string];
-    await appuyer('J’ai gardé ce code');
-    await ouverte();
-    const garde = JSON.stringify(instantane()) + window.location.href + document.documentElement.outerHTML;
-    for (const secret of [nom, code, code.replaceAll('-', '')]) expect(garde).not.toContain(secret);
-  });
-});
-
-describe('[niveau 4] #1072 · donner le code que le gestionnaire remplit', () => {
-  /** Le champ se reconnaît ; un outil y pose le code sans l'annoncer, rien ne part, puis Entrée l'envoie. */
-  async function remplirEtValider(code: string): Promise<void> {
-    const c = champ();
-    expect([c.type, c.readOnly, c.disabled, t(c.labels![0])]).toEqual(['password', false, false, 'Code de secours']);
-    const avant = h1();
-    c.value = code;
-    await pause(60);
-    await rendu();
-    expect([h1(), champ() === c, app.verrou.occupe]).toEqual([avant, true, '']);
-    c.form!.requestSubmit();
-    await rendu();
-  }
-
-  it('6 · sous « J’ai déjà un code », sur l’écran verrouillé, et pour confirmer', async () => {
-    await premier();
+describe('[niveau 2] #1072 · donner le code que le gestionnaire remplit', () => {
+  it('6 · pour confirmer un geste', async () => {
     const code = newRescueCode();
+    await premier();
     await appuyer(DEJA);
-    await remplirEtValider(code);
-    await ouverte();
-    await rouvrirLApplication('/', 'auVerrou');
-    expect(h1()).toBe(VERROU);
     await remplirEtValider(code);
     await ouverte();
     await ecran('Réglages');
     await appuyer('Retirer le chiffrement…');
     await appuyer('Continuer');
     await remplirEtValider(code);
-    for (let i = 0; i < 300 && !app.sansChiffrement; i++) await pause(20);
-    expect(app.sansChiffrement).toBe(true);
+    await attendre(() => app.sansChiffrement, 'le chiffrement retiré');
+  });
+
+  it('6 · là où une passkey confirme aussi, le même champ, replié sous « Avec le code de secours »', async () => {
+    await premier();
+    await appuyer('Créer ma passkey');
+    const code = leCode();
+    await appuyer('J’ai gardé ce code');
+    await ouverte();
+    await ecran('Réglages');
+    fenetre.donner = 'annule';
+    await appuyer('Retirer le chiffrement…');
+    await appuyer('Continuer');
+    await attendre(() => !!champ() && !bouton('Confirmer avec le code')!.disabled, 'la fenêtre fermée');
+    const replie = champ().closest('details')!;
+    expect([replie.open, t(replie.querySelector('summary'))]).toEqual([false, 'Avec le code de secours']);
+    await remplirEtValider(code);
+    await attendre(() => app.sansChiffrement, 'le chiffrement retiré');
   });
 
   it('6 · pour ouvrir un fichier', async () => {
@@ -183,14 +117,13 @@ describe('[niveau 4] #1072 · donner le code que le gestionnaire remplit', () =>
     const code = newRescueCode();
     const { ferme } = await dAilleurs([parCode(code)]);
     await donnerDansReglages(ferme);
-    for (let i = 0; i < 300 && !champ(); i++) await pause(20);
+    await attendre(() => !!champ(), 'la demande');
     await remplirEtValider(code);
-    for (let i = 0; i < 300 && champ(); i++) await pause(20);
-    expect(champ()).toBeNull();
+    await attendre(() => !champ(), 'le fichier ouvert');
   });
 });
 
-describe('[niveau 4] #1072 · essayer une autre passkey', () => {
+describe('[niveau 2] #1072 · essayer une autre passkey', () => {
   it('7 · créée sans secret : le conseil, le choix de nouveau, et rien de la refusée', async () => {
     await premier();
     fenetre.creer = 'sansSecret';
