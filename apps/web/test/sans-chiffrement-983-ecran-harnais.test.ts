@@ -29,7 +29,7 @@ afterEach(remettreLHeure);
 describe('[niveau 2] #983 · choisir au premier lancement', () => {
   it('1, 2 · après la passkey, « Continuer sans chiffrement » ; ce que cela veut dire se lit avant ; on revient ; confirmé, l’application s’ouvre, et de même rechargée', async () => {
     await ouvrirLApplication('/', 'auVerrou');
-    expect(tous<HTMLButtonElement>('main button').map(t)).toEqual(['Créer ma passkey', 'J’ai déjà Tirelire ailleurs', 'Continuer sans chiffrement…']);
+    expect(tous<HTMLButtonElement>('main button').map(t)).toEqual(['Créer ma passkey', 'Protéger par un code seul', 'J’ai déjà un code de secours', 'J’ai déjà Tirelire ailleurs', 'Continuer sans chiffrement…']);
     await appuyer('Continuer sans chiffrement…');
     expect(page()).toMatch(/Vos données ne (sont|seront) pas chiffrées sur cet appareil, mais elles ne (sont|seront) accessibles que depuis lui/);
     for (const dit of ['ne seront pas chiffrés non plus', 'Ce qui s’échange entre vos appareils reste chiffré', 'chiffrer vos données plus tard']) expect(page()).toContain(dit);

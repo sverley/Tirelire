@@ -3854,8 +3854,7 @@ solde comme de l'argent disponible.
 
 Tout se range par **profil** : ce qu'une personne tient dans l'application, sur un appareil. Un profil chiffre ce
 qu'il garde — les jeux de données, l'état de leur instance, leur liste — avec une clé qui lui est propre, et qui ne sort
-jamais ouverte de l'appareil. Une passkey l'ouvre ; un code de secours aussi, seul là où aucune passkey ne convient
-(C2). Il n'y a ni compte, ni serveur qui vérifie : l'ouverture se fait sur l'appareil, et le code n'y demande aucun
+jamais ouverte de l'appareil. Une passkey l'ouvre ; un code de secours aussi, ou seul si on le choisit. Il n'y a ni compte, ni serveur qui vérifie : l'ouverture se fait sur l'appareil, et le code n'y demande aucun
 réseau (D35).
 
 - **Se protéger est un choix**, proposé d'abord. « Je voulais un mode non encrypté or je n'ai pas pu ne pas utiliser le code
@@ -3892,6 +3891,12 @@ réseau (D35).
   donner un code de secours que l'on a déjà, à la place d'un neuf (#1060). Il ouvre alors chacun des appareils qu'il
   protège, et leurs fichiers ; chacun garde sa propre clé de profil. Refaire la protection de l'un, toujours avec un code
   neuf, ne change rien aux autres. Il ne fait pas venir les données : il ne fait toujours entrer nulle part.
+- **Le code seul se choisit d'emblée.** « Je ne suis pas non plus parvenu à utiliser une passkey générée par
+  bitwarden », puis « Ok, on simplifie pour un usage avec bitwarden ou keepass » (porteur, 2 janvier 2027, #1072). Un code
+  de secours protège l'appareil à lui seul dès qu'on le choisit, sans qu'une passkey ait échoué, et un gestionnaire de
+  mots de passe peut le garder et le remplir. La passkey reste proposée d'abord. Le code reste tiré par Tirelire : sa force
+  en dépend. Un appareil protégé par le code seul n'a pas de passkey qui fasse entrer un appareil neuf (#927) : il
+  s'approuve.
 - **Un LLM lit ce qui est déchiffré, jamais avec le code** : par le copilote, dans l'application ouverte (D103) ; par la
   ligne de commande (D105), approuvé par un appareil du jeu (#926). « Je ne veux pas te fournir de code. A la limite, je
   suis ok pour te fournir une cle qui pourra être radiée » (porteur, 26 décembre 2026, #921). Un LLM ainsi autorisé

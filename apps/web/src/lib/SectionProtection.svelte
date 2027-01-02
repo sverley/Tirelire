@@ -112,7 +112,7 @@
           {#if r.etape === 'annonce'}
             <h3>Refaire la protection</h3>
             <ul>
-              <li>Vous aurez une nouvelle passkey et un nouveau code de secours pour cet appareil.</li>
+              <li>Vous aurez une nouvelle passkey et un nouveau code de secours pour cet appareil, ou ce code seul si vous le choisissez.</li>
               <li>Les anciens ne l’ouvriront plus. Ils ouvriront toujours les fichiers que vous avez enregistrés avant.</li>
               <li>Vos données ne changent pas.</li>
               <li>Aucun autre appareil, ni aucun LLM, n’est écarté de ces données, et la protection des autres appareils ne change pas.</li>
