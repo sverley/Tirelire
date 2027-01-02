@@ -90,7 +90,7 @@ describe('#419 · #184 — le manque d’une échéance à l’écran, sur l’e
     await allerA('Plan');
     const ligne = ligneDeLaTaxe();
     expect(ligne).toContain(`${fmt(manque.cruise)} par période`);
-    expect(ligne).not.toMatch(/· dotation|lissage décidé/);
+    expect(ligne).not.toMatch(/· à mettre de côté|lissage décidé/);
   });
 
   it('[niveau 2] #184 point 5 (table #419, manque-lissage 2) — refuser, revenir sur le refus, puis lisser : la réponse se lit, la proposition ne revient pas, le manque qui reste se dit toujours', async () => {

@@ -149,8 +149,8 @@
   /** Ce qu'on écrit quand une tirelire n'affiche aucun besoin : le vide du filtre n'est pas le vide. */
   const sansBesoin = (e: Tirelire) =>
     needsOf(e).length === 0
-      ? 'Aucun besoin : cette tirelire ne demande rien au plan.'
-      : `Ses ${needsOf(e).length} besoin(s) sont masqués par le filtre.`;
+      ? 'Aucun objectif : cette tirelire ne demande rien au plan.'
+      : `Ses ${needsOf(e).length} objectif(s) sont masqués par le filtre.`;
 
   /**
    * Le compte sous lequel une tirelire se range : son premier compte de placement (D38) ; sans
@@ -226,7 +226,7 @@
   function startNewNeed(e: Tirelire) {
     editingNeed = { need: { id: app.newId(), tirelireId: e.id, kind: 'recurring', priority: DEFAULT_PRIORITY.recurring }, isNew: true };
     needForm = needFormDe(newNeedPanel(app.asOf, addedNeedStart(app.ledger, e.id, app.asOf)));
-    needTitre = `Ajouter un besoin — ${e.name}`;
+    needTitre = `Ajouter un objectif — ${e.name}`;
     needError = '';
     needQuestion = undefined;
   }
@@ -240,7 +240,7 @@
     // Une tirelire peut porter plusieurs besoins (D28) : le panneau nomme les deux.
     const tirelire = tirelires.find((t) => t.id === n.tirelireId);
     const lequel = n.name && n.name !== tirelire?.name ? ` « ${n.name} »` : '';
-    needTitre = `Modifier le besoin${lequel} — ${tirelire?.name ?? '?'}`;
+    needTitre = `Modifier l’objectif${lequel} — ${tirelire?.name ?? '?'}`;
     needError = '';
     needQuestion = undefined;
   }
@@ -256,7 +256,7 @@
     app.upsert('needs', copie);
     section.abandonner(n.id);
     startEditNeed(copie);
-    needTitre = needTitre.replace('Modifier le besoin', 'Réviser le besoin');
+    needTitre = needTitre.replace('Modifier l’objectif', 'Réviser l’objectif');
   }
 
   function onNeedKindChange() {
@@ -463,7 +463,7 @@
         </select>
       </label>
       {#if form.rollover === 'capped'}
-        <label class="f">Plafond (périodes de dotation) <input type="number" min="1" bind:value={form.rolloverMonths} /></label>
+        <label class="f">Plafond (périodes de mise de côté) <input type="number" min="1" bind:value={form.rolloverMonths} /></label>
       {/if}
       {#if editing && rolloversOf(editing).length > 1}
         <!-- Plusieurs reports : chacun depuis sa date (#680, point 9) ; le menu porte le dernier. -->
@@ -545,7 +545,7 @@
       <label class="f">Priorité (petit = servi d'abord) <input type="number" min="0" bind:value={needForm.priority} /></label>
       {#if !unique}
       <p class="muted small" style="grid-column:1/-1;margin:0">
-        Quand ce besoin compte déjà dans des périodes passées, « Enregistrer » demande depuis quand
+        Quand cet objectif compte déjà dans des périodes passées, « Enregistrer » demande depuis quand
         le changement vaut : à partir de la période suivante, le passé restant tel qu'il était, ou
         aussi pour le passé, pour corriger une erreur. « Réviser » ouvre directement la suite.
       </p>
@@ -613,7 +613,7 @@
     {/snippet}
     {#snippet pied(e)}
       <div class="actions" style="margin:6px 0 0">
-        <button class="btn small" onclick={() => startNewNeed(e)}>Ajouter un besoin d'un autre type</button>
+        <button class="btn small" onclick={() => startNewNeed(e)}>Ajouter un objectif d'un autre type</button>
         <button class="btn small" onclick={() => startEdit(e)}>Modifier</button>
       </div>
       {#if editingNeed?.isNew && editingNeed.need.tirelireId === e.id}

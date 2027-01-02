@@ -48,9 +48,9 @@ describe('[niveau 3] #474 · 6 — les mots du budget dans les messages du cœur
   it('[niveau 3] la marge sous la marge minimum : l’avertissement et la proposition', () => {
     const l = exampleLedger();
     l.settings.principalCushion = euros(700);
-    expect(computePlan(l, LECTURE).warnings.find((w) => w.code === 'belowCushion')!.message).toBe('La marge est sous la marge minimum que vous avez fixée.');
+    expect(computePlan(l, LECTURE).warnings.find((w) => w.code === 'belowCushion')!.message).toBe('Le reste disponible est sous le minimum à garder que vous avez fixé.');
     const coupe = readAlerts(l, { today: LECTURE, count: 2 }, ['cushionCut'])[0]!;
-    expect(coupe.message.replace(/\s/g, ' ')).toMatch(/est sous la marge minimum de 700,00 € : il manque /);
+    expect(coupe.message.replace(/\s/g, ' ')).toMatch(/est sous le minimum à garder de 700,00 € : il manque /);
   });
 
   it('[niveau 3] la part d’un ordre dont la tirelire est retirée vire « par période »', () => {

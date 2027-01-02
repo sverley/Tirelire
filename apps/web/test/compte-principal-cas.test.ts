@@ -207,8 +207,18 @@ function sansRetour(date: string, relu: ReturnType<LedgerStore['load']>): Return
   return { ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-tf') };
 }
 
+/** Les avertissements du plan ont changé de mots, et rien d'autre (#1077) : le plan gardé les dit comme aujourd'hui. */
+function auxMotsDeLEcran(plan: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(plan)
+      .replaceAll('toutes les dotations ;', 'toutes les mises de côté ;')
+      .replaceAll('La marge est sous la marge minimum que vous avez fixée.', 'Le reste disponible est sous le minimum à garder que vous avez fixé.')
+      .replaceAll('Les dotations dépassent ce que le compte principal contient : le non affecté est négatif.', 'Les mises de côté dépassent ce que le compte principal contient : ce qui reste hors tirelires est négatif.'),
+  );
+}
+
 function verifierMemePlan(plans: Record<string, unknown>): void {
-  for (const [date, attendu] of Object.entries(AVANT.plans)) expect(sansDotationTiers(date, sansDemandeSatisfaite(plans[date])), `le plan du ${date} n’est plus celui d’avant #209`).toEqual(attendu);
+  for (const [date, attendu] of Object.entries(AVANT.plans)) expect(sansDotationTiers(date, sansDemandeSatisfaite(plans[date])), `le plan du ${date} n’est plus celui d’avant #209`).toEqual(auxMotsDeLEcran(attendu));
 }
 
 function verifierMemeReleve(vu: unknown): void {

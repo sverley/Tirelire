@@ -163,9 +163,9 @@ describe('[niveau 2] #1029 · le chiffre d’abord', () => {
 
   it('points 11 et 12 — le chiffre et le total avant la liste, sans le répéter ; la liste longue se replie', async () => {
     await poser(livrets([...enPlace(6)]));
-    expect(t(sous('Tirelires'))).toBe('6 besoins · couvert par les revenus 600,00 €');
+    expect(t(sous('Tirelires'))).toBe('6 objectifs · couvert par les revenus 600,00 €');
     const repli = sous('Tirelires').nextElementSibling!;
-    expect(t(repli.querySelector('summary'))).toBe('Voir les 6 besoins');
+    expect(t(repli.querySelector('summary'))).toBe('Voir les 6 objectifs');
     expect((repli as HTMLDetailsElement).open).toBe(false);
     expect(tous('.row', repli)).toHaveLength(6);
     expect(tous('.row.total', repli)).toHaveLength(0);

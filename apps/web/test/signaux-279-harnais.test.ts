@@ -64,7 +64,7 @@ describe('#279 — les signaux', () => {
       '2 lignes modifiées des deux côtés',
       `« ${NOM} » : 3 jours d'avance`,
       "« bbbbbbbbbbbb » : 1 jour d'avance",
-      'Lecture au 25 oct. 2026',
+      'Situation au 25 oct. 2026',
     ]);
     expect(signaux().map(gestes)).toEqual([
       ['Importer un relevé', 'Saisie manuelle'],
@@ -85,7 +85,7 @@ describe('#279 — les signaux', () => {
     await rendu();
     seuleLaLigne('3 signaux, dont « Sauvegarde à faire »');
     await ouvrirLePanneau();
-    const lecture = 'Lecture au 6 sept. 2026';
+    const lecture = 'Situation au 6 sept. 2026';
     expect(titres()).toEqual(['Sauvegarde à faire', 'Une ligne modifiée des deux côtés', lecture]);
     expect(gestes(signaux()[0]!)).toEqual(['Enregistrer une copie']);
     await presser(titre(signaux()[0]!));
@@ -144,7 +144,7 @@ describe('#279 — les signaux', () => {
     expect(tous('main .signal-detail')).toHaveLength(0);
     app.asOf = '2026-10-25';
     await rendu();
-    const lecture = () => signaux().find((s) => t(s).includes('Lecture au'))!;
+    const lecture = () => signaux().find((s) => t(s).includes('Situation au'))!;
     expect(titre(lecture()).getAttribute('aria-expanded')).toBe('false');
     await presser(titre(signaux()[0]!));
     app.asOf = '2026-10-26';
@@ -249,7 +249,7 @@ describe('#994 — à plusieurs signaux', () => {
     app.asOf = '2028-01-15';
     await rendu();
     expect(ligne()).toBeNull();
-    expect(titres()).toEqual(['Lecture au 15 janv. 2028']);
+    expect(titres()).toEqual(['Situation au 15 janv. 2028']);
     app.clocksAhead = [{ site: 'aaaaaaaaaaaa', days: 2 }];
     await rendu();
     seuleLaLigne('2 signaux');
@@ -260,7 +260,7 @@ describe('#994 — à plusieurs signaux', () => {
     app.go('sync');
     await rendu();
     expect(ligne()).toBeNull();
-    expect(titres()).toEqual(['Lecture au 15 janv. 2028']);
+    expect(titres()).toEqual(['Situation au 15 janv. 2028']);
     // La reprise et la date de lecture n'avertissent ni l'une ni l'autre.
     await apresLaV04();
     await demanderLOuverture();

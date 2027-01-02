@@ -116,7 +116,7 @@ describe('[niveau 1] #561 · 4 et 5. Régler', () => {
       [['--jour', '3,5'], 'nombre entier'],
       [['--jour', 'x'], 'nombre entier'],
       [['--jour', '3', '--coussin', '12,50'], 'Montant invalide.'],
-      [['--jour', '3', '--coussin', '-1'], 'La marge minimum ne peut pas être négative.'],
+      [['--jour', '3', '--coussin', '-1'], 'Le minimum à garder ne peut pas être négatif.'],
       [['--arrondi', '-1'], 'Montant invalide.'],
       [['--jour', '1', '--coussin', '0'], 'ne change rien'],
     ] as const) {

@@ -29,7 +29,7 @@
       <ul>
         <li>baissez le montant d’une proposition, ou changez sa tirelire, avec « Modifier » ;</li>
         <li>écartez-la, ou gardez-la quand même : le Plan nommera alors ce que vos revenus ne couvrent pas ;</li>
-        <li>pour un besoin déjà enregistré, changez son montant ou sa priorité sur l’écran Tirelires ;</li>
+        <li>pour un objectif déjà enregistré, changez son montant ou sa priorité sur l’écran Tirelires ;</li>
         <li>ou déclarez un revenu qui manque, dans « Séries repérées » ou dans l’écran Flux prévus.</li>
       </ul>
     </div>
@@ -41,10 +41,10 @@
     <div class="periode-arbitrage" data-periode-arbitrage={p.period.key}>
       <div class="row">
         <div class="label"><strong>Du {shortDate(p.period.start)} au {shortDate(p.period.end)}</strong>{#if i === 0}<span class="sub"> · période en cours</span>{/if}</div>
-        <div class="num {moneyClass(p.totals.margin)}">{money(p.totals.margin)}<span class="sub">Marge</span></div>
+        <div class="num {moneyClass(p.totals.margin)}">{money(p.totals.margin)}<span class="sub">Reste disponible</span></div>
       </div>
       <div class="small">
-        {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['Dotations', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as const as [k, v] (k)}
+        {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['À mettre de côté', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as const as [k, v] (k)}
           <div class="rubrique"><span class="muted">{k}</span><span class="num">{money(v)}</span></div>
         {/each}
       </div>
@@ -52,7 +52,7 @@
         <div class="row non-couvert">
           <div class="label">
             {n.name}{#if n.name !== n.tirelireName}<span class="sub"> dans {n.tirelireName}</span>{/if}
-            <span class="sub">{n.proposalKey ? 'proposé · ' : ''}{n.kind ? '' : 'lissage décidé · '}dotation {money(n.requested)} · couvert {money(n.funded)}</span>
+            <span class="sub">{n.proposalKey ? 'proposé · ' : ''}{n.kind ? '' : 'lissage décidé · '}à mettre de côté {money(n.requested)} · couvert {money(n.funded)}</span>
           </div>
           <div class="num neg">{money(n.uncovered)}<span class="sub">non couverts</span></div>
         </div>

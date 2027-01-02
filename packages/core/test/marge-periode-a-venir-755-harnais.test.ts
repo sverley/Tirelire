@@ -109,7 +109,7 @@ describe('#755 · 4. ce que vaut une réponse [niveau 2]', () => {
     const [a] = lues(l);
     expect(a).toMatchObject({ gap: euros(40) });
     expect(a).not.toHaveProperty('answer');
-    expect(a!.options.map((o) => o.label)).toEqual(['Baisser les dotations', 'Refuser']);
+    expect(a!.options.map((o) => o.label)).toEqual(['Baisser les mises de côté', 'Refuser']);
     const w = acceptAdjustment(l, LE, avril);
     expect(w.answer).toMatchObject({ id: 'ajustement:cushionCut:2026-04-01', magnitude: euros(40) });
     expect(lues(ecrire(l, w))).toEqual([]);

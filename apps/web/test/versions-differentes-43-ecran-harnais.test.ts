@@ -108,7 +108,7 @@ describe('[niveau 2] #43 · 11. relier une catégorie', () => {
 });
 
 // En dernier : la date fixée vaut pour la suite du fichier.
-it.each(['Valider la répartition', 'Laisser non affecté'])('[niveau 2] #43 · 11. « %s » refusé laisse le panneau ouvert, la saisie intacte', async (geste) => {
+it.each(['Valider la répartition', 'Laisser hors tirelires'])('[niveau 2] #43 · 11. « %s » refusé laisse le panneau ouvert, la saisie intacte', async (geste) => {
   fixerLeJour('2026-10-31');
   await ouvrirLApplication();
   await app.replaceWith(livreCumule());

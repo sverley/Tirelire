@@ -37,7 +37,7 @@ describe('[niveau 1] #715 — à l’écran', () => {
     const question = () => tous('.question-passe')[0]!;
     const avant = JSON.stringify(projet().plannedFlows);
     const carte = tous('.card.tirelire').find((c) => c.querySelector<HTMLInputElement>('input.nom')!.value === 'Réserve')!;
-    await presser(tous<HTMLButtonElement>('button[title="Retirer ce besoin"]', carte)[1]!);
+    await presser(tous<HTMLButtonElement>('button[title="Retirer cet objectif"]', carte)[1]!);
     expect(t(question())).toMatch(/Ce versement n’a encore compté dans aucune période passée.*« Mars ».*1 occurrence.*1.200,00.*Arrêter au 31 juillet 2026.*Supprimer, passé compris.*Annuler$/);
     expect(JSON.stringify(projet().plannedFlows)).toBe(avant);
     await presser(bouton('Arrêter au 31 juillet 2026', question())!);

@@ -32,7 +32,7 @@ describe('[niveau 2] #718 · 6 — la phrase d’une ligne retirée', () => {
     const d = dite('tirelires', 'env-vac');
     const detail = d.parties.find((p) => p.retraits.length)!.retraits[0]!.detail;
     // Les vacances ont été payées : des opérations, le besoin et la catégorie s'y rapportent.
-    expect(detail).toMatch(/^\d+ opérations, le besoin de « Vacances » et « Vacances » s’y rapportent encore : cela ne change pas$/);
+    expect(detail).toMatch(/^\d+ opérations, l’objectif de « Vacances » et « Vacances » s’y rapportent encore : cela ne change pas$/);
     expect(detail).not.toContain('Virement Livret A');
     expect(JSON.stringify(d.ordres)).toMatch(/Virement Livret A/);
   });

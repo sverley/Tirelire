@@ -36,7 +36,7 @@
 
   /** Ce que dit le non affecté d'un compte (#589, point 8). */
   const NON_AFFECTE: Record<SurplusReading['kind'], string> = {
-    toReturn: 'Non affecté sur ce compte, à rapatrier',
+    toReturn: 'Hors tirelires sur ce compte, à rapatrier',
     uncovered: 'Tirelires non couvertes par le solde',
     negativeBalance: 'Solde du compte négatif, à couvrir depuis le compte principal',
   };
@@ -70,7 +70,7 @@
 
 {#if vide}
   <div class="empty" data-rien-a-ajuster>
-    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand une réserve avance sa part en attendant un revenu, quand vos dépenses dépassent une dotation que vous avez changée, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées ou que vos dépenses demandent une tirelire' : ''}.
+    Rien à ajuster pour l’instant. Ce groupe se remplit quand une échéance ne sera pas réunie à temps par les virements permanents, quand un solde prévu passe sous zéro, quand une réserve avance sa part en attendant un revenu, quand vos dépenses dépassent une mise de côté que vous avez changée, quand le réel fait une proposition au budget ou quand un virement est à faire ce mois-ci{hasImported ? ', et quand des séries se repèrent dans vos opérations importées ou que vos dépenses demandent une tirelire' : ''}.
   </div>
 {/if}
 
@@ -120,7 +120,7 @@
         <div class="label">
           {x.message}
           {#if x.needId}
-            <span class="actions"><button class="btn small" type="button" aria-label={`Modifier ce besoin : « ${x.tirelireName} »`} onclick={() => app.corriger('tirelires', undefined, { quoi: 'besoin', id: x.needId! })}>Modifier ce besoin</button></span>
+            <span class="actions"><button class="btn small" type="button" aria-label={`Modifier cet objectif : « ${x.tirelireName} »`} onclick={() => app.corriger('tirelires', undefined, { quoi: 'besoin', id: x.needId! })}>Modifier cet objectif</button></span>
           {/if}
         </div>
       </div>

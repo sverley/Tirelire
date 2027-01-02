@@ -53,7 +53,7 @@ export function closedAccountUses(ledger: Ledger, idx: LedgerIndex, date: ISODat
   return [
     ...tirelires.map((e): ClosedAccountUse => {
       const accounts = refs(e.placement.map((p) => p.accountId));
-      const suite = placementInForce(e, idx).length ? 'le budget suit le reste de son placement' : idx.principal ? 'sa dotation reste sur le compte principal' : 'le budget n’y demande plus rien';
+      const suite = placementInForce(e, idx).length ? 'le budget suit le reste de son placement' : idx.principal ? 'sa mise de côté reste sur le compte principal' : 'le budget n’y demande plus rien';
       return { code: 'closedAccountPlacement', tirelireId: e.id, accounts, message: `« ${e.name} » est encore placée sur ${namesOf(accounts)} : ${suite}. Choisissez un autre placement.` };
     }),
     ...flows

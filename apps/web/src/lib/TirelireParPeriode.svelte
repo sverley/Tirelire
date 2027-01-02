@@ -19,13 +19,13 @@
     periode = undefined;
   }
   const rendu = (c: number) => `rendu ${money(c)}${c < 0 ? ' (déficit effacé)' : ''}`;
-  const nom = (l: TirelireYearLine) => (l.kind === 'smoothing' ? 'Lissage décidé' : l.kind === 'returned' ? (l.amount < 0 ? 'Déficit effacé' : 'Rendu au non affecté') : l.label);
+  const nom = (l: TirelireYearLine) => (l.kind === 'smoothing' ? 'Lissage décidé' : l.kind === 'returned' ? (l.amount < 0 ? 'Déficit effacé' : 'Rendu hors tirelires') : l.label);
   const sens = (l: TirelireYearLine) => (l.total === 'received' ? 'reçu' : l.total === 'paid' ? 'payé' : 'rendu');
 </script>
 
 {#if tirelires.length}
   <h2>Vos tirelires, période par période</h2>
-  <p class="muted small">Un virement vers un compte d’accueil n’est ni reçu ni payé : il déplace l’argent, il ne change pas le solde.</p>
+  <p class="muted small">Un virement vers un autre compte n’est ni reçu ni payé : il déplace l’argent, il ne change pas le solde.</p>
   <div class="card" style="padding:0" data-tirelires-periodes>
     {#each tirelires as t (t.tirelireId)}
       {@const depliee = ouverte === t.tirelireId}
@@ -59,7 +59,7 @@
                 <ul class="detail small">
                   {#each p.details as l, i (i)}
                     <li>
-                      <span class="quoi">{nom(l)}<span class="sub muted">{shortDate(l.date)} · {l.kind === 'dotation' ? 'dotation, ' : ''}{sens(l)}</span></span>
+                      <span class="quoi">{nom(l)}<span class="sub muted">{shortDate(l.date)} · {l.kind === 'dotation' ? 'mise de côté, ' : ''}{sens(l)}</span></span>
                       <span class="num montant">{money(l.amount)}</span>
                     </li>
                   {:else}

@@ -8,8 +8,8 @@ export interface TotauxDuPlan {
 
 export const partsDesRevenus = (t: TotauxDuPlan) => [
   { cle: 'charges', nom: 'Charges fixes', montant: t.fixedCharges, motif: 'hachure' },
-  { cle: 'dotations', nom: 'Dotations couvertes', montant: t.funded, motif: 'plein' },
-  { cle: 'marge', nom: 'Marge', montant: t.margin, motif: 'creux' },
+  { cle: 'dotations', nom: 'Mises de côté couvertes', montant: t.funded, motif: 'plein' },
+  { cle: 'marge', nom: 'Reste disponible', montant: t.margin, motif: 'creux' },
 ];
 
 /** Une part négative, ou des revenus nuls, ne se partagent pas : les montants restent, sans barre. */

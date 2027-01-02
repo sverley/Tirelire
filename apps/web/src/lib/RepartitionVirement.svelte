@@ -31,7 +31,7 @@
 
 <form class="edit attached repartition" style="width:100%" onsubmit={(e) => { e.preventDefault(); valider(); }}>
   <p class="titre-panneau">Répartir {money(split.amount)} {split.takenBack ? 'revenus de' : 'vers'} « {split.accountName} » — {split.operationLabel}</p>
-  {#if virement}<p class="sub virement-a-ecrire" style="margin:0">{virement}, à écrire avec votre réponse : répartie, ou laissée non affectée, l’opération se verrouille. Fermer n’écrit rien.</p>{/if}
+  {#if virement}<p class="sub virement-a-ecrire" style="margin:0">{virement}, à écrire avec votre réponse : répartie, ou laissée hors tirelires, l’opération se verrouille. Fermer n’écrit rien.</p>{/if}
   {#each split.parts as p (p.tirelireId)}
     <label class="f part-repartie">{p.tirelireName}
       <input inputmode="decimal" bind:value={saisies[p.tirelireId]} />
@@ -48,7 +48,7 @@
   {#if lecture.ok}
     <p class="sub non-affecte-repartition" style="margin:0" role="status">
       {#if split.takenBack}Sans part : {money(lecture.unallocated)}{texteDuSansPart(split, lecture.unallocated)}.
-      {:else}Non affecté : {money(lecture.unallocated)}{lecture.forCharges > 0 ? `, dont ${money(lecture.forCharges)} pour les charges de ce compte` : ''}.{/if}
+      {:else}Hors tirelires : {money(lecture.unallocated)}{lecture.forCharges > 0 ? `, dont ${money(lecture.forCharges)} pour les charges de ce compte` : ''}.{/if}
     </p>
     {#if lecture.beyondReturnNote}<p class="sub au-dela-du-retour" style="margin:0">{lecture.beyondReturnNote}</p>{/if}
   {:else}
@@ -73,7 +73,7 @@
   {/if}
   <div class="actions" style="margin:0">
     <button class="btn primary" type="submit" disabled={!lecture.ok}>Valider la répartition</button>
-    <button class="btn" type="button" onclick={onlaisser}>Laisser non affecté</button>
+    <button class="btn" type="button" onclick={onlaisser}>Laisser hors tirelires</button>
     <button class="btn" type="button" onclick={onfermer}>Fermer</button>
   </div>
 </form>

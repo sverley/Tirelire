@@ -368,6 +368,6 @@ export function bufferReach(p: BufferProposal, tirelireId: Id | undefined): Buff
       ? { charge, reach: 'attach' }
       : charge.tirelireId === tirelireId
         ? { charge, reach: 'own' }
-        : { charge, reach: 'other', reason: `Provisionnée par une autre tirelire, « ${charge.tirelireName} » : pour partager ce matelas, il faudrait réunir les deux tirelires.` },
+        : { charge, reach: 'other', reason: `Payée par une autre tirelire, « ${charge.tirelireName} » : pour partager ce matelas, il faudrait réunir les deux tirelires.` },
   );
 }

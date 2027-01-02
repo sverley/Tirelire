@@ -192,7 +192,7 @@ describe('#472 · « sans tirelire » et « reste à ventiler »', () => {
     expect(await cliquer('Saisir une opération')).toBe(true);
     const tirelire = tous<HTMLSelectElement>('main form.edit label').find((l) => t(l).startsWith('Tirelire'))!.querySelector('select')!;
     expect(t(tirelire.options[0]!)).toBe('— (sans tirelire)');
-    expect(t(document.querySelector('main'))).not.toContain('non affecté');
+    expect(t(document.querySelector('main'))).not.toMatch(/hors tirelires|non affecté/i);
 
     await toutesLesOperations();
     const op = tous<HTMLButtonElement>('main button.label').find((b) => t(b.querySelector('strong')) === 'VIR SALAIRE AOUT')!;
@@ -205,7 +205,7 @@ describe('#472 · « sans tirelire » et « reste à ventiler »', () => {
     const montant = tous<HTMLInputElement>('main form.edit input[inputmode=decimal]').pop()!;
     await saisir(montant, '1000');
     await attendre(() => tous('main form.edit span.small').some((x) => /^reste à ventiler : /.test(t(x))), '« reste à ventiler »');
-    expect(t(document.querySelector('main'))).not.toContain('non affecté');
+    expect(t(document.querySelector('main'))).not.toMatch(/hors tirelires|non affecté/i);
   });
 });
 

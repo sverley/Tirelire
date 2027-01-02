@@ -53,7 +53,7 @@ describe('[niveau 1] #677 — les questions à l’écran', () => {
   it('point 4 : retirer remplace la correction en attente, « Annuler » n’écrit rien, quitter l’écran non plus', async () => {
     const questions = () => tous('.question-passe', carte());
     const montant = () => carte().querySelector<HTMLInputElement>('input[aria-label="Par période"]')!;
-    const retirer = () => presser(carte().querySelector<HTMLButtonElement>('button[title="Retirer ce besoin"]')!);
+    const retirer = () => presser(carte().querySelector<HTMLButtonElement>('button[title="Retirer cet objectif"]')!);
     const avant = JSON.stringify(projet().needs);
     montant().value = '150';
     montant().dispatchEvent(new Event('change', { bubbles: true }));
@@ -88,7 +88,7 @@ describe('[niveau 1] #677 — les questions à l’écran', () => {
     await presser(bouton('Changer aussi le passé', form)!);
     expect(projet().tirelires[0]!.rollover).toEqual([{ mode: 'none' }]);
 
-    await presser(carte().querySelector<HTMLButtonElement>('button[title="Retirer ce besoin"]')!);
+    await presser(carte().querySelector<HTMLButtonElement>('button[title="Retirer cet objectif"]')!);
     expect(projet().needs).toHaveLength(2);
     expect(bouton('Arrêter au 30 juin 2026', carte())).toBeDefined();
     expect(bouton('Supprimer, passé compris', carte())).toBeDefined();
@@ -97,7 +97,7 @@ describe('[niveau 1] #677 — les questions à l’écran', () => {
   });
 
   it('point 2 : le panneau d’ajout s’ouvre daté, et dit quand la date vidée atteint le passé', async () => {
-    await presser(bouton('Ajouter un besoin d\'un autre type', carte())!);
+    await presser(bouton('Ajouter un objectif d\'un autre type', carte())!);
     const debut = tous<HTMLLabelElement>('label', carte()).find((l) => t(l).startsWith('En vigueur à partir du'))!.querySelector('input')!;
     expect(debut.value).toBe('2026-06-01');
     expect(t(carte())).not.toContain('comptera aussi dans des périodes passées');
@@ -115,7 +115,7 @@ describe('[niveau 1] #677 — les questions à l’écran', () => {
     expect(await etape('Budgets')).toBe(true);
     const loisirs = () => tous('main .card.tirelire').find((c) => c.querySelector<HTMLInputElement>('input.nom')!.value === 'Loisirs')!;
     const musee = () => tous('.ligne-courant', loisirs()).find((l) => l.querySelector<HTMLInputElement>('input.besoin')?.value === 'Musée')!;
-    await presser(musee().querySelector<HTMLButtonElement>('button[title="Retirer ce besoin"]')!);
+    await presser(musee().querySelector<HTMLButtonElement>('button[title="Retirer cet objectif"]')!);
     await presser(bouton('Arrêter au 30 juin 2026', loisirs())!);
     loisirs().querySelector<HTMLInputElement>('.garde input')!.click();
     await rendu();
@@ -126,8 +126,8 @@ describe('[niveau 1] #677 — les questions à l’écran', () => {
       e.dispatchEvent(new Event('input', { bubbles: true }));
       await rendu();
     };
-    await saisir('Nom du besoin à ajouter', 'Théâtre');
-    await saisir('Montant par période du besoin à ajouter', '30');
+    await saisir('Nom de l’objectif à ajouter', 'Théâtre');
+    await saisir('Montant par période de l’objectif à ajouter', '30');
     loisirs().querySelector('form.ajout-besoin')!.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     await rendu();
     expect(projet().needs.find((n) => n.id === 'y')!.activeTo).toBeUndefined();

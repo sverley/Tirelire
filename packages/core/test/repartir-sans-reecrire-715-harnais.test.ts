@@ -387,7 +387,7 @@ describe('[niveau 1] #715 — retirer le versement d’une réserve (points 9 à
     const q = b.t.removalQuestionFor(b.l().needs[0]!)!;
     expect(q).toMatchObject({ returned: { names: ['Prime'], count: 1, total: euros(1200) } });
     expect(q).not.toHaveProperty('sansPasse');
-    expect(removalQuestionText(q)).toMatch(/^Ce besoin compte déjà dans des périodes passées\. Ce qui est arrivé du revenu « Prime »/);
+    expect(removalQuestionText(q)).toMatch(/^Cet objectif compte déjà dans des périodes passées\. Ce qui est arrivé du revenu « Prime »/);
   });
 
   it('[niveau 2] sans question : rien n’est revenu d’une période close, ou un autre versement continue', () => {

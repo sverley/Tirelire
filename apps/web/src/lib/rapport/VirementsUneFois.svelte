@@ -12,7 +12,7 @@
   const POURQUOI: Record<OneOffTransfer['kind'], string> = {
     exceptional: 'Complément exceptionnel, en plus du virement permanent',
     settlement: 'Règlement entre les deux comptes',
-    toReturn: 'Non affecté sur ce compte, à rapatrier',
+    toReturn: 'Hors tirelires sur ce compte, à rapatrier',
     uncovered: 'Tirelires non couvertes par le solde du compte',
     negativeBalance: 'Solde du compte négatif, à couvrir',
     back: 'À ramener avant un paiement',

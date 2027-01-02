@@ -17,7 +17,7 @@
   const EXEMPLES = [
     'Examinez mes comptes : qu’est-ce qui mérite mon attention en ce moment ?',
     'Aidez-moi à classer les opérations qui ne le sont pas encore.',
-    'Je voudrais changer mon budget : montrez-moi mes besoins, puis proposez ce que je demande.',
+    'Je voudrais changer mon budget : montrez-moi mes objectifs, puis proposez ce que je demande.',
     'Résumez ce que le Plan me demande de virer, et pourquoi.',
   ];
 

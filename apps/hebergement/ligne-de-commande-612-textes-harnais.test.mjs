@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { copyFileSync, existsSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, test } from 'node:test';
+import { consigneAvecLesMots } from '../../packages/core/mots-de-l-ecran.ts';
 import { commande, jouer as jouerLaCI } from '../../packages/gardes/workflow-a-blanc.mjs';
 import { COEUR, DATE, NOM, RACINE, archive, assembler, commandesDe, donnees, duClone, json, lancer, lire, ouverte, preparer, requis, tmp } from './ligne-de-commande-612-outils.mjs';
 
@@ -96,7 +97,9 @@ describe('[niveau 2] #612 · ce que dit l’archive de la ligne de commande, et 
     assert.match(licences, /Apache License/);
 
     const [commune, seconde] = ['consigne-llm.txt', 'consigne-ligne-de-commande.txt'].map((f) => lire(COEUR, f));
-    assert.equal(lire(archive, 'consigne.txt'), `${commune}\n${seconde}`);
+    // #1077 : le tableau du glossaire à sa place, tiré à la construction.
+    assert.equal(lire(archive, 'consigne.txt'), `${consigneAvecLesMots(commune, lire(RACINE, 'docs/glossaire.md'))}\n${seconde}`);
+    assert.match(lire(archive, 'consigne.txt'), /^\| Besoin \(d'une tirelire\) \| objectif \|$/m);
     const skill = lire(RACINE, '.claude/skills/lire-ecrire-fichier/SKILL.md');
     const corps = skill.slice(skill.indexOf('\n# '));
     for (const f of ['consigne-llm.txt', 'consigne-ligne-de-commande.txt']) assert.ok(corps.includes(`packages/core/${f}`));

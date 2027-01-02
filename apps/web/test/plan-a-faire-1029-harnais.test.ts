@@ -147,11 +147,11 @@ function memeChose(lu: any): void {
     expect(t(e).startsWith(debut), `${titre} : ${t(e)}`).toBe(true);
     expect(t(e).endsWith(euros(total)), `${titre} : ${t(e)}`).toBe(true);
   };
-  if (f.tirelires.lines > 1) chiffre('Tirelires', `${f.tirelires.count} besoin`, f.tirelires.totals[0].amount);
+  if (f.tirelires.lines > 1) chiffre('Tirelires', `${f.tirelires.count} objectif`, f.tirelires.totals[0].amount);
   if (f.incomes.lines > 1) chiffre('Revenus', `${f.incomes.count} revenus`, f.incomes.totals[0].amount);
   if (f.fixedCharges.lines > 1) chiffre('Charges fixes de la période', `${f.fixedCharges.count} charges fixes`, f.fixedCharges.totals[0].amount);
   const b = f.budgetByPeriod;
-  expect(t(sous('Le budget, période par période'))).toBe(`${b.count} périodes${b.uncovered ? `, dont ${b.uncovered} où un besoin n’est pas couvert` : ''}`);
+  expect(t(sous('Le budget, période par période'))).toBe(`${b.count} périodes${b.uncovered ? `, dont ${b.uncovered} où un objectif n’est pas couvert` : ''}`);
 }
 
 describe('[niveau 1] I12 · #1029 · ce que le Plan montre est ce que rend la commande `plan`', () => {

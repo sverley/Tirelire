@@ -22,7 +22,7 @@ export type Nommer = (table: string, id: string) => string | undefined;
 export const NOMS_DES_TABLES: Record<string, string> = {
   accounts: 'Compte',
   tirelires: 'Tirelire',
-  needs: 'Besoin',
+  needs: 'Objectif',
   categories: 'Catégorie',
   planned_flows: 'Flux prévu',
   operations: 'Opération',
@@ -58,7 +58,7 @@ const COLONNES: Record<string, string> = {
   rollover: 'Report',
   category_id: 'Catégorie',
   tirelire_id: 'Tirelire',
-  need_id: 'Besoin',
+  need_id: 'Objectif',
   account_id: 'Compte',
   counterpart_account_id: 'Compte de contrepartie',
   active_from: 'Valable du',
@@ -122,7 +122,7 @@ const COLONNES: Record<string, string> = {
 /** Les réglages, par clé. */
 export const NOMS_DES_REGLAGES: Record<string, string> = {
   periodStartDay: 'Début de la période budgétaire',
-  principalCushion: 'Marge minimum',
+  principalCushion: 'Minimum à garder',
   transferThreshold: 'Seuil des virements',
   orderRounding: 'Arrondi des ordres',
 };
@@ -132,12 +132,12 @@ const MONTANTS = new Set(['amount', 'opening_balance', 'monthly_amount', 'settle
 
 /** Les propositions du Bilan auxquelles une réponse se rapporte (D96). */
 const PROPOSITIONS_DU_BILAN: Record<string, string> = {
-  provisionAtTarget: 'provision à sa cible',
-  goalReached: 'objectif atteint',
+  provisionAtTarget: 'dépense à échéance à sa cible',
+  goalReached: 'objectif d’épargne atteint',
   payoutAdjustment: 'versement à ajuster',
   deficitCatchUp: 'déficit à rattraper',
-  cushionCut: 'marge minimum entamée',
-  recurringAdjustment: 'dotation à ajuster',
+  cushionCut: 'minimum à garder entamé',
+  recurringAdjustment: 'mise de côté à ajuster',
   dueDateAdjustment: 'échéance à ajuster',
   placementAdjustment: 'placement à corriger',
   bufferFull: 'matelas plein',

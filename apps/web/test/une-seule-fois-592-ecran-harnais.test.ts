@@ -104,7 +104,7 @@ describe('[niveau 2] #592 — les écrans', () => {
   });
 
   it('point 1 — le panneau « Ajouter un besoin » porte la case pour une échéance seulement', async () => {
-    await presser(bouton("Ajouter un besoin d'un autre type", carte())!);
+    await presser(bouton("Ajouter un objectif d'un autre type", carte())!);
     expect(etiquette('Une seule fois', formulaire())).toBeUndefined();
     await mettre('Type', 'dueDate', formulaire());
     await mettre('Une seule fois', true, formulaire());

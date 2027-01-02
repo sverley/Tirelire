@@ -31,7 +31,7 @@ describe('[niveau 4] #369 · 1 — les mêmes cartes, écrites une fois', () => 
     expect(wizard).toMatch(/<SectionTirelires s=\{section\} genre="everyday"/);
   });
   it('l’écran ne réécrit aucune ligne de besoin, aucun formulaire d’ajout ni aucun raccourci', () => {
-    for (const ecrit of ['aria-label="Nom de la tirelire"', 'aria-label="Nom du besoin"', 'Montant de la facture', 'Combien par période', 'Ajouter en un geste', 'class="prop"', 'class="deja', 'editOpeningBalance']) {
+    for (const ecrit of ['aria-label="Nom de la tirelire"', 'aria-label="Nom de l’objectif"', 'Montant de la facture', 'Combien par période', 'Ajouter en un geste', 'class="prop"', 'class="deja', 'editOpeningBalance']) {
       expect(ecran, ecrit).not.toContain(ecrit);
     }
     for (const [ecrit, source] of [['aria-label="Nom de la tirelire"', carte], ['Prélèvement attendu', carte], ['Montant de la facture', formulaire], ['Ajouter en un geste', raccourcis], ['class="deja', carte], ['editOpeningBalance', carte]] as const) {

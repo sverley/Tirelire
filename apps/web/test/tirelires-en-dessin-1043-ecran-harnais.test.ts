@@ -76,7 +76,7 @@ for (const [nom, faire] of [['l’exemple', exampleLedger], ['le fichier invent�
       expect(!!section().querySelector('details[data-repli]')).toBe(lues.length > 5);
       expect(t(section())).toContain(`Au ${net(shortDate(JOUR))}, quelle que soit la période choisie.`);
       const titres = tous('main h2').map((h) => t(h));
-      expect(titres.indexOf('Prochaines échéances')).toBe(titres.indexOf('Objectifs') - 1);
+      expect(titres.indexOf('Prochaines échéances')).toBe(titres.indexOf('Objectifs d’épargne') - 1);
       const avant = t(section());
       await presser(tous<HTMLButtonElement>('main .actions button').find((b) => t(b).startsWith(bilanPeriods(app.ledger, JOUR)[2]!.label))!);
       expect(t(section())).toBe(avant);

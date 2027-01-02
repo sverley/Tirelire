@@ -59,7 +59,7 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     await cliquerExactement(periodsAround(l, LECTURE, 0, 0)[0]!.label);
     lignes().forEach((x, i) => {
       const a = lus[i]!;
-      expect(t(x.querySelector('button'))).toBe({ negativeMargin: '', unfunded: 'Modifier ce besoin', reduced: 'Modifier ce besoin', bankOrderDrift: 'Voir cet ordre', bankOrderPartDrift: 'Voir cet ordre' }[a.code as string]);
+      expect(t(x.querySelector('button'))).toBe({ negativeMargin: '', unfunded: 'Modifier cet objectif', reduced: 'Modifier cet objectif', bankOrderDrift: 'Voir cet ordre', bankOrderPartDrift: 'Voir cet ordre' }[a.code as string]);
     });
     const noms = tous('main button[aria-label]').map((b) => b.getAttribute('aria-label')!);
     expect(new Set(noms).size).toBe(noms.length);
@@ -170,7 +170,7 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     await poser(sousLaMarge());
     await presser(bouton(deCode('belowCushion')[0]!));
     expect(app.view).toBe('settings');
-    expect(t(actif().closest('label'))).toBe('Marge minimum');
+    expect(t(actif().closest('label'))).toBe('Minimum à garder');
     expect(lien()).toBe('‹ Plan');
   });
 
@@ -241,7 +241,7 @@ describe('[niveau 3] #548 · 1 à 3 — au Plan', () => {
     await poser(l);
     const suivante = periodsAround(l, LECTURE, 0, 1)[1]!;
     const attendus = avertis(l, suivante.start).flatMap((a) => ('needId' in a && a.needId && 'uncovered' in a ? [a.needId] : []));
-    const boutons = () => tous<HTMLButtonElement>(`main [data-periode="${suivante.key}"] button`).filter((b) => t(b) === 'Modifier ce besoin');
+    const boutons = () => tous<HTMLButtonElement>(`main [data-periode="${suivante.key}"] button`).filter((b) => t(b) === 'Modifier cet objectif');
     expect(boutons()).toHaveLength(attendus.length);
     await presser(boutons()[0]!);
     expect(tous('main [data-panneau-besoin]').map((x) => x.dataset['panneauBesoin'])).toEqual([attendus[0]]);
@@ -299,7 +299,7 @@ describe('[niveau 3] #548 · 6 — dans l’assistant, au résumé', () => {
     await auResume(sousLaMarge());
     await presser(bouton(deCode('belowCushion')[0]!));
     expect(laDemarche()).toBe('Comptes');
-    expect(actif().getAttribute('aria-label')).toBe('Marge minimum');
+    expect(actif().getAttribute('aria-label')).toBe('Minimum à garder');
     await validerTelQuel();
     expect(lignes().length).toBeGreaterThan(0);
     expect(tous('main .avertissement button')).toEqual([]);

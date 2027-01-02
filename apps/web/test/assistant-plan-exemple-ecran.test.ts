@@ -61,7 +61,7 @@ async function lireLePlan() {
 /** Le coussin que montre l'écran Réglages (Plus → Réglages). */
 async function coussinDeReglages(): Promise<string> {
   expect(await ecran('Réglages')).toBe(true);
-  const champ = tous('main label.f').find((l) => t(l).startsWith('Marge minimum'));
+  const champ = tous('main label.f').find((l) => t(l).startsWith('Minimum à garder'));
   return (champ?.querySelector('input') as HTMLInputElement | null)?.value ?? '';
 }
 
@@ -149,7 +149,7 @@ const centimes = (x: string) => Math.round(Number(x.replace(/[^\d,−-]/g, '').r
 function leResumeEstLePlan({ resume, plan, projet: l }: Awaited<ReturnType<typeof resumeEtPlan>>): void {
   for (const [libelle, valeur] of plan.montants) {
     // Le résumé dit aussi le nombre des besoins dotés : « Dotations (5) ».
-    const dans = resume.montants.find(([x]) => x.replace(/^Dotations \(\d+\)$/, 'Dotations') === libelle);
+    const dans = resume.montants.find(([x]) => x.replace(/^À mettre de côté \(\d+\)$/, 'À mettre de côté') === libelle);
     expect(dans, `le résumé ne dit pas « ${libelle} »`).toBeDefined();
     expect(dans![1], libelle).toBe(valeur);
   }
@@ -161,12 +161,12 @@ function leResumeEstLePlan({ resume, plan, projet: l }: Awaited<ReturnType<typeo
   const dit = (debut: string | RegExp) => resume.montants.find(([x]) => (typeof debut === 'string' ? x === debut : debut.test(x)));
   expect(centimes(dit('Revenus prévus')![1]), 'revenus').toBe(courante!.totaux.incomes);
   expect(centimes(dit('Charges fixes')![1]), 'charges fixes').toBe(courante!.totaux.fixedCharges);
-  expect(centimes(dit(/^Dotations \(\d+\)$/)![1]), 'dotations').toBe(courante!.totaux.requested);
+  expect(centimes(dit(/^À mettre de côté \(\d+\)$/)![1]), 'dotations').toBe(courante!.totaux.requested);
   expect(centimes(dit('Couvert par les revenus')![1]), 'couvert').toBe(courante!.totaux.funded);
-  expect(centimes(dit(/^Marge/)![1]), 'marge').toBe(courante!.totaux.margin);
-  const coussin = /minimum ([^)]*)\)/.exec(dit(/^Marge/)![0])?.[1];
+  expect(centimes(dit(/^Reste disponible/)![1]), 'marge').toBe(courante!.totaux.margin);
+  const coussin = /minimum ([^)]*)\)/.exec(dit(/^Reste disponible/)![0])?.[1];
   expect(coussin ? centimes(coussin) : 0, 'coussin').toBe(courante!.totaux.cushion);
-  expect(dit(/^Non affecté/), 'le résumé montre encore un solde').toBeUndefined();
+  expect(dit(/^Hors tirelires/), 'le résumé montre encore un solde').toBeUndefined();
   const annoncees = courante!.annonces.filter(([code]) => !(BALANCE_WARNING_CODES as readonly string[]).includes(code!));
   // L'ordre de l'écran, la marge négative avant les besoins non couverts (#548), est celui du Plan, comparé plus haut.
   expect([...resume.annonces].sort()).toEqual(annoncees.map(([, message]) => message!.replace(/[\s  ]+/g, ' ').trim()).sort());
@@ -183,7 +183,7 @@ describe('#418 · #324 — un projet vierge, accepté tel quel par les seuls bou
     await ouvrirLApplication();
     expect(app.asOf, 'l’application ne lit pas au jour de l’exemple').toBe(JOUR);
     await arriverAuxComptes();
-    vus.coussin = (document.querySelector('.ligne-compte.principal input[aria-label="Marge minimum"]') as HTMLInputElement | null)?.value ?? '';
+    vus.coussin = (document.querySelector('.ligne-compte.principal input[aria-label="Minimum à garder"]') as HTMLInputElement | null)?.value ?? '';
     expect(await avancer()).toBe(true);
     expect(lire().h2).toMatch(/Qu.est-ce qui rentre/);
     const champ = tous('main label.f').find((l) => t(l).includes('La période commence le'));
@@ -232,7 +232,7 @@ describe('#418 · #324 — ce que l’assistant propose se corrige, sans navigat
   it('[niveau 2] #324 points 1 et 2 (table #418, plan 6) — le coussin corrigé à 450,00 est celui que montre Réglages ; le plus gros revenu passé au 5, « Commencer au jour de ma paie … le 5 » et « Suivre le mois calendaire » sont proposés, et le début de période reste le 28 sans geste', async () => {
     let propositions: string[] = [];
     const lu = await resumeEtPlan([
-      ['Numéro ou IBAN', () => saisirDans('input[aria-label="Marge minimum"]', 0, '450,00')],
+      ['Numéro ou IBAN', () => saisirDans('input[aria-label="Minimum à garder"]', 0, '450,00')],
       [
         "Qu'est-ce qui rentre, et quand ?",
         async () => {
@@ -257,8 +257,8 @@ describe('#418 · #324 — ce que l’assistant propose se corrige, sans navigat
 describe('#418 · #324 — le résumé dit ce que dira le Plan, sur des budgets qui ne se ressemblent pas, sans navigateur', () => {
   it('[niveau 1] #324 point 4 (table #418, plan 7) — accepté tel quel, avec 1 500,00 € sur le compte principal : le Bilan annonce le non affecté négatif et la seule « Taxe foncière » en manque, et le résumé ne dit que l’échéance (#474)', async () => {
     const lu = await resumeEtPlan([['Numéro ou IBAN', () => saisirDans('.ligne-compte.principal > input.mt', 0, '1500,00')]]);
-    expect(lu.plan.auBilan.some((a) => a.includes('non affecté est négatif'))).toBe(true);
-    expect(lu.resume.annonces.some((a) => a.includes('non affecté'))).toBe(false);
+    expect(lu.plan.auBilan.some((a) => a.includes('hors tirelires est négatif'))).toBe(true);
+    expect(lu.resume.annonces.some((a) => a.includes('hors tirelires'))).toBe(false);
     expect(lu.plan.manques.map(([nom]) => nom)).toEqual(['Taxe foncière']);
     leResumeEstLePlan(lu);
   });

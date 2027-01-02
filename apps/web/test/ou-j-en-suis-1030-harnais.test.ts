@@ -43,7 +43,7 @@ const ETATS: [string, string, string][] = [
 const n = (x: number, un: string, plusieurs: string) => `${x} ${x > 1 ? plusieurs : un}`;
 
 /** La figure de la commande que chaque liste de l'écran montre. */
-const CLE: Record<string, string> = { Comptes: 'accounts', Tirelires: 'tirelires', 'Prochaines échéances': 'dueDates', Objectifs: 'goals', Matelas: 'matelas', 'Revenus saisonniers': 'seasons', 'Attendus, non reçus': 'missing', 'Attendus, arrivés hors de la fenêtre': 'outsideWindow', 'Attendus, à confirmer': 'toConfirm', 'Ordres permanents': 'standingOrders' };
+const CLE: Record<string, string> = { Comptes: 'accounts', Tirelires: 'tirelires', 'Prochaines échéances': 'dueDates', 'Objectifs d’épargne': 'goals', Matelas: 'matelas', 'Revenus saisonniers': 'seasons', 'Attendus, non reçus': 'missing', 'Attendus, arrivés hors de la fenêtre': 'outsideWindow', 'Attendus, à confirmer': 'toConfirm', 'Ordres permanents': 'standingOrders' };
 
 /** Les chiffres de la commande, en mots, comme le besoin les écrit (points 2 et 3). */
 function attendus(f: Record<string, Chiffre>): Record<string, string> {
@@ -53,7 +53,7 @@ function attendus(f: Record<string, Chiffre>): Record<string, string> {
     Comptes: dit(f['accounts']!, 'compte', 'comptes'),
     Tirelires: dit(f['tirelires']!, 'tirelire', 'tirelires'),
     'Prochaines échéances': dit(f['dueDates']!, 'échéance', 'échéances'),
-    Objectifs: dit(f['goals']!, 'objectif', 'objectifs'),
+    'Objectifs d’épargne': dit(f['goals']!, 'objectif d’épargne', 'objectifs d’épargne'),
     Matelas: dit(f['matelas']!, 'matelas', 'matelas'),
     'Revenus saisonniers': `${dit(f['seasons']!, 'revenu saisonnier', 'revenus saisonniers')} reçus`,
     'Attendus, non reçus': dit(f['missing']!, 'attendu non reçu', 'attendus non reçus'),

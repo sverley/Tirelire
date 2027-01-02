@@ -294,7 +294,7 @@
     <h2>Renflouements</h2>
     <p class="muted small">
       Ramener de l'argent dans une tirelire est ce que le plan sert à éviter : si c'est arrivé, la
-      dotation était trop basse ou la dépense n'était pas prévue. Ces montants sont tenus à l'écart
+      mise de côté était trop basse ou la dépense n'était pas prévue. Ces montants sont tenus à l'écart
       des moyennes ci-dessus. À vous de juger si c'était un accident isolé ou un manque durable.
     </p>
     <div class="card">
@@ -305,7 +305,7 @@
             <span class="sub">
               {r.count} fois sur {periods.length} périodes ·
               {r.fromOutside ? `${money(r.fromOutside)} venus d’ailleurs` : ''}{r.fromOutside && r.fromInside ? ' · ' : ''}{r.fromInside ? `${money(r.fromInside)} déjà à vous` : ''}
-              {#if r.cruise}· dotation actuelle {money(r.cruise)}{/if}
+              {#if r.cruise}· mise de côté actuelle {money(r.cruise)}{/if}
             </span>
           </div>
           <div class="num neg">{money(r.total)}</div>
@@ -313,7 +313,7 @@
         {#if r.suggested > 0}
           <div class="row">
             <div class="label small muted" style="padding-left:8px">
-              Pour ne plus avoir à renflouer, il aurait fallu doter {money(r.suggested)} de plus par période.
+              Pour ne plus avoir à renflouer, il aurait fallu mettre de côté {money(r.suggested)} de plus par période.
             </div>
           </div>
         {/if}
@@ -322,7 +322,7 @@
   {/if}
 
   {#if provisions.length}
-    <h2>Provisions : prévu vs payé</h2>
+    <h2>Dépenses à échéance : prévu vs payé</h2>
     <div class="card">
       {#each chargesVariables as c (c.needId)}
         <div class="row">
@@ -332,7 +332,7 @@
       {/each}
       {#each provisions as p (p.tirelireId + p.dueDate)}
         <div class="row">
-          <div class="label">{p.name}<span class="sub">échéance {shortDate(p.dueDate)} · provisionné {money(p.provisioned)} pour {money(p.target)}</span></div>
+          <div class="label">{p.name}<span class="sub">échéance {shortDate(p.dueDate)} · mis de côté {money(p.provisioned)} pour {money(p.target)}</span></div>
           <div class="num {p.variance > 0 ? 'neg' : ''}">{p.paid ? money(p.paid) : 'non payé'}{p.paid && p.variance !== 0 ? ` (${p.variance > 0 ? '+' : ''}${money(p.variance)})` : ''}</div>
         </div>
       {/each}

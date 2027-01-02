@@ -66,10 +66,10 @@ describe('#460 · « Ce que vos revenus permettent »', () => {
     expect(periodes).toHaveLength(4);
     // Point 13 : les mots de « Le budget, période par période » (#474).
     const [p, b] = [t(periodes[0]!).replace(/\s/g, ''), a.periods[0]!.totals];
-    expect(p).toContain(`${money(b.margin)}Marge`.replace(/\s/g, ''));
-    for (const [libelle, montant] of [['Revenus prévus', b.incomes], ['Charges fixes', b.fixedCharges], ['Dotations', b.requested], ['Couvert par les revenus', b.funded]] as const) expect(p).toContain(`${libelle}${money(montant)}`.replace(/\s/g, ''));
+    expect(p).toContain(`${money(b.margin)}Reste disponible`.replace(/\s/g, ''));
+    for (const [libelle, montant] of [['Revenus prévus', b.incomes], ['Charges fixes', b.fixedCharges], ['À mettre de côté', b.requested], ['Couvert par les revenus', b.funded]] as const) expect(p).toContain(`${libelle}${money(montant)}`.replace(/\s/g, ''));
     // 450 € : la taxe (100) puis Courses (320), et 30 € des 110 € de Sorties.
-    expect(tous('.non-couvert', periodes[0]!).map((x) => t(x))).toEqual([expect.stringMatching(/Sorties.*proposé.*dotation 110,00.*couvert 30,00.*80,00.*non couverts/)]);
+    expect(tous('.non-couvert', periodes[0]!).map((x) => t(x))).toEqual([expect.stringMatching(/Sorties.*proposé.*à mettre de côté 110,00.*couvert 30,00.*80,00.*non couverts/)]);
     expect(t(ligne('budget:categorie:Sorties'))).toMatch(/Non couverte par vos revenus dans 4 périodes sur 4 : jusqu’à 80,00/);
     expect(ligne('budget:categorie:Courses').querySelector('[data-non-couverte]')).toBeNull();
     expect(t(bloc())).not.toMatch(/enveloppe/i);
@@ -105,8 +105,8 @@ describe('#460 · « Ce que vos revenus permettent »', () => {
     await bilanSur(l);
     await ouvrir();
     const nonCouverts = () => tous('.non-couvert', partie()!.querySelector('[data-periode-arbitrage]')!).map((x) => t(x)).join(' ');
-    expect(nonCouverts()).toMatch(/Loisirs.*dotation 50,00.*couvert 0,00/);
-    expect(nonCouverts()).not.toMatch(/proposé · dotation 50,00/);
+    expect(nonCouverts()).toMatch(/Loisirs.*à mettre de côté 50,00.*couvert 0,00/);
+    expect(nonCouverts()).not.toMatch(/proposé · à mettre de côté 50,00/);
     await presser(bouton(partie()!, 'Ouvrir l’écran Tirelires'));
     expect(app.view).toBe('tirelires');
     app.upsert('needs', { ...projet().needs[0]!, priority: 5 });

@@ -268,7 +268,7 @@ describe('[niveau 2] #364 · 7 — ce que l’écran garde en propre', () => {
     expect(t(form.querySelector('.titre-panneau'))).toBe('Ajouter une échéance ou un virement');
     expect([...(champ('Type').el as HTMLSelectElement).options].map((o) => o.value)).toEqual(['dueDate', 'transfer']);
     await cliquerExactement('Annuler');
-    const echeance = tous('main .row').find((r) => /provisionnée par|aucune tirelire|ne porte aucun besoin/.test(t(r)));
+    const echeance = tous('main .row').find((r) => /met de côté pour elle|aucune tirelire|ne porte aucune dépense à échéance/.test(t(r)));
     expect(echeance, 'aucune échéance à l’écran').toBeTruthy();
     await presser(tous<HTMLButtonElement>('button', echeance).find((b) => t(b) === 'Modifier')!);
     expect(champs().map((c) => c.libelle)).toEqual(expect.arrayContaining(['Nom', 'Type', 'Montant', 'Compte', 'Tirelire qui paie']));

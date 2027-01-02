@@ -33,13 +33,13 @@ describe('[niveau 2] #475 · le Plan', () => {
     await poser(exampleLedger(), LECTURE);
     const voir = (jour: string) => {
       const { totals } = computePlan(app.ledger, jour as never, LECTURE as never);
-      expect(parNom('Partage').map(nom)).toEqual([`Partage des revenus prévus : charges fixes ${euros(totals.fixedCharges)}, dotations couvertes ${euros(totals.funded)}, marge ${euros(totals.margin)}`]);
+      expect(parNom('Partage').map(nom)).toEqual([`Partage des revenus prévus : charges fixes ${euros(totals.fixedCharges)}, mises de côté couvertes ${euros(totals.funded)}, reste disponible ${euros(totals.margin)}`]);
       const chiffres = t(document.querySelector('main .stats'));
       for (const m of [totals.fixedCharges, totals.funded, totals.margin]) expect(chiffres).toContain(euros(m));
       expect(tous('.partage .trace').map((e) => Number(e.style.flexGrow))).toEqual([totals.fixedCharges, totals.funded, totals.margin].filter((m) => m > 0));
     };
     voir(LECTURE);
-    expect(t(document.querySelector('main .partage + .legende'))).toBe('Charges fixes Dotations couvertes Marge'.replace(/ (?=[DM])/g, ''));
+    expect(t(document.querySelector('main .partage + .legende'))).toBe('Charges fixes Mises de côté couvertes Reste disponible'.replace(/ (?=[MR])/g, ''));
     const suivante = readBudgetAhead(app.ledger, LECTURE as never, 2)!.periods[1]!.period;
     await presser(tous<HTMLButtonElement>('main .actions button').find((b) => t(b) === suivante.label)!);
     voir(suivante.start);
@@ -61,8 +61,8 @@ describe('[niveau 2] #475 · le Plan', () => {
     for (const n of [3, 6, 12]) {
       await cliquerExactement(`${n} périodes`);
       const lues = readBudgetAhead(app.ledger, LECTURE as never, n)!.periods;
-      const [g] = parNom('Marge du budget');
-      expect(tous('.barre', g).map((b) => net(b.title))).toEqual(lues.filter((p) => p.totals.margin !== 0).map((p) => `${p.period.label} · Marge : ${euros(p.totals.margin)}`));
+      const [g] = parNom('Reste disponible du budget');
+      expect(tous('.barre', g).map((b) => net(b.title))).toEqual(lues.filter((p) => p.totals.margin !== 0).map((p) => `${p.period.label} · Reste disponible : ${euros(p.totals.margin)}`));
       expect(tous('.axe span', g)).toHaveLength(n);
       expect(tous('.axe span', g).every((s) => t(s).length > 2)).toBe(true);
       expect(lues.some((p) => p.totals.margin < 0)).toBe(true);
@@ -262,7 +262,7 @@ describe('[niveau 2] #475 · partout', () => {
     l.subOperations = [];
     await poser(l, JOUR);
     expect(parNom('Partage')).toHaveLength(1);
-    expect(parNom('Marge du budget')).toHaveLength(1);
+    expect(parNom('Reste disponible du budget')).toHaveLength(1);
     await allerAuBilan('Où j’en suis');
     await presser(tous<HTMLButtonElement>('main button[aria-expanded="false"]').find((b) => t(b).startsWith('Détail'))!);
     for (const debut of ['Solde', 'Voyage', 'Matelas']) expect(parNom(debut).length, debut).toBeGreaterThan(0);

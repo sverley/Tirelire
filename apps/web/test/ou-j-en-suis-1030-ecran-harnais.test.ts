@@ -36,7 +36,7 @@ const centimes = (texte: string) => {
 /** La somme des soldes prévus que les lignes d'une liste montrent, à droite de chacune, avec leur signe. */
 const sommeDesLignes = (s: HTMLElement) => tous(':scope > details[data-repli] > .row', s).reduce((n, r) => n + centimes(t(r.querySelector(':scope > .num') ?? r.lastElementChild)), 0);
 
-const TITRES = ['Comptes', 'Tirelires', 'Objectifs', 'Matelas', 'Revenus saisonniers', 'Attendus, non reçus', 'Attendus, arrivés hors de la fenêtre', 'Attendus, à confirmer'];
+const TITRES = ['Comptes', 'Tirelires', 'Objectifs d’épargne', 'Matelas', 'Revenus saisonniers', 'Attendus, non reçus', 'Attendus, arrivés hors de la fenêtre', 'Attendus, à confirmer'];
 /** Les replis de liste de la lecture, par leur poignée. */
 const replis = () => tous<HTMLDetailsElement>('main details[data-repli]');
 const poignees = () => replis().map((d) => t(d.querySelector(':scope > summary')));
@@ -66,7 +66,7 @@ describe('[niveau 2] #1030 · sur l’exemple', () => {
     expect(matelas.querySelector('[data-chiffre]')).toBeNull();
     expect(matelas.firstElementChild!.matches('[data-matelas-de]')).toBe(true);
     expect(t(matelas.querySelector('[data-explication]'))).toContain('Ce que chaque matelas retient');
-    const objectifs = section('Objectifs');
+    const objectifs = section('Objectifs d’épargne');
     expect(objectifs.firstElementChild!.matches('[data-objectif]')).toBe(true);
     expect(t(objectifs)).toContain('quelle que soit la période choisie.');
   });
@@ -76,7 +76,7 @@ describe('[niveau 2] #1030 · le chiffre d’abord, et rien de retiré', () => {
   it('[niveau 2] points 1, 2, 3 et 4 — chaque liste s’ouvre sur son chiffre, des soldes additionnés avec leur signe', async () => {
     await ouvrir(fourni(), LE_20);
     expect(t(document.querySelector('main h2'))).toMatch(/^Soldes prévus au /);
-    expect(tous('main h2').map(t).slice(1)).toEqual(['Objectifs', 'Matelas', 'Revenus saisonniers', 'Attendus, non reçus', 'Attendus, arrivés hors de la fenêtre', 'Attendus, à confirmer', 'Ordres permanents']);
+    expect(tous('main h2').map(t).slice(1)).toEqual(['Objectifs d’épargne', 'Matelas', 'Revenus saisonniers', 'Attendus, non reçus', 'Attendus, arrivés hors de la fenêtre', 'Attendus, à confirmer', 'Ordres permanents']);
     for (const nom of TITRES) expect(section(nom).firstElementChild!.matches('[data-chiffre]'), nom).toBe(true);
     expect(section('Ordres permanents').matches('[data-chiffre]')).toBe(true);
     // Un compte sans solde, un compte et trois tirelires en manque : un seul total, avec les signes.
@@ -86,7 +86,7 @@ describe('[niveau 2] #1030 · le chiffre d’abord, et rien de retiré', () => {
     }
     expect(chiffre(section('Comptes'))).toMatch(/^7 comptes · [^·]* €, dont 1 sans montant · 1 en manque$/);
     expect(chiffre(section('Tirelires'))).toBe(`8 tirelires · ${euro(254000)} · 3 en manque`);
-    expect(chiffre(section('Objectifs'))).toBe(`6 objectifs · ${euro(2100000)}`);
+    expect(chiffre(section('Objectifs d’épargne'))).toBe(`6 objectifs d’épargne · ${euro(2100000)}`);
     expect(chiffre(section('Matelas'))).toBe(`6 matelas · ${euro(225000)}`);
     expect(document.querySelector('[data-tous-les-matelas]')).toBeNull();
     expect(chiffre(section('Revenus saisonniers'))).toBe(`2 revenus saisonniers · ${euro(33000)} reçus`);
@@ -99,13 +99,13 @@ describe('[niveau 2] #1030 · le chiffre d’abord, et rien de retiré', () => {
 
   it('[niveau 2] points 6 et 10 — au-delà de 5 la liste se replie, jusqu’à 5 elle se montre ; dépliée ou non, chaque ligne y est', async () => {
     await ouvrir(fourni(), LE_20);
-    expect(poignees()).toEqual(['Voir les 7 comptes', 'Voir les 8 tirelires', 'Voir les 6 objectifs', 'Voir les 6 matelas', 'Voir les 8 attendus', 'Voir les 7 occurrences']);
+    expect(poignees()).toEqual(['Voir les 7 comptes', 'Voir les 8 tirelires', 'Voir les 6 objectifs d’épargne', 'Voir les 6 matelas', 'Voir les 8 attendus', 'Voir les 7 occurrences']);
     expect(replis().every((d) => !d.open)).toBe(true);
     for (const nom of ['Revenus saisonniers', 'Attendus, arrivés hors de la fenêtre', 'Attendus, à confirmer']) expect(repli(section(nom)), nom).toBeNull();
     const lignes: [string, string, number][] = [
       ['Comptes', ':scope > details > .row', 7],
       ['Tirelires', ':scope > details > .row', 8],
-      ['Objectifs', '[data-objectif]', 6],
+      ['Objectifs d’épargne', '[data-objectif]', 6],
       ['Matelas', '[data-matelas-de]', 6],
       ['Revenus saisonniers', '[data-saison]', 2],
       ['Attendus, non reçus', '[data-attendu]', 8],
@@ -119,7 +119,7 @@ describe('[niveau 2] #1030 · le chiffre d’abord, et rien de retiré', () => {
     expect(tous('button', section('Comptes')).filter((b) => /^Détail · /.test(t(b))).length).toBeGreaterThan(0);
     for (const [nom, geste] of [['Attendus, non reçus', 'N’aura pas lieu'], ['Attendus, à confirmer', 'Confirmer']] as const) expect(tous('button', section(nom)).map(t), nom).toContain(geste);
     expect(tous('button', repliDesOrdres()!).map(t)).toContain('Confirmer');
-    expect(t(document.querySelector('main'))).toContain('Non affecté sur le compte principal au');
+    expect(t(document.querySelector('main'))).toContain('Hors tirelires sur le compte principal au');
   });
 
   it('[niveau 2] point 9 — ce qui explique un chiffre se replie sous lui ; la date et ce que « Confirmer » écrit restent visibles', async () => {

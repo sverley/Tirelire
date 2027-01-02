@@ -73,7 +73,7 @@ describe('[niveau 2] #585 · 7. le résumé de l’assistant le montre', () => {
     expect(ligne('Revenus prévus').montant).toBe('3 900,00 €');
     expect(ligne('Charges fixes').texte).toContain('Payé par des tirelires : 600,00 € (« Crédit » 500,00 €, « Assurance » 100,00 €)');
     expect(ligne('Charges fixes').montant).toBe('240,00 €');
-    expect(ligne('Marge').montant).toBe('3 660,00 €');
+    expect(ligne('Reste disponible').montant).toBe('3 660,00 €');
   });
 
   it('rien quand rien n’est en réserve', async () => {

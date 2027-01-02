@@ -50,7 +50,7 @@
 {#if objectifs.some((g) => compte(g))}<p class="small muted" style="margin:6px 0">La partie pleine est retenue ; la partie hachurée, déjà dépensée.</p>{/if}
 {/snippet}
 
-<ListeDuBloc {bloc} noms={['objectif', 'objectifs']} explication={bloc.values.note} {apres} bind:ouvert>{@render liste()}</ListeDuBloc>
+<ListeDuBloc {bloc} noms={['objectif d’épargne', 'objectifs d’épargne']} explication={bloc.values.note} {apres} bind:ouvert>{@render liste()}</ListeDuBloc>
 
 <style>
   .objectif { padding-bottom: 10px; }

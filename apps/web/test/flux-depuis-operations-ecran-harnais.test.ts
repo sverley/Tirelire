@@ -189,7 +189,7 @@ describe('#457 · 3, 12 — depuis la sélection', () => {
     };
     await cocher(LOYER);
     await cocher(EPARGNE);
-    expect(t(document.querySelector('.flux-refus'))).toContain('mêlent des virements vers des comptes d’accueil et d’autres opérations');
+    expect(t(document.querySelector('.flux-refus'))).toContain('mêlent des virements vers vos autres comptes et d’autres opérations');
   });
 });
 

@@ -31,5 +31,5 @@ it('[niveau 2] #1050 · « Où j’en suis » : 300 € au 1er mai, la ligne du 
   expect(page).toContain(`au ${net(shortDate(JOUR as never))} : ${euros(300)}`);
   expect(page).toContain(`Manque : ${euros(-100)} le ${net(shortDate('2031-05-20' as never))}`);
   expect(page).not.toContain(euros(340));
-  expect(page).toContain('Libération recalculée avec ce qui est attendu (avril 2031)30 avr. 2031 · ce que cette période a rendu au non affecté, ou remis à zéro, change avec ce qui en est encore attendu');
+  expect(page).toContain('Libération recalculée avec ce qui est attendu (avril 2031)30 avr. 2031 · ce que cette période a rendu hors tirelires, ou remis à zéro, change avec ce qui en est encore attendu');
 });

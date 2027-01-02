@@ -68,7 +68,7 @@ describe('#930', () => {
     expect(a.message).toMatch(/À quoi servent ces 1\s400,00\s€ \?/);
     expect(a.message).not.toMatch(/refus/i);
     expect(a.options.map((o) => o.label)).toEqual(['À Vac, je vais les virer', 'À Vac, ils restent sur Courant', 'À autre chose']);
-    expect(a.options[2]!.destinations).toEqual([{ tirelireId: 'Travaux', label: 'Travaux' }, { tirelireId: null, label: 'Non affecté' }]);
+    expect(a.options[2]!.destinations).toEqual([{ tirelireId: 'Travaux', label: 'Travaux' }, { tirelireId: null, label: 'Hors tirelires' }]);
   });
 
   it('[niveau 1] 3, 4, 5 : « je vais les virer » n’écrit que la ligne ; elle se repose à la deuxième période qui suit', async () => {
@@ -140,7 +140,7 @@ describe('#930', () => {
     const l = s.load();
     const op = l.operations.find((o) => o.origin === 'manual')!;
     expect(op).toMatchObject({ accountId: 'acc-principal', amount: 0, date: JOUR, state: 'locked' });
-    expect(op.label).toBe(vers ? 'De « Vac » à « Travaux »' : 'De « Vac » au non affecté');
+    expect(op.label).toBe(vers ? 'De « Vac » à « Travaux »' : 'De « Vac » vers l’argent hors tirelires');
     expect(l.subOperations.filter((x) => x.operationId === op.id).map((x) => [x.tirelireId ?? null, x.share, x.replenishment])).toEqual(
       expect.arrayContaining([['Vac', { kind: 'fixed', amount: -euros(1400) }, 'internal'], [vers, { kind: 'fixed', amount: euros(1400) }, 'internal']]),
     );

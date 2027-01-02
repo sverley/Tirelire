@@ -32,7 +32,7 @@ export function gesteDuPlan(a: PlanWarningAlert, plan: Plan, periode: Period): G
     case 'unfunded':
     case 'reduced': {
       const id = a.needId;
-      if (id) return geste('Modifier ce besoin', () => app.corriger('tirelires', periode, { quoi: 'besoin', id }), nomDuBesoin(a));
+      if (id) return geste('Modifier cet objectif', () => app.corriger('tirelires', periode, { quoi: 'besoin', id }), nomDuBesoin(a));
       return geste(
         'Voir dans « À ajuster »',
         () => {
@@ -43,7 +43,7 @@ export function gesteDuPlan(a: PlanWarningAlert, plan: Plan, periode: Period): G
       );
     }
     case 'belowCushion':
-      return geste('Changer la marge minimum', () => app.corriger('settings', periode, { quoi: 'marge' }));
+      return geste('Changer le minimum à garder', () => app.corriger('settings', periode, { quoi: 'marge' }));
     case 'bankOrderDrift':
     case 'bankOrderPartDrift': {
       const [premier, ...autres] = ordresVers(app.ledger, plan, a.accountId);
@@ -80,10 +80,10 @@ export function gesteDuResume(
     case 'reduced': {
       const besoin = alive(montre.needs).find((n) => n.id === a.needId);
       const etape = besoin && etapeDuBesoin(besoin);
-      return besoin && etape ? geste('Modifier ce besoin', () => aller(etape, 'data-besoin', besoin.id, 'input.mt'), nomDuBesoin(a)) : undefined;
+      return besoin && etape ? geste('Modifier cet objectif', () => aller(etape, 'data-besoin', besoin.id, 'input.mt'), nomDuBesoin(a)) : undefined;
     }
     case 'belowCushion':
-      return geste('Changer la marge minimum', () => aller('accounts', 'data-reglage', 'marge', 'input'));
+      return geste('Changer le minimum à garder', () => aller('accounts', 'data-reglage', 'marge', 'input'));
     case 'bankOrderDrift':
     case 'bankOrderPartDrift': {
       const ordres = ordresVers(montre, plan, a.accountId);

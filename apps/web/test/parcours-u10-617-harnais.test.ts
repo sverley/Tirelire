@@ -230,7 +230,7 @@ async function examiner(): Promise<void> {
   expect((JSON.parse(lecture.querySelector('pre')!.textContent!) as Comptes).accounts[0]!.balance).toBe(SOLDE);
   expect(tous('main [data-proposition="attente"]')).toEqual([]);
   await ecran('Comptes');
-  expect(t(tous('main .row').find((r) => t(r).startsWith('Solde reconstruit'))!.querySelector('.num'))).toBe(cite);
+  expect(t(tous('main .row').find((r) => t(r).startsWith('Solde au'))!.querySelector('.num'))).toBe(cite);
 }
 
 /** Étape 6 : une catégorie, puis, à « Continuer », les courses qui s'y rattachent, et elles seules. */
@@ -312,7 +312,7 @@ async function dotationAuPlan(periode: string): Promise<string[]> {
   await allerA('Plan');
   await presser(tous('main button').find((b) => t(b) === periode)!);
   const ligne = tous('main .row').find((r) => t(r.querySelector('strong')) === 'Courses' && t(r).includes('par période'))!;
-  return [t(tous('main .stat').find((s) => t(s).endsWith('Dotations'))!.querySelector('.v')), t(ligne).match(/· Compte des quais (.+ €) par période/)![1]!];
+  return [t(tous('main .stat').find((s) => t(s).endsWith('À mettre de côté'))!.querySelector('.v')), t(ligne).match(/· Compte des quais (.+ €) par période/)![1]!];
 }
 
 /** Étape 9 : le budget que le moteur propose d'après les dépenses classées, puis un autre montant dès la période suivante. */

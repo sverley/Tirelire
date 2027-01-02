@@ -1677,7 +1677,7 @@ pas « une seule fois », sauf la limite que dit D50.
 
 Amendé le 23 décembre 2026 (#677) : un besoin ajouté à une tirelire qui a un passé — le premier jour d'au
 moins une période close tombe à sa date d'ouverture ou après — commence à la période en cours, et ne dote pas
-les périodes closes ; le panneau « Ajouter un besoin » le propose ainsi, et dit, quand le début saisi ou vidé
+les périodes closes ; le panneau « Ajouter un objectif » le propose ainsi, et dit, quand le début saisi ou vidé
 les ferait doter, qu'il comptera dans des périodes passées. Retirer un besoin qui a un passé, c'est l'arrêter à
 la fin de la période en cours ou le supprimer avec son passé, et l'application le demande avant de rien écrire,
 avec le solde de la tirelire avant et après. Arrêter le dernier besoin d'une tirelire la garde, et clôt avec lui
@@ -1835,7 +1835,7 @@ se lit sur le réel ne s'y propose à virer (D56).
 Amendé le 25 décembre 2026 (#845) : un virement ou un retour dont la répartition attend (D21) n'est ni à rapatrier, ni à
 virer deux fois. « Virements à faire ce mois-ci » et le total net à sortir se lisent comme si elle était validée telle que
 proposée, et le compte dit qu'elle attend. Ce qu'elle laisse sans part reste à rapatrier, comme ci-dessus. Aucun solde,
-aucun non affecté ni aucune autre lecture ne la suppose, et rien ne s'écrit ; « Laisser non affecté » choisi, elle
+aucun non affecté ni aucune autre lecture ne la suppose, et rien ne s'écrit ; « Laisser hors tirelires » choisi, elle
 n'attend plus.
 
 ### D53 · Une échéance montre sa provision, et l'exemple garde ses besoins
@@ -1864,7 +1864,7 @@ D24), mais l'écran Flux taisait la tirelire et l'écran Tirelires ignorait le f
 `needForDueDateFlow` et `dueDateFlowForNeed` font les deux lectures dans le cœur — par la tirelire,
 sans identifiant supplémentaire, en retenant la version en vigueur à la date lue puisqu'une tirelire
 porte plusieurs besoins (D28) et plusieurs versions du même (D50). Les deux écrans les affichent, et
-disent aussi le manque : « aucune tirelire ne la provisionne », « aucun flux ne paie cette
+disent aussi le manque : « aucune tirelire ne met de côté pour elle », « aucun flux ne paie cette
 échéance ».
 
 Amendé le 23 décembre 2026 (#682) : une charge fixe à qui l'on donne une tirelire (« Tirelires proposées »), ou une
@@ -2266,7 +2266,7 @@ Amendé le 30 décembre 2026 (#1052, format 19) : `user_label` est une colonne s
 Le correctif de placement avait laissé passer, sur les cinq écrans de Configuration, un formulaire écrit **avant** la
 liste : il s'insérait en haut du document, quel que soit l'endroit d'où l'on venait de cliquer.
 Mesuré sur la version en ligne : liste des tirelires déroulée jusqu'en bas (`scrollY = 1102`),
-« Ajouter un besoin » sur la dernière tirelire ouvrait un panneau dont le
+« Ajouter un objectif » sur la dernière tirelire ouvrait un panneau dont le
 `getBoundingClientRect().top` valait −1133 px, sans que la page défile. Rien ne bougeait à l'écran :
 le bouton passait pour mort. Le commit `00991be` a corrigé le placement en faisant de chaque
 formulaire un `{#snippet}` rendu au point d'usage, attaché à sa ligne et ramené dans le champ de
@@ -2276,7 +2276,7 @@ vision par `revealed`. Cette entrée finit le travail sur les deux points qu'il 
 des besoins affichait un simple `Besoin`, alors qu'une tirelire peut en porter plusieurs (D28) et
 qu'on peut ouvrir le panneau depuis trois boutons différents. Chaque formulaire porte donc une ligne
 de titre : « Ajouter un compte », « Modifier le compte — Carte enfants »,
-« Modifier le besoin « Cours de piano » — Enfants et loisirs », « Réviser le besoin — … ». Le titre
+« Modifier l'objectif « Cours de piano » — Enfants et loisirs », « Réviser l'objectif — … ». Le titre
 est **figé à l'ouverture** plutôt que lu depuis le champ « Nom » du formulaire, sinon il suivrait la
 frappe et se déferait à mesure qu'on corrige le nom.
 
@@ -2291,7 +2291,7 @@ il porte `attached` et `use:revealed`, il porte un titre figé. Vérifié en rem
 **Ce que ce harnais ne fait pas.** jsdom exécute le code d'un composant mais ne met rien en page :
 la garde est structurelle, jamais géométrique. Le rendu à 375 px, le débordement et la position
 réelle d'un panneau se mesurent dans un navigateur. `main` sait le faire depuis D55 : `harnais.ts`
-construit le site, le sert et le pilote. La mesure du panneau — ouvrir « Ajouter un besoin » sur la
+construit le site, le sert et le pilote. La mesure du panneau — ouvrir « Ajouter un objectif » sur la
 dernière tirelire à 375 px et vérifier qu'il tombe dans la fenêtre — a sa place là, et reste à
 écrire. ~~Aucun composant n'étant monté ici, ce harnais n'a besoin ni du plugin Svelte ni d'un
 environnement jsdom global : seul `revealed.test.ts` le demande, par son en-tête.~~ — amendé le
@@ -3301,7 +3301,7 @@ budget demande, ce qui gênerait. Cocher n'écrit rien et ne se garde pas ; seul
 - **Deux propositions qui portent sur le même besoin se contredisent** : l'écran n'en laisse cocher qu'une, et le
   cœur refuse l'ensemble. Une correction de flux porte aussi sur le besoin qu'elle change (D53). La marge sous le
   coussin n'est pas concernée.
-- La case d'un objectif atteint vaut « Arrêter la dotation » : relever la cible demande un montant, et ne change ni
+- La case d'un objectif atteint vaut « Arrêter la mise de côté » : relever la cible demande un montant, et ne change ni
   la marge ni les ordres.
 
 « Adopter », dans « Ce qui a été dépensé », laisse place à la proposition de recalibrage quand il s'en lit une pour

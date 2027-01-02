@@ -43,9 +43,9 @@ export const ACCOUNT_KINDS: Record<AccountKind, string> = {
 };
 
 export const NEED_KINDS: Record<NeedKind, string> = {
-  dueDate: 'Échéance (montant à une date)',
-  recurring: 'Récurrent (tant par période)',
-  goal: "Objectif (montant sans date)",
+  dueDate: 'Dépense à échéance (montant à une date)',
+  recurring: 'Budget par période (tant par période)',
+  goal: "Objectif d'épargne (montant sans date)",
   payout: 'Versement (une réserve qui alimente le budget)',
   buffer: 'Matelas (de quoi absorber les aléas des charges)',
 };
@@ -53,8 +53,8 @@ export const NEED_KINDS: Record<NeedKind, string> = {
 /** Nom court pour la pastille d'une ligne de plan. */
 export const NEED_KINDS_SHORT: Record<NeedKind, string> = {
   dueDate: 'échéance',
-  recurring: 'courant',
-  goal: 'objectif',
+  recurring: 'budget',
+  goal: 'épargne',
   payout: 'versement',
   buffer: 'matelas',
 };

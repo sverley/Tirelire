@@ -46,6 +46,6 @@ describe('[niveau 1] #57 · l’écran Bilan (principe 4.2)', () => {
     await rendu();
     await allerAuBilan('À ajuster');
     await attendre(() => tous('[data-rien-a-ajuster]').length === 1, 'le texte');
-    expect(t(tous('[data-rien-a-ajuster]')[0])).toContain('dépassent une dotation que vous avez changée');
+    expect(t(tous('[data-rien-a-ajuster]')[0])).toContain('dépassent une mise de côté que vous avez changée');
   });
 });

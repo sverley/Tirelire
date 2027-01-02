@@ -185,9 +185,9 @@ describe('#421 · #322 — après l’assistant, mené par ses boutons primaires
       expect(c.texte, c.texte).toContain('voulu : libre');
       expect(c.texte, `${c.texte} · point 4 · vouvoiement`).not.toMatch(TUTOIEMENT);
       expect(c.texte, `${c.texte} · son solde`).toMatch(/\d\s?,\d{2}\s?€/);
-      expect(c.texte, `${c.texte} · ses besoins`).toMatch(/priorité \d|Aucun besoin/);
+      expect(c.texte, `${c.texte} · ses besoins`).toMatch(/priorité \d|Aucun objectif/);
       // « × » retire la tirelire (#369 : l'en-tête de la carte est celui de l'assistant).
-      for (const b of ['Ajouter un besoin', 'Modifier', '×']) expect(c.boutons, c.texte).toContain(b);
+      for (const b of ['Ajouter un objectif', 'Modifier', '×']) expect(c.boutons, c.texte).toContain(b);
     }
     expect(t(document.querySelector('main'))).not.toContain('Sans compte de placement');
   });

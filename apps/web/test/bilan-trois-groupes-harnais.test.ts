@@ -102,7 +102,7 @@ describe('[niveau 2] #473 · point 2 — Où j’en suis', () => {
     const periodes = tous<HTMLButtonElement>('main .actions button').filter((b) => /^\S+ \d{4}/.test(t(b)));
     expect(periodes).toHaveLength(4);
     expect(t(periodes[0])).toMatch(/en cours$/);
-    expect(texte()).toMatch(/Non affecté sur le compte principal au 6 sept\S* 2026/);
+    expect(texte()).toMatch(/Hors tirelires sur le compte principal au 6 sept\S* 2026/);
     const lignes = tous('main h3').map(t);
     expect(lignes).toEqual(['Comptes', 'Tirelires']);
   });
@@ -295,7 +295,7 @@ describe('[niveau 2] #473 · points 5 et 6 — ce qui sort du Bilan, ce qui quit
     for (let i = 0; i < n; i++) {
       await presser(boutons()[i]!);
       const x = texte();
-      for (const motif of [/Soldes prévus/, /Attendus, non reçus/, /Échéances en manque/, /à virer/, /rien à virer ce mois-ci/, /Complément exceptionnel/, /Règlement :/, /à rapatrier/, /non couvertes par le solde/, /Total net à sortir/, /Écarts entre deux comptes/, /retenu /, /Non affecté sur le compte principal au/, /rapproché d’une opération du relevé/, /attendu, non reçu/])
+      for (const motif of [/Soldes prévus/, /Attendus, non reçus/, /Échéances en manque/, /à virer/, /rien à virer ce mois-ci/, /Complément exceptionnel/, /Règlement :/, /à rapatrier/, /non couvertes par le solde/, /Total net à sortir/, /Écarts entre deux comptes/, /retenu /, /Hors tirelires sur le compte principal au/, /rapproché d’une opération du relevé/, /attendu, non reçu/])
         expect(x, `${t(boutons()[i])} : ${motif}`).not.toMatch(motif);
       expect(titres().at(-1)).toBe('Le budget, période par période');
     }
@@ -367,7 +367,7 @@ describe('[niveau 1] #473 · point 10 — la ligne de commande dit ce que l’é
         const combien = (texteDuBouton: string) => tous('main button').filter((b) => t(b) === texteDuBouton).length;
         expect(combien('Corriger'), p.label).toBe(mouvements.filter((m: any) => m.correctable).length);
         expect(tous('main .orders .row .num').map(t).filter((x) => x.startsWith('retenu ')).sort(), p.label).toEqual(d.held.map((h: any) => `retenu ${fmt(h.held)}`).sort());
-        expect(texte()).toContain(`Non affecté sur le compte principal au ${shortDate(app.asOf)} : ${fmt(d.principalUnallocated)}`);
+        expect(texte()).toContain(`Hors tirelires sur le compte principal au ${shortDate(app.asOf)} : ${fmt(d.principalUnallocated)}`);
         const attendus = tous('main h2').find((h) => t(h) === 'Attendus, non reçus')?.nextElementSibling;
         expect(attendus ? tous('.row', attendus).map((r) => t(r.querySelector('.num'))) : []).toEqual(d.missing.map((m: any) => fmt(m.amount)));
         expect(tous('main [data-ordres-compte]').map((c) => c.getAttribute('data-ordres-compte'))).toEqual(d.standingOrders.map((o: any) => o.accountId));

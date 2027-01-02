@@ -101,14 +101,14 @@ export interface AdjustmentState<S extends AdjustmentSubject | CorrectionSubject
 }
 
 const LIBELLES_ACCEPTER: Record<AdjustmentSubject['kind'], AdjustmentOption[]> = {
-  provisionAtTarget: [{ gesture: 'accept', label: 'Suspendre la dotation' }],
+  provisionAtTarget: [{ gesture: 'accept', label: 'Suspendre la mise de côté' }],
   goalReached: [
-    { gesture: 'stop', label: 'Arrêter la dotation' },
+    { gesture: 'stop', label: 'Arrêter la mise de côté' },
     { gesture: 'raiseTarget', label: 'Relever la cible' },
   ],
   payoutAdjustment: [{ gesture: 'accept', label: 'Ajuster la part' }],
   deficitCatchUp: [{ gesture: 'accept', label: 'Rattraper le déficit' }],
-  cushionCut: [{ gesture: 'accept', label: 'Baisser les dotations' }],
+  cushionCut: [{ gesture: 'accept', label: 'Baisser les mises de côté' }],
   bufferFull: [{ gesture: 'accept', label: 'Arrêter la part' }],
   bufferSpent: [{ gesture: 'accept', label: 'Reprendre la part' }],
 };
@@ -415,7 +415,7 @@ const isCorrection = <S extends AdjustmentSubject | CorrectionSubject>(s: S): s 
 
 function needAndTirelire(ledger: Ledger, needId: Id): { need: Need; e: Tirelire } {
   const need = alive(ledger.needs).find((n) => n.id === needId);
-  if (!need) throw new EditError('Besoin introuvable.');
+  if (!need) throw new EditError('Objectif introuvable.');
   const e = alive(ledger.tirelires).find((t) => t.id === need.tirelireId);
   if (!e) throw new EditError('Tirelire introuvable.');
   return { need, e };
@@ -488,7 +488,7 @@ export function acceptAdjustment(ledger: Ledger, today: ISODate, s: AdjustmentSu
     case 'cushionCut': {
       // Point 6 : toutes les coupes d'un seul geste, chacune une nouvelle version à la croisière proposée.
       out.needs = cutNeeds(ledger, found.x.cuts, found.from);
-      if (out.needs.length === 0) throw new EditError('Aucune dotation ne peut être baissée : rien n’a été écrit.');
+      if (out.needs.length === 0) throw new EditError('Aucune mise de côté ne peut être baissée : rien n’a été écrit.');
       break;
     }
     case 'bufferFull':
@@ -578,7 +578,7 @@ export function withdrawnAdjustmentAnswer(ledger: Ledger, answerId: Id): { answe
   if (!answer) throw new EditError('Réponse introuvable.');
   if (answer.response === 'refused') return { answerId, subOperationIds: [] };
   if (!answer.operationId)
-    throw new EditError('Cette acceptation a changé le budget par une nouvelle version d’un besoin : elle se révise à l’écran Tirelires, comme toute version.');
+    throw new EditError('Cette acceptation a changé le budget par une nouvelle version d’un objectif : elle se révise à l’écran Tirelires, comme toute version.');
   const subOperationIds = alive(ledger.subOperations)
     .filter((x) => x.operationId === answer.operationId)
     .map((x) => x.id);

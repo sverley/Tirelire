@@ -331,7 +331,7 @@ describe('[niveau 1] #530 · 3, 5 et 6. « Adopter » une suggestion', () => {
       // Une seule période close : trop peu pour suggérer.
       [A_ADOPTER, ['--date', '2026-03-15', '--categorie', 'cat-alim'], /pas de montant par période suggéré/],
       [A_ADOPTER, ['--date', ADOPTION, '--categorie', 'Logement'], /aucune tirelire|ne montre pas/],
-      [sansBesoin, ['--date', DATE, '--categorie', 'cat-alim'], /aucun besoin récurrent en vigueur/],
+      [sansBesoin, ['--date', DATE, '--categorie', 'cat-alim'], /aucun budget par période en vigueur/],
     ] as const) {
       const { dossier, chemin } = poser(octets);
       const avant = readFileSync(chemin);

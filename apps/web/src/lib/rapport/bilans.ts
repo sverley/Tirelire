@@ -9,7 +9,7 @@ import { seriesProposees } from '../seriesEcartees.svelte';
 export type Lecture = 'situation' | 'ajuster' | 'depense';
 
 export const LECTURES: ReadonlyArray<{ id: Lecture; titre: string; phrase: string }> = [
-  { id: 'situation', titre: 'Où j’en suis', phrase: 'Les soldes, ce qui est attendu et l’avancement des objectifs.' },
+  { id: 'situation', titre: 'Où j’en suis', phrase: 'Les soldes, ce qui est attendu et l’avancement des objectifs d’épargne.' },
   { id: 'ajuster', titre: 'À ajuster', phrase: 'Les points à régler et les changements proposés au budget.' },
   { id: 'depense', titre: 'Ce qui a été dépensé', phrase: 'Les dépenses par période et par catégorie, face au budget.' },
 ];

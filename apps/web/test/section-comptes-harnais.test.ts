@@ -29,13 +29,13 @@ describe('[niveau 1] #362 · 1 — une section Comptes, que l’étape de l’as
     // Le recalage de la clôture d'un compte clos qu'il a semé, sa seule écriture de compte, est passé au cœur (#546, `recalerLesClotures`).
     expect([...wizard.matchAll(/assistantUpsert\('accounts'/g)]).toHaveLength(0);
     expect(wizard).toMatch(/recalerLesClotures\(app\.ledger, brouillon, sectionComptes\.clotureDeLExemple\(\)\)/);
-    expect(wizard).not.toMatch(/Banque|FR76|Retirer ce compte|Ajouter un compte|class="ligne-compte|Marge minimum/);
+    expect(wizard).not.toMatch(/Banque|FR76|Retirer ce compte|Ajouter un compte|class="ligne-compte|Minimum à garder/);
     // L'écran n'écrit un compte que par son panneau des champs avancés ; il supprime après confirmation.
     expect([...ecran.matchAll(/app\.upsert\('accounts'/g)]).toHaveLength(1);
     expect(ecran).not.toMatch(/Banque|FR76|Nom du compte|Ajouter en un geste/);
   });
   it('la ligne, le retrait, les raccourcis, le formulaire d’ajout, le coussin et l’explication sont dans la section', () => {
-    for (const mot of ['placeholder="Banque"', 'placeholder="FR76 …"', 'title="Retirer ce compte"', 'Ajouter en un geste', 'Ajouter un compte', 'aria-label="Marge minimum"', 'Uniquement des comptes bancaires réels']) {
+    for (const mot of ['placeholder="Banque"', 'placeholder="FR76 …"', 'title="Retirer ce compte"', 'Ajouter en un geste', 'Ajouter un compte', 'aria-label="Minimum à garder"', 'Uniquement des comptes bancaires réels']) {
       expect(composant, mot).toContain(mot);
     }
     for (const mot of ['editAccount', 'editAccountBalance', 'editCoussin', 'retirer', 'appliquer', 'garnir', 'ajouter']) expect(section, mot).toContain(mot);
@@ -76,8 +76,8 @@ describe('[niveau 2] #362 · 3 — l’écran écrit dans le projet, et dit « t
 describe('[niveau 2] #362 · 4 — ce que l’écran garde en propre', () => {
   it('le filtre d’état, les soldes, ce qui désigne un compte clos, la suppression confirmée sans supprimer le principal', () => {
     expect(ecran).toMatch(/<FiltreEtat/);
-    expect(ecran).toContain('Solde reconstruit au');
-    expect(ecran).toContain('Non affecté (solde − tirelires hébergées)');
+    expect(ecran).toContain('Solde au');
+    expect(ecran).toContain('Hors tirelires');
     expect(ecran).toContain('Le compte principal lui doit');
     expect(ecran).toContain('compte clos, encore désigné par');
     expect(ecran).toMatch(/function remove\(a: Account\) \{\s*if \(isMain\(a\)\) return;\s*if \(confirm\(/);

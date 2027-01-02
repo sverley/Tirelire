@@ -520,7 +520,7 @@ export function placementState(ledger: Ledger, today: ISODate, x: PlacementAdjus
     ...[...idx.tireliresById.values()]
       .filter((e) => e.id !== x.tirelireId && e.openingDate <= today && tirelireValidityState(e, idx, today) !== 'closed')
       .map((e) => ({ tirelireId: e.id as Id | null, label: e.name })),
-    { tirelireId: null, label: 'Non affecté' },
+    { tirelireId: null, label: 'Hors tirelires' },
   ];
   const compte = alive(ledger.accounts).find((a) => a.id === x.fromAccountId)!.name;
   return {
@@ -552,7 +552,7 @@ export function keepPlacement(ledger: Ledger, today: ISODate, tirelireId: Id, de
     const pourquoi = !e ? `aucune tirelire « ${destination} »` : e.id === tirelireId ? `l’argent est déjà à « ${e.name} »` : e.openingDate > today ? `« ${e.name} » n’est pas encore ouverte` : `« ${e.name} » est close`;
     throw new EditError(`L’argent ne peut pas aller là : ${pourquoi}. Rien n’a été écrit.`);
   }
-  const label = `De « ${x.tirelireName} » ${destination === null ? 'au non affecté' : `à « ${offered.label} »`}`;
+  const label = `De « ${x.tirelireName} » ${destination === null ? 'vers l’argent hors tirelires' : `à « ${offered.label} »`}`;
   // Identifiants établis (D09, D58) : deux instances qui répondent avant de se synchroniser écrivent la même saisie. Une
   // saisie encore là est une réponse déjà vue, que celle-ci ne remplace pas : elle prend le rang suivant.
   const cle = `saisie:placementAdjustment:${tirelireId}:${x.fromAccountId}:${x.toAccountId}:${readPeriods(ledger, today).lue.start}`;

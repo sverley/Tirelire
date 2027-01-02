@@ -164,7 +164,7 @@ const message = (r: NeedWrite): string => (r.ok ? '' : r.message);
 const nonEcrit = (texte: string): NeedWrite => ({ ok: false, message: texte });
 
 /** Ce que la question dit à l'utilisateur (#591, points 1 et 4). */
-export function needQuestionText(q: NeedQuestion, quoi = 'Ce besoin'): string {
+export function needQuestionText(q: NeedQuestion, quoi = 'Cet objectif'): string {
   return q.from
     ? `${quoi} compte déjà dans des périodes passées : le changement vaut-il à partir du ${longDate(q.from)}, ou aussi pour le passé ?`
     : `${quoi} compte déjà dans des périodes passées, et il s’arrête le ${longDate(q.stops!)} : le changement ne peut que corriger aussi le passé.`;
@@ -238,7 +238,7 @@ export function addedNeedStart(ledger: Ledger, tirelireId: Id, asOf: ISODate): I
 }
 
 /** Ce que dit l'ajout d'un besoin qui doterait des périodes closes (#677). */
-export const ADDED_NEED_PAST_NOTICE = 'Ce besoin comptera aussi dans des périodes passées.';
+export const ADDED_NEED_PAST_NOTICE = 'Cet objectif comptera aussi dans des périodes passées.';
 
 /** Un besoin ajouté avec cette validité doterait-il au moins une période close (#677) ? */
 export function addedNeedReachesPast(ledger: Ledger, asOf: ISODate, tirelireId: Id, activeFrom: ISODate | '', activeTo: ISODate | '' = ''): boolean {
@@ -324,13 +324,13 @@ function returnedTexts({ returned, sansPasse }: RemovalQuestion): { allee: strin
 export function removalQuestionText(q: RemovalQuestion): string {
   const { allee, rendue } = returnedTexts(q);
   return [
-    !q.sansPasse ? 'Ce besoin compte déjà dans des périodes passées.' : allee || 'Ce besoin n’a encore compté dans aucune période passée, mais des flux prévus de sa tirelire, si.',
-    q.stops ? `${!q.sansPasse ? 'Il' : allee ? 'Ce versement' : 'Ce besoin'} s’arrête le ${longDate(q.stops)}.` : '',
+    !q.sansPasse ? 'Cet objectif compte déjà dans des périodes passées.' : allee || 'Cet objectif n’a encore compté dans aucune période passée, mais des flux prévus de sa tirelire, si.',
+    q.stops ? `${!q.sansPasse ? 'Il' : allee ? 'Ce versement' : 'Cet objectif'} s’arrête le ${longDate(q.stops)}.` : '',
     q.sansPasse ? '' : allee,
     ...stoppedIncomesText(q),
     rendue,
     `Le supprimer, passé compris, ferait passer le solde de la tirelire au ${longDate(q.asOf)} de ${formatCents(q.before)} à ${formatCents(q.after)}.`,
-    q.last ? `C’est son dernier besoin : « Supprimer » emporte la tirelire${q.flows ? `, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(q.flows)}` : ''}.` : '',
+    q.last ? `C’est son dernier objectif : « Supprimer » emporte la tirelire${q.flows ? `, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(q.flows)}` : ''}.` : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -358,7 +358,7 @@ export function tirelireQuestionText(q: TirelireQuestion): string {
 
 /** Ce que dit la suppression d'une tirelire qui changerait le passé (#721). */
 export const tirelireRemovalQuestionText = ({ flows }: TirelireRemovalQuestion): string =>
-  `Supprimer cette tirelire emporte ses besoins et ses prélèvements attendus, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.`;
+  `Supprimer cette tirelire emporte ses objectifs et ses prélèvements attendus, et change ce que des flux prévus comptent dans des périodes passées : ${touchedPastText(flows)}.`;
 
 /**
  * La question que pose l'écriture de `row` sur la tirelire `current`, ou rien (#677) : son report, tel que la ligne
@@ -607,7 +607,7 @@ export class TirelireSection {
    */
   addNeedTo(t: Tirelire, s: { name: string; amount: Cents | undefined }): Added {
     const nom = s.name.trim();
-    if (!nom) return refused('Donnez un nom à ce besoin.');
+    if (!nom) return refused('Donnez un nom à cet objectif.');
     if (s.amount === undefined || s.amount <= 0) return refused('Indiquez un montant par période, en positif.');
     const aide = this.aideBesoinAjoute;
     // Sur une tirelire qui a un passé, il compte à partir de la période en cours (#677).
@@ -712,9 +712,9 @@ export class TirelireSection {
    * ne s'écrit et la question est rendue.
    */
   correctNeed(n: Need, change: NeedChange, answer?: PastAnswer): NeedWrite {
-    if (change.amount !== undefined && change.amount < 0) return nonEcrit('Le montant d’un besoin ne peut pas être négatif.');
+    if (change.amount !== undefined && change.amount < 0) return nonEcrit('Le montant d’un objectif ne peut pas être négatif.');
     if (n.kind === 'buffer' && change.amount === 0) return nonEcrit('Le montant d’un matelas pour l’année est positif ; pour ne plus rien y mettre, arrêtez sa part.');
-    if (change.target !== undefined && change.target < 0) return nonEcrit('La cible d’un objectif ne peut pas être négative.');
+    if (change.target !== undefined && change.target < 0) return nonEcrit('La cible d’un objectif d’épargne ne peut pas être négative.');
     if (isOnce(n)) {
       if (answer === 'suivante') return nonEcrit(SANS_SUITE);
       let actuel = n;

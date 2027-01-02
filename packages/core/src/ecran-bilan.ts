@@ -682,7 +682,7 @@ export function adoptSuggestion(ledger: Ledger, r: CategoryReview, asOf: ISODate
   if (r.suggestion === r.target) return { ok: false, message: `Le montant par période suggéré de « ${r.name} » est déjà celui du budget : il n’y a rien à adopter.` };
   const recurring = heaviestFirst(alive(ledger.needs).filter((n) => n.tirelireId === tirelire.id && needActive(n, asOf)));
   const need = recurring[0];
-  if (!need) return { ok: false, message: `La tirelire « ${tirelire.name} » n’a aucun besoin récurrent en vigueur au ${asOf} : il n’y a rien à réviser.` };
+  if (!need) return { ok: false, message: `La tirelire « ${tirelire.name} » n’a aucun budget par période en vigueur au ${asOf} : il n’y a rien à réviser.` };
   if (endsBeforeNextPeriod(ledger, need, asOf)) return { ok: false, message: `Le budget de « ${tirelire.name} » s’arrête le ${longDate(need.activeTo!)}, avant la période suivante : corrigez la version qui suit.` };
   const others = recurring.slice(1).reduce((s, n) => s + needCruise(n), 0);
   const interval = need.periodicity ? monthsOf(need.periodicity) : 1;

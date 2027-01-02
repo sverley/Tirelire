@@ -106,7 +106,7 @@
   }
   /** Les besoins et les lignes propres à un lissage décidé, comme le « Détail » d'une période les compte (#666). */
   const lignesTirelires = $derived(
-    [chiffres.tirelires.count ? nombre(chiffres.tirelires.count, ['besoin', 'besoins']) : '', chiffres.tirelires.smoothings ? nombre(chiffres.tirelires.smoothings, ['lissage décidé', 'lissages décidés']) : ''].filter(Boolean).join(' et '),
+    [chiffres.tirelires.count ? nombre(chiffres.tirelires.count, ['objectif', 'objectifs']) : '', chiffres.tirelires.smoothings ? nombre(chiffres.tirelires.smoothings, ['lissage décidé', 'lissages décidés']) : ''].filter(Boolean).join(' et '),
   );
 
   /*
@@ -502,7 +502,7 @@
             {l.kind ? NEED_KINDS_SHORT[l.kind] : 'lissage décidé'} · {accountsById.get(l.accountId)?.name ?? '?'}{l.virtual ? ' (sur le compte principal)' : ''}{l.dueDate ? ` · échéance ${shortDate(l.dueDate)}` : ''}{l.target !== undefined && l.kind !== 'recurring' ? ` · cible ${money(l.target)}` : ''}
           </span>
           <span class="sub num">
-            {#if l.kind === 'payout'}verse au budget {money(-l.requested)}{:else if l.needId}{money(l.cruise)} par période{l.requested !== l.cruise ? ` · dotation ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}{:else if l.smoothing < 0}rend au budget {money(-l.smoothing)}{:else}dotation {money(l.requested)}{/if}
+            {#if l.kind === 'payout'}verse au budget {money(-l.requested)}{:else if l.needId}{money(l.cruise)} par période{l.requested !== l.cruise ? ` · à mettre de côté ${money(l.requested)}` : ''}{l.smoothing ? ` · dont lissage décidé ${money(l.smoothing)}` : ''}{:else if l.smoothing < 0}rend au budget {money(-l.smoothing)}{:else}à mettre de côté {money(l.requested)}{/if}
           </span>
         </div>
         <div class="num" style="font-size:17px">{money(l.funded)}</div>
@@ -578,11 +578,11 @@
   <div class="stats">
     <div class="stat"><div class="v">{money(plan.totals.incomes)}</div><div class="k">Revenus prévus</div></div>
     <div class="stat"><div class="v">{money(plan.totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
-    <div class="stat"><div class="v">{money(plan.totals.requested)}</div><div class="k">Dotations</div></div>
+    <div class="stat"><div class="v">{money(plan.totals.requested)}</div><div class="k">À mettre de côté</div></div>
     <div class="stat"><div class="v">{money(plan.totals.funded)}</div><div class="k">Couvert par les revenus</div></div>
     <div class="stat">
       <div class="v {moneyClass(plan.totals.margin)}">{money(plan.totals.margin)}</div>
-      <div class="k">Marge{plan.totals.cushion ? ` (minimum ${money(plan.totals.cushion)})` : ''}</div>
+      <div class="k">Reste disponible{plan.totals.cushion ? ` (minimum ${money(plan.totals.cushion)})` : ''}</div>
     </div>
   </div>
   <BarrePartagee totaux={plan.totals} legende />
@@ -613,7 +613,7 @@
 
     <h2>Tirelires</h2>
     {#if plan.lines.length === 0}
-      <p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur.</p>
+      <p class="muted">Aucune tirelire ne demande rien sur cette période : aucun objectif de votre budget n’y est en vigueur.</p>
     {:else}
       {@render section(chiffres.tirelires, `${lignesTirelires} · couvert par les revenus ${money(plan.totals.funded)}`, lignesTirelires, lignesDesTirelires)}
     {/if}

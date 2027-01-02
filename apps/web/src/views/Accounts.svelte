@@ -213,7 +213,6 @@
   {@const retenues = stillUsed(a)}
   <div class="row">
     <div class="label">
-      {#if a.kind !== 'principal'}<span class="pill">accueil</span>{/if}
       <!-- Sans solde saisi (#535), comme le compte principal à sa naissance (D40), le solde initial est à renseigner. -->
       <span class="sub">{hasOpeningBalance(a) ? `solde initial ${money(a.openingBalance)} au ${shortDate(a.openingDate)}` : 'solde initial à renseigner'}</span>
       {#if retenues.length}<span class="sub">⚠ compte clos, encore désigné par : {retenues.join(', ')}</span>{/if}
@@ -230,9 +229,9 @@
       <div class="num">{money(Math.abs(owes))}</div>
     </div>
   {:else if hasKnownBalance(app.ledger, a)}
-    <div class="row"><div class="label">Solde reconstruit au {shortDate(app.asOf)}</div><div class="num">{money(accountBalance(a, app.ledger, app.asOf))}</div></div>
+    <div class="row"><div class="label">Solde au {shortDate(app.asOf)}</div><div class="num">{money(accountBalance(a, app.ledger, app.asOf))}</div></div>
     <!-- Sans tirelire, le non affecté est le solde : il ne se répète pas (#39). -->
-    {#if alive(app.ledger.tirelires).length}<div class="row"><div class="label">Non affecté (solde − tirelires hébergées)</div><div class="{moneyClass(unallocated(a, app.ledger, idx, app.asOf))}">{money(unallocated(a, app.ledger, idx, app.asOf))}</div></div>{/if}
+    {#if alive(app.ledger.tirelires).length}<div class="row"><div class="label">Hors tirelires</div><div class="{moneyClass(unallocated(a, app.ledger, idx, app.asOf))}">{money(unallocated(a, app.ledger, idx, app.asOf))}</div></div>{/if}
   {:else}
     <!-- Ni solde saisi, ni opération importée (#535) : le solde est inconnu, et rien ne s'en tire. -->
     <div class="row"><div class="label">Solde au {shortDate(app.asOf)}</div><div class="num muted">Solde inconnu</div></div>

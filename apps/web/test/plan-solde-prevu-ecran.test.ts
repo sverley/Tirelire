@@ -104,7 +104,7 @@ function memesOperations(lu: Ligne['detail'], prevu: ForecastMovement[]): void {
     expect(jour).toBe(shortDate(prevu[i]!.date));
     expect(origine?.trim(), `l’opération « ${d.libelle} » ne dit pas son origine`).toBeTruthy();
     if (prevu[i]!.origin === 'flux') expect(origine).toMatch(/prévue par ce flux/);
-    if (prevu[i]!.origin === 'dotation') expect(origine).toMatch(/dotation/);
+    if (prevu[i]!.origin === 'dotation') expect(origine).toMatch(/mise de côté/);
   });
 }
 
@@ -171,7 +171,7 @@ describe('#419 · #296 — le solde prévu à l’écran Plan, sur l’exemple, 
     expect(courant.detail.some((d) => /prévue par ce flux/.test(d.sous) && d.libelle === 'Salaire')).toBe(true);
     const taxe = bloc.tirelires.find((x) => x.nom === 'Taxe foncière')!;
     memesOperations(taxe.detail, plan.forecast!.tirelires.find((x) => x.name === 'Taxe foncière')!.movements);
-    expect(taxe.detail.map((d) => d.sous).join(' | ')).toMatch(/dotation/);
+    expect(taxe.detail.map((d) => d.sous).join(' | ')).toMatch(/mise de côté/);
     expect(taxe.detail.some((d) => d.libelle === 'Taxe foncière (prélèvement)' && /prévue par ce flux/.test(d.sous))).toBe(true);
     // Les autres lignes restent repliées.
     for (const l of [...bloc.comptes, ...bloc.tirelires].filter((x) => x.nom !== 'Compte courant' && x.nom !== 'Taxe foncière')) expect(l.detail, `« ${l.nom} » s’est déplié`).toEqual([]);

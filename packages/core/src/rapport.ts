@@ -562,7 +562,7 @@ function goalProgress(c: Context, _periods: Period[], options: ReportBlockOption
     const say = (reason: ReportMissing['reason'], message: string) => missing.push({ reason, message, needId: n.id, tirelireId: tirelire.id });
     const of = `« ${name} »${name !== tirelire.name ? ` dans « ${tirelire.name} »` : ''}`;
     if (options.countSpent === true && actifs.length > 1 && spent !== 0)
-      say('sharedSpending', `${of} : la tirelire porte un autre besoin, rien ne dit auquel va ce qu’elle a dépensé (${formatCents(spent)}) ; ce qui reste à réunir ne le compte pas.`);
+      say('sharedSpending', `${of} : la tirelire porte un autre objectif, rien ne dit auquel va ce qu’elle a dépensé (${formatCents(spent)}) ; ce qui reste à réunir ne le compte pas.`);
     const out: GoalAdvance = { needId: n.id, name, tirelireId: tirelire.id, tirelireName: tirelire.name, target, held, spent, remaining, perPeriod, reached: remaining === 0, reachedOn: null, periodsLeft: null, endsOn: null };
     if (remaining === null) say('noTarget', `${of} n’a pas de montant : ni reste à réunir ni date.`);
     else if (remaining === 0) return out;
@@ -572,7 +572,7 @@ function goalProgress(c: Context, _periods: Period[], options: ReportBlockOption
   });
   if (goals.every((g) => g.target === null)) return inconclusive(missing);
   goals.sort((a, b) => a.name.localeCompare(b.name, 'fr') || a.tirelireName.localeCompare(b.tirelireName, 'fr'));
-  return read({ goals, note: 'La date suit les dotations que le budget déclare et ne suppose aucune dépense à venir.' }, { missing });
+  return read({ goals, note: 'La date suit les mises de côté que le budget déclare et ne suppose aucune dépense à venir.' }, { missing });
 }
 
 /**
@@ -972,8 +972,8 @@ export const REPORT_BLOCKS = [
     id: 'incomeSplit',
     part: 'observed',
     name: 'Répartition des revenus prévus',
-    reads: 'Les totaux du Plan de la période en cours : revenus, charges fixes, dotations demandées et couvertes, marge, marge minimum.',
-    shownWhen: 'Le plan de la période en cours a un revenu, une charge fixe ou une dotation.',
+    reads: 'Les totaux du Plan de la période en cours : revenus, charges fixes, mises de côté demandées et couvertes, reste disponible, minimum à garder.',
+    shownWhen: 'Le plan de la période en cours a un revenu, une charge fixe ou une mise de côté.',
     options: {},
     acceptsScope: false,
     read: incomeSplit,
@@ -982,8 +982,8 @@ export const REPORT_BLOCKS = [
     id: 'upcomingDueDates',
     part: 'observed',
     name: 'Prochaines échéances',
-    reads: 'La prochaine date de chaque besoin à échéance, son montant, ce que sa tirelire retient pour lui à la date de lecture et ce qui manquera à cette date.',
-    shownWhen: 'Un besoin à échéance en vigueur a une date à venir.',
+    reads: 'La prochaine date de chaque dépense à échéance, son montant, ce que sa tirelire retient pour elle à la date de la situation et ce qui manquera à cette date.',
+    shownWhen: 'Une dépense à échéance en vigueur a une date à venir.',
     options: {},
     acceptsScope: true,
     read: upcomingDueDates,
@@ -992,10 +992,10 @@ export const REPORT_BLOCKS = [
   define({
     id: 'goalProgress',
     part: 'observed',
-    name: 'Avancement des objectifs',
-    reads: 'Chaque besoin objectif et chaque dépense unique à venir : le montant, ce que sa tirelire retient à la date de lecture et ce qu’elle a dépensé, ce qui reste à réunir et la période où ce sera réuni par ses dotations déclarées. « countSpent » : ce qui est déjà dépensé compte dans ce qui reste.',
-    shownWhen: 'Une tirelire porte un besoin objectif, ou une dépense unique dont la date n’est pas passée, en vigueur à la date de lecture.',
-    inconclusiveWhen: 'Aucun objectif n’a de montant.',
+    name: 'Avancement des objectifs d’épargne',
+    reads: 'Chaque objectif d’épargne et chaque dépense unique à venir : le montant, ce que sa tirelire retient à la date de la situation et ce qu’elle a dépensé, ce qui reste à réunir et la période où ce sera réuni par ses mises de côté déclarées. « countSpent » : ce qui est déjà dépensé compte dans ce qui reste.',
+    shownWhen: 'Une tirelire porte un objectif d’épargne, ou une dépense unique dont la date n’est pas passée, en vigueur à la date de la situation.',
+    inconclusiveWhen: 'Aucun objectif d’épargne n’a de montant.',
     options: { countSpent: false },
     acceptsScope: true,
     read: goalProgress,
@@ -1016,7 +1016,7 @@ export const REPORT_BLOCKS = [
     id: 'tirelireTransfers',
     part: 'observed',
     name: 'Évolution des tirelires',
-    reads: 'Les virements réels vers les comptes d’accueil et ceux qui en reviennent, par leur ventilation : une évolution depuis une date, pas un solde.',
+    reads: 'Les virements réels vers les autres comptes et ceux qui en reviennent, par leur ventilation : une évolution depuis une date, pas un solde.',
     shownWhen: 'De l’argent a été mis de côté ou repris sur la durée.',
     options: { periods: 'all' },
     acceptsScope: true,

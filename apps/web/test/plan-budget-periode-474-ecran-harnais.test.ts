@@ -52,11 +52,11 @@ describe('[niveau 2] #474 · 1 à 4 — le Plan d’une période, en cours ou à
       for (const ligne of tous<HTMLButtonElement>('main .ligne-compte[aria-expanded="false"]')) await presser(ligne);
       const plan = computePlan(l, periodReadingDate(p, LECTURE), LECTURE);
       expect(main()).toContain(`Période du ${shortDate(p.start)} au ${shortDate(p.end)} : ce que votre budget prévoit pour elle.`);
-      expect(main()).not.toMatch(/soldes? au|solde prévu|en avance|croisière|coussin|non affecté|· demandé/i);
+      expect(main()).not.toMatch(/soldes? au|solde prévu|en avance|croisière|coussin|hors tirelires|· demandé/i);
       const x = plan.totals;
       expect(tuiles()).toEqual([
-        ['Revenus prévus', fmt(x.incomes)], ['Charges fixes', fmt(x.fixedCharges)], ['Dotations', fmt(x.requested)],
-        ['Couvert par les revenus', fmt(x.funded)], [`Marge (minimum ${fmt(x.cushion)})`, fmt(x.margin)],
+        ['Revenus prévus', fmt(x.incomes)], ['Charges fixes', fmt(x.fixedCharges)], ['À mettre de côté', fmt(x.requested)],
+        ['Couvert par les revenus', fmt(x.funded)], [`Reste disponible (minimum ${fmt(x.cushion)})`, fmt(x.margin)],
       ]);
       expect(tous('main h2').map(t)).toContain('Virements permanents depuis le compte principal');
       for (const v of plan.transfers.filter((y) => y.permanent > 0)) {
@@ -71,7 +71,7 @@ describe('[niveau 2] #474 · 1 à 4 — le Plan d’une période, en cours ou à
         expect(t(r.querySelector('.pill'))).toBe({ ok: 'normal', catchUp: 'rattrapage', reduced: 'réduit', unfunded: 'non financé' }[y.status]);
         const attendu = y.kind === 'payout'
           ? `verse au budget ${fmt(-y.requested)}`
-          : `${fmt(y.cruise)} par période${y.requested !== y.cruise ? ` · dotation ${fmt(y.requested)}` : ''}${y.smoothing ? ` · dont lissage décidé ${fmt(y.smoothing)}` : ''}`;
+          : `${fmt(y.cruise)} par période${y.requested !== y.cruise ? ` · à mettre de côté ${fmt(y.requested)}` : ''}${y.smoothing ? ` · dont lissage décidé ${fmt(y.smoothing)}` : ''}`;
         expect(t(r.querySelector('.sub.num'))).toBe(attendu);
         expect(t(r.querySelector(':scope > .num'))).toBe(fmt(y.funded));
       }
@@ -82,7 +82,7 @@ describe('[niveau 2] #474 · 1 à 4 — le Plan d’une période, en cours ou à
     const l = exampleLedger();
     l.settings.principalCushion = 0;
     await ouvrirSur(l);
-    expect(tuiles().at(-1)![0]).toBe('Marge');
+    expect(tuiles().at(-1)![0]).toBe('Reste disponible');
     expect(Object.keys(STATUS_LABELS).sort()).toEqual(['catchUp', 'ok', 'reduced', 'unfunded']);
   });
 });
@@ -91,7 +91,7 @@ describe('[niveau 2] #474 · 5 — « Le budget, période par période »', () =
   it('[niveau 2] son texte, les montants du Plan, le détail d’un besoin ; son choix ne change pas la période regardée', async () => {
     const l = avecVersement();
     await ouvrirSur(l);
-    expect(main()).toContain('La période en cours et les suivantes : les dotations de chacune, ce que les revenus prévus en couvrent et la marge. Des montants du budget, pas des moyennes.');
+    expect(main()).toContain('La période en cours et les suivantes : ce qu’il faut mettre de côté dans chacune, ce que les revenus prévus en couvrent et le reste disponible. Des montants du budget, pas des moyennes.');
     const avant = tuiles();
     expect(await cliquerExactement('3 périodes')).toBe(true);
     expect(tuiles()).toEqual(avant);
@@ -102,9 +102,9 @@ describe('[niveau 2] #474 · 5 — « Le budget, période par période »', () =
       await presser(tous<HTMLButtonElement>('button', cartes[i]!).find((b) => t(b).startsWith('Détail'))!);
       const texte = t(cartes[i]);
       const x = p.totals;
-      expect(texte).toContain(`${fmt(x.margin)} Marge`);
-      for (const [k, v] of [['Revenus prévus', x.incomes], ['Charges fixes', x.fixedCharges], ['Dotations', x.requested], ['Couvert par les revenus', x.funded]] as const) expect(texte).toContain(`${k}${fmt(v)}`);
-      for (const n of p.needs) expect(texte).toContain(n.kind === 'payout' ? `verse au budget ${fmt(-n.requested)}` : `dotation ${fmt(n.requested)} · couvert ${fmt(n.funded)}`);
+      expect(texte).toContain(`${fmt(x.margin)} Reste disponible`);
+      for (const [k, v] of [['Revenus prévus', x.incomes], ['Charges fixes', x.fixedCharges], ['À mettre de côté', x.requested], ['Couvert par les revenus', x.funded]] as const) expect(texte).toContain(`${k}${fmt(v)}`);
+      for (const n of p.needs) expect(texte).toContain(n.kind === 'payout' ? `verse au budget ${fmt(-n.requested)}` : `à mettre de côté ${fmt(n.requested)} · couvert ${fmt(n.funded)}`);
       expect(texte).not.toMatch(/demandé/i);
     }
   });
@@ -113,29 +113,29 @@ describe('[niveau 2] #474 · 5 — « Le budget, période par période »', () =
 describe('[niveau 3] #474 · 6 — les mots du budget', () => {
   it('[niveau 3] les réglages et la section Comptes disent « Marge minimum »', async () => {
     await ouvrirSur(exampleLedger());
-    const texte = 'Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.';
+    const texte = 'Le montant sous lequel le reste disponible d’une période ne devrait pas descendre : le Plan vous avertit quand il passe en dessous.';
     await allerA('Plus');
-    expect(main()).toContain('Début de la période budgétaire, marge minimum, sauvegarde');
+    expect(main()).toContain('Début de la période budgétaire, minimum à garder, sauvegarde');
     await ecran('Réglages');
-    expect(tous('main h2').map(t)).toContain('Marge minimum');
+    expect(tous('main h2').map(t)).toContain('Minimum à garder');
     expect(main()).toContain(texte);
-    const champ = tous('main label.f').find((x) => t(x).startsWith('Marge minimum'))!;
+    const champ = tous('main label.f').find((x) => t(x).startsWith('Minimum à garder'))!;
     await presser(tous<HTMLButtonElement>('button', champ.parentElement!).at(-1)!);
-    expect(main()).toContain('Marge minimum enregistrée.');
+    expect(main()).toContain('Minimum à garder enregistré.');
     await ecran('Comptes');
     expect(main()).toContain(texte);
-    expect(document.querySelector('main input[aria-label="Marge minimum"]')).toBeTruthy();
+    expect(document.querySelector('main input[aria-label="Minimum à garder"]')).toBeTruthy();
   });
 
   it('[niveau 3] l’assistant, sur un projet vierge : « Marge », « Dotations (n) », « par période », et le Bilan qui propose de lisser', async () => {
     await ouvrirLApplication();
     await arriverAuxComptes();
     for (let i = 0; i < 10 && !tous('main .stats .stat .k').length; i++) await avancer();
-    expect(tous('main .stats .stat .k').map(t)).toEqual(['Revenus prévus', 'Charges fixes', 'À mettre de côté', 'Marge']);
+    expect(tous('main .stats .stat .k').map(t)).toEqual(['Revenus prévus', 'Charges fixes', 'À mettre de côté', 'Reste disponible']);
     expect(await jusquAuResume()).toBe(true);
-    expect(main()).toMatch(/Dotations \(\d+\)/);
-    expect(main()).toMatch(/Marge \(minimum 600,00 €\)/);
-    expect(main()).not.toMatch(/non affecté sur le compte principal|dotations demandées|par mois/i);
+    expect(main()).toMatch(/À mettre de côté \(\d+\)/);
+    expect(main()).toMatch(/Reste disponible \(minimum 600,00 €\)/);
+    expect(main()).not.toMatch(/hors tirelires sur le compte principal|mises de côté demandées|par mois/i);
     expect(main()).toContain('le Bilan vous propose de lisser, une fois votre budget validé');
     expect(main()).toMatch(/Votre budget demande 655,00 € par période pour Livret A/);
   });

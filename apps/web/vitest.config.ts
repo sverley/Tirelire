@@ -1,5 +1,7 @@
 import { defineConfig, type Plugin } from 'vitest/config';
 import { svelte } from '@sveltejs/vite-plugin-svelte';
+import { greffonDesMots } from '../../packages/core/mots-de-l-ecran';
+import { readFileSync } from 'node:fs';
 
 /**
  * Le service worker ne s'inscrit pas dans un test : `virtual:pwa-register`, que seul le greffon PWA
@@ -16,7 +18,7 @@ const pwaSansServiceWorker: Plugin = {
 // tests de l'interface sans navigateur qui montent l'application sous jsdom (`test/ecran.ts`, #417) :
 // ils y exécutent les composants tels que le navigateur les exécute ; le greffon PWA n'y est pas.
 export default defineConfig({
-  plugins: [svelte({ compilerOptions: { hmr: false } }), pwaSansServiceWorker],
+  plugins: [svelte({ compilerOptions: { hmr: false } }), greffonDesMots((f) => readFileSync(f, 'utf8'), new URL('../../docs/glossaire.md', import.meta.url).pathname), pwaSansServiceWorker],
   resolve: { conditions: ['browser'] },
   test: {
     include: ['test/**/*.test.ts'],
