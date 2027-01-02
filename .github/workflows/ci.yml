@@ -59,10 +59,11 @@ name: CI et livraison
 # - `etiquette` est hors harnais : il pose le tag d'une version forcée, sans rien vérifier.
 # - `production` lit hors des fichiers suivis : après le dépôt d'une version publiée, l'étape
 #   « Vérifier le site en ligne » (`verifier.sh`) lit le site déployé.
-# - `cle-de-signature` est hors harnais : il dit si les secrets portent une clé de signature qui n'est pas
-#   la clé de test du dépôt (#914) ; sinon, `android` et `apk-de-la-release` ne partent pas, et son
+# - `cle-de-signature` est hors harnais : il dit quelle clé signera l'APK — celle des secrets, si elle
+#   n'est pas la clé de test du dépôt (#914) ; provisoirement, la clé de test, si aucun des quatre secrets
+#   n'est renseigné (#1090). Sur un réglage raté, `android` et `apk-de-la-release` ne partent pas, et son
 #   résumé dit pourquoi la release sort sans APK.
-# - `android` est hors harnais : il construit l'APK, et ne le transmet que signé par cette clé ; s'il
+# - `android` est hors harnais : il construit l'APK, et ne le transmet que signé par la clé attendue ; s'il
 #   échoue, il dit dans le résumé de l'exécution que la release sort sans APK (#289).
 # - `publication` est hors harnais : il publie la release du tag avec `tirelire-hebergement.zip` et
 #   `tirelire-ligne-de-commande.zip`. Il n'attend que ces deux archives et le tag posé, jamais l'APK (#289). Quand le porteur crée la release à
@@ -767,8 +768,10 @@ jobs:
           # `depot-apercu.yml` le reprend, case cochée, si toute la CI de la PR a fini verte (#169, #175).
           retention-days: 7
 
-  # Un APK ne se publie que signé par une clé que nous sommes seuls à avoir (#914) : celle du dépôt est
-  # publique. Sans les quatre secrets, ou avec la clé de test, la release sort sans APK (#289).
+  # Un APK publié se signe par une clé que nous sommes seuls à avoir (#914) : celle du dépôt est publique.
+  # Provisoirement, en attendant la clé du porteur, la clé de test signe quand aucun des quatre secrets
+  # n'est renseigné (#1090). Un secret qui manque parmi les quatre, une clé qui ne s'ouvre pas, ou la clé
+  # de test donnée par les secrets : la release sort sans APK (#289).
   cle-de-signature:
     name: Clé de signature de l'APK
     needs: etiquette
@@ -780,7 +783,7 @@ jobs:
       publiable: ${{ steps.cle.outputs.publiable }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
-      - name: Les secrets portent-ils une clé de publication ?
+      - name: Quelle clé signe l'APK ?
         id: cle
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
@@ -793,7 +796,7 @@ jobs:
     name: APK Android
     needs: [prealables, test, etiquette, cle-de-signature]
     # Le job le plus lourd : seulement à un tag, poussé ou posé pour une version forcée après le seuil 3
-    # vert (#274), plus à chaque fusion ; et seulement si une clé de publication le signe (#914).
+    # vert (#274), plus à chaque fusion ; et seulement si une clé peut le signer (#914, #1090).
     if: github.event_name != 'pull_request' && (startsWith(github.ref, 'refs/tags/v') || inputs.version_forcee) && needs.cle-de-signature.outputs.publiable == 'oui'
     runs-on: ubuntu-latest
     permissions:
@@ -843,7 +846,8 @@ jobs:
           fi
           echo "code=${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
-      - name: Clé de publication
+      - name: Clé de signature
+        id: signature
         env:
           ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
           ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
@@ -856,16 +860,19 @@ jobs:
         env:
           TIRELIRE_VERSION_CODE: ${{ steps.version.outputs.code }}
           TIRELIRE_VERSION_NAME: ${{ steps.version.outputs.name }}
-          TIRELIRE_KEYSTORE_FILE: ${{ runner.temp }}/publication.p12
           TIRELIRE_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
           TIRELIRE_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
           TIRELIRE_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+          SIGNATURE: ${{ steps.signature.outputs.signature }}
         run: |
           chmod +x gradlew
+          # Sans secret (`SIGNATURE=test`), les variables de la clé sont vides : `build.gradle` prend la
+          # clé de test, son défaut.
+          if [ "$SIGNATURE" = publication ]; then export TIRELIRE_KEYSTORE_FILE="$RUNNER_TEMP/publication.p12"; fi
           set -o pipefail
           ./gradlew --no-daemon assembleRelease 2>&1 | tee "$RUNNER_TEMP/gradle.log"
-          # La signature se constate sur l'APK lui-même : jamais celle de la clé de test (#914).
-          bash keystore/signature.sh apk app/build/outputs/apk/release/app-release.apk
+          # La signature se constate sur l'APK lui-même : la clé attendue, et aucune autre (#914, #1090).
+          bash keystore/signature.sh apk app/build/outputs/apk/release/app-release.apk "$SIGNATURE"
           cp app/build/outputs/apk/release/app-release.apk "$RUNNER_TEMP/tirelire-${TIRELIRE_VERSION_NAME}.apk"
           echo "APK=$RUNNER_TEMP/tirelire-${TIRELIRE_VERSION_NAME}.apk" >> "$GITHUB_ENV"
 
