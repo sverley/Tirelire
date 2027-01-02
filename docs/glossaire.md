@@ -514,13 +514,13 @@ Le mot que l'écran emploie quand il n'est pas le terme du glossaire (D111). Il 
 
 | Terme du glossaire | Mot de l'écran | Ce que l'écran ne dit plus |
 | --- | --- | --- |
-| Dotation | mise de côté ; le verbe : mettre de côté | « dotation », « dotations couvertes » |
+| Dotation | mise de côté ; le verbe : mettre de côté ; en libellé d'un montant que le budget demande : « À mettre de côté » | « dotation », « dotations couvertes » |
 | Marge (du budget) | reste disponible | « marge » |
 | Coussin | minimum à garder | « marge minimum » |
 | Besoin (d'une tirelire) | objectif | « besoin » |
-| Besoin récurrent (budget) | objectif par période | |
-| Besoin à échéance (provision) | objectif pour une date | |
-| Objectif (besoin sans date) | objectif sans date | |
+| Besoin récurrent (budget) | budget par période | |
+| Besoin à échéance (provision) | dépense à échéance | « provision », « provisionné » |
+| Objectif (besoin sans date) | objectif d'épargne | |
 | Croisière | montant par période | « croisière » |
 | Flux prévu | opération récurrente | « flux prévu », « flux » |
 | Occurrence d'un flux | opération prévue | « occurrence » |
@@ -531,10 +531,12 @@ Le mot que l'écran emploie quand il n'est pas le terme du glossaire (D111). Il 
 | Solde réel d'un compte | solde | « solde reconstruit » |
 | Compte d'accueil | autre compte, sans pastille | « compte d'accueil », « accueil » |
 | Compte tiers | compte avec un solde à régler | « compte tiers », « tiers » |
-| Date de lecture | « Situation au » suivi de la date (écran seulement) | « Lecture au » |
+| Date de lecture | « Situation au » suivi de la date ; dans une phrase, « la date de la situation » (écran et phrases du cœur) | « Lecture au », « date de lecture » |
 | Jeu de données | dossier | « jeu de données » |
 | Instance | appareil | « instance » |
 | Paquet | fichier d'échange | « paquet » |
+
+Ne sont pas ces termes, et restent : « avoir besoin de » ; « Accueil », l'onglet, et l'« écran d'accueil » d'un appareil ; l'« ordre » d'une liste, de dates ou de rangs ; une clé ou une option citée ; un nom que l'utilisateur a donné.
 
 Gardés à l'écran, parce que la banque, la comptabilité ou l'usage courant les disent ainsi, ou parce qu'ils ne servent qu'à un usage avancé que l'aide présente : tirelire (porteur, 2 janvier 2027), compte principal, revenu, charge fixe, catégorie, relevé, virement interne, rapprocher et rapprochement, ventiler et ventilation, manque, solde à régler, matelas, lissage, période, priorité, verrouillée, Plan, Bilan, rapport, modèle, assistant, copilote, LLM, relais, synchronisation, expression régulière (dans la recherche avancée seulement).
 

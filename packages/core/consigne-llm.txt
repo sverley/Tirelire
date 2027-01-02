@@ -13,6 +13,16 @@ plutôt que de la calculer.
 Ce que chaque commande rend, si elle écrit, et ses arguments sont dans l'aide : ce texte n'en recopie
 rien.
 
+## Les mots de l'écran
+
+Les écrans et les phrases rendues emploient les mots de l'écran ; les commandes, leurs options et les clés
+qu'elles rendent, les termes du glossaire, comme cette consigne. Le tableau donne l'un pour l'autre :
+
+{{LES MOTS DE L'ÉCRAN}}
+
+- À l'utilisateur, parle avec les mots de l'écran, et cite les phrases rendues telles quelles.
+- Quand il emploie un mot de l'écran, cherche la commande au terme du glossaire.
+
 ## Avant d'écrire : l'utilisateur décide
 
 L'application propose, l'utilisateur décide (principe 4) ; ne décide rien seul.

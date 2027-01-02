@@ -131,7 +131,7 @@
 
 <p class="small"><a href="#top" onclick={(e) => { e.preventDefault(); app.back() || app.switchTab('operations'); }}>‹ Opérations</a></p>
 <h1>Saisie manuelle</h1>
-<p class="muted small">Dépenses et revenus non importables (comptes tiers, espèces), et virements internes faits depuis le compte principal. {tirelires.length ? 'Une catégorie et une tirelire par opération' : 'Une catégorie par opération'} ; pour la diviser en plusieurs parts, à tout niveau, ouvrez-la dans l'écran Opérations.</p>
+<p class="muted small">Dépenses et revenus non importables (comptes avec un solde à régler, espèces), et virements internes faits depuis le compte principal. {tirelires.length ? 'Une catégorie et une tirelire par opération' : 'Une catégorie par opération'} ; pour la diviser en plusieurs parts, à tout niveau, ouvrez-la dans l'écran Opérations.</p>
 
 <div class="actions">
   <button class="btn primary" onclick={startNew} disabled={accounts.length === 0}>Saisir une opération</button>

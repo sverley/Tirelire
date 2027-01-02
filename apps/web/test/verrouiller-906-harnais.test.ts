@@ -18,7 +18,7 @@ import { faireEntrer } from './salonDEssai';
 
 /** Rien de ce qui était ouvert ne se voit ni ne s'atteint. Partagée avec le témoin rouge. */
 function verifierQueRienNeSeVoit(): void {
-  expect(visible()).not.toMatch(/Jeu \d|Réglages|Marge/);
+  expect(visible()).not.toMatch(/Jeu \d|Réglages|Minimum à garder/);
   expect(tous('.ouvert').every((e) => e.hidden && e.inert)).toBe(true);
 }
 /** Ce que l'appareil garde n'a pas bougé. Partagée avec le témoin rouge. */
@@ -109,7 +109,7 @@ describe('[niveau 0] I7 · #906 · verrouillée, rien ne se lit ni ne se fait sa
     const code = await avecPasskey();
     await deuxJeux();
     await reglages();
-    const marge = champ('Marge minimum')!;
+    const marge = champ('Minimum à garder')!;
     marge.focus();
     marge.value = '123';
     marge.dispatchEvent(new Event('input', { bubbles: true }));
@@ -117,11 +117,11 @@ describe('[niveau 0] I7 · #906 · verrouillée, rien ne se lit ni ne se fait sa
     await ecouler();
     expect(estVerrouillee()).toEqual(FERMEE);
     expect(visible()).toContain('vous retrouverez ce qui était en cours');
-    expect(visible()).not.toMatch(/Jeu \d|Réglages|Marge/);
+    expect(visible()).not.toMatch(/Jeu \d|Réglages|Minimum à garder/);
     expect(tous('.ouvert').every((e) => e.hidden && e.inert)).toBe(true);
     expect([demandes.length, document.activeElement]).toEqual([n, document.body]);
     await taper(code);
-    expect([app.verrouillee, app.view, champ('Marge minimum') === marge, marge.value, document.activeElement === marge]).toEqual([false, 'settings', true, '123', true]);
+    expect([app.verrouillee, app.view, champ('Minimum à garder') === marge, marge.value, document.activeElement === marge]).toEqual([false, 'settings', true, '123', true]);
   });
 
   it.fails('témoin rouge · une page dont le délai est écoulé et qui montre encore ses réglages', async () => {

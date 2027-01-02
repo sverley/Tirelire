@@ -5,6 +5,7 @@ import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { versionConstruite } from './src/lib/version';
+import { greffonDesMots } from '../../packages/core/mots-de-l-ecran';
 
 // `--base` (ou TIRELIRE_BASE) permet de servir le site depuis un sous-dossier d'un hébergement.
 const base = process.env.TIRELIRE_BASE ?? '/';
@@ -74,6 +75,8 @@ export default defineConfig({
   },
   plugins: [
     svelte(),
+    // Le copilote reçoit les mots de l'écran tels que le glossaire les donne (D105, D111).
+    greffonDesMots((f) => readFileSync(f, 'utf8'), new URL('../../docs/glossaire.md', import.meta.url).pathname),
     retraitDuServiceWorker,
     pageDeRetour,
     VitePWA({
@@ -88,7 +91,7 @@ export default defineConfig({
       manifest: {
         name: 'Tirelire',
         short_name: 'Tirelire',
-        description: 'Comptes de la famille : enveloppes, provisions, plan de virements.',
+        description: 'Comptes de la famille : tirelires, dépenses à échéance, plan de virements.',
         lang: 'fr',
         theme_color: '#1f6b58',
         background_color: '#f7f8f5',

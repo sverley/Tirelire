@@ -34,11 +34,11 @@ describe('[niveau 4] #323 · le Plan dit ce que couvrent les revenus', () => {
   });
 
   it('point 2 — sans ligne de tirelire, une phrase remplace la carte', () => {
-    expect(source).toMatch(/<h2>Tirelires<\/h2>\s*\{#if plan\.lines\.length === 0\}\s*<p class="muted">Aucune tirelire n’est dotée sur cette période : aucun besoin de votre budget n’y est en vigueur\.<\/p>\s*\{:else\}\s*\{@render section\(chiffres\.tirelires,/);
+    expect(source).toMatch(/<h2>Tirelires<\/h2>\s*\{#if plan\.lines\.length === 0\}\s*<p class="muted">Aucune tirelire ne demande rien sur cette période : aucun objectif de votre budget n’y est en vigueur\.<\/p>\s*\{:else\}\s*\{@render section\(chiffres\.tirelires,/);
   });
 
   it('point 3 — la phrase ajoutée vouvoie', () => {
-    expect(source).toContain('aucun besoin de votre budget n’y est en vigueur');
+    expect(source).toContain('aucun objectif de votre budget n’y est en vigueur');
   });
 
   it('point 2, prémisse — une période où aucun besoin n’est en vigueur n’a aucune ligne, la suivante en a (D50)', () => {

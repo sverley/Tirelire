@@ -86,7 +86,7 @@ export function answerAdjustment(ledger: Ledger, today: ISODate, key: string, ge
 function keptText(ledger: Ledger, today: ISODate, p: PlacementAdjustmentAlert, destination?: Id | null): string {
   const compte = (id: Id) => `« ${ledger.accounts.find((a) => a.id === id)!.name} »`;
   if (destination !== undefined) {
-    const vers = destination === null ? 'au non affecté' : `à « ${ledger.tirelires.find((t) => t.id === destination)!.name} »`;
+    const vers = destination === null ? 'hors tirelires' : `à « ${ledger.tirelires.find((t) => t.id === destination)!.name} »`;
     return `${formatCents(p.amount)} de « ${p.tirelireName} » vont ${vers}, sur ${compte(p.fromAccountId)}. La saisie se retire à l’écran Opérations.`;
   }
   const startDay = ledger.settings.periodStartDay;
@@ -138,7 +138,7 @@ function lireLesChoix(ledger: Ledger, today: ISODate, proposals: readonly RealPr
       const id = other.key === key ? undefined : [...needs].find((n) => other.needs.has(n));
       if (!id) return [];
       const n = known.get(id)!;
-      return [{ key: other.key, reason: `Ne se coche pas avec l’autre proposition cochée : les deux portent sur le même besoin, « ${needName(n, tirelires.get(n.tirelireId)) || n.id} ».` }];
+      return [{ key: other.key, reason: `Ne se coche pas avec l’autre proposition cochée : les deux portent sur le même objectif, « ${needName(n, tirelires.get(n.tirelireId)) || n.id} ».` }];
     }),
   }));
 }
@@ -182,7 +182,7 @@ export function acceptAdjustments(ledger: Ledger, today: ISODate, keys: readonly
     if (!c) throw new EditError(`Aucune proposition « ${key} » ne se lit à cette date : rien n’a été écrit.`);
     if (!c.option) throw new EditError(`La proposition « ${key} » n’a pas de geste qui l’accepte, ou a déjà une réponse : rien n’a été écrit.`);
     const conflict = c.conflicts.find((x) => keys.includes(x.key));
-    if (conflict) throw new EditError(`Les propositions « ${key} » et « ${conflict.key} » portent sur le même besoin : une seule s’accepte. Rien n’a été écrit.`);
+    if (conflict) throw new EditError(`Les propositions « ${key} » et « ${conflict.key} » portent sur le même objectif : une seule s’accepte. Rien n’a été écrit.`);
   }
   let cur = ledger;
   const outcomes: AdjustmentOutcome[] = [];
@@ -229,7 +229,7 @@ function cushionStep(cur: Ledger, today: ISODate, read: CushionCutAlert): Step {
   let remaining = now?.remaining ?? 0;
   if (cuts.length === 0 && remaining === 0) return { p: read, outcome: { outcome: 'settled', message: REGLE } };
   const needs = cutNeeds(cur, cuts, read.from);
-  if (needs.length === 0) return { p: read, outcome: { outcome: 'nothingLeft', message: 'Après vos autres choix, aucune dotation ne peut plus être baissée : elle n’écrit rien.' } };
+  if (needs.length === 0) return { p: read, outcome: { outcome: 'nothingLeft', message: 'Après vos autres choix, aucune mise de côté ne peut plus être baissée : elle n’écrit rien.' } };
   // Un besoin qui n'est plus en vigueur à `from` ne baisse pas : sa part reste à trouver.
   const made = cuts.filter((c) => needs.some((n) => n.id === c.needId));
   remaining += cuts.reduce((s, c) => (made.includes(c) ? s : s + c.cruise - c.proposedCruise), 0);
@@ -316,7 +316,7 @@ export function simulateAdjustments(ledger: Ledger, today: ISODate, keys: readon
         period,
         amount: apres,
         ...(already ? { already: avant } : {}),
-        message: `En ${period.label}, la marge serait de ${formatCents(apres)}, sous la marge minimum de ${formatCents(out.cushion)}.${dejaVrai(already, avant, apres)}`,
+        message: `En ${period.label}, le reste disponible serait de ${formatCents(apres)}, sous le minimum à garder de ${formatCents(out.cushion)}.${dejaVrai(already, avant, apres)}`,
       });
     }
     for (const n of after.reading.uncovered) {
@@ -365,10 +365,10 @@ function writtenText(p: RealProposal, target?: Cents, cuts?: CushionCut[]): stri
   const montant = (c: Cents) => formatCents(Math.abs(c));
   switch (p.code) {
     case 'provisionAtTarget':
-      return `La dotation de « ${p.needName} » est suspendue pendant ${p.periods} période${p.periods > 1 ? 's' : ''}, à partir du ${shortDate(p.from)}.`;
+      return `La mise de côté pour « ${p.needName} » est suspendue pendant ${p.periods} période${p.periods > 1 ? 's' : ''}, à partir du ${shortDate(p.from)}.`;
     case 'goalReached':
       return target === undefined
-        ? `La dotation de « ${p.needName} » s’arrête à partir du ${shortDate(p.from)}.`
+        ? `La mise de côté pour « ${p.needName} » s’arrête à partir du ${shortDate(p.from)}.`
         : `La cible de « ${p.needName} » passe de ${formatCents(p.target)} à ${formatCents(target)} à partir du ${shortDate(p.from)}.`;
     case 'payoutAdjustment':
       if (p.season?.stopsOn) return `Le revenu « ${p.season.flowName} » et ce qu’il verse au budget s’arrêtent le ${shortDate(p.season.stopsOn)}.`;
@@ -380,9 +380,9 @@ function writtenText(p: RealProposal, target?: Cents, cuts?: CushionCut[]): stri
     case 'bufferSpent':
       return `La part de « ${p.needName} », ${formatCents(p.part)}, reprend à partir du ${shortDate(p.from)}.`;
     case 'cushionCut':
-      return `Des dotations baissent à partir du ${shortDate(p.from)} : ${cutsText(cuts ?? p.cuts)}.`;
+      return `Des mises de côté baissent à partir du ${shortDate(p.from)} : ${cutsText(cuts ?? p.cuts)}.`;
     case 'recurringAdjustment':
-      return `La dotation de « ${p.tirelireName} » passe de ${formatCents(p.allotment)} à ${formatCents(p.proposedAllotment)} par période à partir du ${shortDate(p.from)}.`;
+      return `La mise de côté pour « ${p.tirelireName} » passe de ${formatCents(p.allotment)} à ${formatCents(p.proposedAllotment)} par période à partir du ${shortDate(p.from)}.`;
     case 'dueDateAdjustment':
       return `L’échéance « ${p.needName} » passe à ${formatCents(p.paidAmount)} à partir du ${shortDate(p.from)}.`;
     case 'placementAdjustment':

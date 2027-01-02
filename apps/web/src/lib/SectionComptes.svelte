@@ -75,8 +75,8 @@
       <span class="pill">principal</span>
       <span></span>
       <label class="coussin" data-reglage="marge">
-        <span class="muted small"><strong>Marge minimum</strong> Le montant sous lequel la marge d’une période ne devrait pas descendre : le Plan vous avertit quand elle passe en dessous.</span>
-        <input class="mt" value={centsToInput(s.coussin)} inputmode="decimal" aria-label="Marge minimum" onchange={(e) => s.editCoussin(e.currentTarget.value)} />
+        <span class="muted small"><strong>Minimum à garder</strong> Le montant sous lequel le reste disponible d’une période ne devrait pas descendre : le Plan vous avertit quand il passe en dessous.</span>
+        <input class="mt" value={centsToInput(s.coussin)} inputmode="decimal" aria-label="Minimum à garder" onchange={(e) => s.editCoussin(e.currentTarget.value)} />
       </label>
     </div>
   {:else}
@@ -93,7 +93,7 @@
       {#if s.estTiers(a) || validityBadge(a, s.asOf)}
         <p class="muted small suite">
           {#if s.estTiers(a)}
-            <span class="pill">tiers</span> Solde à régler avec le compte principal{a.settlementThreshold ? ` dès ${money(a.settlementThreshold)}` : ''}, {SENS_DE_REGLEMENT[a.settlementDirection ?? 'both']}.
+            Solde à régler avec le compte principal{a.settlementThreshold ? ` dès ${money(a.settlementThreshold)}` : ''}, {SENS_DE_REGLEMENT[a.settlementDirection ?? 'both']}.
           {/if}
           {#if validityBadge(a, s.asOf)}
             <span class="pill dim">{validityBadge(a, s.asOf)}</span> {validityLabel(a)}

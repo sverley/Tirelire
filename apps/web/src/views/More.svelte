@@ -3,14 +3,14 @@
   import { VERSION, texteVersion } from '../lib/version';
   import { installation } from '../lib/installation.svelte';
   const items: Array<{ id: View; label: string; desc: string }> = [
-    { id: 'accounts', label: 'Comptes', desc: 'Principal, comptes d’accueil, comptes tiers' },
+    { id: 'accounts', label: 'Comptes', desc: 'Compte principal, autres comptes, soldes à régler' },
     { id: 'tirelires', label: 'Tirelires', desc: 'Vos tirelires et ce qu’elles doivent financer' },
     { id: 'categories', label: 'Catégories', desc: 'Classement des dépenses et revenus' },
     { id: 'flows', label: 'Flux prévus', desc: 'Revenus, charges fixes, échéances' },
     { id: 'importBudget', label: 'Importer un budget (JSON)', desc: 'Un fichier ou un texte : il s’ouvre dans l’assistant, pour le valider' },
     { id: 'sync', label: 'Synchronisation', desc: 'Par un relais, ou en direct d’appareil à appareil' },
     { id: 'jeux', label: 'Jeux de données', desc: 'Tenir à part un autre budget : un pot commun de vacances, une colocation' },
-    { id: 'settings', label: 'Réglages', desc: 'Début de la période budgétaire, marge minimum, sauvegarde, protection' },
+    { id: 'settings', label: 'Réglages', desc: 'Début de la période budgétaire, minimum à garder, sauvegarde, protection' },
     { id: 'copilot', label: 'Copilote', desc: 'Avancé et facultatif : brancher un LLM que vous avez déjà' },
   ];
 </script>

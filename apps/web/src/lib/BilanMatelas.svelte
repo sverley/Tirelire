@@ -17,7 +17,7 @@
 {#if lus.buffers.length}
   <h2>Matelas</h2>
   <div class="card" data-matelas>
-    <ListeDuBloc bloc={{ figure: lus.figure, options: {}, values: {} }} noms={['matelas', 'matelas']} explication="Ce que chaque matelas retient au {shortDate(app.asOf)} pour les aléas des charges, à part de l’épargne des objectifs." bind:ouvert>
+    <ListeDuBloc bloc={{ figure: lus.figure, options: {}, values: {} }} noms={['matelas', 'matelas']} explication="Ce que chaque matelas retient au {shortDate(app.asOf)} pour les aléas des charges, à part des objectifs d’épargne." bind:ouvert>
       {#each lus.buffers as b (b.needId)}
         <div class="row" style="border-bottom:0" data-matelas-de={b.tirelireId}>
           <div class="label">

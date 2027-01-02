@@ -260,7 +260,7 @@
     {/each}
     {#if !app.readingToday}
       <Signal avertit={false}>
-        {#snippet titre()}Lecture au {shortDate(app.asOf)}{/snippet}
+        {#snippet titre()}Situation au {shortDate(app.asOf)}{/snippet}
         {#snippet geste()}
           <button class="btn small" onclick={() => app.backToToday()}>Revenir à aujourd'hui</button>
         {/snippet}

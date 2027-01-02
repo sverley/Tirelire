@@ -52,7 +52,7 @@ describe('[niveau 2] #817 · l’écran Opérations', () => {
     expect(JSON.stringify(projet().subOperations)).toBe(avant);
     await saisir(epargne!, '300');
     await saisir(vacances!, '50');
-    expect(t(ligne('oct').querySelector('.non-affecte-repartition'))).toBe('Non affecté : 150,00 €.');
+    expect(t(ligne('oct').querySelector('.non-affecte-repartition'))).toBe('Hors tirelires : 150,00 €.');
     // Écarter la seconde occurrence : septembre n'est pas touché.
     await presser(tous<HTMLInputElement>('.occurrence-couverte input', ligne('oct'))[1]!);
     await presser(tous<HTMLButtonElement>('.repartition button', ligne('oct')).find((b) => t(b) === 'Valider la répartition')!);
@@ -68,16 +68,16 @@ describe('[niveau 2] #817 · l’écran Opérations', () => {
       plannedFlows: [...l.plannedFlows, { id: 'assurance', name: 'Assurance', kind: 'fixedCharge', amount: -3000, accountId: 'livret', periodicity: { interval: 1, unit: 'month', anchorDate: '2026-10-25' }, dateWindowDays: 5 }],
     });
     const texte = () => t(ligne('oct'));
-    expect(texte()).toMatch(/Vacances 100,00 €, Épargne 270,00 €, non affecté 30,00 € pour les charges de ce compte · il manque encore 130,00 € à Épargne/);
+    expect(texte()).toMatch(/Vacances 100,00 €, Épargne 270,00 €, hors tirelires 30,00 € pour les charges de ce compte · il manque encore 130,00 € à Épargne/);
     await presser(bouton('oct', 'Voir et corriger')!);
     expect(tous('.part-repartie', ligne('oct')).map(t)[1]).toMatch(/270,00 € comblent.*il manque encore 130,00 €/);
-    expect(t(ligne('oct').querySelector('.non-affecte-repartition'))).toBe('Non affecté : 30,00 €, dont 30,00 € pour les charges de ce compte.');
+    expect(t(ligne('oct').querySelector('.non-affecte-repartition'))).toBe('Hors tirelires : 30,00 €, dont 30,00 € pour les charges de ce compte.');
     expect(ligne('oct').querySelector('.avance-repartition')).toBeNull();
   });
 
   it('9. « Laisser non affecté » verrouille l’opération sans rien affecter', async () => {
     await ouvrir();
-    await presser(bouton('oct', 'Laisser non affecté')!);
+    await presser(bouton('oct', 'Laisser hors tirelires')!);
     expect([etat('oct'), parts('oct')]).toEqual(['locked', {}]);
     expect(ligne('oct').querySelector('.proposition-repartition')).toBeNull();
   });

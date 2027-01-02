@@ -177,7 +177,7 @@ export interface AnswerWrite {
  */
 export function smoothingAnswer(ledger: Ledger, needId: Id, dueDate: ISODate, parts: SmoothingPart[]): AnswerWrite {
   const need = alive(ledger.needs).find((n) => n.id === needId);
-  if (!need) throw new EditError('Besoin introuvable.');
+  if (!need) throw new EditError('Objectif introuvable.');
   const idx = indexLedger(ledger);
   const e = idx.tireliresById.get(need.tirelireId);
   if (!e) throw new EditError('Tirelire introuvable.');

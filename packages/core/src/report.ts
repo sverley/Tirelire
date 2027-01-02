@@ -55,7 +55,7 @@ export function askedRollover(t: AvecReport, keep: boolean, periodStart: ISODate
 /** Un report, en quelques mots. */
 export function rolloverText(r: Rollover): string {
   if (r.mode === 'none') return 'libéré en fin de période';
-  return r.mode === 'unlimited' ? 'gardé' : `gardé jusqu’à un plafond de ${r.months} période${r.months > 1 ? 's' : ''} de dotation`;
+  return r.mode === 'unlimited' ? 'gardé' : `gardé jusqu’à un plafond de ${r.months} période${r.months > 1 ? 's' : ''} de mise de côté`;
 }
 
 /** Ce que dit la carte tant que le dernier report déclaré n'a pas commencé : ce qui vaut d'ici là, puis à partir de quand (#680, point 9) ; sinon rien. */

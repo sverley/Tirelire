@@ -267,7 +267,7 @@ describe('[niveau 1] #721 — une tirelire (points 7 à 9)', () => {
     const c = banc([LOYER], { activeFrom: '2026-06-01' });
     const r = c.t.removeNeed(c.l().needs[0]!);
     expect(r).toMatchObject({ ok: false, question: { sansPasse: true, end: '2026-06-30', flows: [{ count: 5, total: euros(4000) }] } });
-    expect(r.ok || simple(r.message)).toMatch(/^Ce besoin n’a encore compté dans aucune période passée, mais des flux prévus de sa tirelire, si\..*emporte la tirelire, et change ce que des flux prévus comptent dans des périodes passées : « Loyer », 5 occurrences, pour un montant prévu de 4 000,00 €\.$/);
+    expect(r.ok || simple(r.message)).toMatch(/^Cet objectif n’a encore compté dans aucune période passée, mais des flux prévus de sa tirelire, si\..*emporte la tirelire, et change ce que des flux prévus comptent dans des périodes passées : « Loyer », 5 occurrences, pour un montant prévu de 4 000,00 €\.$/);
     expect(c.t.removeNeed(c.l().needs[0]!, 'arreter')).toEqual({ ok: true });
     expect([c.l().tirelires.length, marge(c.l(), '2026-03')]).toEqual([2, 3000]);
     expect(c.t.removeNeed(alive(c.l().needs)[0]!, 'supprimer')).toEqual({ ok: true });

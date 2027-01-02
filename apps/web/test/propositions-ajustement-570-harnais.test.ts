@@ -55,13 +55,13 @@ describe('[niveau 2] #570 · les gestes, à l’écran', () => {
     await ouvrirSur(foyer());
     await allerAuBilan('À ajuster');
     const avant = (await nombre());
-    await geste('provisionAtTarget:n-tf', 'Suspendre la dotation');
+    await geste('provisionAtTarget:n-tf', 'Suspendre la mise de côté');
     expect(projet().adjustmentAnswers).toHaveLength(1);
     expect(boutons('provisionAtTarget:n-tf').map(t)).toEqual(['Retirer le lissage']);
     expect(caseDe('provisionAtTarget:n-tf')).toBeNull();
     expect((await nombre())).toBe(`À ajuster · ${readToAdjust(app.ledger, JOUR).count}`);
     expect((await nombre())).not.toBe(avant);
-    expect(t(document.querySelector('main [data-fait][role=status]'))).toMatch(/^La dotation de « tf » est suspendue .* « Retirer le lissage »\.$/);
+    expect(t(document.querySelector('main [data-fait][role=status]'))).toMatch(/^La mise de côté pour « tf » est suspendue .* « Retirer le lissage »\.$/);
     await geste('provisionAtTarget:n-tf', 'Retirer le lissage');
     expect((await nombre())).toBe(avant);
     await geste('goalReached:n-prec', 'Refuser');
@@ -97,7 +97,7 @@ describe('[niveau 2] #632 · la simulation, à l’écran', () => {
     expect(tous<HTMLInputElement>('[data-gestes] input').every((c) => !c.checked)).toBe(true);
     const keys = ['goalReached:n-prec', 'cushionCut:' + readRealProposals(projet(), JOUR, ['cushionCut'])[1]!.period.start];
     await cocher(keys[0]!);
-    expect(t(gestes(keys[0]!)?.querySelector('label'))).toBe('Envisager « Arrêter la dotation »');
+    expect(t(gestes(keys[0]!)?.querySelector('label'))).toBe('Envisager « Arrêter la mise de côté »');
     await cocher(keys[1]!);
     const s = simulateAdjustments(projet(), JOUR, keys);
     expect(tous('[data-marges] .row', carte()!).map((r) => t(r.querySelector('.num')))).toEqual(s.margins.map((m) => `${fmt(m.before)} → ${fmt(m.after)}`));
@@ -111,7 +111,7 @@ describe('[niveau 2] #632 · la simulation, à l’écran', () => {
     expect(await cliquer('Accepter les 2 choix cochés')).toBe(true);
     expect(projet().adjustmentAnswers.map((a) => a.kind).sort()).toEqual(['cushionCut', 'goalReached']);
     expect(carte()).toBeNull();
-    expect(t(document.querySelector('[data-fait]'))).toContain('Des dotations baissent');
+    expect(t(document.querySelector('[data-fait]'))).toContain('Des mises de côté baissent');
   });
 
   it('6. une proposition cochée puis répondue sort des choix', async () => {
@@ -141,7 +141,7 @@ describe('[niveau 2] #632 · la simulation, à l’écran', () => {
     expect(t(carte()!.querySelector('[data-ordres]'))).toBe('Aucun ordre permanent ne change.');
     await cocher('flowAdjustment:flow-loyer');
     await cocher('flowAdjustment:flow-ordre');
-    expect(t(carte()!.querySelector('[data-marges]'))).toBe('La marge ne change dans aucune de ces périodes.');
+    expect(t(carte()!.querySelector('[data-marges]'))).toBe('Le reste disponible ne change dans aucune de ces périodes.');
     expect(t(carte()!.querySelector('[data-ordres]'))).toContain('ordre enregistré : 100,00 € → 150,00 €');
   });
 
@@ -186,7 +186,7 @@ describe('[niveau 2] #570 · 9 et 12. deux propositions sur le même besoin ; «
     const [a, b] = ['provisionAtTarget:n-assurance', 'dueDateAdjustment:n-assurance'];
     await cocher(a!);
     expect(caseDe(b!)!.disabled).toBe(true);
-    expect(t(document.getElementById(`contredite-${b}`))).toContain('même besoin, « assurance »');
+    expect(t(document.getElementById(`contredite-${b}`))).toContain('même objectif, « assurance »');
     await cocher(a!);
     expect(caseDe(b!)!.disabled).toBe(false);
     expect(document.getElementById(`contredite-${b}`)).toBeNull();
@@ -206,7 +206,7 @@ describe('[niveau 2] #570 · 9 et 12. deux propositions sur le même besoin ; «
     expect(document.activeElement!.id).toBe('proposition-recurringAdjustment:courses');
     await geste('recurringAdjustment:courses', 'Adopter ce montant');
     expect(gestes('recurringAdjustment:courses')).toBeNull();
-    expect(t(document.querySelector('[data-fait]'))).toContain('La dotation de « courses » passe de 100,00 €');
+    expect(t(document.querySelector('[data-fait]'))).toContain('La mise de côté pour « courses » passe de 100,00 €');
     // La ligne est restée dépliée.
     await allerAuBilan('Ce qui a été dépensé');
     expect(noms()).not.toContain('Adopter');

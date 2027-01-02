@@ -168,7 +168,7 @@
 <div class="card tirelires-proposees">
   <h2 style="margin-top:0">Tirelires proposées</h2>
   <p class="small" style="margin:4px 0">
-    Des tirelires et des besoins que vos dépenses observées demanderaient. En garder un l’enregistre dans votre budget ; rien ne s’enregistre ni ne compte avant.
+    Des tirelires et des objectifs que vos dépenses observées demanderaient. En garder un l’enregistre dans votre budget ; rien ne s’enregistre ni ne compte avant.
   </p>
   <p class="small combien" style="margin:4px 0">{combien}{nbEcartees ? ` · ${nbEcartees} écartée${pluriel(nbEcartees)}` : ''}.</p>
   {#if lecture.history.completePeriods < 2 && lecture.history.first}
@@ -187,7 +187,7 @@
   {/if}
   {#if seriesAGarder}
     <p class="small series-a-garder" style="margin:4px 0">
-      {seriesAGarder} série{pluriel(seriesAGarder)} trimestrielle{pluriel(seriesAGarder)} ou annuelle{pluriel(seriesAGarder)} {seriesAGarder > 1 ? 'attendent' : 'attend'} dans « Séries repérées » : en garder une là fait proposer sa provision ici.
+      {seriesAGarder} série{pluriel(seriesAGarder)} trimestrielle{pluriel(seriesAGarder)} ou annuelle{pluriel(seriesAGarder)} {seriesAGarder > 1 ? 'attendent' : 'attend'} dans « Séries repérées » : en garder une là fait proposer ici sa dépense à échéance.
     </p>
   {/if}
   {#if !ouverte && arbitrage?.verdict.kind === 'short'}<p class="small neg ne-tient-pas" style="margin:4px 0">{verdict}</p>{/if}
@@ -224,7 +224,7 @@
               {:else}
                 <span class="sub">{periodicityLabel(p.periodicity)} · sur « {compteDe(p.accountId)} » · prochaine le {shortDate(p.nextDueDate)}</span>
                 {#if p.existingNeed}
-                  <span class="sub">La tirelire porte déjà l’échéance « {p.existingNeed.name} », au rythme et à la date de ce flux, et reçoit pour elle {money(p.cruise)} par période : aucun besoin ne s’ajoute. {debutDe(p)}</span>
+                  <span class="sub">La tirelire porte déjà l’échéance « {p.existingNeed.name} », au rythme et à la date de ce flux, et reçoit pour elle {money(p.cruise)} par période : aucun objectif ne s’ajoute. {debutDe(p)}</span>
                 {:else}
                   <span class="sub">La tirelire recevra {money(p.cruise)} par période pour cette échéance. {debutDe(p)}</span>
                 {/if}
@@ -261,7 +261,7 @@
                 </label>
                 {#if panneau.tirelireId === NOUVELLE}<label class="f">Nom de la nouvelle tirelire <input class="nom" bind:value={panneau.nom} /></label>{/if}
               </div>
-              {#if besoinDejaLa(p)}<p class="small muted" style="margin:0">Cette tirelire porte déjà le besoin de ce flux : son montant se modifie sur l’écran Tirelires.</p>{/if}
+              {#if besoinDejaLa(p)}<p class="small muted" style="margin:0">Cette tirelire porte déjà l’objectif de ce flux : son montant se modifie sur l’écran Tirelires.</p>{/if}
               {#if refus?.cle === p.key}<div class="err" role="alert">{refus.message}</div>{/if}
               <div class="actions" style="margin:6px 0 0">
                 <button class="btn primary" type="submit">Enregistrer</button>

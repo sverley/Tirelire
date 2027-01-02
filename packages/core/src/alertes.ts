@@ -667,14 +667,14 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
       code: 'provisionAtTarget',
       ...x,
       ...adjustmentState(r, { kind: 'provisionAtTarget', needId: x.needId }, adjustmentMagnitude.provisionAtTarget(x), x.from),
-      message: `La provision ${quoi(x.needName, x.tirelireName)} retient déjà ${formatCents(x.held)} pour une cible de ${formatCents(x.target)} : à son échéance du ${shortDate(x.dueDate)}, elle aurait ${formatCents(x.excess)} de trop. Il vous est proposé de suspendre sa dotation de ${formatCents(x.cruise)} pendant ${x.periods} période${x.periods > 1 ? 's' : ''}, à partir du ${shortDate(x.from)} ; ${x.resumesOn ? `elle reprendrait le ${shortDate(x.resumesOn)}` : 'cette dépense n’arrive qu’une fois, et sa dotation ne reprendrait pas'}.`,
+      message: `La dépense à échéance ${quoi(x.needName, x.tirelireName)} retient déjà ${formatCents(x.held)} pour une cible de ${formatCents(x.target)} : à son échéance du ${shortDate(x.dueDate)}, elle aurait ${formatCents(x.excess)} de trop. Il vous est proposé de suspendre sa mise de côté de ${formatCents(x.cruise)} pendant ${x.periods} période${x.periods > 1 ? 's' : ''}, à partir du ${shortDate(x.from)} ; ${x.resumesOn ? `elle reprendrait le ${shortDate(x.resumesOn)}` : 'cette dépense n’arrive qu’une fois, et sa mise de côté ne reprendrait pas'}.`,
     });
   for (const x of p.goalReached)
     out.push({
       code: 'goalReached',
       ...x,
       ...adjustmentState(r, { kind: 'goalReached', needId: x.needId }, adjustmentMagnitude.goalReached(x), x.from),
-      message: `L’objectif ${quoi(x.needName, x.tirelireName)} est atteint : il retient ${formatCents(x.held)} pour une cible de ${formatCents(x.target)}. Il vous est proposé d’arrêter sa dotation de ${formatCents(x.cruise)} à partir du ${shortDate(x.from)}, ou d’en relever la cible.`,
+      message: `L’objectif d’épargne ${quoi(x.needName, x.tirelireName)} est atteint : il retient ${formatCents(x.held)} pour une cible de ${formatCents(x.target)}. Il vous est proposé d’arrêter sa mise de côté de ${formatCents(x.cruise)} à partir du ${shortDate(x.from)}, ou d’en relever la cible.`,
     });
   for (const x of p.payoutAdjustment) {
     const etat = adjustmentState(r, { kind: 'payoutAdjustment', needId: x.needId }, adjustmentMagnitude.payoutAdjustment(x), x.from);
@@ -702,7 +702,7 @@ function proposalAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): A
       code: 'deficitCatchUp',
       ...x,
       ...etat,
-      message: `La tirelire « ${x.tirelireName} » est en déficit de ${formatCents(x.deficit)}${x.reason === 'lasts' ? ' depuis deux périodes' : ', que ses dotations de la période ne comblent pas'}. Il vous est proposé de le rattraper par une part de lissage de ${formatCents(x.deficit)} le ${shortDate(x.date)}${x.needName ? `, sur « ${x.needName} »` : ''}.`,
+      message: `La tirelire « ${x.tirelireName} » est en déficit de ${formatCents(x.deficit)}${x.reason === 'lasts' ? ' depuis deux périodes' : ', que ses mises de côté de la période ne comblent pas'}. Il vous est proposé de le rattraper par une part de lissage de ${formatCents(x.deficit)} le ${shortDate(x.date)}${x.needName ? `, sur « ${x.needName} »` : ''}.`,
     });
   }
   for (const x of p.bufferFull)
@@ -736,8 +736,8 @@ function lifestyleAlerts(ledger: Ledger, today: ISODate): LifestyleAlert[] {
     const venu = x.from <= today;
     const change =
       x.allotment === 0
-        ? `La dotation de « ${x.tirelireName} », ${formatCents(x.previousAllotment)} par période, ${venu ? 's’est arrêtée le' : 's’arrête le'} ${shortDate(x.from)} : il n’y a plus de budget pour cette dépense.`
-        : `La dotation de « ${x.tirelireName} » ${venu ? 'est' : 'sera'} de ${formatCents(x.allotment)} par période, au lieu de ${formatCents(x.previousAllotment)}, ${venu ? 'depuis le' : 'à partir du'} ${shortDate(x.from)}.`;
+        ? `La mise de côté pour « ${x.tirelireName} », ${formatCents(x.previousAllotment)} par période, ${venu ? 's’est arrêtée le' : 's’arrête le'} ${shortDate(x.from)} : il n’y a plus de budget pour cette dépense.`
+        : `La mise de côté pour « ${x.tirelireName} » ${venu ? 'est' : 'sera'} de ${formatCents(x.allotment)} par période, au lieu de ${formatCents(x.previousAllotment)}, ${venu ? 'depuis le' : 'à partir du'} ${shortDate(x.from)}.`;
     const lue = x.period
       ? `Les dépenses, hors ponctuelles, ont été de ${formatCents(x.spending)} sur la période « ${x.period.label} ».`
       : `Les dépenses, hors ponctuelles, ont été de ${formatCents(x.spending)} par période en moyenne sur ${x.periods} périodes.`;
@@ -745,7 +745,7 @@ function lifestyleAlerts(ledger: Ledger, today: ISODate): LifestyleAlert[] {
     const c = x.current;
     const enCours = c
       ? ` Depuis le ${shortDate(c.start)}, ${formatCents(c.spent)} dépensés, connus jusqu’au ${shortDate(c.knownUntil)} : ` +
-        (c.remaining >= 0 ? `il reste ${formatCents(c.remaining)} jusqu’au ${shortDate(c.end)}.` : `la dotation est dépassée de ${formatCents(-c.remaining)}.`)
+        (c.remaining >= 0 ? `il reste ${formatCents(c.remaining)} jusqu’au ${shortDate(c.end)}.` : `la mise de côté est dépassée de ${formatCents(-c.remaining)}.`)
       : '';
     return `${change} ${lue} ${effort}${enCours}`;
   };
@@ -759,16 +759,16 @@ function recurringAdjustmentAlerts(ledger: Ledger, today: ISODate, r: Adjustment
     ...refusableState(r, { kind: 'recurringAdjustment', tirelireId: x.tirelireId }, { kind: 'recurringAdjustment', x }),
     message:
       (x.noOperation
-        ? `Rien n’a été dépensé sur « ${x.tirelireName} » pendant ses ${x.periods} dernières périodes complètes, ${formatCents(x.average)} en moyenne, pour ${formatCents(x.allotment)} dotés par période. `
-        : `Les dépenses de « ${x.tirelireName} » ${x.average > x.allotment ? 'dépassent' : 'restent sous'} sa dotation : ${formatCents(x.average)} par période en moyenne${x.average === 0 ? ', hors ponctuelles' : ''}, sur les ${x.periods} dernières périodes complètes, pour ${formatCents(x.allotment)} dotés. `) +
-      `Il vous est proposé ${x.proposedAllotment === 0 ? 'd’arrêter cette dotation, en la portant' : 'de porter cette dotation'} de ${formatCents(x.allotment)} à ${formatCents(x.proposedAllotment)} par période à partir du ${shortDate(x.from)}.` +
+        ? `Rien n’a été dépensé sur « ${x.tirelireName} » pendant ses ${x.periods} dernières périodes complètes, ${formatCents(x.average)} en moyenne, pour ${formatCents(x.allotment)} à mettre de côté par période. `
+        : `Les dépenses de « ${x.tirelireName} » ${x.average > x.allotment ? 'dépassent' : 'restent sous'} sa mise de côté : ${formatCents(x.average)} par période en moyenne${x.average === 0 ? ', hors ponctuelles' : ''}, sur les ${x.periods} dernières périodes complètes, pour ${formatCents(x.allotment)} à mettre de côté. `) +
+      `Il vous est proposé ${x.proposedAllotment === 0 ? 'd’arrêter cette mise de côté, en la portant' : 'de porter cette mise de côté'} de ${formatCents(x.allotment)} à ${formatCents(x.proposedAllotment)} par période à partir du ${shortDate(x.from)}.` +
       (x.periods < 6 ? ` ${x.periods} périodes, c’est peu pour conclure.` : ''),
   }));
 }
 
 function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentReading): DueDateAdjustmentAlert[] {
   const suite = (x: DueDateAdjustmentProposal): string => {
-    if (!x.nextDueDate) return 'Ce besoin finit avant sa prochaine échéance.';
+    if (!x.nextDueDate) return 'Cet objectif finit avant sa prochaine échéance.';
     if (x.shortfall === 0) return `Il ne manquera rien à la prochaine échéance, le ${shortDate(x.nextDueDate)}.`;
     const [part] = x.smoothing ?? [];
     const n = x.smoothing?.length ?? 0;
@@ -781,7 +781,7 @@ function dueDateAdjustmentAlerts(ledger: Ledger, today: ISODate, r: AdjustmentRe
     ...refusableState(r, { kind: 'dueDateAdjustment', needId: x.needId }, { kind: 'dueDateAdjustment', x }),
     message:
       `L’échéance ${needAndTirelireText(x.needName, x.tirelireName)} du ${shortDate(x.dueDate)}, déclarée à ${formatCents(x.declaredAmount)}, a été payée ${formatCents(x.paidAmount)}. ` +
-      `Il vous est proposé de porter son montant à ${formatCents(x.paidAmount)} à partir du ${shortDate(x.from)} : sa dotation passerait de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)} par période. ${suite(x)}`,
+      `Il vous est proposé de porter son montant à ${formatCents(x.paidAmount)} à partir du ${shortDate(x.from)} : sa mise de côté passerait de ${formatCents(x.cruise)} à ${formatCents(x.proposedCruise)} par période. ${suite(x)}`,
   }));
 }
 
@@ -802,7 +802,7 @@ function flowAdjustmentAlerts(ledger: Ledger, today: ISODate): FlowAdjustmentAle
   const montant = (c: Cents) => formatCents(Math.abs(c));
   const message = (x: FlowAdjustmentProposal): string => {
     const declare = `« ${x.flowName} », déclaré à ${montant(x.declaredAmount)} pour le ${shortDate(x.occurrenceDate)}`;
-    const besoin = x.needId ? ', avec l’échéance que provisionne sa tirelire' : '';
+    const besoin = x.needId ? ', avec l’échéance de sa tirelire' : '';
     if (x.stopsOn)
       return `${declare}, n’est pas arrivé. Il vous est proposé de l’arrêter le ${shortDate(x.stopsOn)}${besoin}, et de dire que cette occurrence n’aura pas lieu. Si ce n’est que cette fois, dites seulement « N’aura pas lieu ».`;
     const constate = `${declare}, a été constaté à ${montant(x.observedAmount!)} le ${shortDate(x.observedDate!)} (« ${x.operationLabel} »).`;
@@ -846,8 +846,8 @@ function cushionCutAlerts(plan: Plan, r: AdjustmentReading): Alert[] {
       from,
       ...adjustmentState(r, { kind: 'cushionCut', periodStart: c.period.start }, adjustmentMagnitude.cushionCut(c), from, c.cuts.length > 0),
       message:
-        `La marge déclarée de ${c.period.label}, ${formatCents(c.margin)}, est sous la marge minimum de ${formatCents(c.cushion)} : il manque ${formatCents(c.gap)}. ` +
-        (baisses ? `Il vous est proposé de baisser ${baisses}, à partir du ${shortDate(from)}` : `Aucune dotation ne peut être baissée`) +
+        `Le reste disponible déclaré de ${c.period.label}, ${formatCents(c.margin)}, est sous le minimum à garder de ${formatCents(c.cushion)} : il manque ${formatCents(c.gap)}. ` +
+        (baisses ? `Il vous est proposé de baisser ${baisses}, à partir du ${shortDate(from)}` : `Aucune mise de côté ne peut être baissée`) +
         (c.remaining > 0 ? ` ; il resterait ${formatCents(c.remaining)} à trouver.` : '.'),
     },
   ];
@@ -1139,7 +1139,7 @@ function transfersToOrderAlerts(ledger: Ledger, today: ISODate): TransferToOrder
 /** Les virements à répartir entre les tirelires de leur compte (#817), et les retours de ce compte (#823), du plus ancien au plus récent. */
 function transferSplitAlerts(ledger: Ledger, today: ISODate): TransferSplitAlert[] {
   return transferSplits(ledger, today).map((x) => {
-    const parts = [...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} ${x.takenBack ? 'de' : 'pour'} « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} ${x.takenBack ? 'sans part' : 'non affectés'}`] : [])].join(', ');
+    const parts = [...x.parts.filter((p) => p.amount > 0).map((p) => `${formatCents(p.amount)} ${x.takenBack ? 'de' : 'pour'} « ${p.tirelireName} »`), ...(x.unallocated > 0 ? [`${formatCents(x.unallocated)} ${x.takenBack ? 'sans part' : 'hors tirelires'}`] : [])].join(', ');
     return {
       code: 'transferSplit',
       ...x,

@@ -278,7 +278,7 @@
   });
 </script>
 
-<p class="small muted" data-date-lue>Rapport lu au {shortDate(app.asOf)}</p>
+<p class="small muted" data-date-lue>Situation au {shortDate(app.asOf)}</p>
 {#if brouillon}
   <h1 tabindex="-1" data-titre-panneau>{brouillon.titre}</h1>
   <PanneauPatron {brouillon} lit={base?.description ?? ''} {sorte} {suivi} toutLeProjet={!!apercu && !patternRequiresScope(apercu)} {muets} {erreur} onchange={composer} onenregistrer={enregistrer} onannuler={fermer} />

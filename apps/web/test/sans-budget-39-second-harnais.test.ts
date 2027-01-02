@@ -32,7 +32,7 @@ const boutons = (dans = 'main') => tous(`${dans} button`).map(t);
 const primaires = () => tous('main .card.accent button.primary').map(t);
 const libelles = () => tous('main label.f').map((l) => t(l));
 const choixDeTirelire = () => libelles().filter((l) => l.startsWith('Tirelire'));
-const DU_PLAN = ['Revenus prévus', 'Charges fixes', 'Dotations', 'Aucun virement', 'Aucun revenu prévu', 'Virements permanents', 'Période du'];
+const DU_PLAN = ['Revenus prévus', 'Charges fixes', 'À mettre de côté', 'Aucun virement', 'Aucun revenu prévu', 'Virements permanents', 'Période du'];
 
 describe('#39 [niveau 3] l’accueil d’une base vide', () => {
   it('[niveau 3] point 1 : le titre et les quatre boutons, un seul primaire ; les textes dans l’aide ; « Importer un relevé » ouvre Import', async () => {
@@ -107,11 +107,11 @@ describe('#39 [niveau 3] point 2 : le Plan sans budget', () => {
       app.upsert(cle, ligne as never);
       await rendu();
       expect(document.querySelector('[data-sans-budget]')).toBeNull();
-      for (const x of ['Revenus prévus', 'Dotations', 'Période du', 'Aucun virement : toutes les tirelires sont sur le compte principal.']) expect(texte()).toContain(x);
+      for (const x of ['Revenus prévus', 'À mettre de côté', 'Période du', 'Aucun virement : toutes les tirelires sont sur le compte principal.']) expect(texte()).toContain(x);
       app.remove(cle, ligne.id);
       await rendu();
       expect(document.querySelector('[data-sans-budget]')).not.toBeNull();
-      expect(texte()).not.toContain('Dotations');
+      expect(texte()).not.toContain('À mettre de côté');
     }
   });
 });
@@ -206,9 +206,9 @@ describe('#39 [niveau 3] points 6 et 7 : ce qui parlait de ce qui n’existe pas
       await allerAuBilan('Où j’en suis');
       const bilan = texte();
       await ecran('Comptes');
-      expect(texte()).toContain('Solde reconstruit au');
+      expect(texte()).toContain('Solde au');
       expect(bilan).toContain('902,60 €');
-      return [bilan.includes('Non affecté sur le compte principal'), texte().includes('Non affecté (solde')];
+      return [bilan.includes('Hors tirelires sur le compte principal'), texte().includes('Hors tirelires')];
     };
     expect(await lire()).toEqual([false, false]);
     app.upsert('tirelires', TIRELIRE as never);

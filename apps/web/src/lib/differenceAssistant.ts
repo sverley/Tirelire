@@ -37,7 +37,7 @@ import { commeSoldeInitial, soldeInitialLisible } from './soldeInitial';
 export const NOMS_DES_PARTIES: Record<CleTableBudget, string> = {
   accounts: 'Comptes',
   tirelires: 'Tirelires',
-  needs: 'Besoins',
+  needs: 'Objectifs',
   categories: 'Catégories',
   plannedFlows: 'Flux prévus',
   automations: 'Automatismes',
@@ -247,7 +247,7 @@ export function direDifference(
     if (cle === 'needs' && typeof l['tirelireId'] === 'string') {
       const t = nommer('tirelireId', l['tirelireId'] as string);
       if (l['kind'] === 'buffer') return t ? `le matelas de « ${t} »` : 'un matelas';
-      return t ? `le besoin de « ${t} »` : 'un besoin';
+      return t ? `l’objectif de « ${t} »` : 'un objectif';
     }
     return `« ${l.id} »`;
   };

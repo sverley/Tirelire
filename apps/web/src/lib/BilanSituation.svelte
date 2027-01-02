@@ -66,9 +66,9 @@
   }
   const ORIGINES: Record<ForecastMovement['origin'], string> = {
     flux: 'opération prévue par ce flux',
-    dotation: 'dotation de la tirelire',
-    liberation: 'ce qui n’a pas été dépensé, rendu au non affecté',
-    recalcul: 'ce que cette période a rendu au non affecté, ou remis à zéro, change avec ce qui en est encore attendu',
+    dotation: 'mise de côté pour la tirelire',
+    liberation: 'ce qui n’a pas été dépensé, rendu hors tirelires',
+    recalcul: 'ce que cette période a rendu hors tirelires, ou remis à zéro, change avec ce qui en est encore attendu',
     saisie: 'saisie',
     releve: 'relevé',
     ouverture: 'solde initial',
@@ -185,7 +185,7 @@
         {#if a.unknownBalance}
           <span class="sub">Solde inconnu : ni solde saisi, ni opération importée</span>
         {:else}
-          <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · non affecté prévu ${money(a.unallocated)}` : ''}</span>
+          <span class="sub">au {shortDate(f.today)} : <span class="num">{money(a.start)}</span>{a.hosted.length ? ` · hors tirelires, prévu ${money(a.unallocated)}` : ''}</span>
         {/if}
         {#if a.knownUntil}<span class="sub">relevé importé jusqu'au {shortDate(a.knownUntil)}</span>{/if}
         {#if a.awaited}<span class="sub">{a.awaited > 1 ? `${a.awaited} opérations prévues depuis, encore attendues` : '1 opération prévue depuis, encore attendue'}</span>{/if}
@@ -211,7 +211,7 @@
           {#each a.hosted as h (h.tirelireId)}
             <div class="row"><div class="label">{tirelireNom.get(h.tirelireId) ?? '?'}<span class="sub">part de la tirelire sur ce compte, prévue</span></div><div class="num">{money(h.amount)}</div></div>
           {/each}
-          {#if !a.unknownBalance}<div class="row"><div class="label">Non affecté prévu</div><div class="num">{money(a.unallocated)}</div></div>{/if}
+          {#if !a.unknownBalance}<div class="row"><div class="label">Hors tirelires, prévu</div><div class="num">{money(a.unallocated)}</div></div>{/if}
         </div>
       {/if}
     {/if}
@@ -245,7 +245,7 @@
       {#if besoins.length}
         <div class="orders">
           {#each besoins as l (l.needId)}
-            <div class="row"><div class="label">{l.name}<span class="sub">besoin de la tirelire · au début de la période</span></div><div class="num">retenu <span class={l.held < 0 ? 'neg' : ''}>{money(l.held)}</span></div></div>
+            <div class="row"><div class="label">{l.name}<span class="sub">objectif de la tirelire · au début de la période</span></div><div class="num">retenu <span class={l.held < 0 ? 'neg' : ''}>{money(l.held)}</span></div></div>
           {/each}
         </div>
       {/if}
@@ -258,9 +258,9 @@
 <!-- Sans tirelire, le non affecté est le solde, que la carte du compte montre déjà (#39). -->
 {#if avecTirelire}
   {#if situation.principalUnknown}
-    <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
+    <p class="muted small">Hors tirelires sur le compte principal au {shortDate(app.asOf)} : solde inconnu.</p>
   {:else}
-    <p class="muted small">Non affecté sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
+    <p class="muted small">Hors tirelires sur le compte principal au {shortDate(app.asOf)} : <span class="num">{money(situation.principalUnallocated)}</span>.</p>
   {/if}
 {/if}
 
@@ -276,7 +276,7 @@
   </div>
 {/if}
 {#if objectifs}
-  <h2>Objectifs</h2>
+  <h2>Objectifs d’épargne</h2>
   <div class="card" data-objectifs>
     {#if objectifs.status === 'read'}
       <Objectifs bloc={{ values: objectifs.values, missing: objectifs.missing, options: {}, figure: chiffres.goals! }} apres={aLaDateDeLecture} bind:ouvert={ouverts.objectifs} />

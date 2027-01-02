@@ -143,7 +143,7 @@ describe('[niveau 2] #570 · les gestes', () => {
   it('3 et 5. une cible qui ne dépasse pas, un geste non offert, une proposition absente : refusés', () => {
     const l = tout();
     for (const cible of [euros(500), undefined]) expect(() => answerAdjustment(l, LE, 'goalReached:n-prec', 'raiseTarget', cible)).toThrow(/doit dépasser la cible en vigueur, 500,00/);
-    expect(() => answerAdjustment(l, LE, 'goalReached:n-prec', 'accept')).toThrow(/« Arrêter la dotation », « Relever la cible », « Refuser »/);
+    expect(() => answerAdjustment(l, LE, 'goalReached:n-prec', 'accept')).toThrow(/« Arrêter la mise de côté », « Relever la cible », « Refuser »/);
     expect(() => answerAdjustment(l, LE, 'goalReached:n-prec', 'withdraw')).toThrow(/pas de réponse/);
     expect(() => answerAdjustment(l, LE, 'goalReached:inconnu', 'refuse')).toThrow(/ne se lit pas/);
   });
@@ -151,8 +151,8 @@ describe('[niveau 2] #570 · les gestes', () => {
   it('[niveau 3] 4. la phrase dit ce qui est écrit et où le revoir', () => {
     const l = tout();
     const message = (key: string, g: 'accept' | 'stop' = 'accept') => answerAdjustment(l, LE, key, g).message!;
-    expect(message('provisionAtTarget:n-tf')).toBe('La dotation de « tf » est suspendue pendant 8 périodes, à partir du 1 avr. 2026. Ce lissage se retire ici, par « Retirer le lissage ».');
-    expect(message('goalReached:n-prec', 'stop')).toBe('La dotation de « prec » s’arrête à partir du 1 avr. 2026. Aucun geste ne retire une nouvelle version : elle se révise à l’écran Tirelires.');
+    expect(message('provisionAtTarget:n-tf')).toBe('La mise de côté pour « tf » est suspendue pendant 8 périodes, à partir du 1 avr. 2026. Ce lissage se retire ici, par « Retirer le lissage ».');
+    expect(message('goalReached:n-prec', 'stop')).toBe('La mise de côté pour « prec » s’arrête à partir du 1 avr. 2026. Aucun geste ne retire une nouvelle version : elle se révise à l’écran Tirelires.');
   });
 });
 
@@ -161,7 +161,7 @@ describe('[niveau 2] #632 · la simulation', () => {
     const s = await magasin(tout());
     writeAdjustmentReply(s, answerAdjustment(s.load(), LE, 'deficitCatchUp:enf', 'refuse'));
     const c = readAdjustmentChoices(s.load(), LE);
-    expect(c.find((x) => x.key === 'goalReached:n-prec')!.option!.label).toBe('Arrêter la dotation');
+    expect(c.find((x) => x.key === 'goalReached:n-prec')!.option!.label).toBe('Arrêter la mise de côté');
     expect(c.find((x) => x.key === 'deficitCatchUp:enf')!.option).toBeUndefined();
     expect(c.every((x) => x.conflicts.length === 0)).toBe(true);
   });
@@ -290,8 +290,8 @@ describe('[niveau 2] #570 · 9. deux propositions sur le même besoin', () => {
       expect(p.map((x) => x.code)).toEqual(codes);
       const c = readAdjustmentChoices(l, LE);
       expect(c.map((x) => x.conflicts.map((y) => y.key))).toEqual([[c[1]!.key], [c[0]!.key]]);
-      expect(c[0]!.conflicts[0]!.reason).toContain('même besoin, « assurance »');
-      expect(() => simulateAdjustments(l, LE, c.map((x) => x.key))).toThrow(/même besoin/);
+      expect(c[0]!.conflicts[0]!.reason).toContain('même objectif, « assurance »');
+      expect(() => simulateAdjustments(l, LE, c.map((x) => x.key))).toThrow(/même objectif/);
       expect(simulateAdjustments(l, LE, [c[1]!.key]).outcomes[0]!.outcome).toBe('written');
     }
   });
@@ -305,7 +305,7 @@ describe('[niveau 2] #570 · 9. deux propositions sur le même besoin', () => {
     expect(k).toContain('flowAdjustment:flow-loyer');
     const { sim, a } = await commeLePlan(l, ['goalReached:n-prec', 'flowAdjustment:flow-loyer']);
     expect(sim.margins[0]!.after - sim.margins[0]!.before).toBe(euros(20));
-    expect(a.message.replace(/\s/g, ' ')).toBe('La dotation de « prec » s’arrête à partir du 1 avr. 2026. « Loyer » passe à 830,00 € à partir du 1 avr. 2026. Aucun geste ne retire une nouvelle version : elle se révise à l’écran Tirelires, et le flux qui a changé se revoit à l’écran Flux prévus.');
+    expect(a.message.replace(/\s/g, ' ')).toBe('La mise de côté pour « prec » s’arrête à partir du 1 avr. 2026. « Loyer » passe à 830,00 € à partir du 1 avr. 2026. Aucun geste ne retire une nouvelle version : elle se révise à l’écran Tirelires, et le flux qui a changé se revoit à l’écran Flux prévus.');
   });
 });
 
@@ -383,8 +383,8 @@ describe('[niveau 1] #570 · 13 et 14. la ligne de commande (I12)', () => {
     const [a, b] = (await c.lire('a-ajuster')).proposals;
     expect([a.notWith, b.notWith]).toEqual([[b.key], [a.key]]);
     const avant = await readFile(c.f);
-    expect(await c.jouer('simuler-propositions', c.f, '--date', LE, '--propositions', `${a.key},${b.key}`)).toMatchObject({ code: 1, erreur: expect.stringContaining('même besoin') });
-    expect(await c.ecrire('accepter-propositions', '--propositions', `${a.key},${b.key}`)).toMatchObject({ code: 1, erreur: expect.stringContaining('même besoin') });
+    expect(await c.jouer('simuler-propositions', c.f, '--date', LE, '--propositions', `${a.key},${b.key}`)).toMatchObject({ code: 1, erreur: expect.stringContaining('même objectif') });
+    expect(await c.ecrire('accepter-propositions', '--propositions', `${a.key},${b.key}`)).toMatchObject({ code: 1, erreur: expect.stringContaining('même objectif') });
     expect(await readFile(c.f)).toEqual(avant);
   });
 });

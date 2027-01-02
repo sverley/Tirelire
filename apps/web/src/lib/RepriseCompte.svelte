@@ -117,7 +117,7 @@
             {:else}
               <p class="small">
                 {#if r.parts.length}Repris à : {#each r.parts as p, i (p.tirelireId)}{@render cible(p, i)}{/each}.{/if}
-                {#if r.withoutPart}<strong class="num">{money(r.withoutPart)}</strong> sans part{r.fromUnallocated === r.withoutPart ? ', de l’argent non affecté de ce compte' : r.fromUnallocated ? `, dont ${money(r.fromUnallocated)} de l’argent non affecté de ce compte` : ''}.{/if}
+                {#if r.withoutPart}<strong class="num">{money(r.withoutPart)}</strong> sans part{r.fromUnallocated === r.withoutPart ? ', de l’argent hors tirelires de ce compte' : r.fromUnallocated ? `, dont ${money(r.fromUnallocated)} de l’argent hors tirelires de ce compte` : ''}.{/if}
                 {#if !r.tirelireId}Rien ne dit à quelle tirelire il revient : ce n’est qu’une supposition.{/if}
               </p>
             {/if}
@@ -144,7 +144,7 @@
           {#if c.toReturn.total}
             <li>
               {c.toReturn.estimated ? 'D’après vos virements, ramener' : 'Ramener'} <strong class="num">{money(c.toReturn.total)}</strong> de « {c.accountName} » vers « {c.principalName} » :
-              {#each c.toReturn.parts as p, i (p.tirelireId)}{@render cible(p, i)}{/each}{#if c.toReturn.unallocated}{c.toReturn.parts.length ? ', ' : ''}non affecté <strong class="num">{money(c.toReturn.unallocated)}</strong>{/if}.
+              {#each c.toReturn.parts as p, i (p.tirelireId)}{@render cible(p, i)}{/each}{#if c.toReturn.unallocated}{c.toReturn.parts.length ? ', ' : ''}hors tirelires <strong class="num">{money(c.toReturn.unallocated)}</strong>{/if}.
             </li>
           {:else if !c.endedOrders.length}
             <li>{c.toReturn.estimated ? 'Rien, d’après vos virements.' : 'Rien.'}</li>

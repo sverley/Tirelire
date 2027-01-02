@@ -44,7 +44,7 @@ describe('[niveau 2] #705 · le Bilan sans besoin ni opération', () => {
       expect(t(main)).toContain('8 000,00');
       expect(t(main)).toContain('700,00');
       await groupe('À ajuster');
-      expect(t(main)).toContain('Non affecté sur ce compte, à rapatrier');
+      expect(t(main)).toContain('Hors tirelires sur ce compte, à rapatrier');
       expect(t(main)).toContain('700,00');
       expect(t(main)).toMatch(/Total net à sortir du compte principal.*[-−]700,00/);
       await groupe('Ce qui a été dépensé');

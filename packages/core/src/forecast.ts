@@ -289,7 +289,7 @@ function tirelireMovements(e: Tirelire, idx: LedgerIndex, today: ISODate, end: I
   }
   for (const s of tirelireTimeline(e, idx, end)) {
     if (s.period.start > today && s.period.start <= end && s.dotation !== 0)
-      out.push({ date: s.period.start, label: `Dotation (${s.period.label})`, amount: s.dotation, origin: 'dotation' });
+      out.push({ date: s.period.start, label: `Mise de côté (${s.period.label})`, amount: s.dotation, origin: 'dotation' });
     if (s.period.end >= today && s.period.end < end && s.release !== 0)
       out.push({ date: s.period.end, label: `Libéré en fin de période (${s.period.label})`, amount: -s.release, origin: 'liberation' });
   }

@@ -158,8 +158,8 @@
   function provisionText(f: PlannedFlow): string {
     const p = dueDateProvision(app.ledger, f, app.asOf);
     if (!p) return '';
-    if (p.status === 'none') return '⚠ aucune tirelire ne la provisionne';
-    return p.status === 'provided' ? `provisionnée par « ${p.tirelire.name} »` : `⚠ « ${p.tirelire.name} » ne porte aucun besoin d’échéance`;
+    if (p.status === 'none') return '⚠ aucune tirelire ne met de côté pour elle';
+    return p.status === 'provided' ? `« ${p.tirelire.name} » met de côté pour elle` : `⚠ « ${p.tirelire.name} » ne porte aucune dépense à échéance`;
   }
 
   /** Les champs du panneau, mis en texte pour leur saisie. */

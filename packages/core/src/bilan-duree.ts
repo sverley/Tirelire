@@ -32,7 +32,7 @@ export function durationPeriods(ledger: Ledger, asOf: ISODate, duration: Duratio
     if (duration.from > duration.to) throw new RangeError(`Les deux dates sont dans le mauvais ordre : ${duration.from} est après ${duration.to}.`);
     first = budgetPeriodContaining(duration.from, startDay);
     last = budgetPeriodContaining(duration.to, startDay);
-    if (last.start > current.start) throw new RangeError(`La durée ne va pas au-delà de la période de la date de lecture : ${duration.to} est après le ${current.end}.`);
+    if (last.start > current.start) throw new RangeError(`La durée ne va pas au-delà de la période de la date de la situation : ${duration.to} est après le ${current.end}.`);
   }
   const out = [first];
   while (out[out.length - 1]!.start < last.start) out.push(nextPeriod(out[out.length - 1]!, startDay));

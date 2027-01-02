@@ -192,7 +192,7 @@ describe('#421 · #369 — l’écran Tirelires emploie la section Tirelires, su
 
   it('[niveau 2] #369 point 2, D59 (table #421, ecran-tirelires 8) — « Ajouter un besoin d’un autre type », sur la carte, ouvre un panneau dont le titre nomme la tirelire, et dont le choix du type offre au moins l’échéance, l’objectif et le versement', async () => {
     await ouvrir();
-    expect(await auPied('autre type'), 'la carte n’offre pas « Ajouter un besoin d’un autre type »').toBe(true);
+    expect(await auPied('autre type'), 'la carte n’offre pas « Ajouter un objectif d’un autre type »').toBe(true);
     const f = document.querySelector('main form.edit') as HTMLElement | null;
     expect(f, 'aucun panneau ne s’ouvre').not.toBeNull();
     expect(t(f!.querySelector('.titre-panneau'))).toContain(cartes()[0]!);

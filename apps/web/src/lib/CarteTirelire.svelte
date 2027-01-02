@@ -66,18 +66,18 @@
 
   const retirerTirelire = () => {
     // Quand elle change le passé d'un flux, la question remplace la confirmation (#721).
-    if (!s.demanderSuppression(t) && (!confirmer || confirm(`Supprimer la tirelire « ${t.name} » et ses besoins ?`))) s.removeTirelire(t);
+    if (!s.demanderSuppression(t) && (!confirmer || confirm(`Supprimer la tirelire « ${t.name} » et ses objectifs ?`))) s.removeTirelire(t);
   };
   const retirerBesoin = (n: Need) => {
     // Un besoin qui a un passé pose sa question sous sa ligne, à la place de la confirmation (#677).
-    if (!s.demanderRetrait(n) && (!confirmer || confirm('Supprimer ce besoin ?'))) s.removeNeed(n);
+    if (!s.demanderRetrait(n) && (!confirmer || confirm('Supprimer cet objectif ?'))) s.removeNeed(n);
   };
 </script>
 
 {#snippet quoi(n: Need, seul: string)}
   <!-- Un besoin qui porte son nom le montre, modifiable : c'est un besoin de la tirelire (D28). -->
   {#if n.name !== undefined}
-    <input class="besoin" value={n.name} aria-label="Nom du besoin" onchange={(e) => s.editNeedOwnName(n, e.currentTarget.value)} />
+    <input class="besoin" value={n.name} aria-label="Nom de l’objectif" onchange={(e) => s.editNeedOwnName(n, e.currentTarget.value)} />
   {:else}
     <span class="quoi muted small">{seul}</span>
   {/if}
@@ -95,7 +95,7 @@
 
 {#snippet suiteBesoin(n: Need)}
   {#if besoins.length > 1}
-    <button class="btn small danger" title="Retirer ce besoin" onclick={() => retirerBesoin(n)}>×</button>
+    <button class="btn small danger" title="Retirer cet objectif" onclick={() => retirerBesoin(n)}>×</button>
   {:else}
     <span></span>
   {/if}
@@ -204,9 +204,9 @@
   {#if ajoutBesoin}
     <!-- Un besoin de plus sur cette tirelire (D28) : un nom et un montant par période. -->
     <form class="ajout-besoin" onsubmit={(e) => { e.preventDefault(); s.addNeedTo(t); }}>
-      <input class="besoin-nom" aria-label="Nom du besoin à ajouter" value={s.saisieDuBesoin(t).name} placeholder={s.aideBesoinAjoute?.name} oninput={(e) => (s.ajoutBesoin[t.id] = { ...s.saisieDuBesoin(t), name: e.currentTarget.value })} />
-      <input class="mt" aria-label="Montant par période du besoin à ajouter" inputmode="decimal" value={s.saisieDuBesoin(t).amount} placeholder={s.aideBesoinAjoute ? montantAide(s.aideBesoinAjoute.amount) : undefined} oninput={(e) => (s.ajoutBesoin[t.id] = { ...s.saisieDuBesoin(t), amount: e.currentTarget.value })} />
-      <button class="btn small" type="submit">Ajouter un besoin</button>
+      <input class="besoin-nom" aria-label="Nom de l’objectif à ajouter" value={s.saisieDuBesoin(t).name} placeholder={s.aideBesoinAjoute?.name} oninput={(e) => (s.ajoutBesoin[t.id] = { ...s.saisieDuBesoin(t), name: e.currentTarget.value })} />
+      <input class="mt" aria-label="Montant par période de l’objectif à ajouter" inputmode="decimal" value={s.saisieDuBesoin(t).amount} placeholder={s.aideBesoinAjoute ? montantAide(s.aideBesoinAjoute.amount) : undefined} oninput={(e) => (s.ajoutBesoin[t.id] = { ...s.saisieDuBesoin(t), amount: e.currentTarget.value })} />
+      <button class="btn small" type="submit">Ajouter un objectif</button>
       {#if s.saisieDuBesoin(t).error}<div class="err">{s.saisieDuBesoin(t).error}</div>{/if}
     </form>
   {/if}

@@ -108,7 +108,7 @@ describe('[niveau 2] #57 · le reste du « Fait quand »', () => {
   it('la période en cours : dépassée ; tue quand elle n’est pas connue ou pas rattachée (point 7)', () => {
     const l = courses(500, 400, '2026-07-01');
     op(l, '2026-07-05', -450, 'c');
-    expect(texte(l)).toContain('la dotation est dépassée de 50,00 €');
+    expect(texte(l)).toContain('la mise de côté est dépassée de 50,00 €');
     const ancien = courses(500, 400, '2026-07-01');
     ancien.operations = ancien.operations.filter((o) => o.date !== JOUR);
     ancien.subOperations = ancien.subOperations.filter((x) => ancien.operations.some((o) => o.id === x.operationId));

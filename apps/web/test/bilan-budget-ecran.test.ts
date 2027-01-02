@@ -171,14 +171,14 @@ describe('#420 · #320 — sur l’exemple, lu au 6 septembre : un budget et des
     for (const i of [0, 1]) {
       if (i === 1) expect(await periodeSuivanteDuPlan(), 'le Plan n’a pas de période suivante').toBe(true);
       const plan = tuilesDuPlan();
-      for (const k of ['Revenus prévus', 'Charges fixes', 'Dotations', 'Couvert par les revenus', 'Marge']) expect(plan[k], `le Plan ne montre pas « ${k} »`).toBeTruthy();
+      for (const k of ['Revenus prévus', 'Charges fixes', 'À mettre de côté', 'Couvert par les revenus', 'Reste disponible']) expect(plan[k], `le Plan ne montre pas « ${k} »`).toBeTruthy();
       const carte = b.periodes[i]!.texte;
       // « Couvert par les revenus » du Plan est la part des dotations que les revenus couvrent.
       expect(carte, `période ${i + 1} : revenus prévus`).toMatch(new RegExp(`Revenus prévus\\s*${echapper(plan['Revenus prévus']!)}`));
       expect(carte, `période ${i + 1} : charges fixes`).toMatch(new RegExp(`Charges fixes\\s*${echapper(plan['Charges fixes']!)}`));
-      expect(carte, `période ${i + 1} : dotations`).toMatch(new RegExp(`Dotations\\s*${echapper(plan['Dotations']!)}`));
+      expect(carte, `période ${i + 1} : dotations`).toMatch(new RegExp(`À mettre de côté\\s*${echapper(plan['À mettre de côté']!)}`));
       expect(carte, `période ${i + 1} : part couverte par les revenus`).toMatch(new RegExp(`Couvert par les revenus\\s*${echapper(plan['Couvert par les revenus']!)}`));
-      expect(carte, `période ${i + 1} : marge`).toContain(plan['Marge']);
+      expect(carte, `période ${i + 1} : marge`).toContain(plan['Reste disponible']);
     }
   });
 

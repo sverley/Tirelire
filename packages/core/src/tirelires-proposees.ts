@@ -527,7 +527,7 @@ function writeProposal(ledger: Ledger, today: ISODate, p: TirelireProposal, choi
 
   const flux = alive(ledger.plannedFlows).find((f) => f.id === p.flowId)!;
   const porte = p.existingNeed && tirelire.id === p.tirelire.existingId ? alive(ledger.needs).find((n) => n.id === p.existingNeed!.needId) : undefined;
-  if (porte && amount !== p.amount) return non(`La tirelire « ${tirelire.name} » porte déjà le besoin de ce flux, « ${needName(porte, tirelire)} » : aucun besoin ne s’ajoute, et son montant se modifie sur l’écran Tirelires.`);
+  if (porte && amount !== p.amount) return non(`La tirelire « ${tirelire.name} » porte déjà l’objectif de ce flux, « ${needName(porte, tirelire)} » : aucun objectif ne s’ajoute, et son montant se modifie sur l’écran Tirelires.`);
   const need = porte ?? besoinDuFlux(flux, newId(), tirelire.id, amount, debut);
   if (!porte) ecriture.needs = [need];
   const start = dueDateStart(ledger, today, p, choice.tirelire);

@@ -152,7 +152,7 @@ describe('[niveau 2] #409 · 4 à 7 — repris sur un projet vierge, Assurance a
     expect(comptes.entreesRetirees.map((l) => l.texte)).toEqual(['« Carte enfants »']);
     expect(comptes.ajouts.map((l) => l.texte)).not.toContain('« Carte enfants »');
     // Le besoin retiré n'est désigné par aucune ligne : le fichier ne le porte pas, et le résumé n'en dit rien.
-    expect(JSON.stringify(d.parties)).not.toContain('le besoin de « Assurance auto »');
+    expect(JSON.stringify(d.parties)).not.toContain('l’objectif de « Assurance auto »');
   });
 
   it('[niveau 1] 5 et 6 — la carte de l’ordre qui entre avec le fichier montre la part de la tirelire retirée, sous son nom, marquée comme retirée ; la validation la garde', async () => {

@@ -225,7 +225,7 @@ export class Conversation {
   #notes(renvoi: boolean): string[] {
     const { asOf, marqueDonnees } = this.#page;
     const notes: string[] = [];
-    if (!renvoi || this.#dateDite !== asOf) notes.push(`Date de lecture de l’écran : ${asOf}.`);
+    if (!renvoi || this.#dateDite !== asOf) notes.push(`Date de la situation à l’écran : ${asOf}.`);
     this.#dateDite = asOf;
     for (const p of this.tours.flatMap((t) => t.propositions)) {
       const quoi = `La proposition de la commande ${p.commande} (${p.lignes.length} ligne${p.lignes.length > 1 ? 's' : ''})`;

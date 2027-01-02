@@ -76,7 +76,7 @@ export function transferRepartitions(ledger: Ledger): Map<Id, TransferRepartitio
       text: repartitionText(parts),
       uncountedTirelireIds: nonComptees,
       note:
-        (parts.length ? 'Répartition du virement, la même pour ses deux lignes.' : 'Virement non affecté, sur ses deux lignes.') +
+        (parts.length ? 'Répartition du virement, la même pour ses deux lignes.' : 'Virement laissé hors tirelires, sur ses deux lignes.') +
         (qui.length ? ` ${liste(qui)}, que cette ligne porte ou qu’un automatisme lui donne, ne ${qui.length > 1 ? 'comptent' : 'compte'} pas : la répartition est celle de la ligne du ${shortDate(other.date)}.` : ''),
     });
   }

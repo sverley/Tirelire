@@ -87,7 +87,7 @@ describe('[niveau 2] #877 · une opération', () => {
   it('5. laisser non affecté écrit le virement seul, et rien ne se repropose ; corriger écrit la correction', async () => {
     await ouvrir(livre());
     await presser(bouton('retour', /^Virement depuis Charges$/));
-    await presser(bouton('retour', /^Laisser non affecté$/));
+    await presser(bouton('retour', /^Laisser hors tirelires$/));
     expect(lire('retour')).toMatchObject({ state: 'locked', transferAccountId: CHARGES });
     expect([parts('retour'), panneau('retour'), ligne('retour').querySelector('.valider-repartition')]).toEqual([{}, null, null]);
     await ouvrir(livre());

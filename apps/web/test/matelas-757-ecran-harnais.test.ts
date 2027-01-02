@@ -65,7 +65,7 @@ describe('[niveau 2] #757 — prévoir, rattacher et lire un matelas', () => {
   });
 
   it('point 1 : un second matelas est refusé avec le message du cœur, la saisie reste', async () => {
-    await presser(bouton("Ajouter un besoin d'un autre type", carte('Charges')));
+    await presser(bouton("Ajouter un objectif d'un autre type", carte('Charges')));
     await saisir(champ<HTMLSelectElement>('Type', formulaire()), 'buffer');
     expect(t(formulaire())).toContain('absorbe les aléas des charges');
     await saisir(champ('Montant pour l', formulaire()), '50');
@@ -172,9 +172,9 @@ describe('[niveau 2] #757 · 4 et 8 — un matelas plein, puis entamé', () => {
 
   it('[niveau 3] point 8 : les textes du matelas ne disent ni « coussin », ni « marge », ni « enveloppe »', async () => {
     await ecran('Tirelires');
-    expect(MATELAS).not.toMatch(/coussin|marge|enveloppe/i);
+    expect(MATELAS).not.toMatch(/coussin|minimum à garder|marge|reste disponible|enveloppe/i);
     expect(MATELAS.match(/\./g)).toHaveLength(1);
-    for (const x of tous('[data-matelas], [data-charges-sans-matelas]')) expect(t(x)).not.toMatch(/coussin|marge|enveloppe/i);
+    for (const x of tous('[data-matelas], [data-charges-sans-matelas]')) expect(t(x)).not.toMatch(/coussin|minimum à garder|marge|reste disponible|enveloppe/i);
   });
 });
 

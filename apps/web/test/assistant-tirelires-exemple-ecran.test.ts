@@ -195,7 +195,7 @@ describe('#417 · #336 — un projet vierge parcouru sans rien changer, sans nav
 
     expect(await ecran('Tirelires')).toBe(true);
     const texte = texteAvecLesChamps();
-    expect(texte).toMatch(/Enfants et loisirs Déjà de côté[^]*?voulu : [^]*?Cours de piano[^]*?Ajouter un besoin d'un autre type Modifier/);
+    expect(texte).toMatch(/Enfants et loisirs Déjà de côté[^]*?voulu : [^]*?Cours de piano[^]*?Ajouter un objectif d'un autre type Modifier/);
     expect(texte).not.toMatch(/Cours de piano Déjà de côté/);
 
     expect(await ecran('Flux prévus')).toBe(true);

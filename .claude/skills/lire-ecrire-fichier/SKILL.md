@@ -9,7 +9,8 @@ description: Lit un fichier SQLite de Tirelire, ou l'exemple de l'application, t
 
 Avant tout, lis en entier, dans le clone du dépôt, les deux parties de la consigne de travail, dans cet ordre :
 
-1. `packages/core/consigne-llm.txt` : pour tout LLM qui se sert de Tirelire ;
+1. `packages/core/consigne-llm.txt` : pour tout LLM qui se sert de Tirelire ; à la place de « {{LES MOTS DE L'ÉCRAN}} »,
+   lis les deux premières colonnes du tableau de `docs/glossaire.md`, « Les mots de l'écran », que la construction y met ;
 2. `packages/core/consigne-ligne-de-commande.txt` : pour qui travaille par la ligne de commande, sur la
    machine où est le fichier.
 

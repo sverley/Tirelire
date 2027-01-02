@@ -78,7 +78,7 @@ describe('#930', () => {
     repondre(a, null);
     await direct(a, b);
     for (const l of [a.load(), b.load()]) {
-      expect(saisies(l).map((o) => o.label)).toEqual(['De « Vac » au non affecté']);
+      expect(saisies(l).map((o) => o.label)).toEqual(['De « Vac » vers l’argent hors tirelires']);
       expect(soldes(l)).toEqual(attendu(null));
     }
   });

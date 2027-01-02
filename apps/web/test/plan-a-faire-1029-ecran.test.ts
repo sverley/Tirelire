@@ -82,10 +82,10 @@ describe('[niveau 4] #1029 · à faire, en place', () => {
   it('[niveau 4] points 11, 12 et 14 — le chiffre d’abord, et les listes longues repliées', async () => {
     await poser(exampleLedger());
     const sous = (titre: string) => tous('main h2').find((h) => t(h) === titre)!.nextElementSibling!;
-    expect(t(sous('Tirelires'))).toMatch(/^\d+ besoins.* · couvert par les revenus /);
+    expect(t(sous('Tirelires'))).toMatch(/^\d+ objectifs.* · couvert par les revenus /);
     expect(sous('Tirelires').nextElementSibling!.hasAttribute('data-repli')).toBe(true);
-    expect(t(sous('Tirelires').nextElementSibling!.querySelector('summary'))).toMatch(/^Voir les \d+ besoins/);
-    expect(t(sous('Le budget, période par période'))).toMatch(/^6 périodes(, dont \d+ où un besoin n’est pas couvert)?$/);
+    expect(t(sous('Tirelires').nextElementSibling!.querySelector('summary'))).toMatch(/^Voir les \d+ objectifs/);
+    expect(t(sous('Le budget, période par période'))).toMatch(/^6 périodes(, dont \d+ où un objectif n’est pas couvert)?$/);
     expect(t(document.querySelector('[data-periode]')!.closest('details')!.querySelector('summary'))).toBe('Voir les 6 périodes');
   });
 

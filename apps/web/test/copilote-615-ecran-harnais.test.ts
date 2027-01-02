@@ -6,6 +6,7 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { consigneAvecLesMots } from '../../../packages/core/mots-de-l-ecran';
 import { ouvrirLApplication, rouvrirLApplication } from './ecran';
 
 const texte = (chemin: string) => readFileSync(resolve(process.cwd(), '../..', chemin), 'utf8');
@@ -34,8 +35,10 @@ describe('[niveau 2] #615 · le copilote sur les données de la page', () => {
   it('12 · la consigne offerte est celle du dépôt, suivie de ce qui ne vaut que pour le copilote', async () => {
     const { CONSIGNE, CONSIGNE_COMMUNE, CONSIGNE_DU_COPILOTE } = await import('../src/lib/copilote');
     const commune = texte('packages/core/consigne-llm.txt');
-    expect(CONSIGNE_COMMUNE).toBe(commune);
-    expect(CONSIGNE.startsWith(commune)).toBe(true);
+    // #1077 : celle du dépôt, le tableau du glossaire à sa place.
+    const offerte = consigneAvecLesMots(commune, texte('docs/glossaire.md'));
+    expect(CONSIGNE_COMMUNE).toBe(offerte);
+    expect(CONSIGNE.startsWith(offerte)).toBe(true);
     expect(CONSIGNE_DU_COPILOTE).toMatch(/français/);
     expect(commune).not.toMatch(/clone|pnpm|--\w|ligne de commande|paquet|\bsession\b|sauvegard|docs\//i);
     const skill = texte('.claude/skills/lire-ecrire-fichier/SKILL.md');

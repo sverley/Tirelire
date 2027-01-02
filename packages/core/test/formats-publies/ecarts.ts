@@ -96,6 +96,8 @@ export const ECARTS: readonly Ecart[] = [
   de930('rapport works', 'blocks[5].values.proposals[0]', alors('rapport works', 'blocks', 5, 'values', 'proposals', 0), undefined),
   de930('rapport works', 'blocks[5].actions', 2, 1),
   de930('rapport works', 'actions', 4, 3),
+  // #1077 : le non affecté se dit « hors tirelires » ; ce nom est le seul qui change.
+  ...['fichier-18', 'fichier-19'].flatMap((reference) => [['alertes', 'alerts[5]'], ['rapport general', 'blocks[11].values.proposals[0]']].map(([lecture, ou]): Ecart => ({ reference, lecture: lecture!, ou: `${ou}.options[2].destinations[5].label`, avant: 'Non affecté', apres: 'Hors tirelires', issue: '#1077' }))),
 ];
 
 /** L'écart inscrit qui est celui-ci, à cet endroit et de cette valeur à cette autre. */

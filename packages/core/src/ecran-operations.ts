@@ -832,7 +832,7 @@ export function flowTargetsRefusalMessage(r: FlowTargetsRefusal | undefined): st
   return r === 'accountOrSign'
     ? 'les opérations concernées ne sont pas toutes du même compte et du même sens.'
     : r === 'transfers'
-      ? 'les opérations concernées mêlent des virements vers des comptes d’accueil et d’autres opérations, ou des virements vers plusieurs comptes.'
+      ? 'les opérations concernées mêlent des virements vers vos autres comptes et d’autres opérations, ou des virements vers plusieurs comptes.'
       : r === 'pattern'
         ? 'aucun motif de libellé ne reconnaît toutes les opérations concernées.'
         : '';

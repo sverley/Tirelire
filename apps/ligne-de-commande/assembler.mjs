@@ -9,6 +9,7 @@ import { execFileSync } from 'node:child_process';
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import path from 'node:path';
+import { consigneAvecLesMots } from '../../packages/core/mots-de-l-ecran.ts';
 import { texteVersion, versionConstruite } from '../web/src/lib/version.ts';
 
 const ici = import.meta.dirname;
@@ -63,7 +64,8 @@ const { metafile } = await build({
 const requis = createRequire(path.join(coeur, 'package.json'));
 copyFileSync(requis.resolve('sql.js/dist/sql-wasm.wasm'), path.join(dossier, 'sql-wasm.wasm'));
 
-ecrire('consigne.txt', `${lire(coeur, 'consigne-llm.txt')}\n${lire(coeur, 'consigne-ligne-de-commande.txt')}`);
+// Les mots de l'écran viennent du glossaire (D111), comme pour le copilote.
+ecrire('consigne.txt', `${consigneAvecLesMots(lire(coeur, 'consigne-llm.txt'), lire(racine, 'docs/glossaire.md'))}\n${lire(coeur, 'consigne-ligne-de-commande.txt')}`);
 copyFileSync(path.join(racine, 'docs/format-budget-json.md'), path.join(dossier, 'format-budget-json.md'));
 const valeurs = { VERSION: version, NODE: String(NODE), DOSSIER: NOM, APPEL: `node ${NOM}/tirelire.mjs` };
 ecrire('LISEZ-MOI.txt', lire(ici, 'LISEZ-MOI.txt').replace(/\{\{(\w+)\}\}/g, (_, v) => {

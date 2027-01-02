@@ -27,9 +27,9 @@ async function ouvrir(l: Ledger): Promise<void> {
 describe('#589 · les écrans', () => {
   it('[niveau 2] 1 et 8 · le Bilan dit le montant d’un compte courant, et le solde négatif d’un compte sans tirelire', async () => {
     for (const [solde, seuil, texte] of [
-      [70000, 0, 'Non affecté sur ce compte, à rapatrier 700,00 €'],
+      [70000, 0, 'Hors tirelires sur ce compte, à rapatrier 700,00 €'],
       [-5000, 0, 'Solde du compte négatif, à couvrir depuis le compte principal 50,00 €'],
-      [5000, 6000, 'Non affecté sur ce compte, à rapatrierpetit écart, à surveiller 50,00 €'],
+      [5000, 6000, 'Hors tirelires sur ce compte, à rapatrierpetit écart, à surveiller 50,00 €'],
     ] as const) {
       await ouvrir(cas(solde, seuil));
       await allerAuBilan('À ajuster');
@@ -41,6 +41,8 @@ describe('#589 · les écrans', () => {
     await ouvrir(cas(0));
     app.view = 'accounts' as never;
     await rendu();
-    expect(tous('main .pill').filter((p) => t(p) === 'accueil')).toHaveLength(3);
+    // #1077 : un compte autre que le principal se dit « autre compte », sans pastille ; aucun n'en porte donc plus.
+    expect(tous('main .ligne-compte:not(.principal)')).toHaveLength(3);
+    expect(tous('main .pill').map(t)).toEqual(['principal']);
   });
 });

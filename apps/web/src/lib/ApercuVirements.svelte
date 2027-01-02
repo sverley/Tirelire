@@ -33,7 +33,7 @@
     <fieldset class="reponse-repartition" style="border:0;margin:0;padding:0;min-width:0">
       <legend class="sub" style="padding:0">Ces virements peuvent se répartir entre les tirelires du compte. Pour en corriger un, décochez-le et confirmez-le seul.</legend>
       <label class="f check"><input type="radio" name="reponse-repartition" value="repartir" bind:group={g.reponse} /><span>Les répartir comme montré</span></label>
-      <label class="f check"><input type="radio" name="reponse-repartition" value="laisser" bind:group={g.reponse} /><span>Les laisser tous non affectés</span></label>
+      <label class="f check"><input type="radio" name="reponse-repartition" value="laisser" bind:group={g.reponse} /><span>Les laisser tous hors tirelires</span></label>
     </fieldset>
   {/if}
 {/if}

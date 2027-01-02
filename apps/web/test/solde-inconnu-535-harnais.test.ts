@@ -74,7 +74,7 @@ describe('[niveau 1] #535 · point 3. l’application dit « Solde inconnu »', 
     expect(carte, 'la carte du Livret A').toBeDefined();
     expect(t(carte)).toContain('Solde inconnu');
     expect(t(carte)).toContain('solde initial à renseigner');
-    expect(t(carte)).not.toContain('Non affecté');
+    expect(t(carte)).not.toContain('Hors tirelires');
     expect(tous('button', carte).filter((b) => t(b) === 'Saisir le solde')).toHaveLength(1);
   });
 });

@@ -1694,7 +1694,7 @@
 <!-- L'historique rassemble ses écrans (#472, D96) : la Saisie et les automatismes s'ouvrent d'ici, avec
      comme sans opération, à côté du bloc `data-sans-operation`. -->
 <div class="card entrees-historique" style="padding:0;margin-top:8px">
-  {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes tiers, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: `Ce qui classe vos opérations : les relire, en supprimer${nbProposes ? ` · ${nbProposes} automatisme${nbProposes > 1 ? 's' : ''} proposé${nbProposes > 1 ? 's' : ''}` : ''}` }] as e (e.vue)}
+  {#each [{ vue: 'entries' as const, nom: 'Saisie manuelle', dit: 'Les opérations que vous entrez à la main : comptes avec un solde à régler, espèces, virements faits' }, { vue: 'automations' as const, nom: 'Automatismes', dit: `Ce qui classe vos opérations : les relire, en supprimer${nbProposes ? ` · ${nbProposes} automatisme${nbProposes > 1 ? 's' : ''} proposé${nbProposes > 1 ? 's' : ''}` : ''}` }] as e (e.vue)}
     <button class="row" style="width:100%;min-height:44px;border-width:0 0 1px;background:none;text-align:left;cursor:pointer;color:inherit;font:inherit" onclick={() => app.go(e.vue)}>
       <div class="label"><strong>{e.nom}</strong><span class="sub">{e.dit}</span></div>
       <div class="muted">›</div>
@@ -2002,7 +2002,7 @@
       {#if repartitions.has(op.id)}
         <!-- Un virement à répartir (#817) : valider d'un geste, laisser, ou ouvrir le détail pour corriger. -->
         <button class="btn small valider-repartition" type="button" onclick={() => repartir(op.id)}>Valider la répartition</button>
-        <button class="btn small laisser-non-affecte" type="button" onclick={() => laisserNonAffecte(op.id)}>Laisser non affecté</button>
+        <button class="btn small laisser-non-affecte" type="button" onclick={() => laisserNonAffecte(op.id)}>Laisser hors tirelires</button>
         <button class="btn small detail-repartition" type="button" aria-expanded={repartitionOuverte === op.id} onclick={() => (repartitionOuverte = repartitionOuverte === op.id ? undefined : op.id)}>Voir et corriger</button>
       {/if}
       {#each comptesProposes.get(op.id) ?? [] as c (c.accountId)}

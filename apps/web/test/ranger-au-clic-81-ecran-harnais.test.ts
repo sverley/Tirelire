@@ -322,14 +322,14 @@ describe('[niveau 0] #81 · les panneaux de composition sont inchangés', () => 
     await premierBouton('Ajouter une tirelire');
     await changerEtRenoncer('ajouter une tirelire', 'Annuler');
     const modifier = (tirelire: boolean) =>
-      presser(tous<HTMLButtonElement>('main button').find((x) => t(x) === 'Modifier' && tous('button', x.parentElement!).some((y) => t(y).startsWith('Ajouter un besoin')) === tirelire)!);
+      presser(tous<HTMLButtonElement>('main button').find((x) => t(x) === 'Modifier' && tous('button', x.parentElement!).some((y) => t(y).startsWith('Ajouter un objectif')) === tirelire)!);
     await modifier(true);
     expect(tous('form.edit').map(t).join()).toContain('Modifier la tirelire');
     await changerEtRenoncer('modifier une tirelire', 'Annuler');
     await modifier(false);
-    expect(tous('form.edit').map(t).join()).toContain('Modifier le besoin');
+    expect(tous('form.edit').map(t).join()).toContain('Modifier l’objectif');
     await changerEtRenoncer('modifier un besoin', 'Annuler');
-    await premierBouton('Ajouter un besoin d\'un autre type');
+    await premierBouton('Ajouter un objectif d\'un autre type');
     await changerEtRenoncer('ajouter un besoin', 'Annuler');
     await ecran('Catégories');
     await premierBouton(/^Ajouter une catégorie de/);

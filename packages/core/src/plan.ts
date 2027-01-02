@@ -541,11 +541,11 @@ function calculerPlan(ledger: Ledger, asOf: ISODate, today: ISODate): Plan {
   if (manqueAuxRevenus > 0)
     warnings.push({
       code: 'negativeMargin',
-      message: 'Les revenus ne couvrent pas toutes les dotations ; des lignes sont signalées selon leur priorité.',
+      message: 'Les revenus ne couvrent pas toutes les mises de côté ; des lignes sont signalées selon leur priorité.',
       amount: manqueAuxRevenus,
     });
   else if (margin < cushion)
-    warnings.push({ code: 'belowCushion', message: 'La marge est sous la marge minimum que vous avez fixée.' });
+    warnings.push({ code: 'belowCushion', message: 'Le reste disponible est sous le minimum à garder que vous avez fixé.' });
 
   // Écarts de placement (D20), tous comptes. Avec un compte tiers, ceux des seules tirelires placées là : des autres,
   // le règlement couvre tout (D04, #701). C'est le partage de `settlementBalance` : ce qui est dans l'un n'est pas dans l'autre.
@@ -824,7 +824,7 @@ function calculerPlan(ledger: Ledger, asOf: ISODate, today: ISODate): Plan {
   if (principal && principalUnallocated < 0 && !upcoming && !principalInconnu)
     warnings.push({
       code: 'principalOverdrawn',
-      message: 'Les dotations dépassent ce que le compte principal contient : le non affecté est négatif.',
+      message: 'Les mises de côté dépassent ce que le compte principal contient : ce qui reste hors tirelires est négatif.',
       accountId: principal.id,
     });
 

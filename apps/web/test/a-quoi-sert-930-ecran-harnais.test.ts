@@ -31,7 +31,7 @@ describe('[niveau 1] #930 · à l’écran', () => {
     await geste('À autre chose');
     const panneau = document.querySelector<HTMLFormElement>('main form.edit')!;
     const choix = panneau.querySelector('select')!;
-    expect(tous<HTMLOptionElement>('option', choix).map((o) => t(o))).toEqual(['Choisir…', 'Travaux', 'Non affecté']);
+    expect(tous<HTMLOptionElement>('option', choix).map((o) => t(o))).toEqual(['Choisir…', 'Travaux', 'Hors tirelires']);
     const enregistrer = panneau.querySelector<HTMLButtonElement>('button[type=submit]')!;
     expect(enregistrer.disabled).toBe(true);
     expect(projet().adjustmentAnswers).toEqual([]);

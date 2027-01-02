@@ -88,7 +88,7 @@ describe('[niveau 2] #574 · un besoin récurrent que les dépenses contredisent
 
   it('2. le message dit la tirelire, D, S, la moyenne, les périodes et la date ; sous six périodes, que c’est peu', () => {
     const [a] = recurrents(courses(400, [500, 500]));
-    expect(dit(a)).toBe('Les dépenses de « Courses » dépassent sa dotation : 500,00 € par période en moyenne, sur les 2 dernières périodes complètes, pour 400,00 € dotés. Il vous est proposé de porter cette dotation de 400,00 € à 530,00 € par période à partir du 1 août 2026. 2 périodes, c’est peu pour conclure.');
+    expect(dit(a)).toBe('Les dépenses de « Courses » dépassent sa mise de côté : 500,00 € par période en moyenne, sur les 2 dernières périodes complètes, pour 400,00 € à mettre de côté. Il vous est proposé de porter cette mise de côté de 400,00 € à 530,00 € par période à partir du 1 août 2026. 2 périodes, c’est peu pour conclure.');
     expect(recurrents(courses(400, [500, 500, 500, 500, 500, 500]))[0]!.message).not.toMatch(/peu/);
     expect(a!.options.map((o) => o.gesture)).toEqual(['accept', 'refuse']);
   });
@@ -120,7 +120,7 @@ describe('[niveau 2] #574 · un besoin récurrent que les dépenses contredisent
   it('3. jamais consommé : six périodes proposent d’arrêter, cinq rien, ni sans catégorie, ni une dotation récente', () => {
     const [a] = recurrents(courses(60, [0, 0, 0, 0, 0, 0]));
     expect(a).toMatchObject({ allotment: euros(60), proposedAllotment: 0, average: 0, periods: 6, from: FROM });
-    expect(dit(a)).toMatch(/^Rien n’a été dépensé sur « Courses » .* d’arrêter cette dotation, en la portant de 60,00 € à 0,00 €/);
+    expect(dit(a)).toMatch(/^Rien n’a été dépensé sur « Courses » .* d’arrêter cette mise de côté, en la portant de 60,00 € à 0,00 €/);
     expect(recurrents(courses(60, [0, 0, 0, 0, 0]))).toEqual([]);
     const sans = courses(60, [0, 0, 0, 0, 0, 0]);
     sans.categories = [sans.categories[1]!];
@@ -132,7 +132,7 @@ describe('[niveau 2] #574 · un besoin récurrent que les dépenses contredisent
   });
 
   it('2, 3. à moyenne nulle, « Rien n’a été dépensé » ne se dit que sans opération lue', () => {
-    const arret = /^Les dépenses de « Courses » restent sous sa dotation : 0,00 € par période en moyenne, hors ponctuelles, sur les 6 dernières.*d’arrêter cette dotation/;
+    const arret = /^Les dépenses de « Courses » restent sous sa mise de côté : 0,00 € par période en moyenne, hors ponctuelles, sur les 6 dernières.*d’arrêter cette mise de côté/;
     const ponctuelle = courses(400, [0, 0, 0, 0, 0, 0]);
     op(ponctuelle, '2026-01-12', -900, { oneOff: true }, { categoryId: 'cat', tirelireId: 'Courses' });
     expect(dit(recurrents(ponctuelle)[0])).toMatch(arret);
@@ -305,7 +305,7 @@ describe('[niveau 2] #574 · une échéance payée à un autre montant', () => {
     const [m] = dueDateShortfalls(apres, JOUR);
     expect(m).toBeUndefined();
     expect(a!.shortfall).toBe(0);
-    expect(dit(a)).toBe('L’échéance « Taxe » du 15 juin 2026, déclarée à 1 200,00 €, a été payée 1 320,00 €. Il vous est proposé de porter son montant à 1 320,00 € à partir du 1 août 2026 : sa dotation passerait de 100,00 € à 110,00 € par période. ' + 'Il ne manquera rien à la prochaine échéance, le 15 juin 2027.');
+    expect(dit(a)).toBe('L’échéance « Taxe » du 15 juin 2026, déclarée à 1 200,00 €, a été payée 1 320,00 €. Il vous est proposé de porter son montant à 1 320,00 € à partir du 1 août 2026 : sa mise de côté passerait de 100,00 € à 110,00 € par période. ' + 'Il ne manquera rien à la prochaine échéance, le 15 juin 2027.');
   });
 
   it('7. ce qui manquera, avec sa part de lissage', async () => {

@@ -424,7 +424,7 @@
     <div class="stat"><div class="v num pos">{money(totals.incomes)}</div><div class="k">Revenus prévus</div></div>
     <div class="stat"><div class="v num">{money(-totals.fixedCharges)}</div><div class="k">Charges fixes</div></div>
     <div class="stat"><div class="v num">{money(totals.requested)}</div><div class="k">À mettre de côté</div></div>
-    <div class="stat"><div class="v num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div><div class="k">Marge</div></div>
+    <div class="stat"><div class="v num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div><div class="k">Reste disponible</div></div>
   </div>
 {/if}
 
@@ -563,9 +563,9 @@
   <div class="card">
     <div class="row"><div class="label">Revenus prévus{#if resume.revenusEnReserve}<span class="sub num">Mis de côté : {money(resume.revenusEnReserve.total)} ({resume.revenusEnReserve.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num pos">{money(totals.incomes)}</div></div>
     <div class="row"><div class="label">Charges fixes{#if resume.chargesPayeesParTirelires}<span class="sub num">Payé par des tirelires : {money(resume.chargesPayeesParTirelires.total)} ({resume.chargesPayeesParTirelires.tirelires.map((t) => `« ${t.tirelireName} » ${money(t.amount)}`).join(', ')})</span>{/if}</div><div class="num">{money(totals.fixedCharges)}</div></div>
-    <div class="row"><div class="label">Dotations ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
+    <div class="row"><div class="label">À mettre de côté ({resume.besoinsEnVigueur})</div><div class="num">{money(totals.requested)}</div></div>
     <div class="row"><div class="label">Couvert par les revenus</div><div class="num">{money(totals.funded)}</div></div>
-    <div class="row total"><div class="label">Marge{totals.cushion ? ` (minimum ${money(totals.cushion)})` : ''}</div><div class="num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div></div>
+    <div class="row total"><div class="label">Reste disponible{totals.cushion ? ` (minimum ${money(totals.cushion)})` : ''}</div><div class="num {totals.margin < 0 ? 'neg' : 'pos'}">{money(totals.margin)}</div></div>
   </div>
 
   <AvertissementsDuBudget avertissements={resume.signales} geste={valide ? undefined : (a) => gesteDuResume(a, app.assistantLedger, resume.plan, corrigerIci)} />
@@ -665,7 +665,7 @@
     {/if}
     <p class="muted small">
       Le Plan détaille période par période ce qu'il faut mettre de côté et les virements à faire.
-      Dans Configuration, vous pouvez affiner ce que l'assistant a créé : les besoins de chaque
+      Dans Configuration, vous pouvez affiner ce que l'assistant a créé : les objectifs de chaque
       tirelire et leurs priorités de financement, la ventilation des dépenses par catégorie. L'import d'un relevé
       vous permettra ensuite de comparer vos opérations réelles à ce budget.
     </p>

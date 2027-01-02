@@ -42,7 +42,7 @@
   /** La clé d'une ligne : son besoin, ou sa tirelire pour la ligne propre d'un lissage décidé (#666). */
   const cleDe = (n: { needId?: string; tirelireId: string }) => n.needId ?? `lissage:${n.tirelireId}`;
   /** Ce que dit le bouton du détail : le nombre des besoins, sans les lignes propres aux tirelires (#666). */
-  const detail = (besoins: number) => (besoins ? `Détail · ${besoins} besoin${besoins > 1 ? 's' : ''}` : 'Détail');
+  const detail = (besoins: number) => (besoins ? `Détail · ${besoins} objectif${besoins > 1 ? 's' : ''}` : 'Détail');
   /** Ce que le Plan dit d'un besoin que les revenus ne couvrent pas entièrement. */
   const nonCouvert = (n: Extract<PlanWarningAlert, { code: 'unfunded' | 'reduced' }>) =>
     n.code === 'unfunded' ? `« ${n.needName ?? n.tirelireName} » n’est pas couverte par les revenus` : `« ${n.needName ?? n.tirelireName} » n’est couverte qu’en partie par les revenus`;
@@ -59,11 +59,11 @@
         </div>
         <div style="text-align:right">
           <div class="{moneyClass(p.totals.margin)}" style="font-size:17px">{money(p.totals.margin)}</div>
-          <div class="sub">Marge</div>
+          <div class="sub">Reste disponible</div>
         </div>
       </div>
       <div class="small">
-        {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['Dotations', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as [k, v] (k)}
+        {#each [['Revenus prévus', p.totals.incomes], ['Charges fixes', p.totals.fixedCharges], ['À mettre de côté', p.totals.requested], ['Couvert par les revenus', p.totals.funded]] as [k, v] (k)}
           <div style="display:flex;justify-content:space-between;gap:8px"><span class="muted">{k}</span><span class="num">{money(v as number)}</span></div>
         {/each}
       </div>
@@ -86,7 +86,7 @@
             <div class="row">
               <div class="label">
                 {n.name}{#if n.name !== n.tirelireName}<span class="sub"> dans {n.tirelireName}</span>{/if}
-                <span class="sub">{n.needId ? '' : 'lissage décidé · '}{!n.needId && n.requested < 0 ? `rend au budget ${money(-n.requested)}` : n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `dotation ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
+                <span class="sub">{n.needId ? '' : 'lissage décidé · '}{!n.needId && n.requested < 0 ? `rend au budget ${money(-n.requested)}` : n.kind === 'payout' ? `verse au budget ${money(-n.requested)}` : `à mettre de côté ${money(n.requested)} · couvert ${money(n.funded)}`}</span>
               </div>
               {#if n.uncovered > 0}<div class="num neg">{money(n.uncovered)}<span class="sub"> non couverts</span></div>{:else if n.requested >= 0 && n.kind !== 'payout'}<div class="sub">couvert</div>{/if}
             </div>
@@ -99,11 +99,11 @@
 
 {#if budget}
   <h2>Le budget, période par période</h2>
-  <p class="chiffre" data-chiffre>{nombre(chiffre!.count, ['période', 'périodes'])}{chiffre!.uncovered ? `, dont ${chiffre!.uncovered} où un besoin n’est pas couvert` : ''}</p>
+  <p class="chiffre" data-chiffre>{nombre(chiffre!.count, ['période', 'périodes'])}{chiffre!.uncovered ? `, dont ${chiffre!.uncovered} où un objectif n’est pas couvert` : ''}</p>
   {#key periodeRegardee}
     <details class="explication" data-explication>
       <summary>Comment lire ce chiffre</summary>
-      <p class="small">La période en cours et les suivantes : les dotations de chacune, ce que les revenus prévus en couvrent et la marge. Des montants du budget, pas des moyennes.</p>
+      <p class="small">La période en cours et les suivantes : ce qu’il faut mettre de côté dans chacune, ce que les revenus prévus en couvrent et le reste disponible. Des montants du budget, pas des moyennes.</p>
     </details>
   {/key}
   <div class="actions" style="margin-top:0">
@@ -111,8 +111,8 @@
       <button class="btn small" class:primary={horizon === n} onclick={() => (horizon = n)}>{n} périodes</button>
     {/each}
   </div>
-  <h3>Marge de chaque période</h3>
-  <BarresParPeriode chaque nom="Marge du budget, par période" series={[{ nom: 'Marge', motif: 'plein' }]} groupes={budget.periods.map((p) => ({ cle: p.period.key, label: p.period.label, montants: [p.totals.margin] }))} />
+  <h3>Reste disponible de chaque période</h3>
+  <BarresParPeriode chaque nom="Reste disponible du budget, par période" series={[{ nom: 'Reste disponible', motif: 'plein' }]} groupes={budget.periods.map((p) => ({ cle: p.period.key, label: p.period.label, montants: [p.totals.margin] }))} />
   {#if chiffre!.long}
     {#key periodeRegardee}
       <details class="explication" data-repli>
