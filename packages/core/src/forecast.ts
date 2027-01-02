@@ -16,6 +16,8 @@
  * fenêtre se ferme sans reprise avant la date jusqu'à laquelle le compte est connu (#600) non plus ;
  * sur un compte sans suivi (U1), chaque occurrence compte à sa date, depuis l'ouverture du compte. Le détail d'un solde prévu ne liste que ce qui compte ;
  * l'occurrence non reçue se signale dans ce bloc seulement (D78).
+ * Ce que la banque annonce sans l'avoir comptabilisé (`Ledger.pending`, #1099) s'y ajoute au même endroit, pour son
+ * montant et à sa date, sauf ce qui compte déjà (`pendingThatCount`) ; sans tirelire, il va au non affecté (I2).
  * Un virement que le plan propose sans qu'il soit enregistré n'a pas de flux : il ne compte pas.
  *
  * Pour une période à venir, les lignes du plan se calculent sur ce même grand livre prévu
@@ -31,10 +33,11 @@ import { addDays } from './dates.js';
 import { flowOccurrencesThatCount, flowVentilation, hasKnownBalance, knownUntil, occurrenceProposals, tracksOperations } from './matching.js';
 import { flowAllocation } from './automations.js';
 import { markAsRead, operationsAsRead } from './retours-virement.js';
+import { isPendingOperation, pendingThatCount, type OccurrenceComptee } from './operations-en-attente.js';
 import { gardeParEtat, gardePendantLaLecture } from './lecture-gardee.js';
 
 /** D'où vient un mouvement du solde prévu. */
-export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'recalcul' | 'saisie' | 'releve' | 'ouverture';
+export type ForecastOrigin = 'flux' | 'dotation' | 'liberation' | 'recalcul' | 'saisie' | 'releve' | 'ouverture' | 'attente';
 
 export interface ForecastMovement {
   date: ISODate;
@@ -109,8 +112,8 @@ export function isPlannedOperation(op: Operation): boolean {
 const versementsRetenus = new WeakSet<Operation>();
 
 /**
- * Le grand livre prévu : les opérations prévues qui comptent jusqu'à `until`, ajoutées en mémoire au
- * grand livre. Une occurrence attendue, non reçue ne compte pas, et ne se signale que dans le bloc
+ * Le grand livre prévu : les opérations prévues et les opérations en attente qui comptent jusqu'à `until`,
+ * ajoutées en mémoire au grand livre. Une occurrence attendue, non reçue ne compte pas, et ne se signale que dans le bloc
  * « Attendus, non reçus » (`missingFlows`, même calcul). Le grand livre reçu n'est pas modifié.
  */
 export function withPlannedOperations(ledger: Ledger, today: ISODate, until: ISODate): { ledger: Ledger } {
@@ -132,6 +135,7 @@ function prevoir(ledger: Ledger, today: ISODate, until: ISODate): { ledger: Ledg
   const operations: Operation[] = [];
   const subOperations: SubOperation[] = [];
   const proposals = occurrenceProposals(ledger);
+  const comptees: OccurrenceComptee[] = [];
 
   for (const flow of alive(ledger.plannedFlows)) {
     const account = accounts.get(flow.accountId);
@@ -148,6 +152,7 @@ function prevoir(ledger: Ledger, today: ISODate, until: ISODate): { ledger: Ledg
     for (const o of flowOccurrencesThatCount(ledger, flow, accountBalanceStart(account), until, today, isTracked(flow.accountId), proposals).counted) {
       const op = plannedOperation(o.amount === undefined ? flow : { ...flow, amount: o.amount }, o.date);
       operations.push(op);
+      comptees.push({ flow, date: o.date, ...(counterpart ? { counterpart } : {}) });
       /*
        * Un virement prévu sort d'un compte et entre sur l'autre : deux opérations appariées, comme
        * l'import les apparie (`pairInternalTransfers`). La ventilation se pose sur le côté que décrit
@@ -184,7 +189,7 @@ function prevoir(ledger: Ledger, today: ISODate, until: ISODate): { ledger: Ledg
   });
 
   // Un retour proposé se lit comme virement avec le compte que les calculs retiennent (#533, point 6).
-  return { ledger: { ...ledger, operations: markAsRead([...lues, ...operations]), subOperations: [...ledger.subOperations, ...subOperations] } };
+  return { ledger: { ...ledger, operations: markAsRead([...lues, ...operations, ...pendingThatCount(ledger, today, until, lues, comptees)]), subOperations: [...ledger.subOperations, ...subOperations] } };
 }
 
 /**
@@ -206,8 +211,8 @@ function calculerSoldesPrevus(ledger: Ledger, start: ISODate, end: ISODate, toda
   const { ledger: prevu } = withPlannedOperations(ledger, today, end);
   const idx = indexLedger(prevu);
   const livre = indexLedger(ledger);
-  /** Un mouvement compte s'il est daté après la date de lecture, ou s'il est une opération prévue. */
-  const compte = (op: Operation) => op.date <= end && (op.date > today || isPlannedOperation(op));
+  /** Un mouvement compte s'il est daté après la date de lecture, ou s'il est une opération prévue ou en attente. */
+  const compte = (op: Operation) => op.date <= end && (op.date > today || isPlannedOperation(op) || isPendingOperation(op));
 
   const tirelires: ForecastBalance[] = [];
   const components = new Map<Id, Map<Id, Cents>>();
@@ -267,6 +272,7 @@ function calculerSoldesPrevus(ledger: Ledger, start: ISODate, end: ISODate, toda
 
 function movementOf(op: Operation, amount: Cents = op.amount): ForecastMovement {
   if (isPlannedOperation(op)) return { date: op.date, label: op.label, amount, origin: 'flux', ...(op.plannedFlowId ? { flowId: op.plannedFlowId } : {}) };
+  if (isPendingOperation(op)) return { date: op.date, label: op.label, amount, origin: 'attente' };
   return { date: op.date, label: shownLabel(op), amount, origin: op.origin === 'imported' ? 'releve' : 'saisie', operationId: op.id };
 }
 

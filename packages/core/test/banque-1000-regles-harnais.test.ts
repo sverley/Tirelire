@@ -126,7 +126,7 @@ describe('[niveau 2] #1000 · 6, 7. la règle : ce qu’une opération devient',
   });
 
   it('7 · ce qui n’est pas comptabilisé s’écarte ; ce qui ne se lit pas se dit, avec sa raison', () => {
-    for (const status of ['PDNG', 'HOLD', undefined]) expect(ligne({ status })).toEqual({ notBooked: true });
+    for (const status of ['PDNG', 'HOLD', undefined]) expect(ligne({ status })).not.toHaveProperty('row');
     expect(ligne({ transaction_date: null, booking_date: null })).toEqual({ error: 'Date absente.' });
     expect(ligne({ transaction_date: '2026-02-31' })).toMatchObject({ error: expect.stringContaining('2026-02-31') });
     expect(ligne({ transaction_date: null, booking_date: '2026-02-31', value_date: '2026-03-01' })).toHaveProperty('error');
@@ -134,8 +134,8 @@ describe('[niveau 2] #1000 · 6, 7. la règle : ce qu’une opération devient',
     for (const amount of [undefined, '', '12,30', '12.345', 'abc', '1e3']) expect(ligne({ transaction_amount: { amount, currency: 'EUR' } })).toMatchObject({ error: expect.stringContaining('Montant') });
     expect(ligne({ transaction_amount: { amount: '5.00', currency: 'USD' } })).toMatchObject({ error: expect.stringContaining('USD') });
     expect(ligne({ credit_debit_indicator: undefined })).toMatchObject({ error: expect.stringContaining('Sens absent') });
-    const { lecture, notBooked } = bankStatement([{ bank: BANQUE, key: 'h', name: 'C', currency: 'EUR', transactions: [T, { ...T, status: 'PDNG' }, { ...T, transaction_date: 'x' }, T] }]);
-    expect([lecture.rows.map((r) => r.line), lecture.errors.map((e) => e.line), notBooked]).toEqual([[1, 4], [3], 1]);
+    const { lecture, pending } = bankStatement([{ bank: BANQUE, key: 'h', name: 'C', currency: 'EUR', transactions: [T, { ...T, status: 'PDNG' }, { ...T, transaction_date: 'x' }, T] }]);
+    expect([lecture.rows.map((r) => r.line), lecture.errors.map((e) => e.line), pending.length]).toEqual([[1, 4], [3], 1]);
   });
 });
 
@@ -198,7 +198,7 @@ describe('[niveau 2] #1000 · 9 à 12, 16. lire, importer, voir', () => {
     const t = await pret();
     const l = await t.valider('lire-banque', '--vers', 'lecture.json');
     expect(l.code, l.erreur).toBe(0);
-    expect(l.json()).toMatchObject({ read: [{ operations: 2, notBooked: 1, unreadable: [expect.stringContaining('2026-02-31')] }], failed: [], text: expect.stringMatching(/en clair.*supprimez-le/) });
+    expect(l.json()).toMatchObject({ read: [{ operations: 2, pending: [{ label: 'A VENIR' }], unreadable: [expect.stringContaining('2026-02-31')] }], failed: [], text: expect.stringMatching(/en clair.*supprimez-le/) });
     const ecrit = readFileSync(join(t.cwd, 'lecture.json'), 'utf8');
     for (const s of [APP, CODE, 'uid-', 'entry_reference', 'ref-', 'Bearer', ...banque.sessions.keys(), ...CORPS_DE_LA_CLE]) expect(ecrit).not.toContain(s);
     expect((await t.jouer('lire-banque', '--vers', 'lecture.json')).code).toBe(2);
@@ -206,7 +206,7 @@ describe('[niveau 2] #1000 · 9 à 12, 16. lire, importer, voir', () => {
     const n = banque.appels.length;
     const p = await t.jouer('importer', '--releve', 'lecture.json');
     expect(p.code, p.erreur).toBe(0);
-    expect(p.json()).toMatchObject({ releve: { format: 'bank' }, readable: 2, notBooked: 1, unreadable: [{ line: 4 }], accounts: [{ value: 'h-courant', accountId: P, bankAccount: { currency: 'EUR' } }], toImport: 2 });
+    expect(p.json()).toMatchObject({ releve: { format: 'bank' }, readable: 2, pending: [{ label: 'A VENIR' }], unreadable: [{ line: 4 }], accounts: [{ value: 'h-courant', accountId: P, bankAccount: { currency: 'EUR' } }], toImport: 2 });
     expect(p.json()['changes'].map((c: any) => c.table)).not.toContain('accounts');
     expect(p.json()['changes'].map((c: any) => c.table)).not.toContain('import_profiles');
     expect((await t.jouer('importer', '--releve', 'lecture.json', '--valider', p.json()['proposal'])).code).toBe(0);

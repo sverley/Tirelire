@@ -147,7 +147,7 @@ describe('[niveau 2] #1004 · dans l’APK', () => {
     await allerA('Import');
     await geste('Lire la banque', 'Ce que la banque a donné');
     expect(ici()).toContain('Date illisible');
-    expect(ici()).toContain('Une opération pas encore comptabilisée');
+    expect(ici()).toContain('Une opération est en attente à la banque');
     expect(ici()).toMatch(/Lu depuis le/);
     expect(operations()).toHaveLength(avant);
     await allerA('Plan');
@@ -172,7 +172,7 @@ describe('[niveau 2] #1004 · dans l’APK', () => {
     expect(lignes(operations())).toEqual(lignes(temoin.load().operations));
 
     await cliquer('Importer un autre fichier');
-    await geste('Lire la banque', 'Rien de nouveau');
+    await geste('Lire la banque', 'Il n’y a rien à importer pour l’instant');
     expect(bouton('Importer')).toBeUndefined();
     expect(operations()).toHaveLength(avant + 3);
   });

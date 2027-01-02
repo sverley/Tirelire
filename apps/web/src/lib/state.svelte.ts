@@ -16,6 +16,7 @@ import {
   exampleLedger,
   instanceWithoutBanking,
   instanceWithoutCopilot,
+  withPendingReadings,
   copilotAccepted,
   readCopilot,
   type CopilotSettings,
@@ -1357,6 +1358,7 @@ class AppState {
   /** Ce qui concerne la banque vient de changer dans l'état de l'instance (D109) : comme `garderLeCopilote`. */
   async garderLaBanque(): Promise<boolean> {
     this.banque.relire();
+    this.ledger = withPendingReadings(this.store, this.ledger); // le solde prévu suit ce que la banque annonce (#1099)
     return this.ecrireMaintenant();
   }
 

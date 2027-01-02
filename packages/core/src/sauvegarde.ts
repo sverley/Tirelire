@@ -5,6 +5,7 @@
  *
  * Une synchronisation n'en dispense pas : elle se date à part, et n'entre pas ici.
  */
+import { CLE_ATTENTE } from './banque-attente.js';
 import { addDays, diffDays, minDate } from './dates.js';
 import { uuidv7 } from './ids.js';
 import type { ISODate, Ledger, Settings } from './model.js';
@@ -263,11 +264,11 @@ export function newSiteId(): string {
  * du jeu (#740), l'identité et la liste du groupe (#932), l'adresse du relais et les instances rencontrées. Le relais se relit et se redépose depuis
  * le début, et ce que le fichier restauré n'a pas s'y demande. La dernière sauvegarde ne valait que pour
  * l'état qu'elle a copié : elle redevient « jamais » ; l'invitation et la demande d'entrée en cours s'oublient (#933) ; ce qu'une reprise avait à dire (#818), que pour les données
- * remplacées. L'état nomme encore son jeu de données : ouvert sur un
+ * remplacées, comme ce que la banque annonçait pour leurs comptes (#1099). L'état nomme encore son jeu de données : ouvert sur un
  * autre, le dépôt en oublie le reste des échanges (D100, #671).
  */
 export function instanceApresRemplacement(instance: InstanceState, siteId: string = newSiteId()): InstanceState {
-  const { [CLE_SAUVEGARDE]: _copie, [CLE_REPRISE]: _reprise, ...local } = instance.local ?? {};
+  const { [CLE_SAUVEGARDE]: _copie, [CLE_REPRISE]: _reprise, [CLE_ATTENTE]: _attente, ...local } = instance.local ?? {};
   for (const cle of [...CLES_DU_RELAIS, ...CLES_DE_L_ENTREE]) delete local[cle];
   if (local[CLE_DU_JEU]) local[CLE_RELAIS_DEMANDE] = DEMANDE_A_FAIRE;
   return {

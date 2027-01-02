@@ -103,6 +103,7 @@ export * from './copilote.js';
 export * from './banque.js';
 export { BANK_LOG_ABOUT, BANK_LOG_EMPTY, bankLogText, clearBankLog } from './banque-journal.js';
 export * from './banque-ouverture.js';
+export { withPendingReadings } from './banque-attente.js';
 export * from './ecran-reglages.js';
 export * from './budget-json.js';
 export * from './retours-virement.js';
