@@ -7,7 +7,7 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { executer } from '../bin/commandes.js';
 import {
-  alive, apercuImport, BANK_CARD_WARNING, bankAccountId, comptesOfx, ecrireImport, ecritureImport, isAccountNumber, LedgerStore, lireReleve, MAIN_ACCOUNT_ID,
+  alive, apercuImport, BANK_CARD_WARNING, bankAccountId, comptesOfx, ecrireImport, ecritureImport, importHasEffect, isAccountNumber, LedgerStore, lireReleve, MAIN_ACCOUNT_ID,
   preparerReleve, profilDuReleve, relireReleve, statementAccounts, unreadColumns, type Account, type ReleveLu,
 } from '../src/index.js';
 import { synchroniser } from './banque-1000-essai.js';
@@ -241,6 +241,49 @@ describe('#1096 · les fois suivantes', () => {
   });
 });
 
+describe('#1096 · un compte qui revit, un numéro court, un nom', () => {
+  const DEUX = txt('Date;Libellé;Montant;Compte\n01/09/2026;UN;-1,00;Courant A\n02/09/2026;DEUX;-2,00;Joint B\n');
+  it('[niveau 0] 1, 3 : un compte supprimé revit lui-même, sans opération nouvelle ni en double, et sans devenir le compte principal', async () => {
+    const s = await vierge();
+    await importer(s, DEUX, '');
+    const avant = comptes(s);
+    const joint = avant.find((a) => a.name === 'Joint B')!;
+    s.remove('accounts', joint.id);
+    const rien = await importer(s, DEUX);
+    expect(importHasEffect(rien.prep, rien.apercu.operations)).toBe(false);
+    const { prep, apercu } = await importer(s, DEUX, undefined, { 'Joint B': 'create' });
+    expect(prep.accounts!.question).toBeUndefined();
+    expect(importHasEffect(prep, apercu.operations)).toBe(true);
+    expect(comptes(s)).toEqual(avant);
+    expect(alive(s.load().operations)).toHaveLength(2);
+  });
+
+  it('[niveau 0] 2, 4, 6, 8 : des numéros courts de même nom font autant de comptes, les mêmes partout, reconnus ensuite', async () => {
+    const releve = (m: string) => txt(['Date;Libellé opération;Montant;Num Compte;Libellé Compte', ...['01', '02', '03'].map((n) => `${n}/${m}/2026;OP ${n};-1,00;${n};Livret A`)].join('\n'));
+    const [a, b] = [await vierge('a'), await vierge('b')];
+    for (const s of [a, b]) await importer(s, releve('09'), '');
+    const crees = comptes(a).filter((c) => c.id !== MAIN_ACCOUNT_ID);
+    expect(crees.map((c) => [c.name, c.accountNumber]).sort()).toEqual([['Livret A', '01'], ['Livret A', '02'], ['Livret A', '03']]);
+    expect(comptes(b)).toEqual(comptes(a));
+    a.remove('importProfiles', 'profil-a');
+    expect((await importer(a, releve('10'))).bilan.createdAccounts).toBeUndefined();
+    for (const c of crees) expect(a.load().operations.filter((o) => o.accountId === c.id).map((o) => o.label)).toEqual([`OP ${c.accountNumber}`, `OP ${c.accountNumber}`]);
+  });
+
+  it('[niveau 2] 4 : un nom ne devient pas un numéro, ni à la création, ni renommé puis lu sous un profil nouveau ; un IBAN à cinq lettres en est un', async () => {
+    const s = await vierge();
+    await importer(s, DEUX, 'Joint B');
+    const cree = comptes(s).find((c) => c.name === 'Courant A')!;
+    s.upsert('accounts', { ...cree, name: 'Renommé' });
+    s.remove('importProfiles', 'profil-a');
+    const lu = await lire(s, DEUX);
+    expect([choixDe(lu)['Courant A'], lu.remember['Courant A']]).toEqual([cree.id, false]);
+    await importer(s, DEUX);
+    expect(comptes(s).map((c) => c.accountNumber)).toEqual([undefined, undefined]);
+    expect(['MT84 MALT 0110 0001 2345 MTLC AST0 01S', 'MT85MALT011000012345MTLCAST001S'].map(isAccountNumber)).toEqual([true, false]);
+  });
+});
+
 describe('#1096 · 12. la ligne de commande', () => {
   async function dossier(nom: string, contenu: Uint8Array, comptes: Account[] = []) {
     const cwd = mkdtempSync(join(tmpdir(), 'codage-1096-'));
@@ -289,5 +332,21 @@ describe('#1096 · 12. la ligne de commande', () => {
     const q = (await jouer('--comptes', JSON.stringify({ '4970XXXX1111': 'create' }), '--compte-principal', '')).json();
     expect(q['accounts']).toMatchObject([{ create: true }, { create: true }]);
     expect(q['mainAccount']).toBeNull();
+  });
+  it('[niveau 2] 1 : « create » fait revivre un compte supprimé, même sans opération nouvelle ; sinon, rien n’est à importer', async () => {
+    const { fichier, jouer } = await dossier('linxo.csv', linxo(QUATRE));
+    const s = await vierge();
+    await importer(s, linxo(QUATRE), CC);
+    const joint = comptes(s).find((a) => a.name === 'Compte joint')!;
+    s.remove('accounts', joint.id);
+    writeFileSync(fichier, s.export());
+    expect(await jouer()).toMatchObject({ code: 1, texte: expect.stringContaining('Rien n’est à importer') });
+    const args = ['--comptes', JSON.stringify({ 'Compte joint': 'create' })];
+    const p = (await jouer(...args)).json();
+    expect(p).toMatchObject({ toImport: 0, report: { inserted: 0, createdAccounts: [{ name: 'Compte joint' }] } });
+    expect((await jouer(...args, '--valider', p['proposal'])).code).toBe(0);
+    const apres = await LedgerStore.create({ sqlJs, bytes: new Uint8Array(readFileSync(fichier)) });
+    expect(comptes(apres).find((a) => a.id === joint.id)).toEqual(joint);
+    expect(alive(apres.load().operations)).toHaveLength(4);
   });
 });
