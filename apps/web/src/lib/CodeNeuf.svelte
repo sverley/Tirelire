@@ -12,32 +12,53 @@
     copie = (await copierTexte(v.code)) ? 'copie' : 'echec';
     if (copie === 'echec' && montre) window.getSelection()?.selectAllChildren(montre);
   }
+
+  let identifiant: HTMLInputElement | null;
+  let motDePasse: HTMLInputElement | null;
+  /**
+   * Les deux champs portent toujours ce qui ouvrira, quoi qu'on y tape ou qu'un outil y pose (#1072). Ils ne sont pas en lecture
+   * seule : les gestionnaires ignorent alors un champ. Écouté en capture, pour passer avant ceux qui lisent les champs dans la page.
+   */
+  function tenirLesChamps(formulaire: HTMLFormElement) {
+    const remettre = () => {
+      if (!identifiant || !motDePasse) return; // l'écran s'en va
+      if (identifiant.value !== v.nom) identifiant.value = v.nom;
+      if (motDePasse.value !== v.code) motDePasse.value = v.code;
+    };
+    // Entrée valide ; toute autre frappe n'a rien à changer.
+    const retenir = (e: InputEvent) => {
+      if (e.inputType !== 'insertLineBreak') e.preventDefault();
+    };
+    formulaire.addEventListener('beforeinput', retenir, true);
+    for (const quand of ['input', 'change', 'focusout', 'click', 'submit']) formulaire.addEventListener(quand, remettre, true);
+  }
 </script>
 
 <!-- Un gestionnaire de mots de passe garde ce formulaire : l'identifiant, puis le code, comme il remplira l'écran verrouillé. -->
-<form onsubmit={(e) => { e.preventDefault(); void v.garder(); }}>
+<form use:tenirLesChamps onsubmit={(e) => { e.preventDefault(); void v.garder(); }}>
   <div class="code num" bind:this={montre}>{#each v.code.split('-') as groupe, i}{#if i}-<wbr />{/if}<span>{groupe}</span>{/each}</div>
-  <input class="cache" type="text" name="username" autocomplete="username" value={v.nom} readonly tabindex="-1" aria-hidden="true" />
-  <input class="cache" type="password" name="password" autocomplete="new-password" value={v.code} readonly tabindex="-1" aria-hidden="true" />
-  <div class="actions"><button class="btn" type="button" onclick={copierLeCode}>Copier le code</button></div>
-  {#if copie}
-    <p class="small" class:neg={copie === 'echec'} role="status">{copie === 'copie' ? 'Code copié.' : 'Rien n’a été copié : le code est sélectionné, copiez-le à la main.'}</p>
-  {/if}
+  <div class="actions">
+    <button class="btn" type="button" onclick={copierLeCode}>Copier le code</button>
+    {#if copie}<span class="small etat" class:neg={copie === 'echec'} role="status">{copie === 'copie' ? 'Code copié.' : 'Rien n’a été copié : le code est sélectionné, copiez-le à la main.'}</span>{/if}
+  </div>
   <ul class="small">
-    <li>Gardez-le dans votre gestionnaire de mots de passe, ou écrit sur un papier rangé ailleurs que cet appareil.</li>
     <li>Il ouvre aussi les fichiers que vous enregistrerez depuis cet appareil : ils seront chiffrés.</li>
     <li>Ne le donnez à personne : qui l’a peut ouvrir cet appareil et ces fichiers.</li>
     {@render children()}
   </ul>
+  <p class="small" id="deja-remplis">Votre gestionnaire de mots de passe peut garder ces deux champs, déjà remplis : rien à y taper. S’il ne propose pas de garder ce code, copiez-le et créez-y une entrée. Ou gardez-le écrit sur un papier rangé ailleurs que cet appareil.</p>
+  <div class="champs">
+    <label class="f">Identifiant<input type="text" name="username" autocomplete="username" spellcheck="false" aria-describedby="deja-remplis" value={v.nom} bind:this={identifiant} /></label>
+    <label class="f">Mot de passe<input type="password" name="password" autocomplete="new-password" aria-describedby="deja-remplis" value={v.code} bind:this={motDePasse} /></label>
+  </div>
   <div class="actions"><button class="btn primary" type="submit" disabled={v.occupe !== ''}>J’ai gardé ce code</button></div>
 </form>
 
 <style>
-  form { position: relative; }
   ul { margin: 0 0 12px; padding-left: 20px; }
-  ul :global(li) { margin-bottom: 6px; }
-  .code { font-size: 20px; font-weight: 600; line-height: 1.7; padding: 12px 14px; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; user-select: all; -webkit-user-select: all; }
+  ul :global(li) { margin-bottom: 4px; }
+  .code { font-size: 20px; font-weight: 600; line-height: 1.5; padding: 10px 14px; margin-bottom: 10px; background: var(--surface); border: 1px solid var(--line-strong); border-radius: 10px; user-select: all; -webkit-user-select: all; }
   .code span { white-space: nowrap; }
-  /* Présents pour le gestionnaire de mots de passe, qui ignore ce qui n'est pas affiché ; hors de la vue et de la tabulation. */
-  .cache { position: absolute; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; pointer-events: none; }
+  .etat { align-self: center; }
+  .champs { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 8px 12px; margin-bottom: 12px; }
 </style>

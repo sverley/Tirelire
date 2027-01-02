@@ -15,7 +15,7 @@ export abstract class SecretsNeufs<Geste extends string> {
   avis = $state('');
   /** Pourquoi le code protégera seul : la page ne peut pas demander de passkey, ou celle-ci n'a pas de secret. `aRetirer` : le nom de celle qui vient de naître pour rien. */
   sansPasskey = $state.raw<{ raison: 'page' | 'sans-secret'; aRetirer?: string } | undefined>(undefined);
-  /** Le geste de la passkey qui a échoué : recommencer le refait, lui et pas un autre, et le code seul se propose à côté. */
+  /** Le geste de la passkey qui a échoué : recommencer le refait, lui et pas un autre. */
   echoue = $state<'' | 'creer' | 'choisir'>('');
   /** Le code neuf, montré une fois. */
   code = $state('');
@@ -73,6 +73,13 @@ export abstract class SecretsNeufs<Geste extends string> {
     return this.prendre(() => demanderLaPasskey());
   }
 
+  /** Après une passkey sans secret, le choix tel qu'il était d'abord (#1072). */
+  autrePasskey(): void {
+    if (this.occupe || !passkeyPossible()) return;
+    this.sansPasskey = undefined;
+    this.avis = '';
+  }
+
   private prendre(demander: () => Promise<Reponse>, creee?: string): Promise<void> {
     return this.faire('passkey', async () => {
       const r = await demander();
@@ -85,6 +92,10 @@ export abstract class SecretsNeufs<Geste extends string> {
         this.montrerLeCode();
       } else if (r.refus === 'sans-secret') {
         this.sansPasskey = { raison: 'sans-secret', ...(creee ? { aRetirer: creee } : {}) };
+        // Rien d'elle ne sert ensuite (#1072) : ni son nom, ni ce qui la redemanderait.
+        this.nom = '';
+        this.aRedemander = undefined;
+        this.echoue = '';
       } else {
         if (creee) this.aRedemander = r.creee;
         this.echoue = creee ? 'creer' : 'choisir';

@@ -36,7 +36,8 @@ chargement de la page demande la passkey ou le code, comme un délai sans geste 
 Elle vise un appareil volé, éteint ou verrouillé, et un profil de navigateur copié. Elle ne protège ni une application ouverte, ni d'un code malveillant servi par le site, ni les
 fichiers enregistrés en clair avant elle ; un navigateur ne garantit pas que d'anciennes données en clair quittent aussitôt le
 disque. Entre deux profils d'un même appareil, elle vaut ce que vaut l'endroit où chacun garde sa passkey et son code :
-qui déverrouille le téléphone peut se servir des passkeys qu'il garde.
+qui déverrouille le téléphone peut se servir des passkeys qu'il garde, et qui ouvre le gestionnaire de mots de passe, du code qu'il
+y garde.
 Qui choisit de s'en passer (#983) garde ses données, et ses fichiers, à la portée de qui ouvre l'appareil ou en copie le stockage : l'écran
 le dit avant, et Réglages le redit. Retirer le chiffrement rend en clair, d'un seul coup, ce que le profil gardait ; protéger de
 nouveau donne une clé neuve.
@@ -52,7 +53,7 @@ d'une capacité propre à une plateforme — lire un QR code se fait surtout sur
 copier-coller vaut partout. C3 : le relais se sert en HTTPS. C5 : un fichier exporté est aussi une
 sauvegarde, et se rouvre sur un autre appareil ; chiffré, comme l'est celui d'un appareil protégé, il y faut la passkey, le code de l'appareil qui l'a
 enregistré, ou la clé de son jeu (D107). C2, pour la passkey : des ordinateurs courants, et l'APK d'aujourd'hui,
-n'en ont pas qui convienne ; le code de secours y ouvre seul, et y confirme une approbation, à moins de s'y passer de protection. C6 : rien ne compte sur l'arrière-plan ; deux
+n'en ont pas qui convienne ; le code de secours y ouvre seul, comme partout où on le choisit d'emblée, et y confirme une approbation, à moins de s'y passer de protection. C6 : rien ne compte sur l'arrière-plan ; deux
 instances ne s'échangent en direct qu'ouvertes ensemble. C8 : des instances de versions différentes
 se rencontrent.
 
