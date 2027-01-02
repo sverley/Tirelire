@@ -1016,6 +1016,8 @@ Amendé le 30 décembre 2026 (#1018) : le filtre que proposent des lignes coché
 
 Amendé le 2 janvier 2027 (#1073) : quand aucun automatisme ne réunit les lignes cochées, leur panneau dit pourquoi. La case ne garde rien elle-même : elle montre l'automatisme à enregistrer — ce qu'il retient, les opérations présentes qu'il retient, ce qu'il posera —, et le bouton qui l'enregistre le dit.
 
+Amendé le 2 janvier 2027 (#1075) : la recherche sur le libellé est floue par défaut — chaque mot tapé se trouve dans le libellé de la banque, dans n'importe quel ordre, sans casse, accents, ponctuation ni blancs — ; une case la rend exacte, et le texte est alors une expression régulière. Les deux s'enregistrent comme une expression régulière, et la floue se relit comme le texte tapé. Un automatisme proposé est flou (porteur : « je veux une recherche floue par défaut, avec une coche qui active une recherche exacte basée sur les regex »).
+
 ### D37 · Dépôt du site par lftp, sans supprimer ce qui vit sur le serveur
 
 Le dépôt sur l'hébergement (D35) se fait avec `lftp` dans `apps/hebergement/deposer.sh`, appelé

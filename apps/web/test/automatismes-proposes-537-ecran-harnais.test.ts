@@ -96,8 +96,8 @@ describe('[niveau 2] #537 · l’écran « Automatismes »', () => {
     await presser(entree());
     await presser(bouton(propositions()[0]!, 'Modifier')!);
     expect(t(document.querySelector('main h1'))).toContain('Opérations');
-    expect(recherche('Libellé contient').value).toContain('SUPERMARCHE DU CENTRE');
-    expect(recherche('Expression régulière').checked).toBe(true);
+    expect(recherche('Libellé').value).toContain('SUPERMARCHE DU CENTRE');
+    expect(recherche('Recherche exacte').checked).toBe(false);
     expect(tous('form.edit select').map((s) => (s as HTMLSelectElement).value)).toContain('courses');
     expect(t(document.querySelector('main form.edit'))).toContain('les 14 opération(s) trouvée(s)');
     expect(projet().automations).toEqual([]);
@@ -110,7 +110,7 @@ describe('[niveau 2] #537 · l’écran « Automatismes »', () => {
     // L'écran ne s'en souvient pas à l'ouverture suivante.
     await allerA('Plan');
     await allerA('Opérations');
-    expect(recherche('Libellé contient').value).toBe('');
+    expect(recherche('Libellé').value).toBe('');
   });
 
   it('[niveau 2] point 9 : « Écarter » retire la proposition le temps de la session, sans rien enregistrer', async () => {

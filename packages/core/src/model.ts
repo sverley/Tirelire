@@ -953,7 +953,7 @@ export function adjustmentAnswerId(kind: AdjustmentKind, subject: Id | ISODate):
 /**
  * Sélection d'une règle ou d'une action groupée : tous les critères renseignés doivent être
  * remplis. `labelPattern` est une expression régulière insensible à la casse, éprouvée sur le
- * libellé, le libellé normalisé et le détail.
+ * libellé, le libellé normalisé et le détail ; une recherche floue s'y écrit aussi (`fuzzyPattern`, #1075).
  */
 export interface AutomationSelection {
   labelPattern?: string;

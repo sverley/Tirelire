@@ -32,7 +32,7 @@ async function ouvrir(l: Ledger): Promise<void> {
   store.close();
   await rendu();
   await allerA('Opérations');
-  const recherche = tous('main label').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!;
+  const recherche = tous('main label').find((x) => t(x).startsWith('Libellé'))!.querySelector('input')!;
   await saisir(recherche, 'DUPONT MOTIF: EAU');
   await presser(bouton(/^Actions sur/)!);
 }

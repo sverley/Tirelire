@@ -75,6 +75,9 @@
     type Patch,
     type PlannedFlow,
     searchSelection,
+    hasWordlessText,
+    readLabelSearch,
+    WORDLESS_TEXT,
     listedOperations,
     divisionLevel,
     draftAmounts,
@@ -125,13 +128,15 @@
 
   /**
    * Recherche = sélection d'un automatisme (D36, D39) : ces champs sont exactement ceux d'une
-   * `AutomationSelection`, et partent tels quels dans l'automatisme qu'on enregistre.
+   * `AutomationSelection`, et partent tels quels dans l'automatisme qu'on enregistre. `textes` : l'un ou l'autre (#1073), un
+   * seul à l'arrivée ; floue, la recherche y cherche des mots ; `exacte`, chacun est une expression régulière (#1075).
    */
-  let sel = $state({ labelPattern: '', regex: false, accountId: '', amountMin: '', amountMax: '', dateFrom: '', dateTo: '' });
+  const sansCritere = () => ({ textes: [''], exacte: false, accountId: '', amountMin: '', amountMax: '', dateFrom: '', dateTo: '' });
+  let sel = $state(sansCritere());
   let searchOpen = $state(true);
   /** Les autres critères (#838, point 5) : repliés à l'arrivée ; dès que l'un est rempli, ils se montrent, et aucun n'agit sans se voir. */
   let autresOuverts = $state(false);
-  const autresRemplis = $derived(sel.regex || [sel.accountId, sel.amountMin, sel.amountMax, sel.dateFrom, sel.dateTo].some(Boolean));
+  const autresRemplis = $derived([sel.accountId, sel.amountMin, sel.amountMax, sel.dateFrom, sel.dateTo].some(Boolean));
   const autresMontres = $derived(autresOuverts || autresRemplis);
   // Ils restent ouverts quand on les vide à la main : le champ ne se dérobe pas sous les doigts.
   $effect(() => {
@@ -395,7 +400,7 @@
 
   /** Les champs de recherche, convertis en sélection par le cœur (#527) ; l'écran n'en lit que les montants saisis en texte. */
   const selection = $derived<AutomationSelection>(
-    searchSelection({ ...sel, amountMin: inputToCents(sel.amountMin), amountMax: inputToCents(sel.amountMax) }),
+    searchSelection({ ...sel, labelPattern: sel.textes, regex: sel.exacte, amountMin: inputToCents(sel.amountMin), amountMax: inputToCents(sel.amountMax) }),
   );
 
   /** Ce que la recherche retourne, sous le filtre et la période : la liste du cœur (#527), où restent les opérations sur lesquelles on vient d'agir (#435). */
@@ -746,7 +751,7 @@
         criteresMasques = undefined;
         return;
       }
-      if (modification) criteresMasques ??= { ...sel };
+      if (modification) criteresMasques ??= $state.snapshot(sel);
       bulkOpen = false;
       panneauFlux = undefined;
       saved = '';
@@ -1110,7 +1115,8 @@
   /** La recherche remplie de la sélection d'un automatisme, telle quelle. */
   function remplirLaRecherche(s: AutomationSelection) {
     app.nonClassees = app.operationsDuGroupe = undefined;
-    sel = { labelPattern: s.labelPattern ?? '', regex: s.labelPattern !== undefined, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: s.dateFrom ?? '', dateTo: s.dateTo ?? '' };
+    const { texts, exact } = readLabelSearch(s.labelPattern);
+    sel = { textes: texts.length ? texts : [''], exacte: exact, accountId: s.accountId ?? '', amountMin: centsToInput(s.amountMin), amountMax: centsToInput(s.amountMax), dateFrom: s.dateFrom ?? '', dateTo: s.dateTo ?? '' };
   }
 
   /**
@@ -1217,8 +1223,16 @@
     app.go('automations');
   }
 
+  let champsDuLibelle = $state<HTMLElement>();
+  /** Un champ du libellé de plus ou de moins ; le clavier reste dans ces champs. */
+  async function changerLesTextes(textes: string[], champ: number) {
+    sel.textes = textes;
+    await tick();
+    champsDuLibelle?.querySelectorAll('input')[champ]?.focus();
+  }
+
   function resetSearch() {
-    sel = { labelPattern: '', regex: false, accountId: '', amountMin: '', amountMax: '', dateFrom: '', dateTo: '' };
+    sel = sansCritere();
     autresOuverts = false;
   }
 
@@ -1736,13 +1750,24 @@
     <span class="num">{searchOpen ? '▾' : '▸'}</span>
   </div>
   {#if searchOpen}
-    <div class="grid recherche-libelle">
-      <label class="f">Libellé contient
-        <input bind:value={sel.labelPattern} placeholder="SUPERMARCHE" />
-      </label>
+    <div class="recherche-libelle">
+      <div class="textes-du-libelle" bind:this={champsDuLibelle}>
+        {#each sel.textes as _, i}
+          <div class="texte-du-libelle">
+            <label class="f">{i ? 'ou' : 'Libellé'}
+              <input bind:value={sel.textes[i]} placeholder={i ? undefined : 'SUPERMARCHE'} aria-label={i ? `ou, texte ${i + 1} du libellé` : undefined} />
+            </label>
+            {#if sel.textes.length > 1}<button class="btn small" type="button" aria-label={`Retirer le texte ${i + 1}`} onclick={() => changerLesTextes(sel.textes.filter((_, j) => j !== i), Math.max(0, i - 1))}>Retirer</button>{/if}
+          </div>
+        {/each}
+      </div>
+      <div class="lecture-du-libelle">
+        <label class="f check"><input type="checkbox" bind:checked={sel.exacte} /> Recherche exacte (expression régulière)</label>
+        {#if !sel.exacte && sel.textes.some((x) => x.trim())}<button class="btn small" type="button" onclick={() => changerLesTextes([...sel.textes, ''], sel.textes.length)}>Ou un autre texte</button>{/if}
+      </div>
+      {#if hasWordlessText(selection.labelPattern)}<p class="sub sans-mot" role="status" style="margin:0">{WORDLESS_TEXT}</p>{/if}
     </div>
     <div class="grid" id="autres-criteres" hidden={!autresMontres} style:display={autresMontres ? null : 'none'}>
-      <label class="f check"><input type="checkbox" bind:checked={sel.regex} /> Expression régulière</label>
       <label class="f">Compte
         <select bind:value={sel.accountId}>
           <option value="">Tous</option>
@@ -1756,10 +1781,10 @@
     </div>
     <div class="actions recherche-gestes" style="margin:6px 0 0">
       {#if !autresRemplis}
-        <button class="btn small" type="button" aria-expanded={autresMontres} aria-controls="autres-criteres" onclick={() => (autresOuverts = !autresOuverts)}>Expression régulière, compte, montants, dates</button>
+        <button class="btn small" type="button" aria-expanded={autresMontres} aria-controls="autres-criteres" onclick={() => (autresOuverts = !autresOuverts)}>Compte, montants, dates</button>
       {/if}
       <!-- Rien à effacer à l'arrivée : la place va à la liste (#838, point 5). -->
-      {#if sel.labelPattern || autresRemplis}<button class="btn small" onclick={resetSearch}>Effacer</button>{/if}
+      {#if sel.exacte || sel.textes.length > 1 || sel.textes[0] || autresRemplis}<button class="btn small" onclick={resetSearch}>Effacer</button>{/if}
     </div>
     <div class="affichage">
       <div class="sub" style="margin-top:6px">Affichage seulement, jamais enregistré dans un automatisme :</div>

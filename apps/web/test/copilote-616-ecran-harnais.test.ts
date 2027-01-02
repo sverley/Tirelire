@@ -270,7 +270,7 @@ describe('[niveau 2] #616 · 14. les mots d’une proposition', () => {
     expect(dit('planned_flows', 'amount_tolerance', { abs: 500, pct: 10 })).toMatch(/^à 5,00\s€ près, à 10 % près$/);
     expect(dit('planned_flows', 'kept', { amount: 10000, parts: [{ tirelireId: 'x', amount: 10000 }] })).toMatch(/^oui, quand le budget demandait 100,00\s€ \(100,00\s€ pour « Nom »\)$/);
     expect(dit('automations', 'action', { categoryId: 'x', allocation: [{ tirelireId: 'y', share: { kind: 'variable' } }], state: 'lock' })).toBe('catégorie « Nom » ; parts : le reste, tirelire « Nom » ; état : verrouiller');
-    expect(dit('automations', 'selection', { labelPattern: 'EDF', amountMin: -5000 })).toMatch(/^libellé « EDF », montant d’au moins [-−]50,00\s€$/);
+    expect(dit('automations', 'selection', { labelPattern: 'EDF', amountMin: -5000 })).toMatch(/^le libellé contient exactement « EDF », montant d’au moins [-−]50,00\s€$/);
     expect(dit('import_profiles', 'columns', { date: 'Le', label: 'Quoi' })).toBe('date : « Le », libellé : « Quoi »');
     expect(dit('import_profiles', 'account_map', { '123': 'x' })).toBe('« 123 » : « Nom »');
     expect(dit('tirelires', 'rollover', [{ mode: 'none' }])).toBe('libéré en fin de période');

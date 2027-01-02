@@ -2,7 +2,7 @@
 // Harnais d'audit de #563 — la synthèse du Bilan, sa durée et la ligne « non classé », sans navigateur.
 // Tests du codeur, retenus et complétés : point 2 au niveau 1 (U5, I3), les autres au niveau 2.
 import { describe, expect, it } from 'vitest';
-import { alive, durationPeriods, emptyLedger, exampleLedger, formatCents, readBudgetComparison, readDurationTotals, reviewReplenishments, reviewRowShown, shortDate, type Duration, type Ledger, type Totals } from '@tirelire/core';
+import { alive, durationPeriods, emptyLedger, exampleLedger, formatCents, fuzzyPattern, readBudgetComparison, readDurationTotals, reviewReplenishments, reviewRowShown, shortDate, type Duration, type Ledger, type Totals } from '@tirelire/core';
 import { bancInvente, FIN, GRAINE } from '../../../packages/core/test/banc-invente';
 import { faireLesComptes } from '../../../packages/core/test/banc-invente-comptes';
 import { allerAuBilan, app, attendre, cliquerExactement, fixerLeJour, ouvrirLApplication, presser, rendu, saisir, t, tous } from './ecran';
@@ -252,7 +252,7 @@ describe('#563 · la synthèse du Bilan', () => {
     await presser(tous<HTMLButtonElement>('button.primary').find((b) => !!b.closest('main .actions') && !b.closest('form'))!);
     await cliquerExactement('Enregistrer l’automatisme');
     const [a] = app.ledger.automations;
-    expect(a?.selection).toEqual({ labelPattern: 'COURSES' });
+    expect(a?.selection).toEqual({ labelPattern: fuzzyPattern(['COURSES']) });
 
     const op = app.ledger.operations.find((o) => o.id === 'courses13')!;
     app.upsert('categories', { id: 'cat', name: 'Divers', nature: 'expense' });
