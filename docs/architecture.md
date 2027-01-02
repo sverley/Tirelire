@@ -77,6 +77,8 @@ son en-tête, et là seulement (D78).
   fichier, et la règle qui fait d'une opération de la banque une ligne de relevé. Dans l'APK, l'appel lui-même est fait par
   Android (`apps/web/src/lib/appelDeLaBanque.ts`). `banque-ouverture.ts` (#1011) : la lecture à l'ouverture de l'APK, s'il faut
   lire, ce qui s'importe sans aperçu et ce qui s'en dit, et où en est la lecture (`bankReadingState`, #1086) ; ce qu'elle garde est dans `banque-ouverture-etat.ts`.
+  `banque-attente.ts` (#1099) : les opérations en attente, gardées à côté du fichier ; `operations-en-attente.ts` : celles qui comptent
+  dans un solde prévu.
   `banque-journal.ts` (#1092) : la forme de ce que le service a répondu, sans rien de privé.
 - **Le copilote** · `copilote.ts` (D103) : la seule fonction qui parle au service que l'utilisateur
   renseigne.

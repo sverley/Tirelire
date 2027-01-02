@@ -4,12 +4,18 @@
 -->
 <script lang="ts">
   import { BANK_LOG_ABOUT, BANK_LOG_EMPTY, clearBankLog } from '@tirelire/core';
+  import { onMount } from 'svelte';
+  import { montrerLaCible } from './actions';
   import { copierTexte } from './consigneOrdre';
   import { app } from './state.svelte';
 
   const journal = $derived(app.banque.journal);
   let dit = $state('');
   let texte = $state<HTMLElement | undefined>(undefined);
+
+  /** « Voir le journal », depuis l'aperçu d'une lecture (#1099) : déplié, et à l'écran. */
+  let ouvert = $state(app.banque.prendreADeplier('journal'));
+  onMount(() => void (ouvert && montrerLaCible('data-journal-de-la-banque', '', 'summary')));
 
   async function copier() {
     if (await copierTexte(journal)) return void (dit = 'Journal copié.');
@@ -22,7 +28,7 @@
   }
 </script>
 
-<details data-journal-de-la-banque>
+<details data-journal-de-la-banque="" bind:open={ouvert}>
   <summary class="small">Journal des échanges avec Enable Banking</summary>
   <p class="small muted">{BANK_LOG_ABOUT}</p>
   {#if journal}

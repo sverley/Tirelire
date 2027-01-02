@@ -4,6 +4,7 @@
  * jeton, session ni code. Ce qui le lit et le décide est dans `banque-ouverture.ts` ; ici, `banque.ts` ôte ce qu'un geste
  * sur la banque périme.
  */
+import { oublierLAttente } from './banque-attente.js';
 import type { BankAccount, BankFailureReason, BankRefusal, BankName } from './banque.js';
 import type { ISODate, Id } from './model.js';
 import type { LedgerStore } from './store.js';
@@ -45,6 +46,8 @@ export interface CompteRendu {
   accountId: Id;
   /** Les opérations importées ; absent tant que la lecture d'un geste n'est pas importée. */
   imported?: number;
+  /** Les opérations en attente (#1099) ; absent de ce qui a été gardé avant. */
+  pending?: number;
   unreadable: number;
   /** Pourquoi elles sont illisibles, chaque raison une fois. */
   reasons: string[];
@@ -107,8 +110,10 @@ function changer(store: LedgerStore, faire: (e: EtatDeLOuverture) => EtatDeLOuve
 /** La lecture à l'ouverture est coupée : elle se redemande. */
 export const couperLOuverture = (store: LedgerStore): void => changer(store, ({ on: _on, ...e }) => e);
 
-const sans = (store: LedgerStore, vise: (c: CompteLie) => boolean): void =>
+const sans = (store: LedgerStore, vise: (c: Pick<CompteLie, 'bank' | 'key'>) => boolean): void => {
+  oublierLAttente(store, vise);
   changer(store, (e) => ({ ...e, read: e.read.filter((c) => !vise(c)), missed: e.missed.filter((c) => !vise(c)), gaps: e.gaps.filter((c) => !vise(c)), seen: (e.seen ?? []).filter((c) => !vise(c)) }));
+};
 
 /** Le lien de ce compte a changé, ou s'est refait : sa première lecture redevient un geste. */
 export const oublierLeCompte = (store: LedgerStore, bank: BankName, key: string): void => sans(store, (c) => c.key === key && memeBanque(c.bank, bank));

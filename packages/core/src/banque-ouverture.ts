@@ -104,8 +104,8 @@ export function noteBankReading(store: LedgerStore, outcomes: readonly BankAccou
   const accounts = outcomes.map((o): CompteRendu => {
     const qui = { bank: o.plan.bank, accountId: o.plan.accountId! };
     if ('failure' in o) return { ...qui, unreadable: 0, reasons: [], failure: pourquoi(o.failure) };
-    const { errors } = bankStatement([o.reading]).lecture;
-    return { ...qui, unreadable: errors.length, reasons: [...new Set(errors.map((x) => x.message))] };
+    const { lecture: { errors }, pending } = bankStatement([o.reading]);
+    return { ...qui, ...(pending.length ? { pending: pending.length } : {}), unreadable: errors.length, reasons: [...new Set(errors.map((x) => x.message))] };
   });
   const lus = outcomes.filter((o) => 'reading' in o).map((o) => ({ ...lie(o.plan), at: now }));
   const seen = [...(avant.seen ?? []).filter((c) => !lus.some((l) => l.key === c.key && memeBanque(l.bank, c.bank))), ...lus];
@@ -331,7 +331,7 @@ function direLaLecture(l: DerniereLecture, nom: (id: Id) => string): string[] {
           : a.imported === undefined
             ? 'lu, sans que rien en soit importé.'
             : `${nouvelles(a.imported)}.`;
-      return `${nom(a.accountId)} (${a.bank.name}) : ${donne}${a.unreadable ? ` ${illisible(a.unreadable, a.reasons)}` : ''}`;
+      return `${nom(a.accountId)} (${a.bank.name}) : ${donne}${a.pending ? ` ${nombre(a.pending, 'Une opération est en attente', 'opérations sont en attente')} à la banque.` : ''}${a.unreadable ? ` ${illisible(a.unreadable, a.reasons)}` : ''}`;
     }),
   ];
 }

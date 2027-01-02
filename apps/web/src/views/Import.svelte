@@ -12,6 +12,7 @@
     apercuImport,
     BANK_CARD_WARNING,
     bankFileAccounts,
+    bankNothingToImportText,
     accountColumnRead,
     canCreateAccount,
     CREATE_ACCOUNT,
@@ -256,6 +257,12 @@
     }
   }
 
+  /** L'aperçu se ferme ; la section « Lire la banque » reparaît, la date à choisir dépliée. Rien ne se lit de soi-même. */
+  function remonter() {
+    app.banque.aDeplier = 'date';
+    reset();
+  }
+
   function reset() {
     step = 'file';
     rows = [];
@@ -332,7 +339,7 @@
   {#if error}<div class="err">{error}</div>{/if}
   <h2>Lire la banque</h2>
   {#if !isNative}
-    <p class="muted small">L’application Android sait lire la banque. Ce qu’elle lit arrive ici par la synchronisation.</p>
+    <p class="muted small">L’application Android sait lire la banque. Ce qu’elle lit arrive ici par la synchronisation, une fois comptabilisé par la banque.</p>
   {:else}
     {#if app.banque.reglage?.accepted && app.banque.reglage.banks.length}
       <LireLaBanque />
@@ -467,8 +474,8 @@
 {#if step === 'preview' && prep}
   {#if banque}
     <h2>Ce que la banque a donné</h2>
-    <CeQueLaBanqueADonne lecture={banque} />
-    {#if !apercu?.operations.length}<p data-rien-de-nouveau>Rien de nouveau : tout ce que la banque a donné est déjà là. Rien n’est écrit.</p>{/if}
+    <CeQueLaBanqueADonne lecture={banque} {remonter} />
+    {#if !apercu?.operations.length}<p data-rien-de-nouveau>{bankNothingToImportText(banque.statement)}</p>{/if}
   {/if}
   <div class="stats">
     <div class="stat"><div class="v">{prep.counts.new}</div><div class="k">Nouvelles</div></div>
@@ -476,6 +483,7 @@
     <div class="stat"><div class="v">{prep.counts.probable}</div><div class="k">Doublons probables</div></div>
     <div class="stat" data-memes-operations><div class="v">{apercu?.resumed ?? 0}</div><div class="k">Même opération</div></div>
     <div class="stat"><div class="v">{prep.counts.unmapped}</div><div class="k">Opérations ignorées</div></div>
+    {#if banque}<div class="stat" data-en-attente-en-tout><div class="v">{banque.statement.pending.length}</div><div class="k">En attente</div></div>{/if}
   </div>
   {#if prep.accounts?.created.length || prep.accounts?.main || prep.accounts?.banked}
     <div class="card" data-comptes-a-creer>

@@ -24,6 +24,7 @@
  * fabriqué qui l'omet, à son ouverture. Les lignes d'un autre jeu se refusent toujours, avant toute
  * écriture : seule une instance vierge prend l'identité d'un autre jeu, par une invitation (#740).
  */
+import { withPendingReadings } from './banque-attente.js';
 import { LIEU } from '#lieu';
 import initSqlJs, { type Database, type SqlJsStatic } from 'sql.js';
 import { ledgerInReadingOrder } from './ordre-des-lignes.js';
@@ -487,7 +488,7 @@ export class LedgerStore {
     // Ce qui se recalcule ne se stocke pas (D58, D89) : le libellé normalisé se déduit du libellé.
     for (const op of ledger.operations) op.normalizedLabel = normalizeLabel(op.label);
     ledger.settings = this.readSettings();
-    return ledgerInReadingOrder(ledger);
+    return withPendingReadings(this, ledgerInReadingOrder(ledger));
   }
 
   private readTable(t: TableDef): Row[] {

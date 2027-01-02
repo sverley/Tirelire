@@ -72,6 +72,7 @@
     saisie: 'saisie',
     releve: 'relevé',
     ouverture: 'solde initial',
+    attente: 'en attente à la banque',
   };
   const avecTirelire = $derived(alive(app.ledger.tirelires).length > 0);
   const tirelireNom = $derived(new Map(app.ledger.tirelires.map((t) => [t.id, t.name])));
@@ -175,7 +176,7 @@
 <h3>Comptes</h3>
 <div class="card">
   <ListeDuBloc bloc={lu(chiffres.accounts)} noms={['compte', 'comptes']} texte={soldes(chiffres.accounts, ['compte', 'comptes'])} bind:ouvert={ouverts.comptes}
-    explication="Le solde au {shortDate(f.today)}, plus les opérations saisies et les opérations prévues par les flux enregistrés, jusqu’à la fin de la période. Un virement proposé mais pas enregistré ne compte pas. Une opération prévue se corrige ou se masque depuis le détail.">
+    explication="Le solde au {shortDate(f.today)}, plus les opérations saisies, les opérations prévues par les flux enregistrés et celles que la banque annonce, lues sur cet appareil, jusqu’à la fin de la période. Un virement proposé mais pas enregistré ne compte pas. Une opération prévue se corrige ou se masque depuis le détail.">
   {#each f.accounts as a (a.id)}
     {@const cle = `compte:${a.id}`}
     {@const courbe = situation.curves.find((c) => c.kind === 'account' && c.id === a.id)}

@@ -101,6 +101,10 @@ Chemins : `packages/core/src/balances.ts`, `packages/core/src/model.ts`, `packag
   dans « Où j'en suis » et dans le plan, à chaque période et quel que soit le report, le solde d'une tirelire « au » jour de lecture est celui
   de son livre, et ce solde plus les mouvements listés fait le solde prévu, au centime, une opération d'une période finie encore attendue comprise (D29, D88, #1050).
   Témoin rouge : « témoin rouge · une ligne dont le départ se retrouve sans ce que l’attendu change à la libération »
+- **Harnais** · `packages/core/test/attente-1099-harnais.test.ts` — « [niveau 1] I2 · #1099 · ce qui est en attente compte une fois et une seule dans le solde prévu, et jamais dans le réel » :
+  ce que la banque annonce va au non affecté prévu de son compte, pour son montant ; une opération importée, une saisie ou une occurrence prévue qui la dit déjà dans le même calcul
+  en écarte une seule par compte où elle compte — un virement, une sur chacun de ses deux comptes —, et rien de ce qui tombe après la fin du calcul n'en écarte ; ni un solde réel, ni une tirelire, ni ce que le budget demande n'en changent (D88, #1099).
+  Témoin rouge : « témoin rouge · une opération déjà importée qui compterait encore »
 - **À bâtir** · un même cas où un compte porte plusieurs tirelires et une tirelire se répartit sur
   plusieurs comptes (#38).
 
@@ -503,6 +507,14 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   ni un montant, une date ou un libellé d'opération, ni un texte du service, ni un secret n'entrent au journal des échanges ; il n'est ni dans le fichier,
   ni dans une sauvegarde, un paquet ou un budget JSON ; retirer toute la banque et « Tout effacer » l'emportent, même si une réponse arrive après (D109, #1092).
   Témoin rouge : « témoin rouge · une réponse gardée telle quelle au journal »
+- **Harnais** · `packages/core/test/attente-1099-harnais.test.ts` — « [niveau 0] I7 · #1099 · ce qui est en attente à la banque reste à côté du fichier, sur l’appareil qui a lu » :
+  une opération que la banque annonce sans l'avoir comptabilisée n'est ni dans le fichier, ni dans une sauvegarde, une invitation, un paquet, ce qui part au relais, un budget JSON
+  ou le journal des échanges ; l'autre appareil n'en a rien, et remplacer les données l'efface (D88, D109, #1099).
+  Témoin rouge : « témoin rouge · un budget JSON qui porterait ce qui est en attente »
+- **Harnais** · `apps/web/test/attente-1099-harnais.test.ts` — « [niveau 0] I7 · #1099 · ce que la banque annonce est chiffré sur l’appareil, n’est dans aucune sauvegarde, et s’en va avec le lien ou les données » :
+  dans l'APK protégé, elle se garde chiffrée comme le réglage de la banque, n'est pas dans la sauvegarde chiffrée une fois ouverte, ni dans un autre jeu de données ; d'autres données,
+  « Tout effacer », un autre lien ou « Tout retirer » n'en laissent rien (D107, D109, #1099).
+  Témoin rouge : « témoin rouge · la liste gardée en clair à côté »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 

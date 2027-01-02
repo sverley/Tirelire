@@ -37,7 +37,7 @@ describe('[niveau 0] I7 · #1004 · dans l’application, rien ne part vers la b
   it('2. une phrase, ni bouton ni mise en place, et rien ne part ; l’écran, s’il s’ouvrait, ne dirait pas plus', async () => {
     await ouvrir(false);
     await allerA('Import');
-    expect(ici()).toContain('L’application Android sait lire la banque. Ce qu’elle lit arrive ici par la synchronisation.');
+    expect(ici()).toContain('L’application Android sait lire la banque. Ce qu’elle lit arrive ici par la synchronisation, une fois comptabilisé par la banque.');
     expect(tous('main button').map(t).filter((x) => /banque|place/i.test(x))).toEqual([]);
     app.go('bank');
     await rendu();

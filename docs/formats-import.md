@@ -108,7 +108,12 @@ elle ne change plus**, sans quoi une instance relirait en double ce qu'une autre
   des accents ; sinon, il n'y en a pas.
 - **Ce qui s'ignore** : `entry_reference` et les autres identifiants du service, les soldes, et toute catégorie : aucune n'est
   suggérée. Rien ne marque l'opération comme venue de la banque.
-- **Ce qui s'écarte** : une opération dont le statut n'est pas `BOOK`, sans être une ligne illisible.
+- **Ce qui s'écarte** : une opération dont le statut n'est pas `BOOK`, sans être une ligne illisible. Rien n'en est importé :
+  - **en attente**, `PDNG`, `OTHR`, `HOLD` et `SCHD` : la banque l'annonce sans l'avoir comptabilisée. Sa date, son montant, son
+    sens et son libellé suivent la règle ci-dessus ; sans date lisible, elle est datée du jour de la lecture. Le solde prévu la
+    compte (D88) ;
+  - **laissée de côté**, tout le reste : annulée (`CNCL`), refusée (`RJCT`), d'un statut absent ou inconnu, ou en attente mais dont le
+    montant, le sens ou la devise ne se lit pas. L'aperçu dit combien, et pourquoi.
 - **Ce qui ne se lit pas** : une date absente, ou celle que la règle retient et qui n'existe pas au calendrier ; un montant qui
   n'est pas un nombre au centime ; un sens absent ; un montant dans une autre devise que l'euro. L'opération est comptée et dite
   comme une ligne illisible, avec sa raison ; les autres s'importent. Une date de comptabilisation illisible, quand la date se lit,
