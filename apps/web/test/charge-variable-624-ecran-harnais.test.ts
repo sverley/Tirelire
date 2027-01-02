@@ -79,6 +79,6 @@ describe('[niveau 2] #624 — les écrans', () => {
     await allerAuBilan('Ce qui a été dépensé');
     const lignes = tous('main .row').map(t);
     expect(lignes.filter((x) => x.includes('sur douze mois'))).toEqual([expect.stringMatching(/Électricité.*3 factures · prévu 720,00 € · 1 440,00 € déclarés par an.*760,00 € \(\+40,00 €\)/)]);
-    expect(lignes.filter((x) => x.includes('provisionné'))).toHaveLength(3);
+    expect(lignes.filter((x) => x.includes('· mis de côté '))).toHaveLength(3);
   });
 });

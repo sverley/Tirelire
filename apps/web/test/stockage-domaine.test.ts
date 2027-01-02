@@ -487,9 +487,19 @@ function sansRetour(date: string, relu: ReturnType<LedgerStore['load']>): Return
   return { ...l, plannedFlows: l.plannedFlows.filter((f) => f.id !== 'flow-tf') };
 }
 
+/** Les avertissements du plan ont changé de mots, et rien d'autre (#1077) : le plan gardé les dit comme aujourd'hui. */
+function auxMotsDeLEcran(plan: unknown): unknown {
+  return JSON.parse(
+    JSON.stringify(plan)
+      .replaceAll('toutes les dotations ;', 'toutes les mises de côté ;')
+      .replaceAll('La marge est sous la marge minimum que vous avez fixée.', 'Le reste disponible est sous le minimum à garder que vous avez fixé.')
+      .replaceAll('Les dotations dépassent ce que le compte principal contient : le non affecté est négatif.', 'Les mises de côté dépassent ce que le compte principal contient : ce qui reste hors tirelires est négatif.'),
+  );
+}
+
 function verifierMemePlan(store: LedgerStore): void {
   const avant = deplier(PLANS_AVANT) as Record<string, unknown>;
-  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(sansDotationTiers(date, sansDemandeSatisfaite(computePlan(sansRetour(date, store.load()), date))))), `le plan du ${date} a changé`).toEqual(plan);
+  for (const [date, plan] of Object.entries(avant)) expect(JSON.parse(JSON.stringify(sansDotationTiers(date, sansDemandeSatisfaite(computePlan(sansRetour(date, store.load()), date))))), `le plan du ${date} a changé`).toEqual(auxMotsDeLEcran(plan));
 }
 
 // ─────────────────────────────────────────────────────────────────────────────────────────────

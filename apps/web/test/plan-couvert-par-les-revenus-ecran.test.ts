@@ -24,8 +24,8 @@ import { JOUR, allerA, app, attendre, cliquer, cliquerExactement, ouvrirLApplica
 /** Un montant tel que l'écran l'écrit, espaces resserrés comme `t` les resserre. */
 const fmt = (c: number) => formatCents(c).replace(/[\s  ]+/g, ' ');
 const LECTURE = '2026-09-06';
-/** Ce que dit la phrase d'une période sans besoin : aucune tirelire n'y est dotée. */
-const AUCUNE_TIRELIRE_DOTEE = /aucune tirelire[^.]*dotée/i;
+/** Ce que dit la phrase d'une période sans besoin : aucune tirelire n'y demande rien. */
+const AUCUNE_TIRELIRE_DOTEE = /aucune tirelire[^.]*ne demande rien/i;
 
 /**
  * L'exemple, chaque besoin ouvert au plus tôt au premier jour de la période qui suit `jour`, et sans son lissage

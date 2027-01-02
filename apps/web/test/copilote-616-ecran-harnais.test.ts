@@ -287,13 +287,13 @@ describe('[niveau 2] #616 · 14. les mots d’une proposition', () => {
       ],
       app.ledger,
     );
-    expect(besoin).toMatchObject({ quoi: 'Besoin', nom: 'Vacances', sort: 'créée' });
+    expect(besoin).toMatchObject({ quoi: 'Objectif', nom: 'Vacances', sort: 'créée' });
     expect(besoin!.colonnes[0]).toEqual({ nom: 'Tirelire', avant: '(vide)', apres: '« Vacances »' });
     expect(tirelire!.nom).toBe('Vacances');
     const sansNom = app.ledger.needs.find((n) => !n.name)!;
     const instant = '2026-10-01T00:00:00.000Z';
     const ligne = (change: string, before: string | null, after: string | null) => direLaProposition([{ table: 'needs', id: sansNom.id, name: sansNom.id, change, columns: [{ column: 'deleted_at', before, after }] }], app.ledger)[0]!;
-    expect(ligne('deleted', null, instant)).toEqual({ quoi: 'Besoin', nom: nomsDuProjet(app.ledger)('tirelires', sansNom.tirelireId), sort: 'supprimée', colonnes: [] });
+    expect(ligne('deleted', null, instant)).toEqual({ quoi: 'Objectif', nom: nomsDuProjet(app.ledger)('tirelires', sansNom.tirelireId), sort: 'supprimée', colonnes: [] });
     expect(ligne('modified', instant, null).sort).toBe('rétablie');
     expect(ligne('created', null, instant).sort).toBe('créée, déjà supprimée');
   });

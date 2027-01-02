@@ -78,7 +78,7 @@ async function retirer(nom: string) {
 /** Les cartes de l'écran Comptes : leur nom, leurs pastilles, leur texte. */
 const cartes = () =>
   tous('main .card')
-    .filter((c) => c.querySelector('.pill'))
+    .filter((c) => t(c).includes('solde initial'))
     .map((c) => ({
       nom: (c.querySelector(':scope > .ligne-compte > input') as HTMLInputElement | null)?.value.trim() ?? t(c.querySelector('strong')),
       pastilles: tous('.pill', c).map(t),
@@ -140,13 +140,13 @@ describe('#417 · #211 — l’étape Comptes sur un projet vierge, sans navigat
   it('[niveau 2] #211 point 3 (table #417, comptes 4) — l’étape dit qu’un compte est tiers, avec le suivi de son solde à régler tel que l’exemple le dit, et qu’un compte est clos', () => {
     const par = (nom: string) => arrivee.find((l) => l.nom === nom)!;
     for (const nom of ['Carte enfants', 'Compte de Marie']) {
-      expect(par(nom).pastilles, nom).toContain('tiers');
+      expect(par(nom).detail, nom).toContain('Solde à régler avec le compte principal');
       expect(par(nom).detail, nom).toContain('10,00');
       expect(par(nom).detail, nom).toContain('dans les deux sens');
     }
     expect(par('Livret jeune').pastilles).toContain('clos');
     for (const nom of ['Livret A', 'Compte courant']) {
-      expect(par(nom).pastilles, nom).not.toContain('tiers');
+      expect(par(nom).detail, nom).not.toContain('Solde à régler avec le compte principal');
       expect(par(nom).pastilles, nom).not.toContain('clos');
     }
   });
@@ -244,7 +244,7 @@ describe('#417 · #211 — les raccourcis sur un projet existant, sans navigateu
     expect(await cliquer('+ Livret jeune')).toBe(true);
     const apres = lignes();
     expect(apres.map((l) => l.nom)).toEqual(['Compte courant', 'Livret A', 'Compte de Marie', 'Carte enfants', 'Livret jeune']);
-    expect(apres.find((l) => l.nom === 'Carte enfants')!.pastilles).toContain('tiers');
+    expect(apres.find((l) => l.nom === 'Carte enfants')!.detail).toContain('Solde à régler avec le compte principal');
     expect(apres.find((l) => l.nom === 'Livret jeune')!.pastilles).toContain('clos');
     expect(centimes(apres.find((l) => l.nom === 'Livret jeune')!.solde)).toBe(0);
     expect(raccourcis(), 'tous les comptes de l’exemple sont là : plus de raccourci').toEqual([]);
