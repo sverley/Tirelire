@@ -9,9 +9,10 @@
 import { fromBase64Url, toBase64Url, webCrypto } from './chiffrement.js';
 import { CLE_OUVERTURE, couperLOuverture, memeBanque, oublierLaBanque, oublierLeCompte, oublierLeRefusDeLaCle } from './banque-ouverture-etat.js';
 import { addDays, jourExistant, minDate } from './dates.js';
+import { newAccountRow } from './ecran-comptes.js';
 import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
 import { matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
-import { alive, foldName, type Cents, type ISODate, type Id, type Ledger } from './model.js';
+import { alive, foldName, type Account, type Cents, type ISODate, type Id, type Ledger } from './model.js';
 import type { OfxCompte, OfxLecture } from './ofx.js';
 import { sansLaCle, valeurSansSecrets } from './secret-masque.js';
 import type { InstanceState, LedgerStore } from './store.js';
@@ -20,7 +21,7 @@ import type { InstanceState, LedgerStore } from './store.js';
 export const BANK_SERVICE = 'https://api.enablebanking.com';
 
 /** Clé, dans l'état de l'instance, de ce qui concerne la banque. */
-const CLE_BANQUE = 'banque';
+export const BANK_SETTINGS_KEY = 'banque';
 
 /** Clé, dans l'état de l'instance, des empreintes des dernières adresses de retour servies (#1004) : jamais une adresse. */
 const CLE_RETOUR_SERVI = 'banque-retour';
@@ -46,6 +47,8 @@ export interface BankAccount {
   /** L'IBAN, ou le numéro que la banque donne. */
   number?: string;
   currency: string;
+  /** La banque le donne comme une carte ; absent aussi d'un accord donné avant que cela se garde (#1086). */
+  card?: true;
 }
 
 /** Une banque et son accord. */
@@ -81,18 +84,18 @@ export interface BankSettings {
 /** Ce qui est renseigné sur cette instance, secrets compris ; rien s'il n'y a rien. */
 export function readBanking(store: LedgerStore): BankSettings | undefined {
   try {
-    const lu = JSON.parse(store.getLocal(CLE_BANQUE) ?? 'null') as BankSettings | null;
+    const lu = JSON.parse(store.getLocal(BANK_SETTINGS_KEY) ?? 'null') as BankSettings | null;
     return lu && typeof lu.appId === 'string' && typeof lu.key === 'string' && typeof lu.redirectUrl === 'string' && Array.isArray(lu.banks) ? lu : undefined;
   } catch {
     return undefined;
   }
 }
 
-const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(CLE_BANQUE, JSON.stringify(s));
+const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(BANK_SETTINGS_KEY, JSON.stringify(s));
 
 /** L'état d'une instance sans rien de la banque : « Tout effacer » le retire aussi. */
 export function instanceWithoutBanking(instance: InstanceState): InstanceState {
-  const { [CLE_BANQUE]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, ...local } = instance.local ?? {};
+  const { [BANK_SETTINGS_KEY]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, ...local } = instance.local ?? {};
   return { ...instance, local };
 }
 
@@ -557,13 +560,13 @@ function compteDe(x: unknown): BankAccount | undefined {
   if (!key) return undefined;
   const number = texte(id?.['iban']) ?? texte(objet(id?.['other'])?.['identification']);
   const name = [...new Set([texte(c['name']), texte(c['details']) ?? texte(c['product'])])].filter(Boolean).join(' · ') || number || 'Compte sans nom';
-  return { key, ...(uid ? { uid } : {}), name, ...(number ? { number } : {}), currency: (texte(c['currency']) ?? 'EUR').toUpperCase() };
+  return { key, ...(uid ? { uid } : {}), name, ...(number ? { number } : {}), currency: (texte(c['currency']) ?? 'EUR').toUpperCase(), ...(c['cash_account_type'] === 'CARD' ? { card: true as const } : {}) };
 }
 
 /**
  * Finit la demande en cours avec l'adresse de retour : ouvre la session, garde l'accord et ses comptes à la place de
  * celui de cette banque, et lui seul. Chaque compte retrouve son lien ; un compte neuf en euros se rattache à celui de
- * Tirelire qui porte son numéro (D18). Lève `BankFailure`, sans rien changer ; de même, une erreur, si la demande ou
+ * Tirelire qui porte son numéro (D18), sauf une carte, que seul l'utilisateur rattache (#1086). Lève `BankFailure`, sans rien changer ; de même, une erreur, si la demande ou
  * l'accord de cette banque a été retiré ou remplacé pendant l'attente.
  */
 export async function openBankSession(store: LedgerStore, ledger: Ledger, address: string, sending: BankSending = {}): Promise<{ bank: Bank; replaced?: Bank }> {
@@ -589,7 +592,7 @@ export async function openBankSession(store: LedgerStore, ledger: Ledger, addres
   const replaced = deCetteBanque(ici);
   const links = { ...replaced?.links };
   for (const c of accounts) {
-    if (c.currency !== 'EUR' || !c.number || Object.hasOwn(links, c.key)) continue;
+    if (c.currency !== 'EUR' || c.card || !c.number || Object.hasOwn(links, c.key)) continue;
     const pris = new Set(Object.values(links));
     const trouve = matchAccountByNumber(alive(ledger.accounts).filter((a) => !pris.has(a.id)), c.number);
     if (trouve) links[c.key] = trouve.id;
@@ -632,6 +635,36 @@ export function linkBankAccount(store: LedgerStore, ledger: Ledger, bank: BankNa
   return undefined;
 }
 
+/** Ce qui se dit d'une carte avant de la rattacher. */
+export const BANK_CARD_WARNING =
+  'C’est une carte : ses achats peuvent déjà être dans votre compte courant, ou y venir en un seul débit. Rattachée elle aussi, elle les ferait compter deux fois.';
+
+/** Le compte de Tirelire qui porte déjà le numéro d'un compte de la banque (D18), s'il y en a un : il se propose, au lieu d'en créer un second. */
+export function bankAccountNamesake(ledger: Ledger, account: Pick<BankAccount, 'number'>): Account | undefined {
+  return account.number ? matchAccountByNumber(alive(ledger.accounts), account.number) : undefined;
+}
+
+/**
+ * Crée dans Tirelire le compte que la banque donne, avec son nom et son numéro, et l'y rattache : les deux, ou rien. Il
+ * naît comme à l'écran Comptes sans solde saisi : son solde est inconnu (#535) ; jamais un compte principal (D40). Refuse un
+ * compte déjà rattaché, et celui dont un compte de Tirelire porte déjà le numéro.
+ */
+export function createBankAccount(store: LedgerStore, ledger: Ledger, bank: BankName, key: string, id: Id): { ok: true; account: Account } | { ok: false; message: string } {
+  const b = readBanking(store)?.banks.find((x) => memeBanque(x, bank));
+  const compte = b?.accounts.find((c) => c.key === key);
+  const lie = b && alive(ledger.accounts).find((a) => a.id === b.links[key]);
+  if (lie) return { ok: false, message: `Ce compte est déjà rattaché à « ${lie.name} ».` };
+  const la = compte && bankAccountNamesake(ledger, compte);
+  if (la) return { ok: false, message: `« ${la.name} » porte déjà ce numéro : rattachez-lui ce compte, au lieu d’en créer un second.` };
+  const account = newAccountRow(id, { name: compte?.name ?? '', kind: 'courant', accountNumber: compte?.number });
+  return store.toutOuRien(() => {
+    const message = linkBankAccount(store, { ...ledger, accounts: [...ledger.accounts, account] }, bank, key, id);
+    if (message !== undefined) return { ok: false, message };
+    store.upsert('accounts', account);
+    return { ok: true, account };
+  });
+}
+
 // ── Lire ──────────────────────────────────────────────────────────────────────────────────────
 
 /** Les jours relus avant la dernière opération importée : une opération peut être comptabilisée après une plus récente. */
@@ -672,13 +705,14 @@ export function bankSkippedText(skipped: BankAccountSkipped, account: Pick<BankA
 /**
  * Chaque compte de chaque banque, avec ce que la lecture en demandera : depuis dix jours avant la dernière opération
  * importée du compte, sinon depuis la date de son solde initial, sinon tout. `since` ne fait que remonter plus loin.
+ * `only` : cette banque seule, ou ce seul compte d'elle.
  */
-export function bankReadingPlan(store: LedgerStore, ledger: Ledger, today: ISODate, now: number, since?: ISODate): BankAccountPlan[] {
+export function bankReadingPlan(store: LedgerStore, ledger: Ledger, today: ISODate, now: number, since?: ISODate, only?: { bank: BankName; key?: string | undefined }): BankAccountPlan[] {
   const derniere = new Map<Id, ISODate>();
   for (const o of alive(ledger.operations)) if (o.origin === 'imported' && o.date > (derniere.get(o.accountId) ?? '')) derniere.set(o.accountId, o.date);
   const comptes = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
-  return (readBanking(store)?.banks ?? []).flatMap((b) =>
-    b.accounts.map((account): BankAccountPlan => {
+  return (readBanking(store)?.banks ?? []).filter((b) => !only || memeBanque(b, only.bank)).flatMap((b) =>
+    b.accounts.filter((c) => only?.key === undefined || c.key === only.key).map((account): BankAccountPlan => {
       const plan = { bank: { name: b.name, country: b.country }, account };
       if (account.currency !== 'EUR') return { ...plan, skipped: 'currency' };
       const lien = b.links[account.key];
@@ -735,6 +769,8 @@ export interface BankAccountReading {
   name: string;
   number?: string;
   currency: string;
+  /** Une carte : elle ne se range d'elle-même dans aucun compte. */
+  card?: true;
   /** Le premier jour demandé ; absent : tout ce que la banque donne. */
   from?: ISODate;
   /** La banque a refusé de remonter jusqu'à `from`, et a donné ce qu'elle garde au plus loin. */
@@ -805,9 +841,9 @@ export async function readBankAccounts(store: LedgerStore, plans: readonly BankA
         shortened = true;
         return toutesLesPages(joindre, account.uid!, from, true);
       });
-      const { key, name, number, currency } = account;
+      const { key, name, number, currency, card } = account;
       const transactions = (valeurSansSecrets(pages, secrets) as unknown[]).map(garderDe);
-      outcomes.push({ plan, reading: { bank, key, name, ...(number ? { number } : {}), currency, ...(from ? { from } : {}), ...(shortened ? { shortened: true as const } : {}), transactions } });
+      outcomes.push({ plan, reading: { bank, key, name, ...(number ? { number } : {}), currency, ...(card ? { card } : {}), ...(from ? { from } : {}), ...(shortened ? { shortened: true as const } : {}), transactions } });
     } catch (err) {
       if (!(err instanceof BankFailure)) throw err;
       outcomes.push({ plan, failure: err });
@@ -915,7 +951,7 @@ export function bankStatement(accounts: BankAccountReading[]): BankStatement {
   let line = 0;
   let notBooked = 0;
   for (const a of accounts) {
-    const compte: OfxCompte = { numero: a.key, devise: a.currency, euro: a.currency === 'EUR', carte: false, operations: 0 };
+    const compte: OfxCompte = { numero: a.key, devise: a.currency, euro: a.currency === 'EUR', carte: !!a.card, operations: 0 };
     if (!lecture.comptes.some((c) => c.numero === a.key)) lecture.comptes.push(compte);
     for (const t of a.transactions) {
       line++;
@@ -947,7 +983,7 @@ export function readBankFile(octets: Uint8Array): BankStatement | undefined {
   return bankStatement(lu!.accounts!);
 }
 
-/** Le compte de Tirelire de chaque compte d'une lecture : son lien, sinon celui qui porte son numéro (D18), sinon aucun. Rien ne se mémorise sur un compte. */
+/** Le compte de Tirelire de chaque compte d'une lecture : son lien, sinon, hors une carte, celui qui porte son numéro (D18), sinon aucun. Rien ne se mémorise sur un compte. */
 export function bankFileAccounts(store: LedgerStore, ledger: Ledger, accounts: readonly BankAccountReading[]): Record<string, Id> {
   const vivants = alive(ledger.accounts);
   const banks = readBanking(store)?.banks ?? [];
@@ -956,7 +992,7 @@ export function bankFileAccounts(store: LedgerStore, ledger: Ledger, accounts: r
     if (a.currency !== 'EUR') continue;
     const lien = banks.find((b) => memeBanque(b, a.bank ?? { name: '', country: '' }) && Object.hasOwn(b.links, a.key))?.links[a.key];
     const pris = new Set(Object.values(out));
-    const id = lien ?? (a.number && normalizeAccountNumber(a.number) ? matchAccountByNumber(vivants.filter((v) => !pris.has(v.id)), a.number)?.id : undefined) ?? '';
+    const id = lien ?? (!a.card && a.number && normalizeAccountNumber(a.number) ? matchAccountByNumber(vivants.filter((v) => !pris.has(v.id)), a.number)?.id : undefined) ?? '';
     out[a.key] = vivants.some((v) => v.id === id) ? id : '';
   }
   return out;
@@ -992,7 +1028,7 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
     const demandeVisee = !!request && request.state === s.request?.state && (bank === 'all' || memeBanque(request, bank));
     const memeApplication = ici.appId === s.appId && ici.key === s.key && ici.redirectUrl === s.redirectUrl;
     if (bank === 'all' && memeApplication && !banks.length && (!request || demandeVisee)) {
-      store.setLocal(CLE_BANQUE, undefined);
+      store.setLocal(BANK_SETTINGS_KEY, undefined);
       store.setLocal(CLE_RETOUR_SERVI, undefined);
       store.setLocal(CLE_OUVERTURE, undefined);
     } else garder(store, { ...reste, ...(request && !demandeVisee ? { request } : {}), banks });

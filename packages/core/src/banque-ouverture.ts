@@ -9,7 +9,7 @@ import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 import {
   bankAccessEnded, bankAccessEndsSoon, bankAccountRead, bankFailureText, bankFileAccounts, bankReadingPlan, bankStatement, readBanking,
-  type BankAccountOutcome, type BankAccountPlan, type BankAccountReading, type BankRefusal, type BankFailureReason, type BankStatement,
+  type BankAccountOutcome, type BankAccountPlan, type BankAccountReading, type BankRefusal, type BankFailureReason, type BankStatement, type BankName,
 } from './banque.js';
 import {
   couperLOuverture, garderLOuverture, lireLOuverture, memeBanque,
@@ -107,7 +107,9 @@ export function noteBankReading(store: LedgerStore, outcomes: readonly BankAccou
     const { errors } = bankStatement([o.reading]).lecture;
     return { ...qui, unreadable: errors.length, reasons: [...new Set(errors.map((x) => x.message))] };
   });
-  garderLOuverture(store, { ...avant, missed, answeredAt: now, last: { at: now, ...(opening ? { opening: true as const } : {}), accounts } });
+  const lus = outcomes.filter((o) => 'reading' in o).map((o) => ({ ...lie(o.plan), at: now }));
+  const seen = [...(avant.seen ?? []).filter((c) => !lus.some((l) => l.key === c.key && memeBanque(l.bank, c.bank))), ...lus];
+  garderLOuverture(store, { ...avant, missed, seen, answeredAt: now, last: { at: now, ...(opening ? { opening: true as const } : {}), accounts } });
 }
 
 const pourquoi = ({ reason, service, refusal }: { reason: BankFailureReason; service?: string | undefined; refusal?: BankRefusal | undefined }) => ({ reason, ...(service ? { service } : {}), ...(refusal ? { refusal } : {}) });
@@ -267,6 +269,54 @@ export function bankOpeningView(store: LedgerStore, ledger: Ledger, today: ISODa
     ...(on ? { next: prochaine > now ? `Tirelire pourra relire la banque de lui-même si vous l’ouvrez après le ${quand(Math.min(prochaine, now + ENTRE_DEUX_LECTURES))}.` : 'Tirelire pourra relire la banque de lui-même à sa prochaine ouverture.' } : {}),
     ...(e.arrived ? { arrived: direLArrivee(e.arrived, ledger, nom) } : {}),
     attention: on ? attention(store, ledger, e, plans, nom, now) : [],
+  };
+}
+
+/** Où en est la lecture de la banque. */
+export interface BankReadingState {
+  /** `notLinked` : aucun compte rattaché ; `never` : aucun lu encore ; `unreadable` : aucun ne peut l'être. */
+  state: 'notLinked' | 'never' | 'reading' | 'read' | 'ended' | 'unreadable';
+  /** Ce qui s'en dit : une phrase, et le geste à faire s'il y en a un. */
+  text: string;
+  /** Le geste qui précède toute lecture, et la banque où il se fait : rattacher un compte, ou renouveler l'accord. */
+  action?: { kind: 'link' | 'renew'; bank: BankName };
+}
+
+/** Où en est la lecture de la banque, et ce qu'il y a à faire (#1086) ; rien tant qu'aucune banque n'a donné son accord. `reading` : elle se lit en ce moment, sur un geste ou à l'ouverture. */
+export function bankReadingState(store: LedgerStore, ledger: Ledger, today: ISODate, now: number, reading?: 'gesture' | 'opening'): BankReadingState | undefined {
+  const s = readBanking(store);
+  if (!s?.banks.length) return undefined;
+  if (reading) return { state: 'reading', text: reading === 'gesture' ? 'Lecture de la banque en cours… Elle peut prendre une minute ou deux.' : 'Tirelire lit la banque en ce moment. Vous pouvez continuer à vous en servir.' };
+  const plans = bankReadingPlan(store, ledger, today, now);
+  const lies = plans.filter((p) => p.accountId);
+  const finies = s.banks.filter((b) => bankAccessEnded(b, now));
+  const concernees = lies.length ? s.banks.filter((b) => lies.some((p) => memeBanque(p.bank, b))) : s.banks;
+  const aRenouveler = concernees.filter((b) => finies.includes(b));
+  if (aRenouveler.length === concernees.length) {
+    const { name, country } = aRenouveler[0]!;
+    const un = aRenouveler.length === 1;
+    return { state: 'ended', text: `${un ? 'L’accord donné à' : 'Les accords donnés à'} ${aRenouveler.map((b) => b.name).join(', ')} ${un ? 'est fini' : 'sont finis'} : rien ne se lit plus. Renouvelez-${un ? 'le' : 'les'} ; les comptes rattachés le restent.`, action: { kind: 'renew', bank: { name, country } } };
+  }
+  if (!lies.length) {
+    const ou = plans.find((p) => p.skipped !== 'currency' && !finies.some((b) => memeBanque(b, p.bank)));
+    if (!ou) return { state: 'unreadable', text: 'Rien ne peut être lu : aucun compte que votre accord ouvre n’est en euros, et seuls ceux-là s’importent.' };
+    return { state: 'notLinked', text: 'Rien n’est lu pour l’instant : choisissez à quel compte de Tirelire correspond au moins un compte de la banque.', action: { kind: 'link', bank: ou.bank } };
+  }
+  const lisibles = lies.filter((p) => !p.skipped);
+  if (!lisibles.length) return { state: 'unreadable', text: 'Rien ne peut être lu : la banque ne laisse pas lire les opérations des comptes rattachés.' };
+  const e = lireLOuverture(store);
+  // Ce qui a été gardé avant que chaque compte ait son heure : celle de la dernière lecture, s'il y a été lu.
+  const avant = (p: BankAccountPlan) => (e.seen || !e.last?.accounts.some((a) => !a.failure && a.accountId === p.accountId && memeBanque(a.bank, p.bank)) ? [] : [e.last.at]);
+  const heures = lies.flatMap((p) => e.seen?.find((c) => memeCompte(c, p))?.at ?? avant(p));
+  if (!heures.length && !lies.some((p) => dejaLu(e, p))) return { state: 'never', text: 'Rien n’est encore lu : la première lecture se fait par « Lire la banque ».' };
+  const lue = `La banque a ${heures.length ? 'été lue pour la dernière fois' : 'déjà été lue'}${heures.length ? ` le ${quand(Math.max(...heures))}` : ''}`;
+  const seule = !!e.on && !!s.accepted && lisibles.some((p) => dejaLu(e, p));
+  if (!seule) return { state: 'read', text: `${lue} ; la lecture suivante attend un geste : « Lire la banque ».` };
+  const prochaine = pasAvant(e);
+  const attendent = lisibles.filter((p) => !dejaLu(e, p)).map((p) => ledger.accounts.find((a) => a.id === p.accountId)!.name);
+  return {
+    state: 'read',
+    text: `${lue} ; la lecture suivante se fera d’elle-même ${prochaine > now ? `si vous ouvrez Tirelire après le ${quand(Math.min(prochaine, now + ENTRE_DEUX_LECTURES))}` : 'à la prochaine ouverture de Tirelire'}${attendent.length ? `, sauf celle de ${attendent.join(', ')}, qui attend un premier geste` : ''}.`,
   };
 }
 

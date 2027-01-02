@@ -72,6 +72,17 @@ export function cushionRefusal(c: Cents): string {
   return c < 0 ? 'La marge minimum ne peut pas être négative.' : '';
 }
 
+/** Un compte neuf : son nom, son genre, son numéro et son solde initial, s'ils sont donnés. Sans solde, il n'a ni montant ni date (#535). */
+export function newAccountRow(id: Id, s: { name: string; kind: Exclude<AccountKind, 'principal'>; accountNumber?: string | undefined; opening?: { balance: Cents; date: ISODate } | undefined }): Account {
+  return {
+    id,
+    name: s.name,
+    kind: s.kind,
+    ...(s.accountNumber ? { accountNumber: s.accountNumber } : {}),
+    ...(s.opening ? { openingBalance: s.opening.balance, openingDate: s.opening.date } : {}),
+  };
+}
+
 export class AccountsSection {
   readonly #d: AccountsTarget;
   constructor(destination: AccountsTarget) {
@@ -156,12 +167,7 @@ export class AccountsSection {
     const kind = this.typeSaisi(s.kind);
     const balance = s.balance;
     if (ligne && balance !== undefined && recopieCompte({ name, kind, balance }, ligne)) return this.appliquer(ligne.ligne), added(true);
-    this.#d.upsert('accounts', {
-      id: this.#d.newId(),
-      name,
-      kind,
-      ...(balance !== undefined ? { openingBalance: balance, openingDate: this.#d.periodStart() } : {}),
-    } satisfies Account);
+    this.#d.upsert('accounts', newAccountRow(this.#d.newId(), { name, kind, opening: balance !== undefined ? { balance, date: this.#d.periodStart() } : undefined }));
     return added(false);
   }
 

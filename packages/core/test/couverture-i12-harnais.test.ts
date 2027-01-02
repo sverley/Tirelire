@@ -28,7 +28,7 @@ const PROTECTION_DE_L_APPAREIL = [
 const FICHIER_CHIFFRE = ['datasetFileKeys', 'sealFile'];
 const ENTREE_PAR_PASSKEY = ['addPasskey', 'enterByPasskey', 'findByPasskey', 'keyringStatus', 'updateKeyring'];
 const BANQUE_A_L_OUVERTURE = [
-  'acceptBankOpening', 'bankOpeningPlan', 'bankOpeningView', 'dismissBankArrivals', 'importBankOpening', 'noteBankImported', 'noteBankOpeningFailure', 'noteBankReading', 'noteBankReadingStart', 'stopBankOpening',
+  'acceptBankOpening', 'bankOpeningPlan', 'bankOpeningView', 'dismissBankArrivals', 'importBankOpening', 'noteBankImported', 'noteBankOpeningFailure', 'noteBankReadingStart', 'stopBankOpening',
 ];
 const FONCTIONS_DE_L_EXCEPTION = [...SYNCHRONISATION_DIRECTE, ...PROTECTION_DE_L_APPAREIL, ...FICHIER_CHIFFRE, ...ENTREE_PAR_PASSKEY, ...BANQUE_A_L_OUVERTURE];
 

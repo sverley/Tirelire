@@ -80,6 +80,8 @@ export interface EtatDeLOuverture {
   /** Elle a échoué sans réponse ; sinon, elle a été interrompue. */
   unreachable?: true;
   last?: DerniereLecture;
+  /** Quand chaque compte a été lu en entier pour la dernière fois, sur un geste ou à l'ouverture ; absent de ce qui a été gardé avant #1086. */
+  seen?: Array<CompteLie & { at: number }>;
   missed: CompteManque[];
   gaps: CompteTroue[];
   arrived?: Arrivee;
@@ -106,7 +108,7 @@ function changer(store: LedgerStore, faire: (e: EtatDeLOuverture) => EtatDeLOuve
 export const couperLOuverture = (store: LedgerStore): void => changer(store, ({ on: _on, ...e }) => e);
 
 const sans = (store: LedgerStore, vise: (c: CompteLie) => boolean): void =>
-  changer(store, (e) => ({ ...e, read: e.read.filter((c) => !vise(c)), missed: e.missed.filter((c) => !vise(c)), gaps: e.gaps.filter((c) => !vise(c)) }));
+  changer(store, (e) => ({ ...e, read: e.read.filter((c) => !vise(c)), missed: e.missed.filter((c) => !vise(c)), gaps: e.gaps.filter((c) => !vise(c)), seen: (e.seen ?? []).filter((c) => !vise(c)) }));
 
 /** Le lien de ce compte a changé, ou s'est refait : sa première lecture redevient un geste. */
 export const oublierLeCompte = (store: LedgerStore, bank: BankName, key: string): void => sans(store, (c) => c.key === key && memeBanque(c.bank, bank));

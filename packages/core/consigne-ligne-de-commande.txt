@@ -331,8 +331,10 @@ passer, et se propose d'abord à qui n'a rien renseigné.
 
 1. `renseigner-banque`, avec `--fichier-cle` et `--adresse-retour`. Dis-lui que le `.pem` peut ensuite être supprimé.
 2. `banques`, puis `demander-accord` et `terminer-accord`. Un accord fini se renouvelle de même.
-3. `banque` montre les comptes ; demande-lui à quel compte de Tirelire rattacher chacun, et fais-le par `rattacher-compte`.
-4. `lire-banque` écrit ce qu'elle lit dans un fichier, en clair ; `importer --releve` le prend ensuite comme un relevé, avec la
+3. `banque` montre les comptes, et où en est la lecture ; demande-lui à quel compte de Tirelire rattacher chacun, et fais-le
+   par `rattacher-compte`. Pour un compte que Tirelire n'a pas, `creer-compte-banque` le crée et le rattache. Une carte
+   (« card ») porte un avertissement : redis-le-lui avant de la rattacher.
+4. `lire-banque`, pour tous les comptes rattachés ou, avec `--banque` et `--compte-banque`, pour un seul, écrit ce qu'elle lit dans un fichier, en clair ; `importer --releve` le prend ensuite comme un relevé, avec la
    même proposition à montrer et les mêmes doublons probables. Dis-lui que ce fichier peut ensuite être supprimé.
 5. `retirer-banque`, seulement s'il le demande.
 
