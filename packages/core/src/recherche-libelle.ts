@@ -21,7 +21,10 @@ const wordsOf = (text: string): string[] => text.normalize('NFC').match(/[\p{L}\
 function letter(c: string): string {
   const low = c.toLowerCase();
   const same = ACCENTED.find((letters) => letters.includes(low));
-  return same ? `[${c}${same.replace(low, '')}]` : c;
+  if (same) return `[${c}${same.replace(low, '')}]`;
+  // Hors de la liste, la lettre de base : celle que le libellé normalisé garde, l'accent retiré (`normalizeLabel`).
+  const base = c.normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  return base !== c && [...base].length === 1 ? `[${c}${base}]` : c;
 }
 
 /** Un mot de trois caractères ou plus se trouve aussi dans un mot du libellé ; un plus court n'en reconnaît que le début. */

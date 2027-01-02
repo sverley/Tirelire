@@ -26,6 +26,8 @@ describe('[niveau 2] #1075 · la recherche floue', () => {
     ['garage dupuis', 'GARAGE DUPOND', false],
     // Un mot que le libellé normalisé retire, avec un accent qu'il est seul à ôter.
     ['cafe 12', 'Café du port 12/03/26', true],
+    // Une lettre accentuée hors de la liste ne compte pas non plus.
+    ['škoda', 'GARAGE SKODA', true],
     // Une lettre accentuée ne finit pas un mot.
     ['ation a', 'Création Léa', false],
     ['bar * (.)', 'LE BARATIN', true],
