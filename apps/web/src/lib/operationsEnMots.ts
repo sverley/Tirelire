@@ -34,6 +34,9 @@ export const vosClassements = (n: number): string => (n === 1 ? 'une opération 
 export const neFaitQueNommer = ({ categoryId, tirelireId, allocation, oneOff, userLabel }: AutomationAction): boolean =>
   userLabel !== undefined && !categoryId && !tirelireId && !allocation && oneOff === undefined;
 
+/** Ce que le bouton d'un geste ajoute à son nom quand il enregistre l'automatisme montré (#1073, point 9). */
+export const etEnregistrer = ' et enregistrer l’automatisme';
+
 /** L'automatisme qu'un geste vient d'enregistrer, et les autres opérations qu'il a changées (#990, point 4). */
 export const automatismeDit = (says: string, autres: number, nomme = false): string =>
   `Automatisme enregistré : ${says}.${autres ? ` Il a ${nomme ? 'nommé' : 'classé'} ${autres} autre${autres > 1 ? 's opérations' : ' opération'}.` : ''}`;

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
   import { app } from '../lib/state.svelte';
+  import AutomatismeAEnregistrer from '../lib/AutomatismeAEnregistrer.svelte';
   import { automatismesProposes } from '../lib/automatismesProposes.svelte';
   import { money, shortDate, centsToInput, inputToCents } from '../lib/format';
   import { supprimerOperations } from '../lib/suppression';
@@ -17,7 +18,7 @@
   import PanneauPlusieurs from '../lib/PanneauPlusieurs.svelte';
   import Renommer from '../lib/Renommer.svelte';
   import { GestesGroupes } from '../lib/gestesGroupes.svelte';
-  import { automatismeDit, changementDit, neFaitQueNommer, stateLabel, vosClassements } from '../lib/operationsEnMots';
+  import { automatismeDit, changementDit, etEnregistrer, neFaitQueNommer, stateLabel, vosClassements } from '../lib/operationsEnMots';
   import { amarrer, montrerHorsDuPanneau } from '../lib/panneauFixe';
   import { texteSaisie } from '../lib/saisieLue';
   import {
@@ -95,6 +96,7 @@
     entryReading,
     readBilanOpening,
     readSimilarGroups,
+    readGatheringAutomation,
     readSimilarTo,
     readOperationChoices,
     shownLabel,
@@ -593,10 +595,19 @@
   /** Ce que l'automatisme gardé posera, dans les mots du cœur (point 5) ; rien tant qu'il n'est pas gardé. */
   const effetGarde = $derived(propositionSemblables?.ok ? propositionSemblables.automation?.effect : undefined);
 
-  /** Le bouton du geste : le nombre d'opérations que sa proposition change. */
+  /** Les opérations présentes que l'automatisme du groupe retient (#1073, point 8) ; lues au cœur quand elles se montrent. */
+  const retenues = $derived.by(() => {
+    if (!editingId || !demandeSemblables?.withAutomation) return [];
+    const lue = readGatheringAutomation(app.ledger, [editingId]);
+    return lue.ok && lue.automation ? lue.retained : [];
+  });
+
+  /** Le bouton du geste : le nombre d'opérations que sa proposition change, et l'automatisme qu'il enregistre (#1073, points 9 et 10). */
   const classerDit = $derived.by(() => {
-    const n = propositionSemblables?.ok ? propositionSemblables.classified.length : (demandeSemblables?.restantes ?? 0);
-    return n === 1 ? `${verbe} l’opération` : `${verbe} les ${n} opérations`;
+    const d = demandeSemblables;
+    if (d?.withAutomation && !d.restantes) return 'Enregistrer l’automatisme';
+    const n = propositionSemblables?.ok ? propositionSemblables.classified.length : (d?.restantes ?? 0);
+    return `${n === 1 ? `${verbe} l’opération` : `${verbe} les ${n} opérations`}${d?.withAutomation ? etEnregistrer : ''}`;
   });
 
   /** Le geste écrit la proposition montrée, ou rien (#989, point 4). */
@@ -1370,15 +1381,18 @@
   </div>
 {/snippet}
 
-{#snippet phraseDeLAutomatisme(says: string)}
-  <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{says}</p>
-  {#if effetGarde}<p class="small effet-automatisme" style="margin:0;overflow-wrap:anywhere">{effetGarde}</p>{/if}
+{#snippet automatismeMontre(says: string)}
+  <AutomatismeAEnregistrer {says} effect={effetGarde} {retenues} />
 {/snippet}
 
 {#snippet caseDeLAutomatisme(says: string)}
   <div>
     <label class="f check"><input type="checkbox" bind:checked={choixSemblables.automatisme} onchange={() => (refusSemblables = '')} /> {verbe} de même les prochaines opérations semblables</label>
-    {@render phraseDeLAutomatisme(says)}
+    {#if choixSemblables.automatisme}
+      {@render automatismeMontre(says)}
+    {:else}
+      <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{says}</p>
+    {/if}
   </div>
 {/snippet}
 
@@ -1641,10 +1655,10 @@
           {@render operationsDuGeste(semblables.operations)}
           {#if semblables.automation}{@render caseDeLAutomatisme(semblables.automation.says)}{/if}
         {:else if semblables.automation}
-          {@render phraseDeLAutomatisme(semblables.automation.says)}
+          {@render automatismeMontre(semblables.automation.says)}
         {/if}
         {@render autresEtRefus()}
-        <button class="btn primary" type="button" disabled={!propositionSemblables?.ok} onclick={classerSemblables}>{semblables.count ? classerDit : `${verbe} de même les prochaines opérations semblables`}</button>
+        <button class="btn primary" type="button" disabled={!propositionSemblables?.ok} onclick={classerSemblables}>{classerDit}</button>
       </div>
     {/if}
     {#if error}<div class="err">{error}</div>{/if}

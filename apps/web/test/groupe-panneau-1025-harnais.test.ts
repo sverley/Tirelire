@@ -239,7 +239,7 @@ describe('[niveau 2] #1025 · 4, 5 et 6. le geste, et son automatisme', () => {
           expect(laCase()!.checked).toBe(false);
           await presser(laCase()!);
         }
-        expect(t(appliquer())).toBe('Appliquer à 2 opérations');
+        expect(t(appliquer())).toBe(`Appliquer à 2 opérations${garder ? ' et enregistrer l’automatisme' : ''}`);
         gestes += 1;
         await presser(appliquer());
         expect(gestes).toBe(2 + Number(autre) + Number(garder));

@@ -176,9 +176,9 @@ export interface GroupAutomation {
 
 type Gathered = { ok: true; automation: GroupAutomation; selected: Operation[] } | { ok: false; refusal: GatheringRefusal | 'notPlain' };
 
-/** L'automatisme qui retient chacune de `founders`, dit en clair ; `uni` : le grand livre uni (#577). */
-export function gatheringAutomation(uni: Ledger, founders: Operation[]): Gathered {
-  const g = gatheringSelection(uni, founders);
+/** L'automatisme qui retient chacune des opérations de `groups`, dit en clair ; `uni` : le grand livre uni (#577). */
+export function gatheringAutomation(uni: Ledger, groups: Operation[][]): Gathered {
+  const g = gatheringSelection(uni, groups);
   if (!('selection' in g)) return { ok: false, refusal: g.refusal };
   const read = selectionEnClair(g.selection, uni.accounts);
   // Un motif qui ne se dit pas en clair ne se propose pas.
@@ -187,24 +187,28 @@ export function gatheringAutomation(uni: Ledger, founders: Operation[]): Gathere
 
 /** Pourquoi aucun automatisme ne réunit les opérations désignées. */
 const NOT_GATHERED: Record<GatheringRefusal | 'notPlain', string> = {
-  noPattern: 'Aucun automatisme ne réunit ces opérations : rien dans leurs libellés ne les reconnaît toutes, avec leurs semblables.',
+  noPattern: 'Aucun automatisme ne se propose pour ces opérations : rien, dans le libellé de l’une d’elles, ne la distingue des autres.',
+  tooManyTexts: 'Aucun automatisme ne se propose pour ces opérations : il faudrait plus de cinq textes pour reconnaître leurs libellés.',
   notPlain: 'Aucun automatisme ne se propose pour ces opérations : ce qui reconnaît leurs libellés ne se dit pas sans expression régulière.',
   established: 'Aucun automatisme ne se propose pour ces opérations : il retiendrait une opération qui en rapproche une autre, ou un virement interne.',
 };
 
-/** Une opération que l'automatisme retiendrait en plus, avec son état. */
-export interface AlsoSelected extends NamedOperation {
+/** Une opération que l'automatisme retient, avec son état. */
+export interface SelectedOperation extends NamedOperation {
   state: OperationState;
 }
 
-/** `automation` nul : aucun ne réunit les opérations, `refusal` et `message` disent pourquoi. */
+/**
+ * `retained` : les opérations présentes que l'automatisme retient, les désignées comprises ; `others` : les mêmes sans elles.
+ * `automation` nul : aucun ne réunit les opérations, `refusal` et `message` disent pourquoi.
+ */
 export type GatheringReading =
-  | { ok: true; operationIds: Id[]; automation: GroupAutomation; others: AlsoSelected[]; count: number }
+  | { ok: true; operationIds: Id[]; automation: GroupAutomation; others: SelectedOperation[]; count: number; retained: SelectedOperation[] }
   | { ok: true; operationIds: Id[]; automation: null; refusal: GatheringRefusal | 'notPlain'; message: string };
 
 /**
  * L'automatisme qui réunit les opérations désignées et leurs semblables, quel que soit leur état (#1023, point 2),
- * et les autres opérations qu'il retient, dans l'ordre de la liste. Pour des opérations d'un même groupe, c'est
+ * et les opérations qu'il retient, dans l'ordre de la liste. Pour des opérations d'un même groupe, c'est
  * celui que le groupe propose (#989).
  */
 export function readGatheringAutomation(ledger: Ledger, operationIds: readonly Id[]): GatheringReading | Refused {
@@ -213,14 +217,18 @@ export function readGatheringAutomation(ledger: Ledger, operationIds: readonly I
   const ids = d.operations.map((o) => o.id);
   const chosen = new Set(ids);
   const uni = lectureUnie(ledger);
-  const founders = new Map<Id, Operation>();
-  for (const g of counterpartGroups(ledger)) if (g.operations.some((o) => chosen.has(o.id))) for (const o of g.operations) founders.set(o.id, o);
-  // Sans groupe, elle se fonde elle-même ; l'ordre est celui du grand livre, non celui où elles sont désignées.
-  for (const o of [...alive(uni.operations), ...alive(ledger.operations)]) if (chosen.has(o.id) && !founders.has(o.id)) founders.set(o.id, o);
-  const g = gatheringAutomation(uni, [...founders.values()]);
+  const groups = counterpartGroups(ledger).flatMap((g) => (g.operations.some((o) => chosen.has(o.id)) ? [g.operations] : []));
+  const grouped = new Set(groups.flatMap((g) => g.map((o) => o.id)));
+  // Sans groupe, elle en fait un à elle seule ; l'ordre est celui du grand livre, non celui où elles sont désignées.
+  for (const o of [...alive(uni.operations), ...alive(ledger.operations)]) if (chosen.has(o.id) && !grouped.has(o.id)) {
+    grouped.add(o.id);
+    groups.push([o]);
+  }
+  const g = gatheringAutomation(uni, groups);
   if (!g.ok) return { ok: true, operationIds: ids, automation: null, refusal: g.refusal, message: NOT_GATHERED[g.refusal] };
-  const others = g.selected.filter((o) => !chosen.has(o.id)).sort(operationListOrder).map((o) => ({ ...named(o), state: o.state }));
-  return { ok: true, operationIds: ids, automation: g.automation, others, count: others.length };
+  const retained = [...g.selected].sort(operationListOrder).map((o) => ({ ...named(o), state: o.state }));
+  const others = retained.filter((o) => !chosen.has(o.operationId));
+  return { ok: true, operationIds: ids, automation: g.automation, others, count: others.length, retained };
 }
 
 // ── Appliquer, et garder ──────────────────────────────────────────────────────────────────────

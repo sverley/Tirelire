@@ -59,7 +59,7 @@ describe('[niveau 2] #1012 · la lecture', () => {
     const lire = (labelPattern: string) => selectionEnClair({ labelPattern }, []).text;
     expect(lire('AB|CD EF')).toBe('Le libellé contient « AB » ou « CD EF »');
     expect(lire('AB\\|CD')).toBe('Le libellé contient « AB|CD »');
-    for (const motif of ['AB|', '|AB', '(AB|CD)', 'AB.*CD|EF']) expect(lire(motif)).toBe(`Le libellé répond à l’expression régulière « ${motif} »`);
+    for (const motif of ['AB|', '|AB', '(AB|CD)', 'AB.*CD|']) expect(lire(motif)).toBe(`Le libellé répond à l’expression régulière « ${motif} »`);
   });
 
   it('« Avec les opérations qu’il classe » : classées, verrouillées, recouvertes ; un automatisme qui ne pose rien ne compte rien', () => {

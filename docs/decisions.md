@@ -774,6 +774,8 @@ visées, quel que soit celui qu'elles portaient ; l'état reste celui de l'actio
 de ce que les opérations portaient déjà (porteur : « il ne conserve que ce qui est modifié par ce filtre »). S'il ne
 fait que nommer, il ne pose pas d'état : les opérations qu'il retient restent à classer (D22).
 
+Amendé le 2 janvier 2027 (#1073) : quand les opérations désignées sont de plusieurs groupes, le motif commun ne vaut que s'il porte un mot hors du vocabulaire bancaire et ne retient rien hors d'elles et de leurs semblables ; sinon, l'automatisme retient l'un ou l'autre des motifs de leurs groupes, cinq au plus. Aucun critère proposé n'est fait du seul vocabulaire bancaire. Quand aucun ne se propose, la raison se dit.
+
 ### D27 · Ventilation à parts, dont une part variable
 
 Une ligne de ventilation porte un **montant fixe**, un **pourcentage** du montant de l'opération, ou
@@ -1011,6 +1013,8 @@ su écrire le filtre : elle propose un filtre, qui reste modifiable avant d'êtr
 Amendé le 30 décembre 2026 (#1024) : les lignes cochées ont leur panneau (D97), qui leur applique l'action ; le bloc d'action de la recherche vise ce que la recherche retourne, et ne s'offre pas tant qu'une ligne est cochée. Tout cocher mène, par ce panneau, à tout ce que le filtre retourne.
 
 Amendé le 30 décembre 2026 (#1018) : le filtre que proposent des lignes cochées est l'automatisme qui les réunit (D26, amendement #1023), et l'écran n'en devine pas d'autre. Il se lit en clair dans leur panneau (D97) dès qu'elles sont plusieurs, avec les autres opérations présentes qu'il retient ; quand aucun ne les réunit, rien n'est proposé. Une case le garde tel quel, avec l'action appliquée ; « Chercher ces opérations » le porte dans la recherche, où il reste modifiable avant d'être enregistré (D39).
+
+Amendé le 2 janvier 2027 (#1073) : quand aucun automatisme ne réunit les lignes cochées, leur panneau dit pourquoi. La case ne garde rien elle-même : elle montre l'automatisme à enregistrer — ce qu'il retient, les opérations présentes qu'il retient, ce qu'il posera —, et le bouton qui l'enregistre le dit.
 
 ### D37 · Dépôt du site par lftp, sans supprimer ce qui vit sur le serveur
 
@@ -3484,6 +3488,8 @@ Amendé le 30 décembre 2026 (#1038) : le libellé de l'utilisateur (D58) est un
 Amendé le 30 décembre 2026 (#1025) : un groupe d'opérations semblables (D99) n'a pas d'autre panneau. Frapper sa ligne sélectionne ses non traitées et montre leurs lignes sous la sienne ; le panneau des opérations sélectionnées les classe, et en retirer une du geste, c'est la désélectionner. Il s'ouvre sur la catégorie que le groupe propose (D99, D102) sans rien écrire, et porte l'automatisme du groupe (D26, D36). Un seul panneau vaut ainsi pour une opération, pour plusieurs et pour un groupe (principe 13).
 
 Amendé le 31 décembre 2026 (#1054) : la proposition des semblables porte ce que le panneau a écrit à l'opération depuis son ouverture — son classement, catégorie, tirelire ou ventilation ; « Ponctuelle » et le libellé de l'utilisateur quand ils ont changé — et rien de ce qu'elle portait déjà (porteur : « il ne conserve que ce qui est modifié par ce filtre »). Elle se propose dès que le panneau a écrit l'une de ces choses, et son bouton est le geste d'opérations désignées (D26), sur les semblables. Un geste qui ne fait que nommer ne verrouille pas les semblables (D22). Pour plusieurs opérations, le champ « Libellé », tant qu'il porte un texte, fait partie du geste du panneau, et l'automatisme gardé le porte ; « Renommer » seul reste le geste qui ne touche pas à l'état.
+
+Amendé le 2 janvier 2027 (#1073) : la proposition des semblables montre de même l'automatisme à enregistrer, et son bouton dit qu'il l'enregistre (porteur : l'application « a créé des automatismes sans me les faire valider »).
 
 ### D98 · Un matelas absorbe les aléas des charges
 

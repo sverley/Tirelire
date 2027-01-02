@@ -7,14 +7,14 @@ import { formatCents } from './money.js';
 const SPECIAL = /[.*+?^${}()|[\]\\]/;
 
 /**
- * Ce que le motif dit sans expression régulière : des textes à trouver dans l'ordre (`.*`), ou l'un de
- * plusieurs textes (`|`) ; `undefined` s'il n'est pas fait que de l'un ou de l'autre.
+ * Ce que le motif dit sans expression régulière : des textes à trouver dans l'ordre (`.*`), ou l'une de plusieurs telles
+ * suites (`|`, #1073) ; `undefined` s'il n'est pas fait que de cela.
  */
-function textsOf(pattern: string): { texts: string[]; between: 'puis' | 'ou' } | undefined {
-  const texts = [''];
-  const separators = new Set<'puis' | 'ou'>();
+function textsOf(pattern: string): string[][] | undefined {
+  const sequences = [['']];
   for (let i = 0; i < pattern.length; i++) {
     const c = pattern[i]!;
+    const texts = sequences.at(-1)!;
     if (c === '\\') {
       const next = pattern[++i];
       // « \. » se lit « . » ; « \d », « \b » ne sont pas du texte.
@@ -22,19 +22,19 @@ function textsOf(pattern: string): { texts: string[]; between: 'puis' | 'ou' } |
       texts[texts.length - 1] += next;
     } else if (c === '.' && pattern[i + 1] === '*') {
       texts.push('');
-      separators.add('puis');
       i++;
-    } else if (c === '|') {
-      texts.push('');
-      separators.add('ou');
-    } else if (SPECIAL.test(c)) return undefined;
+    } else if (c === '|') sequences.push(['']);
+    else if (SPECIAL.test(c)) return undefined;
     else texts[texts.length - 1] += c;
   }
-  const found = texts.filter(Boolean);
-  // Les deux à la fois ne se diraient pas sans doute ; un terme vide d'un « ou » retiendrait tout.
-  if (separators.size > 1 || (separators.has('ou') && found.length < texts.length)) return undefined;
-  return found.length ? { texts: found, between: separators.has('ou') ? 'ou' : 'puis' } : undefined;
+  const found = sequences.map((texts) => texts.filter(Boolean));
+  // Un terme vide retiendrait tout.
+  return found.every((texts) => texts.length) ? found : undefined;
 }
+
+/** « A » puis « B » ; « A » ou « B » ; « A » puis « B », ou « C » : la virgule dit où finit une suite. */
+const inWords = (sequences: string[][]) =>
+  sequences.map((texts) => texts.map((t) => `« ${t} »`).join(' puis ')).join(sequences.some((texts) => texts.length > 1) ? ', ou ' : ' ou ');
 
 export interface SelectionReading {
   /** La phrase française. */
@@ -48,7 +48,7 @@ export function selectionEnClair(selection: AutomationSelection, accounts: reado
   const parts: string[] = [];
   const pattern = readLabelPattern(selection.labelPattern);
   const texts = pattern ? textsOf(pattern) : undefined;
-  if (texts) parts.push(`Le libellé contient ${texts.texts.map((t) => `« ${t} »`).join(` ${texts.between} `)}`);
+  if (texts) parts.push(`Le libellé contient ${inWords(texts)}`);
   else if (pattern) parts.push(`Le libellé répond à l’expression régulière « ${pattern} »`);
   const { accountId, amountMin: min, amountMax: max, dateFrom, dateTo } = selection;
   if (accountId) parts.push(`compte « ${accounts.find((a) => a.id === accountId)?.name ?? accountId} »`);

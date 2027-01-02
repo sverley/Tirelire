@@ -237,7 +237,7 @@ describe('#991 — classer une opération propose ses semblables', () => {
     expect(membres()).toHaveLength(0);
     expect(caseAutomatisme()).toBeUndefined();
     expect(t(proposition()!.querySelector('.phrase-automatisme'))).toBe(PHRASE_RESTAURANT);
-    expect(t(bouton())).toBe(GARDER);
+    expect(t(bouton())).toBe('Enregistrer l’automatisme');
     const ecritAvant = fichier();
     await rendu();
     expect(fichier()).toBe(ecritAvant);

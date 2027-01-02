@@ -401,6 +401,8 @@ html:has(.topbar .jeu) .card.acquis { top: calc(93px + var(--marge-haut)); }
 button.row.ligne-groupe { width: 100%; min-height: 44px; border-width: 0 0 1px; background: none; text-align: left; cursor: pointer; color: inherit; font: inherit; }
 .semblables .membre { align-items: flex-start; gap: 8px; }
 .semblables { display: grid; gap: 10px; }
+/* L'automatisme à enregistrer (#1073), aux deux panneaux : dans une grille, un texte sans espace se coupe au lieu d'élargir. */
+.automatisme-a-enregistrer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 6px; margin-top: 6px; }
 .ligne-groupe .num, .semblables .num { white-space: nowrap; }
 button.row.ligne-groupe[aria-expanded='true'], .row[data-operation].du-groupe { box-shadow: -4px 0 0 var(--surface), -7px 0 0 var(--accent); }
 .semblables .ouvrir-operation { display: block; width: 100%; min-height: 44px; padding: 0; border: 0; background: none; text-align: left; cursor: pointer; color: var(--accent); font: inherit; overflow-wrap: anywhere; }
