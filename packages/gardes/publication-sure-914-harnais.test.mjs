@@ -97,7 +97,7 @@ const SIGNATURE = join(RACINE, 'apps/web/android/keystore/signature.sh');
 const outils = ['keytool', 'openssl', 'bash'].filter((o) => spawnSync('sh', ['-c', `command -v ${o}`]).status !== 0);
 const sansOutils = outils.length && !process.env.TIRELIRE_STRICT ? `outils absents : ${outils.join(', ')}` : false;
 
-describe('[niveau 2] #914, point 1 · un APK ne se publie que signé par une autre clé que celle du dépôt', { skip: sansOutils }, () => {
+describe('[niveau 2] #914, point 1 · la clé des secrets ne signe l’APK que si elle n’est pas celle du dépôt', { skip: sansOutils }, () => {
   const MDP = 'motdepasse-invente-914';
   let secrets;
   const keytool = (...a) => execFileSync('keytool', a, { stdio: 'pipe' });
@@ -181,7 +181,7 @@ describe('[niveau 2] #914, point 1 · un APK ne se publie que signé par une aut
   });
 });
 
-describe('[niveau 2] #914, point 1 · sans clé de publication, la release sort sans APK', () => {
+describe('[niveau 2] #914, point 1 · sans clé qui puisse le signer, la release sort sans APK', () => {
   const ctx = (publiable, forcée) => ({
     github: { event_name: forcée ? 'workflow_dispatch' : 'push', ref: forcée ? 'refs/heads/main' : 'refs/tags/v0.9', event: {} },
     inputs: forcée ? { version_forcee: true } : {},
