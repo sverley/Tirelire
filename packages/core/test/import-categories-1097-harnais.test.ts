@@ -1,4 +1,5 @@
-// Tests du codeur de #1097 : les catégories d'un relevé se créent à l'import, au cœur et par la ligne de commande. Fichiers inventés (D84).
+// Harnais d'audit de #1097, hors registre : les catégories d'un relevé se créent à l'import, au cœur et par la ligne de
+// commande. Tests du codeur retenus et complétés ; les numéros sont ceux du « Fait quand ». Fichiers inventés (D84).
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -6,8 +7,8 @@ import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import { executer } from '../bin/commandes.js';
 import {
-  alive, ecrireImport, ecritureImport, hasUnvalidatedCategory, LedgerStore, lireReleve, liveSubOperations, preparerReleve, profilDuReleve,
-  readProposedCategory, readSimilarGroups, recognizedCouple, relireReleve, unvalidatedCategoryText, type Category,
+  alive, bottomRank, ecrireImport, ecritureImport, hasUnvalidatedCategory, indexLedger, lastPeriods, LedgerStore, lireReleve, liveSubOperations, operationsToProcess, preparerReleve, profilDuReleve,
+  readProposedCategory, readSimilarGroups, recognizedCouple, relireReleve, reviewCategories, unclassifiedOperations, unvalidatedCategoryText, type Category,
 } from '../src/index.js';
 import { synchroniser } from './banque-1000-essai.js';
 import { relie } from './jeu-d-essai.js';
@@ -49,7 +50,7 @@ const HISTORIQUE = csv(
 );
 
 describe('#1097 · les catégories d’un relevé', () => {
-  it('[niveau 4] 2, 3, 4, 5, 6, 8 : sur une instance vierge, elles se créent, rien n’est classé, et chaque opération a sa proposition', async () => {
+  it('[niveau 1] 2, 3, 4, 5, 6, 8 : sur une instance vierge, elles se créent, rien n’est classé, et chaque opération a sa proposition', async () => {
     const s = await vierge();
     const p = await preparer(s, HISTORIQUE);
     expect(p.prep.categories).toMatchObject({ byDefault: true, subcategories: 4, long: true });
@@ -68,7 +69,22 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect((await preparer(s, csv('01/10/2026;AUTRE JEU;-5,00;Loisirs;Divers', '02/10/2026;X;-5,00;Santé;Divers'))).prep.categories).toBeUndefined();
   });
 
-  it('[niveau 4] 2 : décochée d’office quand il y a déjà une catégorie ; décochée, rien ne se crée, et le texte reste', async () => {
+  it('[niveau 1] 4 : le Bilan ne la compte dans aucune catégorie, et elle reste à classer ; un automatisme la classe comme aujourd’hui', async () => {
+    const s = await vierge();
+    s.upsert('categories', c('c-auto', 'Transports'));
+    s.upsert('automations', { id: 'a', selection: { labelPattern: 'TRAIN' }, action: { categoryId: 'c-auto', state: 'reconcile' }, rank: bottomRank(s.load()) });
+    await importer(s, csv('02/09/2026;CINE INVENTE;-10,00;Loisirs;Sorties', '03/09/2026;TRAIN INVENTE;-30,00;Loisirs;Sorties'), { createCategories: true });
+    const l = s.load();
+    const mois = lastPeriods(l, '2026-09-30', 2);
+    const comptees = reviewCategories(l, mois, '2026-09-30').filter((r) => r.categoryId && r.totalSpent !== 0);
+    expect(comptees.map((r) => r.categoryId)).toEqual(['c-auto']);
+    expect(unclassifiedOperations(indexLedger(l), mois).map((o) => o.op.label)).toEqual(['CINE INVENTE']);
+    expect(operationsToProcess(l, []).map((o) => o.operation.label)).toEqual(['CINE INVENTE']);
+    const seules = new Set(liveSubOperations(l.subOperations).map((p) => p.operationId));
+    expect(['CINE INVENTE', 'TRAIN INVENTE'].map((x) => hasUnvalidatedCategory(op(s, x), seules))).toEqual([true, false]);
+  });
+
+  it('[niveau 2] 2 : décochée d’office quand il y a déjà une catégorie ; décochée, rien ne se crée, et le texte reste', async () => {
     const s = await vierge();
     s.upsert('categories', c('c-sante', 'Santé'));
     const p = await preparer(s, HISTORIQUE);
@@ -81,21 +97,29 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect(cats(v)).toEqual([]);
   });
 
-  it('[niveau 4] 2, 3 : cochée, elles se rangent sous celles de l’application, sans prendre un nom déjà porté', async () => {
+  it('[niveau 2] 2, 3 : cochée, elles se rangent sous celles de l’application, sans prendre un nom déjà porté', async () => {
     const s = await vierge();
     for (const x of [c('c-sante', 'Santé'), c('c-divers', 'Divers', { parentId: 'c-sante' })]) s.upsert('categories', x);
     await importer(s, csv('01/09/2026;A;-1,00;Loisirs;Divers', '02/09/2026;B;-1,00;Santé;Opticien', '03/09/2026;C;0,00;Nulle;'), { createCategories: true });
     expect(arbre(s)).toEqual(['Loisirs|Divers (Loisirs)|expense', 'Santé|Divers|expense', 'Santé|Opticien|expense', '|Loisirs|expense', '|Nulle|expense', '|Santé|expense'].sort());
   });
 
-  it('[niveau 4] 3 : une catégorie de premier niveau du même nom, dans le même fichier, ne prend pas la place de la sous-catégorie', async () => {
+  it('[niveau 2] 3 : une catégorie de premier niveau du même nom, dans le même fichier, ne prend pas la place de la sous-catégorie', async () => {
     const s = await vierge();
     await importer(s, csv('01/09/2026;A;-1,00;Divers;', '02/09/2026;B;-1,00;Loisirs;Divers'));
     expect(arbre(s)).toEqual(['Loisirs|Divers (Loisirs)|expense', '|Divers|expense', '|Loisirs|expense'].sort());
     expect([propose(s, 'A'), propose(s, 'B')]).toEqual(['Divers', 'Divers (Loisirs)']);
   });
 
-  it('[niveau 4] 3 : supprimée, elle ne revient pas ; renommée, le fichier suivant la reconnaît', async () => {
+  it('[niveau 2] 3 : la nature est celle de la somme ; un même nom se garde sous deux natures, se compose dans une seule', async () => {
+    const s = await vierge();
+    await importer(s, csv('01/09/2026;A;-60,00;Santé;Divers', '02/09/2026;B;50,00;Santé;', '03/09/2026;C;9,00;Revenus;Divers', '04/09/2026;D;-4,00;Revenus;', '05/09/2026;E;-1,00;Loisirs;Divers', '06/09/2026;F;-1,00;Maison;DIVERS'));
+    expect(arbre(s)).toEqual(['Loisirs|Divers (Loisirs)|expense', 'Maison|DIVERS (Maison)|expense', 'Revenus|Divers|income', 'Santé|Divers|expense', '|Loisirs|expense', '|Maison|expense', '|Revenus|income', '|Santé|expense'].sort());
+    const mere = (l: string) => cats(s).find((m) => m.id === cats(s).find((x) => x.id === readProposedCategory(s.load(), op(s, l).id)?.categoryId)?.parentId)?.name;
+    expect(['A', 'C', 'E', 'F'].map(mere)).toEqual(['Santé', 'Revenus', 'Loisirs', 'Maison']);
+  });
+
+  it('[niveau 2] 3 : supprimée, elle ne revient pas ; renommée, le fichier suivant la reconnaît', async () => {
     const s = await vierge();
     await importer(s, csv('01/09/2026;A;-1,00;Loisirs;Sorties', '01/09/2026;B;-1,00;Santé;'));
     const de = (n: string) => cats(s).find((x) => x.name === n)!;
@@ -110,7 +134,7 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect(r.classement!.unknownNames.map((n) => n.name)).toEqual(['Loisirs / Sorties', 'Santé / Opticien', 'Santé']);
   });
 
-  it('[niveau 4] 1 : la reconnaissance, dans l’ordre', () => {
+  it('[niveau 2] 1 : la reconnaissance, dans l’ordre', () => {
     const l = [c('s', 'Santé'), c('o', 'Loisirs'), c('d', 'Divers', { parentId: 'o' }), c('k', 'Courses'), c('p', 'Divers (Santé)'), c('v', 'Vacances', { parentId: 'o' }), c('t', 'Train', { parentId: 'v' })];
     const lu = (cat: string | undefined, sub: string | undefined, liste = l) => {
       const r = recognizedCouple(liste, { ...(cat ? { suggestedCategory: cat } : {}), ...(sub ? { suggestedSubcategory: sub } : {}) }, -1);
@@ -127,7 +151,7 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect([lu('Zzz', 'Yyy'), lu(undefined, undefined)]).toEqual([undefined, undefined]);
   });
 
-  it('[niveau 4] 7 : les deux cases cochées, tout se classe, et aucun nom n’est inconnu', async () => {
+  it('[niveau 2] 7 : les deux cases cochées, tout se classe, et aucun nom n’est inconnu', async () => {
     const s = await vierge();
     const r = await importer(s, HISTORIQUE, { classer: true });
     expect(r.classement).toMatchObject({ classified: 7, unknownNames: [] });
@@ -136,13 +160,13 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect([nom('CINE INVENTE'), nom('JEU INVENTE'), op(s, 'CINE INVENTE').state]).toEqual(['Sorties', 'divers (loisirs)', 'locked']);
   });
 
-  it('[niveau 4] 6 : un groupe d’opérations semblables se propose la catégorie créée', async () => {
+  it('[niveau 2] 6 : un groupe d’opérations semblables se propose la catégorie créée', async () => {
     const s = await vierge();
     await importer(s, csv('01/09/2026;CARTE CINE INVENTE;-10,00;Loisirs;Sorties', '08/09/2026;CARTE CINE INVENTE;-12,00;Loisirs;Sorties'));
     expect(readSimilarGroups(s.load())).toMatchObject([{ kind: 'group', count: 2, proposedCategory: { name: 'Sorties', from: 'bank' } }]);
   });
 
-  it('[niveau 4] 8 : un import qui échoue ne laisse aucune catégorie', async () => {
+  it('[niveau 1] 8 : un import qui échoue ne laisse aucune catégorie', async () => {
     const s = await vierge();
     const p = await preparer(s, HISTORIQUE);
     const e = ecritureImport(s.load(), { prep: p.prep, decisions: p.decisions, profile: p.profile, comptes: {}, remember: {} });
@@ -150,7 +174,7 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect([cats(s), alive(s.load().operations)]).toEqual([[], []]);
   });
 
-  it('[niveau 4] 9 : deux appareils qui importent le même fichier n’ont chaque catégorie qu’une fois', async () => {
+  it('[niveau 1] 9 : deux appareils qui importent le même fichier n’ont chaque catégorie qu’une fois', async () => {
     const [a, b] = [await relie({ sqlJs, siteId: 'a' }), await relie({ sqlJs, siteId: 'b' })];
     for (const s of [a, b]) await importer(s, HISTORIQUE);
     expect(synchroniser(a, b)).toEqual([]);
@@ -158,7 +182,7 @@ describe('#1097 · les catégories d’un relevé', () => {
     expect(arbre(b)).toEqual(arbre(a));
   });
 
-  it('[niveau 4] 10 : par la ligne de commande, le même défaut, ce qui se créera, et de quoi cocher ou décocher', async () => {
+  it('[niveau 1] 10 : par la ligne de commande, le même défaut, ce qui se créera, et de quoi cocher ou décocher', async () => {
     const s = await vierge();
     const cwd = mkdtempSync(join(tmpdir(), 'codage-1097-'));
     const fichier = join(cwd, 'budget.sqlite');
