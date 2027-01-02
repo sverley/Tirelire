@@ -405,7 +405,7 @@ données, qui se partage.
 
 La clé d'accès que garde un téléphone, un ordinateur ou un gestionnaire de mots de passe, et que l'on donne en
 déverrouillant l'appareil. Tirelire en tire un secret qui ouvre le **profil** (D107) ; celle qui n'en donne pas ne convient
-pas, et le **code de secours** ouvre alors seul. Elle ne vaut que pour le domaine où elle a été créée. Elle fait aussi entrer un appareil neuf dans les
+pas. Un **code de secours** peut ouvrir seul, à sa place, dès qu'on le choisit. Elle ne vaut que pour le domaine où elle a été créée. Elle fait aussi entrer un appareil neuf dans les
 groupes dont elle est membre, sans **approuver** (D100) : qui l'a y entre, tant qu'elle n'est pas **radiée**.
 
 ## Trousseau
@@ -417,7 +417,7 @@ Ce que les appareils d'un groupe déposent au relais, fermé par une **passkey**
 ## Code de secours
 
 Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, et les fichiers chiffrés qu'on y enregistre,
-sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
+sans la **passkey** (D107) : avec elle, ou seul si on le choisit. Un gestionnaire de mots de passe peut le garder et le remplir. Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
 LLM. Un même code peut ouvrir plusieurs appareils : là où il protège seul, on peut donner celui que l'on a déjà
 (D107). Passkey et code perdus, rien d'autre n'ouvre le profil (C5).
 
