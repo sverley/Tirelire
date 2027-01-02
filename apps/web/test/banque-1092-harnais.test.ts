@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// Tests du codeur de #1092 : le journal à l'écran de la banque, monté comme dans l'APK. Tout y est inventé (D84). Numéros : ceux du « Fait quand ».
+// Harnais d'audit de #1092 : le journal à l'écran de la banque, monté comme dans l'APK.
+// Tests du codeur retenus par l'auditeur ; les numéros sont ceux du « Fait quand ». Tout y est inventé (D84).
 import { beforeEach, describe, expect, it } from 'vitest';
 import { app, attendre, presser, rendu, t } from './ecran';
 import { accepter, allerALaBanque, banque, BanqueSimulee, bouton, geste, ici, ouvrir, pret, renseigner, rouvrirLApplication } from './banque-1004';
@@ -10,7 +11,7 @@ const dit = () => t(journal().querySelector('[role="status"]'));
 const le = (nom: string) => [...journal().querySelectorAll('button')].find((b) => t(b) === nom)!;
 const presse = (writeText: ((x: string) => Promise<void>) | undefined) => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: writeText && { writeText } });
 
-describe('[niveau 4] #1092 · le journal à l’écran', () => {
+describe('[niveau 2] #1092 · le journal à l’écran', () => {
   beforeEach(() => ouvrir());
 
   it('1. replié en bas ; vide, il dit ce qui le remplit ; un refus s’y montre, se copie tel quel, et s’efface', async () => {
@@ -37,7 +38,7 @@ describe('[niveau 4] #1092 · le journal à l’écran', () => {
     expect([texte(), app.store.getLocal('banque-journal')]).toEqual([undefined, undefined]);
   });
 
-  it('7. il se garde d’une ouverture à l’autre ; « Tout retirer » et « Tout effacer » l’emportent', async () => {
+  it('[niveau 1] 7. il se garde d’une ouverture à l’autre ; « Tout retirer » et « Tout effacer » l’emportent', async () => {
     await pret();
     const avant = texte();
     expect(avant).toContain('accounts : 1 compte');

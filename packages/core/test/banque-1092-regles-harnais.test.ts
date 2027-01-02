@@ -1,7 +1,10 @@
-// Tests du codeur de #1092 : le journal des échanges avec Enable Banking. Tout y est inventé (D84). Numéros : ceux du « Fait quand ».
+// Harnais d'audit de #1092 : ce que le journal des échanges avec Enable Banking dit, au cœur et par la ligne de commande.
+// Tests du codeur retenus et complétés par l'auditeur ; les numéros sont ceux du « Fait quand ». Ce qui n'y paraît jamais est
+// gardé par `banque-1092-harnais.test.ts`, au registre. Tout y est inventé (D84).
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { bankLogText, clearBankLog, exportBundleFor, instanceWithoutBanking, listBanks, openBankSession, readBanking, removeBank, requestBankAccess } from '../src/index.js';
-import { accorder, BANQUE, banque, banqueNeuve, CORPS_DE_LA_CLE, decor, envoi, J, lire, NOM, pendant, LIRE, pret, terminal } from './banque-1000-essai.js';
+import { bankLogText, clearBankLog, LedgerStore, listBanks, openBankSession, requestBankAccess } from '../src/index.js';
+import { accorder, BANQUE, banque, banqueNeuve, CORPS_DE_LA_CLE, decor, envoi, J, lire, NOM, pret, SQL, terminal } from './banque-1000-essai.js';
 import { APP, BanqueSimulee, CODE, op, RETOUR } from './banque-simulee-1000.js';
 
 const IBAN = 'FR7600000000000000000000001';
@@ -16,7 +19,7 @@ const rienDePrive = (texte: string, b: BanqueSimulee) => {
 const blocs = (texte: string) => texte.split('\n\n');
 const session = (plus: unknown[], haut: object = {}) => () => BanqueSimulee.json({ session_id: 'bbbbbbbb-0000-4000-8000-000000000001', accounts: plus, ...haut });
 
-describe('[niveau 4] #1092 · le journal, au cœur', () => {
+describe('[niveau 2] #1092 · le journal, au cœur', () => {
   it('1, 2, 4, 6. un accord : chaque demande, ses paramètres, sa réponse, du plus récent au plus ancien, sans rien de privé', async () => {
     const { banque: b, a } = await decor([]);
     b.comptes.push({ hash: 'h-autre', iban: 'FR7600000000000000000000002', currency: 'XXX', operations: [] });
@@ -123,21 +126,9 @@ describe('[niveau 4] #1092 · le journal, au cœur', () => {
     await expect(listBanks(a, 'FR', { ...envoi(b), fetch: coupe, signal: arret.signal })).rejects.toThrow();
     expect(bankLogText(a)).toBe(avant);
   });
-
-  it('7. hors du fichier, d’un paquet et des données dont tout export se fait ; retirer tout, ou « Tout effacer », l’emporte, même si une réponse arrive après', async () => {
-    const { banque: b, a } = await decor([op(J(1), '-1.00', 'PAIN')]);
-    await accorder(a, b);
-    const la = ['banque-journal', 'la liste des banques', 'aspsps'];
-    for (const sortie of [Buffer.from(a.export()).toString('latin1'), JSON.stringify(exportBundleFor(a, undefined, 'X')), JSON.stringify(a.load())]) for (const x of la) expect(sortie).not.toContain(x);
-    expect(JSON.stringify(instanceWithoutBanking(a.instanceState()))).not.toContain('banque-journal');
-    pendant(b, LIRE, () => removeBank(a, 'all', envoi(b)));
-    await lire(a, b).catch(() => undefined);
-    expect(readBanking(a)).toBeUndefined();
-    expect([bankLogText(a), a.getLocal('banque-journal')]).toEqual(['', undefined]);
-  });
 });
 
-describe('[niveau 4] #1092 · le journal, par la ligne de commande', () => {
+describe('[niveau 2] #1092 · le journal, par la ligne de commande', () => {
   banqueNeuve();
 
   it('8. journal-banque le rend, un refus compris, et le vide', async () => {
@@ -148,6 +139,10 @@ describe('[niveau 4] #1092 · le journal, par la ligne de commande', () => {
     const lu = (await t.jouer('journal-banque')).json()['text'] as string;
     expect(lu).toMatch(/^[^\n]*· la liste des banques\n[^]*code 400[^]*error : ASPSP_ERROR/);
     expect(blocs(lu)).toHaveLength(4);
+    // Le même texte que l'écran, composé par le cœur sur la même instance (I12).
+    const ecran = await LedgerStore.create({ sqlJs: SQL, bytes: readFileSync(t.fichier), instance: t.instance() as never });
+    expect(lu).toBe(bankLogText(ecran));
+    ecran.close();
     expect(lu).not.toContain(NOM);
     expect(lu).not.toContain(APP);
     const vide = await t.jouer('journal-banque', '--effacer');
