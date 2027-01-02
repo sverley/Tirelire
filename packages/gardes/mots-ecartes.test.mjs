@@ -1,4 +1,5 @@
 /**
+ * Harnais d'audit de #1077 (1/3), hors registre ; les autres : `apps/web/test/mots-1077-ecran-harnais` et `consigne-mots-1077-harnais`.
  * Le test des mots écartés (#1077, points 4 et 5 ; D111, « Ce qui tient la règle ») : aucun texte que l'interface
  * montre, ni aucune phrase que le cœur écrit pour l'utilisateur, ne porte un mot que la troisième colonne du
  * tableau de `docs/glossaire.md` (« Les mots de l'écran ») écarte. Les mots se lisent là, et là seulement (D78).
@@ -28,7 +29,8 @@ const RESTE_A_POSER = [
  * phrase : retirée du glossaire, une exception ne vaut plus, et le test le dit.
  */
 const RESTENT = [
-  ['« avoir besoin de »', /\b(?:avoir|ayez|a|as|ai|ont|avez|avons|aura|aurez|auront|avait|avaient|aurait|auraient)(?: \p{L}+)? besoin\b|\b(?:si|au) besoin\b|\bpas besoin d/giu],
+  // « n'a aucun besoin », « a un besoin » parlent du terme, non du verbe : seul un adverbe s'intercale.
+  ['« avoir besoin de »', /\b(?:avoir|ayez|a|as|ai|ont|avez|avons|aura|aurez|auront|avait|avaient|aurait|auraient)(?: (?:pas|plus|jamais|toujours|encore|aussi|donc|bien))? besoin\b|\b(?:si|au) besoin\b|\bpas besoin d/giu],
   ["« Accueil », l'onglet", /\bAccueil\b|\b(?:l|à l|de l)['’]accueil\b/gu],
   ["l'« écran d'accueil » d'un appareil", /écrans? d['’]accueil\b/giu],
   ["l'« ordre » d'une liste, de dates ou de rangs", /\b(?:mauvais|bon|même|dans l['’]|par) ?ordre\b/giu],
@@ -39,9 +41,9 @@ const RESTENT = [
 const GLOSSAIRE = readFileSync(join(RACINE, 'docs/glossaire.md'), 'utf8');
 const plat = (s) => s.replace(/\s+/g, ' ').replace(/’/g, "'");
 
-/** Chaque mot écarté, au singulier et au pluriel, avec ou sans majuscule ; un trait d'union ou un signe de code le lie à autre chose. */
+/** Chaque mot écarté, au singulier et au pluriel, au masculin et au féminin, avec ou sans majuscule ; un trait d'union ou un signe de code le lie à autre chose. */
 function interdits(glossaire, reste = []) {
-  const pluriel = (m) => plat(m).split(' ').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]") + (/[sx]$/.test(x) ? '' : '(?:e?s|x)?')).join(' ');
+  const pluriel = (m) => plat(m).split(' ').map((x) => x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/'/g, "['’]") + (/[sx]$/.test(x) ? '' : '(?:e?s|e|x)?')).join(' ');
   return motsDeLEcran(glossaire)
     .filter((m) => !reste.includes(m.terme))
     .flatMap((m) => m.ecartes.map((ecarte) => ({ ecarte, mot: m.mot, motif: new RegExp(`(?<![\\p{L}\\d_#-])${pluriel(ecarte)}(?![\\p{L}\\d_=-])`, 'iu') })));
@@ -61,28 +63,31 @@ const fichiers = execFileSync('git', ['ls-files', '--cached', '--others', '--exc
   .filter((f) => /\.(ts|svelte|html)$/.test(f));
 
 describe('#1077 · les mots que l’écran ne dit plus', () => {
-  test('point 4 · aucun texte de l’interface ni phrase du cœur ne porte un mot écarté [niveau 4]', () => {
+  test('point 4 · aucun texte de l’interface ni phrase du cœur ne porte un mot écarté [niveau 2]', () => {
     assert.ok(fichiers.length > 250, 'les fichiers ne se lisent plus');
     const mots = interdits(GLOSSAIRE, RESTE_A_POSER);
     assert.deepEqual(fichiers.flatMap((f) => manquements(f, readFileSync(join(RACINE, f), 'utf8'), mots)), []);
   });
 
-  test('point 4 · ce qu’il laisse passer est dans la phrase du glossaire, et rien d’autre [niveau 4]', () => {
+  test('point 4 · ce qu’il laisse passer est dans la phrase du glossaire, et rien d’autre [niveau 2]', () => {
     const phrase = plat(sectionDesMots(GLOSSAIRE)).split('Ne sont pas ces termes, et restent : ')[1];
     assert.ok(phrase, 'la phrase manque');
     for (const [dite] of RESTENT) assert.ok(phrase.includes(dite), dite);
   });
 
-  test('point 5 · ce qui reste à poser est nommé par des lignes du tableau [niveau 4]', () => {
+  test('point 5 · ce qui reste à poser est nommé par des lignes du tableau [niveau 2]', () => {
     const termes = motsDeLEcran(GLOSSAIRE).map((m) => m.terme);
     for (const t of RESTE_A_POSER) assert.ok(termes.includes(t), t);
   });
 
-  test('témoins rouges · chaque façon d’afficher un mot, et le mot de l’écran nommé [niveau 4]', () => {
+  test('témoins rouges · chaque façon d’afficher un mot, et le mot de l’écran nommé [niveau 2]', () => {
     const mots = interdits(GLOSSAIRE, RESTE_A_POSER);
     const vus = (fichier, source) => manquements(fichier, source, mots).length;
     for (const source of [
       '<p>Aucun besoin</p>',
+      '<p>« {nom} » n’a aucun besoin</p>',
+      '<p>Cette tirelire a un besoin</p>',
+      '<p>provisionnée par « {nom} »</p>',
       '<p>{n} besoin{n > 1 ? "s" : ""}</p>',
       '<p>Les\n  dotations</p>',
       '<button aria-label="Retirer ce besoin">×</button>',
@@ -98,7 +103,7 @@ describe('#1077 · les mots que l’écran ne dit plus', () => {
     assert.match(manquements('a.ts', "f('Aucune dotation');", mots)[0], /^a\.ts:1 · « dotation » ; l'écran dit : mise de côté/);
   });
 
-  test('témoins verts · les noms du code, et ce que la phrase laisse passer [niveau 4]', () => {
+  test('témoins verts · les noms du code, et ce que la phrase laisse passer [niveau 2]', () => {
     const mots = interdits(GLOSSAIRE);
     for (const source of [
       '// Une dotation.\nconst dotation = x.kind === "besoin" ? y["marge"] : ordre("flux");',
@@ -109,7 +114,7 @@ describe('#1077 · les mots que l’écran ne dit plus', () => {
     assert.deepEqual(manquements('a.svelte', '<p class="marge" data-besoin="x">Bonjour</p>', mots), []);
   });
 
-  test('une ligne ajoutée au tableau est gardée sans toucher au test [niveau 4]', () => {
+  test('une ligne ajoutée au tableau est gardée sans toucher au test [niveau 2]', () => {
     const avec = GLOSSAIRE.replace('| Paquet |', "| Mot d'essai | bon mot | « vieux mot » |\n| Paquet |");
     assert.deepEqual(manquements('a.ts', "f('Deux Vieux mots');", interdits(avec)).length, 1);
     assert.deepEqual(manquements('a.ts', "f('Deux Vieux mots');", interdits(GLOSSAIRE)), []);
