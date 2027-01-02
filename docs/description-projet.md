@@ -1256,3 +1256,17 @@ Le même jour, sur la façon de le dire :
 Ce qui en est tiré : l'écran dit « sans chiffrement », et le dit sans alarmer ; D107 amendée, où la protection devient un choix, ce qui remplace « la protection est obligatoire pour tous »
 (26 décembre) ; I7, I12 et C5 ; le glossaire (sans chiffrement, fichier chiffré, approuver) ; l'entrée `v0.6` du catalogue des versions. La
 passkey dans l'APK reste à venir (#902).
+
+## 2 janvier 2027 · peu de texte, les mots de l'utilisateur, une aide par-dessus la page
+
+Dans #1061 :
+
+> je trouve qu'il y a souvent beaucoup de texte dans les pages de l'application. Fais une revue […] pour reduire la taille des textes trop long, d'utiliser un formalisme et un vocabulaire équivalent à ceux de linxo, bankin et autre application similaire. Utilise des overlay d'aide pour proposer plus de détail là où c'est nécessaire pour clarifier l'interface sans laisser un nouvel utilisateur dépourvu d'aide. Mais l'application doit rester simple et intuitive sans l'aide. L'idéal serait qu'un nouvel utilisateur n'ai jamais besoin de l'aide pour ses premieres actions dans l'appli, et qu'il puisse approfondir et complexifier son usage grâce aux aides
+
+Dans #1063, sur la correspondance des mots :
+
+> Il ne faut pas forcément utiliser le vocabulaire technique qu'on a définit pour distinguer les classes et concept dans l'interface. Il faut peser la clarté du vocabulaire au regard de la norme du vocabulaire bancaire et comptable pour les particuliers
+
+> Meme si on garde au moins le concept de Tirelire dans l'interface
+
+Ce qui en est tiré : D111 ; D94 et D110 amendées ; le glossaire (aide, les mots de l'écran).
