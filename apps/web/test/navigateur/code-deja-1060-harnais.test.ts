@@ -1,12 +1,12 @@
 /**
- * #1060, point 9 : le choix à deux boutons et la saisie, dans le navigateur, à la largeur d'un téléphone et d'un ordinateur.
+ * Harnais d'audit de #1060, troisième fichier, hors registre (les tests navigateur ont leur dossier) : point 9 : le choix à deux boutons et la saisie, dans le navigateur, à la largeur d'un téléphone et d'un ordinateur.
  * Données inventées (D84).
  */
 import puppeteer, { type Browser, type Page } from 'puppeteer-core';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { navigateur, ouvrirLeSite, type Site } from '../harnais';
 
-describe.skipIf(!navigateur)('[niveau 4] #1060 · donner son code, dans le navigateur', () => {
+describe.skipIf(!navigateur)('[niveau 3] #1060 · donner son code, dans le navigateur', () => {
   let site: Site;
   let chrome: Browser;
   beforeAll(async () => {

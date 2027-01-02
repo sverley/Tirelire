@@ -471,6 +471,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
   de profil absente ou abîmée ne le vaut jamais, et un appareil protégé n'enregistre aucun fichier en clair ; protégé depuis une autre page, plus rien n'y
   reste en clair ; des données retrouvées par une passkey ne laissent ni profil ni secret (D107, #983).
   Témoin rouge : « témoin rouge · un appareil protégé qui garde encore un jeu en clair »
+- **Harnais** · `apps/web/test/code-deja-1060-harnais.test.ts` — « [niveau 0] I7 · #1060 · le code donné protège seul, sans rien perdre, et ne se garde ni ne sort » :
+  l'appareil protégé par un code que l'on a déjà s'ouvre par lui et par aucun autre, sous sa propre clé de profil ; le code n'est ni gardé, ni mis
+  dans l'adresse, et rien ne part au relais ; un texte qui n'est pas un code, un refus du navigateur ou une autre page qui protège ne perdent
+  rien, et rien ne dit de jeter ce code (D107, #1060).
+  Témoin rouge : « témoin rouge · un appareil qui garde le code donné »
 - **Harnais** · `packages/core/test/banque-1000-harnais.test.ts` — « [niveau 0] #1000 · I7 · vers la banque, rien sans validation, ni ailleurs, ni une donnée ; aucun secret ne paraît ni ne reste » :
   par la ligne de commande, rien ne part vers Enable Banking avant une proposition validée, ni ailleurs qu'à son adresse, redirection comprise ;
   aucune donnée de Tirelire n'en part ; ni la clé, ni le jeton, ni la session, ni le code ne paraissent dans une sortie ou une erreur ; rien de ce
@@ -1083,6 +1088,9 @@ Chemins : `apps/web/src/lib/db.ts`, `apps/web/src/views/Settings.svelte`, `packa
   rien retrouvé, l'écran dit les causes et quoi faire, sans dire les données perdues ; un jeu que le relais n'a plus en entier se dit, et se redit dans Synchronisation
   jusqu'à ce que tout soit là ; ouvert par le code, sans relais ou le relais arrêté, il ne promet pas que la passkey fera tout retrouver (#927).
   Témoin rouge : « témoin rouge · un appareil sans relais, à qui l’on promettrait de retrouver ses données »
+- **Harnais** · `apps/web/test/code-deja-1060-harnais.test.ts` — « [niveau 1] C5 · #1060 · la copie d’avant de protéger s’ouvre par le code donné » :
+  avec des données, la copie se propose avant que rien ne change, est dite fermée par le code que l'on vient de donner, et s'ouvre par lui (D107, #1060).
+  Témoin rouge : « témoin rouge · une copie que le code donné n’ouvre pas »
 
 ## C6 · Une application web ne compte pas sur l'arrière-plan
 
