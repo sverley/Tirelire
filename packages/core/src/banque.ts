@@ -15,7 +15,7 @@ import { addDays, jourExistant, minDate, shortDate, todayISO } from './dates.js'
 import { bankAccountId } from './ids.js';
 import { newAccountRow } from './ecran-comptes.js';
 import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
-import { matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
+import { IBAN, matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
 import { alive, foldName, type Account, type Cents, type ISODate, type Id, type Ledger, type PendingOperation } from './model.js';
 import type { OfxCompte, OfxLecture } from './ofx.js';
 import { sansLaCle, valeurSansSecrets } from './secret-masque.js';
@@ -710,9 +710,6 @@ interface ARanger {
   bank: BankName;
   account: BankAccount;
 }
-
-/** La forme d'un IBAN, que n'a pas le numéro d'une carte. */
-const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 
 /**
  * Les comptes de la banque à rattacher d'office : en euros, d'un numéro sûr, sans lien ni refus gardé, et dont le compte créé

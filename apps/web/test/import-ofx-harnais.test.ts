@@ -96,7 +96,7 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       await choisir('releve.csv', ofx([{ acct: NUMERO, ops: OPS }]));
       const ecran = t(document.querySelector('main'));
       expect(ecran).toContain('fichier OFX');
-      expect(ecran).toContain(`${NUMERO} · 3 opération(s)`);
+      expect(ecran).toContain(`${NUMERO} · 3 opérations`);
       expect(ecran).toContain('Aperçu (3 opérations lisibles)');
       expect(ecran).not.toMatch(/Nom du profil|Colonnes|Format de date|Ligne d'en-tête|Source|encodage|séparateur/i);
       expect(tous('main input:not([type="file"]):not([type="checkbox"])'), 'aucun champ à remplir').toHaveLength(0);
@@ -146,13 +146,14 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       expect(alive(projet().importProfiles)).toHaveLength(profilsAvant);
     });
 
-    it('un numéro inconnu : « — ignorer » jusqu’au choix, avec la case qui propose de le mémoriser ; les comptes ignorés se comptent', async () => {
+    it('un numéro inconnu : « Créer ce compte » d’office (#1096) ; rattaché, avec la case qui propose de le mémoriser ; les comptes ignorés se comptent', async () => {
       await ouvrirImport({ numeros: false });
       await choisir('releve.ofx', ofx([{ acct: NUMERO, ops: OPS }, { acct: '00099999999', ops: [['20261005', '-5.00', 'AUTRE']] }]));
       const selects = tous<HTMLSelectElement>('main select');
-      expect(selects.map((s) => s.value)).toEqual(['', '']);
+      expect(selects.map((s) => s.value)).toEqual(['create', 'create']);
+      await saisir(selects[1]!, '');
       expect(t(document.querySelector('main'))).toContain('— ignorer');
-      expect(t(document.querySelector('main'))).toContain('00099999999 · 1 opération(s)');
+      expect(t(document.querySelector('main'))).toContain('00099999999 · 1 opération');
       await saisir(selects[0]!, 'acc-principal');
       const cases = tous<HTMLInputElement>('main input[type="checkbox"]');
       expect(cases).toHaveLength(1);
@@ -187,7 +188,7 @@ describe('l’import d’un OFX sur l’écran Import · #443', () => {
       await choisir('releve.ofx', ofx([{ acct: NUMERO, ops: OPS.slice(0, 1) }, { acct: '00033333333', devise: 'USD', ops: OPS.slice(1) }]));
       expect(tous('main select')).toHaveLength(1);
       expect(t(document.querySelector('main [data-autre-devise]'))).toContain('USD');
-      expect(t(document.querySelector('main'))).toContain('00033333333 · 2 opération(s)');
+      expect(t(document.querySelector('main'))).toContain('00033333333 · 2 opérations');
       await cliquer('Vérifier les doublons');
       expect(primaires()).toEqual(['Importer 1 opérations']);
       await cliquer('Importer 1 opérations');

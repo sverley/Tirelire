@@ -104,7 +104,8 @@ describe('#837 · le premier import, à l’écran', () => {
   it('[niveau 3] le compteur parle d’opérations ignorées (point 8)', async () => {
     await exemple();
     await releve('Compte inconnu');
-    expect(compteChoisi().value).toBe('');
+    expect(compteChoisi().value).toBe('create');
+    await saisir(compteChoisi(), '');
     await cliquer('Vérifier les doublons');
     expect(stats()).toContainEqual(['Opérations ignorées', '4']);
   });

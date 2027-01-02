@@ -58,11 +58,18 @@ L'application propose ; l'utilisateur décide (principe 4) :
 
 - le profil deviné ou repris (les colonnes, le format de date, la ligne d'en-tête), le compte de
   chaque valeur de la colonne compte ou de chaque compte d'un OFX, la mémorisation d'un numéro de
-  compte (D18) et la case « même opération » d'un doublon probable sont des propositions de l'application ;
+  compte (D18), la création d'un compte que l'application ne reconnaît pas et la case « même opération » d'un doublon probable sont des propositions de l'application ;
 - montre-les à l'utilisateur telles qu'elles sont rendues ; pour chaque doublon probable, montre
   l'opération déjà là à laquelle il ressemble et demande-lui si c'est la même opération : oui, la
   ligne la rapproche, en garde le classement, et le mouvement ne compte qu'une fois ; non, elle
   s'importe à part. Dans les deux cas, elle s'importe ;
+- un compte du relevé que rien ne reconnaît se propose à créer (« create ») : montre à l'utilisateur les comptes qui
+  se créeront, et demande-lui s'il faut les créer, les rattacher à un compte déjà là ou les ignorer (`--comptes`).
+  Leur solde initial reste à saisir ;
+- quand la commande demande lequel est le compte principal, elle n'écrit rien : pose la question à l'utilisateur, avec
+  les réponses qu'elle rend, et réponds par `--compte-principal` ; quand elle en désigne un d'office (« main »),
+  fais-le confirmer ;
+- dis-lui les colonnes qui ne s'importent pas (« unreadColumns ») : ce qu'elles portent ne sera pas dans Tirelire ;
 - ne choisis rien seul : ni un compte, ni un numéro à mémoriser, ni si deux opérations sont la
   même, même quand la proposition de l'application te semble évidente ;
 - classer d'après le fichier — ses catégories, ses tirelires, ses virements — est un choix de

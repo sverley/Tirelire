@@ -8,7 +8,7 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 - En-tête :
   `Date transaction;Date comptabilisation;Num Compte;Libellé Compte;Libellé opération;Libellé complet;Catégorie;Sous-Catégorie;Montant;Pointée;`
 - Dates `JJ/MM/AAAA`. Les deux dates sont presque toujours égales ; la date de transaction fait foi.
-- **Plusieurs comptes dans le même fichier** (colonne `Num Compte` / `Libellé Compte`) : le profil d'import doit ventiler par compte, comme pour Linxo. Si le compte Tirelire porte déjà ce numéro (`Account.accountNumber`, D18), la correspondance est proposée automatiquement, y compris pour un nouveau profil.
+- **Plusieurs comptes dans le même fichier** (colonne `Num Compte` / `Libellé Compte`) : le profil d'import doit ventiler par compte, comme pour Linxo. Si le compte Tirelire porte déjà ce numéro (`Account.accountNumber`, D18), la correspondance est proposée automatiquement, y compris pour un nouveau profil ; sinon, le compte se propose à créer, avec ce numéro et le nom de `Libellé Compte` (#1096).
 - Montant signé à virgule décimale (`-76,00`).
 - Deux libellés : court (`CARTE X1234 02/09 SUPERMARCHE …`, `VIR PERM …`, `PRELEVEMENT EUROPEEN DE: …`) et complet (avec références, mandats, motifs).
   Le libellé court sert à la clé et au rapprochement de flux ; le complet est conservé pour l'affichage.
@@ -29,6 +29,8 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 Une opération dont la date n'existe pas au calendrier (`31/02/2026`, `2026-13-45`) ou dont le montant est illisible est une ligne illisible : elle est comptée et listée avec son numéro et la raison, et ne s'importe pas ; les autres s'importent. Une date de valeur qui n'existe pas n'écarte pas sa ligne : elle ne s'enregistre pas.
 
 La date de la colonne « Date de valeur » du profil — « Date comptabilisation » pour l'export de la banque — se garde sur l'opération comme date de comptabilisation quand elle diffère de sa date (#577). Elle n'entre pas dans son identité (D09) ; elle sert à reconnaître la même opération venue d'une autre source.
+
+Une colonne qui porte des données et que rien ne lit se nomme avant l'import (« Colonnes non importées : … ») ; la commande `importer` les rend dans `unreadColumns` (#1096).
 
 ## Débit et crédit en colonnes séparées (texte délimité ou Excel)
 
@@ -75,7 +77,7 @@ Le format de date se devine sur toutes les lignes du relevé, colonnes de date e
 Lu pour ce qu'il contient, quelle que soit l'extension : l'utilisateur ne décrit rien (pas de profil, de colonne, de format de date, d'encodage ni de séparateur).
 
 - **Forme.** Version 1 : un en-tête `OFXHEADER:100` suivi de balises dont la valeur n'est pas fermée (`<TRNAMT>-76.00`). Version 2 : du XML, toutes les balises fermées. Les deux se lisent de la même façon, balise fermée ou non. Encodage UTF-8 ou Windows-1252 / ISO-8859-1, reconnu seul ; les entités `&amp;`, `&lt;`, `&gt;`, `&quot;`, `&apos;` (casse indifférente) et les entités numériques (`&#233;`, `&#xE9;`) se décodent, toute autre reste écrite telle quelle, et les blancs autour d'une valeur se retirent.
-- **Un ou plusieurs relevés.** Un fichier porte un relevé de compte bancaire (`STMTRS`) ou de carte (`CCSTMTRS`), ou plusieurs. Chaque compte du fichier est reconnu par son numéro (`ACCTID`) et se rattache à un compte de l'application comme celui d'un CSV multi-comptes (D18) : prérempli quand un compte porte ce numéro mémorisé, ignoré sinon, jusqu'au choix de l'utilisateur, avec la case qui propose de mémoriser le numéro.
+- **Un ou plusieurs relevés.** Un fichier porte un relevé de compte bancaire (`STMTRS`) ou de carte (`CCSTMTRS`), ou plusieurs. Chaque compte du fichier est reconnu par son numéro (`ACCTID`) et se rattache à un compte de l'application comme celui d'un CSV multi-comptes (D18) : prérempli quand un compte porte ce numéro mémorisé, avec la case qui propose de mémoriser le numéro ; sinon proposé à créer, sauf une carte ou un relevé sans numéro, ignorés jusqu'au choix de l'utilisateur (#1096).
 - **Ce qui se lit d'une opération (`STMTTRN`).**
   - la date : `DTUSER`, la date de l'opération, quand elle est présente (comme la « Date transaction » du CSV de la banque), sinon `DTPOSTED` ; le jour écrit dans le fichier, ses huit premiers chiffres, sans décalage d'heure ni de fuseau. Quand `DTUSER` donne la date et que `DTPOSTED` en diffère, `DTPOSTED` se garde comme date de comptabilisation (#577) ; illisible, elle ne se garde pas ;
   - le montant : `TRNAMT`, signé, au centime exact, la virgule décimale valant le point ;
@@ -131,9 +133,10 @@ d'autre : ni clé, ni jeton, ni session. Un compte qui est une carte y porte `"c
 Forme de l'export, sans aucune donnée réelle (D84) :
 
 - Encodage **UTF-16 avec marque d'ordre d'octets** (petit-boutiste), colonnes séparées par des **tabulations**. L'application le lit seule, comme un UTF-16 sans marque ou gros-boutiste : l'utilisateur ne choisit aucun encodage (C1).
-- Colonnes : une date, un libellé court, une catégorie, un montant et « Notes » ; les noms exacts, la ligne d'en-tête et les colonnes éventuelles de compte sont **à vérifier au prochain fichier**.
+- En-tête, à la première ligne : `Date`, `Libellé`, `Catégorie`, `Montant`, `Notes`, `N° de chèque`, `Labels`, `Nom du compte`, `Nom de la connexion`.
 - **Notes** porte le libellé entier de la banque (références, motifs) : elle se propose en libellé complet ; la clé de l'opération reste calculée sur le libellé court (D09).
-- Dates `JJ/MM/AAAA` et montant signé à virgule décimale : forme **à vérifier au prochain fichier**.
-- Compte par ligne : quand l'export en porte un, la colonne compte se ventile comme pour la banque (D18) ; **à vérifier au prochain fichier**.
+- Dates `JJ/MM/AAAA` et montant signé à virgule décimale.
+- Compte par ligne : `Nom du compte` le nomme, et `Nom de la connexion` donne sa banque ; les deux ensemble le désignent, car deux banques peuvent avoir un compte de même nom (D18, #1096). La colonne de la banque se reconnaît à son en-tête et ne s'enregistre pas dans le profil.
+- `N° de chèque` et `Labels` ne se lisent pas : l'écran les nomme parmi les colonnes non importées quand ils portent des données.
 - Catégorie : importée comme **catégorie suggérée** (#230), pas toujours juste ; pour classer d'après elle, voir « Classer d'après le fichier ».
 - Un fichier dont l'encodage n'est pas reconnu (octets nuls restants : PDF, image, UTF-32) est refusé avec : « Ce fichier ne se lit pas comme un texte : son encodage n’est pas reconnu. »
