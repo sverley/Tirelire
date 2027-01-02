@@ -151,18 +151,19 @@ la ligne remplacée et de ce jour — et d'un rang, quand une ligne vivante port
 qui corrigent hors ligne la même ligne pour la même période écrivent ainsi la même version, et la fusion
 retient la dernière écrite et montre le conflit (D58), au lieu de compter les deux.
 
-Amendé le 2 janvier 2027 (#1096) : un compte créé d'un fichier a une identité calculée, puisque la clé d'une
-opération contient son compte : sans elle, deux appareils qui importent le même relevé, chacun de son côté,
-auraient deux fois les mêmes opérations. Elle se calcule de son numéro normalisé, comme celle d'un compte créé
-depuis la banque (#1086) ; sans numéro d'au moins quatre caractères, de son nom et de sa banque, sans tenir compte de
-la casse, des accents ni des blancs autour. Renommé, il garde cette identité, et le fichier suivant le reconnaît
-par elle ; supprimé, il ne se recrée pas d'office, et revit si l'utilisateur le choisit.
-
 Amendé le 25 décembre 2026 (#855) : un besoin et le jour où sa suite s'ouvre désignent une seule ligne,
 qu'elle vive ou qu'elle soit supprimée. Réviser reprend la ligne supprimée. Arrêter un besoin à la fin de
 la période en cours, sans lui donner de suite, écrit cette ligne comme supprimée, à la date où la suite se
 serait ouverte : un arrêt sur un appareil et une révision sur un autre sont alors une suppression contre
 une modification, donc un conflit (D58), et deux arrêts écrivent la même ligne.
+
+Amendé le 2 janvier 2027 (#1096) : un compte créé d'un fichier a une identité calculée, puisque la clé d'une
+opération contient son compte : sans elle, deux appareils qui importent le même relevé, chacun de son côté,
+auraient deux fois les mêmes opérations. Elle se calcule de son numéro normalisé, comme celle d'un compte créé
+depuis la banque (#1086) ; sans numéro d'au moins quatre caractères, de son nom et de sa banque, sans tenir compte de
+la casse, des accents ni des blancs autour, et du numéro trop court quand le fichier en donne un : les numéros 01 et 02
+d'un même nom font deux comptes. Renommé, il garde cette identité, et le fichier suivant le reconnaît
+par elle ; supprimé, il ne se recrée pas d'office, et revit si l'utilisateur le choisit.
 
 ### D10 · Ventilation : lignes catégorie + tirelire
 
@@ -514,7 +515,8 @@ du csv depuis une instance vierge ».
 - **La banque distingue deux comptes de même nom**, quand le fichier la donne (« Nom de la connexion »). Le profil garde
   alors le nom suivi de sa banque. Un compte d'une autre banque n'est pas reconnu par son nom ; un compte sans
   banque ne l'est pas non plus quand le nom désigne plusieurs banques dans le fichier. Un profil d'avant, qui garde
-  le nom seul, vaut tant que ce nom n'y désigne qu'une banque. Un nom lu avec sa banque ne se mémorise pas comme numéro.
+  le nom seul, vaut tant que ce nom n'y désigne qu'une banque. Un nom lu avec sa banque ne se mémorise pas comme
+  numéro, et aucun nom ne se mémorise d'office sur le compte qu'il a créé.
 
 ### D19 · Tirelire répartie sur plusieurs comptes
 
@@ -1157,8 +1159,8 @@ même identité sur toutes les instances (D58) : l'assistant ne le crée pas, il
 informations — nom, solde, date d'ouverture —, écrites avec le reste à la validation, et ce qui est
 renseigné l'emporte sur le défaut à la synchronisation. Le faire saisir n'apprend rien. Il se désigne aussi à
 l'import (#1096) : quand il n'a ni numéro ni opération, qu'aucun compte du fichier n'est lui et que des comptes sont à
-créer, l'écran demande lequel est le compte principal, ou aucun ; un seul à créer est proposé d'office. Le compte
-désigné n'en crée pas un second : le compte principal garde son identité, prend le nom du fichier s'il porte encore
+créer, l'écran demande lequel est le compte principal, ou aucun ; un seul à créer est proposé d'office, un
+compte supprimé qui revit, jamais. Le compte désigné n'en crée pas un second : le compte principal garde son identité, prend le nom du fichier s'il porte encore
 celui de sa naissance, son numéro et sa banque s'il n'en a pas. Les autres comptes sont **proposés en fin de parcours et jamais imposés** —
 un budget entier tient sans eux (une tirelire sans placement déclaré ne produit aucun écart, D38).
 S'ils existent, l'assistant demande où dort chaque tirelire, ce qui remplit le placement de D38

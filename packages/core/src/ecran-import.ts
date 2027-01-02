@@ -7,6 +7,7 @@
  */
 import {
   CREATE_ACCOUNT,
+  createdAccountId,
   inSeveralBanks,
   MAIN_ACCOUNT_MISSING,
   numberToRemember,
@@ -341,9 +342,13 @@ export function memoriserDOffice(ledger: Ledger, accountId: string, key: string)
   return !!matchAccountByNumber(accounts, key) || !accountId || seulDeCeNom(accounts, key)?.id !== accountId;
 }
 
-/** La case « Mémoriser » d'un compte du fichier, d'office (#1096) : jamais un nom que le fichier donne avec sa banque. */
+/**
+ * La case « Mémoriser » d'un compte du fichier, d'office (#1096) : jamais pour un nom que le fichier donne avec sa banque,
+ * ni pour un nom et le compte qu'il a créé, même renommé depuis.
+ */
 export function rememberByDefault(ledger: Ledger, choice: string, f: FileAccount): boolean {
   const number = numberToRemember(f);
+  if (f.number === undefined && choice === createdAccountId(f)) return false;
   return number !== '' && memoriserDOffice(ledger, choice, number);
 }
 
@@ -440,6 +445,11 @@ export function apercuImport(prep: ImportPreparation, decisions: Record<number, 
   };
 }
 
+/** L'import écrit-il quelque chose : une opération, ou un compte à créer, à faire revivre ou à désigner principal, même sans opération nouvelle (#1096) ? */
+export function importHasEffect(prep: ImportPreparation, operations: Operation[]): boolean {
+  return operations.length > 0 || !!prep.accounts?.created.length || !!prep.accounts?.main;
+}
+
 // ── L'import ──────────────────────────────────────────────────────────────────────────────────
 
 /** Ce que « Importer n opérations » écrit, avant l'enchaînement automatique. */
@@ -460,7 +470,7 @@ export interface EcritureImport {
   statementIds?: Id[];
   /** Les doublons probables s'importent sans réponse (#1011) : leurs paires se proposent ensuite, comme après une synchronisation (D88). */
   openDoubts?: true;
-  /** La période de l'enchaînement : du jour de la première opération importée au lendemain de la dernière. */
+  /** La période de l'enchaînement : du jour de la première opération importée au lendemain de la dernière ; aujourd'hui et demain quand aucune ne s'importe. */
   from: ISODate;
   to: ISODate;
   /** « Classer d'après le fichier » (#487) : ce que le relevé dit de chaque opération importée ; absent, la case est décochée. */

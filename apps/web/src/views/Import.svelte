@@ -19,6 +19,7 @@
     essentialsRead,
     fileAccountLabel,
     hasOpeningBalance,
+    importHasEffect,
     numberToRemember,
     ofxFileAccounts,
     rememberByDefault,
@@ -86,8 +87,9 @@
   const relu = $derived(ofx ? { ofx, comptes: ofxComptes, main: principal } : parsed && profile ? { parsed, profile, main: principal } : undefined);
   const parCompte = $derived(!!ofx || !!(parsed && profile && accountColumnRead(parsed, profile)));
   const comptes = $derived(relu ? statementAccounts(app.ledger, relu) : undefined);
-  const nonLues = $derived(profile && essentialsRead(rows, profile) ? unreadColumns(rows, profile) : []);
+  const nonLues = $derived(profile && !ofx ? unreadColumns(rows, profile) : []);
   const apercu = $derived(prep ? apercuImport(prep, decisions) : undefined);
+  const aEcrire = $derived(!!prep && importHasEffect(prep, apercu?.operations ?? []));
   // Dit d'un relevé ambigu tant que son profil est nouveau : un profil enregistré a déjà été validé (#598).
   const ambigu = $derived(profile && isNewProfile && !ofx ? ambiguiteDesDates(rows, profile, valeurs) : undefined);
   const enLettres = (iso: string) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -158,6 +160,14 @@
   const enNombre = (n: number, nom: string) => `${n} ${nom}${n > 1 ? 's' : ''}`;
   /** Un compte de Tirelire, avec sa banque quand un autre porte le même nom. */
   const nomEtBanque = (a: { name: string; bank?: string }) => (accounts.filter((x) => x.name === a.name).length > 1 ? createdAccountLabel(a) : a.name);
+
+  /** Ce que fera le bouton : sans opération nouvelle, il nomme le compte qu'il écrit encore (#1096). */
+  function libelleImporter(): string {
+    const n = apercu?.operations.length ?? 0;
+    if (n || !aEcrire) return `Importer ${n} opérations`;
+    const crees = prep?.accounts?.created.length ?? 0;
+    return crees ? `Créer ${enNombre(crees, 'compte')}` : 'Renseigner le compte principal';
+  }
 
   function toPreview() {
     if (!parsed) return;
@@ -478,7 +488,7 @@
   {/if}
   {#if error}<div class="err">{error}</div>{/if}
   <div class="actions">
-    {#if !banque || apercu?.operations.length}<button class="btn primary" onclick={doImport} disabled={busy || !apercu?.operations.length}>Importer {apercu?.operations.length ?? 0} opérations</button>{/if}
+    {#if !banque || apercu?.operations.length}<button class="btn primary" onclick={doImport} disabled={busy || !aEcrire}>{libelleImporter()}</button>{/if}
     <button class="btn" onclick={() => { if (banque) return reset(); error = ''; step = 'profile'; }}>Retour</button>
   </div>
 {/if}

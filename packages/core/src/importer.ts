@@ -265,12 +265,20 @@ export const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
 
 /**
  * La valeur d'une colonne compte est-elle un numéro (#1096) : seulement des chiffres, des espaces et de la
- * ponctuation, ou la forme d'un IBAN ? Aucun IBAN n'aligne cinq lettres après sa clé : « PE24 Livret Jeune » est un nom.
+ * ponctuation, ou la forme d'un IBAN ? « PE24 Livret Jeune » a aussi cette forme : quand cinq lettres se suivent, ce
+ * que peu d'IBAN font (Malte), la clé de contrôle doit être juste.
  */
 export function isAccountNumber(value: string): boolean {
   if (/^[\d\s\p{P}]+$/u.test(value) && /\d/.test(value)) return true;
   const n = normalizeAccountNumber(value);
-  return IBAN.test(n) && !/[A-Z]{5}/.test(n.slice(4));
+  return IBAN.test(n) && (!/[A-Z]{5}/.test(n.slice(4)) || ibanKeyHolds(n));
+}
+
+/** La clé de contrôle d'un IBAN normalisé : ses quatre premiers caractères mis à la fin et ses lettres en nombres (A = 10), il vaut 1 modulo 97. */
+function ibanKeyHolds(iban: string): boolean {
+  let rest = 0;
+  for (const c of iban.slice(4) + iban.slice(0, 4)) for (const d of String(parseInt(c, 36))) rest = (rest * 10 + Number(d)) % 97;
+  return rest === 1;
 }
 
 /** Ce qui désigne un compte du fichier : sa valeur, suivie de sa banque quand le fichier la donne (#1096). */

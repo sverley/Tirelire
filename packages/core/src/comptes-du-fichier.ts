@@ -36,10 +36,11 @@ const sure = (number: string | undefined): string | undefined => {
   return n.length < 4 ? undefined : n;
 };
 
-/** L'identité du compte que le fichier créerait (D09) : de son numéro, comme un compte créé depuis la banque ; sinon de son nom et de sa banque. */
+/** L'identité du compte que le fichier créerait (D09) : de son numéro, comme un compte créé depuis la banque ; sinon de son nom et de sa banque, et de son numéro trop court s'il en a un. */
 export function createdAccountId(f: FileAccount): Id {
   const number = sure(f.number);
-  return number !== undefined ? bankAccountId(number) : fileAccountId(foldName(fileAccountName(f)), foldName(f.bank ?? ''));
+  if (number !== undefined) return bankAccountId(number);
+  return fileAccountId(foldName(fileAccountName(f)), foldName(f.bank ?? ''), f.number && (normalizeAccountNumber(f.number) || f.number.trim()));
 }
 
 const sameBank = (a: Account, f: FileAccount): boolean => !!a.bank?.trim() && !!f.bank && foldName(a.bank) === foldName(f.bank);
@@ -141,6 +142,7 @@ function createdRow(ledger: Ledger, id: Id, f: FileAccount): Account {
  * qu'un compte est à créer ; un seul à créer est choisi d'office. `answer` : la valeur qui est le compte
  * principal, "" pour aucune. Le compte désigné n'en crée pas un second : ses opérations vont au compte
  * principal, qui prend son nom s'il porte encore celui de sa naissance, son numéro et sa banque s'il n'en a pas.
+ * Un compte supprimé qui revit n'est pas à créer : il ne devient jamais le compte principal.
  */
 export function readImportAccounts(ledger: Ledger, files: FileAccount[], choices: Readonly<Record<string, string>>, answer?: string): ImportAccounts {
   const accounts = alive(ledger.accounts);
@@ -162,12 +164,12 @@ export function readImportAccounts(ledger: Ledger, files: FileAccount[], choices
   const principal = accounts.find((a) => a.kind === 'principal');
   let question: MainAccountQuestion | undefined;
   let main: Account | undefined;
+  const groups = [...toCreate].filter(([id]) => !ledger.accounts.some((a) => a.id === id)).map(([, g]) => g);
   if (
-    principal && toCreate.size && !principal.accountNumber?.trim() &&
+    principal && groups.length && !principal.accountNumber?.trim() &&
     !files.some((f) => f.cell && targets[f.value] === principal.id) &&
     !alive(ledger.operations).some((o) => o.accountId === principal.id)
   ) {
-    const groups = [...toCreate.values()];
     const chosen = groups.find((g) => g.some((f) => f.value === answer)) ?? (answer !== '' && groups.length === 1 ? groups[0] : undefined);
     question = {
       text: MAIN_ACCOUNT_QUESTION,
