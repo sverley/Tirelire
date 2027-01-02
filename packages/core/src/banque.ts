@@ -9,9 +9,11 @@
 import { fromBase64Url, toBase64Url, webCrypto } from './chiffrement.js';
 import { CLE_OUVERTURE, couperLOuverture, memeBanque, oublierLaBanque, oublierLeCompte, oublierLeRefusDeLaCle } from './banque-ouverture-etat.js';
 import { addDays, jourExistant, minDate } from './dates.js';
+import { bankAccountId } from './ids.js';
+import { newAccountRow } from './ecran-comptes.js';
 import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
 import { matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
-import { alive, foldName, type Cents, type ISODate, type Id, type Ledger } from './model.js';
+import { alive, foldName, type Account, type Cents, type ISODate, type Id, type Ledger } from './model.js';
 import type { OfxCompte, OfxLecture } from './ofx.js';
 import { sansLaCle, valeurSansSecrets } from './secret-masque.js';
 import type { InstanceState, LedgerStore } from './store.js';
@@ -20,7 +22,7 @@ import type { InstanceState, LedgerStore } from './store.js';
 export const BANK_SERVICE = 'https://api.enablebanking.com';
 
 /** Clé, dans l'état de l'instance, de ce qui concerne la banque. */
-const CLE_BANQUE = 'banque';
+export const BANK_SETTINGS_KEY = 'banque';
 
 /** Clé, dans l'état de l'instance, des empreintes des dernières adresses de retour servies (#1004) : jamais une adresse. */
 const CLE_RETOUR_SERVI = 'banque-retour';
@@ -46,6 +48,8 @@ export interface BankAccount {
   /** L'IBAN, ou le numéro que la banque donne. */
   number?: string;
   currency: string;
+  /** La banque le donne-t-elle comme une carte ? Absent d'un accord donné avant que cela se garde (#1086). */
+  card?: boolean;
 }
 
 /** Une banque et son accord. */
@@ -76,23 +80,32 @@ export interface BankSettings {
   accepted?: true;
   request?: BankRequest;
   banks: Bank[];
+  /** L'utilisateur a dit qu'aucun compte de la banque n'était le compte principal : il ne s'en rattache plus d'office. */
+  notMain?: true;
 }
 
-/** Ce qui est renseigné sur cette instance, secrets compris ; rien s'il n'y a rien. */
+/** La devise d'un compte : l'euro quand la banque ne la précise pas, `XXX` compris, « aucune devise » (ISO 4217, #1086). */
+const deviseDuCompte = (v: unknown): string => {
+  const d = texte(v)?.toUpperCase();
+  return d === undefined || d === 'XXX' ? 'EUR' : d;
+};
+
+/** Ce qui est renseigné sur cette instance, secrets compris ; rien s'il n'y a rien. Un accord gardé avec une devise non précisée se lit comme les autres. */
 export function readBanking(store: LedgerStore): BankSettings | undefined {
   try {
-    const lu = JSON.parse(store.getLocal(CLE_BANQUE) ?? 'null') as BankSettings | null;
-    return lu && typeof lu.appId === 'string' && typeof lu.key === 'string' && typeof lu.redirectUrl === 'string' && Array.isArray(lu.banks) ? lu : undefined;
+    const lu = JSON.parse(store.getLocal(BANK_SETTINGS_KEY) ?? 'null') as BankSettings | null;
+    if (!lu || typeof lu.appId !== 'string' || typeof lu.key !== 'string' || typeof lu.redirectUrl !== 'string' || !Array.isArray(lu.banks)) return undefined;
+    return { ...lu, banks: lu.banks.map((b) => ({ ...b, accounts: b.accounts.map((c) => ({ ...c, currency: deviseDuCompte(c.currency) })) })) };
   } catch {
     return undefined;
   }
 }
 
-const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(CLE_BANQUE, JSON.stringify(s));
+const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(BANK_SETTINGS_KEY, JSON.stringify(s));
 
 /** L'état d'une instance sans rien de la banque : « Tout effacer » le retire aussi. */
 export function instanceWithoutBanking(instance: InstanceState): InstanceState {
-  const { [CLE_BANQUE]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, ...local } = instance.local ?? {};
+  const { [BANK_SETTINGS_KEY]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, ...local } = instance.local ?? {};
   return { ...instance, local };
 }
 
@@ -204,7 +217,7 @@ export function saveBankApp(store: LedgerStore, asked: { appId: string; key: str
   // L'avertissement est à accepter de nouveau : la lecture à l'ouverture aussi (#1011).
   if (!accepted) couperLOuverture(store);
   oublierLeRefusDeLaCle(store);
-  garder(store, { appId, key: asked.key, redirectUrl, ...(accepted ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
+  garder(store, { appId, key: asked.key, redirectUrl, ...(accepted ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), ...(meme && avant.notMain ? { notMain: true as const } : {}), banks: avant?.banks ?? [] });
   return { ok: true };
 }
 
@@ -242,7 +255,25 @@ export type BankFailureReason =
   | 'unreachable'
   | 'redirected'
   | 'unreadable'
-  | 'refused'; // un autre refus, dit avec son nom
+  | 'refused'; // un autre refus, dit avec son nom, la demande qui l'a reçu et les paramètres nommés
+
+/** La demande que le service a refusée, telle qu'elle se dit. */
+const DEMANDES = {
+  banks: 'la liste des banques',
+  access: 'la demande d’accord',
+  session: 'la fin de l’accord',
+  reading: 'la lecture des opérations',
+  removal: 'le retrait',
+} as const;
+
+/** Les paramètres que Tirelire envoie : les seuls noms qu'un refus redit. */
+const PARAMETRES = ['valid_until', 'redirect_url', 'aspsp', 'psu_type', 'state', 'access', 'country', 'code', 'date_from', 'strategy', 'continuation_key'] as const;
+
+/** Ce qu'un refus inexpliqué a de plus : quelle demande l'a reçu, et les paramètres que la réponse nomme (#1081). */
+export interface BankRefusal {
+  asked: keyof typeof DEMANDES;
+  params: string[];
+}
 
 /** Un échec du service, avec ce qu'il y a à en dire. */
 export class BankFailure extends Error {
@@ -250,13 +281,15 @@ export class BankFailure extends Error {
     readonly reason: BankFailureReason,
     /** Le nom de l'erreur, tel que le service le donne, ou le code HTTP. */
     readonly service?: string,
+    /** Seulement pour `refused`. */
+    readonly refusal?: BankRefusal,
   ) {
-    super(bankFailureText(reason, service));
+    super(bankFailureText(reason, service, refusal));
   }
 }
 
 /** Ce que dit un échec : le constat, et ce qu'il y a à faire. */
-export function bankFailureText(reason: BankFailureReason, service?: string): string {
+export function bankFailureText(reason: BankFailureReason, service?: string, refusal?: BankRefusal): string {
   const nom = service ? ` (${service})` : '';
   switch (reason) {
     case 'ended':
@@ -280,7 +313,8 @@ export function bankFailureText(reason: BankFailureReason, service?: string): st
     case 'unreadable':
       return 'La réponse d’Enable Banking ne se lit pas. Recommencez plus tard.';
     case 'refused':
-      return `Enable Banking ou la banque refuse${nom}.`;
+      if (!refusal) return `Enable Banking ou la banque refuse${nom}.`;
+      return `Enable Banking ou la banque refuse ${DEMANDES[refusal.asked]}${refusal.params.length ? ` (${[service, refusal.params.join(', ')].filter(Boolean).join(' : ')})` : nom}.`;
   }
 }
 
@@ -302,6 +336,30 @@ const texte = (v: unknown): string | undefined => (typeof v === 'string' && v.tr
 
 /** Le nom d'une erreur, s'il en a la forme : un message du service ne se redit pas. */
 const nomDErreur = (v: unknown): string | undefined => (typeof v === 'string' && /^[A-Za-z][A-Za-z_]{2,60}$/.test(v) ? v : undefined);
+
+/**
+ * Les paramètres envoyés que le corps d'un refus nomme, où que ce soit : dans ses clés et ses textes. Aucune valeur ni
+ * aucun texte n'en sort. Le champ `code` en tête de toute réponse d'erreur ne nomme rien, et `code` n'est un paramètre
+ * que de la fin de l'accord.
+ */
+function parametresNommes(corps: unknown, asked: BankRefusal['asked']): string[] {
+  const textes: string[] = [];
+  const lire = (v: unknown, enTete: boolean): void => {
+    if (typeof v === 'string') textes.push(v);
+    else if (Array.isArray(v)) for (const x of v) lire(x, false);
+    else if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) {
+        if (!(enTete && k === 'code')) textes.push(k);
+        lire(x, false);
+      }
+  };
+  lire(corps, true);
+  return PARAMETRES.filter((p) => (p !== 'code' || asked === 'session') && textes.some((t) => new RegExp(`(?<![\\p{L}\\p{N}_])${p}(?![\\p{L}\\p{N}_])`, 'u').test(t)));
+}
+
+/** Quelle demande part sur ce chemin. */
+const demandeDe = (chemin: readonly string[], method: string): BankRefusal['asked'] =>
+  chemin[0] === 'aspsps' ? 'banks' : chemin[0] === 'auth' ? 'access' : chemin[0] === 'accounts' ? 'reading' : method === 'DELETE' ? 'removal' : 'session';
 
 /** Ce qu'une requête attend au plus : une banque peut être longue à répondre. */
 const ATTENTE = 120_000;
@@ -354,17 +412,20 @@ function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler 
       clearTimeout(minuterie);
       signal?.removeEventListener('abort', arreter);
     }
-    let lu: Record<string, unknown> | undefined;
+    let recu: unknown = brut;
     try {
-      lu = objet(JSON.parse(brut));
+      recu = JSON.parse(brut);
     } catch {
       /* illisible : dit ci-dessous */
     }
+    const lu = objet(recu);
     if (!res.ok) {
       const erreur = objet(valeurSansSecrets(lu ?? {}, secrets))!;
       const nom = nomDErreur(erreur['error']) ?? nomDErreur(erreur['code']);
       const connue = nom && Object.hasOwn(ERREURS, nom) ? ERREURS[nom] : undefined;
-      throw new BankFailure(connue ?? (res.status === 401 ? 'key' : res.status === 429 ? 'limit' : 'refused'), nom ?? `code ${res.status}`);
+      const reason = connue ?? (res.status === 401 ? 'key' : res.status === 429 ? 'limit' : 'refused');
+      const asked = demandeDe(chemin, method);
+      throw new BankFailure(reason, nom ?? `code ${res.status}`, reason === 'refused' ? { asked, params: parametresNommes(recu, asked) } : undefined);
     }
     if (!lu) throw new BankFailure('unreadable');
     return lu;
@@ -416,6 +477,14 @@ export function filterBanks(banks: readonly ListedBank[], typed: string): Listed
   return banks.filter((b) => foldName(b.name).includes(foldName(typed)));
 }
 
+const UN_JOUR = 86_400;
+
+/**
+ * La durée demandée pour un accord, en secondes : un jour de moins que le maximum, ou sa moitié s'il est de deux jours
+ * ou moins. Demandé en entier, il est refusé dès que l'horloge de l'appareil avance sur celle du service (#1081).
+ */
+const dureeDemandee = (maximum: number): number => (maximum > 2 * UN_JOUR ? maximum - UN_JOUR : maximum / 2);
+
 /** Demande un accord à cette banque : rend l'adresse de la banque à ouvrir, et garde la demande, qui remplace celle d'avant. Les accords donnés restent. Si la banque, ou l'application déclarée, est retirée ou remplacée pendant l'attente, lève une erreur, sans rien garder. */
 export async function requestBankAccess(store: LedgerStore, bank: BankName, sending: BankSending = {}): Promise<{ url: string; validUntil: string }> {
   const s = exiger(store);
@@ -423,7 +492,7 @@ export async function requestBankAccess(store: LedgerStore, bank: BankName, send
   const joindre = client(s, secrets, sending);
   const listee = (await lister(joindre, secrets, bank.country)).find((b) => memeBanque(b, bank));
   if (!listee) throw new BankFailure('unknownBank');
-  const validUntil = new Date((sending.now ?? Date.now)() + listee.maximumValiditySeconds * 1000).toISOString();
+  const validUntil = new Date((sending.now ?? Date.now)() + dureeDemandee(listee.maximumValiditySeconds) * 1000).toISOString();
   const state = globalThis.crypto.randomUUID();
   const lu = await joindre(['auth'], {
     method: 'POST',
@@ -501,13 +570,13 @@ function compteDe(x: unknown): BankAccount | undefined {
   if (!key) return undefined;
   const number = texte(id?.['iban']) ?? texte(objet(id?.['other'])?.['identification']);
   const name = [...new Set([texte(c['name']), texte(c['details']) ?? texte(c['product'])])].filter(Boolean).join(' · ') || number || 'Compte sans nom';
-  return { key, ...(uid ? { uid } : {}), name, ...(number ? { number } : {}), currency: (texte(c['currency']) ?? 'EUR').toUpperCase() };
+  return { key, ...(uid ? { uid } : {}), name, ...(number ? { number } : {}), currency: deviseDuCompte(c['currency']), card: c['cash_account_type'] === 'CARD' };
 }
 
 /**
  * Finit la demande en cours avec l'adresse de retour : ouvre la session, garde l'accord et ses comptes à la place de
  * celui de cette banque, et lui seul. Chaque compte retrouve son lien ; un compte neuf en euros se rattache à celui de
- * Tirelire qui porte son numéro (D18). Lève `BankFailure`, sans rien changer ; de même, une erreur, si la demande ou
+ * Tirelire qui porte son numéro (D18), sauf une carte, que seul l'utilisateur rattache (#1086). Lève `BankFailure`, sans rien changer ; de même, une erreur, si la demande ou
  * l'accord de cette banque a été retiré ou remplacé pendant l'attente.
  */
 export async function openBankSession(store: LedgerStore, ledger: Ledger, address: string, sending: BankSending = {}): Promise<{ bank: Bank; replaced?: Bank }> {
@@ -533,7 +602,7 @@ export async function openBankSession(store: LedgerStore, ledger: Ledger, addres
   const replaced = deCetteBanque(ici);
   const links = { ...replaced?.links };
   for (const c of accounts) {
-    if (c.currency !== 'EUR' || !c.number || Object.hasOwn(links, c.key)) continue;
+    if (c.currency !== 'EUR' || c.card || !c.number || Object.hasOwn(links, c.key)) continue;
     const pris = new Set(Object.values(links));
     const trouve = matchAccountByNumber(alive(ledger.accounts).filter((a) => !pris.has(a.id)), c.number);
     if (trouve) links[c.key] = trouve.id;
@@ -576,6 +645,190 @@ export function linkBankAccount(store: LedgerStore, ledger: Ledger, bank: BankNa
   return undefined;
 }
 
+/** Ce qui se dit d'une carte avant de la rattacher. */
+export const BANK_CARD_WARNING =
+  'C’est une carte : ses achats peuvent déjà être dans votre compte courant, ou y venir en un seul débit. Rattachée elle aussi, elle les ferait compter deux fois.';
+
+/** Le numéro normalisé d'un compte de la banque, s'il est assez long pour le désigner (D18). */
+const numeroSur = (account: Pick<BankAccount, 'number'>): string | undefined => {
+  const n = normalizeAccountNumber(account.number ?? '');
+  return n.length < 4 ? undefined : n;
+};
+
+/** Le compte de Tirelire d'un compte de la banque, s'il y en a un : celui qui porte déjà son numéro (D18), ou qui en a été créé. Il se propose, au lieu d'en créer un second. */
+export function bankAccountNamesake(ledger: Ledger, account: Pick<BankAccount, 'number'>): Account | undefined {
+  const numero = numeroSur(account);
+  if (numero === undefined) return undefined;
+  const vivants = alive(ledger.accounts);
+  return matchAccountByNumber(vivants, numero) ?? vivants.find((a) => a.id === bankAccountId(numero));
+}
+
+/** Crée le compte et le rattache, à la suite des vérifications de l'appelant ; son identité vient de son numéro quand il en a un. */
+function creerEtRattacher(store: LedgerStore, ledger: Ledger, bank: BankName, compte: BankAccount, id: Id): Account {
+  const numero = numeroSur(compte);
+  const account = newAccountRow(numero === undefined ? id : bankAccountId(numero), { name: compte.name, kind: 'courant', accountNumber: compte.number });
+  store.upsert('accounts', account);
+  const refus = linkBankAccount(store, { ...ledger, accounts: [...ledger.accounts.filter((a) => a.id !== account.id), account] }, bank, compte.key, account.id);
+  if (refus !== undefined) throw new Error(refus);
+  return account;
+}
+
+/**
+ * Crée dans Tirelire le compte que la banque donne, avec son nom et son numéro, et l'y rattache : les deux, ou rien. Il
+ * naît comme à l'écran Comptes sans solde saisi : son solde est inconnu (#535) ; jamais un compte principal (D40). Refuse un
+ * compte déjà rattaché, et celui dont un compte de Tirelire porte déjà le numéro.
+ */
+export function createBankAccount(store: LedgerStore, ledger: Ledger, bank: BankName, key: string, id: Id): { ok: true; account: Account } | { ok: false; message: string } {
+  const b = readBanking(store)?.banks.find((x) => memeBanque(x, bank));
+  const compte = b?.accounts.find((c) => c.key === key);
+  const lie = b && alive(ledger.accounts).find((a) => a.id === b.links[key]);
+  if (lie) return { ok: false, message: `Ce compte est déjà rattaché à « ${lie.name} ».` };
+  const la = compte && bankAccountNamesake(ledger, compte);
+  if (la) return { ok: false, message: `« ${la.name} » porte déjà ce numéro : rattachez-lui ce compte, au lieu d’en créer un second.` };
+  if (!compte) return { ok: false, message: 'Ce compte n’est pas de ceux que l’accord de cette banque ouvre.' };
+  if (compte.currency !== 'EUR') return { ok: false, message: bankSkippedText('currency', compte) };
+  return { ok: true, account: store.toutOuRien(() => creerEtRattacher(store, ledger, bank, compte, id)) };
+}
+
+// ── Les comptes qui se créent d'eux-mêmes (#1086) ─────────────────────────────────────────────
+
+/** Un compte de la banque que rien ne rattache encore, et qui peut l'être d'office. */
+interface ARanger {
+  bank: BankName;
+  account: BankAccount;
+}
+
+/** La forme d'un IBAN, que n'a pas le numéro d'une carte. */
+const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+
+/**
+ * Les comptes de la banque à rattacher d'office : en euros, d'un numéro sûr, sans lien ni refus gardé, et dont le compte créé
+ * n'a pas été supprimé. Jamais une carte ; quand l'accord n'a pas gardé le type, un IBAN seul dit que ce n'en est pas une.
+ */
+function comptesARanger(s: BankSettings, ledger: Ledger): ARanger[] {
+  const supprimes = new Set(ledger.accounts.filter((a) => a.deletedAt).map((a) => a.id));
+  return s.banks.flatMap((b) =>
+    b.accounts
+      .filter((c) => {
+        const numero = numeroSur(c);
+        if (c.currency !== 'EUR' || numero === undefined || Object.hasOwn(b.links, c.key)) return false;
+        return (c.card === undefined ? IBAN.test(numero) : !c.card) && !supprimes.has(bankAccountId(numero));
+      })
+      .map((account) => ({ bank: { name: b.name, country: b.country }, account })),
+  );
+}
+
+/** Ce qu'il faut demander avant de créer : lesquels des comptes de la banque sont des comptes de Tirelire sans numéro. */
+export interface BankAccountsQuestion {
+  text: string;
+  /** Les comptes de Tirelire sans numéro, le principal d'abord. */
+  accounts: Array<{ accountId: Id; name: string; main: boolean }>;
+  /** Les comptes de la banque qui se créeront, sauf ceux qui en sont un. */
+  candidates: Array<{ key: string; bank: BankName; name: string; number: string }>;
+}
+
+/** Les comptes à créer, une fois chaque numéro, et la question qui précède, s'il y en a une. `principal` : le compte principal, s'il prend d'office le seul compte à créer. */
+function aCreer(s: BankSettings, ledger: Ledger): { neufs: ARanger[]; question?: BankAccountsQuestion; principal?: Account } {
+  const numeros = new Set<string>();
+  const neufs = comptesARanger(s, ledger).filter(({ account }) => {
+    const numero = numeroSur(account)!;
+    if (bankAccountNamesake(ledger, account) || numeros.has(numero)) return false;
+    numeros.add(numero);
+    return true;
+  });
+  if (!neufs.length) return { neufs };
+  const rattaches = new Set(s.banks.flatMap((b) => b.accounts.map((c) => b.links[c.key])));
+  const sansNumero = alive(ledger.accounts).filter((a) => !a.accountNumber?.trim() && !a.tracksSettlement && !rattaches.has(a.id));
+  const principal = sansNumero.find((a) => a.kind === 'principal');
+  const autres = sansNumero.filter((a) => a !== principal);
+  if (!sansNumero.length) return { neufs };
+  if (principal && !autres.length && neufs.length === 1 && !s.notMain) return { neufs, principal };
+  return {
+    neufs,
+    question: {
+      text: `${autres.length ? 'Ces comptes de Tirelire n’ont pas de numéro' : 'Votre compte principal n’a pas de numéro'} : dites si l’un des comptes de la banque ${autres.length ? 'est l’un d’eux' : 'est celui-là'}, pour ne pas en créer un second. Les autres se créeront.`,
+      accounts: [...(principal ? [principal] : []), ...autres].map((a) => ({ accountId: a.id, name: a.name, main: a === principal })),
+      candidates: neufs.map(({ bank, account }) => ({ key: account.key, bank, name: account.name, number: account.number! })),
+    },
+  };
+}
+
+/** La question qui attend une réponse avant que les comptes de la banque se créent ; rien s'il n'y a rien à demander. */
+export function bankAccountsQuestion(store: LedgerStore, ledger: Ledger): BankAccountsQuestion | undefined {
+  const s = readBanking(store);
+  return s && aCreer(s, ledger).question;
+}
+
+/** Ce qui vient d'être fait d'office : les comptes créés, et ceux de Tirelire qui étaient là et que la banque a rejoints. */
+export interface BankAccountsSettled {
+  created: Account[];
+  linked: Array<{ account: Account; bankAccount: string; numbered?: true }>;
+}
+
+/**
+ * Rattache chaque compte de la banque à celui de Tirelire qui porte son numéro, et crée les autres, rattachés (#1086). Une
+ * question d'abord, si des comptes de Tirelire n'ont pas de numéro : sans `answers`, rien ne se crée alors. `answers` : pour
+ * chacun de ces comptes, la clé du compte de la banque qu'il est, ou vide. Tout se fait, ou rien ; rien ne part ni ne s'importe.
+ */
+export function settleBankAccounts(store: LedgerStore, ledger: Ledger, answers?: Readonly<Record<Id, string>>): { ok: true; settled: BankAccountsSettled } | { ok: false; message: string } {
+  const settled: BankAccountsSettled = { created: [], linked: [] };
+  const s = readBanking(store);
+  if (!s) return { ok: true, settled };
+  const { neufs, question, principal } = aCreer(s, ledger);
+  const designes = new Map<string, Id>(principal ? [[neufs[0]!.account.key, principal.id]] : []);
+  if (answers) {
+    if (!question) return { ok: false, message: 'Aucune question n’attend de réponse : rien n’est créé.' };
+    const inconnu = Object.keys(answers).find((id) => !question.accounts.some((a) => a.accountId === id));
+    if (inconnu !== undefined) return { ok: false, message: `La question ne porte pas sur le compte « ${inconnu} ».` };
+    for (const { accountId, name } of question.accounts) {
+      const cle = answers[accountId];
+      if (cle === undefined) return { ok: false, message: `Dites quel compte de la banque est « ${name} », ou aucun.` };
+      if (!cle) continue;
+      if (!question.candidates.some((c) => c.key === cle)) return { ok: false, message: 'Ce compte n’est pas de ceux que la banque donne et qui restent à rattacher.' };
+      if (designes.has(cle)) return { ok: false, message: 'Un même compte de la banque ne peut pas être deux comptes de Tirelire.' };
+      designes.set(cle, accountId);
+    }
+  }
+  return store.toutOuRien(() => {
+    let accounts = ledger.accounts;
+    const ecrire = (a: Account) => void (accounts = [...accounts.filter((x) => x.id !== a.id), a]);
+    for (const { bank, account } of question && !answers ? [] : neufs) {
+      const choisi = accounts.find((a) => a.id === designes.get(account.key));
+      if (!choisi) {
+        const cree = creerEtRattacher(store, { ...ledger, accounts }, bank, account, '');
+        ecrire(cree);
+        settled.created.push(cree);
+        continue;
+      }
+      const numerote = { ...choisi, accountNumber: account.number! };
+      store.upsert('accounts', numerote);
+      ecrire(numerote);
+      linkBankAccount(store, { ...ledger, accounts }, bank, account.key, numerote.id);
+      settled.linked.push({ account: numerote, bankAccount: account.name, numbered: true });
+    }
+    for (const { bank, account } of comptesARanger(readBanking(store)!, { ...ledger, accounts })) {
+      const la = bankAccountNamesake({ ...ledger, accounts }, account);
+      // Un autre compte de cette banque y est déjà : celui-ci reste à rattacher à la main.
+      if (!la || linkBankAccount(store, { ...ledger, accounts }, bank, account.key, la.id) !== undefined) continue;
+      settled.linked.push({ account: la, bankAccount: account.name });
+    }
+    const main = question?.accounts.find((a) => a.main);
+    if (answers && main && !answers[main.accountId]) garder(store, { ...readBanking(store)!, notMain: true });
+    return { ok: true as const, settled };
+  });
+}
+
+/** Ce que l'écran dit de ce qui vient d'être créé et rattaché ; vide s'il n'y a rien. */
+export function bankSettledText({ created, linked }: BankAccountsSettled): string {
+  const noms = (as: Account[]) => as.map((a) => `« ${a.name} »`).join(', ');
+  const un = created.length === 1;
+  return [
+    ...(created.length ? [`${un ? 'Créé dans Tirelire et rattaché' : 'Créés dans Tirelire et rattachés'} : ${noms(created)}. ${un ? 'Son solde est inconnu' : 'Leurs soldes sont inconnus'} tant que vous ne ${un ? 'l’avez' : 'les avez'} pas saisi${un ? '' : 's'}.`] : []),
+    ...linked.map((l) => `« ${l.bankAccount} » est rattaché à « ${l.account.name} »${l.numbered ? ', qui prend son numéro' : ''}.`),
+    ...(created.length || linked.length ? ['Chaque rattachement se change ci-dessous.'] : []),
+  ].join(' ');
+}
+
 // ── Lire ──────────────────────────────────────────────────────────────────────────────────────
 
 /** Les jours relus avant la dernière opération importée : une opération peut être comptabilisée après une plus récente. */
@@ -616,13 +869,14 @@ export function bankSkippedText(skipped: BankAccountSkipped, account: Pick<BankA
 /**
  * Chaque compte de chaque banque, avec ce que la lecture en demandera : depuis dix jours avant la dernière opération
  * importée du compte, sinon depuis la date de son solde initial, sinon tout. `since` ne fait que remonter plus loin.
+ * `only` : cette banque seule, ou ce seul compte d'elle.
  */
-export function bankReadingPlan(store: LedgerStore, ledger: Ledger, today: ISODate, now: number, since?: ISODate): BankAccountPlan[] {
+export function bankReadingPlan(store: LedgerStore, ledger: Ledger, today: ISODate, now: number, since?: ISODate, only?: { bank: BankName; key?: string | undefined }): BankAccountPlan[] {
   const derniere = new Map<Id, ISODate>();
   for (const o of alive(ledger.operations)) if (o.origin === 'imported' && o.date > (derniere.get(o.accountId) ?? '')) derniere.set(o.accountId, o.date);
   const comptes = new Map(alive(ledger.accounts).map((a) => [a.id, a]));
-  return (readBanking(store)?.banks ?? []).flatMap((b) =>
-    b.accounts.map((account): BankAccountPlan => {
+  return (readBanking(store)?.banks ?? []).filter((b) => !only || memeBanque(b, only.bank)).flatMap((b) =>
+    b.accounts.filter((c) => only?.key === undefined || c.key === only.key).map((account): BankAccountPlan => {
       const plan = { bank: { name: b.name, country: b.country }, account };
       if (account.currency !== 'EUR') return { ...plan, skipped: 'currency' };
       const lien = b.links[account.key];
@@ -679,6 +933,8 @@ export interface BankAccountReading {
   name: string;
   number?: string;
   currency: string;
+  /** Une carte : elle ne se range d'elle-même dans aucun compte. */
+  card?: true;
   /** Le premier jour demandé ; absent : tout ce que la banque donne. */
   from?: ISODate;
   /** La banque a refusé de remonter jusqu'à `from`, et a donné ce qu'elle garde au plus loin. */
@@ -749,9 +1005,9 @@ export async function readBankAccounts(store: LedgerStore, plans: readonly BankA
         shortened = true;
         return toutesLesPages(joindre, account.uid!, from, true);
       });
-      const { key, name, number, currency } = account;
+      const { key, name, number, currency, card } = account;
       const transactions = (valeurSansSecrets(pages, secrets) as unknown[]).map(garderDe);
-      outcomes.push({ plan, reading: { bank, key, name, ...(number ? { number } : {}), currency, ...(from ? { from } : {}), ...(shortened ? { shortened: true as const } : {}), transactions } });
+      outcomes.push({ plan, reading: { bank, key, name, ...(number ? { number } : {}), currency, ...(card ? { card: true as const } : {}), ...(from ? { from } : {}), ...(shortened ? { shortened: true as const } : {}), transactions } });
     } catch (err) {
       if (!(err instanceof BankFailure)) throw err;
       outcomes.push({ plan, failure: err });
@@ -823,7 +1079,7 @@ export function bankRow(t: BankTransaction, line: number, accountKey: string): B
   const cents = centimesLus(brut);
   if (cents === undefined) return { error: donne(brut) === undefined ? 'Montant absent.' : `Montant illisible : ${cite(brut)}` };
   const devise = donne(t.transaction_amount?.currency);
-  if (devise !== undefined && String(devise).trim().toUpperCase() !== 'EUR') return { error: `Montant en ${cite(devise)} : seuls les euros s’importent.` };
+  if (deviseDuCompte(devise === undefined ? undefined : String(devise)) !== 'EUR') return { error: `Montant en ${cite(devise)} : seuls les euros s’importent.` };
   const sens = t.credit_debit_indicator;
   if (sens !== 'DBIT' && sens !== 'CRDT') return { error: donne(sens) === undefined ? 'Sens absent : ni débit, ni crédit.' : `Sens illisible : ${cite(sens)}` };
   const autre = texte((sens === 'DBIT' ? t.creditor : t.debtor)?.name);
@@ -859,7 +1115,8 @@ export function bankStatement(accounts: BankAccountReading[]): BankStatement {
   let line = 0;
   let notBooked = 0;
   for (const a of accounts) {
-    const compte: OfxCompte = { numero: a.key, devise: a.currency, euro: a.currency === 'EUR', carte: false, operations: 0 };
+    const devise = deviseDuCompte(a.currency);
+    const compte: OfxCompte = { numero: a.key, devise, euro: devise === 'EUR', carte: !!a.card, operations: 0 };
     if (!lecture.comptes.some((c) => c.numero === a.key)) lecture.comptes.push(compte);
     for (const t of a.transactions) {
       line++;
@@ -886,21 +1143,21 @@ export function readBankFile(octets: Uint8Array): BankStatement | undefined {
     throw new ReleveRefuse(RELEVE_ILLISIBLE);
   }
   if (typeof lu?.version === 'number' && lu.version > VERSION_DE_LECTURE) throw new ReleveRefuse('Cette lecture de la banque vient d’une version plus récente de Tirelire : mettez Tirelire à jour, ou relisez la banque.');
-  const bien = lu?.version === VERSION_DE_LECTURE && Array.isArray(lu.accounts) && lu.accounts.every((a) => objet(a) && typeof a.key === 'string' && a.key && typeof a.name === 'string' && typeof a.currency === 'string' && Array.isArray(a.transactions) && a.transactions.every(objet));
+  const bien = lu?.version === VERSION_DE_LECTURE && Array.isArray(lu.accounts) && lu.accounts.every((a) => objet(a) && typeof a.key === 'string' && a.key && typeof a.name === 'string' && (a.currency === undefined || typeof a.currency === 'string') && Array.isArray(a.transactions) && a.transactions.every(objet));
   if (!bien) throw new ReleveRefuse(RELEVE_ILLISIBLE);
   return bankStatement(lu!.accounts!);
 }
 
-/** Le compte de Tirelire de chaque compte d'une lecture : son lien, sinon celui qui porte son numéro (D18), sinon aucun. Rien ne se mémorise sur un compte. */
+/** Le compte de Tirelire de chaque compte d'une lecture : son lien, sinon, hors une carte, celui qui porte son numéro (D18), sinon aucun. Rien ne se mémorise sur un compte. */
 export function bankFileAccounts(store: LedgerStore, ledger: Ledger, accounts: readonly BankAccountReading[]): Record<string, Id> {
   const vivants = alive(ledger.accounts);
   const banks = readBanking(store)?.banks ?? [];
   const out: Record<string, Id> = {};
   for (const a of accounts) {
-    if (a.currency !== 'EUR') continue;
+    if (deviseDuCompte(a.currency) !== 'EUR') continue;
     const lien = banks.find((b) => memeBanque(b, a.bank ?? { name: '', country: '' }) && Object.hasOwn(b.links, a.key))?.links[a.key];
     const pris = new Set(Object.values(out));
-    const id = lien ?? (a.number && normalizeAccountNumber(a.number) ? matchAccountByNumber(vivants.filter((v) => !pris.has(v.id)), a.number)?.id : undefined) ?? '';
+    const id = lien ?? (!a.card && a.number && normalizeAccountNumber(a.number) ? matchAccountByNumber(vivants.filter((v) => !pris.has(v.id)), a.number)?.id : undefined) ?? '';
     out[a.key] = vivants.some((v) => v.id === id) ? id : '';
   }
   return out;
@@ -936,7 +1193,7 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
     const demandeVisee = !!request && request.state === s.request?.state && (bank === 'all' || memeBanque(request, bank));
     const memeApplication = ici.appId === s.appId && ici.key === s.key && ici.redirectUrl === s.redirectUrl;
     if (bank === 'all' && memeApplication && !banks.length && (!request || demandeVisee)) {
-      store.setLocal(CLE_BANQUE, undefined);
+      store.setLocal(BANK_SETTINGS_KEY, undefined);
       store.setLocal(CLE_RETOUR_SERVI, undefined);
       store.setLocal(CLE_OUVERTURE, undefined);
     } else garder(store, { ...reste, ...(request && !demandeVisee ? { request } : {}), banks });

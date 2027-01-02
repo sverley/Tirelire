@@ -2465,7 +2465,9 @@ function banqueRendue(b: coeur.Bank, ledger: Ledger, now: number) {
       const lien = b.links[c.key];
       const la = lien ? vivants.get(lien) : undefined;
       const manque = c.currency !== 'EUR' ? 'currency' : !lien ? 'notLinked' : la === undefined ? 'accountGone' : undefined;
-      return { key: c.key, ...compteDeLaBanque(c), ...(manque ? { accountId: null, note: coeur.bankSkippedText(manque, c) } : { accountId: lien, accountName: la }) };
+      const homonyme = manque && manque !== 'currency' ? coeur.bankAccountNamesake(ledger, c) : undefined;
+      const plus = { ...(c.card ? { card: true, warning: coeur.BANK_CARD_WARNING } : {}), ...(homonyme ? { sameNumber: { accountId: homonyme.id, accountName: homonyme.name } } : {}) };
+      return { key: c.key, ...compteDeLaBanque(c), ...plus, ...(manque ? { accountId: null, note: coeur.bankSkippedText(manque, c) } : { accountId: lien, accountName: la }) };
     }),
   };
 }
@@ -2535,6 +2537,45 @@ function versLaBanque(nom: string, options: readonly string[], prevoir: (g: { se
       store.close();
     }
   };
+}
+
+/** La réponse à la question qui précède la création des comptes de la banque (`--reponse`), si elle est donnée. */
+function reponseLue(lu: Lu, ledger: Ledger): Record<Id, string> | undefined {
+  const brut = lu.options.get('--reponse');
+  if (brut === undefined) return undefined;
+  let lue: unknown;
+  try {
+    lue = JSON.parse(brut);
+  } catch {
+    /* dit ci-dessous */
+  }
+  if (!Array.isArray(lue) || !lue.every((x) => x && typeof x === 'object')) throw new MalAppelee('--reponse attend une liste JSON de { "accountId", "key" } : un compte de Tirelire, et la clé du compte de la banque qu’il est, ou "".');
+  const vivants = new Set(alive(ledger.accounts).map((a) => a.id));
+  return Object.fromEntries(
+    (lue as Array<{ accountId?: unknown; key?: unknown }>).map(({ accountId, key }) => {
+      if (typeof accountId !== 'string' || !vivants.has(accountId)) return refuser(`--reponse : aucun compte de Tirelire n’a l’identifiant « ${String(accountId)} ».`);
+      if (typeof key !== 'string') return refuser(`--reponse : pour « ${accountId} », donnez « key », la clé du compte de la banque, ou "".`);
+      return [accountId, key];
+    }),
+  );
+}
+
+/** Pour le test de la table : une banque inventée (D84), dont l'accord ouvre un compte que rien ne rattache. */
+async function banqueEssai(dossier: string): Promise<string[]> {
+  const { fichier } = await fichierEssai(dossier);
+  const session = await ouvrirSession(fichier, { cwd: dossier, sortie: () => undefined, erreur: () => undefined });
+  try {
+    const banque: coeur.BankSettings = {
+      appId: '01234567-89ab-4def-8123-456789abcdef', key: 'AA', redirectUrl: 'https://retour.invalid/',
+      banks: [{ name: 'Banque d’essai', country: 'FR', sessionId: 'essai', validUntil: '2099-01-01T00:00:00Z', accounts: [{ key: 'essai', name: 'Compte de la banque d’essai', number: 'FR7600000000000000000000000', currency: 'EUR', card: false }], links: {} }],
+    };
+    session.store.setLocal(coeur.BANK_SETTINGS_KEY, JSON.stringify(banque));
+    await enregistrerInstance(session);
+    const question = coeur.bankAccountsQuestion(session.store, session.store.load());
+    return question ? ['--reponse', JSON.stringify(question.accounts.map(({ accountId }) => ({ accountId, key: '' })))] : [];
+  } finally {
+    session.store.close();
+  }
 }
 
 const TRAVAIL_DE_LA_BANQUE: Argument = { forme: '<fichier.sqlite>', dit: 'le fichier de travail, à côté duquel se garde ce qui concerne la banque ; un chemin relatif se lit depuis le dossier d’où la commande est appelée' };
@@ -6841,10 +6882,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'banque',
     portee: { hors: 'elle décrit l’instance ; les banques renseignées ici ne sont pas celles de l’application' },
     rend:
-      'ce qui est renseigné ici pour lire la banque par Enable Banking : « configured » ; « appId », l’identifiant de l’application déclarée, et « redirectUrl », son adresse de retour ; « request », la banque dont une demande d’accord est en cours, sinon null ; « banks » : chaque banque, son nom, son pays, la fin de son accord (« validUntil »), s’il est fini (« ended ») ou finit dans les quatorze jours (« endsSoon »), et ses comptes, chacun avec sa clé (« key »), son nom, son numéro, sa devise et le compte de Tirelire auquel il est rattaché (« accountId », « accountName »), null sinon, avec la raison (« note »). Jamais la clé privée, ni la session. Rien ne part, et rien ne s’écrit.',
+      'ce qui est renseigné ici pour lire la banque par Enable Banking : « configured » ; « appId », l’identifiant de l’application déclarée, et « redirectUrl », son adresse de retour ; « request », la banque dont une demande d’accord est en cours, sinon null ; « banks » : chaque banque, son nom, son pays, la fin de son accord (« validUntil »), s’il est fini (« ended ») ou finit dans les quatorze jours (« endsSoon »), et ses comptes, chacun avec sa clé (« key »), son nom, son numéro, sa devise et le compte de Tirelire auquel il est rattaché (« accountId », « accountName »), null sinon, avec la raison (« note ») ; une carte se dit « card », avec ce qu’il faut en savoir avant de la rattacher (« warning ») ; « sameNumber » : le compte de Tirelire qui porte déjà le numéro d’un compte non rattaché. « reading » : où en est la lecture et ce qu’il y a à faire, la phrase que l’écran montre (« text »), et son état (« state ») : notLinked, never, read, ended ou unreadable ; null tant qu’aucune banque n’a donné son accord. « question » : ce que creer-compte-banque demande avant de créer les comptes que Tirelire n’a pas, sinon null : les comptes de Tirelire sans numéro (« accounts », le principal : « main »), et les comptes de la banque, par leur clé, dont l’un peut être l’un d’eux (« candidates »). Jamais la clé privée, ni la session. Rien ne part, et rien ne s’écrit.',
     arguments: [TRAVAIL_DE_LA_BANQUE],
     sorties: { 0: 'le document JSON est rendu, banque renseignée ou non', 1: 'le fichier, ou ce qui décrit l’instance, est refusé', 2: 'la commande est mal appelée, ou un fichier ne se lit pas' },
-    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.bankAccessEnded, coeur.bankAccessEndsSoon, coeur.bankSkippedText],
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.bankReadingState, coeur.bankAccountsQuestion, coeur.bankAccountNamesake, coeur.bankAccessEnded, coeur.bankAccessEndsSoon, coeur.bankSkippedText],
     async lancer(args, io) {
       const lu = lireArgumentsDeLaBanque(args, []);
       const { store } = await ouvrirSession(lu.fichier!, io, undefined, false, undefined, true);
@@ -6857,8 +6898,10 @@ export const COMMANDES: readonly Commande[] = [
         }
         const ledger = store.load();
         const banks = s.banks.map((b) => banqueRendue(b, ledger, Date.now()));
+        const etatDeLecture = coeur.bankReadingState(store, ledger, todayISO(), Date.now());
+        const reading = etatDeLecture ? { state: etatDeLecture.state, text: etatDeLecture.text } : null;
         const text = s.banks.length ? 'Les opérations se lisent par lire-banque ; un accord fini se renouvelle par demander-accord.' : 'Aucune banque n’a encore donné son accord : banques en rend la liste, demander-accord le demande.';
-        io.sortie(JSON.stringify({ source, configured: true, appId: s.appId, redirectUrl: s.redirectUrl, request: s.request ? { bank: s.request.name, country: s.request.country } : null, banks, text }, null, 2));
+        io.sortie(JSON.stringify({ source, configured: true, appId: s.appId, redirectUrl: s.redirectUrl, request: s.request ? { bank: s.request.name, country: s.request.country } : null, banks, reading, question: coeur.bankAccountsQuestion(store, ledger) ?? null, text }, null, 2));
         return 0;
       } finally {
         store.close();
@@ -6941,7 +6984,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'demander-accord',
     portee: { hors: 'elle décrit l’instance et sort de la machine, vers Enable Banking' },
-    rend: `la demande d’accord à une banque : lire les opérations de comptes de particulier, sans leurs soldes, pour la plus longue durée qu’elle admet. ${PROPOSE_BANQUE} Validée : « url », la page de la banque, que l’utilisateur ouvre lui-même et où il donne son accord ; « validUntil », la fin demandée. Le navigateur revient ensuite à l’adresse de retour, qui peut ne rien afficher : cette adresse entière se donne à terminer-accord. La demande remplace celle qui était en cours ; les accords déjà donnés restent.`,
+    rend: `la demande d’accord à une banque : lire les opérations de comptes de particulier, sans leurs soldes, pour un jour de moins que la plus longue durée qu’elle admet (la moitié de celle-ci si elle est de deux jours ou moins). ${PROPOSE_BANQUE} Validée : « url », la page de la banque, que l’utilisateur ouvre lui-même et où il donne son accord ; « validUntil », la fin demandée. Le navigateur revient ensuite à l’adresse de retour, qui peut ne rien afficher : cette adresse entière se donne à terminer-accord. La demande remplace celle qui était en cours ; les accords déjà donnés restent.`,
     arguments: [TRAVAIL_DE_LA_BANQUE, { forme: '--banque <nom>', dit: 'le nom exact de la banque, tel que la commande banques le rend. L’utilisateur la choisit' }, PAYS, VALIDER_LA_BANQUE],
     sorties: SORTIES_BANQUE,
     fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.requestBankAccess, coeur.bankToken, coeur.bankFailureText, coeur.BankFailure],
@@ -6980,7 +7023,7 @@ export const COMMANDES: readonly Commande[] = [
         async envoyer() {
           const { bank, replaced } = await coeur.openBankSession(store, ledger, adresse).catch((err: unknown) => echecDeLaBanque(err, 'Rien n’a changé ici ; un accord déjà donné reste.'));
           const text = [
-            'L’accord est gardé à côté du fichier. Rattachez chaque compte à lire par rattacher-compte, puis lisez-les par lire-banque.',
+            'L’accord est gardé à côté du fichier. Créez les comptes que Tirelire n’a pas par creer-compte-banque, ou rattachez-les un à un par rattacher-compte, puis lisez-les par lire-banque.',
             ...(replaced ? [`L’accord d’avant ne sert plus ici ; il prend fin de lui-même au plus tard le ${replaced.validUntil.slice(0, 10)}, ou se retire chez Enable Banking ou à la banque.`] : []),
           ].join(' ');
           return { rendu: { bank: banqueRendue(bank, ledger, Date.now()), text } };
@@ -7023,6 +7066,47 @@ export const COMMANDES: readonly Commande[] = [
     },
   },
   {
+    nom: 'creer-compte-banque',
+    portee: { hors: 'elle écrit aussi ce qui décrit l’instance ; les banques renseignées ici ne sont pas celles de l’application' },
+    rend: 'sans --compte-banque, ce que l’écran de la banque fait dès que les comptes sont connus (#1086) : chaque compte en euros se rattache à celui de Tirelire qui porte son numéro ; sinon il se crée, avec le nom et le numéro que la banque donne, et s’y rattache (« created », « linked », « text »). Jamais une carte, un compte sans numéro, un compte dont le lien a été ôté, ou dont le compte créé a été supprimé. Le compte principal sans numéro prend le seul compte à créer, et son numéro ; à plusieurs, ou si d’autres comptes n’ont pas de numéro, la commande refuse et rend la question, à poser à l’utilisateur, puis à répondre par --reponse. Avec --compte-banque, le choix « Créer ce compte dans Tirelire » : un compte courant, avec le nom et le numéro que la banque donne, créé comme par ajouter-compte, puis rattaché à ce compte de la banque, comme par rattacher-compte (« account »). Son solde est inconnu tant qu’il n’est pas saisi, par corriger-compte. Un compte déjà rattaché est refusé, et celui dont un compte de Tirelire porte déjà le numéro : le message le nomme.',
+    arguments: [
+      FICHIER_ECRIT,
+      DATE_ECRITURE,
+      { forme: '--banque <nom>', dit: 'le nom de la banque, tel que la commande banque le rend' },
+      { ...PAYS, dit: 'le pays de la banque, seulement si deux portent le même nom' },
+      { forme: '--compte-banque <clé>', dit: 'avec --banque, ne créer que ce compte de la banque, par sa clé (« key »)' },
+      { forme: '--reponse <json>', dit: 'sans --compte-banque, la réponse à la question, que la commande banque rend aussi : une liste d’objets, un par compte de Tirelire sans numéro, son identifiant (« accountId ») et la clé du compte de la banque qu’il est (« key »), ou "" pour aucun' },
+      VALIDER,
+    ],
+    sorties: SORTIES_ECRITURE,
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.createBankAccount, coeur.settleBankAccounts, coeur.bankAccountsQuestion, coeur.bankSettledText, coeur.bankAccountNamesake],
+    ecrit: { essai: banqueEssai },
+    lancer: geste(['--banque', '--pays', '--compte-banque', '--reponse'], ({ store, ledger, lu }) => {
+      if (!lu.options.has('--compte-banque')) {
+        if (lu.options.has('--banque') || lu.options.has('--pays')) throw new MalAppelee('--banque va avec --compte-banque <clé> ; sans eux, la commande crée les comptes de toutes les banques.');
+        banqueRenseignee(store);
+        const answers = reponseLue(lu, ledger);
+        const question = coeur.bankAccountsQuestion(store, ledger);
+        if (question && !answers) throw new Arret(1, `${question.text} Posez la question à l’utilisateur, puis répondez par --reponse. ${JSON.stringify({ accounts: question.accounts, candidates: question.candidates })} Rien n’a été écrit.`);
+        const r = coeur.settleBankAccounts(store, ledger, answers);
+        if (!r.ok) refuser(r.message);
+        const { created, linked } = r.settled;
+        if (!created.length && !linked.length) throw new Arret(1, 'Aucun compte de la banque n’est à créer ni à rattacher : rien n’a été écrit.');
+        return {
+          created: created.map((a) => ({ accountId: a.id, name: a.name, number: a.accountNumber ?? null, balance: null })),
+          linked: linked.map((l) => ({ accountId: l.account.id, name: l.account.name, bankAccount: l.bankAccount, numbered: !!l.numbered })),
+          text: coeur.bankSettledText(r.settled),
+        };
+      }
+      if (lu.options.has('--reponse')) throw new MalAppelee('--reponse se donne sans --compte-banque.');
+      const b = banqueNommee(banqueRenseignee(store), lu);
+      const r = coeur.createBankAccount(store, ledger, b, requis(lu, '--compte-banque', 'la clé du compte de la banque'), uuidv7());
+      if (!r.ok) refuser(r.message);
+      const { id, name, accountNumber } = r.account;
+      return { account: { accountId: id, name, number: accountNumber ?? null, balance: null } };
+    }),
+  },
+  {
     nom: 'lire-banque',
     portee: { hors: 'elle décrit l’instance, sort de la machine, vers Enable Banking, et écrit un fichier' },
     rend: `la lecture des opérations comptabilisées des comptes rattachés, écrite dans un fichier que importer prend ensuite comme un relevé (--releve) : lire n’importe rien. ${PROPOSE_BANQUE} « toRead » : chaque compte à lire, et depuis quel jour (« from », null pour tout ce que la banque donne) — dix jours avant sa dernière opération importée, sinon la date de son solde initial, sinon tout ; « notRead » : les autres, avec la raison. Validée : « written », le fichier, en clair ; « read » : chaque compte lu en entier, le nombre d’opérations comptabilisées, à venir (« notBooked »), illisibles (« unreadable »), depuis quand la lecture porte (« from »), et, quand la banque a refusé de remonter jusque-là, « shortened », avec le premier jour qu’elle a donné ; « failed » : chaque compte dont la lecture n’a pas abouti, avec la raison ; rien n’en est dans le fichier, un import partiel ferait repartir la lecture suivante après le trou.`,
@@ -7032,12 +7116,13 @@ export const COMMANDES: readonly Commande[] = [
       { forme: '--depuis AAAA-MM-JJ', dit: 'une date plus ancienne que celle proposée, pour combler un trou' },
       { ...PAYS, dit: 'avec --banque, si deux portent le même nom' },
       { forme: '--banque <nom>', dit: 'ne lire que cette banque ; sans lui, toutes' },
+      { forme: '--compte-banque <clé>', dit: 'avec --banque, ne lire que ce compte, par sa clé (« key »)' },
       VALIDER_LA_BANQUE,
     ],
     sorties: { ...SORTIES_BANQUE, 3: 'au moins un compte n’a pas pu être lu en entier : le résultat est rendu, et dit lesquels et pourquoi ; ceux qui l’ont été sont dans le fichier, qui n’est pas écrit s’il n’y en a aucun' },
-    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.bankReadingPlan, coeur.bankAccessEnded, coeur.readBankAccounts, coeur.bankAccountRead, coeur.bankStatement, coeur.bankRow, coeur.bankToken, coeur.bankSkippedText, coeur.bankFailureText, coeur.BankFailure],
+    fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.bankReadingPlan, coeur.bankAccessEnded, coeur.readBankAccounts, coeur.noteBankReading, coeur.bankAccountRead, coeur.bankStatement, coeur.bankRow, coeur.bankToken, coeur.bankSkippedText, coeur.bankFailureText, coeur.BankFailure],
     sort: 'jamais — propose sans --valider ; avec, demande les opérations à Enable Banking, et les écrit dans un autre fichier',
-    lancer: versLaBanque('lire-banque', ['--vers', '--depuis', '--banque', '--pays'], async ({ session, store, ledger, lu, io }) => {
+    lancer: versLaBanque('lire-banque', ['--vers', '--depuis', '--banque', '--pays', '--compte-banque'], async ({ session, store, ledger, lu, io }) => {
       const s = banqueRenseignee(store);
       if (!s.banks.length) throw new Arret(1, 'Aucune banque n’a encore donné son accord : banques en rend la liste, demander-accord le demande. Rien n’est parti.');
       const vers = requis(lu, '--vers', 'le fichier où écrire ce qui est lu');
@@ -7050,7 +7135,10 @@ export const COMMANDES: readonly Commande[] = [
       const today = todayISO(new Date(session.at));
       const since = lu.options.has('--depuis') ? lireDate(lu, '--depuis', today) : undefined;
       const seule = lu.options.has('--banque') ? banqueNommee(s, lu) : undefined;
-      const plansPour = (depuis?: ISODate) => coeur.bankReadingPlan(store, ledger, today, Date.now(), depuis).filter((p) => !seule || (p.bank.name === seule.name && p.bank.country === seule.country));
+      const cle = lu.options.get('--compte-banque');
+      if (cle !== undefined && !seule) throw new MalAppelee('Un compte se lit avec sa banque : donnez aussi --banque <nom>.');
+      if (cle !== undefined && !seule!.accounts.some((c) => c.key === cle)) throw new Arret(1, 'Ce compte n’est pas de ceux que l’accord de cette banque ouvre : la commande banque en rend les clés. Rien n’est parti.');
+      const plansPour = (depuis?: ISODate) => coeur.bankReadingPlan(store, ledger, today, Date.now(), depuis, seule && { bank: seule, key: cle });
       const plans = plansPour(since);
       const aLire = plans.filter((p) => !p.skipped);
       const notRead = plans.filter((p) => p.skipped).map((p) => ({ ...planRendu(p, ledger), reason: p.skipped, text: `${coeur.bankSkippedText(p.skipped!, p.account)}${p.skipped === 'ended' ? ' (demander-accord)' : p.skipped === 'notLinked' || p.skipped === 'accountGone' ? ' Rattachez-le par rattacher-compte.' : ''}` }));
@@ -7071,6 +7159,7 @@ export const COMMANDES: readonly Commande[] = [
             throw new Arret(2, `Écriture impossible de ${vers} : ${err instanceof Error ? err.message : String(err)}. Rien n’est parti.`);
           }
           const { reading, outcomes } = await coeur.readBankAccounts(store, plans);
+          coeur.noteBankReading(store, outcomes, Date.now());
           if (reading.accounts.length) {
             try {
               await writeFile(chemin, `${JSON.stringify(reading, null, 1)}\n`, { mode: 0o600, flag: 'wx' });
@@ -9767,7 +9856,7 @@ export const INTERNES: readonly Interne[] = [
     raison: 'exception',
     dit: 'la lecture de la banque à l’ouverture de l’APK (D109, #1011) : l’accepter ou la couper, décider s’il faut lire, retenir l’heure, importer sans aperçu, et ce qui s’en dit. C’est l’exception d’I12 : la ligne de commande ne lit rien d’elle-même : lire-banque et importer restent deux validations, et importer --doublons-ouverts importe de même',
     fonctions: [
-      coeur.acceptBankOpening, coeur.stopBankOpening, coeur.bankOpeningPlan, coeur.noteBankReadingStart, coeur.noteBankReading, coeur.noteBankImported,
+      coeur.acceptBankOpening, coeur.stopBankOpening, coeur.bankOpeningPlan, coeur.noteBankReadingStart, coeur.noteBankImported,
       coeur.importBankOpening, coeur.noteBankOpeningFailure, coeur.dismissBankArrivals, coeur.bankOpeningView,
     ],
   },
@@ -9778,7 +9867,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,
       coeur.daysInMonth, coeur.diffDays, coeur.formatDate, coeur.fromDayNumber, coeur.isLeap, coeur.jourExistant, coeur.maxDate,
       coeur.minDate, coeur.toDayNumber, coeur.HLC, coeur.formatTimestamp, coeur.parseTimestamp,
-      coeur.normalizeLabel, coeur.operationKey, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey, coeur.uuidv4, coeur.newSiteId, coeur.estIdentiteDeJeu,
+      coeur.normalizeLabel, coeur.operationKey, coeur.bankAccountId, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey, coeur.uuidv4, coeur.newSiteId, coeur.estIdentiteDeJeu,
       coeur.adjustmentAnswerId, coeur.adjustmentSubjectAnswerId,
     ],
   },
@@ -9795,7 +9884,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.identifiantDuNom, coeur.ligneBudgetDuModele, coeur.ligneBudgetVersModele,
       coeur.memesLignesBudget, coeur.partiesDe, coeur.commonLabelPattern, coeur.patternDistinguishes, coeur.isCardOperation, coeur.isCardLabel,
       coeur.nameFromCommonPattern, coeur.readCounterpart, coeur.readFieldPatterns, coeur.transferOrderPattern, coeur.transfersOrderPattern, coeur.counterpartGroups, coeur.seriesPattern, coeur.bottomRank, coeur.decodeBytes, coeur.detectDelimiter,
-      coeur.parseCsv, coeur.lireCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.nomDeProfil, coeur.emptyEcriture,
+      coeur.parseCsv, coeur.lireCsv, coeur.added, coeur.refused, coeur.estExcel, coeur.newAccountRow, coeur.nomDeProfil, coeur.emptyEcriture,
       coeur.manualEdit, coeur.validateShares, coeur.canBecomeFlow, coeur.detectSeries,
       coeur.seriesFitsBetween, coeur.computeForecast, coeur.isPlannedOperation, coeur.plannedOperationId,
       coeur.withPlannedOperations, coeur.estHorodatage, coeur.feuillesDe, coeur.problemeDeForme,

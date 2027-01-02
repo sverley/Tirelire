@@ -5,9 +5,9 @@
  * l'accord, la lecture et la règle, et décide de ce qui se lit à l'ouverture.
  */
 import {
-  acceptBankOpening, BankFailure, bankAccountRead, bankOpeningPlan, bankOpeningView, bankReadingPlan, bankReturnServed, bankStatement, dismissBankArrivals, importBankOpening, listBanks, markBankReturnServed, messageEchecImport, noteBankImported, noteBankOpeningFailure, noteBankReading, noteBankReadingStart, openBankSession, readBankAccounts, readBanking,
+  acceptBankOpening, BankFailure, bankAccountRead, bankOpeningPlan, bankOpeningView, bankReadingPlan, bankReadingState, bankReturnServed, bankStatement, dismissBankArrivals, importBankOpening, listBanks, markBankReturnServed, messageEchecImport, noteBankImported, noteBankOpeningFailure, noteBankReading, noteBankReadingStart, openBankSession, readBankAccounts, readBanking,
   readBankReturn, removeBank, requestBankAccess, stopBankOpening, todayISO,
-  type Bank, type BankAccountPlan, type BankAccountRead, type BankName, type BankOpeningView, type BankSending, type BankSettings, type BankStatement, type ISODate, type Ledger, type LedgerStore, type ListedBank, type Operation, type Patch,
+  type Bank, type BankAccountPlan, type BankAccountRead, type BankName, type BankOpeningView, type BankReadingState, type BankSending, type BankSettings, type BankStatement, type ISODate, type Ledger, type LedgerStore, type ListedBank, type Operation, type Patch,
 } from '@tirelire/core';
 import { appelDeLaBanque } from './appelDeLaBanque';
 import { isNative, ouvrirDansLeNavigateur } from './platform';
@@ -67,6 +67,12 @@ export class LaBanque {
   #enArrierePlan = false;
   /** Ce qui se dit de la lecture à l'ouverture ; rien sans banque renseignée. */
   vue: BankOpeningView | undefined = $derived.by(() => (isNative && this.reglage ? bankOpeningView(this.#page.store, this.#page.ledger, todayISO(), Date.now()) : undefined));
+  /** Où en est la lecture, et le geste à faire (#1086) ; rien tant qu'aucune banque n'a donné son accord. */
+  etat: BankReadingState | undefined = $derived.by(() =>
+    isNative && this.reglage ? bankReadingState(this.#page.store, this.#page.ledger, todayISO(), Date.now(), this.enCours === 'lecture' ? 'gesture' : this.litALOuverture ? 'opening' : undefined) : undefined,
+  );
+  /** La banque dont un autre écran demande de montrer les comptes ; l'écran de la banque la prend. */
+  aMontrer: BankName | undefined;
 
   constructor(page: Page) {
     this.#page = page;
@@ -114,6 +120,7 @@ export class LaBanque {
     this.reglage = undefined;
     this.retour = undefined;
     this.aImporter = undefined;
+    this.aMontrer = undefined;
   }
 
   /** « Tout effacer » : une adresse reçue et celles qui ont servi s'en vont aussi. */
@@ -226,14 +233,14 @@ export class LaBanque {
   }
 
   /** Ce que la prochaine lecture demandera, compte par compte. */
-  plan(depuis?: ISODate): BankAccountPlan[] {
-    return bankReadingPlan(this.#page.store, this.#page.ledger, todayISO(), Date.now(), depuis);
+  plan(depuis?: ISODate, seul?: BankAccountPlan): BankAccountPlan[] {
+    return bankReadingPlan(this.#page.store, this.#page.ledger, todayISO(), Date.now(), depuis, seul && { bank: seul.bank, key: seul.account.key });
   }
 
-  /** Lit tous les comptes rattachés. Rien ne s'écrit dans les données : l'écran Import prend ce qui est lu. */
-  async lire(depuis?: ISODate): Promise<LectureDeLaBanque> {
+  /** Lit tous les comptes rattachés, ou `seul`. Rien ne s'écrit dans les données : l'écran Import prend ce qui est lu. */
+  async lire(depuis?: ISODate, seul?: BankAccountPlan): Promise<LectureDeLaBanque> {
     return this.#demander('lecture', async (store, sending) => {
-      const plans = this.plan(depuis);
+      const plans = this.plan(depuis, seul);
       if (plans.some((p) => !p.skipped)) noteBankReadingStart(store, Date.now());
       const { reading, outcomes } = await readBankAccounts(store, plans, sending);
       sending.signal?.throwIfAborted();
