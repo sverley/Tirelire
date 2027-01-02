@@ -107,9 +107,13 @@ elle ne change plus**, sans quoi une instance relirait en double ce qu'une autre
   n'est pas un nombre au centime ; un sens absent ; un montant dans une autre devise que l'euro. L'opération est comptée et dite
   comme une ligne illisible, avec sa raison ; les autres s'importent. Une date de comptabilisation illisible, quand la date se lit,
   n'écarte rien et ne se garde pas.
+- **Une devise non précisée**, absente, vide ou `XXX` (« aucune devise », ISO 4217), d'un compte comme d'une opération, se lit
+  comme l'euro. Chaque opération garde sa propre vérification.
 - **Un compte dans une autre devise** que l'euro se montre avec sa devise, et ne se rattache à aucun compte.
 - **Un compte** se rattache par un lien gardé à côté du fichier, prérempli par son numéro (D18), qui n'écrit aucun numéro sur le
-  compte. Créé dans Tirelire depuis l'écran de la banque, il porte le numéro que la banque donne.
+  compte. Un compte créé depuis la banque porte le numéro qu'elle donne, et son identité s'en calcule : deux appareils qui le
+  créent n'en ont qu'un. Un compte de Tirelire sans numéro, que l'utilisateur dit être ce compte, ou le compte principal s'il
+  n'y a qu'un compte à créer, prend aussi ce numéro.
 - **Une carte**, un compte dont `cash_account_type` vaut `CARD`, ne se rattache jamais d'office, même par son numéro : ses achats
   peuvent déjà être dans le compte courant, ou y venir en un seul débit.
 

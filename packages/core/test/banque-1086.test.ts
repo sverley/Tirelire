@@ -1,9 +1,9 @@
 /** Tests du codeur de #1086, au cœur et par la ligne de commande. La banque est simulée, tout y est inventé (D84). Les numéros sont ceux du « Fait quand ». */
 import { describe, expect, it } from 'vitest';
 import {
-  acceptBankOpening, alive, BANK_CARD_WARNING, bankFileAccounts, bankReadingState, createBankAccount, hasKnownBalance, linkBankAccount, noteBankReading, readBankAccounts, readBanking, type LedgerStore,
+  acceptBankOpening, alive, BANK_CARD_WARNING, bankAccountId, bankAccountsQuestion, bankFileAccounts, bankReadingPlan, bankReadingState, bankRow, bankSettledText, createBankAccount, hasKnownBalance, linkBankAccount, noteBankReading, readBankAccounts, readBanking, readBankFile, settleBankAccounts, type LedgerStore,
 } from '../src/index.js';
-import { accorder, banque as service, banqueNeuve, BANQUE, decor, J, MAINTENANT, NOM, P, plan, pret } from './banque-1000-essai.js';
+import { accorder, banque as service, banqueNeuve, BANQUE, decor, J, MAINTENANT, NOM, P, plan, pret, synchroniser, terminal } from './banque-1000-essai.js';
 import { accepte, geste, H, jour, ouverture } from './banque-1011-essai.js';
 import { BanqueSimulee, op } from './banque-simulee-1000.js';
 
@@ -73,12 +73,12 @@ describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
     expect(createBankAccount(a, a.load(), BANQUE, 'h-courant', 'neuf-0')).toMatchObject({ ok: false });
     expect(comptes(a)).toHaveLength(n);
     expect(createBankAccount(a, a.load(), BANQUE, 'h-neuf', 'neuf-1').ok).toBe(true);
-    const neuf = comptes(a).find((c) => c.id === 'neuf-1')!;
+    const neuf = comptes(a).find((c) => c.id === bankAccountId('FR7600000000000000000000099'))!;
     expect(neuf).toMatchObject({ name: 'Livret inventé', accountNumber: 'FR7600000000000000000000099', kind: 'courant' });
     expect(neuf).not.toHaveProperty('openingBalance');
     expect(neuf).not.toHaveProperty('openingDate');
     expect(hasKnownBalance(a.load(), neuf)).toBe(false);
-    expect(readBanking(a)!.banks[0]!.links['h-neuf']).toBe('neuf-1');
+    expect(readBanking(a)!.banks[0]!.links['h-neuf']).toBe(neuf.id);
     const double = createBankAccount(a, a.load(), BANQUE, 'h-double', 'neuf-2');
     expect(double.ok ? '' : double.message).toContain('« Livret inventé » porte déjà ce numéro');
     expect(comptes(a)).toHaveLength(n + 1);
@@ -134,5 +134,158 @@ describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
     expect(service.appels).toHaveLength(n + 1);
     expect(lu.json()['read']).toMatchObject([{ key: 'h-carte', operations: 1 }]);
     expect((await t.etat())['reading']).toMatchObject({ state: 'read' });
+  });
+
+  // ── Les comptes d'après leur numéro ──
+
+  const N = (n: number) => `FR76000000000000000000000${n}`;
+  const neuve = (hash: string, n: number, plus = {}) => ({ hash, iban: N(n), name: `Compte ${hash}`, operations: [], ...plus });
+  const liens = (s: LedgerStore) => readBanking(s)!.banks[0]!.links;
+  /** Chaque compte de Tirelire porte un numéro, sauf ceux-là. */
+  function numeroter(s: LedgerStore, sauf: string[] = []): void {
+    comptes(s).forEach((c, i) => s.upsert('accounts', { ...c, accountNumber: sauf.includes(c.id) ? undefined : c.accountNumber ?? `NUM-${100000 + i}` } as never));
+  }
+  const ranger = (s: LedgerStore, r?: Record<string, string>) => {
+    const fait = settleBankAccounts(s, s.load(), r);
+    if (!fait.ok) throw new Error(fait.message);
+    return fait.settled;
+  };
+
+  it('3. tous numérotés : chacun rattaché par son numéro ou créé ; jamais une carte, un compte sans numéro, d’une autre devise, mis sur « ne pas lire » ou supprimé', async () => {
+    const { banque, a } = await decor([]);
+    numeroter(a);
+    banque.comptes.push(neuve('neuf', 21), neuve('carte', 22), neuve('sans', 23, { iban: undefined }), neuve('usd', 24, { currency: 'USD' }), neuve('double', 21));
+    typer(banque, { carte: 'CARD' });
+    await accorder(a, banque);
+    const n = comptes(a).length;
+    const appels = banque.appels.length;
+    const { created, linked } = ranger(a);
+    expect([created.map((c) => c.name), linked]).toEqual([['Compte neuf'], []]);
+    expect(liens(a)).toEqual({ 'h-courant': P, neuf: bankAccountId(N(21)) });
+    expect(comptes(a)).toHaveLength(n + 1);
+    expect(hasKnownBalance(a.load(), created[0]!)).toBe(false);
+    expect(bankSettledText({ created, linked })).toMatch(/Créé dans Tirelire et rattaché : « Compte neuf »\. Son solde est inconnu/);
+    expect(banque.appels).toHaveLength(appels);
+    expect(ranger(a)).toEqual({ created: [], linked: [] });
+    linkBankAccount(a, a.load(), BANQUE, 'neuf', '');
+    expect(ranger(a).created).toEqual([]);
+    a.remove('accounts', bankAccountId(N(21)));
+    // Le même accord, le lien perdu : le compte supprimé ne revient pas de lui-même, mais d'un geste.
+    const s = readBanking(a)!;
+    a.setLocal('banque', JSON.stringify({ ...s, banks: [{ ...s.banks[0], links: {} }] }));
+    expect(ranger(a).created).toEqual([]);
+    expect(createBankAccount(a, a.load(), BANQUE, 'neuf', 'x').ok).toBe(true);
+    expect(comptes(a)).toHaveLength(n + 1);
+  });
+
+  it('3. le principal sans numéro prend le seul compte à créer, et son numéro ; à plusieurs, une question, et rien ne se crée avant', async () => {
+    const { banque, a, b } = await decor([]);
+    for (const s of [a, b]) numeroter(s, [P]);
+    await accorder(a, banque);
+    expect(bankAccountsQuestion(a, a.load())).toBeUndefined();
+    const n = comptes(a).length;
+    expect(ranger(a).linked).toMatchObject([{ account: { id: P }, numbered: true }]);
+    expect(comptes(a).find((c) => c.id === P)!.accountNumber).toBe('FR7600000000000000000000001');
+    expect(comptes(a)).toHaveLength(n);
+
+    banque.comptes.push(neuve('neuf', 21));
+    await accorder(b, banque);
+    expect(bankAccountsQuestion(b, b.load())).toMatchObject({ accounts: [{ accountId: P, main: true }], candidates: [{ key: 'h-courant' }, { key: 'neuf' }] });
+    expect(ranger(b)).toEqual({ created: [], linked: [] });
+    expect(comptes(b)).toHaveLength(n);
+    expect(settleBankAccounts(b, b.load(), {})).toMatchObject({ ok: false });
+    expect(settleBankAccounts(b, b.load(), { [P]: 'ailleurs' })).toMatchObject({ ok: false });
+    expect(ranger(b, { [P]: 'neuf' }).created.map((c) => c.accountNumber)).toEqual(['FR7600000000000000000000001']);
+    expect(liens(b)['neuf']).toBe(P);
+  });
+
+  it('3. « aucun » crée tout, et le principal ne se rattache plus d’office ensuite', async () => {
+    const { banque, a } = await decor([]);
+    numeroter(a, [P]);
+    banque.comptes.push(neuve('neuf', 21));
+    await accorder(a, banque);
+    expect(ranger(a, { [P]: '' }).created).toHaveLength(2);
+    expect(comptes(a).find((c) => c.id === P)!.accountNumber).toBeUndefined();
+    banque.comptes.push(neuve('autre', 25));
+    await accorder(a, banque);
+    expect(bankAccountsQuestion(a, a.load())!.candidates.map((c) => c.key)).toEqual(['autre']);
+  });
+
+  it('3. un autre compte sans numéro se demande aussi, sauf un compte tiers', async () => {
+    const { banque, a } = await decor([]);
+    numeroter(a, ['acc-livret']);
+    banque.comptes.push(neuve('neuf', 21));
+    await accorder(a, banque);
+    expect(bankAccountsQuestion(a, a.load())!.accounts.map((c) => c.accountId)).toEqual(['acc-livret']);
+    a.upsert('accounts', { ...comptes(a).find((c) => c.id === 'acc-livret')!, tracksSettlement: true });
+    expect(bankAccountsQuestion(a, a.load())).toBeUndefined();
+    a.upsert('accounts', { ...comptes(a).find((c) => c.id === 'acc-livret')!, tracksSettlement: false });
+    const r = ranger(a, { 'acc-livret': 'neuf' });
+    expect([r.created, r.linked[0]!.account.accountNumber]).toEqual([[], N(21)]);
+  });
+
+  it('3. deux appareils créent le même compte : un seul après synchronisation, sans conflit', async () => {
+    const { banque, a, b } = await decor([]);
+    numeroter(a);
+    synchroniser(a, b);
+    banque.comptes.push(neuve('neuf', 21));
+    for (const s of [a, b]) {
+      await accorder(s, banque);
+      expect(ranger(s).created).toHaveLength(1);
+    }
+    const n = comptes(a).length;
+    expect(synchroniser(a, b)).toEqual([]);
+    for (const s of [a, b]) expect(comptes(s)).toHaveLength(n);
+  });
+
+  it('3, 5. un accord gardé sans le type : un IBAN se crée, un autre numéro attend un geste', async () => {
+    const { banque, a } = await decor([]);
+    numeroter(a);
+    banque.comptes.push(neuve('neuf', 21), neuve('peut-etre', 0, { iban: '4970XXXXXXXX1234' }));
+    await accorder(a, banque);
+    const s = readBanking(a)!;
+    a.setLocal('banque', JSON.stringify({ ...s, banks: s.banks.map((x) => ({ ...x, accounts: x.accounts.map(({ card: _c, ...c }) => c) })) }));
+    expect(ranger(a).created.map((c) => c.name)).toEqual(['Compte neuf']);
+  });
+
+  it('7. devise absente, vide ou XXX : un compte en euros, accord déjà gardé compris ; chaque opération garde sa vérification', async () => {
+    const { banque, a } = await accepte([]);
+    for (const devise of ['XXX', 'xxx', '', undefined]) {
+      const s = JSON.parse(a.getLocal('banque')!);
+      s.banks[0].accounts[0].currency = devise;
+      a.setLocal('banque', JSON.stringify(s));
+      const [p] = bankReadingPlan(a, a.load(), jour, MAINTENANT);
+      expect(p!.skipped, String(devise)).toBeUndefined();
+      expect(p!.account.currency).toBe('EUR');
+    }
+    for (const c of banque.comptes) c.currency = 'XXX';
+    await accorder(a, banque);
+    expect(readBanking(a)!.banks[0]!.accounts[0]!.currency).toBe('EUR');
+    const t = (currency: unknown) => bankRow({ ...op(J(1), '-3.00', 'CAFE'), transaction_amount: { amount: '3.00', currency } }, 1, 'k');
+    for (const d of ['XXX', 'xxx', '', null, undefined, 'EUR']) expect(t(d)).toMatchObject({ row: { amount: -300 } });
+    expect(t('USD')).toMatchObject({ error: expect.stringContaining('USD') });
+    const fichier = { format: 'tirelire-lecture-banque', version: 1, accounts: [{ bank: BANQUE, key: 'h-courant', name: 'X', currency: 'XXX', transactions: [op(J(1), '-3.00', 'CAFE')] }] };
+    const lu = readBankFile(new TextEncoder().encode(JSON.stringify(fichier)))!;
+    expect(lu.lecture.comptes[0]).toMatchObject({ euro: true, devise: 'EUR' });
+    expect(bankFileAccounts(a, a.load(), lu.accounts)).toEqual({ 'h-courant': P });
+  });
+
+  it('3, 7. par la ligne de commande : la question se rend, puis la réponse crée, sur validation', async () => {
+    service.comptes = [neuve('un', 31, { currency: 'XXX' }), neuve('deux', 32)];
+    const t = await terminal();
+    await t.renseigner();
+    await t.accorder();
+    const e = await t.etat();
+    expect(JSON.stringify(e)).not.toContain('XXX');
+    const question = e['question'] as { accounts: Array<{ accountId: string; main: boolean }> };
+    expect(question.accounts[0]).toMatchObject({ accountId: P, main: true });
+    const refus = await t.jouer('creer-compte-banque');
+    expect([refus.code, refus.erreur.includes('--reponse')]).toEqual([1, true]);
+    const reponse = JSON.stringify(question.accounts.map((a) => ({ accountId: a.accountId, key: a.main ? 'un' : '' })));
+    const r = await t.valider('creer-compte-banque', '--reponse', reponse);
+    expect(r.code, r.erreur).toBe(0);
+    expect(r.json()).toMatchObject({ created: [{ name: 'Compte deux' }], linked: [{ accountId: P, numbered: true }] });
+    expect((await t.etat())['banks'][0].accounts.map((c: { accountId: string }) => c.accountId)).toEqual([P, bankAccountId(N(32))]);
+    expect((await t.jouer('creer-compte-banque')).code).toBe(1);
   });
 });

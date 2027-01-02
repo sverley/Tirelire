@@ -4,7 +4,7 @@
    * retirer ; accepter aussi, ou couper, la lecture à l'ouverture (#1011). Ici, aucune requête ne part sans un geste, et l'écran ne remontre ni la clé, ni une session, ni une adresse reçue.
    */
   import {
-    acceptBank, alive, BANK_CARD_WARNING, BANK_OPENING_TERMS, bankAccountNamesake, bankAccessEnded, bankAccessEndsSoon, bankAppIdFromFileName, bankRedirectProblem, bankSkippedText, bankWarning, filterBanks,
+    acceptBank, alive, BANK_CARD_WARNING, BANK_OPENING_TERMS, bankAccountNamesake, bankAccountsQuestion, bankSettledText, settleBankAccounts, bankAccessEnded, bankAccessEndsSoon, bankAppIdFromFileName, bankRedirectProblem, bankSkippedText, bankWarning, filterBanks,
     createBankAccount, hasKnownBalance, linkBankAccount, readBankKey, saveBankApp,
     type Bank, type BankName, type ListedBank,
   } from '@tirelire/core';
@@ -127,15 +127,38 @@
     });
   const dit = ({ bank, replaced, garde }: { bank: Bank; replaced?: Bank; garde: boolean }) =>
     garde
-      ? `${bank.name} a donné son accord. Vérifiez à quel compte de Tirelire chacun se rattache, puis lisez la banque.${replaced && !bankAccessEnded(replaced, Date.now()) ? ' L’accord d’avant ne sert plus ici ; il se retire chez Enable Banking ou à la banque, ou finit de lui-même.' : ''}`
+      ? `${bank.name} a donné son accord.${replaced && !bankAccessEnded(replaced, Date.now()) ? ' L’accord d’avant ne sert plus ici ; il se retire chez Enable Banking ou à la banque, ou finit de lui-même.' : ''}`
       : REFUS;
-  const finir = () => geste(async () => dit(await app.banque.finirLeRetour()));
+  const finir = () => geste(async () => avecLesComptes(dit(await app.banque.finirLeRetour())));
   const finirParCollage = () =>
     geste(async () => {
       const fini = await app.banque.finirLAccord(collee);
       collee = '';
-      return dit(fini);
+      return avecLesComptes(dit(fini));
     });
+
+  // --- Créer et rattacher d'office (#1086) ---------------------------------------
+  const question = $derived((void reglage, accepte ? bankAccountsQuestion(app.store, app.ledger) : undefined));
+  /** De chaque compte de Tirelire sans numéro à la clé du compte de la banque qu'il est ; vide : aucun. */
+  let reponses = $state<Record<string, string>>({});
+  /** Crée et rattache ce qui peut l'être ; rend ce qui a été fait. Rien ne part. */
+  async function ranger(answers?: Record<string, string>): Promise<string> {
+    const r = settleBankAccounts(app.store, app.ledger, answers);
+    if (!r.ok) throw new Error(r.message);
+    const fait = bankSettledText(r.settled);
+    if (!fait) return '';
+    app.reload();
+    return (await app.garderLaBanque()) ? fait : REFUS;
+  }
+  const avecLesComptes = async (avant: string) => [avant, await ranger()].filter(Boolean).join(' ');
+  const repondre = () => {
+    const donnees = Object.fromEntries((question?.accounts ?? []).flatMap((a) => (a.main && reponses[a.accountId] === undefined ? [] : [[a.accountId, reponses[a.accountId] ?? '']])));
+    void geste(async () => {
+      const fait = await ranger(donnees);
+      reponses = {};
+      return fait;
+    });
+  };
 
   // --- Rattacher ----------------------------------------------------------------
   /** Le choix de la liste qui crée le compte ; aucun compte de Tirelire n'a cet identifiant. */
@@ -163,8 +186,10 @@
     });
   }
   /** Amène les comptes d'une banque à l'écran, là où ils se rattachent. */
-  const montrer = (b: BankName) => montrerLaCible('data-banque', b.name, 'select');
+  const montrer = (b: BankName) => (question ? montrerLaCible('data-question-comptes', '', 'select') : montrerLaCible('data-banque', b.name, 'select'));
   onMount(() => {
+    // Un accord déjà donné : ses comptes se créent à l'affichage.
+    if (isNative && accepte && reglage?.banks.length) void geste(() => ranger());
     const b = app.banque.aMontrer;
     app.banque.aMontrer = undefined;
     if (b) montrer(b);
@@ -318,6 +343,22 @@
     {#if reglage.banks.length}
       <h2>Lire</h2>
       <LireLaBanque rattacher={montrer} renouveler={choisir} />
+    {/if}
+    {#if question}
+      <h2>Vos comptes</h2>
+      <form class="edit" data-question-comptes="" onsubmit={(e) => { e.preventDefault(); repondre(); }}>
+        <p style="margin:0">{question.text}</p>
+        {#each question.accounts as a (a.accountId)}
+          <label class="f">{a.name}{a.main ? ' (compte principal)' : ''}
+            <select bind:value={() => reponses[a.accountId] ?? (a.main ? '?' : ''), (v) => (reponses[a.accountId] = v)} disabled={!!enCours}>
+              {#if a.main}<option value="?" disabled>— choisissez</option>{/if}
+              <option value="">Aucun des comptes de la banque</option>
+              {#each question.candidates as c (c.key)}<option value={c.key}>{c.name} · {c.number}</option>{/each}
+            </select>
+          </label>
+        {/each}
+        <div class="actions" style="margin:0"><button class="btn primary" type="submit" disabled={!!enCours}>Valider, et créer les autres</button></div>
+      </form>
     {/if}
 
     {#each reglage.banks as b (b.name + b.country)}

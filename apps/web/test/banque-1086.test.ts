@@ -42,7 +42,7 @@ describe('[niveau 4] #1086 · l’écran dit où en est la lecture et quoi faire
     expect(bouton('Lire la banque')).toBeUndefined();
     await cliquer('Choisir les comptes');
     await attendre(() => app.view === 'bank' && document.activeElement?.tagName === 'SELECT', 'la liste des comptes');
-    expect(document.activeElement).toBe(champ('M. Inventé'));
+    expect(document.activeElement!.closest('[data-question-comptes]')).not.toBeNull();
     expect(demandes()).toEqual([]);
   });
 
@@ -110,5 +110,44 @@ describe('[niveau 4] #1086 · l’écran dit où en est la lecture et quoi faire
     await changer((b) => (b.accounts[1].card = true));
     expect(t(document.querySelector('[data-carte]'))).toContain('compter deux fois');
     expect(t(champ('Livret inventé').closest('label'))).toContain('· carte');
+  });
+
+  const question = () => document.querySelector('[data-question-comptes]');
+  const numeroter = (sauf: string[]) => {
+    alive(app.ledger.accounts).forEach((a, i) => sauf.includes(a.id) || app.upsert('accounts', { ...a, accountNumber: `NUM-${100000 + i}` }));
+  };
+
+  it('3. le principal seul sans numéro : une question, avant toute création ; la réponse crée l’autre', async () => {
+    numeroter([P]);
+    const n = alive(app.ledger.accounts).length;
+    await accord();
+    expect(t(question())).toContain('Votre compte principal n’a pas de numéro');
+    expect(alive(app.ledger.accounts)).toHaveLength(n);
+    await cliquer('Valider, et créer les autres');
+    await attendre(() => ici().includes('Dites quel compte de la banque est'), 'le refus sans réponse');
+    await saisir(question()!.querySelector('select')!, 'h-courant');
+    await geste('Valider, et créer les autres', 'Créé dans Tirelire et rattaché : « Livret inventé »');
+    expect(question()).toBeNull();
+    expect(app.ledger.accounts.find((a) => a.id === P)!.accountNumber).toBe('FR7600000000000000000000001');
+    expect(champ('M. Inventé').value).toBe(P);
+    expect(demandes()).toEqual([]);
+  });
+
+  it('3, 7. un accord gardé en XXX : à l’affichage de l’écran, les comptes se créent, et XXX ne se lit nulle part', async () => {
+    await accord();
+    await changer((b) => b.accounts.forEach((c: any) => { c.currency = 'XXX'; delete c.card; }));
+    expect(document.body.textContent).not.toContain('XXX');
+    await allerA('Plan');
+    numeroter([]);
+    app.go('bank');
+    await attendre(() => ici().includes('Créés dans Tirelire et rattachés'), 'les comptes créés');
+    expect(Object.keys(app.banque.reglage!.banks[0]!.links)).toEqual(['h-courant', 'h-neuf']);
+    expect(demandes()).toEqual([]);
+    expect(phrase()).toContain('Rien n’est encore lu');
+    await rouvrirLApplication();
+    app.go('bank');
+    await rendu();
+    expect(ici()).not.toContain('Créés dans Tirelire');
+    expect(app.ledger.accounts.filter((a) => a.accountNumber === IBAN)).toHaveLength(1);
   });
 });

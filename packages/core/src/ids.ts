@@ -118,6 +118,14 @@ export function operationKey(
 }
 
 /**
+ * Identité d'un compte créé d'après le numéro que la banque donne, normalisé (#1086) : deux instances qui créent, chacune de
+ * son côté, le compte de ce numéro écrivent la même ligne.
+ */
+export function bankAccountId(number: string): string {
+  return 'acc_' + bytesToHex(sha256(new TextEncoder().encode(number))).slice(0, 16);
+}
+
+/**
  * Identité d'une part qu'établit l'application à la place de l'utilisateur (D09, amendé par #557) :
  * la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme. `part_`
  * suivi des 16 premiers hexadécimaux du SHA-256 de l'identifiant de l'opération et de la place de la

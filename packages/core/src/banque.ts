@@ -9,6 +9,7 @@
 import { fromBase64Url, toBase64Url, webCrypto } from './chiffrement.js';
 import { CLE_OUVERTURE, couperLOuverture, memeBanque, oublierLaBanque, oublierLeCompte, oublierLeRefusDeLaCle } from './banque-ouverture-etat.js';
 import { addDays, jourExistant, minDate } from './dates.js';
+import { bankAccountId } from './ids.js';
 import { newAccountRow } from './ecran-comptes.js';
 import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
 import { matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
@@ -47,8 +48,8 @@ export interface BankAccount {
   /** L'IBAN, ou le numéro que la banque donne. */
   number?: string;
   currency: string;
-  /** La banque le donne comme une carte ; absent aussi d'un accord donné avant que cela se garde (#1086). */
-  card?: true;
+  /** La banque le donne-t-elle comme une carte ? Absent d'un accord donné avant que cela se garde (#1086). */
+  card?: boolean;
 }
 
 /** Une banque et son accord. */
@@ -79,13 +80,22 @@ export interface BankSettings {
   accepted?: true;
   request?: BankRequest;
   banks: Bank[];
+  /** L'utilisateur a dit qu'aucun compte de la banque n'était le compte principal : il ne s'en rattache plus d'office. */
+  notMain?: true;
 }
 
-/** Ce qui est renseigné sur cette instance, secrets compris ; rien s'il n'y a rien. */
+/** La devise d'un compte : l'euro quand la banque ne la précise pas, `XXX` compris, « aucune devise » (ISO 4217, #1086). */
+const deviseDuCompte = (v: unknown): string => {
+  const d = texte(v)?.toUpperCase();
+  return d === undefined || d === 'XXX' ? 'EUR' : d;
+};
+
+/** Ce qui est renseigné sur cette instance, secrets compris ; rien s'il n'y a rien. Un accord gardé avec une devise non précisée se lit comme les autres. */
 export function readBanking(store: LedgerStore): BankSettings | undefined {
   try {
     const lu = JSON.parse(store.getLocal(BANK_SETTINGS_KEY) ?? 'null') as BankSettings | null;
-    return lu && typeof lu.appId === 'string' && typeof lu.key === 'string' && typeof lu.redirectUrl === 'string' && Array.isArray(lu.banks) ? lu : undefined;
+    if (!lu || typeof lu.appId !== 'string' || typeof lu.key !== 'string' || typeof lu.redirectUrl !== 'string' || !Array.isArray(lu.banks)) return undefined;
+    return { ...lu, banks: lu.banks.map((b) => ({ ...b, accounts: b.accounts.map((c) => ({ ...c, currency: deviseDuCompte(c.currency) })) })) };
   } catch {
     return undefined;
   }
@@ -207,7 +217,7 @@ export function saveBankApp(store: LedgerStore, asked: { appId: string; key: str
   // L'avertissement est à accepter de nouveau : la lecture à l'ouverture aussi (#1011).
   if (!accepted) couperLOuverture(store);
   oublierLeRefusDeLaCle(store);
-  garder(store, { appId, key: asked.key, redirectUrl, ...(accepted ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), banks: avant?.banks ?? [] });
+  garder(store, { appId, key: asked.key, redirectUrl, ...(accepted ? { accepted: true as const } : {}), ...(meme && avant.request ? { request: avant.request } : {}), ...(meme && avant.notMain ? { notMain: true as const } : {}), banks: avant?.banks ?? [] });
   return { ok: true };
 }
 
@@ -560,7 +570,7 @@ function compteDe(x: unknown): BankAccount | undefined {
   if (!key) return undefined;
   const number = texte(id?.['iban']) ?? texte(objet(id?.['other'])?.['identification']);
   const name = [...new Set([texte(c['name']), texte(c['details']) ?? texte(c['product'])])].filter(Boolean).join(' · ') || number || 'Compte sans nom';
-  return { key, ...(uid ? { uid } : {}), name, ...(number ? { number } : {}), currency: (texte(c['currency']) ?? 'EUR').toUpperCase(), ...(c['cash_account_type'] === 'CARD' ? { card: true as const } : {}) };
+  return { key, ...(uid ? { uid } : {}), name, ...(number ? { number } : {}), currency: deviseDuCompte(c['currency']), card: c['cash_account_type'] === 'CARD' };
 }
 
 /**
@@ -639,9 +649,28 @@ export function linkBankAccount(store: LedgerStore, ledger: Ledger, bank: BankNa
 export const BANK_CARD_WARNING =
   'C’est une carte : ses achats peuvent déjà être dans votre compte courant, ou y venir en un seul débit. Rattachée elle aussi, elle les ferait compter deux fois.';
 
-/** Le compte de Tirelire qui porte déjà le numéro d'un compte de la banque (D18), s'il y en a un : il se propose, au lieu d'en créer un second. */
+/** Le numéro normalisé d'un compte de la banque, s'il est assez long pour le désigner (D18). */
+const numeroSur = (account: Pick<BankAccount, 'number'>): string | undefined => {
+  const n = normalizeAccountNumber(account.number ?? '');
+  return n.length < 4 ? undefined : n;
+};
+
+/** Le compte de Tirelire d'un compte de la banque, s'il y en a un : celui qui porte déjà son numéro (D18), ou qui en a été créé. Il se propose, au lieu d'en créer un second. */
 export function bankAccountNamesake(ledger: Ledger, account: Pick<BankAccount, 'number'>): Account | undefined {
-  return account.number ? matchAccountByNumber(alive(ledger.accounts), account.number) : undefined;
+  const numero = numeroSur(account);
+  if (numero === undefined) return undefined;
+  const vivants = alive(ledger.accounts);
+  return matchAccountByNumber(vivants, numero) ?? vivants.find((a) => a.id === bankAccountId(numero));
+}
+
+/** Crée le compte et le rattache, à la suite des vérifications de l'appelant ; son identité vient de son numéro quand il en a un. */
+function creerEtRattacher(store: LedgerStore, ledger: Ledger, bank: BankName, compte: BankAccount, id: Id): Account {
+  const numero = numeroSur(compte);
+  const account = newAccountRow(numero === undefined ? id : bankAccountId(numero), { name: compte.name, kind: 'courant', accountNumber: compte.number });
+  store.upsert('accounts', account);
+  const refus = linkBankAccount(store, { ...ledger, accounts: [...ledger.accounts.filter((a) => a.id !== account.id), account] }, bank, compte.key, account.id);
+  if (refus !== undefined) throw new Error(refus);
+  return account;
 }
 
 /**
@@ -656,13 +685,148 @@ export function createBankAccount(store: LedgerStore, ledger: Ledger, bank: Bank
   if (lie) return { ok: false, message: `Ce compte est déjà rattaché à « ${lie.name} ».` };
   const la = compte && bankAccountNamesake(ledger, compte);
   if (la) return { ok: false, message: `« ${la.name} » porte déjà ce numéro : rattachez-lui ce compte, au lieu d’en créer un second.` };
-  const account = newAccountRow(id, { name: compte?.name ?? '', kind: 'courant', accountNumber: compte?.number });
-  return store.toutOuRien(() => {
-    const message = linkBankAccount(store, { ...ledger, accounts: [...ledger.accounts, account] }, bank, key, id);
-    if (message !== undefined) return { ok: false, message };
-    store.upsert('accounts', account);
-    return { ok: true, account };
+  if (!compte) return { ok: false, message: 'Ce compte n’est pas de ceux que l’accord de cette banque ouvre.' };
+  if (compte.currency !== 'EUR') return { ok: false, message: bankSkippedText('currency', compte) };
+  return { ok: true, account: store.toutOuRien(() => creerEtRattacher(store, ledger, bank, compte, id)) };
+}
+
+// ── Les comptes qui se créent d'eux-mêmes (#1086) ─────────────────────────────────────────────
+
+/** Un compte de la banque que rien ne rattache encore, et qui peut l'être d'office. */
+interface ARanger {
+  bank: BankName;
+  account: BankAccount;
+}
+
+/** La forme d'un IBAN, que n'a pas le numéro d'une carte. */
+const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+
+/**
+ * Les comptes de la banque à rattacher d'office : en euros, d'un numéro sûr, sans lien ni refus gardé, et dont le compte créé
+ * n'a pas été supprimé. Jamais une carte ; quand l'accord n'a pas gardé le type, un IBAN seul dit que ce n'en est pas une.
+ */
+function comptesARanger(s: BankSettings, ledger: Ledger): ARanger[] {
+  const supprimes = new Set(ledger.accounts.filter((a) => a.deletedAt).map((a) => a.id));
+  return s.banks.flatMap((b) =>
+    b.accounts
+      .filter((c) => {
+        const numero = numeroSur(c);
+        if (c.currency !== 'EUR' || numero === undefined || Object.hasOwn(b.links, c.key)) return false;
+        return (c.card === undefined ? IBAN.test(numero) : !c.card) && !supprimes.has(bankAccountId(numero));
+      })
+      .map((account) => ({ bank: { name: b.name, country: b.country }, account })),
+  );
+}
+
+/** Ce qu'il faut demander avant de créer : lesquels des comptes de la banque sont des comptes de Tirelire sans numéro. */
+export interface BankAccountsQuestion {
+  text: string;
+  /** Les comptes de Tirelire sans numéro, le principal d'abord. */
+  accounts: Array<{ accountId: Id; name: string; main: boolean }>;
+  /** Les comptes de la banque qui se créeront, sauf ceux qui en sont un. */
+  candidates: Array<{ key: string; bank: BankName; name: string; number: string }>;
+}
+
+/** Les comptes à créer, une fois chaque numéro, et la question qui précède, s'il y en a une. `principal` : le compte principal, s'il prend d'office le seul compte à créer. */
+function aCreer(s: BankSettings, ledger: Ledger): { neufs: ARanger[]; question?: BankAccountsQuestion; principal?: Account } {
+  const numeros = new Set<string>();
+  const neufs = comptesARanger(s, ledger).filter(({ account }) => {
+    const numero = numeroSur(account)!;
+    if (bankAccountNamesake(ledger, account) || numeros.has(numero)) return false;
+    numeros.add(numero);
+    return true;
   });
+  if (!neufs.length) return { neufs };
+  const rattaches = new Set(s.banks.flatMap((b) => b.accounts.map((c) => b.links[c.key])));
+  const sansNumero = alive(ledger.accounts).filter((a) => !a.accountNumber?.trim() && !a.tracksSettlement && !rattaches.has(a.id));
+  const principal = sansNumero.find((a) => a.kind === 'principal');
+  const autres = sansNumero.filter((a) => a !== principal);
+  if (!sansNumero.length) return { neufs };
+  if (principal && !autres.length && neufs.length === 1 && !s.notMain) return { neufs, principal };
+  return {
+    neufs,
+    question: {
+      text: `${autres.length ? 'Ces comptes de Tirelire n’ont pas de numéro' : 'Votre compte principal n’a pas de numéro'} : dites si l’un des comptes de la banque ${autres.length ? 'est l’un d’eux' : 'est celui-là'}, pour ne pas en créer un second. Les autres se créeront.`,
+      accounts: [...(principal ? [principal] : []), ...autres].map((a) => ({ accountId: a.id, name: a.name, main: a === principal })),
+      candidates: neufs.map(({ bank, account }) => ({ key: account.key, bank, name: account.name, number: account.number! })),
+    },
+  };
+}
+
+/** La question qui attend une réponse avant que les comptes de la banque se créent ; rien s'il n'y a rien à demander. */
+export function bankAccountsQuestion(store: LedgerStore, ledger: Ledger): BankAccountsQuestion | undefined {
+  const s = readBanking(store);
+  return s && aCreer(s, ledger).question;
+}
+
+/** Ce qui vient d'être fait d'office : les comptes créés, et ceux de Tirelire qui étaient là et que la banque a rejoints. */
+export interface BankAccountsSettled {
+  created: Account[];
+  linked: Array<{ account: Account; bankAccount: string; numbered?: true }>;
+}
+
+/**
+ * Rattache chaque compte de la banque à celui de Tirelire qui porte son numéro, et crée les autres, rattachés (#1086). Une
+ * question d'abord, si des comptes de Tirelire n'ont pas de numéro : sans `answers`, rien ne se crée alors. `answers` : pour
+ * chacun de ces comptes, la clé du compte de la banque qu'il est, ou vide. Tout se fait, ou rien ; rien ne part ni ne s'importe.
+ */
+export function settleBankAccounts(store: LedgerStore, ledger: Ledger, answers?: Readonly<Record<Id, string>>): { ok: true; settled: BankAccountsSettled } | { ok: false; message: string } {
+  const settled: BankAccountsSettled = { created: [], linked: [] };
+  const s = readBanking(store);
+  if (!s) return { ok: true, settled };
+  const { neufs, question, principal } = aCreer(s, ledger);
+  const designes = new Map<string, Id>(principal ? [[neufs[0]!.account.key, principal.id]] : []);
+  if (answers) {
+    if (!question) return { ok: false, message: 'Aucune question n’attend de réponse : rien n’est créé.' };
+    const inconnu = Object.keys(answers).find((id) => !question.accounts.some((a) => a.accountId === id));
+    if (inconnu !== undefined) return { ok: false, message: `La question ne porte pas sur le compte « ${inconnu} ».` };
+    for (const { accountId, name } of question.accounts) {
+      const cle = answers[accountId];
+      if (cle === undefined) return { ok: false, message: `Dites quel compte de la banque est « ${name} », ou aucun.` };
+      if (!cle) continue;
+      if (!question.candidates.some((c) => c.key === cle)) return { ok: false, message: 'Ce compte n’est pas de ceux que la banque donne et qui restent à rattacher.' };
+      if (designes.has(cle)) return { ok: false, message: 'Un même compte de la banque ne peut pas être deux comptes de Tirelire.' };
+      designes.set(cle, accountId);
+    }
+  }
+  return store.toutOuRien(() => {
+    let accounts = ledger.accounts;
+    const ecrire = (a: Account) => void (accounts = [...accounts.filter((x) => x.id !== a.id), a]);
+    for (const { bank, account } of question && !answers ? [] : neufs) {
+      const choisi = accounts.find((a) => a.id === designes.get(account.key));
+      if (!choisi) {
+        const cree = creerEtRattacher(store, { ...ledger, accounts }, bank, account, '');
+        ecrire(cree);
+        settled.created.push(cree);
+        continue;
+      }
+      const numerote = { ...choisi, accountNumber: account.number! };
+      store.upsert('accounts', numerote);
+      ecrire(numerote);
+      linkBankAccount(store, { ...ledger, accounts }, bank, account.key, numerote.id);
+      settled.linked.push({ account: numerote, bankAccount: account.name, numbered: true });
+    }
+    for (const { bank, account } of comptesARanger(readBanking(store)!, { ...ledger, accounts })) {
+      const la = bankAccountNamesake({ ...ledger, accounts }, account);
+      // Un autre compte de cette banque y est déjà : celui-ci reste à rattacher à la main.
+      if (!la || linkBankAccount(store, { ...ledger, accounts }, bank, account.key, la.id) !== undefined) continue;
+      settled.linked.push({ account: la, bankAccount: account.name });
+    }
+    const main = question?.accounts.find((a) => a.main);
+    if (answers && main && !answers[main.accountId]) garder(store, { ...readBanking(store)!, notMain: true });
+    return { ok: true as const, settled };
+  });
+}
+
+/** Ce que l'écran dit de ce qui vient d'être créé et rattaché ; vide s'il n'y a rien. */
+export function bankSettledText({ created, linked }: BankAccountsSettled): string {
+  const noms = (as: Account[]) => as.map((a) => `« ${a.name} »`).join(', ');
+  const un = created.length === 1;
+  return [
+    ...(created.length ? [`${un ? 'Créé dans Tirelire et rattaché' : 'Créés dans Tirelire et rattachés'} : ${noms(created)}. ${un ? 'Son solde est inconnu' : 'Leurs soldes sont inconnus'} tant que vous ne ${un ? 'l’avez' : 'les avez'} pas saisi${un ? '' : 's'}.`] : []),
+    ...linked.map((l) => `« ${l.bankAccount} » est rattaché à « ${l.account.name} »${l.numbered ? ', qui prend son numéro' : ''}.`),
+    ...(created.length || linked.length ? ['Chaque rattachement se change ci-dessous.'] : []),
+  ].join(' ');
 }
 
 // ── Lire ──────────────────────────────────────────────────────────────────────────────────────
@@ -843,7 +1007,7 @@ export async function readBankAccounts(store: LedgerStore, plans: readonly BankA
       });
       const { key, name, number, currency, card } = account;
       const transactions = (valeurSansSecrets(pages, secrets) as unknown[]).map(garderDe);
-      outcomes.push({ plan, reading: { bank, key, name, ...(number ? { number } : {}), currency, ...(card ? { card } : {}), ...(from ? { from } : {}), ...(shortened ? { shortened: true as const } : {}), transactions } });
+      outcomes.push({ plan, reading: { bank, key, name, ...(number ? { number } : {}), currency, ...(card ? { card: true as const } : {}), ...(from ? { from } : {}), ...(shortened ? { shortened: true as const } : {}), transactions } });
     } catch (err) {
       if (!(err instanceof BankFailure)) throw err;
       outcomes.push({ plan, failure: err });
@@ -915,7 +1079,7 @@ export function bankRow(t: BankTransaction, line: number, accountKey: string): B
   const cents = centimesLus(brut);
   if (cents === undefined) return { error: donne(brut) === undefined ? 'Montant absent.' : `Montant illisible : ${cite(brut)}` };
   const devise = donne(t.transaction_amount?.currency);
-  if (devise !== undefined && String(devise).trim().toUpperCase() !== 'EUR') return { error: `Montant en ${cite(devise)} : seuls les euros s’importent.` };
+  if (deviseDuCompte(devise === undefined ? undefined : String(devise)) !== 'EUR') return { error: `Montant en ${cite(devise)} : seuls les euros s’importent.` };
   const sens = t.credit_debit_indicator;
   if (sens !== 'DBIT' && sens !== 'CRDT') return { error: donne(sens) === undefined ? 'Sens absent : ni débit, ni crédit.' : `Sens illisible : ${cite(sens)}` };
   const autre = texte((sens === 'DBIT' ? t.creditor : t.debtor)?.name);
@@ -951,7 +1115,8 @@ export function bankStatement(accounts: BankAccountReading[]): BankStatement {
   let line = 0;
   let notBooked = 0;
   for (const a of accounts) {
-    const compte: OfxCompte = { numero: a.key, devise: a.currency, euro: a.currency === 'EUR', carte: !!a.card, operations: 0 };
+    const devise = deviseDuCompte(a.currency);
+    const compte: OfxCompte = { numero: a.key, devise, euro: devise === 'EUR', carte: !!a.card, operations: 0 };
     if (!lecture.comptes.some((c) => c.numero === a.key)) lecture.comptes.push(compte);
     for (const t of a.transactions) {
       line++;
@@ -978,7 +1143,7 @@ export function readBankFile(octets: Uint8Array): BankStatement | undefined {
     throw new ReleveRefuse(RELEVE_ILLISIBLE);
   }
   if (typeof lu?.version === 'number' && lu.version > VERSION_DE_LECTURE) throw new ReleveRefuse('Cette lecture de la banque vient d’une version plus récente de Tirelire : mettez Tirelire à jour, ou relisez la banque.');
-  const bien = lu?.version === VERSION_DE_LECTURE && Array.isArray(lu.accounts) && lu.accounts.every((a) => objet(a) && typeof a.key === 'string' && a.key && typeof a.name === 'string' && typeof a.currency === 'string' && Array.isArray(a.transactions) && a.transactions.every(objet));
+  const bien = lu?.version === VERSION_DE_LECTURE && Array.isArray(lu.accounts) && lu.accounts.every((a) => objet(a) && typeof a.key === 'string' && a.key && typeof a.name === 'string' && (a.currency === undefined || typeof a.currency === 'string') && Array.isArray(a.transactions) && a.transactions.every(objet));
   if (!bien) throw new ReleveRefuse(RELEVE_ILLISIBLE);
   return bankStatement(lu!.accounts!);
 }
@@ -989,7 +1154,7 @@ export function bankFileAccounts(store: LedgerStore, ledger: Ledger, accounts: r
   const banks = readBanking(store)?.banks ?? [];
   const out: Record<string, Id> = {};
   for (const a of accounts) {
-    if (a.currency !== 'EUR') continue;
+    if (deviseDuCompte(a.currency) !== 'EUR') continue;
     const lien = banks.find((b) => memeBanque(b, a.bank ?? { name: '', country: '' }) && Object.hasOwn(b.links, a.key))?.links[a.key];
     const pris = new Set(Object.values(out));
     const id = lien ?? (!a.card && a.number && normalizeAccountNumber(a.number) ? matchAccountByNumber(vivants.filter((v) => !pris.has(v.id)), a.number)?.id : undefined) ?? '';
