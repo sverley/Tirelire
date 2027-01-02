@@ -179,6 +179,9 @@ const COLONNES_DU_RELEVE: Record<string, string> = {
   subCategory: 'sous-catégorie',
   tirelire: 'tirelire',
   transferAccount: 'autre compte du virement',
+  tags: 'étiquettes',
+  checkNumber: 'numéro de chèque',
+  accountBank: 'banque du compte',
 };
 
 const GENRES_DU_PERIMETRE: Record<ScopeKind, { dit: string; table: string }> = {
@@ -242,10 +245,13 @@ function jsonLisible(colonne: string, v: unknown, nommer: Nommer): string {
         ...(s.dateTo ? [`jusqu’au ${shortDate(s.dateTo)}`] : []),
       ].join(', ') || 'toutes';
     }
+    case 'suggested_tags':
+      return (v as string[]).join(', ');
+    // Une colonne vide est une colonne retirée, et un compte sans identifiant, un compte ignoré (#1098).
     case 'columns':
-      return Object.entries(v as Record<string, string>).map(([k, titre]) => `${COLONNES_DU_RELEVE[k] ?? k} : « ${titre} »`).join(', ');
+      return Object.entries(v as Record<string, string>).map(([k, titre]) => `${COLONNES_DU_RELEVE[k] ?? k} : ${titre ? `« ${titre} »` : 'aucune'}`).join(', ');
     case 'account_map':
-      return Object.entries(v as Record<string, string>).map(([lu, id]) => `« ${lu} » : ${nom('accounts', id)}`).join(', ') || 'aucun';
+      return Object.entries(v as Record<string, string>).map(([lu, id]) => `« ${lu} » : ${id ? nom('accounts', id) : 'ignoré'}`).join(', ') || 'aucun';
     case 'blocks':
       return (v as Parameters<typeof blockInWords>[0][]).map((b) => blockInWords(b)).join(' ; ');
     case 'scope':
