@@ -39,8 +39,9 @@
 /* La hauteur que le système occupe en haut de la page (#892) : dans l'APK, bord à bord, Capacitor la donne aussi
    par une variable, juste là où `env()` ne l'est pas sur d'anciennes WebView. Ailleurs elle est nulle. */
 html { --marge-haut: var(--safe-area-inset-top, env(safe-area-inset-top, 0px)); }
-html { scroll-padding-top: calc(66px + var(--marge-haut)); scroll-padding-bottom: calc(76px + var(--refus-hauteur, 0px) + var(--copilote-hauteur, 0px) + var(--panneau-reserve, 0px) + env(safe-area-inset-bottom)); }
-html:has(.topbar .jeu) { scroll-padding-top: calc(87px + var(--marge-haut)); }
+/* Le défilement s'arrête sous l'en-tête collant, à sa hauteur mesurée (`--entete-utile`, `mesurerEntete`). */
+html { --entete-hauteur: calc(var(--entete-utile, 65px) + var(--marge-haut)); }
+html { scroll-padding-top: calc(var(--entete-hauteur) + 1px); scroll-padding-bottom: calc(76px + var(--refus-hauteur, 0px) + var(--copilote-hauteur, 0px) + var(--panneau-reserve, 0px) + env(safe-area-inset-bottom)); }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--sans); font-size: 16px; line-height: 1.45; }
 body { padding-bottom: calc(76px + var(--refus-hauteur, 0px) + var(--copilote-hauteur, 0px) + var(--panneau-reserve, 0px) + env(safe-area-inset-bottom)); }
 h1, h2, h3 { line-height: 1.2; margin: 0; text-wrap: balance; }
@@ -120,9 +121,13 @@ html:has(.ouvrir-copilote) { --copilote-hauteur: 60px; }
   .signal-gestes .btn.small { padding-inline: 6px; }
 }
 /* À 375 px et moins, chacun des deux gestes d'un même signal prend la largeur de son mot le plus long : « Saisie manuelle »
-   s'écrit sur deux lignes, et le titre garde les deux siennes, même en caractères larges (#279, #971). */
+   s'écrit sur deux lignes, et le titre garde les deux siennes, même en caractères larges (#279, #971). Un geste seul
+   au long libellé (« Enregistrer une copie ») passe de même sur deux lignes (#1104). */
 @media (max-width: 375px) {
-  .signal-gestes .btn.small:not(:only-child) { width: min-content; line-height: 1.3; overflow-wrap: normal; }
+  .signal-gestes .btn.small:not(:only-child) { width: min-content; padding-inline: 4px; line-height: 1.3; overflow-wrap: normal; }
+  .signal-gestes .btn.small:only-child { max-width: 120px; line-height: 1.3; }
+  .signal-gestes { gap: 6px; }
+  .signal-titre { gap: 2px; }
 }
 .signal-detail { border-top: 1px dashed var(--line); margin-top: 4px; padding: 8px 0 4px; font-size: 13px; }
 .signal-detail p { margin: 0 0 6px; }
@@ -348,6 +353,12 @@ details.explication > p { margin: 0 0 8px; }
 .row[data-operation] > button.label > .num { float: right; margin-left: 8px; white-space: nowrap; }
 .row[data-operation] > button.label > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .row[data-operation] .pill { line-height: 1.35; }
+/* Sur un téléphone, la date, le compte, l'état et la catégorie tiennent en deux lignes, même en caractères larges, catégorie
+   non validée comprise (#993, #1104). */
+@media (max-width: 640px) {
+  .row[data-operation] > button.label > .sub:first-of-type { font-size: 12px; }
+  .row[data-operation] .pill { padding-inline: 5px; }
+}
 .entrees-historique > .row { padding: 12px 16px; }
 /* La recherche sur le libellé (#1075) : un champ par texte, chacun avec son bouton, puis la case qui la rend exacte. */
 .textes-du-libelle { display: grid; gap: 6px; }
@@ -391,9 +402,9 @@ details.explication > p { margin: 0 0 8px; }
 /* Le panneau des opérations sélectionnées (#1024, D59) : fixé à la fenêtre, son nom et « Fermer » en tête, le reste défile
    dessous. Ses bornes sont mesurées (`panneauFixe.ts`). Sur téléphone, en bas, la moitié de la fenêtre au plus ; la page
    et le bouton du copilote lui laissent sa hauteur. */
-.panneau-selection { position: fixed; z-index: 4; left: 0; right: 0; bottom: max(var(--bas-hauteur, 62px), var(--clavier-hauteur, 0px)); display: flex; flex-direction: column; max-height: min(50vh, 100vh - var(--entete-hauteur, 66px) - max(var(--bas-hauteur, 62px), var(--clavier-hauteur, 0px))); background: var(--surface-2); border-top: 3px solid var(--accent); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.2); }
+.panneau-selection { position: fixed; z-index: 4; left: 0; right: 0; bottom: max(var(--bas-hauteur, 62px), var(--clavier-hauteur, 0px)); display: flex; flex-direction: column; max-height: min(50vh, 100vh - var(--entete-hauteur) - max(var(--bas-hauteur, 62px), var(--clavier-hauteur, 0px))); background: var(--surface-2); border-top: 3px solid var(--accent); box-shadow: 0 -4px 12px rgb(0 0 0 / 0.2); }
 @supports (height: 1dvh) {
-  .panneau-selection { max-height: min(50dvh, 100dvh - var(--entete-hauteur, 66px) - max(var(--bas-hauteur, 62px), var(--clavier-hauteur, 0px))); }
+  .panneau-selection { max-height: min(50dvh, 100dvh - var(--entete-hauteur) - max(var(--bas-hauteur, 62px), var(--clavier-hauteur, 0px))); }
 }
 .panneau-tete { flex: none; display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line-strong); }
 .panneau-tete .renommer { order: -1; flex: none; }
@@ -405,8 +416,7 @@ details.explication > p { margin: 0 0 8px; }
 .panneau-corps .actions > select.btn { max-width: 100%; }
 .panneau-corps .part { padding-bottom: 10px; border-bottom: 1px dashed var(--line-strong); }
 .row[data-operation].selectionnee { background: var(--accent-soft); }
-.card.acquis { position: sticky; top: calc(72px + var(--marge-haut)); z-index: 3; }
-html:has(.topbar .jeu) .card.acquis { top: calc(93px + var(--marge-haut)); }
+.card.acquis { position: sticky; top: calc(var(--entete-hauteur) + 7px); z-index: 3; }
 /* Un raccourci du clavier : il ne paraît, et ne se touche, que lorsqu'il a le focus. */
 .vers-panneau { position: absolute; }
 .au-clavier { position: absolute; z-index: 1; }
@@ -417,7 +427,7 @@ html:has(.topbar .jeu) .card.acquis { top: calc(93px + var(--marge-haut)); }
 }
 /* Sur ordinateur, à droite, de l'en-tête à la barre d'onglets ; la page se décale, et se resserre s'il le faut. */
 @media (min-width: 1000px) {
-  .panneau-selection { left: auto; width: 400px; top: var(--entete-hauteur, 66px); max-height: none; border-top: 0; border-left: 3px solid var(--accent); box-shadow: -4px 0 12px rgb(0 0 0 / 0.12); }
+  .panneau-selection { left: auto; width: 400px; top: var(--entete-hauteur); max-height: none; border-top: 0; border-left: 3px solid var(--accent); box-shadow: -4px 0 12px rgb(0 0 0 / 0.12); }
   html:has(.panneau-selection) { --panneau-droite: 400px; }
   main:has(.panneau-selection) { width: min(860px, 100% - 400px); margin-left: max(0px, min((100% - 860px) / 2, 100% - 1260px)); }
 }
