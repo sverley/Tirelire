@@ -10,18 +10,19 @@
  * Tant que la page n'a ouvert aucun profil, et que l'utilisateur n'a pas choisi de s'en passer, elle n'est que cela : elle ne lit des données que la liste de ce qui peut se
  * copier, et ne les montre, ne les change ni ne les efface que par les gestes d'ici. Le secret de la passkey et le code
  * ne sont que dans la mémoire de la page, le temps de protéger ou d'ouvrir ; seul le code neuf s'affiche.
+ * Un code donné (#1060) ne s'affiche pas.
  */
-import { nomDeLaCopie, profileOpeners, ProfileRefused, todayISO, type ProfileOpener, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
+import { isRescueCode, nomDeLaCopie, profileOpeners, ProfileRefused, todayISO, type ProfileOpener, type ProfileSecret, type ProfileSecrets } from '@tirelire/core';
 import { AutresPagesOuvertes, PATIENCE } from './base';
-import { demanderLaPasskey, passkeyPossible, proposerAuGestionnaire } from './passkey';
+import { demanderLaPasskey, nomDeProtection, passkeyPossible, proposerAuGestionnaire } from './passkey';
 import { AppareilProtege, lireLesProfils } from './profil';
 import { DejaProtege, lireLesCopies, sansChiffrementChoisie } from './protection';
 import { clesDesSecrets, enregistrerChiffre } from './fichierChiffre';
 import { dire, SecretsNeufs } from './secretsNeufs.svelte';
 import type { Raison } from './veille.svelte';
 
-/** Les écrans : au premier lancement, la passkey — celle de qui a déjà Tirelire ailleurs (`ailleurs`, #927) —, le code, puis la copie s'il y a des données ; ensuite, le verrou. `sans` : ce que veut dire se passer de protection (#983). `panne` : la base ne s'ouvre pas. */
-export type Ecran = 'passkey' | 'ailleurs' | 'code' | 'copie' | 'sans' | 'verrouille' | 'panne';
+/** Les écrans : au premier lancement, la passkey — celle de qui a déjà Tirelire ailleurs (`ailleurs`, #927) —, le code — neuf, ou, là où il protège seul, celui que l'on a (`saisie`, #1060) —, puis la copie s'il y a des données ; ensuite, le verrou. `sans` : ce que veut dire se passer de protection (#983). `panne` : la base ne s'ouvre pas. */
+export type Ecran = 'passkey' | 'ailleurs' | 'code' | 'saisie' | 'copie' | 'sans' | 'verrouille' | 'panne';
 
 /** Ce que le verrou demande à l'application. */
 interface Application {
@@ -69,6 +70,10 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
   private copieFaite = false;
   /** L'application est ouverte, sans chiffrement, et l'on protège l'appareil depuis Réglages (#983). */
   depuisReglages = $state(false);
+  /** Le code qui protégera a été donné, et non tiré (#1060) : les écrans ne disent pas qu'on vient de le garder. */
+  donne = $state(false);
+  /** L'écran d'où l'on vient donner son code (#1060). */
+  private avantSaisie: Ecran = 'passkey';
   /** L'écran où revenir si l'on renonce à se passer de protection. */
   private avantSans: Ecran = 'passkey';
 
@@ -118,7 +123,7 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
 
   private oublier(): void {
     this.oublierLesSecrets();
-    this.perdu = this.copieFaite = false;
+    this.perdu = this.copieFaite = this.donne = false;
     this.aChercher = '';
   }
 
@@ -198,6 +203,39 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
     return this.creer();
   }
 
+  // ── Un code que l'on a déjà (#1060) ─────────────────────────────────────────────────────────
+
+  versSaisie(): void {
+    if (this.occupe) return;
+    this.avantSaisie = this.ecran;
+    this.avis = '';
+    this.ecran = 'saisie';
+  }
+
+  /** Le choix d'où l'on vient, tel qu'il était ; le code donné s'oublie. */
+  quitterSaisie(): void {
+    if (this.occupe) return;
+    this.code = this.avis = '';
+    this.donne = false;
+    this.ecran = this.avantSaisie;
+  }
+
+  /** Ce code protège seul, à la place d'un neuf. Rien ici ne dit s'il a déjà servi : sa forme seule se vérifie. */
+  donner(tape: string): Promise<void> {
+    if (this.occupe) return Promise.resolve();
+    if (!isRescueCode(tape)) {
+      this.avis = `Ce n’est pas un code de secours de Tirelire : vérifiez qu’il est recopié en entier. ${RIEN}`;
+      return Promise.resolve();
+    }
+    // Rangé comme un code neuf, pour le gestionnaire de mots de passe : il n'a que des lettres et des chiffres, par quatre.
+    this.code = tape.toUpperCase().replace(/[^0-9A-Z]/g, '').match(/.{4}/g)!.join('-');
+    this.nom ||= nomDeProtection();
+    this.passkey = this.nomDeLaPasskey = undefined;
+    this.avecPasskey = false;
+    this.donne = true;
+    return this.garder();
+  }
+
   // ── Protéger ────────────────────────────────────────────────────────────────────────────────
 
   /** Le code est gardé : la copie s'il y a des données, sinon protéger. */
@@ -242,11 +280,13 @@ export class Verrou extends SecretsNeufs<'protection' | 'ouverture' | 'effacemen
     } catch (err) {
       if (!(err instanceof DejaProtege) && !(err instanceof AppareilProtege)) throw err;
       const { depuisReglages } = this;
-      await this.situer(
-        `Tirelire vient d’être protégé depuis une autre page de ce navigateur. Ouvrez-le avec la passkey ou le code que cette autre page vous a donnés${
-          !this.code ? '.' : ` : le code que vous venez de voir ici ${this.copieFaite ? 'n’ouvre pas cet appareil, mais il ouvre la copie que vous venez d’enregistrer. Gardez-le pour cette copie.' : 'n’ouvre rien, ne le gardez pas.'}`
-        }`,
-      );
+      // Un code donné ouvre toujours ce qu'il ouvrait (#1060) : il ne se dit ni inutile, ni à jeter.
+      const duCode = !this.code
+        ? '.'
+        : this.donne
+          ? ` : le code que vous avez donné ici n’a pas servi à protéger cet appareil. Il ouvre toujours ce qu’il ouvrait déjà${this.copieFaite ? ', et la copie que vous venez d’enregistrer' : ''}.`
+          : ` : le code que vous venez de voir ici ${this.copieFaite ? 'n’ouvre pas cet appareil, mais il ouvre la copie que vous venez d’enregistrer. Gardez-le pour cette copie.' : 'n’ouvre rien, ne le gardez pas.'}`;
+      await this.situer(`Tirelire vient d’être protégé depuis une autre page de ce navigateur. Ouvrez-le avec la passkey ou le code que cette autre page vous a donnés${duCode}`);
       this.depuisReglages = false;
       if (depuisReglages) await this.app.repartirAuVerrou();
       return undefined;
