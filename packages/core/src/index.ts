@@ -109,6 +109,7 @@ export * from './retours-virement.js';
 export * from './ventilation-ordre.js';
 export * from './ecran-operations.js';
 export * from './classement-fichier.js';
+export * from './comptes-du-fichier.js';
 export * from './ecran-import.js';
 export * from './aides.js';
 export * from './ecran-configuration.js';

@@ -126,6 +126,15 @@ export function bankAccountId(number: string): string {
 }
 
 /**
+ * Identité d'un compte créé d'un fichier qui n'en donne pas le numéro (D09, #1096) : de son nom et de sa banque, tels
+ * qu'ils se comparent (`foldName`), séparés par U+001F, et du numéro qu'il donne quand il est trop court pour désigner le
+ * compte à lui seul. Elle ne se confond pas avec celle d'un numéro.
+ */
+export function fileAccountId(name: string, bank: string, shortNumber?: string): string {
+  return 'acc_' + bytesToHex(sha256(new TextEncoder().encode([name, bank, ...(shortNumber ? [shortNumber] : [])].join('\u001f')))).slice(0, 16);
+}
+
+/**
  * Identité d'une part qu'établit l'application à la place de l'utilisateur (D09, amendé par #557) :
  * la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme. `part_`
  * suivi des 16 premiers hexadécimaux du SHA-256 de l'identifiant de l'opération et de la place de la

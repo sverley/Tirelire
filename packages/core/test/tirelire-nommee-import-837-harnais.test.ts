@@ -23,10 +23,10 @@ describe('#837 · le compte du relevé', () => {
     expect(proposer([compte('a', 'Compte épargne')], 'COMPTE EPARGNE')).toEqual({ compte: 'a', memoriser: false });
     expect(proposer([compte('a', 'Compte epargne')], 'Compte Épargne')).toEqual({ compte: 'a', memoriser: false });
   });
-  it('[niveau 0] deux comptes de ce nom, clos compris, ou aucun : ignorer (point 5)', () => {
-    expect(proposer([compte('a', 'Joint'), compte('b', 'joint')], 'Joint').compte).toBe('');
-    expect(proposer([compte('a', 'Joint', { activeTo: '2025-01-31' }), compte('b', 'Joint')], 'Joint').compte).toBe('');
-    expect(proposer([compte('a', 'Joint')], 'Autre')).toEqual({ compte: '', memoriser: true });
+  it('[niveau 0] deux comptes de ce nom, clos compris, ou aucun : aucun d’eux, le compte se propose à créer (point 5, #1096)', () => {
+    expect(proposer([compte('a', 'Joint'), compte('b', 'joint')], 'Joint').compte).toBe('create');
+    expect(proposer([compte('a', 'Joint', { activeTo: '2025-01-31' }), compte('b', 'Joint')], 'Joint').compte).toBe('create');
+    expect(proposer([compte('a', 'Joint')], 'Autre')).toEqual({ compte: 'create', memoriser: true });
     // Un compte retiré ne compte pas.
     expect(proposer([compte('a', 'Joint', { deletedAt: '2025-01-31' }), compte('b', 'Joint')], 'Joint').compte).toBe('b');
   });
@@ -89,15 +89,15 @@ describe('[niveau 1] I12 · #837 · la ligne de commande (point 9)', () => {
   }
   const base = [compte('acc-principal', 'Compte courant', { kind: 'principal' }), compte('l', 'Livret')];
 
-  it('propose le même compte que l’écran, sans le mémoriser ; deux de ce nom : ignoré', async () => {
+  it('propose le même compte que l’écran, sans le mémoriser ; deux de ce nom : aucun d’eux, à créer (#1096)', async () => {
     const { fichier, releve, jouer } = await dossier(base);
     const r = await jouer('importer', fichier, '--releve', releve);
     expect(r.code, r.texte).toBe(0);
     expect(r.json().accounts).toMatchObject([{ value: 'COMPTE COURANT', accountId: 'acc-principal', remember: false }]);
     const deux = await dossier([...base, compte('q', 'compte courant')]);
     const q = await deux.jouer('importer', deux.fichier, '--releve', deux.releve);
-    expect(q.code, q.texte).toBe(1);
-    expect(q.texte).toMatch(/2 dans des comptes ignorés/);
+    expect(q.code, q.texte).toBe(0);
+    expect(q.json().accounts).toMatchObject([{ value: 'COMPTE COURANT', main: true, accountId: 'acc-principal' }]);
   });
 
   it('lit et corrige l’ordre avec sa tirelire, comme le Plan (points 1 et 2)', async () => {

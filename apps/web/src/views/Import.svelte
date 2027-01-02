@@ -4,12 +4,27 @@
   import { money, shortDate } from '../lib/format';
   import { isNative } from '../lib/platform';
   import CeQueLaBanqueADonne from '../lib/CeQueLaBanqueADonne.svelte';
+  import Aide from '../lib/Aide.svelte';
   import LireLaBanque from '../lib/LireLaBanque.svelte';
   import type { LectureDeLaBanque } from '../lib/banque.svelte';
   import {
     ambiguiteDesDates,
     apercuImport,
+    BANK_CARD_WARNING,
     bankFileAccounts,
+    accountColumnRead,
+    canCreateAccount,
+    CREATE_ACCOUNT,
+    createdAccountLabel,
+    essentialsRead,
+    fileAccountLabel,
+    hasOpeningBalance,
+    importHasEffect,
+    numberToRemember,
+    ofxFileAccounts,
+    rememberByDefault,
+    statementAccounts,
+    unreadColumns,
     choisirMemeOperation,
     comptesOfx,
     ecrireImport,
@@ -19,14 +34,14 @@
     lignesDOperations,
     lireReleve,
     messageEchecImport,
-    numeroAMemoriser, memoriserDOffice,
+    numeroAMemoriser,
     preparerReleve,
     profilDuReleve,
     profilsEnregistres,
     relireReleve,
     sourceCategoryText,
-    valeursCompte,
     alive,
+    type FileAccount,
     type ImportProfile,
     type ImportPreparation,
     type OfxLecture,
@@ -55,6 +70,8 @@
   let prep = $state<ImportPreparation | undefined>(undefined);
   let decisions = $state<Record<number, boolean>>({}); // ligne → même opération que celle à laquelle elle ressemble (#577)
   let rememberNumber = $state<Record<string, boolean>>({}); // valeur de la colonne compte → mémoriser sur le compte choisi
+  let principal = $state<string | undefined>(undefined); // la valeur du fichier qui est le compte principal, '' pour aucune (#1096)
+  let decrire = $state(false); // ce qui décrit le fichier est déplié : ouvert quand il y manque quelque chose, jamais replié de soi-même
   let classer = $state(false); // « Classer d'après le fichier » (#487) : décochée à chaque fichier, mémorisée nulle part
   let detailRapproches = $state(false);
   let report = $state<BilanImport | undefined>(undefined);
@@ -62,12 +79,17 @@
   let busy = $state(false);
 
   const accounts = $derived(alive(app.ledger.accounts));
+  const soldesASaisir = $derived([...(report?.mainAccount ? [report.mainAccount] : []), ...(report?.createdAccounts ?? [])].filter((a) => !hasOpeningBalance(a)));
   const avecFlux = $derived(alive(app.ledger.plannedFlows).length > 0);
   const profiles = $derived(profilsEnregistres(app.ledger));
   const headers = $derived(profile ? enTetes(rows, profile) : []);
   const lues = $derived(profile ? lignesDOperations(rows, profile) : 0);
-  const accountKeys = $derived(parsed ? valeursCompte(parsed) : []);
+  const relu = $derived(ofx ? { ofx, comptes: ofxComptes, main: principal } : parsed && profile ? { parsed, profile, main: principal } : undefined);
+  const parCompte = $derived(!!ofx || !!(parsed && profile && accountColumnRead(parsed, profile)));
+  const comptes = $derived(relu ? statementAccounts(app.ledger, relu) : undefined);
+  const nonLues = $derived(profile && !ofx ? unreadColumns(rows, profile) : []);
   const apercu = $derived(prep ? apercuImport(prep, decisions) : undefined);
+  const aEcrire = $derived(!!prep && importHasEffect(prep, apercu?.operations ?? []));
   // Dit d'un relevé ambigu tant que son profil est nouveau : un profil enregistré a déjà été validé (#598).
   const ambigu = $derived(profile && isNewProfile && !ofx ? ambiguiteDesDates(rows, profile, valeurs) : undefined);
   const enLettres = (iso: string) => new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(`${iso}T00:00:00Z`));
@@ -80,6 +102,8 @@
     if (!file) return;
     error = '';
     classer = false;
+    principal = undefined;
+    decrire = false;
     busy = true;
     try {
       fileName = file.name;
@@ -118,20 +142,40 @@
     parsed = r.parsed;
     profile = r.profile;
     rememberNumber = r.remember;
+    if (!essentialsRead(rows, r.profile) || (isNewProfile && ambiguiteDesDates(rows, r.profile, valeurs))) decrire = true;
   }
 
   /** Le compte choisi pour cette valeur n'a pas encore ce numéro mémorisé exactement. */
-  function needsRemember(accountId: string, key: string): boolean {
-    return numeroAMemoriser(app.ledger, accountId, key);
+  function needsRemember(accountId: string, f: FileAccount): boolean {
+    return accountId !== CREATE_ACCOUNT && numeroAMemoriser(app.ledger, accountId, numberToRemember(f));
+  }
+  const choixDe = (f: FileAccount): string => (ofx ? ofxComptes : profile!.accountMap)[f.value] ?? '';
+  function choisir(f: FileAccount, choix: string) {
+    if (ofx) ofxComptes[f.value] = choix;
+    else {
+      profile!.accountMap[f.value] = choix;
+      rememberNumber[f.value] = rememberByDefault(app.ledger, choix, f);
+    }
+  }
+  const enNombre = (n: number, nom: string) => `${n} ${nom}${n > 1 ? 's' : ''}`;
+  /** Un compte de Tirelire, avec sa banque quand un autre porte le même nom. */
+  const nomEtBanque = (a: { name: string; bank?: string }) => (accounts.filter((x) => x.name === a.name).length > 1 ? createdAccountLabel(a) : a.name);
+
+  /** Ce que fera le bouton : sans opération nouvelle, il nomme le compte qu'il écrit encore (#1096). */
+  function libelleImporter(): string {
+    const n = apercu?.operations.length ?? 0;
+    if (n || !aEcrire) return `Importer ${n} opérations`;
+    const crees = prep?.accounts?.created.length ?? 0;
+    return crees ? `Créer ${enNombre(crees, 'compte')}` : 'Renseigner le compte principal';
   }
 
   function toPreview() {
     if (!parsed) return;
     error = '';
     const r = ofx
-      ? preparerReleve(app.ledger, { ofx, comptes: $state.snapshot(ofxComptes) })
+      ? preparerReleve(app.ledger, { ofx, comptes: $state.snapshot(ofxComptes), main: principal })
       : profile
-        ? preparerReleve(app.ledger, { parsed: $state.snapshot(parsed), profile: $state.snapshot(profile) })
+        ? preparerReleve(app.ledger, { parsed: $state.snapshot(parsed), profile: $state.snapshot(profile), main: principal })
         : undefined;
     if (!r) return;
     if (!r.ok) return void (error = r.message);
@@ -214,6 +258,7 @@
     detailRapproches = false;
     error = '';
     rememberNumber = {};
+    principal = undefined;
   }
 
   const columnFields: Array<[keyof ImportProfile['columns'], string]> = [
@@ -290,93 +335,93 @@
 {/if}
 
 {#if step === 'profile' && parsed && (profile || ofx)}
-  <p class="muted small">{fileName} · {ofx ? `fichier OFX · ${ofx.comptes.length} compte(s)` : `${lues} ${lues > 1 ? 'lignes lues' : 'ligne lue'} · profil ${isNewProfile ? 'nouveau (détecté)' : 'existant'}`}.</p>
+  <p class="muted small">{fileName} · {ofx ? `fichier OFX · ${enNombre(ofx.comptes.length, 'compte')}` : `${lues} ${lues > 1 ? 'lignes lues' : 'ligne lue'} · profil ${isNewProfile ? 'nouveau (détecté)' : 'existant'}`}.</p>
   <form class="edit" onsubmit={(e) => { e.preventDefault(); toPreview(); }}>
-    {#if ofx}
-      <h3>Comptes</h3>
-      <p class="small muted">Les comptes du fichier : choisissez où ranger les opérations de chacun, ou laissez « — ignorer » pour ne pas les importer.</p>
-      <div class="grid">
-        {#each ofx.comptes as c (c.numero)}
-          {#if c.euro}
-            <label class="f">{c.numero || '(sans numéro)'} · {c.operations} opération(s)
-              <select bind:value={ofxComptes[c.numero]}>
-                <option value="">— ignorer</option>
-                {#each accounts as a}<option value={a.id}>{a.name}</option>{/each}
-              </select>
-            </label>
-            {#if ofxComptes[c.numero] && needsRemember(ofxComptes[c.numero]!, c.numero)}
-              <label class="f check" style="align-self:end">
-                <input type="checkbox" bind:checked={rememberNumber[c.numero]} />
-                Mémoriser « {c.numero} » comme numéro de {accounts.find((a) => a.id === ofxComptes[c.numero])?.name}
-              </label>
-            {/if}
-          {:else}
-            <div class="f">{c.numero || '(sans numéro)'} · {c.operations} opération(s)
-              <span class="small muted" data-autre-devise>En {c.devise} : ce compte n'est pas importé, seuls les relevés en euros le sont.</span>
-            </div>
-          {/if}
-        {/each}
-      </div>
-    {:else if profile}
-      <div class="grid">
-        <label class="f">Nom du profil <input bind:value={profile.name} /></label>
-        <label class="f">Source
-          <select bind:value={profile.source}>
-            <option value="bank">Banque</option>
-            <option value="linxo">Linxo</option>
-            <option value="other">Autre</option>
-          </select>
-        </label>
-        <label class="f">Ligne d'en-tête (0 = première) <input type="number" min="0" bind:value={profile.headerRow} onchange={reparse} /></label>
-        <label class="f">Format de date
-          <select bind:value={profile.dateFormat} onchange={reparse}>
-            <option value="DMY">JJ/MM/AAAA</option>
-            <option value="MDY">MM/JJ/AAAA</option>
-            <option value="YMD">AAAA-MM-JJ</option>
-          </select>
-        </label>
-      </div>
-      <h3>Colonnes</h3>
-      <div class="grid">
-        {#each columnFields as [key, label] (key)}
-          <label class="f">{label}
-            <select value={profile.columns[key] ?? ''} onchange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v) profile!.columns[key] = v; else delete profile!.columns[key]; reparse(); }}>
-              <option value="">—</option>
-              {#each headers as h}<option value={h}>{h}</option>{/each}
+    {#if profile && !ofx}
+      <details data-decrire bind:open={decrire}>
+        <summary>Description du fichier</summary>
+        <div class="grid">
+          <label class="f">Nom du profil <input bind:value={profile.name} /></label>
+          <label class="f">Source
+            <select bind:value={profile.source}>
+              <option value="bank">Banque</option>
+              <option value="linxo">Linxo</option>
+              <option value="other">Autre</option>
             </select>
           </label>
-        {/each}
-        {#if profile.columns.debit || profile.columns.credit}
-          <label class="f check"><input type="checkbox" bind:checked={profile.debitPositive} onchange={reparse} /> Le débit est écrit en positif</label>
-        {/if}
-      </div>
-      <h3>Comptes</h3>
-      {#if profile.columns.account}
-        <p class="small muted">Valeurs trouvées dans la colonne compte ; laissez vide pour ignorer un compte.</p>
+          <label class="f">Ligne d'en-tête (0 = première) <input type="number" min="0" bind:value={profile.headerRow} onchange={reparse} /></label>
+          <label class="f">Format de date
+            <select bind:value={profile.dateFormat} onchange={reparse}>
+              <option value="DMY">JJ/MM/AAAA</option>
+              <option value="MDY">MM/JJ/AAAA</option>
+              <option value="YMD">AAAA-MM-JJ</option>
+            </select>
+          </label>
+        </div>
+        <h3>Colonnes</h3>
         <div class="grid">
-          {#each accountKeys as k (k)}
-            <label class="f">{k}
-              <select bind:value={profile.accountMap[k]} onchange={() => (rememberNumber[k] = memoriserDOffice(app.ledger, profile!.accountMap[k] ?? '', k))}>
-                <option value="">— ignorer</option>
-                {#each accounts as a}<option value={a.id}>{a.name}</option>{/each}
+          {#each columnFields as [key, label] (key)}
+            <label class="f">{label}
+              <select value={profile.columns[key] ?? ''} onchange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v) profile!.columns[key] = v; else delete profile!.columns[key]; reparse(); }}>
+                <option value="">—</option>
+                {#each headers as h}<option value={h}>{h}</option>{/each}
               </select>
             </label>
-            {#if profile.accountMap[k] && needsRemember(profile.accountMap[k], k)}
-              <label class="f check" style="align-self:end">
-                <input type="checkbox" bind:checked={rememberNumber[k]} />
-                Mémoriser « {k} » comme numéro de {accounts.find((a) => a.id === profile!.accountMap[k])?.name}
-              </label>
-            {/if}
           {/each}
+          {#if profile.columns.debit || profile.columns.credit}
+            <label class="f check"><input type="checkbox" bind:checked={profile.debitPositive} onchange={reparse} /> Le débit est écrit en positif</label>
+          {/if}
         </div>
-      {:else}
-        <label class="f">Compte cible
-          <select bind:value={profile.accountId}>
-            <option value={undefined}>—</option>
-            {#each accounts as a}<option value={a.id}>{a.name}</option>{/each}
-          </select>
-        </label>
+      </details>
+    {/if}
+    {#if nonLues.length}<p class="small" data-colonnes-non-lues>Colonnes non importées : {nonLues.join(', ')}</p>{/if}
+    <h3>Comptes <Aide titre="Les comptes du fichier">
+      <p>Les opérations de chaque compte du fichier vont au compte choisi en face. « Créer ce compte » l’ajoute à Tirelire avec le nom, le numéro et la banque que donne le fichier, au moment d’importer et pas avant. « — ignorer » laisse ses opérations de côté.</p>
+      <p>Le compte principal est celui par lequel tout passe : votre budget se lit sur lui.</p>
+    </Aide></h3>
+    {#if parCompte}
+      <div class="grid" data-comptes-du-fichier>
+        {#each comptes?.files ?? [] as f (f.value)}
+          {@const choix = choixDe(f)}
+          <div>
+            <label class="f">{fileAccountLabel(f)} · {enNombre(f.operations, 'opération')}
+              <select value={choix} onchange={(e) => choisir(f, (e.target as HTMLSelectElement).value)}>
+                <option value="">— ignorer</option>
+                {#if canCreateAccount(app.ledger, f)}<option value={CREATE_ACCOUNT}>Créer ce compte</option>{/if}
+                {#each accounts as a (a.id)}<option value={a.id}>{nomEtBanque(a)}</option>{/each}
+              </select>
+            </label>
+            {#if f.card}<p class="small" style="margin:4px 0 0" data-carte>{BANK_CARD_WARNING}</p>{/if}
+          </div>
+          {#if choix && needsRemember(choix, f)}
+            <label class="f check" style="align-self:end">
+              <input type="checkbox" bind:checked={rememberNumber[f.value]} />
+              Mémoriser « {numberToRemember(f)} » comme numéro de {accounts.find((a) => a.id === choix)?.name}
+            </label>
+          {/if}
+        {/each}
+        {#each ofx?.comptes.filter((c) => !c.euro) ?? [] as c (c.numero)}
+          <div class="f">{c.numero || '(sans numéro)'} · {enNombre(c.operations, 'opération')}
+            <span class="small muted" data-autre-devise>En {c.devise} : ce compte n'est pas importé, seuls les relevés en euros le sont.</span>
+          </div>
+        {/each}
+      </div>
+      {#if comptes?.question}
+        <fieldset data-question-principal style="border:0;margin:0;padding:0">
+          <legend>{comptes.question.text}</legend>
+          {#each comptes.question.candidates as c (c.value)}
+            <label class="f check"><input type="radio" name="compte-principal" checked={comptes.question.answer === c.value} onchange={() => { principal = c.value; error = ''; }} /> {c.label}</label>
+          {/each}
+          <label class="f check"><input type="radio" name="compte-principal" checked={comptes.question.answer === ''} onchange={() => { principal = ''; error = ''; }} /> Aucun</label>
+        </fieldset>
       {/if}
+    {:else if profile}
+      <label class="f">Compte cible
+        <select bind:value={profile.accountId}>
+          <option value={undefined}>—</option>
+          {#each accounts as a (a.id)}<option value={a.id}>{nomEtBanque(a)}</option>{/each}
+        </select>
+      </label>
     {/if}
     <h3>Aperçu ({parsed.rows.length} opérations lisibles{parsed.errors.length ? `, ${parsed.errors.length} ${ofx ? 'opération' : 'ligne'}${parsed.errors.length > 1 ? 's' : ''} illisible${parsed.errors.length > 1 ? 's' : ''}` : ''})</h3>
     {#if parsed.errors.length}
@@ -411,6 +456,12 @@
     <div class="stat" data-memes-operations><div class="v">{apercu?.resumed ?? 0}</div><div class="k">Même opération</div></div>
     <div class="stat"><div class="v">{prep.counts.unmapped}</div><div class="k">Opérations ignorées</div></div>
   </div>
+  {#if prep.accounts?.created.length || prep.accounts?.main}
+    <div class="card" data-comptes-a-creer>
+      {#if prep.accounts.main}<div class="row"><div class="label">Compte principal</div><div>{createdAccountLabel(prep.accounts.main)}</div></div>{/if}
+      {#each prep.accounts.created as a (a.id)}<div class="row"><div class="label">Compte à créer</div><div>{createdAccountLabel(a)}</div></div>{/each}
+    </div>
+  {/if}
   {#if prep.unmappedAccounts.length}
     <p class="small muted">Ignoré : {prep.unmappedAccounts.join(', ')}</p>
   {/if}
@@ -437,7 +488,7 @@
   {/if}
   {#if error}<div class="err">{error}</div>{/if}
   <div class="actions">
-    {#if !banque || apercu?.operations.length}<button class="btn primary" onclick={doImport} disabled={busy || !apercu?.operations.length}>Importer {apercu?.operations.length ?? 0} opérations</button>{/if}
+    {#if !banque || apercu?.operations.length}<button class="btn primary" onclick={doImport} disabled={busy || !aEcrire}>{libelleImporter()}</button>{/if}
     <button class="btn" onclick={() => { if (banque) return reset(); error = ''; step = 'profile'; }}>Retour</button>
   </div>
 {/if}
@@ -445,6 +496,9 @@
 {#if step === 'done' && report}
   <div class="card accent">
     <h2 style="margin-top:0">Import terminé</h2>
+    {#if report.mainAccount}<div class="row"><div class="label">Compte principal</div><div>{createdAccountLabel(report.mainAccount)}</div></div>{/if}
+    {#each report.createdAccounts ?? [] as a (a.id)}<div class="row" data-compte-cree><div class="label">Compte créé</div><div>{createdAccountLabel(a)}</div></div>{/each}
+    {#if soldesASaisir.length}<div class="row" data-soldes-a-saisir><div class="label">Solde initial à saisir : {soldesASaisir.map(createdAccountLabel).join(', ')}</div><button class="btn small" onclick={() => app.go('accounts')}>Ouvrir les comptes</button></div>{/if}
     <div class="row"><div class="label">Opérations importées</div><div class="num">{report.inserted}</div></div>
     <div class="row" data-rapprochees><div class="label">Dont rapprochées d’une opération déjà là</div><div class="num">{report.resumed}</div></div>
     <div class="row"><div class="label">Virements internes appariés</div><div class="num">{report.transfersPaired}</div></div>
