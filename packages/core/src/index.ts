@@ -100,6 +100,7 @@ export { direLaissees, MESSAGE_PROTEGEE } from './protection.js';
 export * from './adresse.js';
 export * from './copilote.js';
 export * from './banque.js';
+export { BANK_LOG_ABOUT, BANK_LOG_EMPTY, bankLogText, clearBankLog } from './banque-journal.js';
 export * from './banque-ouverture.js';
 export * from './ecran-reglages.js';
 export * from './budget-json.js';

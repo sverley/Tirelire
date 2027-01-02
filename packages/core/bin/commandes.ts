@@ -2516,17 +2516,20 @@ function versLaBanque(nom: string, options: readonly string[], prevoir: (g: { se
       }
       const servie = await servirLaProposition(session, perimee, `Rien ne s’écrit à côté de ${lu.fichier}`);
       const avant = JSON.stringify(store.instanceState());
-      const { rendu, code = 0 } = await prevu.envoyer();
+      const fait = await prevu.envoyer().then((r) => ({ ...r, echec: undefined }), (echec: unknown) => ({ echec }));
       if (JSON.stringify(store.instanceState()) !== avant) {
         try {
           await enregistrerInstance(session, () => exigerInchange(session, 'ce que le service a répondu n’est pas gardé : refaites la demande', 'pendant l’échange'), servie);
         } catch (err) {
+          // Le journal d'un échange qui a échoué n'a pas pu se garder : l'échec se dit d'abord.
+          if ('echec' in fait && fait.echec !== undefined) throw fait.echec;
           if (err instanceof Arret) throw err;
           throw new Arret(3, `L’échange est fait, mais ce qu’il change ne s’écrit pas à côté de ${lu.fichier} : ${err instanceof Error ? err.message : String(err)}. Refaites la demande.`);
         }
       }
-      io.sortie(JSON.stringify({ source, sent: true, ...rendu }, null, 2));
-      return code;
+      if (!('rendu' in fait)) throw fait.echec;
+      io.sortie(JSON.stringify({ source, sent: true, ...fait.rendu }, null, 2));
+      return fait.code ?? 0;
     } finally {
       store.close();
     }
@@ -6894,6 +6897,30 @@ export const COMMANDES: readonly Commande[] = [
         const reading = etatDeLecture ? { state: etatDeLecture.state, text: etatDeLecture.text } : null;
         const text = s.banks.length ? 'Les opérations se lisent par lire-banque ; un accord fini se renouvelle par demander-accord.' : 'Aucune banque n’a encore donné son accord : banques en rend la liste, demander-accord le demande.';
         io.sortie(JSON.stringify({ source, configured: true, appId: s.appId, redirectUrl: s.redirectUrl, request: s.request ? { bank: s.request.name, country: s.request.country } : null, banks, reading, question: coeur.bankAccountsQuestion(store, ledger) ?? null, text }, null, 2));
+        return 0;
+      } finally {
+        store.close();
+      }
+    },
+  },
+  {
+    nom: 'journal-banque',
+    portee: { hors: 'elle décrit l’instance ; les échanges faits ici ne sont pas ceux de l’application' },
+    rend: 'les derniers échanges avec Enable Banking faits d’ici, vingt au plus, du plus récent au plus ancien, le même texte que l’écran de la banque montre (« text ») : l’heure, la demande, les paramètres envoyés, le code HTTP, la durée, et la forme de la réponse. Aucun nom, numéro de compte, montant, libellé, clé ni code n’y paraît ; les opérations se disent par leur nombre. « about » : ce qu’il est. Un échange interrompu n’y est pas. Rien ne part ; sans --effacer, rien ne s’écrit.',
+    arguments: [TRAVAIL_DE_LA_BANQUE, { forme: '--effacer', dit: 'vide le journal, gardé à côté du fichier ; retirer-banque --tout le vide aussi' }],
+    sorties: { 0: 'le journal est rendu, même vide, ou vidé', 1: 'le fichier, ou ce qui décrit l’instance, est refusé', 2: 'la commande est mal appelée, ou un fichier ne se lit pas ou ne s’écrit pas' },
+    fait: [verifierFichier, LedgerStore, coeur.bankLogText, coeur.clearBankLog],
+    async lancer(args, io) {
+      const lu = lireArgumentsDeLaBanque(args, [], ['--effacer']);
+      const effacer = lu.options.has('--effacer');
+      const session = await ouvrirSession(lu.fichier!, io, undefined, false, undefined, !effacer);
+      const { store } = session;
+      try {
+        if (effacer && coeur.bankLogText(store)) {
+          coeur.clearBankLog(store);
+          await garderACote(session, lu.fichier!);
+        }
+        io.sortie(JSON.stringify({ source: { file: lu.fichier }, about: coeur.BANK_LOG_ABOUT, text: coeur.bankLogText(store) || coeur.BANK_LOG_EMPTY }, null, 2));
         return 0;
       } finally {
         store.close();

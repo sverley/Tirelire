@@ -5,7 +5,7 @@
  * l'accord, la lecture et la règle, et décide de ce qui se lit à l'ouverture.
  */
 import {
-  acceptBankOpening, BankFailure, bankAccountRead, bankOpeningPlan, bankOpeningView, bankReadingPlan, bankReadingState, bankReturnServed, bankStatement, dismissBankArrivals, importBankOpening, listBanks, markBankReturnServed, messageEchecImport, noteBankImported, noteBankOpeningFailure, noteBankReading, noteBankReadingStart, openBankSession, readBankAccounts, readBanking,
+  acceptBankOpening, BankFailure, bankAccountRead, bankLogText, bankOpeningPlan, bankOpeningView, bankReadingPlan, bankReadingState, bankReturnServed, bankStatement, dismissBankArrivals, importBankOpening, listBanks, markBankReturnServed, messageEchecImport, noteBankImported, noteBankOpeningFailure, noteBankReading, noteBankReadingStart, openBankSession, readBankAccounts, readBanking,
   readBankReturn, removeBank, requestBankAccess, stopBankOpening, todayISO,
   type Bank, type BankAccountPlan, type BankAccountRead, type BankName, type BankOpeningView, type BankReadingState, type BankSending, type BankSettings, type BankStatement, type ISODate, type Ledger, type LedgerStore, type ListedBank, type Operation, type Patch,
 } from '@tirelire/core';
@@ -71,6 +71,8 @@ export class LaBanque {
   etat: BankReadingState | undefined = $derived.by(() =>
     isNative && this.reglage ? bankReadingState(this.#page.store, this.#page.ledger, todayISO(), Date.now(), this.enCours === 'lecture' ? 'gesture' : this.litALOuverture ? 'opening' : undefined) : undefined,
   );
+  /** Les derniers échanges avec le service, en texte (#1092). */
+  journal: string = $derived.by(() => (isNative && this.reglage ? bankLogText(this.#page.store) : ''));
   /** La banque dont un autre écran demande de montrer les comptes ; l'écran de la banque la prend. */
   aMontrer: BankName | undefined;
 
@@ -153,6 +155,8 @@ export class LaBanque {
     } finally {
       this.enCours = undefined;
       this.#arret = undefined;
+      // Un échange, même refusé, est au journal : l'écran le montre. Il s'enregistre comme tout changement.
+      if (this.#page.montree && this.#page.store === store) this.relire();
     }
   }
 

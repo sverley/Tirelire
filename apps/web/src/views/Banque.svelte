@@ -16,6 +16,7 @@
   import { RETOUR_PROPOSE } from '../lib/pageDeRetour';
   import LibelleACopier from '../lib/LibelleACopier.svelte';
   import LireLaBanque from '../lib/LireLaBanque.svelte';
+  import JournalDeLaBanque from '../lib/JournalDeLaBanque.svelte';
 
   const reglage = $derived(app.banque.reglage);
   const accepte = $derived(!!reglage?.accepted);
@@ -453,6 +454,7 @@
         <button class="btn danger" onclick={() => retirer('all')} disabled={!!enCours}>Tout retirer</button>
       </div>
     </div>
+    <JournalDeLaBanque />
   {/if}
 {/if}
 
