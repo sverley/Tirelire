@@ -149,7 +149,7 @@ it('[niveau 2] #1013 · 4. « Un automatisme y est si et seulement si l’opéra
     [auto('haut', 'm', 'ABC', { categoryId: 'loisirs' }), auto('etat', 'h', 'ABC', { state: 'reconcile', userLabel: 'Nom' }, { name: 'État' }), auto('bas', 'd', 'ABC', { categoryId: 'courses' })],
     [op('1', 'ABC un'), op('2', 'ABC deux', { state: 'locked' }), op('3', 'ZZZ')],
   );
-  expect(automationsClassifying(inventee, '1')).toEqual([{ automationId: 'haut', rank: 1, title: 'Le libellé contient « ABC »' }, { automationId: 'etat', rank: 2, title: 'État' }]);
+  expect(automationsClassifying(inventee, '1')).toEqual([{ automationId: 'haut', rank: 1, title: 'Le libellé contient exactement « ABC »' }, { automationId: 'etat', rank: 2, title: 'État' }]);
   for (const l of [inventee, exampleLedger()]) {
     const lus = readAutomations(l);
     for (const o of alive(l.operations)) expect(automationsClassifying(l, o.id).map((a) => a.automationId)).toEqual(lus.filter((r) => r.classified.some((c) => c.operationId === o.id)).map((r) => r.automation.id));

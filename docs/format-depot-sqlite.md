@@ -797,6 +797,8 @@ Colonne : `automations.selection`. L'objet vide retient toute opération.
 { "labelPattern": "CARREFOUR", "accountId": "acc-principal", "amountMax": -1 }
 ```
 
+Une recherche floue (D36) s'écrit dans `labelPattern` comme une expression régulière : `^`, puis, pour chaque mot du texte, une assertion `(?=…)` qui le trouve dans le libellé — n'importe où, ou au début d'un mot pour un mot d'un ou deux caractères —, chaque lettre qui peut porter un accent devenant la liste de ses formes, celle qui a été tapée en tête ; plusieurs textes, l'un ou l'autre, se réunissent par `(?:…|…)`. L'application qui retrouve exactement cette forme la relit comme le texte tapé ; toute autre expression est une recherche exacte.
+
 ### Forme « garde »
 
 Le choix de garder un ordre permanent tel quel (#205, D20) : ce que le budget demandait au moment du

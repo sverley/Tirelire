@@ -36,7 +36,7 @@ const boutons = () => tous<HTMLButtonElement>('button', panneau()).map(t);
 const bouton = (debut: string) => tous<HTMLButtonElement>('button', panneau()).find((b) => t(b).startsWith(debut))!;
 const champ = (nom: string, i = 0) => tous('label.f', panneau()).filter((l) => t(l).startsWith(nom))[i]?.querySelector<HTMLSelectElement>('select, input');
 const changements = () => tous('[data-change]', panneau()).map((c) => c.getAttribute('data-change')!);
-const recherche = (texte: string) => saisir(tous('main label').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, texte);
+const recherche = (texte: string) => saisir(tous('main label').find((x) => t(x).startsWith('Libellé'))!.querySelector('input')!, texte);
 /** Le fichier, ligne pour ligne. */
 const fichier = () => JSON.stringify(projet());
 

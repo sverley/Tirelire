@@ -161,7 +161,7 @@ describe('[niveau 3] #457 · 8 — une liste longue s’affiche par tranches de 
 describe('#457 · 3, 12 — depuis la sélection', () => {
   it('[niveau 2] 3, 12 — par la recherche, « Actions sur N opérations », « En faire un flux prévu » : toutes cochées, enregistrées ensemble', async () => {
     await ouvrirSur(historique());
-    await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, 'LOYER');
+    await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé'))!.querySelector('input')!, 'LOYER');
     expect(await cliquer('Actions sur la recherche (6)')).toBe(true);
     expect(t(document.querySelector('.flux-selection'))).toContain('6 opération(s) concernée(s) sur 6 visée(s)');
     expect(await cliquer('En faire un flux prévu')).toBe(true);
@@ -212,7 +212,7 @@ describe('[niveau 0] #457 · 10 · I10 — rien ne s’écrit avant le geste', (
   it('de même depuis le panneau des actions : ouvrir, décocher, corriger, puis fermer', async () => {
     await ouvrirSur(historique());
     const avant = ecrit();
-    await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, 'LOYER');
+    await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé'))!.querySelector('input')!, 'LOYER');
     expect(await cliquer('Actions sur la recherche (6)')).toBe(true);
     expect(await cliquer('En faire un flux prévu')).toBe(true);
     await presser(cases()[0]!);

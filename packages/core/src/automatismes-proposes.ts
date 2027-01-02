@@ -11,6 +11,7 @@ import { actionAllocation, automationApplies, automationsByRank, outcomeFor, sel
 import { patternDistinguishes } from './contrepartie.js';
 import { counterpartGroups, seriesPattern } from './flux-depuis-operations.js';
 import { resumesSomething } from './matching.js';
+import { fuzzyPattern } from './recherche-libelle.js';
 import { liveSubOperations } from './suboperations.js';
 
 /** Combien d'opérations d'un groupe, au moins, portent la catégorie qui fonde une proposition. */
@@ -104,9 +105,9 @@ const TEXTS_MAX = 5;
 
 /**
  * La sélection qui réunit des opérations (D99, « Ce qu'il retient » ; D26, #1023, #1073), données par groupe de semblables :
- * leur compte et leur sens, pour seule borne de montant, quand elles les partagent, et un motif de libellé qui reconnaît
- * chacune d'elles. Pour un groupe, celui d'une série ; pour plusieurs, leur motif commun s'il ne retient rien hors
- * d'elles, sinon l'un ou l'autre des motifs des groupes. Aucun n'est fait du seul vocabulaire bancaire. `selected` : les
+ * leur compte et leur sens, pour seule borne de montant, quand elles les partagent, et une recherche floue (#1075) qui
+ * reconnaît chacune d'elles. Pour un groupe, les mots du motif d'une série ; pour plusieurs, ceux de leur motif commun s'il
+ * ne retient rien hors d'elles, sinon l'un ou l'autre des textes des groupes. Aucun n'est fait du seul vocabulaire bancaire. `selected` : les
  * opérations de `ledger`, uni (#577), qu'elle retient. Refusée aussi quand elle retiendrait ce qu'un flux ou un
  * appariement a établi (D33).
  */
@@ -114,12 +115,16 @@ export function gatheringSelection(ledger: Ledger, groups: Operation[][]): { sel
   const founders = groups.flat();
   const accountId = shared(founders.map((o) => o.accountId));
   const sign = shared(founders.map((o) => Math.sign(o.amount)));
-  /** Le motif d'une série, s'il distingue quelque chose. */
-  const patternOf = (operations: Operation[]): string | undefined => {
+  /** Les mots du motif d'une série, s'il distingue quelque chose, et si la recherche floue qu'ils font reconnaît chacune. */
+  const textOf = (operations: Operation[]): string | undefined => {
     const pattern = seriesPattern(operations, (labelPattern) => (o) => selects({ labelPattern }, o))?.pattern;
-    return pattern && patternDistinguishes(pattern) ? pattern : undefined;
+    if (!pattern || !patternDistinguishes(pattern)) return undefined;
+    const text = pattern.split('.*').join(' ');
+    const labelPattern = fuzzyPattern([text])!;
+    return operations.every((o) => selects({ labelPattern }, o)) ? text : undefined;
   };
-  const gather = (labelPattern: string) => {
+  const gather = (...texts: string[]) => {
+    const labelPattern = fuzzyPattern(texts)!;
     // Le sens est la seule borne de montant : au plus -1 centime, ou au moins 1.
     const selection: AutomationSelection = { labelPattern, ...(accountId ? { accountId } : {}), ...(sign === -1 ? { amountMax: -1 } : sign === 1 ? { amountMin: 1 } : {}) };
     return { selection, selected: alive(ledger.operations).filter((o) => selects(selection, o)) };
@@ -127,22 +132,22 @@ export function gatheringSelection(ledger: Ledger, groups: Operation[][]): { sel
   // Gardé, l'automatisme écrirait par-dessus ce qu'un flux ou un appariement a donné (D33).
   const unlessEstablished = (g: ReturnType<typeof gather>) => (g.selected.some(established) ? { refusal: 'established' as const } : g);
 
-  const common = patternOf(founders);
+  const common = textOf(founders);
   if (common) {
     const g = gather(common);
     const ids = new Set(founders.map((o) => o.id));
     if (groups.length === 1 || g.selected.every((o) => ids.has(o.id))) return unlessEstablished(g);
   }
   if (groups.length < 2) return { refusal: 'noPattern' };
-  const patterns = new Set<string>();
+  const texts = new Set<string>();
   for (const operations of groups) {
-    const pattern = patternOf(operations);
-    if (!pattern) return { refusal: 'noPattern' };
-    patterns.add(pattern);
+    const text = textOf(operations);
+    if (!text) return { refusal: 'noPattern' };
+    texts.add(text);
   }
-  if (patterns.size > TEXTS_MAX) return { refusal: 'tooManyTexts' };
+  if (texts.size > TEXTS_MAX) return { refusal: 'tooManyTexts' };
   // L'ordre des textes ne dépend ni de celui des opérations désignées, ni de celui des groupes.
-  return unlessEstablished(gather([...patterns].sort().join('|')));
+  return unlessEstablished(gather(...[...texts].sort()));
 }
 
 /**

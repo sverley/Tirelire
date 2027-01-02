@@ -18,18 +18,18 @@ it('[niveau 4] #1013 · 2. sans opération qui change, une sélection ou une act
   await rendu();
   await presser(tous<HTMLButtonElement>('main [data-automatisme="essai"] button').find((b) => t(b) === 'Modifier')!);
   expect(t(bloc())).not.toContain('L’automatisme changera');
-  await saisir(champ('Libellé contient'), 'ABSENTE');
-  expect(t(bloc())).toContain('L’automatisme changera. Il retiendra : Le libellé contient « ABSENTE », au lieu de : Le libellé contient « INTROUVABLE ».');
+  await saisir(champ('Libellé'), 'ABSENTE');
+  expect(t(bloc())).toContain('L’automatisme changera. Il retiendra : Le libellé contient exactement « ABSENTE », au lieu de : Le libellé contient exactement « INTROUVABLE ».');
   expect(t(bloc())).toContain('Aucune opération ne changera.');
   await saisir(champ('État'), 'lock');
   expect(t(bloc())).toContain('Il posera : ');
   // À la main cette fois : sélection d'une opération, recherche changée, puis désélection.
-  await saisir(champ('Libellé contient'), '');
+  await saisir(champ('Libellé'), '');
   await saisir(champ('Compte'), alive(app.ledger.operations)[0]!.accountId);
   await presser(document.querySelector<HTMLElement>('main [data-operation] button.label')!);
   expect(bloc()).toBeNull();
-  await saisir(champ('Libellé contient'), 'AUTRE');
+  await saisir(champ('Libellé'), 'AUTRE');
   await presser(bouton('Décocher'));
-  expect([champ('Libellé contient').value, champ('Compte').value]).toEqual(['', alive(app.ledger.operations)[0]!.accountId]);
+  expect([champ('Libellé').value, champ('Compte').value]).toEqual(['', alive(app.ledger.operations)[0]!.accountId]);
   expect(t(bloc())).not.toContain('AUTRE');
 });

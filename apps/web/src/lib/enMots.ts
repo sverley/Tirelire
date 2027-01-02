@@ -7,7 +7,7 @@
  * l'application ne sait pas dire se montre tel quel plutôt que de se taire.
  */
 import {
-  automationLabel, blockInWords, DEFAULT_SETTINGS, longDate, placementText, readChange, REPORT_PATTERNS, rolloversOf, rolloverText, SCOPE_KINDS, TABLES as SCHEMA,
+  automationLabel, blockInWords, DEFAULT_SETTINGS, labelInWords, longDate, placementText, readChange, REPORT_PATTERNS, rolloversOf, rolloverText, SCOPE_KINDS, TABLES as SCHEMA,
   type AllocationLine, type AutomationAction, type AutomationSelection, type ChangedColumn, type ChangedLine, type ChangeKind, type ColumnDef, type DatedRollover, type Ledger, type LineValue, type OpeningPart, type Periodicity,
   type PlacementPart, type ScopeKind, type Settings, type Share, type SqlValue,
 } from '@tirelire/core';
@@ -230,8 +230,9 @@ function jsonLisible(colonne: string, v: unknown, nommer: Nommer): string {
     }
     case 'selection': {
       const s = v as AutomationSelection;
+      const libelle = labelInWords(s.labelPattern);
       return [
-        ...(s.labelPattern ? [`libellé « ${s.labelPattern} »`] : []),
+        ...(libelle ? [libelle.text[0]!.toLowerCase() + libelle.text.slice(1)] : []),
         ...(s.accountId ? [`compte ${nom('accounts', s.accountId)}`] : []),
         ...(s.amountMin === undefined ? [] : [`montant d’au moins ${money(s.amountMin)}`]),
         ...(s.amountMax === undefined ? [] : [`montant d’au plus ${money(s.amountMax)}`]),

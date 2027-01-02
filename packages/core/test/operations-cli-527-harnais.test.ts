@@ -61,6 +61,7 @@ import {
   resumeOccurrence,
   saveDivision,
   saveEntry,
+  readLabelSearch,
   searchSelection,
   suggestPattern,
   trancherDoubleRapprochement,
@@ -233,8 +234,8 @@ describe('[niveau 1] #527 · 1 à 3. Lire ce que l’écran Opérations montre',
         }
         // Un motif invalide ne retient rien, comme à l'écran.
         expect((await lire(k.octets, ['operations', '--filtre', 'all', '--libelle', '(', '--regex']))['count']).toBe(0);
-        // Le texte littéral est échappé : « (2) » ne se lit pas comme un motif.
-        expect(searchSelection({ labelPattern: ' BOULANGERIE (2) ' }).labelPattern).toBe('BOULANGERIE \\(2\\)');
+        // « (2) » ne se lit pas comme un motif : la recherche floue n'en garde que le mot (#1075).
+        expect(readLabelSearch(searchSelection({ labelPattern: ' BOULANGERIE (2) ' }).labelPattern)).toEqual({ texts: ['BOULANGERIE 2'], exact: false });
         // Sans recherche, sous « Non traitées », sans période : ce que rend la lecture de #464.
         const defaut = await lire(k.octets, ['operations']);
         expect(defaut['operations']).toMatchObject(
@@ -449,7 +450,7 @@ describe('[niveau 1] #527 · 4 à 12 et 13. Chaque geste, par la commande et par
     const r = automationFromSearch(l, searchSelection({ labelPattern: 'BOULANGERIE' }), { categoryId: 'cat-alim', state: 'reconcile' }, 'Pain');
     expect(r.ok && doc['touched']).toBe(r.ok && r.touched);
     expect(doc['touched']).toBe(2);
-    expect(doc['automation']).toMatchObject({ name: 'Pain', selection: { labelPattern: 'BOULANGERIE' } });
+    expect(doc['automation']).toMatchObject({ name: 'Pain', selection: searchSelection({ labelPattern: 'BOULANGERIE' }) });
     expect(doc['automation'].action.plannedFlowId).toBeUndefined();
     const sans = await proposer(FABRIQUE, ['automatisme', '--categorie', 'cat-alim']);
     expect(sans.code).toBe(1);

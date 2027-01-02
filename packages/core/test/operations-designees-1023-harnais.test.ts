@@ -234,9 +234,9 @@ describe('#1023 · l’automatisme qui réunit (point 2)', () => {
     const l = projet();
     const [a, b] = [ajouter(l, 'ACHAT CB 1234'), ajouter(l, 'REGLEMENT OMEGA')];
     expect(reunir(l, [a!, b!])).toEqual({ ok: true, operationIds: [a, b], automation: null, refusal: 'noPattern', message: expect.any(String) });
-    // Un libellé dont seul le texte normalisé, inventé, se reconnaît, et par un signe d'expression régulière.
+    // Un libellé dont seul le texte normalisé, inventé, se reconnaît, et porte un signe d'expression régulière : ses mots se disent (#1075).
     const nonDit = ajouter(l, '*', { normalizedLabel: 'ABCD? EFGH' });
-    expect(reunir(l, [nonDit])).toMatchObject({ automation: null, refusal: 'notPlain' });
+    expect(reunir(l, [nonDit])).toMatchObject({ automation: { says: expect.stringMatching(/^Le libellé contient « ABCD EFGH »/) } });
     for (const plus of [{ transferAccountId: 'aut', state: 'reconciled' as const }, { resumedOperationId: 'saisie', state: 'reconciled' as const }]) {
       const e = projet();
       const x = ajouter(e, 'CARTE MARCHE');

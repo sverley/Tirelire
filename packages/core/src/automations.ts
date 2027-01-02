@@ -23,6 +23,7 @@ import type { SubOperation, Category, Id, Ledger, Operation, OperationState, Aut
 import { signedAllocation } from './ventilation-ordre.js';
 import { alive, isLocked, shownLabel, withUserLabel } from './model.js';
 import { emptyPatch, readLabelPattern, sourceVentilation, type Patch } from './matching.js';
+import { readLabelSearch } from './recherche-libelle.js';
 import { partKey, uuidv7 } from './ids.js';
 
 // ---------------------------------------------------------------------------
@@ -114,7 +115,7 @@ export function automationApplies(rule: Automation, op: Operation): boolean {
 export function automationLabel(rule: Automation): string {
   if (rule.name) return rule.name;
   const s = rule.selection;
-  const parts = [s.labelPattern, s.amountMin !== undefined || s.amountMax !== undefined ? 'montant' : undefined, s.accountId ? 'compte' : undefined].filter(Boolean);
+  const parts = [readLabelSearch(s.labelPattern).texts.join(' ou '), s.amountMin !== undefined || s.amountMax !== undefined ? 'montant' : undefined, s.accountId ? 'compte' : undefined].filter(Boolean);
   return parts.join(' · ') || 'tout';
 }
 

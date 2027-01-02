@@ -349,16 +349,30 @@ details.explication > p { margin: 0 0 8px; }
 .row[data-operation] > button.label > strong { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden; }
 .row[data-operation] .pill { line-height: 1.35; }
 .entrees-historique > .row { padding: 12px 16px; }
+/* La recherche sur le libellé (#1075) : un champ par texte, chacun avec son bouton, puis la case qui la rend exacte. */
+.textes-du-libelle { display: grid; gap: 6px; }
+.texte-du-libelle { display: flex; align-items: flex-end; gap: 8px; }
+.texte-du-libelle > label.f { flex: 1 1 0; min-width: 0; }
+.texte-du-libelle > .btn { min-height: 44px; }
+.lecture-du-libelle { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.lecture-du-libelle > .btn { min-height: 44px; margin-bottom: 8px; }
+/* La case toujours visible ne repousse pas la liste (#838, point 5). */
+.card.recherche { padding-block: 10px; }
+.card.recherche > .row { padding-block: 2px; }
+.card.recherche > .recherche-gestes { margin: 0 !important; }
 /* Sur grand écran, ce qui précède la liste se resserre : le groupe et la première opération tiennent au premier écran
    (#993, point 6). Les deux entrées côte à côte ; la recherche en deux rangs, les critères repliés dessous. */
 @media (min-width: 900px) {
   .entrees-historique { display: grid; grid-template-columns: 1fr 1fr; }
   .entrees-historique > .row { padding: 6px 16px; border-bottom: 0; }
   .entrees-historique > .row + .row { border-left: 1px dashed var(--line); }
-  .card.recherche { padding-block: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: end; }
+  .card.recherche { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; align-items: end; }
   .card.recherche > .row { grid-area: 1 / 1; border-bottom: 0; padding: 0; align-self: center; }
-  .card.recherche > .recherche-gestes { grid-area: 1 / 2; justify-content: flex-end; margin: 0 !important; }
+  .card.recherche > .recherche-gestes { grid-area: 1 / 2; justify-content: flex-end; }
   .card.recherche > .recherche-libelle { grid-area: 2 / 1; }
+  .texte-du-libelle > label.f { grid-template-columns: 4em minmax(0, 1fr); align-items: center; }
+  .lecture-du-libelle { padding-left: calc(4em * 13 / 16); }
+  .lecture-du-libelle > label.check { min-height: 32px; }
   .card.recherche > .affichage { grid-area: 2 / 2; }
   .card.recherche > .affichage > .sub { font-size: 13px; }
   .card.recherche > #autres-criteres { grid-area: 3 / 1 / 4 / -1; }

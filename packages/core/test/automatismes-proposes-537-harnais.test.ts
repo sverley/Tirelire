@@ -19,6 +19,7 @@ import {
   LedgerStore,
   normalizeLabel,
   rankBetween,
+  readLabelSearch,
   runPipeline,
   withIdSource,
   writeEcriture,
@@ -80,7 +81,8 @@ describe('[niveau 2] #537 · ce qui fonde un automatisme proposé', () => {
     expect(reste).toEqual([]);
     expect(p).toMatchObject({ counterpart: 'SUPERMARCHE DU CENTRE', accountId: CC, sense: 'expense', action: { categoryId: 'courses', state: 'reconcile' }, contradictions: [] });
     expect(p!.action).not.toHaveProperty('tirelireId');
-    expect(p!.selection).toEqual({ labelPattern: expect.stringContaining('SUPERMARCHE DU CENTRE'), accountId: CC, amountMax: -1 });
+    expect(readLabelSearch(p!.selection.labelPattern)).toEqual({ texts: [expect.stringContaining('SUPERMARCHE DU CENTRE')], exact: false });
+    expect(p!.selection).toEqual({ labelPattern: expect.any(String), accountId: CC, amountMax: -1 });
     expect(ids(p!.founders)).toEqual(ops.slice(0, 3).map((o) => o.id));
     expect(ids(p!.wouldClassify)).toEqual(ops.slice(3).map((o) => o.id));
     expect(p!.founders[0]).toEqual({ operationId: ops[0]!.id, date: ops[0]!.date, label: ops[0]!.label, amount: ops[0]!.amount });
