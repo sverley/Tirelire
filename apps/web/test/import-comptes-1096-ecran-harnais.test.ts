@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
-// Tests du codeur de #1096 à l'écran Import : l'écran le plus court, la question du compte principal, l'aperçu et le
-// bilan ; les numéros sont ceux du « Fait quand ». Fichiers inventés (D84).
+// Harnais d'audit de #1096, hors registre, à l'écran Import : l'écran le plus court, la question du compte principal,
+// l'aperçu et le bilan. Tests du codeur retenus et complétés ; les numéros sont ceux du « Fait quand ». Fichiers inventés (D84).
 import { describe, expect, it } from 'vitest';
-import { alive } from '@tirelire/core';
+import { alive, BANK_CARD_WARNING } from '@tirelire/core';
 import { allerA, app, attendre, cliquer, ouvrirLApplication, projet, rendu, saisir, t, tous } from './ecran';
 
 const main = () => t(document.querySelector('main'));
@@ -24,8 +24,8 @@ const LINXO = [
   '22/09/2026\tACHAT DEUX\t-2,00\t\t\tCompte courant\tBanque Bêta',
 ].join('\n');
 
-describe('[niveau 4] #1096 · l’écran Import, sur une instance vierge', () => {
-  it('10, 9 et 3 : un fichier d’un seul compte, avec ou sans colonne compte, va au bout par les seuls boutons primaires', async () => {
+describe('#1096 · l’écran Import, sur une instance vierge', () => {
+  it('[niveau 1] 10, 9 et 3 : un fichier d’un seul compte, avec ou sans colonne compte, va au bout par les seuls boutons primaires', async () => {
     for (const [contenu, nom] of [['Date;Libellé;Montant\n21/09/2026;ACHAT;-1,00\n', 'Compte principal'], ['Date;Libellé;Montant;Compte\n21/09/2026;ACHAT;-1,00;Courant inventé\n', 'Courant inventé']] as const) {
       await ouvrirLApplication();
       await choisir(contenu);
@@ -42,7 +42,7 @@ describe('[niveau 4] #1096 · l’écran Import, sur une instance vierge', () =>
     }
   });
 
-  it('10 : le repli s’ouvre si un montant manque ou si les dates sont ambiguës, et ne se referme pas seul', async () => {
+  it('[niveau 3] 10 : le repli s’ouvre si un montant manque ou si les dates sont ambiguës, et ne se referme pas seul', async () => {
     await ouvrirLApplication();
     await choisir('Date;Libellé;Valeur\n21/09/2026;ACHAT;-1,00\n');
     expect(repli().open).toBe(true);
@@ -54,7 +54,7 @@ describe('[niveau 4] #1096 · l’écran Import, sur une instance vierge', () =>
     expect(repli().open).toBe(true);
   });
 
-  it('3, 5, 7 et 11 : deux banques ; la question attend sa réponse, l’aperçu nomme, rien ne s’écrit avant « Importer »', async () => {
+  it('[niveau 1] 3, 5, 7 et 11 : deux banques ; la question attend sa réponse, l’aperçu nomme, rien ne s’écrit avant « Importer »', async () => {
     await ouvrirLApplication();
     const avant = JSON.stringify(projet());
     await choisir(LINXO);
@@ -91,5 +91,17 @@ describe('[niveau 4] #1096 · l’écran Import, sur une instance vierge', () =>
     await choisir(LINXO.replaceAll('/09/', '/10/'));
     expect(document.querySelector('[data-question-principal]')).toBeNull();
     expect(tous<HTMLSelectElement>('[data-comptes-du-fichier] select').every((s) => s.value !== 'create' && s.value !== '')).toBe(true);
+  });
+
+  it('[niveau 2] 1 et 2 : une carte d’un OFX se propose ignorée, avec son avertissement ; une ligne illisible se compte et se dit', async () => {
+    await ouvrirLApplication();
+    await choisir('OFXHEADER:100\n\n<OFX>\n<CCSTMTRS>\n<CURDEF>EUR\n<CCACCTFROM>\n<ACCTID>4970XXXX1111\n</CCACCTFROM>\n<BANKTRANLIST>\n<STMTTRN>\n<DTPOSTED>20260921\n<TRNAMT>-5.00\n<NAME>ACHAT\n</STMTTRN>\n</BANKTRANLIST>\n</CCSTMTRS>\n</OFX>', 'carte.ofx');
+    const choix = document.querySelector('[data-comptes-du-fichier] select') as HTMLSelectElement;
+    expect([choix.value, [...choix.options].map((o) => o.value).slice(0, 2)]).toEqual(['', ['', 'create']]);
+    expect(t(document.querySelector('[data-carte]'))).toBe(BANK_CARD_WARNING);
+    await cliquer('Annuler');
+    await choisir(`${LINXO}\n23/09/2026\tILLISIBLE\tdouze\t\t\tLivret\tBanque Alpha`);
+    expect(main()).toContain('Aperçu (2 opérations lisibles, 1 ligne illisible)');
+    expect(main()).toContain('Ligne 4 : Montant illisible.');
   });
 });

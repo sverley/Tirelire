@@ -1,5 +1,5 @@
-// Tests du codeur de #1096 : les comptes d'un relevé, à l'instance vierge et après ; les numéros sont ceux du « Fait quand ».
-// Fichiers inventés (D84).
+// Harnais d'audit de #1096, hors registre : les comptes d'un relevé, à l'instance vierge et après, au cœur et par la
+// ligne de commande. Tests du codeur retenus et complétés ; les numéros sont ceux du « Fait quand ». Fichiers inventés (D84).
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -60,8 +60,8 @@ const ofx = (...releves: Array<[string, string, boolean?]>) =>
   }), '</OFX>'].join('\n'));
 const BANQUE = 'Date transaction;Num Compte;Libellé Compte;Libellé opération;Montant;Pointée;\n01/09/2026;00011111111;Compte de dépôt;ACHAT A;-1,00;Oui;\n02/09/2026;00022222222;Livret bleu;ACHAT B;2,00;Non;\n';
 
-describe('[niveau 4] #1096 · une instance vierge', () => {
-  it('2, 3, 4, 5 : un export de quatre comptes dans deux banques s’importe en une fois', async () => {
+describe('#1096 · une instance vierge', () => {
+  it('[niveau 0] 2, 3, 4, 5 : un export de quatre comptes dans deux banques s’importe en une fois', async () => {
     const s = await vierge();
     const lu = await lire(s, linxo(QUATRE));
     expect(Object.values(choixDe(lu))).toEqual(['create', 'create', 'create', 'create']);
@@ -79,7 +79,7 @@ describe('[niveau 4] #1096 · une instance vierge', () => {
     expect([ou['ACHAT UN']!.bank, ou['ACHAT DEUX']!.bank]).toEqual(['Banque Alpha', 'Banque Bêta']);
   });
 
-  it('2, 4 : le CSV de la banque garde le numéro et le nom ; sans ce nom, « Compte » et le numéro', async () => {
+  it('[niveau 0] 2, 4 : le CSV de la banque garde le numéro et le nom ; sans ce nom, « Compte » et le numéro', async () => {
     const s = await vierge();
     await importer(s, txt(BANQUE), '');
     expect(comptes(s).slice(1)).toEqual([
@@ -94,7 +94,7 @@ describe('[niveau 4] #1096 · une instance vierge', () => {
     expect(['Livret 2024', 'PE24 Livret Jeune', 'Compte 1', '-', ''].some(isAccountNumber)).toBe(false);
   });
 
-  it('3 : un seul compte est le principal d’office, et le choix se change ; un nom, un solde saisis restent', async () => {
+  it('[niveau 0] 3 : un seul compte est le principal d’office, et le choix se change ; un nom, un solde saisis restent', async () => {
     const un = linxo(QUATRE.slice(0, 1));
     const s = await vierge();
     s.upsert('accounts', { ...comptes(s)[0]!, name: 'Mon compte', openingBalance: 500, openingDate: '2026-01-01' });
@@ -107,7 +107,7 @@ describe('[niveau 4] #1096 · une instance vierge', () => {
     expect(statementAccounts(s.load(), await lire(s, linxo(QUATRE.slice(1, 2)))).question).toBeUndefined();
   });
 
-  it('1 : ni une cellule vide, ni une carte, ni un compte créé puis supprimé ne se créent d’office', async () => {
+  it('[niveau 2] 1 : ni une cellule vide, ni une carte, ni un compte créé puis supprimé ne se créent d’office', async () => {
     const s = await vierge();
     const vide = linxo([...QUATRE.slice(0, 1), ['05', 'SANS COMPTE', '-5,00', '', '']]);
     expect(choixDe(await lire(s, vide))).toEqual({ [CC]: 'create', '': '' });
@@ -128,7 +128,7 @@ describe('[niveau 4] #1096 · une instance vierge', () => {
     expect(comptes(b).find((a) => a.id === joint.id)).toEqual({ ...joint, openingBalance: 100, openingDate: '2026-01-01' });
   });
 
-  it('11 : les colonnes que rien ne lit se nomment, pas les vides', async () => {
+  it('[niveau 2] 11 : les colonnes que rien ne lit se nomment, pas les vides', async () => {
     const r = await lireReleve(linxo(QUATRE), 'x.csv');
     const s = await vierge();
     if (!('rows' in r)) throw new Error('texte');
@@ -140,8 +140,8 @@ describe('[niveau 4] #1096 · une instance vierge', () => {
   });
 });
 
-describe('[niveau 4] #1096 · les fois suivantes', () => {
-  it('8 : le mois suivant se rattache seul, même un compte renommé ; le même fichier n’ajoute rien', async () => {
+describe('#1096 · les fois suivantes', () => {
+  it('[niveau 0] 8 : le mois suivant se rattache seul, même un compte renommé ; le même fichier n’ajoute rien', async () => {
     const cas: Array<[(mois: string) => Uint8Array, string, string]> = [
       [(m) => linxo(QUATRE, m), CC, 'x.csv'],
       [(m) => txt(BANQUE.replaceAll('/09/', `/${m}/`)), '00011111111', 'b.csv'],
@@ -165,7 +165,17 @@ describe('[niveau 4] #1096 · les fois suivantes', () => {
     }
   });
 
-  it('5 : une banque différente n’est pas reconnue ; un profil d’avant vaut tant que le nom ne désigne qu’une banque', async () => {
+  it('[niveau 2] 8 : après « Aucun », le mois suivant ne demande rien et laisse le compte principal', async () => {
+    const s = await vierge();
+    await importer(s, linxo(QUATRE), '');
+    const avant = comptes(s);
+    const suite = await importer(s, linxo(QUATRE, '10'));
+    expect(suite.prep.accounts!.question).toBeUndefined();
+    expect(suite.prep.counts).toMatchObject({ new: 4, unmapped: 0 });
+    expect(comptes(s)).toEqual(avant);
+  });
+
+  it('[niveau 0] 5 : une banque différente n’est pas reconnue ; un profil d’avant vaut tant que le nom ne désigne qu’une banque', async () => {
     const s = await vierge();
     s.upsert('accounts', { id: 'x', name: 'compte courant', kind: 'courant', bank: 'BANQUE ALPHA' });
     expect(choixDe(await lire(s, linxo(QUATRE)))).toMatchObject({ [CC]: 'x', [CCB]: 'create' });
@@ -187,14 +197,14 @@ describe('[niveau 4] #1096 · les fois suivantes', () => {
     expect(b.remember['00022222222']).toBe(true);
   });
 
-  it('5 : un nom lu avec sa banque ne se mémorise jamais comme numéro', async () => {
+  it('[niveau 2] 5 : un nom lu avec sa banque ne se mémorise jamais comme numéro', async () => {
     const s = await vierge();
     s.upsert('accounts', { id: 'x', name: 'Autre', kind: 'courant' });
     await importer(s, linxo(QUATRE.slice(0, 1)), undefined, { [CC]: 'x' });
     expect(comptes(s).find((a) => a.id === 'x')!.accountNumber).toBeUndefined();
   });
 
-  it('6 : deux appareils qui importent chacun de son côté ont les mêmes comptes et opérations, sans conflit', async () => {
+  it('[niveau 0] 6 : deux appareils qui importent chacun de son côté ont les mêmes comptes et opérations, sans conflit', async () => {
     for (const [f, main, nom] of [[linxo(QUATRE), CC, 'x.csv'], [ofx(['00033333333', 'X'], ['00044444444', 'Y']), '00033333333', 'r.ofx'], [linxo(QUATRE), '', 'x.csv']] as const) {
       const [a, b] = [await relie({ sqlJs, siteId: 'a' }), await relie({ sqlJs, siteId: 'b' })];
       await importer(a, f, main, {}, nom);
@@ -211,7 +221,7 @@ describe('[niveau 4] #1096 · les fois suivantes', () => {
     }
   });
 
-  it('9 : sans colonne compte, le seul compte est la cible ; à plusieurs, elle se demande, même sous un profil qui lisait une colonne compte', async () => {
+  it('[niveau 2] 9 : sans colonne compte, le seul compte est la cible ; à plusieurs, elle se demande, même sous un profil qui lisait une colonne compte', async () => {
     const simple = txt('Date;Libellé;Montant\n01/09/2026;X;-1,00\n');
     const s = await vierge();
     await importer(s, simple);
@@ -221,7 +231,7 @@ describe('[niveau 4] #1096 · les fois suivantes', () => {
     expect(preparerReleve(t.load(), await lire(t, simple))).toEqual({ ok: false, message: 'Choisissez le compte cible.' });
   });
 
-  it('7 : un import qui échoue ne laisse ni compte, ni profil, ni opération', async () => {
+  it('[niveau 1] 7 : un import qui échoue ne laisse ni compte, ni profil, ni opération', async () => {
     const s = await vierge();
     const avant = s.rowsNewerThan({});
     const vrai = s.upsert.bind(s);
@@ -231,7 +241,7 @@ describe('[niveau 4] #1096 · les fois suivantes', () => {
   });
 });
 
-describe('[niveau 4] #1096 · 12. la ligne de commande', () => {
+describe('#1096 · 12. la ligne de commande', () => {
   async function dossier(nom: string, contenu: Uint8Array, comptes: Account[] = []) {
     const cwd = mkdtempSync(join(tmpdir(), 'codage-1096-'));
     const s = await vierge();
@@ -245,7 +255,7 @@ describe('[niveau 4] #1096 · 12. la ligne de commande', () => {
       return { code, texte, json: () => JSON.parse(texte) as Record<string, any> };
     } };
   }
-  it('rend la question et n’écrit rien ; répondue, propose puis crée les comptes', async () => {
+  it('[niveau 1] rend la question et n’écrit rien ; répondue, propose puis crée les comptes', async () => {
     const { fichier, jouer } = await dossier('linxo.csv', linxo(QUATRE));
     const avant = readFileSync(fichier);
     const q = await jouer();
@@ -272,7 +282,7 @@ describe('[niveau 4] #1096 · 12. la ligne de commande', () => {
     const double = await jouer('--comptes', JSON.stringify({ [CCB]: 'create' }));
     expect([double.code, double.texte]).toEqual([1, expect.stringContaining('est déjà là')]);
   });
-  it('une carte s’ignore avec son avertissement, et se crée sur demande ; « aucun » laisse le compte principal', async () => {
+  it('[niveau 1] une carte s’ignore avec son avertissement, et se crée sur demande ; « aucun » laisse le compte principal', async () => {
     const { jouer } = await dossier('c.ofx', ofx(['00033333333', 'X'], ['4970XXXX1111', 'Z', true]));
     const p = (await jouer()).json();
     expect(p['accounts']).toMatchObject([{ main: true }, { card: true, warning: BANK_CARD_WARNING, ignored: true }]);
