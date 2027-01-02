@@ -76,8 +76,8 @@ L'application Android est le même code web emballé avec Capacitor (`apps/web/a
   de test du dépôt, qui est publique ; un réglage raté fait sortir la release sans APK (D84). La créer et
   la garder : `apps/web/android/keystore/README.md`.
 - Installer l'APK sur le téléphone (autoriser les sources inconnues) ; chaque nouvelle version
-  s'installe par-dessus la précédente, tant que la clé ne change pas. Une application signée par
-  l'ancienne clé de test se réinstalle une fois (même mode d'emploi).
+  s'installe par-dessus la précédente, tant que la clé ne change pas. Le jour où la clé du porteur
+  remplacera la clé de test, l'application se réinstallera une fois (même mode d'emploi).
 
 En local, signé par la clé de test (Android Studio ou SDK installé) : `TIRELIRE_APK=1 pnpm build && cd apps/web && npx cap sync android && npx cap open android`.
 
