@@ -71,11 +71,13 @@ L'application Android est le même code web emballé avec Capacitor (`apps/web/a
   vérifie, sur Chrome, avant d'être porté ailleurs. L'APK n'est vérifié que par sa construction.
 - Un tag `vX.Y.Z` construit l'APK et produit une release nommée, avec notes générées ; rien ne se
   construit pour Android à un push ni sur une PR.
-- Un APK n'est publié que signé par la clé du porteur, que portent les quatre secrets `ANDROID_*` ; sans
-  elle, la release sort sans APK (D84). La créer et la garder : `apps/web/android/keystore/README.md`.
+- Un APK publié est signé par la clé du porteur, que portent les quatre secrets `ANDROID_*`.
+  Provisoirement, en attendant cette clé, quand aucun des quatre n'est renseigné, il est signé par la clé
+  de test du dépôt, qui est publique ; un réglage raté fait sortir la release sans APK (D84). La créer et
+  la garder : `apps/web/android/keystore/README.md`.
 - Installer l'APK sur le téléphone (autoriser les sources inconnues) ; chaque nouvelle version
-  s'installe par-dessus la précédente, tant que la clé ne change pas. Une application signée par
-  l'ancienne clé de test se réinstalle une fois (même mode d'emploi).
+  s'installe par-dessus la précédente, tant que la clé ne change pas. Le jour où la clé du porteur
+  remplacera la clé de test, l'application se réinstallera une fois (même mode d'emploi).
 
 En local, signé par la clé de test (Android Studio ou SDK installé) : `TIRELIRE_APK=1 pnpm build && cd apps/web && npx cap sync android && npx cap open android`.
 
