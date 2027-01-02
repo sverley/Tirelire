@@ -2,7 +2,9 @@
 
 Le vocabulaire du projet. Ses mots sont conservés dans
 [`description-projet.md`](description-projet.md) ; ce document les applique. Un terme employé ici
-vaut partout ailleurs : issues, PR, code, documentation.
+vaut partout ailleurs : issues, PR, code, documentation. À l'écran, et dans les
+phrases que le cœur écrit pour l'utilisateur, le mot peut être un autre (D111) : la section « Les mots de
+l'écran » les donne, et elle seule.
 
 Deux parties : **le produit**, ce dont l'application parle ; **le travail**, ce dont les sessions
 parlent.
@@ -487,7 +489,8 @@ Selon d'où il vient, un modèle est :
 
 Il ne se confond pas avec le **modèle de langage**, celui que le service du copilote fait tourner, toujours nommé
 en entier dans l'application. Les commandes de la ligne de commande, leurs options et le code gardent « patron » :
-c'est l'exception à « Un terme employé ici vaut partout ailleurs ».
+c'est une exception à « Un terme employé
+ici vaut partout ailleurs » ; les autres sont dans « Les mots de l'écran ».
 
 ## Bloc
 
@@ -499,6 +502,40 @@ options et leurs valeurs par défaut. À ne pas confondre avec le bloc fonctionn
 Ce qu'un **rapport** retient d'un projet (D101) : des catégories avec leurs sous-catégories, des tirelires, des
 comptes et des flux. Il se lit par part (D88), et chaque part y compte une fois. Sans périmètre, un rapport lit
 le projet entier.
+
+## Aide
+
+Ce qui explique, hors de l'écran : elle s'ouvre par-dessus la page depuis son repère « ? », et se referme d'un geste (D111). Elle porte ce qui se lirait mot pour mot quelles que soient les données, et ce qu'un usage avancé demande. À ne pas confondre avec l'aide d'un champ, le texte qu'un champ vide montre quand il propose une valeur (D43), ni avec l'aide d'une commande de la ligne de commande (D103, D105).
+
+## Les mots de l'écran
+
+Le mot que l'écran emploie quand il n'est pas le terme du glossaire (D111). Il vaut aussi pour les phrases que le cœur écrit pour l'utilisateur, sauf mention ; les commandes, leurs options, les clés, le code et la documentation gardent le terme. Un terme absent de ce tableau se dit à l'écran comme ici. Un mot ne s'ajoute ou ne change qu'ici.
+
+| Terme du glossaire | Mot de l'écran | Ce que l'écran ne dit plus |
+| --- | --- | --- |
+| Dotation | mise de côté ; le verbe : mettre de côté | « dotation », « dotations couvertes » |
+| Marge (du budget) | reste disponible | « marge » |
+| Coussin | minimum à garder | « marge minimum » |
+| Besoin (d'une tirelire) | objectif | « besoin » |
+| Besoin récurrent (budget) | objectif par période | |
+| Besoin à échéance (provision) | objectif pour une date | |
+| Objectif (besoin sans date) | objectif sans date | |
+| Croisière | montant par période | « croisière » |
+| Flux prévu | opération récurrente | « flux prévu », « flux » |
+| Occurrence d'un flux | opération prévue | « occurrence » |
+| Ordre permanent | virement permanent | « ordre permanent », « ordre » |
+| Automatisme | règle de classement, puis « règle » | « automatisme » |
+| Non traitée (état d'une opération) | à classer | « non traitée » |
+| Non affecté | hors tirelires | « non affecté », « tirelires hébergées » |
+| Solde réel d'un compte | solde | « solde reconstruit » |
+| Compte d'accueil | autre compte, sans pastille | « compte d'accueil », « accueil » |
+| Compte tiers | compte avec un solde à régler | « compte tiers », « tiers » |
+| Date de lecture | « Situation au » suivi de la date (écran seulement) | « Lecture au » |
+| Jeu de données | dossier | « jeu de données » |
+| Instance | appareil | « instance » |
+| Paquet | fichier d'échange | « paquet » |
+
+Gardés à l'écran, parce que la banque, la comptabilité ou l'usage courant les disent ainsi, ou parce qu'ils ne servent qu'à un usage avancé que l'aide présente : tirelire (porteur, 2 janvier 2027), compte principal, revenu, charge fixe, catégorie, relevé, virement interne, rapprocher et rapprochement, ventiler et ventilation, manque, solde à régler, matelas, lissage, période, priorité, verrouillée, Plan, Bilan, rapport, modèle, assistant, copilote, LLM, relais, synchronisation, expression régulière (dans la recherche avancée seulement).
 
 # Le travail
 

@@ -35,13 +35,16 @@ const choixDeTirelire = () => libelles().filter((l) => l.startsWith('Tirelire'))
 const DU_PLAN = ['Revenus prévus', 'Charges fixes', 'Dotations', 'Aucun virement', 'Aucun revenu prévu', 'Virements permanents', 'Période du'];
 
 describe('#39 [niveau 3] l’accueil d’une base vide', () => {
-  it('[niveau 3] point 1 : le titre, le texte et les trois boutons restent, un seul primaire ; la phrase et « Importer un relevé », qui ouvre Import', async () => {
+  it('[niveau 3] point 1 : le titre et les quatre boutons, un seul primaire ; les textes dans l’aide ; « Importer un relevé » ouvre Import', async () => {
     await ouvrirLApplication();
     expect(texte()).toContain('Bienvenue dans Tirelire');
-    expect(texte()).toContain('Répondez à quelques questions et Tirelire construit votre budget');
-    expect(texte()).toContain('Vous voulez seulement suivre vos dépenses ? Importez vos relevés et classez-les par catégorie : ni budget ni tirelire n\'est nécessaire.');
-    expect(boutons('main .card.accent')).toEqual(['Construire mon budget', 'Charger l\'exemple', 'Importer une sauvegarde', 'Importer un relevé']);
+    expect(boutons('main .card.accent .actions')).toEqual(['Construire mon budget', 'Charger l\'exemple', 'Importer un relevé', 'Importer une sauvegarde']);
     expect(primaires()).toEqual(['Construire mon budget']);
+    await presser(document.querySelector<HTMLElement>('main .card.accent .aide-repere')!);
+    const aide = t(document.querySelector('dialog'));
+    expect(aide).toContain('répondez à quelques questions, et Tirelire construit votre budget');
+    expect(aide).toContain('pour seulement suivre vos dépenses. Vos relevés se classent par catégorie ; ni budget ni tirelire n\'est nécessaire.');
+    await cliquerExactement('Fermer');
     expect(await cliquerExactement('Importer un relevé')).toBe(true);
     expect(app.view).toBe('import');
   });

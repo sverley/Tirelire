@@ -2814,7 +2814,7 @@ Amendé le 30 décembre 2026 (#1014) : l'écran Automatismes enregistre un budge
 
 Chaque partie du budget — comptes, revenus et charges fixes, tirelires, catégories, et plus tard les
 ordres permanents — est une **section** : ses lignes, leur correction sur place, le formulaire
-d'ajout et ses aides (#214), les raccourcis de l'exemple (D46) et le texte qui explique le concept.
+d'ajout et ses aides (#214), les raccourcis de l'exemple (D46) et l'aide qui explique le concept (D111).
 Elle est écrite une fois, et sert à deux endroits : l'étape de l'assistant et l'écran de
 Configuration. D'un endroit à l'autre ne changent que :
 
@@ -2822,7 +2822,6 @@ Configuration. D'un endroit à l'autre ne changent que :
 - **le garnissage d'office** : sur un projet vierge, dans l'assistant seulement (D46) ;
 - **les champs montrés** : les simples dans l'assistant (I4) ; dans un écran, en plus, le panneau
   des champs avancés (D59) ;
-- **le texte d'explication** : affiché dans l'assistant, replié dans un écran ;
 - **le rangement des cartes et ce qu'une carte montre**, quand la partie en a : pour les tirelires,
   par genre de besoin, une étape chacun, dans l'assistant, chaque carte avec les besoins du genre de
   l'étape ; par compte de placement dans l'écran Tirelires, chaque carte avec tous ses besoins.
@@ -2835,7 +2834,7 @@ pas par une section. La section Tirelires est la première (#361) ; l'écran Tir
 
 **Depuis l'écran de sa partie, l'assistant s'ouvre sur la seule section de cet écran** (#363) : ses
 étapes, puis le résumé qui valide. Il y garde ce qui distingue l'assistant — le brouillon (D40), le
-garnissage d'office d'un projet vierge (D46), les champs simples (I4), l'explication affichée —, et
+garnissage d'office d'un projet vierge (D46), les champs simples (I4) —, et
 sa validation n'écrit que ce que la section a changé (D93) : les autres parties du budget restent
 ce que le projet porte. L'application ne tient qu'un assistant à la fois : quand l'un a des
 changements non validés et qu'on en ouvre un autre, rien ne les remplace sans accord ; le même se
@@ -4222,9 +4221,21 @@ deduplication des import depuis les fichiers ». La ligne de commande le fait la
 
 Le porteur, le 29 décembre 2026 (#988) : « des rapports lisibles sur l'etat de ses tirelires et des comptes. […] Tout doit être simple ».
 
-- **Le chiffre d'abord.** Un bloc d'un rapport (D101), une section du Plan ou d'une lecture du Bilan montre d'abord son chiffre : le nombre de ses lignes et leur total. L'explication se déplie.
+- **Le chiffre d'abord.** Un bloc d'un rapport (D101), une section du Plan ou d'une lecture du Bilan montre d'abord son chiffre : le nombre de ses lignes et leur total. L'explication s'ouvre dans l'aide (D111).
 - **Le repli.** Une liste de plus de cinq lignes se montre repliée sous son chiffre, et se déplie entière ; jusqu'à cinq, elle se montre. Un repli s'ouvre fermé. Rien de ce qui se lisait n'est retiré. Ce que le parcours simple fait franchir ne se replie pas (I4).
 - **Le total.** La somme des montants que les lignes montrent, chacune une fois. Une ligne sans montant n'y entre pas, et le chiffre dit combien il y en a. Des lignes de sens opposés donnent deux totaux, jamais leur seule différence. Des soldes s'additionnent avec leur signe : un solde est un niveau, pas un mouvement.
 - **Le groupe.** Des lignes qui se traitent ensemble se regroupent par ce qui les rend traitables d'un geste : les virements entre comptes à confirmer, par couple de comptes et par sens. Le geste d'un groupe mène où il se fait (D101, I10).
 - **Le cœur compte.** Les nombres, les totaux et les groupes se lisent au cœur (D89), donc par la ligne de commande (I12).
 - **Une seule valeur.** Le seuil est le même partout où une liste se replie (D78, principe 13).
+
+### D111 · L'écran montre, l'aide explique, et les mots de l'écran sont ceux de l'utilisateur
+
+Le porteur, le 2 janvier 2027 (#1061) : « l'application doit rester simple et intuitive sans l'aide. L'idéal serait qu'un nouvel utilisateur n'ai jamais besoin de l'aide pour ses premieres actions dans l'appli, et qu'il puisse approfondir et complexifier son usage grâce aux aides ».
+
+- **Ce qui reste à l'écran.** Un titre ; un chiffre avec son libellé ; un bouton qui nomme son geste ; un état ; une ligne de détail ; et la phrase qui porte un fait propre à ce que l'utilisateur regarde — un montant, une date, un nom, un nombre, une alerte, une proposition, un refus : elle change quand les données changent. Restent aussi, là où le geste se fait : ce que l'utilisateur doit savoir avant un geste qui ne se défait pas ou qui fait sortir des données de l'appareil (I7, I10, D107) ; sur un écran vide, ce qui le remplirait (I5) ; sous un point d'entrée, une ligne qui dit à quoi il sert (I5).
+- **Ce qui passe dans l'aide.** La phrase qui se lirait mot pour mot quelles que soient les données : une définition, la façon de lire ou de calculer un chiffre, ce que fait un réglage, ce qu'un usage avancé demande.
+- **L'aide.** Une seule forme (principe 13). Son repère est un bouton « ? », le même partout, à la suite du titre ou du libellé qu'il explique, nommé « Aide : » suivi du titre de l'aide. Il ouvre l'aide par-dessus la page, dans le panneau de la ligne des signaux : le reste de la page est hors d'atteinte et ne défile pas. L'aide porte un titre, un texte et, s'il y a lieu, une partie « Pour aller plus loin », qui présente ce qu'un usage avancé demande et nomme l'écran et le bouton où il se fait. Elle ne porte aucun geste que « Fermer ». Elle se referme par « Fermer », par Échap ou d'un toucher hors du panneau, et quand l'écran change ou que l'application se verrouille (D107) ; le clavier revient alors à son repère. Ni repli, ni attribut `title` ne porte une explication : un repli replie une liste (D110) ou des champs, et un bouton d'un seul signe tient son nom de son libellé accessible.
+- **Sans l'aide.** Le parcours simple (I4) et les premiers gestes — protéger ou non l'appareil, charger l'exemple ou construire son budget, importer un relevé, classer une opération, lire l'accueil et le Plan — se font sans l'ouvrir ; sur ces chemins, un écran dit en une ligne au plus ce qu'il attend. Aucun geste, et aucun fait propre aux données, ne se trouve que dans l'aide.
+- **L'écriture.** Un libellé est un groupe nominal, sans point final. Un bouton est un verbe à l'infinitif et son objet (« Importer un relevé »), ou le seul verbe quand l'objet est la ligne qui le porte (« Modifier »). Une ligne de détail aligne des faits de sa ligne, séparés par « · », sans phrase. Un nom s'accorde avec son nombre, sans « (s) ». Ni formule, ni phrase entre parenthèses hors de l'aide.
+- **Les mots.** Le porteur, le 2 janvier 2027 (#1063) : « Il ne faut pas forcément utiliser le vocabulaire technique qu'on a définit pour distinguer les classes et concept dans l'interface. Il faut peser la clarté du vocabulaire au regard de la norme du vocabulaire bancaire et comptable pour les particuliers » ; « Meme si on garde au moins le concept de Tirelire dans l'interface ». Un mot de l'écran se pèse par sa clarté pour un particulier, au regard des mots de sa banque et des applications de comptes ; il peut s'écarter du terme du glossaire, qui distingue les classes et les concepts. « Tirelire » reste, et l'aide la définit. Un objet a un seul nom à l'écran, et deux objets n'y portent pas le même. La correspondance est dans le glossaire, section « Les mots de l'écran », et là seulement (D78). Elle vaut pour les phrases que le cœur écrit pour l'utilisateur (D89), qui sont les mêmes à l'écran et par la ligne de commande (I12) ; les noms des commandes, leurs options, les clés de ce qu'elles rendent, le code et la documentation gardent les termes du glossaire.
+- **Ce qui tient la règle.** Un test échoue quand un écran porte un attribut `title`, un repli qui ne contient ni ligne de liste, ni champ, ni bouton, ou un mot que la correspondance écarte ; quand un repère n'ouvre pas l'aide, ou que l'aide ne se referme pas par chacune de ses trois voies. Qu'une phrase porte un fait propre, que l'aide dise ce qu'il faut, qu'un mot soit clair : cela se relit.
