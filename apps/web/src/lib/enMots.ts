@@ -79,7 +79,7 @@ const COLONNES: Record<string, string> = {
   one_off: 'Dépense exceptionnelle',
   suggested_category: 'Catégorie de la banque',
   suggested_subcategory: 'Sous-catégorie de la banque',
-  suggested_tags: 'Étiquettes de la banque',
+  suggested_tags: 'Étiquettes du fichier',
   check_number: 'Numéro de chèque',
   planned_flow_id: 'Flux rapproché',
   planned_date: 'Date prévue rapprochée',
