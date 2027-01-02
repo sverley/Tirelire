@@ -2717,6 +2717,22 @@ Amendé le 30 décembre 2026 (#1050) : une opération prévue compte dans la pé
 libération de cette période se calcule avec elle, et ce qu'elle y change est un mouvement du solde prévu,
 listé ; le solde réel d'où part le solde prévu d'une tirelire est celui de son livre (I2).
 
+Amendé le 2 janvier 2027 (#1099) : le solde prévu d'un compte compte aussi ce que la banque annonce sans l'avoir
+comptabilisé. Une **opération en attente** n'est pas une quatrième sorte d'opération : elle ne s'enregistre pas au grand
+livre, ne se désigne pas, ne se classe pas et ne rapproche rien. La dernière lecture d'un compte (D109) la garde à côté du
+fichier, et le solde prévu l'ajoute en mémoire, comme une opération prévue :
+- **Ce qu'elle compte** : son montant, à sa date, même passée, dans le solde prévu de son compte ; sans tirelire, au non
+  affecté prévu (I2). Datée d'avant l'ouverture du compte, elle ne compte pas. Ni le solde réel, ni une tirelire, ni ce que
+  le budget demande, ni une occurrence attendue, ni ce que l'on sait du compte n'en changent.
+- **Jamais deux fois.** Elle cesse de compter tant que compte déjà, dans le même calcul, une opération importée qui lui
+  ressemble (#577), une saisie du même montant à trois jours près, ou l'occurrence d'un flux qu'elle réaliserait si elle était
+  importée (D12, #539). Chacune n'en écarte qu'une par compte où elle compte — pour un virement, une sur chacun de ses deux
+  comptes —, reste telle quelle, et rien ne se lie. Toutes se répartissent ensemble, pour en écarter le plus possible : l'ordre dans
+  lequel la banque les donne n'y change rien. Ce qui tombe après la date où le solde prévu s'arrête n'écarte rien : jamais deux
+  fois, jamais zéro.
+- **Sept jours.** Elle vaut du jour de la lecture au septième jour qui suit ; sans nouvelle lecture réussie, elle ne compte plus
+  et ne se montre plus.
+
 **Le lissage.** Un lissage est une décision : l'application en propose un, calculé depuis le manque ;
 l'utilisateur l'accepte, le modifie ou le refuse. Accepté, il s'enregistre comme une saisie de
 montant nul, verrouillée, sur le compte où naissent les dotations de la tirelire (D29), divisée en
@@ -4270,6 +4286,12 @@ deduplication des import depuis les fichiers ». La ligne de commande le fait la
   Application fermée, elle ne lit pas : sur un appareil protégé, la clé de la banque et les données ne s'ouvrent que par la passkey ou
   le code (D107), et lire sans l'utilisateur demanderait de garder une clé ouverte ; Android décide aussi seul de l'heure d'une tâche
   de fond. L'accord, l'heure des lectures, les comptes déjà lus et ce qui reste à dire se gardent à côté du fichier, comme le reste.
+- **Ce qui est en attente ne s'importe pas, et se voit** (#1099). Le porteur, le 2 janvier 2027 : « pourquoi ne pas importer celles
+  non comptabilisées (l'appli a la capacité de prévoir des opérations) ». Rien n'identifie une telle opération d'une lecture à
+  l'autre : sa date, son libellé et son montant peuvent changer, et elle peut disparaître. Chaque lecture réussie d'un compte en
+  remplace donc la liste entière, même par aucune, que l'import suive ou non ; une lecture qui échoue garde celle d'avant. La liste se
+  garde à côté du fichier, sur l'appareil qui a lu, et le solde prévu la compte (D88). Elle ne se synchronise pas : le solde prévu
+  d'un autre appareil peut différer jusqu'à la comptabilisation. Elle s'efface avec le lien du compte, sa banque, ou les données.
 - **Le format du fichier ne change pas.** L'identifiant de l'application déclarée, sa clé privée, la session, la fin de l'accord
   et le lien entre comptes de la banque et comptes de Tirelire se gardent à côté du fichier, par jeu de données, comme le réglage
   du copilote (D103) et la clé du jeu : chiffrés par le profil sur un appareil protégé (D107), jamais dans le fichier, une

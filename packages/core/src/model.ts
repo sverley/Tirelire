@@ -1090,6 +1090,25 @@ export interface Ledger {
   importProfiles: ImportProfile[];
   reportTemplates: ReportTemplate[];
   settings: Settings;
+  /** Ce que la banque annonce, lu sur cet appareil et gardé à côté du fichier (#1099) ; absent quand il n'y a rien. Jamais une ligne du fichier. */
+  pending?: PendingReading[];
+}
+
+/** Une opération que la banque annonce sans l'avoir comptabilisée (D88, #1099) : elle compte dans le solde prévu, et nulle part ailleurs. */
+export interface PendingOperation {
+  date: ISODate;
+  postingDate?: ISODate;
+  label: string;
+  details?: string;
+  amount: Cents;
+}
+
+/** Les opérations en attente d'un compte, telles que sa dernière lecture les a rendues. */
+export interface PendingReading {
+  accountId: Id;
+  /** Le jour de cette lecture, sur l'appareil qui l'a faite. */
+  readOn: ISODate;
+  operations: PendingOperation[];
 }
 
 export function emptyLedger(settings: Partial<Settings> = {}): Ledger {

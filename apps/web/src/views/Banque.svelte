@@ -282,7 +282,7 @@
 {/snippet}
 
 {#if !isNative}
-  <p>L’application Android sait lire la banque. Ce qu’elle lit arrive ici par la synchronisation.</p>
+  <p>L’application Android sait lire la banque. Ce qu’elle lit arrive ici par la synchronisation, une fois comptabilisé par la banque.</p>
 {:else}
   {#if app.banque.retour}
     <div class="card" class:accent={'banque' in app.banque.retour} class:warn={'refus' in app.banque.retour} role="status" data-retour use:revealed>

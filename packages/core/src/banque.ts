@@ -9,12 +9,14 @@
 import { fromBase64Url, toBase64Url, webCrypto } from './chiffrement.js';
 import { CLE_JOURNAL, clearBankLog, DEMANDES, noterLEchange } from './banque-journal.js';
 import { CLE_OUVERTURE, couperLOuverture, memeBanque, oublierLaBanque, oublierLeCompte, oublierLeRefusDeLaCle } from './banque-ouverture-etat.js';
-import { addDays, jourExistant, minDate } from './dates.js';
+import { CLE_ATTENTE, remplacerLAttente } from './banque-attente.js';
+import { listFigure, signedTotals, type ListFigure } from './chiffre-de-liste.js';
+import { addDays, jourExistant, minDate, shortDate, todayISO } from './dates.js';
 import { bankAccountId } from './ids.js';
 import { newAccountRow } from './ecran-comptes.js';
 import { RELEVE_ILLISIBLE, ReleveRefuse } from './ecran-import.js';
 import { IBAN, matchAccountByNumber, normalizeAccountNumber, type ParsedRow } from './importer.js';
-import { alive, foldName, type Account, type Cents, type ISODate, type Id, type Ledger } from './model.js';
+import { alive, foldName, type Account, type Cents, type ISODate, type Id, type Ledger, type PendingOperation } from './model.js';
 import type { OfxCompte, OfxLecture } from './ofx.js';
 import { sansLaCle, valeurSansSecrets } from './secret-masque.js';
 import type { InstanceState, LedgerStore } from './store.js';
@@ -106,7 +108,7 @@ const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(BAN
 
 /** L'état d'une instance sans rien de la banque : « Tout effacer » le retire aussi. */
 export function instanceWithoutBanking(instance: InstanceState): InstanceState {
-  const { [BANK_SETTINGS_KEY]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, [CLE_JOURNAL]: _journal, ...local } = instance.local ?? {};
+  const { [BANK_SETTINGS_KEY]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, [CLE_JOURNAL]: _journal, [CLE_ATTENTE]: _attente, ...local } = instance.local ?? {};
   return { ...instance, local };
 }
 
@@ -854,6 +856,8 @@ export interface BankAccountPlan {
   skipped?: BankAccountSkipped;
   /** Le premier jour demandé ; absent : tout ce que la banque donne. */
   from?: ISODate;
+  /** Pourquoi ce jour-là : la date du solde initial, dix jours avant la dernière opération importée, ou la date que l'utilisateur a donnée. */
+  fromReason?: 'opening' | 'lastImported' | 'asked';
   /** Le jour de la dernière opération importée du compte. */
   lastImported?: ISODate;
 }
@@ -896,10 +900,19 @@ export function bankReadingPlan(store: LedgerStore, ledger: Ledger, today: ISODa
       if (!account.uid) return { ...plan, accountId, skipped: 'notReadable' };
       const lastImported = derniere.get(accountId);
       const depuis = lastImported ? addDays(lastImported, -JOURS_RELUS) : compte.openingDate;
-      const from = depuis === undefined ? undefined : minDate(minDate(depuis, today), since ?? today);
-      return { ...plan, accountId, ...(from ? { from } : {}), ...(lastImported ? { lastImported } : {}) };
+      const auPlusTard = depuis && minDate(depuis, today);
+      const from = auPlusTard && minDate(auPlusTard, since ?? today);
+      const fromReason = from !== auPlusTard ? ('asked' as const) : lastImported ? ('lastImported' as const) : ('opening' as const);
+      return { ...plan, accountId, ...(from ? { from, fromReason } : {}), ...(lastImported ? { lastImported } : {}) };
     }),
   );
+}
+
+/** Depuis quand un compte se lit, et pourquoi : « le 1er septembre 2026, la date de son solde initial ». */
+export function bankFromText({ from, fromReason }: Pick<BankAccountPlan, 'from' | 'fromReason'>): string {
+  if (!from) return 'aussi loin que la banque le donne';
+  const pourquoi = { opening: 'la date de son solde initial', lastImported: `${JOURS_RELUS} jours avant sa dernière opération importée`, asked: 'la date que vous avez donnée' };
+  return `depuis le ${shortDate(from)}, ${pourquoi[fromReason ?? 'opening']}`;
 }
 
 /** Ce que la règle lit d'une opération, tel que le service l'a rendu ; rien d'autre ne se garde. */
@@ -984,9 +997,25 @@ async function toutesLesPages(joindre: Joindre, uid: string, from: ISODate | und
   return out;
 }
 
+/** Le jour d'une lecture, sur cet appareil. */
+export const bankReadingDay = ({ readAt }: Pick<BankReading, 'readAt'>): ISODate => todayISO(new Date(readAt));
+
+/** Garde ce que chaque compte lu a en attente, à la place de ce que sa lecture d'avant avait rendu (#1099) ; rien d'un compte dont le lien a changé pendant l'attente. */
+function garderLAttente(store: LedgerStore, outcomes: readonly BankAccountOutcome[], readOn: ISODate): void {
+  const banks = readBanking(store)?.banks ?? [];
+  const lues = outcomes.flatMap((o) => {
+    if (!('reading' in o)) return [];
+    const { bank, account: { key }, accountId } = o.plan;
+    if (!accountId || banks.find((b) => memeBanque(b, bank))?.links[key] !== accountId) return [];
+    return [{ bank, key, accountId, readOn, operations: bankStatement([o.reading], readOn).pending }];
+  });
+  if (lues.length) remplacerLAttente(store, lues);
+}
+
 /**
  * Lit, l'un après l'autre, les comptes que le plan ne passe pas. Un compte se lit en entier, ou son échec se dit et rien
  * de lui n'est rendu ; les autres le restent. Un accord que le service dit fini se retient, et sa banque ne se relit plus.
+ * Ce qui est en attente se garde à côté du fichier (#1099) ; interrompue, la lecture n'en change rien.
  */
 export async function readBankAccounts(store: LedgerStore, plans: readonly BankAccountPlan[], sending: BankSending = {}): Promise<{ reading: BankReading; outcomes: BankAccountOutcome[] }> {
   const s = exiger(store);
@@ -1029,6 +1058,8 @@ export async function readBankAccounts(store: LedgerStore, plans: readonly BankA
   const sessionsFinies = new Set(s.banks.filter((b) => finies.some((f) => memeBanque(f, b))).map((b) => b.sessionId));
   if (ici?.banks.some((b) => sessionsFinies.has(b.sessionId))) garder(store, { ...ici, banks: ici.banks.map((b) => (sessionsFinies.has(b.sessionId) ? { ...b, ended: true as const } : b)) });
   const readAt = new Date((sending.now ?? Date.now)()).toISOString();
+  sending.signal?.throwIfAborted();
+  garderLAttente(store, outcomes, bankReadingDay({ readAt }));
   return { reading: { format: BANK_READING_FORMAT, version: VERSION_DE_LECTURE, service: 'Enable Banking', readAt, accounts: outcomes.flatMap((o) => ('reading' in o ? [o.reading] : [])) }, outcomes };
 }
 
@@ -1044,8 +1075,9 @@ export interface BankAccountRead {
   };
 }
 
-export function bankAccountRead({ plan, reading }: { plan: BankAccountPlan; reading: BankAccountReading }): BankAccountRead {
-  const statement = bankStatement([reading]);
+/** `readOn` : le jour de la lecture. */
+export function bankAccountRead({ plan, reading }: { plan: BankAccountPlan; reading: BankAccountReading }, readOn?: ISODate): BankAccountRead {
+  const statement = bankStatement([reading], readOn);
   if (!reading.shortened) return { statement };
   const firstDay = statement.lecture.rows.map((r) => r.date).sort()[0];
   const { lastImported } = plan;
@@ -1074,15 +1106,37 @@ function centimesLus(v: unknown): Cents | undefined {
 /** Une valeur illisible, comme elle se cite. */
 const cite = (v: unknown): string => `« ${(typeof v === 'string' ? v : (JSON.stringify(v) ?? '')).slice(0, 60)} »`;
 
-export type BankRow = { row: ParsedRow } | { error: string } | { notBooked: true };
+/**
+ * Ce qu'une opération de la banque devient (#1099). Comptabilisée : une ligne de relevé (`row`), ou une ligne illisible, avec sa
+ * raison (`error`). Annoncée : une opération en attente (`pending`). Tout le reste est laissé de côté, avec sa raison (`leftAside`).
+ */
+export type BankRow = { row: ParsedRow } | { error: string } | { pending: PendingOperation } | { leftAside: string };
 
-/** Ce qu'une opération de la banque devient : une ligne de relevé ; une ligne illisible, avec sa raison ; ou rien, tant qu'elle n'est pas comptabilisée. */
-export function bankRow(t: BankTransaction, line: number, accountKey: string): BankRow {
-  if (t.status !== 'BOOK') return { notBooked: true };
+/** Les statuts d'une opération que la banque annonce sans l'avoir comptabilisée. */
+const ANNONCEES: readonly unknown[] = ['PDNG', 'OTHR', 'HOLD', 'SCHD'];
+
+/** Pourquoi une opération d'un autre statut est laissée de côté. */
+function autreStatut(status: unknown): string {
+  if (status === 'CNCL') return 'Annulée par la banque.';
+  if (status === 'RJCT') return 'Refusée par la banque.';
+  return donne(status) === undefined ? 'Statut absent.' : `Statut inconnu : ${cite(status)}`;
+}
+
+/** Ce que devient une opération ; `readOn`, le jour de la lecture, date celle qui est en attente sans date lisible. */
+export function bankRow(t: BankTransaction, line: number, accountKey: string, readOn: ISODate = todayISO()): BankRow {
+  if (t.status === 'BOOK') return ligneLue(t, line, accountKey);
+  if (!ANNONCEES.includes(t.status)) return { leftAside: autreStatut(t.status) };
+  const lu = ligneLue(t, line, accountKey, readOn);
+  if ('error' in lu) return { leftAside: lu.error };
+  const { date, valueDate, label, fullLabel, amount } = lu.row;
+  return { pending: { date, ...(valueDate ? { postingDate: valueDate } : {}), label, ...(fullLabel ? { details: fullLabel } : {}), amount } };
+}
+
+/** La règle, sans le statut ; `sansDate` : le jour d'une opération dont la date ne se lit pas, sans quoi elle est illisible. */
+function ligneLue(t: BankTransaction, line: number, accountKey: string, sansDate?: ISODate): { row: ParsedRow } | { error: string } {
   const retenue = donne(t.transaction_date, t.booking_date, t.value_date);
-  if (retenue === undefined) return { error: 'Date absente.' };
-  const date = jourLu(retenue);
-  if (!date) return { error: `Date illisible : ${cite(retenue)}` };
+  const date = jourLu(retenue) ?? sansDate;
+  if (!date) return { error: retenue === undefined ? 'Date absente.' : `Date illisible : ${cite(retenue)}` };
   const brut = t.transaction_amount?.amount;
   const cents = centimesLus(brut);
   if (cents === undefined) return { error: donne(brut) === undefined ? 'Montant absent.' : `Montant illisible : ${cite(brut)}` };
@@ -1113,23 +1167,27 @@ export function bankRow(t: BankTransaction, line: number, accountKey: string): B
 export interface BankStatement {
   lecture: OfxLecture;
   accounts: BankAccountReading[];
-  /** Les opérations que la banque n'a pas encore comptabilisées, écartées. */
-  notBooked: number;
+  /** Les opérations que la banque annonce, et qu'elle n'a pas encore comptabilisées : elles ne s'importent pas. */
+  pending: PendingOperation[];
+  /** Pourquoi chaque opération laissée de côté l'est : ni importable, ni en attente. */
+  leftAside: string[];
 }
 
-/** Une lecture en opérations : `line` est le rang de l'opération dans la lecture, à partir de 1. */
-export function bankStatement(accounts: BankAccountReading[]): BankStatement {
+/** Une lecture en opérations : `line` est le rang de l'opération dans la lecture, à partir de 1. `readOn` : le jour de la lecture. */
+export function bankStatement(accounts: BankAccountReading[], readOn?: ISODate): BankStatement {
   const lecture: OfxLecture = { comptes: [], rows: [], errors: [] };
   let line = 0;
-  let notBooked = 0;
+  const pending: PendingOperation[] = [];
+  const leftAside: string[] = [];
   for (const a of accounts) {
     const devise = deviseDuCompte(a.currency);
     const compte: OfxCompte = { numero: a.key, devise, euro: devise === 'EUR', carte: !!a.card, operations: 0 };
     if (!lecture.comptes.some((c) => c.numero === a.key)) lecture.comptes.push(compte);
     for (const t of a.transactions) {
       line++;
-      const r = bankRow(t, line, a.key);
-      if ('notBooked' in r) notBooked++;
+      const r = bankRow(t, line, a.key, readOn);
+      if ('pending' in r) pending.push(r.pending);
+      else if ('leftAside' in r) leftAside.push(r.leftAside);
       else if ('error' in r) lecture.errors.push({ line, message: r.error });
       else {
         compte.operations++;
@@ -1137,7 +1195,35 @@ export function bankStatement(accounts: BankAccountReading[]): BankStatement {
       }
     }
   }
-  return { lecture, accounts, notBooked };
+  return { lecture, accounts, pending, leftAside };
+}
+
+const combien = (n: number, une: string, plusieurs: string): string => (n === 1 ? `Une opération ${une}` : `${n} opérations ${plusieurs}`);
+
+/** Combien sont en attente, et ce qu'elles deviennent ; vide s'il n'y en a pas. */
+export function bankPendingText(n: number): string {
+  if (!n) return '';
+  return `${combien(n, 'est en attente à la banque. Elle compte', 'sont en attente à la banque. Elles comptent')} dans le solde prévu, sauf si elle${n === 1 ? ' y est déjà prévue ou déjà là. Elle s’importera' : 's y sont déjà prévues ou déjà là. Elles s’importeront'} une fois comptabilisée${n === 1 ? '' : 's'}.`;
+}
+
+/** Le chiffre de leur liste (D110) : leur nombre, et un total par sens. */
+export const bankPendingFigure = (pending: readonly PendingOperation[]): ListFigure => listFigure(pending.length, signedTotals(pending.map((o) => o.amount), 'income', 'expense'));
+
+/** Combien sont laissées de côté, et pourquoi, chaque raison une fois ; vide s'il n'y en a pas. */
+export function bankLeftAsideText(leftAside: readonly string[]): string {
+  if (!leftAside.length) return '';
+  const raisons = [...new Set(leftAside)].map((r) => {
+    const n = leftAside.filter((x) => x === r).length;
+    return `${r.replace(/\.$/, '')}${leftAside.length > 1 ? ` (${n})` : ''}`;
+  });
+  return `${combien(leftAside.length, 'est laissée', 'sont laissées')} de côté : ${raisons.join(' ; ')}.`;
+}
+
+/** Ce que dit un aperçu où il n'y a rien à importer. */
+export function bankNothingToImportText({ pending, leftAside }: Pick<BankStatement, 'pending' | 'leftAside'>): string {
+  if (!pending.length && !leftAside.length) return 'Rien de nouveau : tout ce que la banque a donné est déjà là. Rien n’est écrit.';
+  const dits = [[pending.length, 'en attente'], [leftAside.length, 'de côté']] as const;
+  return `Il n’y a rien à importer pour l’instant : de ce que la banque a donné, ${dits.flatMap(([n, ou]) => (n ? [`${n} ${n === 1 ? 'opération est' : 'opérations sont'} ${ou}`] : [])).join(' et ')}. Rien n’est écrit.`;
 }
 
 /** Lit le fichier d'une lecture de la banque ; `undefined` si c'en est un autre. Refuse (`ReleveRefuse`) celui qui ne se lit pas en entier. */
@@ -1153,7 +1239,8 @@ export function readBankFile(octets: Uint8Array): BankStatement | undefined {
   if (typeof lu?.version === 'number' && lu.version > VERSION_DE_LECTURE) throw new ReleveRefuse('Cette lecture de la banque vient d’une version plus récente de Tirelire : mettez Tirelire à jour, ou relisez la banque.');
   const bien = lu?.version === VERSION_DE_LECTURE && Array.isArray(lu.accounts) && lu.accounts.every((a) => objet(a) && typeof a.key === 'string' && a.key && typeof a.name === 'string' && (a.currency === undefined || typeof a.currency === 'string') && Array.isArray(a.transactions) && a.transactions.every(objet));
   if (!bien) throw new ReleveRefuse(RELEVE_ILLISIBLE);
-  return bankStatement(lu!.accounts!);
+  const readOn = typeof lu!.readAt === 'string' && !Number.isNaN(Date.parse(lu!.readAt)) ? bankReadingDay({ readAt: lu!.readAt }) : undefined;
+  return bankStatement(lu!.accounts!, readOn);
 }
 
 /** Le compte de Tirelire de chaque compte d'une lecture : son lien, sinon, hors une carte, celui qui porte son numéro (D18), sinon aucun. Rien ne se mémorise sur un compte. */
@@ -1194,6 +1281,7 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
   if (bank === 'all') {
     couperLOuverture(store);
     clearBankLog(store);
+    store.setLocal(CLE_ATTENTE, undefined);
   }
   for (const b of visees) oublierLaBanque(store, b);
   const ici = readBanking(store);

@@ -5,7 +5,7 @@
  * l'accord, la lecture et la règle, et décide de ce qui se lit à l'ouverture.
  */
 import {
-  acceptBankOpening, BankFailure, bankAccountRead, bankLogText, bankOpeningPlan, bankOpeningView, bankReadingPlan, bankReadingState, bankReturnServed, bankStatement, dismissBankArrivals, importBankOpening, listBanks, markBankReturnServed, messageEchecImport, noteBankImported, noteBankOpeningFailure, noteBankReading, noteBankReadingStart, openBankSession, readBankAccounts, readBanking,
+  acceptBankOpening, BankFailure, bankAccountRead, bankLogText, bankOpeningPlan, bankOpeningView, bankReadingDay, bankReadingPlan, bankReadingState, bankReturnServed, bankStatement, dismissBankArrivals, importBankOpening, listBanks, markBankReturnServed, messageEchecImport, noteBankImported, noteBankOpeningFailure, noteBankReading, noteBankReadingStart, openBankSession, readBankAccounts, readBanking,
   readBankReturn, removeBank, requestBankAccess, stopBankOpening, todayISO,
   type Bank, type BankAccountPlan, type BankAccountRead, type BankName, type BankOpeningView, type BankReadingState, type BankSending, type BankSettings, type BankStatement, type ISODate, type Ledger, type LedgerStore, type ListedBank, type Operation, type Patch,
 } from '@tirelire/core';
@@ -75,9 +75,18 @@ export class LaBanque {
   journal: string = $derived.by(() => (isNative && this.reglage ? bankLogText(this.#page.store) : ''));
   /** La banque dont un autre écran demande de montrer les comptes ; l'écran de la banque la prend. */
   aMontrer: BankName | undefined;
+  /** Ce qu'un aperçu demande de déplier à l'écran où il mène (#1099) : le choix de la date, ou le journal ; cet écran le prend. */
+  aDeplier: 'date' | 'journal' | undefined;
 
   constructor(page: Page) {
     this.#page = page;
+  }
+
+  /** Ce que l'écran qui s'affiche doit déplier, une seule fois. */
+  prendreADeplier(quoi: 'date' | 'journal'): boolean {
+    if (this.aDeplier !== quoi) return false;
+    this.aDeplier = undefined;
+    return true;
   }
 
   relire(): void {
@@ -122,7 +131,7 @@ export class LaBanque {
     this.reglage = undefined;
     this.retour = undefined;
     this.aImporter = undefined;
-    this.aMontrer = undefined;
+    this.aMontrer = this.aDeplier = undefined;
   }
 
   /** « Tout effacer » : une adresse reçue et celles qui ont servi s'en vont aussi. */
@@ -252,8 +261,8 @@ export class LaBanque {
       // Un accord que le service dit fini vient d'être retenu.
       await this.#page.garderLaBanque();
       return {
-        statement: bankStatement(reading.accounts),
-        lus: outcomes.flatMap((o) => ('reading' in o ? [{ plan: o.plan, ...bankAccountRead(o) }] : [])),
+        statement: bankStatement(reading.accounts, bankReadingDay(reading)),
+        lus: outcomes.flatMap((o) => ('reading' in o ? [{ plan: o.plan, ...bankAccountRead(o, bankReadingDay(reading)) }] : [])),
         manques: outcomes.flatMap((o) => ('failure' in o ? [o] : [])),
         passes: plans.filter((p) => p.skipped),
       };

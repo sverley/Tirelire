@@ -246,6 +246,13 @@ seule fois, la série reprenant ensuite ses dates et son montant : il ne la coup
 importée de son compte, est **arrêtée** ; elle ne se propose pas comme un flux en cours, et le flux
 qu'elle donne est clos (D95).
 
+## Opération en attente
+
+Ce que la banque annonce sans l'avoir comptabilisé, tel que la dernière lecture l'a rendu (D109, #1099). Ce n'est pas une opération du
+grand livre : elle ne s'importe, ne se classe ni ne se synchronise, et ne compte que dans le **solde prévu** de son compte, sept jours au
+plus, sur l'appareil qui a lu, tant que rien n'y compte déjà pour elle (D88). À ne pas confondre avec une opération **prévue**,
+qu'un flux produit, ni avec une opération importée **en attente de tri**.
+
 ## Opérations semblables
 
 Des opérations d'un même groupe du groupement des séries : même compte, même sens, même contrepartie et même motif de
@@ -308,7 +315,8 @@ solde saisi.
 ## Solde prévu
 
 Le solde d'un compte ou d'une tirelire à une date : le solde réel à la date de lecture, plus les
-opérations saisies à une date future et les opérations prévues qui comptent jusque-là (D88).
+opérations saisies à une date future, les opérations prévues et, pour un compte, les **opérations en attente** qui comptent
+jusque-là (D88).
 
 ## Manque
 
@@ -355,7 +363,8 @@ appareil de confiance dit oui (D100). La **clé** ne part qu'alors. Dans l'appli
 ## Lire la banque
 
 Demander à Enable Banking, sur un geste, ou à l'ouverture de l'APK si l'utilisateur l'a accepté, les opérations comptabilisées des
-comptes que l'utilisateur a rattachés ; elles s'importent ensuite comme un relevé (D109). L'**accord** que l'utilisateur donne à sa
+comptes que l'utilisateur a rattachés ; elles s'importent ensuite comme un relevé (D109). Celles qui ne le sont pas encore ne
+s'importent pas : ce sont des **opérations en attente**. L'**accord** que l'utilisateur donne à sa
 banque, sur la page de celle-ci, l'ouvre pour un temps. À ne pas confondre avec **synchroniser**, qui relie les appareils d'un jeu de données (I8).
 
 ## Radier

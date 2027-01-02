@@ -4,10 +4,10 @@
   par `app.banque.aImporter` ; rien ne s'écrit ici.
 -->
 <script lang="ts">
-  import { onDestroy } from 'svelte';
-  import { bankSkippedText, type BankAccountPlan, type BankName } from '@tirelire/core';
+  import { onDestroy, onMount } from 'svelte';
+  import { bankFromText, bankSkippedText, type BankAccountPlan, type BankName } from '@tirelire/core';
   import { app } from './state.svelte';
-  import { shortDate } from './format';
+  import { montrerLaCible } from './actions';
   import CeQueLaBanqueADonne from './CeQueLaBanqueADonne.svelte';
   import { direLEchec, type LectureDeLaBanque } from './banque.svelte';
 
@@ -46,6 +46,9 @@
       erreur = direLEchec(err, 'Lecture arrêtée : rien n’est importé.');
     }
   }
+  /** « Remonter plus loin », depuis l'aperçu (#1099) : la date à choisir est dépliée et à l'écran. Rien ne se lit. */
+  let remonter = $state(app.banque.prendreADeplier('date'));
+  onMount(() => void (remonter && montrerLaCible('data-remonter', '', 'input')));
   onDestroy(() => app.banque.enCours === 'lecture' && app.banque.interrompre());
 </script>
 
@@ -63,7 +66,7 @@
       </div>
     {/if}
     {#each aLire as p (p.bank.name + p.account.key)}
-      <div class="row"><div class="label">{nomDuCompte(p.accountId)}<span class="sub">{p.bank.name} · {p.account.name} · {p.from ? `depuis le ${shortDate(p.from)}` : 'tout ce que la banque donne'}</span></div>
+      <div class="row"><div class="label">{nomDuCompte(p.accountId)}<span class="sub">{p.bank.name} · {p.account.name} · {bankFromText(p)}</span></div>
         {#if aLire.length > 1}<button class="btn small" onclick={() => lire(p)} disabled={!!app.banque.enCours} aria-label={`Lire ce compte : ${nomDuCompte(p.accountId)}`}>Lire ce compte</button>{/if}
       </div>
     {/each}
@@ -71,7 +74,7 @@
       <div class="row"><div class="label">{p.bank.name} · {p.account.name}<span class="sub">{bankSkippedText(p.skipped!, p.account)}</span></div></div>
     {/each}
     {#if aLire.length}
-      <details>
+      <details data-remonter="" bind:open={remonter}>
         <summary class="small">Remonter plus loin, pour combler un trou</summary>
         <label class="f">Lire depuis le <input type="date" bind:value={depuis} /></label>
         <p class="small muted">Une date plus récente que celle qui est dite ci-dessus ne change rien.</p>
