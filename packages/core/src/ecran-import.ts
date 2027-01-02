@@ -17,6 +17,7 @@ import {
   type ImportAccounts,
   type MainAccountQuestion,
 } from './comptes-du-fichier.js';
+import { fileCategories, hasUnvalidatedCategory } from './categories-du-fichier.js';
 import { classerDapresFichier, fichierClasse, seulDeCeNom, type BilanClassement, type LigneClassante } from './classement-fichier.js';
 import { chargerTables } from '#tables-classeur';
 import { decodeBytes, lireCsv, type LignesLues } from './csv.js';
@@ -37,9 +38,10 @@ import {
 } from './importer.js';
 import { resumeCopy } from './copies.js';
 import { applyPatchToLedger, emptyPatch, proposeInternalTransfers, runPipeline, type Patch, type PipelineReport } from './matching.js';
-import { alive, distinctPair, isLocked, type Account, type DistinctPair, type ISODate, type Id, type Ledger, type Operation } from './model.js';
+import { alive, distinctPair, isLocked, sourceCategoryText, type Account, type Category, type DistinctPair, type ISODate, type Id, type Ledger, type Operation } from './model.js';
 import { pairsAnsweredByImport } from './paires.js';
 import { lireOctetsOfx, prepareOfxImport, type OfxLecture } from './ofx.js';
+import { liveSubOperations } from './suboperations.js';
 import { transferDoubts } from './retours-virement.js';
 import type { LedgerStore } from './store.js';
 
@@ -389,6 +391,8 @@ export function preparerReleve(ledger: Ledger, lu: ReleveLu): { ok: true; prep: 
     prep = prepareImport(ledger, lu.parsed.rows, p);
   }
   prep.accounts = accounts;
+  const categories = fileCategories(ledger, 'ofx' in lu ? lu.ofx.rows : lu.parsed.rows, prep.candidates.filter(aImporter).map((c) => c.row));
+  if (categories) prep.categories = categories;
   const decisions: Record<number, boolean> = {};
   for (const c of prep.candidates) if (c.probable) decisions[c.row.line] = !!c.recognized;
   return { ok: true, prep, decisions };
@@ -461,6 +465,8 @@ export interface EcritureImport {
   /** Parmi eux, ceux qu'il crée, et le compte principal désigné. */
   createdAccounts?: Account[];
   mainAccount?: Account;
+  /** Les catégories que l'import crée (#1097) ; absent, la case est décochée ou rien n'est à créer. */
+  createdCategories?: Category[];
   operations: Operation[];
   /** Les lignes « même opération » : chaque opération importée, et l'opération déjà là qu'elle rapproche (#577). */
   resumptions: Array<{ operationId: Id; resumedOperationId: Id }>;
@@ -482,12 +488,13 @@ export interface EcritureImport {
  * correspondance, aucun pour un OFX ; les numéros mémorisés sur leurs comptes, là où la case est
  * cochée et le compte n'a pas exactement ce numéro ; les opérations ; la période de l'enchaînement.
  * `classer` : la case « Classer d'après le fichier », sans effet quand le profil ne désigne aucune
- * colonne de classement (`fichierClasse`), ni pour un OFX. `openDoubts` : aucun doublon probable ne reçoit de réponse,
+ * colonne de classement (`fichierClasse`), ni pour un OFX. `createCategories` : la case « Créer les catégories du
+ * fichier » (#1097), d'office quand elle est absente. `openDoubts` : aucun doublon probable ne reçoit de réponse,
  * quoi que disent les cases (#1011) ; que deux lignes du relevé sont deux opérations reste écrit.
  */
 export function ecritureImport(
   ledger: Ledger,
-  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean>; classer?: boolean; openDoubts?: boolean },
+  d: { prep: ImportPreparation; decisions: Record<number, boolean>; profile?: ImportProfile; comptes: Record<string, string>; remember: Record<string, boolean>; classer?: boolean; createCategories?: boolean; openDoubts?: boolean },
 ): EcritureImport {
   const decisions = d.openDoubts ? {} : d.decisions;
   const operations = apercuImport(d.prep, decisions).operations;
@@ -514,7 +521,8 @@ export function ecritureImport(
   const from = dates[0] ?? todayISO();
   const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
   const classement = d.classer && fichierClasse(d.profile) ? d.prep.candidates.filter(aImporter).map((c) => ({ operationId: c.operation.id, row: c.row })) : undefined;
-  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, ...(lus?.created.length ? { createdAccounts: lus.created } : {}), ...(lus?.main ? { mainAccount: lus.main } : {}), operations, resumptions, distinctPairs, statementIds, ...(d.openDoubts ? { openDoubts: true as const } : {}), from, to, ...(classement ? { classement } : {}) };
+  const categories = d.prep.categories && (d.createCategories ?? d.prep.categories.byDefault) ? d.prep.categories.created : undefined;
+  return { ...(categories ? { createdCategories: categories } : {}), ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, ...(lus?.created.length ? { createdAccounts: lus.created } : {}), ...(lus?.main ? { mainAccount: lus.main } : {}), operations, resumptions, distinctPairs, statementIds, ...(d.openDoubts ? { openDoubts: true as const } : {}), from, to, ...(classement ? { classement } : {}) };
 }
 
 /** Le bilan de « Import terminé ». */
@@ -526,12 +534,16 @@ export type BilanImport = PipelineReport & {
   createdAccounts?: Account[];
   /** Le compte principal, tel que le fichier l'a renseigné ; absent, il ne l'a pas désigné. */
   mainAccount?: Account;
+  /** Les catégories créées (#1097) ; absent, l'import n'en a créé aucune. */
+  createdCategories?: Category[];
+  /** Les opérations importées dont la catégorie du fichier reste à valider ; absent quand le fichier n'en donne aucune. */
+  toValidate?: number;
   /** Ce que le relevé a classé, et ce qu'il n'a pas classé ; absent quand la case est décochée (#487). */
   classement?: BilanClassement;
 };
 
 /**
- * Écrit l'import sur le magasin — le profil, les numéros mémorisés, les opérations —, puis l'enchaînement
+ * Écrit l'import sur le magasin — les comptes, les catégories créées, le profil, les numéros mémorisés, les opérations —, puis l'enchaînement
  * automatique sur sa période (D12, D33), qui ne rapproche d'office d'aucun flux une opération qui rapproche
  * déjà une opération là d'une autre source (#577) : virements internes appariés, virements vers des tirelires
  * reconnus, flux prévus rapprochés d'office, automatismes. Case cochée, le relevé classe ensuite les
@@ -560,6 +572,7 @@ export function ecrireImport(
     });
   return store.toutOuRien(() => {
     for (const a of e.accounts) store.upsert('accounts', a);
+    for (const c of e.createdCategories ?? []) store.upsert('categories', c);
     if (e.importProfile) store.upsert('importProfiles', e.importProfile);
     const importees = new Map(e.operations.map((o) => [o.id, o]));
     const rapprochent = new Set(e.resumptions.map((r) => r.operationId));
@@ -589,8 +602,15 @@ export function ecrireImport(
       resumed: rapprochent.size,
       ...(e.createdAccounts ? { createdAccounts: e.createdAccounts } : {}),
       ...(e.mainAccount ? { mainAccount: e.mainAccount } : {}),
+      ...(e.createdCategories ? { createdCategories: e.createdCategories } : {}),
     };
-    if (!e.classement) return { ...r, ...nombres };
+    /** Ce qui reste à valider de ce que le fichier dit de ses opérations, tout l'import passé. */
+    const aValider = (): Pick<BilanImport, 'toValidate'> => {
+      if (!e.operations.some(sourceCategoryText)) return {};
+      const ventilees = new Set(liveSubOperations(l.subOperations).map((s) => s.operationId));
+      return { toValidate: alive(l.operations).filter((o) => importees.has(o.id) && hasUnvalidatedCategory(o, ventilees)).length };
+    };
+    if (!e.classement) return { ...r, ...nombres, ...aValider() };
     const c = classerDapresFichier(l, e.classement);
     suivre(c.patch);
     // Ce qui reste à confirmer après l'import : le relevé vient de lever une part des doutes.
@@ -601,6 +621,7 @@ export function ecrireImport(
       transferAccountProposals: transferDoubts(l).length,
       proposals: r.proposals.filter((p) => !verrouillees.has(p.operationId)),
       ...nombres,
+      ...aValider(),
       classement: c.bilan,
     };
   });

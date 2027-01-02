@@ -165,6 +165,11 @@ la casse, des accents ni des blancs autour, et du numéro trop court quand le fi
 d'un même nom font deux comptes. Renommé, il garde cette identité, et le fichier suivant le reconnaît
 par elle ; supprimé, il ne se recrée pas d'office, et revit si l'utilisateur le choisit.
 
+Amendé le 2 janvier 2027 (#1097) : une catégorie créée d'un fichier a de même une identité calculée, de la catégorie et de
+la sous-catégorie que le fichier donne, sans tenir compte de la casse, des accents ni des blancs autour. Deux appareils qui
+importent le même fichier, chacun de son côté, ont chaque catégorie une fois (I8). Renommée, elle garde cette identité, et le
+fichier suivant la reconnaît par elle ; supprimée, elle ne revient pas.
+
 ### D10 · Ventilation : lignes catégorie + tirelire
 
 Une opération est ventilée en une ou plusieurs lignes (des sous-opérations, `SubOperation`, D88),
@@ -2564,6 +2569,12 @@ Ce que cela ne couvre pas encore : deux instances qui créent chacune « Santé 
 synchroniser gardent les deux, puisque la synchronisation fusionne les lignes par identifiant (D58) ;
 un fichier fabriqué dehors peut aussi en porter deux, que son ouverture ne refuse pas.
 
+Amendé le 2 janvier 2027 (#1097) : les catégories qu'un import crée (D102) tiennent la règle. Un fichier peut nommer deux
+sous-catégories du même nom sous deux catégories de même nature, « Santé / Divers » et « Loisirs / Divers » : la première du
+fichier garde le sien, les suivantes se nomment « Divers (Loisirs) ». Il en va de même quand une catégorie déjà là, ou une
+catégorie de premier niveau du même fichier, porte ce nom. L'identité d'une catégorie créée d'un fichier se calcule (D09) : pour
+elles, deux instances qui importent le même fichier avant de se synchroniser n'en gardent qu'une.
+
 ### D85 · L'outil parle français et vouvoie
 
 L'outil parle français à l'utilisateur et le vouvoie, partout où il s'adresse à lui : écrans,
@@ -4011,6 +4022,25 @@ accents ni blancs autour (D61). Entre catégories homonymes, celle de la nature 
 son nom, elle vaut quelle que soit sa nature. Une même reconnaissance sert la case et la proposition. Un
 nom qu'aucun élément ne porte, ou que rien ne départage, est inconnu : il se liste ou reste affiché, et
 rien ne se crée.
+
+Amendé le 2 janvier 2027 (#1097 ; porteur : « que les classifications (etiquettes et categories/sous-catégories) soient
+importées aussi memes si elles doivent restées "Non validé" sur chaque opération importées tant que notre appli ne les a pas
+catégorisé elle-meme ») : les catégories et sous-catégories du fichier se créent à l'import, sur une case à part. Créer une
+catégorie n'est pas classer l'opération : le principe de cette décision tient.
+
+- *La reconnaissance* lit le couple, la catégorie et la sous-catégorie du fichier, et sert la case, la proposition d'une
+  opération, celle d'un groupe et ce qui reste à créer. Dans l'ordre : la sous-catégorie, sous la catégorie du fichier, ou nommée
+  « sous-catégorie (catégorie) » (D61) ; la catégorie que désigne le seul nom de la sous-catégorie, sauf si elle est
+  rangée sous une autre alors que celle du fichier est ici ; celle qui a été créée de ce couple, renommée depuis (D09) ;
+  enfin la catégorie du fichier.
+- *La case « Créer les catégories du fichier »* se montre quand des lignes à importer en nomment que l'application n'a pas. Elle
+  est cochée d'office quand l'application n'a aucune catégorie, décochée sinon.
+- *Ce qui se crée* : chaque catégorie, puis chaque sous-catégorie, rangée sous celle que le fichier nomme ; une
+  sous-catégorie sans catégorie, au premier niveau. La nature est dépense si la somme des lignes du fichier qui portent
+  la catégorie est négative ou nulle, revenu sinon ; une sous-catégorie prend celle de sa catégorie. Aucune n'a de tirelire (D32).
+  Supprimée, elle ne revient pas au fichier suivant, ni ce qui se rangerait sous elle.
+- *Rien n'est validé par là.* L'opération reste non traitée et sans ventilation ; sa ligne montre le couple suivi de « non
+  validée » jusqu'à ce qu'elle soit classée. Une sous-catégorie inconnue se liste, même quand sa catégorie classe l'opération.
 
 **La case « Classer d'après le fichier »** se coche à chaque import ; rien ne la mémorise.
 

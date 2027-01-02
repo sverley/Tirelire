@@ -2,20 +2,21 @@
  * « Classer d'après le fichier » (#487, D102) : ce qu'un relevé dit de ses opérations — catégorie,
  * tirelire, compte de contrepartie — classe celles que l'enchaînement de l'import n'a pas classées. La
  * chaîne l'emporte : ce qu'elle a posé ne se défait pas, et ce que le relevé dit autrement se liste. Les
- * noms sont ceux de l'application ; un nom inconnu se liste, et rien ne se crée.
+ * noms sont ceux de l'application ; un nom inconnu se liste. Ce qui se crée l'est avant, sur une autre case (#1097).
  */
+import { coupleReader } from './categories-du-fichier.js';
 import { categoryTirelire } from './ecran-operations.js';
 import { transferRepartitions } from './virement-partage.js';
 import { partKey } from './ids.js';
 import { matchAccountByNumber, type ImportProfile, type ParsedRow } from './importer.js';
 import { emptyPatch, pairDesignatedTransfers, type Patch } from './matching.js';
-import { alive, foldName, isLocked, recognizedCategory, shownLabel, type Cents, type Id, type ISODate, type Ledger, type Operation, type SubOperation } from './model.js';
+import { alive, foldName, isLocked, shownLabel, sourceCategoryText, type Cents, type Id, type ISODate, type Ledger, type Operation, type SubOperation } from './model.js';
 import { countedLines, liveSubOperations } from './suboperations.js';
 
 /** Une opération importée, et la ligne du relevé qui l'a donnée. */
 export interface LigneClassante {
   operationId: Id;
-  row: Pick<ParsedRow, 'suggestedCategory' | 'tirelire' | 'transferAccount'>;
+  row: Pick<ParsedRow, 'suggestedCategory' | 'suggestedSubcategory' | 'tirelire' | 'transferAccount'>;
 }
 
 /** Ce que devait désigner un nom que l'application n'a pas. */
@@ -49,10 +50,10 @@ export interface BilanClassement {
   disagreements: Desaccord[];
 }
 
-/** Le profil désigne-t-il de quoi classer : catégorie, tirelire ou compte de contrepartie ? Sinon, ou pour un OFX, la case ne se montre pas. */
+/** Le profil désigne-t-il de quoi classer : catégorie, sous-catégorie, tirelire ou compte de contrepartie ? Sinon, ou pour un OFX, la case ne se montre pas. */
 export function fichierClasse(profile: Pick<ImportProfile, 'columns'> | undefined): boolean {
   const c = profile?.columns;
-  return !!(c?.category || c?.tirelire || c?.transferAccount);
+  return !!(c?.category || c?.subCategory || c?.tirelire || c?.transferAccount);
 }
 
 /** Le seul élément vivant de ce nom ; `undefined` si aucun ou plusieurs le portent. */
@@ -76,6 +77,7 @@ export function classerDapresFichier(ledger: Ledger, lignes: LigneClassante[]): 
   for (const s of liveSubOperations(ledger.subOperations)) parts.set(s.operationId, [...(parts.get(s.operationId) ?? []), s]);
 
   const repartitions = transferRepartitions(ledger);
+  const reconnaitre = coupleReader(ledger.categories);
 
   const inconnus = new Map<string, NomInconnu>();
   const inconnu = (kind: GenreDeNom, name: string) => {
@@ -87,12 +89,15 @@ export function classerDapresFichier(ledger: Ledger, lignes: LigneClassante[]): 
 
   /** La ventilation que pose le relevé, ou `undefined` : elle ne dit rien, dit un nom inconnu, ou la chaîne l'emporte. */
   const ventiler = (op: Operation, row: LigneClassante['row']): SubOperation | undefined => {
-    const category = row.suggestedCategory ? recognizedCategory(ledger.categories, row.suggestedCategory, op.amount) : undefined;
+    const couple = sourceCategoryText(row);
+    const lu = couple ? reconnaitre(row, op.amount) : undefined;
+    const category = lu?.category;
     const tirelire = row.tirelire ? seulDeCeNom(tirelires, row.tirelire) : undefined;
-    if (row.suggestedCategory && !category) inconnu('category', row.suggestedCategory);
+    // Une sous-catégorie inconnue se liste, même quand sa catégorie classe l'opération : rien d'autre ne dirait qu'elle se perd.
+    if (couple && !lu?.whole) inconnu('category', couple);
     if (row.tirelire && !tirelire) inconnu('tirelire', row.tirelire);
-    if (!row.suggestedCategory && !row.tirelire) return undefined;
-    if ((row.suggestedCategory && !category) || (row.tirelire && !tirelire)) return undefined;
+    if (!couple && !row.tirelire) return undefined;
+    if ((couple && !category) || (row.tirelire && !tirelire)) return undefined;
     const subs = parts.get(op.id) ?? [];
     // Sans colonne tirelire, celle que la catégorie propose (D32) ; avec elle, une cellule vide n'en nomme aucune.
     // Une proposition ne remplace pas la répartition que porte déjà l'autre ligne du virement (#857).

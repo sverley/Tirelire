@@ -7,6 +7,7 @@ import { alive, sourceCategoryText, shownLabel, type Cents, type Id, type ISODat
 import { operationListOrder } from './alertes.js';
 import { counterpartGroups } from './flux-depuis-operations.js';
 import { decidedCategories, partsByOperation, type AutomationProposalOperation } from './automatismes-proposes.js';
+import { coupleReader } from './categories-du-fichier.js';
 import { lectureUnie } from './copies.js';
 import { actAndKeep, gatheringAutomation, PROPOSAL_CHANGED, shownAction, type AppliedAction, type GroupAutomation } from './operations-designees.js';
 import { categoryTirelire, sourceCategoryProposal, writeEcriture, type Refused } from './ecran-operations.js';
@@ -34,7 +35,7 @@ export interface SimilarOperations {
 /**
  * La catégorie la plus probable (#992, D99, D102), que rien n'écrit sans le geste de l'utilisateur (I10) : celle
  * que portent le plus d'opérations du groupe classées à la main (`classified`, `count` d'entre elles), à défaut
- * celle que nomme la banque (`bank`) ; avec la tirelire qu'elle propose (D32).
+ * celle que nomme la source, banque ou autre (`bank`) ; avec la tirelire qu'elle propose (D32).
  */
 export type ProposedCategory = { categoryId: Id; name: string; tirelireId?: Id } & ({ from: 'classified'; count: number } | { from: 'bank' });
 
@@ -98,8 +99,9 @@ function categoryProposals(ledger: Ledger) {
     const tirelireId = categoryTirelire(ledger, categoryId);
     return { categoryId, name: living.get(categoryId)!.name, ...(tirelireId ? { tirelireId } : {}), from: 'classified', count };
   };
+  const recognize = coupleReader(ledger.categories);
   const bank = (o: Operation): ProposedCategory | null => {
-    const p = sourceCategoryProposal(ledger, o, allocated);
+    const p = sourceCategoryProposal(ledger, o, allocated, recognize);
     return p ? { ...p, from: 'bank' } : null;
   };
   return {
