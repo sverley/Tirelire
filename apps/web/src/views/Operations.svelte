@@ -84,6 +84,7 @@
     categoryTirelire,
     readProposedCategory,
     hasUnvalidatedCategory,
+    sourceMarksReader,
     unvalidatedCategoryText,
     saveDivision,
     resetOperation,
@@ -235,6 +236,8 @@
     }
     return m;
   });
+  /** Les étiquettes et le numéro de chèque que la source donne de chacune (#1098). */
+  const marques = $derived(sourceMarksReader(app.ledger));
   /** L'opération qui reprend chacune, quand une autre la reprend (D88) : elle ne compte plus. */
   const resumers = $derived.by(() => {
     const m = new Map<string, Operation>();
@@ -1973,6 +1976,7 @@
     <!-- Une correction, un lissage : la ligne dit ce qu'ils sont (#472, points 4 et 5), le même texte qu'à la Saisie. -->
     {@const lue = entryReading(app.ledger, op)}
     {@const props = proposals.get(op.id) ?? []}
+    {@const donne = marques(op)}
     <div class="row" class:selectionnee={selected.has(op.id)} class:du-groupe={entree.duGroupe} style="flex-wrap:wrap" data-operation={op.id} tabindex="-1">
       <!-- L'étiquette porte la cible : une case à cocher nue fait 13 px de côté, on la manque au doigt. -->
       <label class="cocher" aria-label="Sélectionner l’opération {shownLabel(op)}">
@@ -1989,6 +1993,8 @@
           {#if op.transferAccountId} · → {accountName(op.transferAccountId)}{/if}
           {#if lue.kind !== 'smoothing' && counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
           {#if hasUnvalidatedCategory(op, allocByOp)} · <span data-non-validee>{unvalidatedCategoryText(op)}</span>{/if}
+          {#if donne.tagsText} · <span data-etiquettes style="overflow-wrap:anywhere">{donne.tagsText}</span>{/if}
+          {#if donne.checkNumberText} · <span data-cheque style="overflow-wrap:anywhere">{donne.checkNumberText}</span>{/if}
         </span>
         {#if repartitionsLues.get(op.id)?.parts.length}
           <!-- Un virement importé des deux côtés n'a qu'une répartition (#857, points 6 et 10) : chaque ligne la montre, et le dit. -->

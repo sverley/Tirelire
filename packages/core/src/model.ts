@@ -626,6 +626,10 @@ export interface Operation {
   /** Catégorie et sous-catégorie proposées par la source (banque, Linxo), telles que lues, à confirmer (#487). */
   suggestedCategory?: string;
   suggestedSubcategory?: string;
+  /** Les étiquettes que donne la source, telles que lues, sans doublon (#1098) : elles se montrent, et rien d'autre ne les lit. */
+  suggestedTags?: string[];
+  /** Le numéro de chèque que donne la source, tel que lu (#1098) : il se montre, et rien d'autre ne le lit. */
+  checkNumber?: string;
   /**
    * La reprise (D88) : l'opération en reprend au plus une autre, qui désigne le même mouvement et ne
    * compte plus — celle-ci compte à sa place, pour son propre montant (`countedOperations`).

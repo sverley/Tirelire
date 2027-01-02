@@ -52,7 +52,7 @@ son en-tête, et là seulement (D78).
   `shortfall.ts` : les soldes, toujours recalculés, le plan d'une période, le solde prévu, les manques.
 - **Les virements** · `ordre-depuis-virement.ts`, `division-ordres.ts`, `virement-cumule.ts`,
   `comptes-clos.ts` : les ordres permanents et ce qu'un virement importé répartit.
-- **Les relevés** · `csv.ts`, `ofx.ts`, `importer.ts`, `comptes-du-fichier.ts`, `categories-du-fichier.ts`, `classement-fichier.ts`, `copies.ts` : lire un
+- **Les relevés** · `csv.ts`, `ofx.ts`, `importer.ts`, `comptes-du-fichier.ts`, `categories-du-fichier.ts`, `classement-fichier.ts`, `etiquettes-de-la-source.ts`, `copies.ts` : lire un
   export, reconnaître les doublons.
 - **Les opérations** · `matching.ts`, `automations.ts`, `suboperations.ts`, `edit.ts`,
   `reprise-occurrence.ts` : rapprocher, classer, ventiler.

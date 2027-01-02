@@ -32,7 +32,7 @@ describe('[niveau 3] #876 · les textes nomment le format par son numéro', () =
   it('les refus : à reprendre, trop ancien, plus récent', async () => {
     expect(await refus(V04, false)).toBe(`Ces données sont ${ONZE} : elles se reprennent, sans rien perdre, avant de s’ouvrir. Rien n’a changé.`);
     expect(await refus(auFormat(10), true)).toBe(
-      `Ce fichier, écrit par une version antérieure de Tirelire, est d’un format qui n’est plus lu : cette version ouvre le format ${FORMAT_VERSION}, le 18, celui de Tirelire v0.7 en développement, le 17, celui de Tirelire v0.5 et v0.6, et le 11, celui de Tirelire v0.4.`,
+      `Ce fichier, écrit par une version antérieure de Tirelire, est d’un format qui n’est plus lu : cette version ouvre le format ${FORMAT_VERSION}, le 19, celui de Tirelire v0.7 en développement, le 18, celui de Tirelire v0.7 en développement, le 17, celui de Tirelire v0.5 et v0.6, et le 11, celui de Tirelire v0.4.`,
     );
     const db = new sqlJs.Database((await LedgerStore.create({ sqlJs })).export());
     db.run(`UPDATE meta SET value = '${FORMAT_VERSION + 1}' WHERE key IN ('format_version', 'format_min')`);

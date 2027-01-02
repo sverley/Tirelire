@@ -159,7 +159,7 @@ async function projet(c, SQL, now) {
   poser(
     'importProfiles',
     profil('p-banque', 'Banque', { encoding: 'utf-8', delimiter: ';', columns: { date: 'Date', valueDate: 'Date de valeur', label: 'Libellé', fullLabel: 'Libellé complet', debit: 'Débit', credit: 'Crédit', category: 'Catégorie', subCategory: 'Sous-catégorie' }, debitPositive: false, accountId: 'acc-principal' }),
-    profil('p-linxo', 'Linxo', { source: 'linxo', encoding: 'windows-1252', delimiter: '\t', headerRow: 2, columns: { date: 'Date', label: 'Libellé', amount: 'Montant', account: 'Compte', tirelire: 'Tirelire', transferAccount: 'Vers' }, dateFormat: 'YMD', accountMap: { 'Livret inventé': 'livret' } }),
+    profil('p-linxo', 'Linxo', { source: 'linxo', encoding: 'windows-1252', delimiter: '\t', headerRow: 2, columns: { date: 'Date', label: 'Libellé', amount: 'Montant', account: 'Compte', tirelire: 'Tirelire', transferAccount: 'Vers', tags: 'Labels', checkNumber: 'N° de chèque', accountBank: 'Nom de la connexion' }, dateFormat: 'YMD', accountMap: { 'Livret inventé': 'livret', 'Compte ignoré': '' } }),
     profil('p-autre', 'Autre', { source: 'other', delimiter: ',', dateFormat: 'MDY', debitPositive: true }),
     profil('p-barre', 'Barres', { delimiter: '|' }),
     profil('p-auto', 'Tout reconnu', {}),
@@ -191,7 +191,7 @@ async function projet(c, SQL, now) {
   const credit = importer('livret', '2026-01-08', 'VIR RECU DE COURANT', 25000);
   importer('livret', '2026-02-08', 'VIR RECU DE COURANT', 25000);
   const cafe = [courant('2026-01-15', 'CARTE CAFE DE LA GARE', -320), courant('2026-01-15', 'CARTE CAFE DE LA GARE', -320, { rang: 1 }), courant('2026-01-16', 'CARTE CAFE DE LA GARE', -320)];
-  const cheque = courant('2026-02-18', 'CHEQUE 12', -6000);
+  const cheque = courant('2026-02-18', 'CHEQUE 12', -6000, { suggestedTags: ['Travaux', 'Maison inventée'], checkNumber: '0000012' });
   const magasin = courant('2026-02-19', 'CARTE GRAND MAGASIN', -12000, { details: 'TOUT POUR LA MAISON', state: 'locked' });
   courant('2026-03-10', 'REMBOURSEMENT MUTUELLE', 3500);
   courant('2026-03-11', 'AVOIR MAGASIN', 1500);

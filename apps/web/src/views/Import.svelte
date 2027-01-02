@@ -25,6 +25,7 @@
     rememberByDefault,
     statementAccounts,
     unreadColumns,
+    chooseColumn,
     choisirMemeOperation,
     comptesOfx,
     ecrireImport,
@@ -176,7 +177,8 @@
     const n = apercu?.operations.length ?? 0;
     if (n || !aEcrire) return `Importer ${n} opérations`;
     const crees = prep?.accounts?.created.length ?? 0;
-    return crees ? `Créer ${enNombre(crees, 'compte')}` : 'Renseigner le compte principal';
+    if (crees) return `Créer ${enNombre(crees, 'compte')}`;
+    return prep?.accounts?.main ? 'Renseigner le compte principal' : 'Renseigner la banque';
   }
 
   function toPreview() {
@@ -286,6 +288,9 @@
     ['subCategory', 'Sous-catégorie (suggestion)'],
     ['tirelire', 'Tirelire (facultatif)'],
     ['transferAccount', 'Compte de contrepartie (facultatif)'],
+    ['accountBank', 'Banque du compte (facultatif)'],
+    ['tags', 'Étiquettes (facultatif)'],
+    ['checkNumber', 'Numéro de chèque (facultatif)'],
   ];
 
   const nomDe = (table: Array<{ id: string; name: string }>, id: string | undefined) => table.find((x) => x.id === id)?.name;
@@ -378,7 +383,7 @@
         <div class="grid">
           {#each columnFields as [key, label] (key)}
             <label class="f">{label}
-              <select value={profile.columns[key] ?? ''} onchange={(e) => { const v = (e.target as HTMLSelectElement).value; if (v) profile!.columns[key] = v; else delete profile!.columns[key]; reparse(); }}>
+              <select value={profile.columns[key] ?? ''} onchange={(e) => { profile!.columns = chooseColumn($state.snapshot(profile!.columns), key, (e.target as HTMLSelectElement).value); reparse(); }}>
                 <option value="">—</option>
                 {#each headers as h}<option value={h}>{h}</option>{/each}
               </select>
@@ -472,10 +477,11 @@
     <div class="stat" data-memes-operations><div class="v">{apercu?.resumed ?? 0}</div><div class="k">Même opération</div></div>
     <div class="stat"><div class="v">{prep.counts.unmapped}</div><div class="k">Opérations ignorées</div></div>
   </div>
-  {#if prep.accounts?.created.length || prep.accounts?.main}
+  {#if prep.accounts?.created.length || prep.accounts?.main || prep.accounts?.banked}
     <div class="card" data-comptes-a-creer>
       {#if prep.accounts.main}<div class="row"><div class="label">Compte principal</div><div>{createdAccountLabel(prep.accounts.main)}</div></div>{/if}
       {#each prep.accounts.created as a (a.id)}<div class="row"><div class="label">Compte à créer</div><div>{createdAccountLabel(a)}</div></div>{/each}
+      {#each prep.accounts.banked ?? [] as a (a.id)}<div class="row" data-banque-a-renseigner><div class="label">Banque de {a.name}, à renseigner</div><div>{a.bank}</div></div>{/each}
     </div>
   {/if}
   {#if prep.unmappedAccounts.length}

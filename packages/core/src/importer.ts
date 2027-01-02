@@ -3,7 +3,7 @@
  * clés déterministes, déduplication exacte et doublons probables.
  */
 import type { Account, Cents, DistinctPair, Id, ISODate, Ledger, Operation } from './model.js';
-import { alive, distinctPair, resumedOperationIds } from './model.js';
+import { alive, distinctPair, foldName, resumedOperationIds } from './model.js';
 import { copiesByOperation } from './copies.js';
 import { labelsRecognized } from './matching.js';
 import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
@@ -28,7 +28,14 @@ export interface ImportColumns {
   tirelire?: string;
   /** Le compte de contrepartie d'un virement interne, par son nom ou son numéro (#487). */
   transferAccount?: string;
+  /** Les étiquettes, le numéro de chèque, et la banque du compte (#1098) ; "" : aucune colonne, même si un en-tête se reconnaît. */
+  tags?: string;
+  checkNumber?: string;
+  accountBank?: string;
 }
+
+/** Les colonnes que les profils d'avant ne connaissent pas (#1098) : absentes d'un profil, elles se reconnaissent à leur en-tête. */
+export const LATER_COLUMNS = ['tags', 'checkNumber', 'accountBank'] as const satisfies ReadonlyArray<keyof ImportColumns>;
 
 export const IMPORT_SOURCES = ['bank', 'linxo', 'other'] as const;
 export const IMPORT_ENCODINGS = ['auto', 'utf-8', 'windows-1252'] as const;
@@ -48,7 +55,7 @@ export interface ImportProfile {
   dateFormat: (typeof IMPORT_DATE_FORMATS)[number];
   /** Débit / crédit en colonnes séparées : le débit est-il exprimé en positif ? */
   debitPositive?: boolean;
-  /** Valeur de la colonne compte, suivie de sa banque quand le fichier la donne (`accountValue`) → compte Tirelire. */
+  /** Valeur de la colonne compte, suivie de sa banque quand le fichier la donne (`accountValue`) → compte Tirelire, ou "" quand l'utilisateur l'ignore (#1098). */
   accountMap: Record<string, Id>;
   /** Compte cible quand il n'y a pas de colonne compte. */
   accountId?: Id;
@@ -66,6 +73,9 @@ export interface ParsedRow {
   accountKey?: string;
   suggestedCategory?: string;
   suggestedSubcategory?: string;
+  /** Les étiquettes et le numéro de chèque (#1098) ; absents, la cellule est vide. */
+  tags?: string[];
+  checkNumber?: string;
   /** La cellule de tirelire, vide comprise ; absente quand le relevé n'a pas cette colonne (#487). */
   tirelire?: string;
   /** La cellule de compte de contrepartie, vide comprise ; absente quand le relevé n'a pas cette colonne (#487). */
@@ -103,6 +113,9 @@ export interface FileAccount {
 // Détection des colonnes à partir des en-têtes
 // ---------------------------------------------------------------------------
 
+/** L'en-tête de la banque du compte, sans casse ni accents (#1096, #1098). */
+const ACCOUNT_BANK_HEADER = /^nom de la connexion$/;
+
 const HEADER_HINTS: Array<[keyof ImportColumns, RegExp[]]> = [
   ['date', [/^date$/i, /date\s*(d')?\s*op/i, /date transaction/i, /^date op/i]],
   ['valueDate', [/date\s*(de\s*)?valeur/i, /date comptab/i]],
@@ -117,7 +130,18 @@ const HEADER_HINTS: Array<[keyof ImportColumns, RegExp[]]> = [
   ['credit', [/^cr[eé]dit/i]],
   ['subCategory', [/sous.?cat/i]],
   ['category', [/^cat[eé]gorie/i, /^category/i]],
+  // Ceux-ci se comparent sans accents (#1098). Après le libellé : « Label » est le libellé d'un relevé qui n'en a pas d'autre.
+  ['tags', [/^(label|etiquette|tag)s?$/]],
+  ['checkNumber', [/^(n[°º]|numero) ?(de )?cheque$/, /^cheque$/]],
+  ['accountBank', [ACCOUNT_BANK_HEADER]],
 ];
+
+/** Les étiquettes d'une cellule (#1098) : séparées par « , », « ; » ou « | », sans les vides ; de deux qui ne diffèrent que par la casse ou les accents, la première. */
+export function readTags(cell: string): string[] {
+  const tags = new Map<string, string>();
+  for (const t of cell.split(/[,;|]/).map((x) => x.trim())) if (t && !tags.has(foldName(t))) tags.set(foldName(t), t);
+  return [...tags.values()];
+}
 
 /** Propose une correspondance colonnes ← en-têtes. */
 export function guessColumns(headers: string[]): Partial<ImportColumns> {
@@ -128,7 +152,7 @@ export function guessColumns(headers: string[]): Partial<ImportColumns> {
     outer: for (const p of patterns) {
       for (const h of headers) {
         if (used.has(h)) continue;
-        if (p.test(h.trim())) {
+        if (p.test((LATER_COLUMNS as readonly string[]).includes(key) ? foldName(h) : h.trim())) {
           out[key] = h;
           used.add(h);
           break outer;
@@ -140,6 +164,19 @@ export function guessColumns(headers: string[]): Partial<ImportColumns> {
   if (!out.fullLabel && out.label) {
     const notes = headers.find((h) => !used.has(h) && /^(notes?|m[eé]mo)$/i.test(h.trim()));
     if (notes !== undefined) out.fullLabel = notes;
+  }
+  if (!out.account) delete out.accountBank;
+  return out;
+}
+
+/** Les colonnes d'un profil enregistré, avec celles qu'il ne connaissait pas encore (`LATER_COLUMNS`), reconnues à leur en-tête parmi celles qu'il ne lit pas (#1098). */
+export function withLaterColumns(columns: ImportColumns, headers: string[]): ImportColumns {
+  const taken = new Set(Object.values(columns).filter(Boolean));
+  const guessed = guessColumns(headers);
+  const out = { ...columns };
+  for (const k of LATER_COLUMNS) {
+    const h = guessed[k];
+    if (out[k] === undefined && h !== undefined && !taken.has(h) && (k !== 'accountBank' || columns.account)) out[k] = h;
   }
   return out;
 }
@@ -220,6 +257,12 @@ export function ambiguiteDesDates(rows: string[][], profile: ImportProfile, vale
   return trouvee;
 }
 
+/** Désigne la colonne `key` par son en-tête ; "" : aucune, ce qu'une de `LATER_COLUMNS` garde, sans quoi elle se reconnaîtrait de nouveau. */
+export function chooseColumn(columns: ImportColumns, key: keyof ImportColumns, header: string): ImportColumns {
+  const { [key]: _before, ...others } = columns;
+  return (header || (LATER_COLUMNS as readonly string[]).includes(key) ? { ...others, [key]: header } : others) as ImportColumns;
+}
+
 /** Trouve la ligne d'en-tête : la première dont une cellule ressemble à « date » et une à « montant/libellé ». */
 export function guessHeaderRow(rows: string[][]): number {
   for (let i = 0; i < Math.min(rows.length, 30); i++) {
@@ -287,12 +330,12 @@ export function accountValue(cell: string, bank?: string): string {
   return cell && bank ? `${cell} · ${bank}` : cell;
 }
 
-/** Les colonnes qui complètent la colonne compte et se reconnaissent à leur en-tête, sans s'enregistrer au profil (#1096) : le nom du compte, et sa banque. */
+/** Les colonnes qui complètent la colonne compte (#1096) : le nom du compte, reconnu à son en-tête, et sa banque, celle que le profil désigne, à défaut reconnue de même (#1098). */
 function accountCompanions(headers: string[], columns: ImportColumns): { name: number; bank: number } {
   const taken = new Set(Object.values(columns).filter(Boolean));
-  const find = (motif: RegExp) => headers.findIndex((h) => !taken.has(h) && motif.test(h));
+  const find = (motif: RegExp) => headers.findIndex((h) => !taken.has(h) && motif.test(foldName(h)));
   if (!columns.account || !headers.includes(columns.account)) return { name: -1, bank: -1 };
-  return { name: find(/^(libell[eé]|nom|intitul[eé])\s*(du\s*|de\s*)?compte$/i), bank: find(/^nom de la connexion$/i) };
+  return { name: find(/^(libelle|nom|intitule)\s*(du\s*|de\s*)?compte$/), bank: columns.accountBank === undefined ? find(ACCOUNT_BANK_HEADER) : columns.accountBank ? headers.indexOf(columns.accountBank) : -1 };
 }
 
 /**
@@ -301,7 +344,7 @@ function accountCompanions(headers: string[], columns: ImportColumns): { name: n
  */
 export function unreadColumns(rows: string[][], profile: ImportProfile): string[] {
   const headers = (rows[profile.headerRow] ?? []).map((h) => h.trim());
-  const read = new Set(Object.values(profile.columns).filter(Boolean).map((c) => headers.indexOf(c)));
+  const read = new Set(Object.entries(profile.columns).flatMap(([k, c]) => (c && k !== 'accountBank' ? [headers.indexOf(c)] : [])));
   const body = rows.slice(profile.headerRow + 1);
   const { name, bank } = accountCompanions(headers, profile.columns);
   const account = headers.indexOf(profile.columns.account ?? '');
@@ -440,6 +483,8 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
   const iSub = col(profile.columns.subCategory);
   const iTirelire = col(profile.columns.tirelire);
   const iTransfer = col(profile.columns.transferAccount);
+  const iTags = col(profile.columns.tags);
+  const iCheck = col(profile.columns.checkNumber);
   const errors: ParseResult['errors'] = [];
   const out: ParsedRow[] = [];
   const accounts = new Map<string, FileAccount>();
@@ -473,6 +518,7 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
     }
     const amount = lu.montant;
     const label = cell(iLabel) || cell(iFull);
+    const tags = readTags(cell(iTags));
     const valueDate = iValue >= 0 ? jour(iValue) : undefined;
     const accountKey = iAccount >= 0 ? accountValue(cell(iAccount), cell(companions.bank)) : undefined;
     if (accountKey !== undefined) {
@@ -497,6 +543,8 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
       ...(accountKey !== undefined ? { accountKey } : {}),
       ...(cell(iCat) ? { suggestedCategory: cell(iCat) } : {}),
       ...(cell(iSub) ? { suggestedSubcategory: cell(iSub) } : {}),
+      ...(tags.length ? { tags } : {}),
+      ...(cell(iCheck) ? { checkNumber: cell(iCheck) } : {}),
       ...(iTirelire >= 0 ? { tirelire: cell(iTirelire) } : {}),
       ...(iTransfer >= 0 ? { transferAccount: cell(iTransfer) } : {}),
     });
@@ -731,6 +779,8 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
       state: 'untreated',
       ...(row.suggestedCategory ? { suggestedCategory: row.suggestedCategory } : {}),
       ...(row.suggestedSubcategory ? { suggestedSubcategory: row.suggestedSubcategory } : {}),
+      ...(row.tags ? { suggestedTags: row.tags } : {}),
+      ...(row.checkNumber ? { checkNumber: row.checkNumber } : {}),
     };
     const exact = byKey.has(id) || seenInFile.has(id);
     seenInFile.add(id);

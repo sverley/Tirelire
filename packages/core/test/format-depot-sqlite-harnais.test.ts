@@ -23,6 +23,7 @@ import {
   GARDE,
   CLES_REGLAGES,
   COLONNES_IMPORT,
+  ETIQUETTES,
   computePlan,
   createTableSQL,
   DEFAULT_SETTINGS,
@@ -302,6 +303,7 @@ const NOMMEES = new Map<string, Description>([
   ['garde', GARDE],
   ['colonnes', COLONNES_IMPORT],
   ['comptes', TABLE_COMPTES],
+  ['étiquettes', ETIQUETTES],
   ['blocs', BLOCS],
   ['périmètre', PERIMETRE],
 ]);
@@ -339,7 +341,8 @@ function aplatir(d: Description, prefixe: string): Champ1[] {
       for (const [cas, liste] of Object.entries(d.cas)) for (const [k, ch] of Object.entries(liste)) champ(enfant(k), ch, `${d.cle} = ${cas}`);
       break;
     case 'liste':
-      out.push(...aplatir(d.de, `${prefixe}[]`));
+      if (!prefixe && d.de.genre === 'valeur') out.push({ champ: '[]', requis: true, ...(d.de.ref ? { ref: d.de.ref } : {}) });
+      else out.push(...aplatir(d.de, `${prefixe}[]`));
       break;
     case 'table':
       if (d.de.genre === 'valeur') out.push({ champ: `${prefixe}{}`, requis: true, ...(d.de.ref ? { ref: d.de.ref } : {}) });

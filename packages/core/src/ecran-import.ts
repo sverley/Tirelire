@@ -33,6 +33,7 @@ import {
   type ImportCandidate,
   type ImportProfile,
   type ImportPreparation,
+  withLaterColumns,
   type ParseResult,
   type ValeursClasseur,
 } from './importer.js';
@@ -276,7 +277,7 @@ export function accountColumnRead(parsed: ParseResult, profile: Pick<ImportProfi
 }
 
 /**
- * Relit les lignes sous le profil, et propose un choix à chaque valeur de la colonne compte qui n'en a pas
+ * Relit les lignes sous le profil, avec les colonnes qu'il ne connaissait pas encore (`withLaterColumns`, #1098), et propose un choix à chaque valeur de la colonne compte qui n'en a pas
  * encore (#1096) : le compte que le profil lui donne, celui qui porte déjà ce numéro (D18), à défaut le seul qui
  * porte ce nom, sinon « Créer ce compte » (`proposedAccount`) ; la mémorisation de la valeur comme numéro est cochée
  * d'office, sauf pour un compte reconnu par son nom. Un profil d'avant désigne un compte par son nom seul : il vaut
@@ -287,11 +288,12 @@ export function accountColumnRead(parsed: ParseResult, profile: Pick<ImportProfi
 export function relireReleve(
   ledger: Ledger,
   rows: string[][],
-  profile: ImportProfile,
+  given: ImportProfile,
   remember: Record<string, boolean> = {},
   valeurs?: ValeursClasseur,
   lignes?: number[],
 ): { parsed: ParseResult; profile: ImportProfile; remember: Record<string, boolean> } {
+  const profile = { ...given, columns: withLaterColumns(given.columns, enTetes(rows, given)) };
   const parsed = parseRows(rows, profile, valeurs, lignes);
   const accountMap = { ...profile.accountMap };
   const r = { ...remember };
@@ -301,7 +303,7 @@ export function relireReleve(
   const garde = (k: string) => accountMap[k] === '' || accountMap[k] === CREATE_ACCOUNT || vit(accountMap[k]);
   for (const f of files) {
     if (Object.hasOwn(accountMap, f.value) && garde(f.value)) continue;
-    const ancien = f.value !== f.cell && vit(accountMap[f.cell]) && !inSeveralBanks(files, f) ? accountMap[f.cell] : undefined;
+    const ancien = f.value !== f.cell && (accountMap[f.cell] === '' || vit(accountMap[f.cell])) && !inSeveralBanks(files, f) ? accountMap[f.cell] : undefined;
     if (ancien !== undefined && !files.some((x) => x.value === f.cell)) delete accountMap[f.cell];
     accountMap[f.value] = ancien ?? proposedAccount(ledger, files, f);
     r[f.value] = rememberByDefault(ledger, accountMap[f.value]!, f);
@@ -449,18 +451,18 @@ export function apercuImport(prep: ImportPreparation, decisions: Record<number, 
   };
 }
 
-/** L'import écrit-il quelque chose : une opération, ou un compte à créer, à faire revivre ou à désigner principal, même sans opération nouvelle (#1096) ? */
+/** L'import écrit-il quelque chose : une opération, ou un compte à créer, à faire revivre, à désigner principal ou dont renseigner la banque, même sans opération nouvelle (#1096, #1098) ? */
 export function importHasEffect(prep: ImportPreparation, operations: Operation[]): boolean {
-  return operations.length > 0 || !!prep.accounts?.created.length || !!prep.accounts?.main;
+  return operations.length > 0 || !!prep.accounts?.created.length || !!prep.accounts?.main || !!prep.accounts?.banked?.length;
 }
 
 // ── L'import ──────────────────────────────────────────────────────────────────────────────────
 
 /** Ce que « Importer n opérations » écrit, avant l'enchaînement automatique. */
 export interface EcritureImport {
-  /** Le profil d'un texte délimité ou d'un Excel, avec sa correspondance, les valeurs ignorées retirées ; aucun pour un OFX. */
+  /** Le profil d'un texte délimité ou d'un Excel, avec sa correspondance, les comptes que l'utilisateur ignore compris (#1098) ; aucun pour un OFX. */
   importProfile?: ImportProfile;
-  /** Les comptes que l'import crée, le compte principal qu'il renseigne (#1096), et ceux dont le numéro se mémorise (D18). */
+  /** Les comptes que l'import crée, le compte principal qu'il renseigne (#1096), ceux qui prennent la banque du fichier (#1098), et ceux dont le numéro se mémorise (D18). */
   accounts: Account[];
   /** Parmi eux, ceux qu'il crée, et le compte principal désigné. */
   createdAccounts?: Account[];
@@ -484,6 +486,19 @@ export interface EcritureImport {
 }
 
 /**
+ * Les comptes du fichier que l'utilisateur ignore (#1098, D18) : mis sur « — ignorer » alors que l'application proposait
+ * autre chose, ou déjà gardés ainsi par le profil. Ce qu'elle propose elle-même d'ignorer n'est pas une réponse.
+ */
+function ignoredAnswers(ledger: Ledger, profileId: Id, comptes: Record<string, string>, files: FileAccount[]): Record<string, ''> {
+  const before = alive(ledger.importProfiles).find((p) => p.id === profileId)?.accountMap ?? {};
+  const kept = (value: string) => {
+    const f = files.find((x) => x.value === value);
+    return before[value] === '' || (!!f && (before[f.cell] === '' || proposedAccount(ledger, files, f) !== ''));
+  };
+  return Object.fromEntries(Object.entries(comptes).flatMap(([value, choice]) => (choice === '' && kept(value) ? [[value, ''] as const] : [])));
+}
+
+/**
  * Compose ce qu'écrit « Importer n opérations » : le profil d'un texte délimité ou d'un Excel avec sa
  * correspondance, aucun pour un OFX ; les numéros mémorisés sur leurs comptes, là où la case est
  * cochée et le compte n'a pas exactement ce numéro ; les opérations ; la période de l'enchaînement.
@@ -504,7 +519,7 @@ export function ecritureImport(
   const statementIds = [...new Set(d.prep.candidates.map((c) => c.operation.id))];
   const lus = d.prep.accounts;
   const cleaned = correspondanceRetenue(Object.fromEntries(Object.entries(d.comptes).map(([k, v]) => [k, v === CREATE_ACCOUNT ? (lus?.targets[k] ?? '') : v])));
-  const accounts: Account[] = [...(lus?.created ?? []), ...(lus?.main ? [lus.main] : [])];
+  const accounts: Account[] = [...(lus?.created ?? []), ...(lus?.main ? [lus.main] : []), ...(lus?.banked ?? [])];
   const vivants = alive(ledger.accounts);
   for (const [k, accId] of Object.entries(cleaned)) {
     const f = lus?.files.find((x) => x.value === k);
@@ -522,7 +537,7 @@ export function ecritureImport(
   const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
   const classement = d.classer && fichierClasse(d.profile) ? d.prep.candidates.filter(aImporter).map((c) => ({ operationId: c.operation.id, row: c.row })) : undefined;
   const categories = d.prep.categories && (d.createCategories ?? d.prep.categories.byDefault) ? d.prep.categories.created : undefined;
-  return { ...(categories ? { createdCategories: categories } : {}), ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, ...(lus?.created.length ? { createdAccounts: lus.created } : {}), ...(lus?.main ? { mainAccount: lus.main } : {}), operations, resumptions, distinctPairs, statementIds, ...(d.openDoubts ? { openDoubts: true as const } : {}), from, to, ...(classement ? { classement } : {}) };
+  return { ...(categories ? { createdCategories: categories } : {}), ...(d.profile ? { importProfile: { ...d.profile, accountMap: { ...cleaned, ...ignoredAnswers(ledger, d.profile.id, d.comptes, lus?.files ?? []) } } } : {}), accounts, ...(lus?.created.length ? { createdAccounts: lus.created } : {}), ...(lus?.main ? { mainAccount: lus.main } : {}), operations, resumptions, distinctPairs, statementIds, ...(d.openDoubts ? { openDoubts: true as const } : {}), from, to, ...(classement ? { classement } : {}) };
 }
 
 /** Le bilan de « Import terminé ». */
@@ -643,7 +658,7 @@ export interface ProfilEnregistre {
   mappedAccounts: number;
 }
 
-/** Les profils enregistrés, comme l'écran les liste : nom, source, nombre de comptes mis en correspondance. */
+/** Les profils enregistrés, comme l'écran les liste : nom, source, nombre de comptes mis en correspondance, sans ceux qu'il ignore (#1098). */
 export function profilsEnregistres(ledger: Ledger): ProfilEnregistre[] {
-  return alive(ledger.importProfiles).map((profile) => ({ profile, mappedAccounts: Object.keys(profile.accountMap).length }));
+  return alive(ledger.importProfiles).map((profile) => ({ profile, mappedAccounts: Object.values(profile.accountMap).filter(Boolean).length }));
 }

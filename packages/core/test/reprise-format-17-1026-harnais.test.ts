@@ -23,8 +23,8 @@ const ICI = { coeur } as unknown as Version;
 const DIX_SEPT = 'au format 17, celui de Tirelire v0.5 et v0.6';
 const reference = fichierDe(SQL, 17);
 const ouvrir = (bytes: Uint8Array, instance?: coeur.InstanceState) => LedgerStore.create({ sqlJs: SQL, bytes, verifier: true, ...(instance ? { instance } : {}) });
-/** Les lignes d'un fichier, sans la colonne du format 18. */
-const lignes = (octets: Uint8Array) => Object.fromEntries(Object.entries(lignesDe(SQL, octets)).map(([t, ls]) => [t, Object.fromEntries(Object.entries(ls).map(([id, l]) => { const { user_label: _, ...r } = l as Record<string, unknown>; return [id, r]; }))]));
+/** Les lignes d'un fichier, sans les colonnes des formats 18 et 20. */
+const lignes = (octets: Uint8Array) => Object.fromEntries(Object.entries(lignesDe(SQL, octets)).map(([t, ls]) => [t, Object.fromEntries(Object.entries(ls).map(([id, l]) => { const { user_label: _, suggested_tags: _t, check_number: _c, ...r } = l as Record<string, unknown>; return [id, r]; }))]));
 const renommer = (s: Store, id: string, label: string | null) => {
   const r = labelOperations(s.load(), { operationIds: [id], label });
   if (!r.ok) throw new Error(r.message);

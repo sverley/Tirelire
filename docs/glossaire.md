@@ -260,6 +260,10 @@ sortes. **Exclusive** — tirelire, catégorie, personne : une seule valeur ; en
 diviser le montant. **Libre** : autant qu'on veut, sans diviser le montant. Une
 sous-opération à qui il en manque une prend celle de l'opération qui la contient (D88).
 
+Les **étiquettes de la source** sont celles qu'un relevé donne à une opération : elles se gardent et se lisent à part, « non
+validées » tant que l'opération est non traitée, et ne classent rien. Les étiquettes libres que l'application posera en seront
+distinctes (#1098, #298).
+
 ## Personne
 
 Un membre du foyer ou du groupe, commun à tous ceux qui ont les clés ; pas un utilisateur identifié.

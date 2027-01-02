@@ -124,6 +124,8 @@ export interface ImportAccounts {
   created: Account[];
   /** La ligne du compte principal, renseignée d'après le fichier. */
   main?: Account;
+  /** Les comptes déjà là, sans banque, auxquels une valeur rattachée donne la sienne (#1098) ; absent, aucun. */
+  banked?: Account[];
   question?: MainAccountQuestion;
 }
 
@@ -143,6 +145,8 @@ function createdRow(ledger: Ledger, id: Id, f: FileAccount): Account {
  * principal, "" pour aucune. Le compte désigné n'en crée pas un second : ses opérations vont au compte
  * principal, qui prend son nom s'il porte encore celui de sa naissance, son numéro et sa banque s'il n'en a pas.
  * Un compte supprimé qui revit n'est pas à créer : il ne devient jamais le compte principal.
+ * Un compte déjà là, sans banque, prend celle des valeurs qui lui sont rattachées, si elles n'en donnent qu'une (#1098) :
+ * le compte de même nom d'une autre banque ne lui est plus rattaché ensuite. Une banque déjà renseignée ne change pas.
  */
 export function readImportAccounts(ledger: Ledger, files: FileAccount[], choices: Readonly<Record<string, string>>, answer?: string): ImportAccounts {
   const accounts = alive(ledger.accounts);
@@ -188,7 +192,12 @@ export function readImportAccounts(ledger: Ledger, files: FileAccount[], choices
       };
     }
   }
-  return { files, targets, created: [...toCreate].map(([id, g]) => createdRow(ledger, id, g[0]!)), ...(main ? { main } : {}), ...(question ? { question } : {}) };
+  const banked = accounts.flatMap((a) => {
+    if (a.bank?.trim() || a.id === main?.id) return [];
+    const banks = new Map(files.flatMap((f) => (f.bank && targets[f.value] === a.id ? [[foldName(f.bank), f.bank] as const] : [])));
+    return banks.size === 1 ? [{ ...a, bank: [...banks.values()][0]! }] : [];
+  });
+  return { files, targets, created: [...toCreate].map(([id, g]) => createdRow(ledger, id, g[0]!)), ...(main ? { main } : {}), ...(banked.length ? { banked } : {}), ...(question ? { question } : {}) };
 }
 
 /** Un compte créé, tel que l'import le nomme : son nom, et sa banque. */

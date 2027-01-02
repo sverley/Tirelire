@@ -24,6 +24,8 @@ export interface Feuille {
   attendu: string;
   /** Nom SQL de la table dont la valeur est un identifiant. */
   ref?: string;
+  /** Un identifiant qui peut être vide : il ne désigne alors aucune ligne. */
+  vide?: true;
 }
 
 /** Un champ d'objet : sa description, obligatoire ou non. */
@@ -91,6 +93,9 @@ const parmi = (valeurs: readonly string[], quoi: string): Feuille => valeur((x) 
 
 /** Un identifiant : un texte non vide qui désigne une ligne de `table`. */
 const ident = (table: string): Feuille => ({ genre: 'valeur', test: (x) => typeof x === 'string' && x !== '', attendu: `un identifiant de la table ${table}`, ref: table });
+
+/** `ident`, ou un texte vide, qui ne désigne rien. */
+const identOuVide = (table: string): Feuille => ({ genre: 'valeur', test: (x) => typeof x === 'string', attendu: `un identifiant de la table ${table}, ou un texte vide`, ref: table, vide: true });
 
 const requis = (desc: Description): Champ => ({ desc, requis: true });
 const facultatif = (desc: Description): Champ => ({ desc });
@@ -206,12 +211,26 @@ export const ACTION: Description = {
 export const COLONNES_IMPORT: Description = {
   genre: 'objet',
   champs: Object.fromEntries(
-    ['date', 'valueDate', 'label', 'fullLabel', 'amount', 'debit', 'credit', 'account', 'category', 'subCategory', 'tirelire', 'transferAccount'].map((k) => [k, { desc: texte, ...(k === 'date' || k === 'label' ? { requis: true } : {}) }]),
+    ['date', 'valueDate', 'label', 'fullLabel', 'amount', 'debit', 'credit', 'account', 'category', 'subCategory', 'tirelire', 'transferAccount', 'tags', 'checkNumber', 'accountBank'].map((k) => [k, { desc: texte, ...(k === 'date' || k === 'label' ? { requis: true } : {}) }]),
   ),
 };
 
-/** La table des comptes d'un profil d'import : valeur lue dans le relevé → identifiant de compte. */
-export const TABLE_COMPTES: Description = { genre: 'table', de: ident('accounts') };
+/** La table des comptes d'un profil d'import : valeur lue dans le relevé → identifiant de compte, ou vide si ce compte s'ignore (#1098). */
+export const TABLE_COMPTES: Description = { genre: 'table', de: identOuVide('accounts') };
+/** Jusqu'au format 19 : aucune valeur ignorée ne s'y gardait. */
+export const TABLE_COMPTES_RATTACHES: Description = { genre: 'table', de: ident('accounts') };
+
+/** Les étiquettes que donne la source (#1098) : au moins une, chacune une fois ; sans étiquette, la colonne est vide. */
+export const ETIQUETTES: Description = {
+  genre: 'liste',
+  de: valeur((x) => typeof x === 'string' && x !== '', 'un texte non vide'),
+  regle: (nom, v) => {
+    const liste = v as string[];
+    if (!liste.length) return `${nom} est vide : sans étiquette, la colonne est vide.`;
+    const double = liste.find((e, i) => liste.indexOf(e) !== i);
+    return double === undefined ? undefined : `${nom} porte deux fois « ${double} » : chaque étiquette s’y écrit une fois.`;
+  },
+};
 
 /**
  * Les blocs d'un patron de rapport personnel, dans l'ordre (#630, D101). Un bloc ou une option que cette
@@ -308,7 +327,7 @@ export interface ReferenceJson {
 export function referencesDe(nom: string, v: unknown, d: Description): ReferenceJson[] {
   switch (d.genre) {
     case 'valeur':
-      return d.ref && typeof v === 'string' ? [{ chemin: nom, id: v, table: d.ref }] : [];
+      return d.ref && typeof v === 'string' && !(d.vide && v === '') ? [{ chemin: nom, id: v, table: d.ref }] : [];
     case 'objet':
     case 'choix': {
       if (!estObjet(v)) return [];

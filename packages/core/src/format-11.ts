@@ -6,8 +6,8 @@
  * Aucun nom de l'ancien format ne sort d'ici. Quand le format change, la conversion depuis le dernier format publié
  * s'ajoute (`format-17.ts`), et celle-ci mène au nouveau format ; aucune ne se retire sans raison (D30).
  */
-import { ACTION_SANS_LIBELLE } from './format-17.js';
-import { COLONNES_IMPORT, REPORT, type Champ, type Description } from './formes.js';
+import { ACTION_SANS_LIBELLE, COLONNES_IMPORT_19 } from './format-17.js';
+import { REPORT, TABLE_COMPTES_RATTACHES, type Champ, type Description } from './formes.js';
 import { sourceCategoryText } from './model.js';
 import { CLE_REPRISE } from './sauvegarde.js';
 import { rowProblem, TABLES, type ColumnDef, type TableDef } from './schema.js';
@@ -43,7 +43,7 @@ const COLONNES: Record<string, string> = {
 };
 
 const sans = (champs: Record<string, Champ>, ...noms: string[]) => Object.fromEntries(Object.entries(champs).filter(([k]) => !noms.includes(k)));
-const colonnesDUnProfil = COLONNES_IMPORT as Extract<Description, { genre: 'objet' }>;
+const colonnesDUnProfil = COLONNES_IMPORT_19 as Extract<Description, { genre: 'objet' }>;
 const unReport = (REPORT as Extract<Description, { genre: 'liste' }>).de as Extract<Description, { genre: 'choix' }>;
 
 /** Ce qui, sous le même nom, disait autre chose : moins de valeurs, ou une autre forme. */
@@ -54,6 +54,7 @@ const AUTREMENT: Record<string, Partial<ColumnDef>> = {
   'needs.kind': { values: ['recurring', 'dueDate', 'goal', 'payout'] },
   'adjustment_answers.kind': { values: ['provisionAtTarget', 'goalReached', 'payoutAdjustment', 'deficitCatchUp', 'cushionCut'] },
   'import_profiles.columns': { shape: { ...colonnesDUnProfil, champs: sans(colonnesDUnProfil.champs, 'tirelire', 'transferAccount') } },
+  'import_profiles.account_map': { shape: TABLE_COMPTES_RATTACHES },
 };
 
 const APPAREILS: TableDef = {

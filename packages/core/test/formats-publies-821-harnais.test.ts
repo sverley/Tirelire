@@ -184,8 +184,8 @@ describe('[niveau 1] #821 · 7 et 8. Ne pas l’oublier', () => {
   it('depuis la v0.5, toute référence publiée reste ; avant v1, elle ne part que si le code n’ouvre plus ce format, pour une raison ; à partir de v1, aucune', async () => {
     const sansLire17 = await simuler({ sansReprendre: [17] });
     const sans17: Lecteur = (nom) => (nom.startsWith('fichier-17') ? undefined : surLeDisque(nom));
-    const suivantes = ['v0.7', 'v0.8'].map((nom) => ({ nom, fichier: 19, budget: 12 }));
-    const v1 = { nom: 'v1', fichier: 19, budget: 12 };
+    const suivantes = ['v0.7', 'v0.8'].map((nom) => ({ nom, fichier: 20, budget: 12 }));
+    const v1 = { nom: 'v1', fichier: 20, budget: 12 };
     const versions = [...PUBLIES.versions, ...suivantes];
     const retrait = { reference: 'fichier-17', par: 'v0.8', issue: '#1', raison: 'inventée' };
     const du17 = async (code: Code, p: Partial<Publies>, lecteur: Lecteur = sans17) => (await verifier(code, { ...PUBLIES, ...p }, lecteur)).filter((x) => x.includes('fichier-17'));
