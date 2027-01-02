@@ -346,6 +346,8 @@ passer, et se propose d'abord à qui n'a rien renseigné.
    même proposition à montrer et les mêmes doublons probables. Dis-lui que ce fichier peut ensuite être supprimé.
 5. `retirer-banque`, seulement s'il le demande.
 
+Un refus ou une réponse inattendue s'explique par `journal-banque` : ce que le service a rendu, sans rien de privé.
+
 Montre-lui chaque proposition — ce qui partira, vers où, qui le lira — et attends sa réponse, à chaque fois, à chaque lecture :
 un accord d'hier ne vaut pas pour celle d'aujourd'hui. Les banques limitent souvent les lectures à quelques-unes par jour :
 n'en relance pas une sans raison. Un compte dont la lecture n'aboutit pas n'est pas dans le fichier : redis pourquoi, dans les

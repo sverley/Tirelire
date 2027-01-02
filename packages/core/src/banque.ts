@@ -7,6 +7,7 @@
  * part jamais. Ce que la banque rend devient un relevé (`OfxLecture`), et suit le chemin de tout import.
  */
 import { fromBase64Url, toBase64Url, webCrypto } from './chiffrement.js';
+import { CLE_JOURNAL, clearBankLog, DEMANDES, noterLEchange } from './banque-journal.js';
 import { CLE_OUVERTURE, couperLOuverture, memeBanque, oublierLaBanque, oublierLeCompte, oublierLeRefusDeLaCle } from './banque-ouverture-etat.js';
 import { addDays, jourExistant, minDate } from './dates.js';
 import { bankAccountId } from './ids.js';
@@ -105,7 +106,7 @@ const garder = (store: LedgerStore, s: BankSettings): void => store.setLocal(BAN
 
 /** L'état d'une instance sans rien de la banque : « Tout effacer » le retire aussi. */
 export function instanceWithoutBanking(instance: InstanceState): InstanceState {
-  const { [BANK_SETTINGS_KEY]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, ...local } = instance.local ?? {};
+  const { [BANK_SETTINGS_KEY]: _banque, [CLE_RETOUR_SERVI]: _retour, [CLE_OUVERTURE]: _ouverture, [CLE_JOURNAL]: _journal, ...local } = instance.local ?? {};
   return { ...instance, local };
 }
 
@@ -257,15 +258,6 @@ export type BankFailureReason =
   | 'unreadable'
   | 'refused'; // un autre refus, dit avec son nom, la demande qui l'a reçu et les paramètres nommés
 
-/** La demande que le service a refusée, telle qu'elle se dit. */
-const DEMANDES = {
-  banks: 'la liste des banques',
-  access: 'la demande d’accord',
-  session: 'la fin de l’accord',
-  reading: 'la lecture des opérations',
-  removal: 'le retrait',
-} as const;
-
 /** Les paramètres que Tirelire envoie : les seuls noms qu'un refus redit. */
 const PARAMETRES = ['valid_until', 'redirect_url', 'aspsp', 'psu_type', 'state', 'access', 'country', 'code', 'date_from', 'strategy', 'continuation_key'] as const;
 
@@ -375,9 +367,10 @@ type Joindre = (chemin: readonly string[], requete?: Requete) => Promise<Record<
 
 /**
  * La seule façon de parler à Enable Banking : à son adresse, sans suivre de redirection, un jeton neuf à chaque requête.
- * `secrets` : ce qui ne doit paraître nulle part ; les jetons s'y ajoutent.
+ * `secrets` : ce qui ne doit paraître nulle part ; les jetons s'y ajoutent. Chaque échange va au journal (#1092), sauf un
+ * échange interrompu, dont rien n'est revenu : ses données ont pu se fermer entre-temps.
  */
-function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler = globalThis.fetch, now = Date.now }: BankSending): Joindre {
+function client(store: LedgerStore, s: BankSettings, secrets: Set<string>, { signal, fetch: appeler = globalThis.fetch, now = Date.now }: BankSending): Joindre {
   return async (chemin, { method = 'GET', query = {}, body } = {}) => {
     signal?.throwIfAborted();
     const jeton = await bankToken(s, now());
@@ -389,8 +382,21 @@ function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler 
     const arreter = () => arret.abort();
     signal?.addEventListener('abort', arreter);
     const minuterie = setTimeout(arreter, ATTENTE);
-    let res: Response;
-    let brut: string;
+    let res: Response | undefined;
+    let brut: string | undefined;
+    const asked = demandeDe(chemin, method);
+    const at = now();
+    const debut = performance.now();
+    const noter = (plus: { redirected?: boolean; named?: string[] } = {}) => {
+      const ici = readBanking(store);
+      // Retirée pendant l'attente, la banque ne laisse rien derrière elle.
+      if (signal?.aborted || ici?.appId !== s.appId || ici.key !== s.key) return;
+      try {
+        noterLEchange(store, { asked, query, body, at, ms: performance.now() - debut, ...(res ? { status: res.status } : {}), ...(brut === undefined ? {} : { brut }), ...plus, secrets: [...secrets, ...chemin.slice(1, 2)] });
+      } catch {
+        /* le journal n'empêche jamais l'échange : un code qui a servi ne sert pas deux fois */
+      }
+    };
     try {
       res = await appeler(url.href, {
         method,
@@ -402,11 +408,15 @@ function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler 
         cache: 'no-store',
         signal: arret.signal,
       });
-      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) throw new BankFailure('redirected');
+      if (res.type === 'opaqueredirect' || (res.status >= 300 && res.status < 400)) {
+        noter({ redirected: true });
+        throw new BankFailure('redirected');
+      }
       brut = await res.text();
     } catch (err) {
       if (err instanceof BankFailure) throw err;
       signal?.throwIfAborted();
+      noter();
       throw new BankFailure('unreachable');
     } finally {
       clearTimeout(minuterie);
@@ -419,13 +429,14 @@ function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler 
       /* illisible : dit ci-dessous */
     }
     const lu = objet(recu);
+    const named = res.ok ? [] : parametresNommes(recu, asked);
+    noter({ named });
     if (!res.ok) {
       const erreur = objet(valeurSansSecrets(lu ?? {}, secrets))!;
       const nom = nomDErreur(erreur['error']) ?? nomDErreur(erreur['code']);
       const connue = nom && Object.hasOwn(ERREURS, nom) ? ERREURS[nom] : undefined;
       const reason = connue ?? (res.status === 401 ? 'key' : res.status === 429 ? 'limit' : 'refused');
-      const asked = demandeDe(chemin, method);
-      throw new BankFailure(reason, nom ?? `code ${res.status}`, reason === 'refused' ? { asked, params: parametresNommes(recu, asked) } : undefined);
+      throw new BankFailure(reason, nom ?? `code ${res.status}`, reason === 'refused' ? { asked, params: named } : undefined);
     }
     if (!lu) throw new BankFailure('unreadable');
     return lu;
@@ -469,7 +480,7 @@ async function lister(joindre: Joindre, secrets: Set<string>, country: string): 
 export async function listBanks(store: LedgerStore, country: string, sending: BankSending = {}): Promise<ListedBank[]> {
   const s = exiger(store);
   const secrets = secretsDe(s);
-  return lister(client(s, secrets, sending), secrets, country);
+  return lister(client(store, s, secrets, sending), secrets, country);
 }
 
 /** Les banques de cette liste dont le nom contient ce qui est tapé, sans tenir compte de la casse ni des accents. */
@@ -489,7 +500,7 @@ const dureeDemandee = (maximum: number): number => (maximum > 2 * UN_JOUR ? maxi
 export async function requestBankAccess(store: LedgerStore, bank: BankName, sending: BankSending = {}): Promise<{ url: string; validUntil: string }> {
   const s = exiger(store);
   const secrets = secretsDe(s);
-  const joindre = client(s, secrets, sending);
+  const joindre = client(store, s, secrets, sending);
   const listee = (await lister(joindre, secrets, bank.country)).find((b) => memeBanque(b, bank));
   if (!listee) throw new BankFailure('unknownBank');
   const validUntil = new Date((sending.now ?? Date.now)() + dureeDemandee(listee.maximumValiditySeconds) * 1000).toISOString();
@@ -585,7 +596,7 @@ export async function openBankSession(store: LedgerStore, ledger: Ledger, addres
   const { request, code } = retour;
   const s = exiger(store);
   const secrets = secretsDe(s).add(code);
-  const lu = await client(s, secrets, sending)(['sessions'], { method: 'POST', body: { code } });
+  const lu = await client(store, s, secrets, sending)(['sessions'], { method: 'POST', body: { code } });
   const sessionId = texte(lu['session_id']);
   if (!sessionId || !Array.isArray(lu['accounts'])) throw new BankFailure('unreadable');
   const rendu = valeurSansSecrets({ accounts: lu['accounts'], access: lu['access'] }, secrets.add(sessionId)) as { accounts: unknown[]; access: unknown };
@@ -980,7 +991,7 @@ async function toutesLesPages(joindre: Joindre, uid: string, from: ISODate | und
 export async function readBankAccounts(store: LedgerStore, plans: readonly BankAccountPlan[], sending: BankSending = {}): Promise<{ reading: BankReading; outcomes: BankAccountOutcome[] }> {
   const s = exiger(store);
   const secrets = secretsDe(s);
-  const joindre = client(s, secrets, sending);
+  const joindre = client(store, s, secrets, sending);
   const outcomes: BankAccountOutcome[] = [];
   const finies: BankName[] = [];
   let arret: BankFailure | undefined;
@@ -1169,7 +1180,7 @@ export function bankFileAccounts(store: LedgerStore, ledger: Ledger, accounts: r
  */
 export async function removeBank(store: LedgerStore, bank: BankName | 'all', sending: BankSending = {}): Promise<{ removed: BankName[]; stillOpen: Array<BankName & { failure: BankFailure }> }> {
   const s = exiger(store);
-  const joindre = client(s, secretsDe(s), sending);
+  const joindre = client(store, s, secretsDe(s), sending);
   const visees = bank === 'all' ? s.banks : s.banks.filter((b) => memeBanque(b, bank));
   const stillOpen: Array<BankName & { failure: BankFailure }> = [];
   for (const { name, country, sessionId } of visees) {
@@ -1180,7 +1191,10 @@ export async function removeBank(store: LedgerStore, bank: BankName | 'all', sen
       if (failure.reason !== 'ended') stillOpen.push({ name, country, failure });
     }
   }
-  if (bank === 'all') couperLOuverture(store);
+  if (bank === 'all') {
+    couperLOuverture(store);
+    clearBankLog(store);
+  }
   for (const b of visees) oublierLaBanque(store, b);
   const ici = readBanking(store);
   if (ici) {

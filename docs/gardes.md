@@ -498,6 +498,11 @@ Chemins : `packages/core/src/sync.ts`, `packages/core/src/avant-groupe.ts`, `app
 - **Harnais** · `apps/web/test/banque-1004-retour-harnais.test.ts` — « [niveau 1] I7 · #1004 · la page de retour ne joint personne, ne garde rien et n’exécute que son script » :
   la page que le site sert après l'accord montre ce que porte son adresse comme du texte, et ne le rend qu'à l'application Android, sur un geste (D109, #1004).
   Témoin rouge : « témoin rouge · une page de retour qui charge un script d’ailleurs »
+- **Harnais** · `packages/core/test/banque-1092-harnais.test.ts` — « [niveau 0] I7 · #1092 · le journal de la banque ne dit rien de privé, et reste à côté du fichier » :
+  quoi que réponde le service, à chaque demande, acceptée ou refusée, sous un champ montrable comme sous tout autre, ni un nom, ni un numéro de compte, même partiel,
+  ni un montant, une date ou un libellé d'opération, ni un texte du service, ni un secret n'entrent au journal des échanges ; il n'est ni dans le fichier,
+  ni dans une sauvegarde, un paquet ou un budget JSON ; retirer toute la banque et « Tout effacer » l'emportent, même si une réponse arrive après (D109, #1092).
+  Témoin rouge : « témoin rouge · une réponse gardée telle quelle au journal »
 
 ## I8 · Synchroniser de pair à pair les instances qui partagent les clés
 
