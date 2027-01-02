@@ -72,7 +72,7 @@ describe('[niveau 2] #487 · la case à l’écran Import', () => {
 
   it('ni sans colonne de classement, ni pour un OFX', async () => {
     const { cible } = await ouvrir();
-    await choisirFichier('r.csv', 'Date;Libellé;Montant;Sous-Catégorie\n05/03/2026;ZZ;-10,00;Truc\n');
+    await choisirFichier('r.csv', 'Date;Libellé;Montant;Notes\n05/03/2026;ZZ;-10,00;Truc\n');
     await verifier(cible);
     expect(t(document.querySelector('main'))).toContain('Importer 1 opérations');
     expect(caseDuFichier()).toBeNull();
@@ -98,12 +98,12 @@ describe('[niveau 1] #487 · la catégorie de la banque dans le panneau', () => 
     expect(await cliquer('Importer 2')).toBe(true);
     await allerA('Opérations');
     const avant = projet();
-    expect(t(ligne('ZZ UN'))).toContain(`banque : Banque / ${categorie}`);
+    expect(t(ligne('ZZ UN'))).toContain(`Banque / ${categorie}, non validée`);
     await ouvrirLigne('ZZ DEUX');
     expect(proposition()).toBeNull();
     await ouvrirLigne('ZZ DEUX');
     await ouvrirLigne('ZZ UN');
-    expect(t(proposition()?.querySelector('p'))).toBe(`Proposition de la banque : Banque / ${categorie}`);
+    expect(t(proposition()?.querySelector('p'))).toBe(`Banque / ${categorie}, non validée`);
     expect(t(proposition()?.querySelector('button'))).toBe(`Classer dans « ${categorie} »`);
     await ouvrirLigne('ZZ UN');
     await ouvrirLigne('ZZ UN');

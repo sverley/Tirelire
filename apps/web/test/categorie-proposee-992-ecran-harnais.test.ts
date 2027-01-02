@@ -96,14 +96,14 @@ describe('#992 — la catégorie proposée à l’écran', () => {
     await ouvrirLesOperations();
     const restaurant = nonTraitee('CARTE RESTAURANT EN FAMILLE').id;
     await ouvrirLaLigne(nonTraitee('CARTE EPICERIE DU QUARTIER').id);
-    expect(propositions().map(t)).toEqual(['Proposition de la banque : Alimentation / Courses Classer dans « Courses »']);
+    expect(propositions().map(t)).toEqual(['Alimentation / Courses, non validée Classer dans « Courses »']);
     await ouvrirLaLigne(nonTraitee('VIR LOYER DU LOCATAIRE').id);
     expect(propositions()).toHaveLength(0);
     await sortirDuGroupe('CARTE PHARMACIE');
     expect(propositions().map(t)).toEqual(['D’après une opération semblable que vous avez classée Classer dans « Santé »']);
     await ouvrirLaLigne(restaurant);
     expect(propositions().map(t)).toEqual(['D’après 4 opérations semblables que vous avez classées Classer dans « Sorties »']);
-    expect(t(document.querySelector('main form.edit'))).not.toContain('Proposition de la banque');
+    expect(t(document.querySelector('main form.edit'))).not.toContain('non validée');
   });
 
   it('[niveau 2] points 4 et 11 — un groupe d’après la banque ; sans catégorie proposée, la liste sur « — » et aucune phrase', async () => {
@@ -116,7 +116,7 @@ describe('#992 — la catégorie proposée à l’écran', () => {
       await allerA('Opérations');
       await presser(ligne());
       expect(liste().value).toBe(attendue);
-      if (attendue) expect(dite()).toBe('Proposée : « Divers », d’après la catégorie de la banque.');
+      if (attendue) expect(dite()).toBe('Proposée : « Divers », d’après la catégorie du fichier.');
       else expect(panneau().querySelector('[data-categorie-proposee]')).toBeNull();
     }
   });

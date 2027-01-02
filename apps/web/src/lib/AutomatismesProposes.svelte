@@ -89,7 +89,7 @@
     {#each proposes.slice(0, vus) as p (p.key)}
       <div class="proposition" data-proposition={p.key}>
         <div class="label"><strong>{p.counterpart}</strong> → {categorie(p.action.categoryId)}
-          <span class="sub">{p.sense === 'expense' ? 'Dépenses' : 'Recettes'} de « {compte(p.accountId)} »{p.action.tirelireId ? ` · tirelire ${tirelire(p.action.tirelireId)}` : ''}{p.bankCategory ? ` · banque : ${p.bankCategory}` : ''}</span>
+          <span class="sub">{p.sense === 'expense' ? 'Dépenses' : 'Recettes'} de « {compte(p.accountId)} »{p.action.tirelireId ? ` · tirelire ${tirelire(p.action.tirelireId)}` : ''}{p.bankCategory ? ` · ${p.bankCategory}, non validée` : ''}</span>
           <span class="sub">{compter(p)}</span>
         </div>
         <div class="actions" style="margin:4px 0 0">

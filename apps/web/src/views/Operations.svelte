@@ -83,7 +83,8 @@
     draftAmounts,
     categoryTirelire,
     readProposedCategory,
-    sourceCategoryText,
+    hasUnvalidatedCategory,
+    unvalidatedCategoryText,
     saveDivision,
     resetOperation,
     bulkPreview as apercuGroupe,
@@ -1593,7 +1594,7 @@
     {/if}
     {#if proposee}
       <div data-categorie-proposee data-categorie-banque={proposee.from === 'bank' ? '' : undefined}>
-        <p class="small" style="overflow-wrap:anywhere">{proposee.from === 'classified' ? `D’après ${vosClassements(proposee.count)}` : `Proposition de la banque : ${sourceCategoryText(op)}`}</p>
+        <p class="small" style="overflow-wrap:anywhere">{proposee.from === 'classified' ? `D’après ${vosClassements(proposee.count)}` : unvalidatedCategoryText(op)}</p>
         <button class="btn small" type="button" style="max-width:100%;overflow-wrap:anywhere" onclick={() => accepterCategorie(op, proposee.categoryId)}>Classer dans « {proposee.name} »</button>
       </div>
     {/if}
@@ -1987,7 +1988,7 @@
           {#if resumers.get(op.id)} · rapprochée de « {shownLabel(resumers.get(op.id)!)} » du {shortDate(resumers.get(op.id)!.date)}, ne compte plus{/if}
           {#if op.transferAccountId} · → {accountName(op.transferAccountId)}{/if}
           {#if lue.kind !== 'smoothing' && counted(op).length} · {counted(op).map((l) => [categoryName(l.categoryId), tirelireName(l.tirelireId), counted(op).length > 1 ? money(l.amount) : ''].filter(Boolean).join(' / ')).join(' + ')}{/if}
-          {#if sourceCategoryText(op) && !allocs.length} · banque : {sourceCategoryText(op)}{/if}
+          {#if hasUnvalidatedCategory(op, allocByOp)} · <span data-non-validee>{unvalidatedCategoryText(op)}</span>{/if}
         </span>
         {#if repartitionsLues.get(op.id)?.parts.length}
           <!-- Un virement importé des deux côtés n'a qu'une répartition (#857, points 6 et 10) : chaque ligne la montre, et le dit. -->

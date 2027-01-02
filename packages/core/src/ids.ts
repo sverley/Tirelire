@@ -135,6 +135,15 @@ export function fileAccountId(name: string, bank: string, shortNumber?: string):
 }
 
 /**
+ * Identité d'une catégorie créée d'un fichier (D09, #1097) : `cat_` suivi des 16 premiers hexadécimaux du SHA-256 de la
+ * catégorie et de la sous-catégorie que le fichier donne, telles qu'elles se comparent (`foldName`), vides si elles
+ * manquent, séparées par U+001F. Deux instances qui importent le même fichier écrivent ainsi la même ligne.
+ */
+export function fileCategoryId(category: string, subcategory: string): string {
+  return 'cat_' + bytesToHex(sha256(new TextEncoder().encode([category, subcategory].join('\u001f')))).slice(0, 16);
+}
+
+/**
  * Identité d'une part qu'établit l'application à la place de l'utilisateur (D09, amendé par #557) :
  * la ventilation d'un flux ou d'une saisie que reprend une opération, celle d'un automatisme. `part_`
  * suivi des 16 premiers hexadécimaux du SHA-256 de l'identifiant de l'opération et de la place de la

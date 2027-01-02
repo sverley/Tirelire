@@ -41,6 +41,7 @@
     relireReleve,
     sourceCategoryText,
     alive,
+    type Category,
     type FileAccount,
     type ImportProfile,
     type ImportPreparation,
@@ -73,6 +74,7 @@
   let principal = $state<string | undefined>(undefined); // la valeur du fichier qui est le compte principal, '' pour aucune (#1096)
   let decrire = $state(false); // ce qui décrit le fichier est déplié : ouvert quand il y manque quelque chose, jamais replié de soi-même
   let classer = $state(false); // « Classer d'après le fichier » (#487) : décochée à chaque fichier, mémorisée nulle part
+  let creer = $state<boolean | undefined>(undefined); // « Créer les catégories du fichier » (#1097) : ce que l'utilisateur en a dit, à défaut le choix d'office
   let detailRapproches = $state(false);
   let report = $state<BilanImport | undefined>(undefined);
   let error = $state('');
@@ -102,6 +104,7 @@
     if (!file) return;
     error = '';
     classer = false;
+    creer = undefined;
     principal = undefined;
     decrire = false;
     busy = true;
@@ -158,6 +161,13 @@
     }
   }
   const enNombre = (n: number, nom: string) => `${n} ${nom}${n > 1 ? 's' : ''}`;
+  const categoriesEtSous = (total: number, sous: number) =>
+    [...(total > sous ? [enNombre(total - sous, 'catégorie')] : []), ...(sous ? [enNombre(sous, 'sous-catégorie')] : [])].join(' et ');
+  /** Une catégorie à créer : sous laquelle elle se range, et sa nature. */
+  function detailCategorie(c: Category): string {
+    const mere = c.parentId && nomDe([...app.ledger.categories, ...(prep?.categories?.created ?? [])], c.parentId);
+    return [mere ? `Sous « ${mere} »` : '', c.nature === 'income' ? 'revenu' : 'dépense'].filter(Boolean).join(' · ');
+  }
   /** Un compte de Tirelire, avec sa banque quand un autre porte le même nom. */
   const nomEtBanque = (a: { name: string; bank?: string }) => (accounts.filter((x) => x.name === a.name).length > 1 ? createdAccountLabel(a) : a.name);
 
@@ -228,6 +238,7 @@
         comptes: $state.snapshot(ofx ? ofxComptes : profile!.accountMap),
         remember: $state.snapshot(rememberNumber),
         classer,
+        ...(creer === undefined ? {} : { createCategories: creer }),
       });
       const r = ecrireImport(app.store, e, { relire: () => (app.reload(), app.ledger), appliquer: (p) => app.applyPatchQuiet(p) });
       detailRapproches = false;
@@ -255,6 +266,7 @@
     prep = undefined;
     report = undefined;
     classer = false;
+    creer = undefined;
     detailRapproches = false;
     error = '';
     rememberNumber = {};
@@ -290,6 +302,10 @@
     return { fichier: classe(d.file), chaine: `${parts || 'sans ventilation'}${d.chain.locked ? ', verrouillée' : ''}` };
   }
 </script>
+
+{#snippet aCreer(categories: Category[])}
+  {#each categories as c (c.id)}<div class="row" data-categorie-a-creer><div class="label">{c.name}<span class="sub">{detailCategorie(c)}</span></div></div>{/each}
+{/snippet}
 
 <h1>Import d'un relevé</h1>
 
@@ -480,6 +496,19 @@
       {/each}
     </div>
   {/if}
+  {#if prep.categories}
+    {@const c = prep.categories}
+    <form class="edit" data-creer-categories onsubmit={(e) => e.preventDefault()}>
+      <label class="f check"><input type="checkbox" checked={creer ?? c.byDefault} onchange={(e) => (creer = (e.target as HTMLInputElement).checked)} /> Créer les catégories du fichier</label>
+      {#if c.long}
+        <details><summary class="small">{categoriesEtSous(c.created.length, c.subcategories)}</summary>{@render aCreer(c.created)}</details>
+      {:else}
+        <p class="small" style="margin:0">{categoriesEtSous(c.created.length, c.subcategories)}</p>
+        {@render aCreer(c.created)}
+      {/if}
+      <p class="small muted" style="margin:0">Créer les catégories ne valide aucune opération ; classer d’après le fichier les valide.</p>
+    </form>
+  {/if}
   {#if !ofx && fichierClasse(profile)}
     <form class="edit" data-classer-fichier onsubmit={(e) => e.preventDefault()}>
       <label class="f check"><input type="checkbox" bind:checked={classer} /> Classer d’après le fichier</label>
@@ -499,6 +528,11 @@
     {#if report.mainAccount}<div class="row"><div class="label">Compte principal</div><div>{createdAccountLabel(report.mainAccount)}</div></div>{/if}
     {#each report.createdAccounts ?? [] as a (a.id)}<div class="row" data-compte-cree><div class="label">Compte créé</div><div>{createdAccountLabel(a)}</div></div>{/each}
     {#if soldesASaisir.length}<div class="row" data-soldes-a-saisir><div class="label">Solde initial à saisir : {soldesASaisir.map(createdAccountLabel).join(', ')}</div><button class="btn small" onclick={() => app.go('accounts')}>Ouvrir les comptes</button></div>{/if}
+    {#if report.createdCategories}
+      {@const sous = report.createdCategories.filter((c) => c.parentId).length}
+      <div class="row"><div class="label">Catégories créées</div><div class="num">{report.createdCategories.length - sous}</div></div>
+      <div class="row"><div class="label">Sous-catégories créées</div><div class="num">{sous}</div></div>
+    {/if}
     <div class="row"><div class="label">Opérations importées</div><div class="num">{report.inserted}</div></div>
     <div class="row" data-rapprochees><div class="label">Dont rapprochées d’une opération déjà là</div><div class="num">{report.resumed}</div></div>
     <div class="row"><div class="label">Virements internes appariés</div><div class="num">{report.transfersPaired}</div></div>
@@ -516,6 +550,7 @@
     {/if}
     {#if avecFlux || report.proposals.length}<div class="row"><div class="label">Rapprochements de flux à confirmer</div><div class="num">{report.proposals.length}</div></div>{/if}
     <div class="row"><div class="label">Classées par un automatisme</div><div class="num">{report.ruled}</div></div>
+    {#if report.toValidate !== undefined}<div class="row" data-a-valider><div class="label">Opérations dont la catégorie reste à valider</div><div class="num">{report.toValidate}</div></div>{/if}
     {#if report.classement}
       {@const c = report.classement}
       <div class="row"><div class="label">Classées d’après le fichier</div><div class="num">{c.classified}</div></div>
@@ -526,7 +561,7 @@
   </div>
   {#if report.classement?.unknownNames.length}
     <h2>Noms inconnus</h2>
-    <p class="small muted">Le fichier les nomme, l’application ne les a pas, ou plusieurs éléments portent ce nom : rien n’a été créé, et rien n’a été classé d’après eux.</p>
+    <p class="small muted">Le fichier les nomme, l’application ne les a pas, ou plusieurs éléments portent ce nom : rien n’a été classé d’après eux, sauf dans la catégorie du fichier quand seule la sous-catégorie est inconnue.</p>
     <div class="card" data-noms-inconnus>
       {#each report.classement.unknownNames as n (n.kind + n.name)}
         <div class="row"><div class="label">{n.name}<span class="sub">{GENRES[n.kind]}</span></div><div class="num">{n.operations} opération{n.operations > 1 ? 's' : ''}</div></div>

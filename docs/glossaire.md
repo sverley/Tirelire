@@ -527,6 +527,7 @@ Le mot que l'écran emploie quand il n'est pas le terme du glossaire (D111). Il 
 | Ordre permanent | virement permanent | « ordre permanent », « ordre » |
 | Automatisme | règle de classement, puis « règle » | « automatisme » |
 | Non traitée (état d'une opération) | à classer | « non traitée » |
+| Catégorie du fichier, sur une opération que rien n'a classée (D102) | la catégorie suivie de « non validée » | |
 | Non affecté | hors tirelires | « non affecté », « tirelires hébergées » |
 | Solde réel d'un compte | solde | « solde reconstruit » |
 | Compte d'accueil | autre compte, sans pastille | « compte d'accueil », « accueil » |
