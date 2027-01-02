@@ -86,7 +86,7 @@ async function importerEtClasser() {
   expect(await cliquerExactement('Enregistrer')).toBe(true);
   // Son panneau reste ouvert sur l'autre achat, que le geste classe avec l'automatisme.
   await presser(tous('main form.edit label.check').find((l) => t(l).startsWith('Classer de même les prochaines'))!.querySelector('input')!);
-  expect(await cliquerExactement('Classer l’opération')).toBe(true);
+  expect(await cliquerExactement('Classer l’opération et enregistrer l’automatisme')).toBe(true);
   expect(alive(projet().automations)).toHaveLength(1);
   expect(classees('Épicerie')).toBe(2);
 

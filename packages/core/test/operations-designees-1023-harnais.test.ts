@@ -232,7 +232,7 @@ describe('#1023 · l’automatisme qui réunit (point 2)', () => {
 
   it('[niveau 2] aucun ne les réunit : chaque raison a son code, et rien ne se propose', () => {
     const l = projet();
-    const [a, b] = [ajouter(l, 'ACHAT ALPHA'), ajouter(l, 'REGLEMENT OMEGA')];
+    const [a, b] = [ajouter(l, 'ACHAT CB 1234'), ajouter(l, 'REGLEMENT OMEGA')];
     expect(reunir(l, [a!, b!])).toEqual({ ok: true, operationIds: [a, b], automation: null, refusal: 'noPattern', message: expect.any(String) });
     // Un libellé dont seul le texte normalisé, inventé, se reconnaît, et par un signe d'expression régulière.
     const nonDit = ajouter(l, '*', { normalizedLabel: 'ABCD? EFGH' });
@@ -308,7 +308,7 @@ describe('#1023 · le geste (point 3)', () => {
     const l = projet();
     tirelire(l);
     l.categories.push({ id: 'retiree', name: 'Retirée', nature: 'expense', deletedAt: '2026-09-01T00:00:00Z' });
-    const [a, b] = [ajouter(l, 'ACHAT ALPHA'), ajouter(l, 'REGLEMENT OMEGA')];
+    const [a, b] = [ajouter(l, 'ACHAT ALPHA'), ajouter(l, 'PRLV SEPA')];
     const parts = [{ categoryId: 'courses', share: { kind: 'variable' as const } }];
     const refus: Array<[string[], AutomationAction, boolean]> = [
       [[], { categoryId: 'courses' }, false],

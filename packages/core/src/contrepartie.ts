@@ -393,6 +393,17 @@ export function commonLabelPattern(ops: Operation[]): string | undefined {
   return parts.map((p) => p.join(' ')).join('.*');
 }
 
+/** Les mots par lesquels la banque écrit un paiement par carte ou un virement instantané, et qui ne distinguent rien non plus (#1073, D26). */
+const PAYMENT_WORDS: ReadonlySet<string> = new Set(['PAIEMENT', 'ACHAT', 'FACTURE', 'PAR', 'DU', 'INSTANTANE', 'INSTANTANEE']);
+
+/**
+ * Le motif d'un automatisme proposé porte-t-il un mot hors du vocabulaire bancaire (#1073, D26) ? Une lettre seule n'en est
+ * pas un, comme pour le motif d'une série (`commonLabelPattern`), que cette lecture ne change pas (D95).
+ */
+export function patternDistinguishes(pattern: string): boolean {
+  return words(upper(pattern)).some((w) => !NOISE.has(w) && !PAYMENT_WORDS.has(w) && (w.length > 1 || /\d/.test(w)));
+}
+
 /**
  * Point 5 : le nom du flux d'une série, fait des mots de son motif, sans le vocabulaire bancaire, les
  * mots-clés des champs ni les lettres seules ; les mots du motif s'il n'en reste aucun.

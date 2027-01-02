@@ -41,19 +41,20 @@ it('[niveau 1] #1018 · 1, 2, 8. I10 : la case et la phrase se montrent dès deu
   await lesDeux();
   expect(laCase()!.checked).toBe(false);
   expect(phrase()).toBe(PHRASE);
-  expect(t(bouton('Il retient aussi'))).toBe('Il retient aussi 2 autres opérations');
-  await presser(bouton('Il retient aussi')!);
+  expect(tous('[data-retenue]', panneau())).toHaveLength(0);
+  await presser(laCase()!);
+  expect(t(panneau().querySelector('.nombre-retenues'))).toBe('Il retient 4 opérations déjà présentes');
   const retenues = tous('[data-retenue]', panneau()).map(t);
-  expect(retenues).toHaveLength(2);
+  expect(retenues).toHaveLength(4);
   const lue = readGatheringAutomation(projet(), idsChoisis());
   if (!lue.ok || !lue.automation) throw new Error('aucun automatisme');
-  expect(tous('[data-retenue]', panneau()).map((r) => r.dataset['retenue'])).toEqual(lue.others.map((o) => o.operationId));
-  for (const [i, o] of lue.others.entries()) {
+  expect(tous('[data-retenue]', panneau()).map((r) => r.dataset['retenue'])).toEqual(lue.retained.map((o) => o.operationId));
+  for (const [i, o] of lue.retained.entries()) {
     expect(retenues[i]!.startsWith(o.label)).toBe(true);
-    expect(retenues[i]).toContain(`${shortDate(o.date)} · verrouillée`);
+    expect(retenues[i]).toContain(`${shortDate(o.date)} · ${o.state === 'locked' ? 'verrouillée' : 'non traitée'}`);
     expect(retenues[i]).toContain(t({ textContent: money(o.amount) } as Element));
   }
-  await presser(bouton('Il retient aussi')!);
+  await presser(laCase()!);
   expect(tous('[data-retenue]', panneau())).toHaveLength(0);
   await presser(laCase()!);
   await cocher(lignes('CARTE EPICERIE DU QUARTIER')[0]!);
@@ -62,10 +63,15 @@ it('[niveau 1] #1018 · 1, 2, 8. I10 : la case et la phrase se montrent dès deu
   expect(projet()).toEqual(avant);
 });
 
-it('[niveau 2] #1018 · 1. aucun automatisme ne les réunit : ni case, ni phrase, ni bouton', async () => {
+it('[niveau 2] #1018 · 1. aucun automatisme ne les réunit : ni case, ni phrase, ni bouton, et la raison (#1073)', async () => {
   await ouvrir();
-  await cocher(lignes('CARTE RESTAURANT EN FAMILLE')[0]!);
+  const modele = projet().operations.find((o) => o.label === 'CARTE PHARMACIE')!;
+  app.upsert('operations', { ...modele, id: 'carte-seule', label: 'CARTE 1234', normalizedLabel: 'CARTE 1234', state: 'untreated' });
+  await rendu();
+  await cocher(lignes('CARTE 1234')[0]!);
   await cocher(lignes('CARTE EPICERIE DU QUARTIER')[0]!);
+  const lue = readGatheringAutomation(projet(), ['carte-seule', lignes('CARTE EPICERIE DU QUARTIER')[0]!.dataset['operation']!]);
+  expect(t(panneau().querySelector('.sans-automatisme'))).toBe(lue.ok && !lue.automation && lue.message);
   expect(laCase()).toBeUndefined();
   expect(panneau().querySelector('.phrase-automatisme')).toBeNull();
   expect(bouton('Chercher ces opérations')).toBeUndefined();
@@ -87,6 +93,7 @@ it('[niveau 2] #1018 · 3, 7, 9. case cochée, « Appliquer » écrit l’action
   if (!attendu.ok) throw new Error(attendu.message);
   expect(attendu.others).toEqual([]);
   expect(panneau().querySelector('.autres-classees')).toBeNull();
+  expect(t(bouton('Appliquer à'))).toBe('Appliquer à 2 opérations et enregistrer l’automatisme');
   await presser(bouton('Appliquer à 2 opérations')!);
   const apres = projet();
   const neuves = apres.automations.filter((a) => !avant.automations.some((x) => x.id === a.id));
@@ -112,7 +119,6 @@ it('[niveau 2] #1018 · 3. un flux choisi : ni case, ni phrase, ni boutons', asy
   await saisir(flux, [...flux.options].find((o) => o.value)!.value);
   expect(laCase()).toBeUndefined();
   expect(panneau().querySelector('.phrase-automatisme')).toBeNull();
-  expect(bouton('Il retient aussi')).toBeUndefined();
   expect(bouton('Chercher ces opérations')).toBeUndefined();
 });
 
@@ -163,18 +169,19 @@ it('[niveau 2] #1018 · 3, 9. les autres opérations que l’automatisme change 
   }
 });
 
-it('[niveau 2] #1018 · 2, 6. une seule autre au singulier, aucune sans bouton ; une seule sélectionnée ne porte rien de neuf', async () => {
+it('[niveau 2] #1018 · 2, 6. la liste tient les opérations sélectionnées et les autres (#1073) ; une seule sélectionnée ne porte rien de neuf', async () => {
   await ouvrir();
   const pharmacies = () => pharmaciesDe();
   await cocher(pharmacies()[0]!);
-  expect(bouton('Il retient aussi')).toBeUndefined();
   expect(bouton('Chercher ces opérations')).toBeUndefined();
   await cocher(pharmacies()[1]!);
   await cocher(pharmacies()[2]!);
-  expect(t(bouton('Il retient aussi'))).toBe('Il retient aussi 1 autre opération');
+  await presser(laCase()!);
+  expect(tous('[data-retenue]', panneau())).toHaveLength(4);
   await cocher(pharmacies()[3]!);
-  expect(laCase()).toBeDefined();
-  expect(bouton('Il retient aussi')).toBeUndefined();
+  expect(laCase()!.checked).toBe(false);
+  await presser(laCase()!);
+  expect(tous('[data-retenue]', panneau())).toHaveLength(4);
 });
 
 it('[niveau 2] #1018 · 4, 5. « Chercher ces opérations » ôte ce qui cacherait des opérations ; la recherche ne devine plus rien', async () => {

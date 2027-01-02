@@ -167,7 +167,7 @@ describe('#39 [niveau 3] point 5 : aucun choix de tirelire sans tirelire', () =>
       await presser(tous('main [data-operation="achat"] button.label')[0]!);
       await saisir(tous<HTMLLabelElement>('main label.f').find((x) => t(x).startsWith('Catégorie'))!.querySelector('select')!, 'courses');
       // L'automatisme se garde par la proposition (#991), qui referme le panneau : l'opération se rouvre pour la diviser.
-      expect(await cliquerExactement('Classer de même les prochaines opérations semblables')).toBe(true);
+      expect(await cliquerExactement('Enregistrer l’automatisme')).toBe(true);
       await toutesLesOperations();
       await presser(tous('main [data-operation="achat"] button.label')[0]!);
       // Diviser : la première ligne à 50 %, une seconde pour le reste.

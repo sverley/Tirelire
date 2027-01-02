@@ -137,6 +137,7 @@ describe('#1054 — le geste d’une opération', () => {
     expect(t(proposition()!.querySelector('label.check'))).toBe('Nommer de même les prochaines opérations semblables');
     expect(t(bouton())).toBe('Nommer l’opération');
     await presser(caseAutomatisme()!);
+    expect(t(bouton())).toBe('Nommer l’opération et enregistrer l’automatisme');
     const avant = structuredClone(projet());
     await presser(bouton());
     expect(operation(autre)).toMatchObject({ userLabel: 'Pharmacie du coin', state: 'untreated' });
@@ -211,7 +212,7 @@ describe('#1054 — ce qui se montre et ce qui ne s’écrit pas', () => {
     expect(membres()).toHaveLength(0);
     expect(caseAutomatisme()).toBeNull();
     expect(effet()).toContain('libellé « Restaurant du coin »');
-    expect(t(bouton())).toBe('Nommer de même les prochaines opérations semblables');
+    expect(t(bouton())).toBe('Enregistrer l’automatisme');
     const avant = structuredClone(projet());
     const ouvert = JSON.stringify(operation(id));
     await presser(bouton());
