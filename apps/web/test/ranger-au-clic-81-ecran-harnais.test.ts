@@ -249,7 +249,7 @@ describe('[niveau 0] #81 · le panneau d’une opération écrit au clic', () =>
     const n = etat(libelle).automatismes.length;
     const connus = new Set(etat(libelle).automatismes.map((a) => a.id));
     const nouveaux = () => etat(libelle).automatismes.filter((a) => !connus.has(a.id));
-    const garder = 'Classer de même les prochaines opérations semblables';
+    const garder = 'Enregistrer l’automatisme';
     expect(texte()).not.toContain(garder);
     await choisir(0, 'Catégorie', 1);
     expect(texte()).toContain(garder);

@@ -45,12 +45,11 @@ describe.skipIf(!navigateur)('[niveau 1] #1018 · C9. · le panneau avec le filt
         champ.value = [...champ.options].find((o) => o.value)!.value;
         champ.dispatchEvent(new Event('change', { bubbles: true }));
       });
-      await presser(page, 'Il retient aussi');
-      expect(await page.$$('.panneau-selection [data-retenue]')).toHaveLength(2);
+      expect(await page.$$('.panneau-selection [data-retenue]')).toHaveLength(4);
       const attendu = { deborde: 0, corpsDeborde: 0, dehors: false };
       const m = await mesurer(page);
       expect(m).toMatchObject(attendu);
-      expect(m.cibles).toBe(3);
+      expect(m.cibles).toBe(2);
       if (largeur < 1000) expect(m.petites).toEqual([]);
       await page.evaluate((motif: string) => void (document.querySelector('.phrase-automatisme')!.textContent = `Le libellé contient « ${motif} »`), 'X'.repeat(80));
       expect(await mesurer(page)).toMatchObject(attendu);

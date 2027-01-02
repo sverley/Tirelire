@@ -77,7 +77,7 @@ function untreated(ledger: Ledger): Operation[] {
 
 /** L'automatisme que le groupe propose : celui qui réunit toutes ses opérations (D99) ; `null` s'il n'en propose pas. */
 function automationOf(ledger: Ledger, group: Group): GroupAutomation | null {
-  const g = gatheringAutomation(lectureUnie(ledger), group.operations);
+  const g = gatheringAutomation(lectureUnie(ledger), [group.operations]);
   return g.ok ? g.automation : null;
 }
 

@@ -7,9 +7,10 @@
   import { alive, applyToOperations, categoryRows, flowTargetsRefusalMessage, readGatheringAutomation, type AutomationSelection, type OperationChoices, type OperationReclassee, type OperationsActionRequest, type AllocationLine, type SamePairProposalAlert, type SamePairOperation, type SimilarGroup } from '@tirelire/core';
   import ApercuReprises from './ApercuReprises.svelte';
   import ApercuVirements from './ApercuVirements.svelte';
+  import AutomatismeAEnregistrer from './AutomatismeAEnregistrer.svelte';
   import { inputToCents, money, shortDate } from './format';
   import { GestesGroupes } from './gestesGroupes.svelte';
-  import { automatismeDit, changementDit, neFaitQueNommer, stateLabel, vosClassements } from './operationsEnMots';
+  import { automatismeDit, changementDit, etEnregistrer, neFaitQueNommer, vosClassements } from './operationsEnMots';
   import OptionsCategories from './OptionsCategories.svelte';
   import { app } from './state.svelte';
 
@@ -95,20 +96,17 @@
   const incomplete = $derived(ventile && parts.some((p) => p.kind !== 'variable' && nombre(p) === undefined));
 
   /*
-   * L'automatisme qui réunit les opérations sélectionnées (#1018 ; D26) : le cœur seul le devine, et `undefined` quand
-   * aucun ne les réunit, sans rien en dire. La case n'est cochée que pour les opérations sous les yeux.
+   * L'automatisme qui réunit les opérations sélectionnées (#1018 ; D26) : le cœur seul le devine, et dit pourquoi quand
+   * aucun ne les réunit (#1073, point 7). La case n'est cochée que pour les opérations sous les yeux.
    */
-  const reunion = $derived.by(() => {
-    const lue = readGatheringAutomation(app.ledger, ids);
-    return lue.ok && lue.automation ? lue : undefined;
-  });
+  const lue = $derived(readGatheringAutomation(app.ledger, ids));
+  const reunion = $derived(lue.ok && lue.automation ? lue : undefined);
+  const sansReunion = $derived(lue.ok && !lue.automation ? lue.message : '');
   let garder = $state(false);
-  let retenuesMontrees = $state(false);
   const cleDesIds = $derived(ids.join(' '));
   $effect.pre(() => {
     void cleDesIds;
     garder = false;
-    retenuesMontrees = false;
   });
 
   const demande = $derived.by((): OperationsActionRequest => {
@@ -265,28 +263,20 @@
     {#if !choix.unlock.offered && choix.unlock.count < n}<p class="small muted non-verrouillees" style="margin:0">{choix.unlock.message}</p>{/if}
 
     {#if reunion}
-      <!-- Le filtre que proposent les opérations sélectionnées (#1018), dans les mots du panneau d'un groupe (#990). -->
+      <!-- L'automatisme que proposent les opérations sélectionnées (#1018, #1073), dans les mots du panneau d'une opération (#991). -->
       <div class="reunion">
         <label class="f check"><input type="checkbox" bind:checked={garder} /> {nommeSeulement ? 'Nommer' : 'Classer'} de même les prochaines opérations semblables</label>
-        <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{reunion.automation.says}</p>
-        {#if vu?.ok && vu.automation}<p class="small effet-automatisme" style="margin:0;overflow-wrap:anywhere">{vu.automation.effect}</p>{/if}
+        {#if garder}
+          <AutomatismeAEnregistrer says={reunion.automation.says} effect={vu?.ok ? vu.automation?.effect : undefined} retenues={reunion.retained} />
+        {:else}
+          <p class="small muted phrase-automatisme" style="margin:0;overflow-wrap:anywhere">{reunion.automation.says}</p>
+        {/if}
         <div class="actions" style="margin:6px 0 0">
-          {#if reunion.count}
-            <button class="btn small aussi-retenues" type="button" aria-expanded={retenuesMontrees} onclick={() => (retenuesMontrees = !retenuesMontrees)}>Il retient aussi {reunion.count === 1 ? '1 autre opération' : `${reunion.count} autres opérations`}</button>
-          {/if}
           <button class="btn small chercher-operations" type="button" onclick={() => onchercher(reunion.automation.selection)}>Chercher ces opérations</button>
         </div>
-        {#if retenuesMontrees && reunion.count}
-          <div class="retenues">
-            {#each reunion.others as o (o.operationId)}
-              <div class="row" data-retenue={o.operationId}>
-                <div class="label">{o.label}<span class="sub">{shortDate(o.date)} · {stateLabel(o.state)}</span></div>
-                <div class="num {o.amount > 0 ? 'pos' : ''}" style="white-space:nowrap">{money(o.amount)}</div>
-              </div>
-            {/each}
-          </div>
-        {/if}
       </div>
+    {:else if sansReunion}
+      <p class="small muted sans-automatisme" style="margin:0;overflow-wrap:anywhere">{sansReunion}</p>
     {/if}
 
     <h3 style="margin:0">Ce qui changera</h3>
@@ -315,7 +305,7 @@
       <p class="small apercu-refuse" style="margin:0">{vu.message}</p>
     {/if}
     {#if refus}<div class="err" role="alert">{refus}</div>{/if}
-    <div class="actions" style="margin:0"><button class="btn primary" type="submit" disabled={!vu?.ok}>Appliquer à {n} opérations</button></div>
+    <div class="actions" style="margin:0"><button class="btn primary" type="submit" disabled={!vu?.ok}>Appliquer à {n} opérations{demande.withAutomation ? etEnregistrer : ''}</button></div>
   {/if}
 
   {#if g.compteChoisi}
