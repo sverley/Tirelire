@@ -242,18 +242,18 @@ describe('[niveau 1] #528 · 2. le profil et les comptes', () => {
     expect([decale.code, decale.erreur]).toEqual([2, expect.stringContaining('n’est pas dans la ligne d’en-tête du relevé')]);
   });
 
-  it('chaque valeur de la colonne compte : le compte au numéro mémorisé, ou ignorée ; la mémorisation offerte, cochée d’office ; la demande corrige', async () => {
+  it('chaque valeur de la colonne compte : le compte au numéro mémorisé, ou à créer (#1096) ; la mémorisation offerte, cochée d’office ; la demande corrige', async () => {
     const { dossier } = poser(BASE, { 'r.csv': csvMulti() });
     const d = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier)).json();
     expect(d['accounts']).toEqual([
-      { value: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: true },
-      { value: LIVRET, ignored: true },
+      { value: PRINCIPAL, number: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: true },
+      { value: LIVRET, number: LIVRET, accountId: coeur.bankAccountId(LIVRET), accountName: `Compte ${LIVRET}`, create: true },
     ]);
-    expect(d['preview']['unmappedAccounts']).toEqual([LIVRET]);
+    expect(d['preview']['unmappedAccounts']).toEqual([]);
     const choisi = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--comptes', JSON.stringify({ [LIVRET]: 'acc-livret' }), '--memoriser', JSON.stringify({ [PRINCIPAL]: false })], dossier)).json();
     expect(choisi['accounts']).toEqual([
-      { value: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: false },
-      { value: LIVRET, accountId: 'acc-livret', accountName: 'Livret A', remember: true },
+      { value: PRINCIPAL, number: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: false },
+      { value: LIVRET, number: LIVRET, accountId: 'acc-livret', accountName: 'Livret A', remember: true },
     ]);
     const comptes = choisi['changes'].filter((c: any) => c.table === 'accounts');
     expect(comptes.map((c: any) => [c.id, c.columns.find((x: any) => x.column === 'account_number')?.after])).toEqual([['acc-livret', LIVRET]]);
@@ -264,8 +264,8 @@ describe('[niveau 1] #528 · 2. le profil et les comptes', () => {
     writeFileSync(join(dossier, 'r2.csv'), csvMulti().replace(/\/11\/2026/g, '/12/2026'));
     const suivant = (await jouer(['importer', 'budget.sqlite', '--releve', 'r2.csv'], dossier)).json();
     expect(suivant['accounts']).toEqual([
-      { value: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: false },
-      { value: LIVRET, accountId: 'acc-livret', accountName: 'Livret A' },
+      { value: PRINCIPAL, number: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: false },
+      { value: LIVRET, number: LIVRET, accountId: 'acc-livret', accountName: 'Livret A' },
     ]);
     const inconnu = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--comptes', JSON.stringify({ [LIVRET]: 'acc-inconnu' })], dossier);
     expect([inconnu.code, inconnu.erreur]).toEqual([1, expect.stringContaining('acc-inconnu')]);
@@ -275,10 +275,10 @@ describe('[niveau 1] #528 · 2. le profil et les comptes', () => {
     const { dossier } = poser(EXEMPLE_SEUL, { 'r.tsv': tsv(), 'r.ofx': ofx('USD') });
     const sans = await jouer(['importer', 'budget.sqlite', '--releve', 'r.tsv'], dossier);
     expect([sans.code, sans.erreur]).toEqual([1, expect.stringContaining('Choisissez le compte cible.')]);
-    const o = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.ofx', '--comptes', JSON.stringify({ [PRINCIPAL]: 'acc-principal' })], dossier)).json();
+    const o = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.ofx', '--comptes', JSON.stringify({ [PRINCIPAL]: 'acc-principal', [LIVRET]: '' })], dossier)).json();
     expect(o['accounts']).toEqual([
-      { value: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: true },
-      { value: LIVRET, ignored: true },
+      { value: PRINCIPAL, number: PRINCIPAL, accountId: 'acc-principal', accountName: 'Compte courant', remember: true },
+      { value: LIVRET, number: LIVRET, ignored: true },
       { value: '0009999999', currency: 'USD', ignored: true },
     ]);
     const usd = await jouer(['importer', 'budget.sqlite', '--releve', 'r.ofx', '--comptes', JSON.stringify({ '0009999999': 'acc-principal' })], dossier);
@@ -286,28 +286,31 @@ describe('[niveau 1] #528 · 2. le profil et les comptes', () => {
   });
 });
 
+/** Le livret, que l'application proposerait de créer (#1096), ignoré. */
+const SANS_LIVRET = ['--comptes', JSON.stringify({ [LIVRET]: '' })];
+
 describe('[niveau 1] #528 · 3. les doublons', () => {
   it('les quatre nombres, les valeurs ignorées, chaque doublon probable et s’il s’importe ; la demande décide ensuite', async () => {
     const { dossier } = poser(BASE, { 'r.csv': csvMulti() });
-    const d = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier)).json();
+    const d = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', ...SANS_LIVRET], dossier)).json();
     expect(d['preview']).toMatchObject({ new: 4, exact: 0, probable: 2, unmapped: 1, unmappedAccounts: [LIVRET] });
     expect(d['preview']['probables']).toEqual([
       expect.objectContaining({ line: 4, label: 'CARTE BOULANGERIE COIN', resembles: { operationId: 'op-connue-boul', operationLabel: 'CARTE BOULANGERIE DU COIN', date: '2026-11-10', label: 'CARTE BOULANGERIE DU COIN' }, similarityPct: 100, same: true }),
       expect.objectContaining({ line: 5, label: 'CB MAGASIN', similarityPct: 0, same: false }),
     ]);
     expect(d['toImport']).toBe(6);
-    const garde = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--doublons', JSON.stringify({ 4: false, 5: true })], dossier)).json();
+    const garde = (await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', ...SANS_LIVRET, '--doublons', JSON.stringify({ 4: false, 5: true })], dossier)).json();
     expect(garde['preview']['probables'].map((p: any) => p.same)).toEqual([false, true]);
     expect(garde['toImport']).toBe(6);
   });
 
   it('rien à importer : la commande le dit avec les nombres, code 1, rien d’écrit', async () => {
     const { dossier, chemin } = poser(BASE, { 'r.csv': csvMulti() });
-    const p = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier);
-    const v = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', '--valider', p.json()['proposal']], dossier);
+    const p = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', ...SANS_LIVRET], dossier);
+    const v = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', ...SANS_LIVRET, '--valider', p.json()['proposal']], dossier);
     expect(v.code, v.erreur).toBe(0);
     const avant = readFileSync(chemin);
-    const encore = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv'], dossier);
+    const encore = await jouer(['importer', 'budget.sqlite', '--releve', 'r.csv', ...SANS_LIVRET], dossier);
     expect([encore.code, encore.erreur]).toEqual([1, expect.stringContaining('Rien n’est à importer : 0 nouvelle(s), 6 déjà connue(s), 1 dans des comptes ignorés.')]);
     expect(readFileSync(chemin)).toEqual(avant);
   });

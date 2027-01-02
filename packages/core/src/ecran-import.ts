@@ -5,6 +5,17 @@
  * importés d'office, puis l'enchaînement de l'import et sa période (D12, D33). L'écran n'en garde que
  * ce qui est afficher ou saisir.
  */
+import {
+  CREATE_ACCOUNT,
+  inSeveralBanks,
+  MAIN_ACCOUNT_MISSING,
+  numberToRemember,
+  ofxFileAccounts,
+  proposedAccount,
+  readImportAccounts,
+  type ImportAccounts,
+  type MainAccountQuestion,
+} from './comptes-du-fichier.js';
 import { classerDapresFichier, fichierClasse, seulDeCeNom, type BilanClassement, type LigneClassante } from './classement-fichier.js';
 import { chargerTables } from '#tables-classeur';
 import { decodeBytes, lireCsv, type LignesLues } from './csv.js';
@@ -16,6 +27,7 @@ import {
   normalizeAccountNumber,
   parseRows,
   prepareImport,
+  type FileAccount,
   type ImportCandidate,
   type ImportProfile,
   type ImportPreparation,
@@ -255,12 +267,19 @@ export function valeursCompte(parsed: ParseResult): string[] {
   return [...new Set(parsed.rows.map((r) => r.accountKey).filter((k): k is string => k !== undefined))];
 }
 
+/** Le fichier a-t-il la colonne compte du profil ? Sinon, tout va au compte cible. */
+export function accountColumnRead(parsed: ParseResult, profile: Pick<ImportProfile, 'columns'>): boolean {
+  return !!profile.columns.account && (parsed.headers.includes(profile.columns.account) || parsed.rows.some((r) => r.accountKey !== undefined));
+}
+
 /**
- * Relit les lignes sous le profil, et propose un compte à chaque valeur de la colonne compte qui n'en
- * a pas encore : celui qui porte déjà ce numéro (D18), à défaut le seul qui porte ce nom, sinon aucun
- * (« — ignorer ») ; la mémorisation de la valeur comme numéro est cochée d'office, sauf pour un compte
- * reconnu par son nom. Rend le profil et les cases, complétés, sans toucher à ceux
- * qu'on lui donne.
+ * Relit les lignes sous le profil, et propose un choix à chaque valeur de la colonne compte qui n'en a pas
+ * encore (#1096) : le compte que le profil lui donne, celui qui porte déjà ce numéro (D18), à défaut le seul qui
+ * porte ce nom, sinon « Créer ce compte » (`proposedAccount`) ; la mémorisation de la valeur comme numéro est cochée
+ * d'office, sauf pour un compte reconnu par son nom. Un profil d'avant désigne un compte par son nom seul : il vaut
+ * tant que ce nom ne désigne qu'une banque dans le fichier, et se garde désormais avec elle. Sans colonne compte, le
+ * seul compte de l'application est le compte cible. Rend le profil et les cases, complétés, sans toucher à ceux qu'on
+ * lui donne.
  */
 export function relireReleve(
   ledger: Ledger,
@@ -274,27 +293,36 @@ export function relireReleve(
   const accountMap = { ...profile.accountMap };
   const r = { ...remember };
   const accounts = alive(ledger.accounts);
-  for (const k of valeursCompte(parsed)) {
-    if (k in accountMap) continue;
-    accountMap[k] = (matchAccountByNumber(accounts, k) ?? seulDeCeNom(accounts, k))?.id ?? '';
-    r[k] = memoriserDOffice(ledger, accountMap[k]!, k);
+  const vit = (id: string | undefined) => id !== undefined && accounts.some((a) => a.id === id);
+  const files = parsed.accounts ?? [];
+  const garde = (k: string) => accountMap[k] === '' || accountMap[k] === CREATE_ACCOUNT || vit(accountMap[k]);
+  for (const f of files) {
+    if (Object.hasOwn(accountMap, f.value) && garde(f.value)) continue;
+    const ancien = f.value !== f.cell && vit(accountMap[f.cell]) && !inSeveralBanks(files, f) ? accountMap[f.cell] : undefined;
+    if (ancien !== undefined && !files.some((x) => x.value === f.cell)) delete accountMap[f.cell];
+    accountMap[f.value] = ancien ?? proposedAccount(ledger, files, f);
+    r[f.value] = rememberByDefault(ledger, accountMap[f.value]!, f);
   }
-  return { parsed, profile: { ...profile, accountMap }, remember: r };
+  const complet = { ...profile, accountMap };
+  if (!accountColumnRead(parsed, complet) && !vit(complet.accountId)) {
+    delete complet.accountId;
+    if (accounts.length === 1) complet.accountId = accounts[0]!.id;
+  }
+  return { parsed, profile: complet, remember: r };
 }
 
 /**
  * Les comptes d'un OFX : à chaque compte en euros, celui de l'application qui porte déjà ce numéro,
- * sinon aucun (« — ignorer ») ; la mémorisation cochée d'office. Un compte d'une autre devise ne se
+ * sinon « Créer ce compte », sauf pour une carte ou un relevé sans numéro (#1096) ; la mémorisation cochée d'office. Un compte d'une autre devise ne se
  * rattache à aucun compte.
  */
-export function comptesOfx(ledger: Ledger, lecture: OfxLecture): { comptes: Record<string, Id>; remember: Record<string, boolean> } {
-  const accounts = alive(ledger.accounts);
-  const comptes: Record<string, Id> = {};
+export function comptesOfx(ledger: Ledger, lecture: OfxLecture): { comptes: Record<string, string>; remember: Record<string, boolean> } {
+  const files = ofxFileAccounts(lecture);
+  const comptes: Record<string, string> = {};
   const remember: Record<string, boolean> = {};
-  for (const c of lecture.comptes) {
-    if (!c.euro) continue;
-    comptes[c.numero] = matchAccountByNumber(accounts, c.numero)?.id ?? '';
-    remember[c.numero] = true;
+  for (const f of files) {
+    comptes[f.value] = proposedAccount(ledger, files, f);
+    remember[f.value] = true;
   }
   return { comptes, remember };
 }
@@ -313,6 +341,12 @@ export function memoriserDOffice(ledger: Ledger, accountId: string, key: string)
   return !!matchAccountByNumber(accounts, key) || !accountId || seulDeCeNom(accounts, key)?.id !== accountId;
 }
 
+/** La case « Mémoriser » d'un compte du fichier, d'office (#1096) : jamais un nom que le fichier donne avec sa banque. */
+export function rememberByDefault(ledger: Ledger, choice: string, f: FileAccount): boolean {
+  const number = numberToRemember(f);
+  return number !== '' && memoriserDOffice(ledger, choice, number);
+}
+
 /** La correspondance sans les valeurs ignorées (« — ignorer »). */
 export function correspondanceRetenue(comptes: Record<string, string>): Record<string, Id> {
   const cleaned: Record<string, Id> = {};
@@ -323,21 +357,33 @@ export function correspondanceRetenue(comptes: Record<string, string>): Record<s
 // ── Les doublons ──────────────────────────────────────────────────────────────────────────────
 
 /** Ce que l'écran a lu, prêt à vérifier les doublons. */
-export type ReleveLu = { ofx: OfxLecture; comptes: Record<string, string> } | { parsed: ParseResult; profile: ImportProfile };
+/** `main` : la valeur du fichier qui est le compte principal, "" pour aucune (#1096). */
+export type ReleveLu = ({ ofx: OfxLecture; comptes: Record<string, string> } | { parsed: ParseResult; profile: ImportProfile }) & { main?: string | undefined };
+
+/** Ce que deviennent les comptes du relevé sous les choix de l'écran : ceux à créer, et la question du compte principal (#1096). */
+export function statementAccounts(ledger: Ledger, lu: ReleveLu): ImportAccounts {
+  return 'ofx' in lu
+    ? readImportAccounts(ledger, ofxFileAccounts(lu.ofx), lu.comptes, lu.main)
+    : readImportAccounts(ledger, accountColumnRead(lu.parsed, lu.profile) ? (lu.parsed.accounts ?? []) : [], lu.profile.accountMap, lu.main);
+}
 
 /**
  * « Vérifier les doublons » : les opérations préparées (D09), et, pour chaque doublon probable, si sa case
  * « même opération » est cochée d'avance (#577, point 4 a) : quand elle ne reconnaît qu'une opération déjà
- * là, que rien d'autre ne reconnaît dans le relevé. Sans compte cible ni colonne compte : le refus de l'écran.
+ * là, que rien d'autre ne reconnaît dans le relevé. Sans compte cible ni colonne compte, ou sans réponse à la question du
+ * compte principal, rendue alors : le refus de l'écran.
  */
-export function preparerReleve(ledger: Ledger, lu: ReleveLu): { ok: true; prep: ImportPreparation; decisions: Record<number, boolean> } | { ok: false; message: string } {
+export function preparerReleve(ledger: Ledger, lu: ReleveLu): { ok: true; prep: ImportPreparation; decisions: Record<number, boolean> } | { ok: false; message: string; question?: MainAccountQuestion } {
+  const accounts = statementAccounts(ledger, lu);
+  if (accounts.question && accounts.question.answer === undefined) return { ok: false, message: MAIN_ACCOUNT_MISSING, question: accounts.question };
   let prep: ImportPreparation;
-  if ('ofx' in lu) prep = prepareOfxImport(ledger, lu.ofx, lu.comptes);
+  if ('ofx' in lu) prep = prepareOfxImport(ledger, lu.ofx, accounts.targets);
   else {
-    const p = { ...lu.profile, accountMap: correspondanceRetenue(lu.profile.accountMap) };
-    if (!p.columns.account && !p.accountId) return { ok: false, message: COMPTE_CIBLE_MANQUANT };
+    const p = { ...lu.profile, accountMap: correspondanceRetenue({ ...lu.profile.accountMap, ...accounts.targets }) };
+    if (!accountColumnRead(lu.parsed, p) && !p.accountId) return { ok: false, message: COMPTE_CIBLE_MANQUANT };
     prep = prepareImport(ledger, lu.parsed.rows, p);
   }
+  prep.accounts = accounts;
   const decisions: Record<number, boolean> = {};
   for (const c of prep.candidates) if (c.probable) decisions[c.row.line] = !!c.recognized;
   return { ok: true, prep, decisions };
@@ -400,8 +446,11 @@ export function apercuImport(prep: ImportPreparation, decisions: Record<number, 
 export interface EcritureImport {
   /** Le profil d'un texte délimité ou d'un Excel, avec sa correspondance, les valeurs ignorées retirées ; aucun pour un OFX. */
   importProfile?: ImportProfile;
-  /** Les comptes dont le numéro se mémorise (D18). */
+  /** Les comptes que l'import crée, le compte principal qu'il renseigne (#1096), et ceux dont le numéro se mémorise (D18). */
   accounts: Account[];
+  /** Parmi eux, ceux qu'il crée, et le compte principal désigné. */
+  createdAccounts?: Account[];
+  mainAccount?: Account;
   operations: Operation[];
   /** Les lignes « même opération » : chaque opération importée, et l'opération déjà là qu'elle rapproche (#577). */
   resumptions: Array<{ operationId: Id; resumedOperationId: Id }>;
@@ -436,15 +485,18 @@ export function ecritureImport(
   const resumptions = [...memes].map(([c, o]) => ({ operationId: c.operation.id, resumedOperationId: o.id }));
   const distinctPairs = d.openDoubts ? [] : d.prep.candidates.flatMap((c) => (!c.exact && c.probable && !memes.has(c) ? [distinctPair(c.operation.id, c.probable.id)] : []));
   const statementIds = [...new Set(d.prep.candidates.map((c) => c.operation.id))];
-  const cleaned = correspondanceRetenue(d.comptes);
-  const accounts: Account[] = [];
+  const lus = d.prep.accounts;
+  const cleaned = correspondanceRetenue(Object.fromEntries(Object.entries(d.comptes).map(([k, v]) => [k, v === CREATE_ACCOUNT ? (lus?.targets[k] ?? '') : v])));
+  const accounts: Account[] = [...(lus?.created ?? []), ...(lus?.main ? [lus.main] : [])];
   const vivants = alive(ledger.accounts);
   for (const [k, accId] of Object.entries(cleaned)) {
-    if (!d.remember[k] || !numeroAMemoriser(ledger, accId, k)) continue;
+    const f = lus?.files.find((x) => x.value === k);
+    const numero = (f ? numberToRemember(f) : k).trim();
+    if (d.comptes[k] === CREATE_ACCOUNT || !d.remember[k] || !numeroAMemoriser(ledger, accId, numero)) continue;
     const acc = accounts.find((a) => a.id === accId) ?? vivants.find((a) => a.id === accId);
     if (!acc) continue;
     const i = accounts.indexOf(acc);
-    const memorise = { ...acc, accountNumber: k.trim() };
+    const memorise = { ...acc, accountNumber: numero };
     if (i >= 0) accounts[i] = memorise;
     else accounts.push(memorise);
   }
@@ -452,7 +504,7 @@ export function ecritureImport(
   const from = dates[0] ?? todayISO();
   const to = addDays(dates[dates.length - 1] ?? todayISO(), 1);
   const classement = d.classer && fichierClasse(d.profile) ? d.prep.candidates.filter(aImporter).map((c) => ({ operationId: c.operation.id, row: c.row })) : undefined;
-  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, operations, resumptions, distinctPairs, statementIds, ...(d.openDoubts ? { openDoubts: true as const } : {}), from, to, ...(classement ? { classement } : {}) };
+  return { ...(d.profile ? { importProfile: { ...d.profile, accountMap: cleaned } } : {}), accounts, ...(lus?.created.length ? { createdAccounts: lus.created } : {}), ...(lus?.main ? { mainAccount: lus.main } : {}), operations, resumptions, distinctPairs, statementIds, ...(d.openDoubts ? { openDoubts: true as const } : {}), from, to, ...(classement ? { classement } : {}) };
 }
 
 /** Le bilan de « Import terminé ». */
@@ -460,6 +512,10 @@ export type BilanImport = PipelineReport & {
   inserted: number;
   /** Celles qui rapprochent une opération déjà là, venue d'une autre source (#577). */
   resumed: number;
+  /** Les comptes créés (#1096) ; absent, l'import n'en a créé aucun. */
+  createdAccounts?: Account[];
+  /** Le compte principal, tel que le fichier l'a renseigné ; absent, il ne l'a pas désigné. */
+  mainAccount?: Account;
   /** Ce que le relevé a classé, et ce qu'il n'a pas classé ; absent quand la case est décochée (#487). */
   classement?: BilanClassement;
 };
@@ -493,8 +549,8 @@ export function ecrireImport(
       return store.load();
     });
   return store.toutOuRien(() => {
-    if (e.importProfile) store.upsert('importProfiles', e.importProfile);
     for (const a of e.accounts) store.upsert('accounts', a);
+    if (e.importProfile) store.upsert('importProfiles', e.importProfile);
     const importees = new Map(e.operations.map((o) => [o.id, o]));
     const rapprochent = new Set(e.resumptions.map((r) => r.operationId));
     for (const o of e.operations) if (!rapprochent.has(o.id)) store.upsert('operations', o);
@@ -518,7 +574,12 @@ export function ecrireImport(
     let l = relire();
     const suivre = (p: Patch) => (l = appliquer(p));
     const r = runPipeline(l, e.from, e.to, suivre, rapprochent);
-    const nombres = { inserted: e.operations.length, resumed: rapprochent.size };
+    const nombres = {
+      inserted: e.operations.length,
+      resumed: rapprochent.size,
+      ...(e.createdAccounts ? { createdAccounts: e.createdAccounts } : {}),
+      ...(e.mainAccount ? { mainAccount: e.mainAccount } : {}),
+    };
     if (!e.classement) return { ...r, ...nombres };
     const c = classerDapresFichier(l, e.classement);
     suivre(c.patch);

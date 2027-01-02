@@ -72,12 +72,13 @@ export function cushionRefusal(c: Cents): string {
   return c < 0 ? 'La marge minimum ne peut pas être négative.' : '';
 }
 
-/** Un compte neuf : son nom, son genre, son numéro et son solde initial, s'ils sont donnés. Sans solde, il n'a ni montant ni date (#535). */
-export function newAccountRow(id: Id, s: { name: string; kind: Exclude<AccountKind, 'principal'>; accountNumber?: string | undefined; opening?: { balance: Cents; date: ISODate } | undefined }): Account {
+/** Un compte neuf : son nom, son genre, son numéro, sa banque et son solde initial, s'ils sont donnés. Sans solde, il n'a ni montant ni date (#535). */
+export function newAccountRow(id: Id, s: { name: string; kind: Exclude<AccountKind, 'principal'>; accountNumber?: string | undefined; bank?: string | undefined; opening?: { balance: Cents; date: ISODate } | undefined }): Account {
   return {
     id,
     name: s.name,
     kind: s.kind,
+    ...(s.bank ? { bank: s.bank } : {}),
     ...(s.accountNumber ? { accountNumber: s.accountNumber } : {}),
     ...(s.opening ? { openingBalance: s.opening.balance, openingDate: s.opening.date } : {}),
   };

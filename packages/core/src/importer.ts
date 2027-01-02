@@ -8,6 +8,7 @@ import { copiesByOperation } from './copies.js';
 import { labelsRecognized } from './matching.js';
 import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
 import { parseCents } from './money.js';
+import type { ImportAccounts } from './comptes-du-fichier.js';
 import { diffDays, formatDate, jourExistant, parseDate } from './dates.js';
 
 export interface ImportColumns {
@@ -46,7 +47,7 @@ export interface ImportProfile {
   dateFormat: (typeof IMPORT_DATE_FORMATS)[number];
   /** Débit / crédit en colonnes séparées : le débit est-il exprimé en positif ? */
   debitPositive?: boolean;
-  /** Valeur de la colonne compte → compte Tirelire. */
+  /** Valeur de la colonne compte, suivie de sa banque quand le fichier la donne (`accountValue`) → compte Tirelire. */
   accountMap: Record<string, Id>;
   /** Compte cible quand il n'y a pas de colonne compte. */
   accountId?: Id;
@@ -74,6 +75,27 @@ export interface ParseResult {
   rows: ParsedRow[];
   errors: Array<{ line: number; message: string }>;
   headers: string[];
+  /** Chaque compte des lignes lisibles, une fois, dans l'ordre du fichier ; absent sans colonne compte (#1096). */
+  accounts?: FileAccount[];
+}
+
+/** Ce qui se lit à la place d'une cellule de compte vide. */
+export const NO_ACCOUNT = '(sans compte)';
+
+/** Un compte du relevé, tel que le fichier le donne (#1096). */
+export interface FileAccount {
+  /** Ce qui le désigne dans le fichier, et au profil : la valeur lue, suivie de sa banque quand le fichier la donne. */
+  value: string;
+  /** La valeur de la colonne compte, ou le numéro du compte d'un OFX ; vide, les opérations sont sans compte. */
+  cell: string;
+  /** La valeur, quand c'est un numéro. */
+  number?: string;
+  /** Le nom que le fichier donne au compte : la valeur même, ou, pour un numéro, la colonne du nom du compte. */
+  name?: string;
+  bank?: string;
+  /** Un relevé de carte (OFX) : elle ne se crée jamais d'office (D109). */
+  card?: true;
+  operations: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -238,6 +260,58 @@ export function normalizeAccountNumber(s: string): string {
   return s.replace(/[^0-9A-Za-z]/g, '').toUpperCase();
 }
 
+/** La forme d'un IBAN normalisé, que n'a pas le numéro d'une carte. */
+export const IBAN = /^[A-Z]{2}\d{2}[A-Z0-9]{11,30}$/;
+
+/**
+ * La valeur d'une colonne compte est-elle un numéro (#1096) : seulement des chiffres, des espaces et de la
+ * ponctuation, ou la forme d'un IBAN ? Aucun IBAN n'aligne cinq lettres après sa clé : « PE24 Livret Jeune » est un nom.
+ */
+export function isAccountNumber(value: string): boolean {
+  if (/^[\d\s\p{P}]+$/u.test(value) && /\d/.test(value)) return true;
+  const n = normalizeAccountNumber(value);
+  return IBAN.test(n) && !/[A-Z]{5}/.test(n.slice(4));
+}
+
+/** Ce qui désigne un compte du fichier : sa valeur, suivie de sa banque quand le fichier la donne (#1096). */
+export function accountValue(cell: string, bank?: string): string {
+  return cell && bank ? `${cell} · ${bank}` : cell;
+}
+
+/** Les colonnes qui complètent la colonne compte et se reconnaissent à leur en-tête, sans s'enregistrer au profil (#1096) : le nom du compte, et sa banque. */
+function accountCompanions(headers: string[], columns: ImportColumns): { name: number; bank: number } {
+  const taken = new Set(Object.values(columns).filter(Boolean));
+  const find = (motif: RegExp) => headers.findIndex((h) => !taken.has(h) && motif.test(h));
+  if (!columns.account || !headers.includes(columns.account)) return { name: -1, bank: -1 };
+  return { name: find(/^(libell[eé]|nom|intitul[eé])\s*(du\s*|de\s*)?compte$/i), bank: find(/^nom de la connexion$/i) };
+}
+
+/**
+ * Les colonnes du fichier qui portent des données et que rien ne lit sous ce profil, par leur en-tête (#1096) ; une
+ * colonne sans en-tête se nomme par son rang.
+ */
+export function unreadColumns(rows: string[][], profile: ImportProfile): string[] {
+  const headers = (rows[profile.headerRow] ?? []).map((h) => h.trim());
+  const read = new Set(Object.values(profile.columns).filter(Boolean).map((c) => headers.indexOf(c)));
+  const body = rows.slice(profile.headerRow + 1);
+  const { name, bank } = accountCompanions(headers, profile.columns);
+  const account = headers.indexOf(profile.columns.account ?? '');
+  read.add(bank);
+  if (body.some((r) => isAccountNumber((r[account] ?? '').trim()))) read.add(name);
+  const width = body.reduce((n, r) => Math.max(n, r.length), headers.length);
+  const out: string[] = [];
+  for (let i = 0; i < width; i++) if (!read.has(i) && body.some((r) => (r[i] ?? '').trim() !== '')) out.push(headers[i] || `colonne ${i + 1}`);
+  return out;
+}
+
+/** La date, le libellé et un montant sont-ils reconnus : chacun a sa colonne dans l'en-tête du fichier (#1096) ? */
+export function essentialsRead(rows: string[][], profile: ImportProfile): boolean {
+  const headers = (rows[profile.headerRow] ?? []).map((h) => h.trim());
+  const { date, label, amount, debit, credit } = profile.columns;
+  const has = (c: string | undefined) => !!c && headers.includes(c);
+  return has(date) && has(label) && (has(amount) || has(debit) || has(credit));
+}
+
 /**
  * Retrouve, parmi les comptes qui ont un numéro mémorisé (`Account.accountNumber`), celui qui
  * correspond à cette valeur de la colonne compte d'un fichier importé : égalité une fois
@@ -352,12 +426,14 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
   const iDebit = col(profile.columns.debit);
   const iCredit = col(profile.columns.credit);
   const iAccount = col(profile.columns.account);
+  const companions = accountCompanions(headers, profile.columns);
   const iCat = col(profile.columns.category);
   const iSub = col(profile.columns.subCategory);
   const iTirelire = col(profile.columns.tirelire);
   const iTransfer = col(profile.columns.transferAccount);
   const errors: ParseResult['errors'] = [];
   const out: ParsedRow[] = [];
+  const accounts = new Map<string, FileAccount>();
   if (iDate < 0) errors.push({ line: numero(profile.headerRow), message: 'Colonne de date introuvable.' });
   if (iAmount < 0 && iDebit < 0 && iCredit < 0) errors.push({ line: numero(profile.headerRow), message: 'Colonne de montant introuvable.' });
   if (errors.length) return { rows: [], errors, headers };
@@ -389,6 +465,19 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
     const amount = lu.montant;
     const label = cell(iLabel) || cell(iFull);
     const valueDate = iValue >= 0 ? jour(iValue) : undefined;
+    const accountKey = iAccount >= 0 ? accountValue(cell(iAccount), cell(companions.bank)) : undefined;
+    if (accountKey !== undefined) {
+      const a: FileAccount = accounts.get(accountKey) ?? {
+        value: accountKey,
+        cell: cell(iAccount),
+        ...(isAccountNumber(cell(iAccount)) ? { number: cell(iAccount) } : cell(iAccount) ? { name: cell(iAccount) } : {}),
+        ...(accountKey && cell(companions.bank) ? { bank: cell(companions.bank) } : {}),
+        operations: 0,
+      };
+      if (a.number !== undefined && a.name === undefined && cell(companions.name)) a.name = cell(companions.name);
+      a.operations++;
+      accounts.set(accountKey, a);
+    }
     out.push({
       line: numero(i),
       date,
@@ -396,14 +485,14 @@ export function parseRows(rows: string[][], profile: ImportProfile, valeurs?: Va
       label,
       ...(iFull >= 0 && cell(iFull) && cell(iFull) !== label ? { fullLabel: cell(iFull) } : {}),
       amount,
-      ...(iAccount >= 0 ? { accountKey: cell(iAccount) } : {}),
+      ...(accountKey !== undefined ? { accountKey } : {}),
       ...(cell(iCat) ? { suggestedCategory: cell(iCat) } : {}),
       ...(cell(iSub) ? { suggestedSubcategory: cell(iSub) } : {}),
       ...(iTirelire >= 0 ? { tirelire: cell(iTirelire) } : {}),
       ...(iTransfer >= 0 ? { transferAccount: cell(iTransfer) } : {}),
     });
   }
-  return { rows: out, errors, headers };
+  return { rows: out, errors, headers, ...(iAccount >= 0 ? { accounts: [...accounts.values()] } : {}) };
 }
 
 // ---------------------------------------------------------------------------
@@ -434,6 +523,8 @@ export interface ImportPreparation {
   /** Valeurs de colonne compte sans correspondance. */
   unmappedAccounts: string[];
   counts: { total: number; new: number; exact: number; probable: number; unmapped: number };
+  /** Les comptes du fichier, ceux à créer et le compte principal (#1096). */
+  accounts?: ImportAccounts;
 }
 
 export function labelSimilarity(a: string, b: string): number {
@@ -603,12 +694,12 @@ export function prepareImport(ledger: Ledger, parsed: ParsedRow[], profile: Impo
     if (row.accountKey !== undefined && profile.columns.account) {
       accountId = profile.accountMap[row.accountKey];
       if (!accountId) {
-        unmapped.add(row.accountKey);
+        unmapped.add(row.accountKey || NO_ACCOUNT);
         continue;
       }
     } else accountId = profile.accountId;
     if (!accountId) {
-      unmapped.add('(sans compte)');
+      unmapped.add(NO_ACCOUNT);
       continue;
     }
     const normalized = normalizeLabel(row.label);

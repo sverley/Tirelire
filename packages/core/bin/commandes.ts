@@ -5767,12 +5767,13 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'importer',
     portee: { hors: 'elle demande un relevé, un autre fichier de l’utilisateur ; l’import se fait à l’écran Import' },
     rend:
-      `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension ; le fichier que lire-banque a écrit, reconnu de même, sans que rien ne reparte vers la banque. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui qui porte déjà ce numéro ; à défaut, pour la colonne compte, le seul qui porte ce nom ; sinon ignoré), ou le compte cible, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). Une lecture de la banque se prend comme un OFX, à ceci près : chaque compte va à celui que rattacher-compte lui a donné, et aucun numéro ne se mémorise. « releve » : le relevé et son format (delimited, excel, ofx, bank) ; « lines » : pour un CSV ou un Excel, le nombre de lignes lues que dit l’écran, sous la ligne d’en-tête, les vides non comptées ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « notBooked », pour une lecture de la banque : le nombre d’opérations qu’elle n’a pas encore comptabilisées, écartées ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, le compte proposé ou choisi (« accountId »), ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX ou de la banque dans une autre devise porte « currency », sans compte ; « bankAccount », pour une lecture de la banque : le nom, le numéro et la devise du compte de la banque ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Opérations ignorées » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same »), ou « open », avec --doublons-ouverts, si la question reste ouverte ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
+      `le geste « Importer n opérations » de l’écran Import, sur un relevé lu comme l’écran le lit : texte délimité (CSV, TSV, .txt), à l’encodage et au séparateur reconnus seuls ; Excel (.xlsx, .xls), sa première feuille ; sous ces noms, un fichier qui n’est pas un classeur est du texte, lu comme un .csv, ou, page HTML, son premier tableau, chaque cellule telle qu’elle s’affiche ; OFX (.ofx, .qfx), reconnu à son contenu quelle que soit l’extension ; le fichier que lire-banque a écrit, reconnu de même, sans que rien ne reparte vers la banque. Le relevé se lit sur la machine, ${LIEU.hors}, et rien n’en est copié. Ce que l’écran propose d’office, la proposition le prend, et la demande le corrige : le profil d’un CSV ou d’un Excel (l’enregistré dont les colonnes de date et de libellé sont dans l’en-tête, sinon un nouveau, deviné, nommé du nom du fichier sans son extension), le compte de chaque valeur de la colonne compte ou de chaque compte d’un OFX (celui que le profil lui donne, ou qui porte déjà ce numéro ; à défaut, pour la colonne compte, le seul qui porte ce nom, et n’est pas d’une autre banque ; sinon, le compte se crée avec les opérations, sauf une cellule vide, une carte d’un OFX, ou un compte créé d’un fichier puis supprimé, ignorés), ou le compte cible, qui est d’office le seul compte de l’application pour un relevé sans colonne compte, la mémorisation de chaque numéro (D18), et, pour chaque doublon probable, s’il s’agit de la même opération (#577 ; d’office quand le libellé ne reconnaît qu’une opération déjà là, qu’aucune autre ligne ne reconnaît). Est doublon probable d’une ligne une opération importée du même compte, de même montant, à trois jours au plus — entre les plus proches de leurs dates d’opération et de comptabilisation —, au libellé proche ou reconnu, que rien dans les relevés ne distingue et qu’aucune autre ne rapproche : deux paiements se distinguent quand leurs libellés (à défaut, leurs libellés complets) portent des dates de carte ou des numéros de carte différents, ou quand le relevé porte aussi, sur sa propre ligne, l’opération déjà là ; ils s’importent alors tous les deux. Pour un doublon probable, rien ne permet de savoir s’il s’agit du même paiement ou d’un autre : même opération, il s’importe et rapproche celle qui est là, dont il prend la ventilation, l’état et le virement, et qui ne compte plus (defaire-reprise le défait) ; sinon, il s’importe à part, comme un nouveau paiement. Chacun s’importe. Validée, elle écrit le profil d’un CSV ou d’un Excel avec sa correspondance, les valeurs ignorées retirées, aucun pour un OFX, les numéros mémorisés, les opérations, puis l’enchaînement automatique du jour de la première opération importée au lendemain de la dernière (D12, D33). Un compte créé porte le nom, le numéro et la banque que le fichier donne, celle de la colonne « Nom de la connexion » ; il est courant, sans solde initial. Quand le compte principal n’a ni numéro ni opération, qu’aucune valeur ne lui est rattachée et que des comptes sont à créer, l’un d’eux peut être le compte principal : un seul l’est d’office ; plusieurs, la commande refuse, rend la question avec ses réponses possibles (« candidates ») et n’écrit rien, jusqu’à --compte-principal. Une lecture de la banque se prend comme un OFX, à ceci près : chaque compte va à celui que rattacher-compte lui a donné, rien ne s’y crée, et aucun numéro ne se mémorise. « releve » : le relevé et son format (delimited, excel, ofx, bank) ; « lines » : pour un CSV ou un Excel, le nombre de lignes lues que dit l’écran, sous la ligne d’en-tête, les vides non comptées ; « readable » : le nombre d’opérations lisibles, « rows » : chacune ; « unreadable » : chaque ligne illisible, son numéro et sa raison — le numéro d’une ligne (« line »), ici comme dans « rows » et « probables », est celui de la ligne du fichier, la première valant 1, ou de la rangée du tableur (pour un OFX, le rang de l’opération) ; « notBooked », pour une lecture de la banque : le nombre d’opérations qu’elle n’a pas encore comptabilisées, écartées ; « profile » : le profil, chaque champ que l’écran laisse corriger, « isNew », et « headers », les en-têtes de sa ligne d’en-tête ; « ambiguousDates » : présent quand le profil d’un CSV ou d’un Excel est nouveau et que le relevé est ambigu (au moins une date en texte donne deux jours différents selon qu’on lit jour/mois ou mois/jour, et aucune ne tranche), une date du fichier (« text »), le jour lu (« read ») et l’autre jour possible (« other ») ; il n’empêche pas l’import, et « dateFormat » le corrige ; « accounts » : pour chaque valeur de la colonne compte ou chaque compte d’un OFX, ce que le fichier en dit (« name », « number », « bank », et « card » avec son avertissement, « warning »), le compte proposé ou choisi (« accountId »), avec « create » s’il se crée et « main » s’il est le compte principal désigné, ou « ignored », et, pour un compte qui n’a pas exactement ce numéro, « remember », si le numéro s’y mémorisera ; un compte d’un OFX ou de la banque dans une autre devise porte « currency », sans compte ; « bankAccount », pour une lecture de la banque : le nom, le numéro et la devise du compte de la banque ; « mainAccount » : présent quand la question du compte principal se pose, la valeur du relevé qui l’est, ou null pour aucune ; « unreadColumns », pour un CSV ou un Excel : les colonnes qui portent des données et que rien ne lit, donc perdues ; « preview » : les nombres de « Nouvelles » (new), « Déjà connues » (exact), « Doublons probables » (probable), « Même opération » (same : les lignes qui rapprochent une opération déjà là) et « Opérations ignorées » (unmapped), les valeurs ignorées (« unmappedAccounts ») et chaque doublon probable, l’opération à laquelle il ressemble (« resembles »), la ressemblance en pour cent (« similarityPct ») et s’il la rapproche (« same »), ou « open », avec --doublons-ouverts, si la question reste ouverte ; « toImport » : le nombre d’opérations qui s’importent ; « report » : le bilan de « Import terminé » — opérations importées (inserted), dont celles qui rapprochent une opération déjà là (resumed), virements internes appariés (transfersPaired) et à confirmer (transferProposals), virements vers des tirelires reconnus (tirelireTransfers), flux prévus rapprochés automatiquement (autoMatched) et leur liste, celle de « Détails » (autoMatchedList), rapprochements de flux à confirmer (proposals), classées par un automatisme (ruled), comptes créés (createdAccounts), dont le solde initial reste à saisir par corriger-compte, et compte principal désigné (mainAccount) —, tel qu’il serait, puis tel qu’il est. Avec --classer-d-apres-le-fichier, « report » porte « classement » (#487) : « Classées d’après le fichier » (classified), « Déjà classées comme le fichier » (alreadyClassified), « Virements désignés » (transfersDesignated), « Paires formées » (pairsFormed) ; « unknownNames », les noms que l’application n’a pas, chacun avec ce qu’il devait désigner (« kind » : category, tirelire, account) et le nombre d’opérations où il paraît ; « disagreements », ce que le fichier dit autrement que la chaîne, qui l’emporte : l’opération, le sujet (« subject » : allocation, transfer), ce que dit le fichier (« file », vide pour « pas de virement ») et ce qu’a fait la chaîne (« chain »). Les rapprochements et les paires à confirmer restent à confirmer, par les commandes des opérations.`,
     arguments: [
       FICHIER_ECRIT,
       { forme: '--releve <chemin>', dit: `le relevé à importer, ${LIEU.hors} ; un chemin relatif se lit depuis le dossier d’où la commande est appelée` },
       { forme: '--profil <json>', dit: 'pour un CSV ou un Excel, les champs du profil à corriger, en objet JSON : « name », « source » (bank, linxo, other), « headerRow » (0 = première ligne), « dateFormat » (DMY, MDY, YMD), « debitPositive » (true, false : « Le débit est écrit en positif ») et « columns », de chaque colonne (date, valueDate, label, fullLabel, amount, debit, credit, account, category, subCategory, tirelire, transferAccount) à un en-tête de la ligne d’en-tête, ou "" pour aucune' },
-      { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, ou de chaque compte d’une lecture de la banque (« value »), au compte de l’application où ranger ses opérations, ou "" pour l’ignorer' },
+      { forme: '--comptes <json>', dit: 'en objet JSON, de chaque valeur de la colonne compte, ou de chaque numéro de compte d’un OFX, ou de chaque compte d’une lecture de la banque (« value »), au compte de l’application où ranger ses opérations, "create" pour créer ce compte, ou "" pour l’ignorer ; la valeur est celle que rend « accounts » (« value »), le nom suivi de sa banque quand le fichier la donne, ou le nom seul s’il n’y en a qu’un' },
+      { forme: '--compte-principal <valeur>', dit: 'la valeur du relevé qui est le compte principal, parmi les comptes à créer, ou "" pour aucun : ses opérations vont alors au compte principal, qui prend son nom s’il n’en a pas reçu, son numéro et sa banque. À demander à l’utilisateur' },
       { forme: '--compte-cible <id>', dit: 'pour un relevé sans colonne compte : le compte cible' },
       { forme: '--memoriser <json>', dit: 'en objet JSON, de chaque valeur ou numéro à true ou false : mémoriser ce numéro sur le compte choisi (D18) ; sans lui, comme l’écran le coche' },
       { forme: '--doublons <json>', dit: 'en objet JSON, du numéro de ligne (« line ») de chaque doublon probable à true ou false : la même opération que celle à laquelle il ressemble, ou non, comme sa case à l’écran ; sans lui, comme l’écran le coche. Deux lignes ne rapprochent jamais la même opération : true sur l’une décoche l’autre' },
@@ -5782,7 +5783,7 @@ export const COMMANDES: readonly Commande[] = [
     ],
     sorties: {
       ...SORTIES_ECRITURE,
-      1: `${SORTIES_ECRITURE[1]} ; ou le relevé est vide ou illisible, ou un OFX sans relevé de compte lisible, ou il manque le compte cible, ou un compte est inconnu ou donné à un compte d’une autre devise, ou rien n’est à importer`,
+      1: `${SORTIES_ECRITURE[1]} ; ou le relevé est vide ou illisible, ou un OFX sans relevé de compte lisible, ou il manque le compte cible, ou la question du compte principal attend sa réponse, ou un compte est inconnu ou donné à un compte d’une autre devise, ou rien n’est à importer`,
       2: `${SORTIES_ECRITURE[2]} ; ou le relevé est introuvable ou ${LIEU.dans}, et n’est pas lu ; ou une colonne du profil n’est pas dans l’en-tête du relevé ; ou il faudrait classer d’après un fichier dont le profil ne désigne ni catégorie, ni tirelire, ni compte de contrepartie, ou un OFX`,
     },
     fait: [
@@ -5801,7 +5802,19 @@ export const COMMANDES: readonly Commande[] = [
       valeursCompte,
       comptesOfx,
       numeroAMemoriser,
-  memoriserDOffice,
+      memoriserDOffice,
+      coeur.rememberByDefault,
+      coeur.numberToRemember,
+      coeur.accountColumnRead,
+      coeur.statementAccounts,
+      coeur.readImportAccounts,
+      coeur.proposedAccount,
+      coeur.canCreateAccount,
+      coeur.ofxFileAccounts,
+      coeur.fileAccountLabel,
+      coeur.createdAccountLabel,
+      coeur.unreadColumns,
+      coeur.essentialsRead,
       correspondanceRetenue,
       preparerReleve,
       ambiguiteDesDates,
@@ -5815,7 +5828,7 @@ export const COMMANDES: readonly Commande[] = [
       messageEchecImport,
     ],
     ecrit: { essai: releveEssai },
-    lancer: ecriture(['--releve', '--profil', '--comptes', '--compte-cible', '--memoriser', '--doublons'], async ({ store, lu, io, nouvelId }) => {
+    lancer: ecriture(['--releve', '--profil', '--comptes', '--compte-principal', '--compte-cible', '--memoriser', '--doublons'], async ({ store, lu, io, nouvelId }) => {
       const brut = requis(lu, '--releve', 'le relevé à importer');
       const { chemin, octets } = await octetsDuReleve(brut, io);
       let releve: Releve | ReleveDeLaBanque;
@@ -5829,12 +5842,12 @@ export const COMMANDES: readonly Commande[] = [
       // Après la lecture, qui attend le disque, les identifiants neufs restent ceux de la proposition (#527).
       return withIdSource(nouvelId, () => {
       const ledger = store.load();
-      const demandeComptes = objetJson(lu, '--comptes', 'un objet JSON, de chaque valeur au compte, ou "" pour l’ignorer') ?? {};
+      const demandeComptes = objetJson(lu, '--comptes', 'un objet JSON, de chaque valeur au compte, "create" pour le créer, ou "" pour l’ignorer') ?? {};
       const demandeMemoriser = objetJson(lu, '--memoriser', 'un objet JSON, de chaque valeur à true ou false') ?? {};
       const doublonsOuverts = lu.options.has('--doublons-ouverts');
       if (doublonsOuverts && lu.options.has('--doublons')) throw new MalAppelee('--doublons répond aux doublons probables, --doublons-ouverts les laisse sans réponse : l’un ou l’autre.');
       const demandeDoublons = objetJson(lu, '--doublons', 'un objet JSON, de chaque numéro de ligne à true ou false') ?? {};
-      for (const [k, v] of Object.entries(demandeComptes)) if (typeof v !== 'string') throw new MalAppelee(`--comptes : « ${k} » attend l’identifiant d’un compte, ou "" pour l’ignorer.`);
+      for (const [k, v] of Object.entries(demandeComptes)) if (typeof v !== 'string') throw new MalAppelee(`--comptes : « ${k} » attend l’identifiant d’un compte, "create" pour le créer, ou "" pour l’ignorer.`);
       for (const [k, v] of Object.entries({ ...demandeMemoriser, ...demandeDoublons })) if (typeof v !== 'boolean') throw new MalAppelee(`« ${k} » attend true ou false.`);
 
       let parsed: ParseResult;
@@ -5876,18 +5889,33 @@ export const COMMANDES: readonly Commande[] = [
       comptes = { ...comptes };
       remember = { ...remember };
       const sansProfil = releve.format === 'ofx' || releve.format === 'bank';
-      for (const [k, v] of Object.entries(demandeComptes)) {
+      const fichier = releve.format === 'ofx' ? coeur.ofxFileAccounts(releve.lecture) : profile?.columns.account ? (parsed.accounts ?? []) : [];
+      // Une valeur se désigne aussi sans sa banque, tant qu'une seule du relevé porte ce nom.
+      const designe = (k: string): string => {
+        if (valeurs.includes(k)) return k;
+        const deCeNom = fichier.filter((f) => f.cell === k);
+        return deCeNom.length === 1 ? deCeNom[0]!.value : k;
+      };
+      for (const [dit, v] of Object.entries(demandeComptes)) {
+        const k = designe(dit);
         if (autresDevises.has(k)) {
           if (v) throw new Arret(1, `Le compte ${k} du relevé est en ${autresDevises.get(k)} : il ne s’importe pas, seuls les relevés en euros le sont, et ne se rattache à aucun compte. Rien n’a été écrit.`);
           continue;
         }
         if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est ${sansProfil ? 'pas un compte du relevé' : 'pas une valeur de la colonne compte du relevé'}${valeurs.length ? ` ; ${sansProfil ? 'ses comptes' : 'ses valeurs'} : ${valeurs.map((x) => `« ${x} »`).join(', ')}` : ''}. Rien n’a été écrit.`);
-        comptes[k] = v ? vivant(ledger, 'compte', v, `--comptes, pour « ${k} »`) : '';
+        const f = fichier.find((x) => x.value === k);
+        if (v === coeur.CREATE_ACCOUNT && !f) throw new Arret(1, 'Un compte que la banque donne se crée par creer-compte-banque, pas à l’import. Rien n’a été écrit.');
+        if (v === coeur.CREATE_ACCOUNT && !coeur.canCreateAccount(ledger, f!))
+          throw new Arret(1, `${f!.cell ? `Le compte que « ${k} » créerait est déjà là : rattachez-lui cette valeur par son identifiant, « ${coeur.createdAccountId(f!)} »` : 'Des opérations sans compte ne créent aucun compte : rattachez-les à un compte, ou ignorez-les'}. Rien n’a été écrit.`);
+        comptes[k] = v && v !== coeur.CREATE_ACCOUNT ? vivant(ledger, 'compte', v, `--comptes, pour « ${k} »`) : (v as string);
         // Comme l'écran, quand le compte change : la case d'office suit le compte choisi.
-        if (!sansProfil) remember[k] = memoriserDOffice(ledger, comptes[k]!, k);
+        if (!sansProfil) remember[k] = coeur.rememberByDefault(ledger, comptes[k]!, f!);
       }
-      for (const [k, v] of Object.entries(demandeMemoriser)) {
+      for (const [dit, v] of Object.entries(demandeMemoriser)) {
+        const k = designe(dit);
         if (!valeurs.includes(k)) throw new Arret(1, `« ${k} » n’est pas un numéro du relevé : il ne se mémorise pas. Rien n’a été écrit.`);
+        const f = fichier.find((x) => x.value === k);
+        if (v && f && !coeur.numberToRemember(f)) throw new Arret(1, `« ${k} » est un nom, pas un numéro : il ne se mémorise pas. Rien n’a été écrit.`);
         remember[k] = v as boolean;
       }
       if (profile) profile = { ...profile, accountMap: comptes };
@@ -5896,7 +5924,17 @@ export const COMMANDES: readonly Commande[] = [
       if (classer && !fichierClasse(profile))
         throw new MalAppelee(profile ? 'Le profil ne désigne aucune colonne de catégorie, de tirelire ni de compte de contrepartie : rien ne se classe d’après ce fichier.' : releve.format === 'bank' ? 'Une lecture de la banque ne porte aucune catégorie : rien ne se classe d’après elle.' : 'Un OFX ne porte aucune catégorie : rien ne se classe d’après lui.');
 
-      const prepare = preparerReleve(ledger, profile ? { parsed, profile } : { ofx: (releve as Extract<Releve | ReleveDeLaBanque, { lecture: unknown }>).lecture, comptes });
+      const principalDit = lu.options.get('--compte-principal');
+      const main = principalDit === undefined ? undefined : designe(principalDit);
+      const choix = { ...(profile ? { parsed, profile } : { ofx: (releve as Extract<Releve | ReleveDeLaBanque, { lecture: unknown }>).lecture, comptes }), main };
+      if (main !== undefined) {
+        const { question } = coeur.statementAccounts(ledger, choix);
+        if (!question) throw new Arret(1, 'La question du compte principal ne se pose pas : aucun compte n’est à créer, ou le compte principal a déjà un numéro ou des opérations, ou une valeur du relevé lui est rattachée. Rien n’a été écrit.');
+        if (main && !question.candidates.some((c) => c.value === main)) throw new Arret(1, `« ${principalDit} » n’est pas un compte à créer du relevé ; ceux qui le sont : ${question.candidates.map((c) => `« ${c.value} »`).join(', ')}. Rien n’a été écrit.`);
+      }
+      const prepare = preparerReleve(ledger, choix);
+      if (!prepare.ok && prepare.question)
+        throw new Arret(1, `${prepare.question.text} Posez la question à l’utilisateur, puis répondez par --compte-principal, par la valeur du relevé, ou "" pour aucun. ${JSON.stringify({ candidates: prepare.question.candidates })} Rien n’a été écrit.`);
       if (!prepare.ok) throw new Arret(1, `${prepare.message} Rien n’a été écrit.`);
       const { prep } = prepare;
       let decisions = doublonsOuverts ? Object.fromEntries(Object.keys(prepare.decisions).map((k) => [k, false])) : prepare.decisions;
@@ -5932,13 +5970,17 @@ export const COMMANDES: readonly Commande[] = [
         throw new Arret(1, `Rien n’est à importer : ${preview.new} nouvelle(s), ${preview.exact} déjà connue(s), ${preview.unmapped} dans des comptes ignorés. Rien n’a été écrit.`);
       const accounts = [
         ...valeurs.map((value) => {
-          const accountId = comptes[value] ?? '';
+          const f = fichier.find((x) => x.value === value);
+          const accountId = prep.accounts?.targets[value] ?? comptes[value] ?? '';
+          const main = accountId !== '' && accountId === prep.accounts?.main?.id && comptes[value] === coeur.CREATE_ACCOUNT;
           const banque = releve.format === 'bank' ? releve.accounts.find((a) => a.key === value)! : undefined;
           return {
             value,
             ...(banque ? { bankAccount: compteDeLaBanque(banque) } : {}),
+            ...(f ? { ...(f.name !== undefined ? { name: f.name } : {}), ...(f.number !== undefined ? { number: f.number } : {}), ...(f.bank ? { bank: f.bank } : {}), ...(f.card ? { card: true, warning: coeur.BANK_CARD_WARNING } : {}) } : {}),
             ...(accountId ? { accountId } : { ignored: true }),
-            ...(accountId && !banque && numeroAMemoriser(ledger, accountId, value) ? { remember: remember[value] === true } : {}),
+            ...(main ? { main: true } : accountId && comptes[value] === coeur.CREATE_ACCOUNT ? { create: true } : {}),
+            ...(accountId && comptes[value] !== coeur.CREATE_ACCOUNT && !banque && numeroAMemoriser(ledger, accountId, f ? coeur.numberToRemember(f) : value) ? { remember: remember[value] === true } : {}),
           };
         }),
         ...[...autresDevises].map(([value, currency]) => ({ value, currency, ignored: true })),
@@ -5971,6 +6013,8 @@ export const COMMANDES: readonly Commande[] = [
             }
           : {}),
         accounts,
+        ...(prep.accounts?.question ? { mainAccount: prep.accounts.main ? { value: prep.accounts.question.answer, accountId: prep.accounts.main.id } : null } : {}),
+        ...(profile ? { unreadColumns: coeur.unreadColumns((releve as Extract<Releve, { rows: string[][] }>).rows, profile) } : {}),
         preview,
         toImport: apercu.operations.length,
         report,
@@ -9867,7 +9911,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.addDays, coeur.addMonths, coeur.addUnits, coeur.compareDates, coeur.dateInMonth,
       coeur.daysInMonth, coeur.diffDays, coeur.formatDate, coeur.fromDayNumber, coeur.isLeap, coeur.jourExistant, coeur.maxDate,
       coeur.minDate, coeur.toDayNumber, coeur.HLC, coeur.formatTimestamp, coeur.parseTimestamp,
-      coeur.normalizeLabel, coeur.operationKey, coeur.bankAccountId, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey, coeur.uuidv4, coeur.newSiteId, coeur.estIdentiteDeJeu,
+      coeur.normalizeLabel, coeur.operationKey, coeur.bankAccountId, coeur.fileAccountId, coeur.sha256Hex, coeur.withIdSource, coeur.euros, coeur.partKey, coeur.uuidv4, coeur.newSiteId, coeur.estIdentiteDeJeu,
       coeur.adjustmentAnswerId, coeur.adjustmentSubjectAnswerId,
     ],
   },
@@ -9890,7 +9934,7 @@ export const INTERNES: readonly Interne[] = [
       coeur.withPlannedOperations, coeur.estHorodatage, coeur.feuillesDe, coeur.problemeDeForme,
       coeur.referencesDe, coeur.settingProblem, coeur.estObjet, coeur.estUnReglage, coeur.tableByName, coeur.bankMultiAccountProfile, coeur.guessColumns,
       coeur.guessDateFormat, coeur.guessHeaderRow, coeur.labelSimilarity, coeur.matchAccountByNumber, coeur.seulDeCeNom,
-      coeur.newProfileFromRows, coeur.normalizeAccountNumber, coeur.parseDateCell, coeur.parseRows,
+      coeur.newProfileFromRows, coeur.normalizeAccountNumber, coeur.isAccountNumber, coeur.accountValue, coeur.recognizedAccount, coeur.createdAccountId, coeur.inSeveralBanks, coeur.fileAccountName, coeur.parseDateCell, coeur.parseRows,
       coeur.prepareImport, coeur.readBudgetPeriod, coeur.hasRealTransfer, coeur.withProposedSplits, coeur.withZeroOpening, coeur.lowestHeld, coeur.endStandingOrder, coeur.shortfallsWithin,
       coeur.amountWithinTolerance, coeur.applyPatchToLedger, coeur.emptyPatch, coeur.flowOccurrences, coeur.knownUntil,
       coeur.flowOccurrencesThatCount, coeur.flowVentilation, coeur.freeOccurrence, coeur.labelCutScore,

@@ -151,6 +151,13 @@ la ligne remplacée et de ce jour — et d'un rang, quand une ligne vivante port
 qui corrigent hors ligne la même ligne pour la même période écrivent ainsi la même version, et la fusion
 retient la dernière écrite et montre le conflit (D58), au lieu de compter les deux.
 
+Amendé le 2 janvier 2027 (#1096) : un compte créé d'un fichier a une identité calculée, puisque la clé d'une
+opération contient son compte : sans elle, deux appareils qui importent le même relevé, chacun de son côté,
+auraient deux fois les mêmes opérations. Elle se calcule de son numéro normalisé, comme celle d'un compte créé
+depuis la banque (#1086) ; sans numéro d'au moins quatre caractères, de son nom et de sa banque, sans tenir compte de
+la casse, des accents ni des blancs autour. Renommé, il garde cette identité, et le fichier suivant le reconnaît
+par elle ; supprimé, il ne se recrée pas d'office, et revit si l'utilisateur le choisit.
+
 Amendé le 25 décembre 2026 (#855) : un besoin et le jour où sa suite s'ouvre désignent une seule ligne,
 qu'elle vive ou qu'elle soit supprimée. Réviser reprend la ligne supprimée. Arrêter un besoin à la fin de
 la période en cours, sans lui donner de suite, écrit cette ligne comme supprimée, à la date où la suite se
@@ -491,8 +498,23 @@ la colonne compte qui correspond à un numéro déjà mémorisé pré-remplit la
 y compris avec un profil nouvellement détecté, contrairement à `profile.accountMap` qui ne vaut
 que pour ce profil. À défaut de numéro reconnu, la valeur pré-remplit le seul compte de
 l'application qui porte ce nom, sans tenir compte des majuscules ni des accents ; deux comptes de ce
-nom, ou aucun : aucun n'est choisi. La case n'est alors pas cochée d'office. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
+nom, ou aucun : aucun n'est choisi, et la valeur propose de créer le compte (#1096). Reconnue par ce nom, la case n'est pas cochée d'office. Une case à cocher propose de mémoriser une nouvelle valeur sur le compte
 choisi ; décision explicite, jamais un écrasement silencieux.
+
+Amendé le 2 janvier 2027 (#1096). Le porteur : « Il faut qu'il soit possible d'importer absoluement toutes les données
+du csv depuis une instance vierge ».
+
+- **Une valeur que rien ne rattache propose « Créer ce compte ».** Jamais d'office pour une cellule vide, qui ne crée
+  rien, pour une carte d'un OFX (D109), ni pour un compte créé d'un fichier puis supprimé : ils se proposent ignorés.
+  Le compte se crée à « Importer », avec les opérations, ou pas du tout (#599, I10).
+- **Un numéro** est une valeur faite de chiffres, d'espaces et de ponctuation, ou de la forme d'un IBAN, et celui d'un
+  compte d'un OFX. Le compte créé le garde, et prend le nom que le fichier donne à côté ; sans ce nom, « Compte » suivi
+  du numéro. Toute autre valeur est un nom, que le compte créé ne garde pas comme numéro. Un numéro inconnu se
+  rattache aussi au seul compte sans numéro qui porte le nom que le fichier lui donne.
+- **La banque distingue deux comptes de même nom**, quand le fichier la donne (« Nom de la connexion »). Le profil garde
+  alors le nom suivi de sa banque. Un compte d'une autre banque n'est pas reconnu par son nom ; un compte sans
+  banque ne l'est pas non plus quand le nom désigne plusieurs banques dans le fichier. Un profil d'avant, qui garde
+  le nom seul, vaut tant que ce nom n'y désigne qu'une banque. Un nom lu avec sa banque ne se mémorise pas comme numéro.
 
 ### D19 · Tirelire répartie sur plusieurs comptes
 
@@ -1133,7 +1155,11 @@ changent que sur une validation de l'utilisateur.
 Le **compte principal existe dès la naissance de la base**, même vide, avant tout assistant, sous la
 même identité sur toutes les instances (D58) : l'assistant ne le crée pas, il en renseigne les
 informations — nom, solde, date d'ouverture —, écrites avec le reste à la validation, et ce qui est
-renseigné l'emporte sur le défaut à la synchronisation. Le faire saisir n'apprend rien. Les autres comptes sont **proposés en fin de parcours et jamais imposés** —
+renseigné l'emporte sur le défaut à la synchronisation. Le faire saisir n'apprend rien. Il se désigne aussi à
+l'import (#1096) : quand il n'a ni numéro ni opération, qu'aucun compte du fichier n'est lui et que des comptes sont à
+créer, l'écran demande lequel est le compte principal, ou aucun ; un seul à créer est proposé d'office. Le compte
+désigné n'en crée pas un second : le compte principal garde son identité, prend le nom du fichier s'il porte encore
+celui de sa naissance, son numéro et sa banque s'il n'en a pas. Les autres comptes sont **proposés en fin de parcours et jamais imposés** —
 un budget entier tient sans eux (une tirelire sans placement déclaré ne produit aucun écart, D38).
 S'ils existent, l'assistant demande où dort chaque tirelire, ce qui remplit le placement de D38
 sans exposer les parts.
