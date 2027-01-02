@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-// Tests du codeur de #1098 : les étiquettes et le numéro de chèque sur la ligne d'une opération, les colonnes du profil et la banque
+// Harnais d'audit de #1098, composé parmi les tests du codeur : les étiquettes et le numéro de chèque sur la ligne d'une opération, les colonnes du profil et la banque
 // à renseigner, à l'écran. Fichier inventé (D84).
 import { describe, expect, it } from 'vitest';
 import { alive } from '@tirelire/core';
@@ -18,7 +18,7 @@ const RELEVE = 'Date;Libellé;Montant;Labels;N° de chèque;Nom du compte;Nom de
 const colonne = (nom: string) => tous('[data-decrire] label').find((l) => t(l).startsWith(nom))!.querySelector('select') as HTMLSelectElement;
 
 describe('#1098 · à l’écran', () => {
-  it('[niveau 4] 1, 2, 3, 6 : les colonnes se montrent et se retirent, l’aperçu dit la banque, et la ligne montre étiquettes et chèque', async () => {
+  it('[niveau 2] 1, 2, 3, 6 : les colonnes se montrent et se retirent, l’aperçu dit la banque, et la ligne montre étiquettes et chèque', async () => {
     await ouvrirLApplication();
     app.store.upsert('accounts', { id: 'rose', name: 'Livret rose', kind: 'epargne', openingBalance: 0, openingDate: '2026-01-01' });
     app.reload();

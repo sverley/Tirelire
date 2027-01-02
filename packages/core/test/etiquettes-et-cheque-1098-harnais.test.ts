@@ -1,4 +1,4 @@
-// Tests du codeur de #1098 : les étiquettes et le numéro de chèque d'un relevé, la banque du compte et les comptes ignorés, au
+// Harnais d'audit de #1098, composé parmi les tests du codeur : les étiquettes et le numéro de chèque d'un relevé, la banque du compte et les comptes ignorés, au
 // cœur et par la ligne de commande. Les numéros sont ceux du « Fait quand ». Fichiers inventés (D84) ; l'exemple embarqué (D108).
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -45,7 +45,7 @@ const compte = (s: LedgerStore, name: string) => alive(s.load().accounts).filter
 const CC = 'Compte courant · Banque Alpha';
 
 describe('#1098 · 1, 2, 8. les colonnes, et ce qui s’en lit', () => {
-  it('[niveau 4] 1, 2, 6 : les en-têtes se reconnaissent, sans casse ni accents ; « Label » reste le libellé d’un relevé qui n’en a pas d’autre', () => {
+  it('[niveau 2] 1, 2, 6 : les en-têtes se reconnaissent, sans casse ni accents ; « Label » reste le libellé d’un relevé qui n’en a pas d’autre', () => {
     const de = (...h: string[]) => guessColumns(['Date', 'Libellé', 'Montant', 'Compte', ...h]);
     for (const h of ['Labels', 'label', 'ÉTIQUETTES', 'Etiquette', 'Tags', 'tag']) expect(de(h).tags, h).toBe(h);
     for (const h of ['N° de chèque', 'Numéro de chèque', 'NUMERO DE CHEQUE', 'Chèque', 'cheque']) expect(de(h).checkNumber, h).toBe(h);
@@ -54,12 +54,12 @@ describe('#1098 · 1, 2, 8. les colonnes, et ce qui s’en lit', () => {
     expect(guessColumns(['Date', 'Label', 'Montant'])).toEqual({ date: 'Date', label: 'Label', amount: 'Montant' });
   });
 
-  it('[niveau 4] 1 : une cellule se sépare, sans vide ni doublon, la première écrite reste', () => {
+  it('[niveau 2] 1 : une cellule se sépare, sans vide ni doublon, la première écrite reste', () => {
     expect(readTags(' Travaux ; maison|Été, été,, TRAVAUX')).toEqual(['Travaux', 'maison', 'Été']);
     expect([readTags(''), readTags(' ; ,|')]).toEqual([[], []]);
   });
 
-  it('[niveau 4] 1, 2, 4, 8 : sur une instance vierge, tout se garde, rien ne se nomme « non importée », et rien n’est classé', async () => {
+  it('[niveau 0] 1, 2, 4, 8 : sur une instance vierge, tout se garde, rien ne se nomme « non importée », et rien n’est classé', async () => {
     const s = await vierge();
     const r = await importer(s, linxo(DEUX), CC);
     expect(unreadColumns(r.rows, r.profile)).toEqual([]);
@@ -74,7 +74,7 @@ describe('#1098 · 1, 2, 8. les colonnes, et ce qui s’en lit', () => {
     expect(p.ok && importHasEffect(p.prep, [])).toBe(false);
   });
 
-  it('[niveau 4] 1, 2, 6 : le profil en désigne d’autres, ou aucune ; un profil d’avant les reconnaît', async () => {
+  it('[niveau 2] 1, 2, 6 : le profil en désigne d’autres, ou aucune ; un profil d’avant les reconnaît', async () => {
     const s = await vierge();
     const octets = txt('Date;Libellé;Montant;Mots;Labels;Chèque;Compte;Établissement;Nom de la connexion\n01/09/2026;A;-1,00;un,deux;L;7;Courant;Banque Gamma;Banque Delta\n');
     const colonnes = (changes: Record<string, string>) => (p: ImportProfile) => ({ ...p, columns: Object.entries(changes).reduce((c, [k, h]) => chooseColumn(c, k as never, h), p.columns) });
@@ -98,7 +98,7 @@ describe('#1098 · 1, 2, 8. les colonnes, et ce qui s’en lit', () => {
 describe('#1098 · 3, 4, 5. ce qui se voit, et qui ne décide de rien', () => {
   const importee = (id: string, x: Partial<Operation>): Operation => ({ id, accountId: MAIN_ACCOUNT_ID, origin: 'imported', date: '2026-09-01', label: id, normalizedLabel: id.toUpperCase(), amount: -100, state: 'untreated', ...x });
 
-  it('[niveau 4] 3, 5 : non validées tant que l’opération est non traitée ; celle qui compte montre aussi celles de sa copie, sans rien réécrire', () => {
+  it('[niveau 2] 3, 5 : non validées tant que l’opération est non traitée ; celle qui compte montre aussi celles de sa copie, sans rien réécrire', () => {
     const l = exampleLedger();
     const copie = importee('copie', { suggestedTags: ['Été', 'Maison'], checkNumber: '0012', state: 'locked' });
     const tete = importee('tete', { suggestedTags: ['maison', 'Travaux'], checkNumber: '12', resumedOperationId: 'copie' });
@@ -111,7 +111,7 @@ describe('#1098 · 3, 4, 5. ce qui se voit, et qui ne décide de rien', () => {
     expect(JSON.stringify(g.operations)).toBe(avant);
   });
 
-  it('[niveau 4] 4 : les automatismes de l’exemple classent pareil, que les opérations en portent ou non', () => {
+  it('[niveau 2] 4 : les automatismes de l’exemple classent pareil, que les opérations en portent ou non', () => {
     const l = exampleLedger();
     const marquees = { ...l, operations: l.operations.map((o) => (o.origin === 'imported' ? { ...o, suggestedTags: [o.label], checkNumber: '1' } : o)) };
     const nu = (p: ReturnType<typeof applyAutomations>) => ({ ...p, operations: p.operations.map(({ suggestedTags: _t, checkNumber: _c, ...o }) => o) });
@@ -127,7 +127,7 @@ describe('#1098 · 6. la banque d’un compte qui n’en a pas', () => {
     return s;
   };
 
-  it('[niveau 4] elle se renseigne avec l’import, l’aperçu le dit, et le compte du même nom d’une autre banque ne s’y mêle plus', async () => {
+  it('[niveau 0] elle se renseigne avec l’import, l’aperçu le dit, et le compte du même nom d’une autre banque ne s’y mêle plus', async () => {
     const s = await avecLivret();
     const lu = await lire(s, de('Banque Alpha'));
     expect(lu.profile.accountMap).toEqual({ 'Livret rose · Banque Alpha': 'livret' });
@@ -139,13 +139,14 @@ describe('#1098 · 6. la banque d’un compte qui n’en a pas', () => {
     expect(recognizedAccount(s.load(), suivant.parsed.accounts!, suivant.parsed.accounts![0]!)).toBeUndefined();
   });
 
-  it('[niveau 4] une banque déjà renseignée ne change pas ; deux banques sur un même compte n’en renseignent aucune ; seule, elle s’écrit encore', async () => {
+  it('[niveau 0] une banque déjà renseignée ne change pas ; deux banques sur un même compte n’en renseignent aucune ; seule, elle s’écrit encore', async () => {
     const s = await avecLivret('Banque Gamma');
     expect((await importer(s, de('Banque Alpha'), undefined, { 'Livret rose · Banque Alpha': 'livret' })).prep.accounts?.banked).toBeUndefined();
     expect(compte(s, 'Livret rose')[0]!.bank).toBe('Banque Gamma');
     const deux = await avecLivret();
     const r = await importer(deux, linxo([['01', 'A', '-1,00', '', '', 'X', 'Banque Alpha'], ['02', 'B', '-1,00', '', '', 'Y', 'Banque Bêta']]), undefined, { 'X · Banque Alpha': 'livret', 'Y · Banque Bêta': 'livret' });
     expect(r.prep.accounts?.banked).toBeUndefined();
+    expect(compte(deux, 'Livret rose')[0]!.bank).toBeUndefined();
     // Un import d'avant, sans la banque : relu, il ne reste qu'elle à écrire.
     const relu = await avecLivret();
     await importer(relu, de('Banque Alpha'));
@@ -159,7 +160,7 @@ describe('#1098 · 6. la banque d’un compte qui n’en a pas', () => {
 
 describe('#1098 · 7. un compte ignoré le reste', () => {
   const ROSE = 'Livret rose · Banque Alpha';
-  it('[niveau 4] au fichier suivant, jusqu’à ce qu’on le reprenne ; il ne compte pas parmi les comptes rattachés ; ce que l’application ignore d’elle-même ne se garde pas', async () => {
+  it('[niveau 2] au fichier suivant, jusqu’à ce qu’on le reprenne ; il ne compte pas parmi les comptes rattachés ; ce que l’application ignore d’elle-même ne se garde pas', async () => {
     const s = await vierge();
     const r = await importer(s, linxo([...DEUX, ['03', 'SANS COMPTE', '-1,00', '', '', '', '']]), CC, { [ROSE]: '' });
     expect(r.prep.unmappedAccounts).toEqual([ROSE, '(sans compte)']);
@@ -178,7 +179,7 @@ describe('#1098 · 7. un compte ignoré le reste', () => {
 });
 
 describe('#1098 · 9. le fichier et les paquets', () => {
-  it('[niveau 4] deux appareils montrent les mêmes étiquettes, le même numéro et les mêmes comptes ignorés', async () => {
+  it('[niveau 0] deux appareils montrent les mêmes étiquettes, le même numéro et les mêmes comptes ignorés', async () => {
     const [a, b] = [await relie({ sqlJs }), await relie({ sqlJs })];
     await importer(a, linxo(DEUX), CC, { 'Livret rose · Banque Alpha': '' });
     await synchroniser(a, b);
@@ -189,7 +190,7 @@ describe('#1098 · 9. le fichier et les paquets', () => {
     expect(rouvert.load().operations).toEqual(b.load().operations);
   });
 
-  it('[niveau 4] ce que le format refuse : une saisie qui en porte, une liste vide, une étiquette vide ou écrite deux fois, un numéro vide ; à l’écriture comme à l’ouverture', async () => {
+  it('[niveau 2] ce que le format refuse : une saisie qui en porte, une liste vide, une étiquette vide ou écrite deux fois, un numéro vide ; à l’écriture comme à l’ouverture', async () => {
     const s = await vierge();
     const l = exampleLedger();
     for (const key of LEDGER_KEYS) for (const row of l[key]) s.upsert(key, row as never);
@@ -212,7 +213,7 @@ describe('#1098 · 9. le fichier et les paquets', () => {
 });
 
 describe('#1098 · 10. la ligne de commande', () => {
-  it('[niveau 4] 3, 6, 7, 10 : elle nomme les colonnes, compte les lignes, dit la banque à renseigner, garde l’ignoré, et lit une opération', async () => {
+  it('[niveau 1] 3, 6, 7, 10 : elle nomme les colonnes, compte les lignes, dit la banque à renseigner, garde l’ignoré, et lit une opération', async () => {
     const cwd = mkdtempSync(join(tmpdir(), 'etiquettes-1098-'));
     const s = await vierge();
     s.upsert('accounts', { id: 'courant', name: 'Compte courant', kind: 'courant', openingBalance: 0, openingDate: '2026-01-01' });
