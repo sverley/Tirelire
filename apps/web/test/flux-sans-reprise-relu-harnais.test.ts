@@ -120,7 +120,7 @@ describe('[niveau 2] #495 · 1, 2, 4 — une sélection, aucune occurrence coch�
   it('même lecture qu’après un redémarrage ; les cases et le panneau des actions se ferment', async () => {
     await ouvrirSur(projetDeDepart());
     const r = await apresEtRedemarre(async () => {
-      await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, 'LOYER');
+      await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé'))!.querySelector('input')!, 'LOYER');
       expect(await cliquer('Actions sur la recherche (6)')).toBe(true);
       expect(await cliquer('En faire un flux prévu')).toBe(true);
       await toutDecocher();
@@ -129,7 +129,7 @@ describe('[niveau 2] #495 · 1, 2, 4 — une sélection, aucune occurrence coch�
       expect(document.querySelector('.panneau-flux')).toBeNull();
       expect(document.querySelector('.flux-selection')).toBeNull();
       // Le filtre de recherche reste posé : on le lève pour lire toutes les lignes, comme l'application relancée.
-      await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, '');
+      await saisir(tous<HTMLLabelElement>('label.f').find((x) => t(x).startsWith('Libellé'))!.querySelector('input')!, '');
     });
     expect(r.base.plannedFlows).toHaveLength(1);
     memeOperations(r.avant, r.base);

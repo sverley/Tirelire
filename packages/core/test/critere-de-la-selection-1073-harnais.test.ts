@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import initSqlJs from 'sql.js';
 import { describe, expect, it } from 'vitest';
 import {
-  alive, automationProposals, emptyLedger, exampleLedger, JOUR_DE_L_EXEMPLE, LEDGER_KEYS, LedgerStore, normalizeLabel, readGatheringAutomation, readSimilarTo, selectionEnClair, selects,
+  alive, automationProposals, emptyLedger, exampleLedger, fuzzyPattern, JOUR_DE_L_EXEMPLE, LEDGER_KEYS, LedgerStore, normalizeLabel, readGatheringAutomation, readSimilarTo, selectionEnClair, selects,
   type GatheringReading, type Ledger, type Operation,
 } from '../src/index.js';
 import { executer } from '../bin/commandes.js';
@@ -75,10 +75,10 @@ describe('[niveau 2] #1073 · le critère de plusieurs groupes', () => {
     for (const o of l.operations.filter((x) => [RESTAURANT, EPICERIE].includes(x.label))) expect(selects(r.automation.selection, o)).toBe(true);
   });
 
-  it('point 3 : une partie variable au milieu se dit « puis », et une virgule sépare alors les textes', () => {
+  it('point 3 : une partie variable au milieu ne sépare pas les mots d’un texte (#1075) ; « puis » et la virgule, dans un critère exact', () => {
     const l = projet('CARTE 0109 BOULANGERIE MARTIN', 'GARAGE DUPUIS', 'CARTE FLEURISTE');
-    expect(phrase(l, ['op-0', 'op-1'])).toBe(`Le libellé contient « CARTE » puis « BOULANGERIE MARTIN », ou « GARAGE DUPUIS »${FIN}`);
-    expect(selectionEnClair({ labelPattern: 'A|B.*C' }, []).text).toBe('Le libellé contient « A », ou « B » puis « C »');
+    expect(phrase(l, ['op-0', 'op-1'])).toBe(`Le libellé contient « CARTE BOULANGERIE MARTIN » ou « GARAGE DUPUIS »${FIN}`);
+    expect(selectionEnClair({ labelPattern: 'A|B.*C' }, []).text).toBe('Le libellé contient exactement « A », ou « B » puis « C »');
     for (const labelPattern of ['A.*B|', 'A.*B|.*', '(A|B).*C']) expect(selectionEnClair({ labelPattern }, []).regex).toBe(true);
   });
 
@@ -89,7 +89,7 @@ describe('[niveau 2] #1073 · le critère de plusieurs groupes', () => {
     expect(reunir(l, ids)).toMatchObject({ automation: null, refusal: 'tooManyTexts', message: expect.stringContaining('plus de cinq textes') });
     // Le même libellé sur un autre compte est un autre groupe, de même motif.
     const autre = ajouter(l, 'GARAGE', { accountId: 'aut' });
-    expect(reunir(l, [...ids.slice(1), autre])).toMatchObject({ automation: { selection: { labelPattern: 'COIFFEUR|FLEURISTE|GARAGE|LIBRAIRIE|PRESSING' } } });
+    expect(reunir(l, [...ids.slice(1), autre])).toMatchObject({ automation: { selection: { labelPattern: fuzzyPattern(['COIFFEUR', 'FLEURISTE', 'GARAGE', 'LIBRAIRIE', 'PRESSING']) } } });
   });
 });
 
@@ -114,12 +114,12 @@ describe('[niveau 2] #1073 · jamais le seul vocabulaire bancaire, et la raison'
     expect(automationProposals(l)).toHaveLength(1);
   });
 
-  it('point 5 : il retiendrait ce qu’un flux ou un appariement a établi, ou ne se dit pas en clair', () => {
+  it('point 5 : il retiendrait ce qu’un flux ou un appariement a établi ; un signe d’expression régulière n’empêche rien (#1075)', () => {
     const l = projet('BOULANGERIE MARTIN', 'GARAGE DUPUIS');
     ajouter(l, 'GARAGE DUPUIS', { transferAccountId: 'aut', state: 'reconciled' });
     expect(reunir(l, ['op-0', 'op-1'])).toMatchObject({ automation: null, refusal: 'established' });
     const nonDit = ajouter(l, '*', { normalizedLabel: 'ABCD? EFGH' });
-    expect(reunir(l, ['op-0', nonDit])).toMatchObject({ automation: null, refusal: 'notPlain' });
+    expect(reunir(l, ['op-0', nonDit])).toMatchObject({ automation: { says: expect.stringContaining('« ABCD EFGH » ou « BOULANGERIE MARTIN »') } });
   });
 });
 

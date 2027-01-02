@@ -10,6 +10,7 @@
 import {
   TABLES,
   automationLabel,
+  labelInWords,
   differenceDeLAssistant,
   ordresTouches,
   type Automation,
@@ -114,8 +115,9 @@ function selectionLisible(s: AutomationSelection, nommer: Nommer): string {
   const bornes = (min: string | undefined, max: string | undefined, de: string, a: string): string[] => (min || max ? [[min ? `${de} ${min}` : '', max ? `${a} ${max}` : ''].filter(Boolean).join(' ')] : []);
   const montant = (c: number | undefined) => (c === undefined ? undefined : money(c));
   const date = (d: string | undefined) => (d ? shortDate(d) : undefined);
+  const libelle = labelInWords(s.labelPattern);
   const parts = [
-    ...(s.labelPattern ? [`libellé « ${s.labelPattern} »`] : []),
+    ...(libelle ? [libelle.text[0]!.toLowerCase() + libelle.text.slice(1)] : []),
     ...(s.accountId ? [`compte « ${nommer('accountId', s.accountId) ?? s.accountId} »`] : []),
     ...bornes(montant(s.amountMin), montant(s.amountMax), 'montant à partir de', s.amountMin === undefined ? 'montant jusqu’à' : 'jusqu’à'),
     ...bornes(date(s.dateFrom), date(s.dateTo), 'à partir du', 'jusqu’au'),

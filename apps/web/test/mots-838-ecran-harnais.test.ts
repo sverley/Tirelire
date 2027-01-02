@@ -32,12 +32,12 @@ describe('#838, à l’écran', () => {
     await allerA('Opérations');
     const autres = () => document.querySelector('#autres-criteres') as HTMLElement;
     expect(autres().hidden).toBe(true);
-    await presser(bouton('Expression régulière, compte, montants, dates')!);
+    await presser(bouton('Compte, montants, dates')!);
     expect(autres().hidden).toBe(false);
     const montant = autres().querySelector('input[placeholder="-100,00"]') as HTMLInputElement;
     await saisir(montant, '-10');
     await rendu();
-    expect(bouton('Expression régulière, compte')).toBeUndefined();
+    expect(bouton('Compte, montants')).toBeUndefined();
     await saisir(montant, '');
     await rendu();
     expect(autres().hidden).toBe(false);

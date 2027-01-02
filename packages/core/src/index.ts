@@ -39,6 +39,7 @@ export * from './operations-designees.js';
 export { relabelOf } from './reclassement.js';
 export * from './operations-semblables.js';
 export * from './selection-en-clair.js';
+export * from './recherche-libelle.js';
 export * from './ecran-automatismes.js';
 export * from './review.js';
 export * from './charge-variable.js';

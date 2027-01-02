@@ -31,7 +31,7 @@ it('[niveau 1] I10 · #1013 · 2, 6. « Modifier » ouvre la recherche remplie, 
   await presser(modifier);
   expect(app.view).toBe('operations');
   expect(t(bloc().querySelector('h3'))).toBe(`Modifier l’automatisme « ${title} »`);
-  expect([champ('Libellé contient')!.value, champ('Compte')!.value, champ('à')!.value, affichage()]).toEqual([a.selection.labelPattern, a.selection.accountId, '-0,01', 'all']);
+  expect([champ('Libellé')!.value, champ('Compte')!.value, champ('à')!.value, affichage()]).toEqual([a.selection.labelPattern, a.selection.accountId, '-0,01', 'all']);
   expect([champ('Catégorie', bloc())!.value, champ('État', bloc())!.value, champ('Nom', bloc())!.value]).toEqual([a.action.categoryId, a.action.state, a.name]);
   expect(panneauDeSelection()).toBeNull();
   for (const absent of ['Appliquer maintenant', 'Enregistrer l’automatisme', 'En faire un flux prévu']) expect(bouton(absent)).toBeUndefined();
@@ -73,7 +73,7 @@ it('[niveau 1] I10 · #1013 · 2, 6. « Modifier » ouvre la recherche remplie, 
   await presser(bouton('Enregistrer les modifications'));
   expect(bloc()).toBeNull();
   expect(t(document.querySelector('main .card.ok'))).toBe(`Automatisme modifié : ${vu.selection}. ${vu.changes.length} opérations ont changé.`);
-  expect(champ('Libellé contient')!.value).toBe(a.selection.labelPattern);
+  expect(champ('Libellé')!.value).toBe(a.selection.labelPattern);
   expect(projet().automations.find((x) => x.id === a.id)).toEqual(vu.automation);
   for (const o of vu.ecriture.operations) expect(projet().operations.find((x) => x.id === o.id)).toEqual(o);
 });
@@ -104,7 +104,7 @@ it('[niveau 1] I10 · #1013 · 2, 3, 6. « Nouvel automatisme » ouvre la recher
   await ecran('Automatismes');
   await presser(bouton('Nouvel automatisme'));
   expect(bloc()).toBeNull();
-  expect([champ('Libellé contient')!.value, champ('Compte')!.value, affichage(), champ('État')!.value]).toEqual(['', '', 'all', 'lock']);
+  expect([champ('Libellé')!.value, champ('Compte')!.value, affichage(), champ('État')!.value]).toEqual(['', '', 'all', 'lock']);
   expect(bouton('Enregistrer l’automatisme').disabled).toBe(true);
   expect(t(document.querySelector('main'))).toContain('renseignez au moins un critère de recherche');
   expect(nue()).toBe(avant);
@@ -133,9 +133,9 @@ it('[niveau 1] I10 · #1013 · 4, 5, 6. du panneau d’une opération à son aut
 it('[niveau 1] I10 · #1013 · 2. ce que l’on cherche pendant qu’une sélection masque la modification n’entre pas dans l’automatisme : elle revient dans le même état', async () => {
   const { automation: a } = await lExemple();
   await presser(bouton('Modifier', ligne(a.id)));
-  const criteres = () => [champ('Libellé contient')!.value, champ('Compte')!.value, champ('Montant de')!.value, champ('à')!.value];
+  const criteres = () => [champ('Libellé')!.value, champ('Compte')!.value, champ('Montant de')!.value, champ('à')!.value];
   const avant = criteres();
-  await saisir(champ('Libellé contient')!, 'PHARMACIE');
+  await saisir(champ('Libellé')!, 'PHARMACIE');
   const modifies = criteres();
   expect(modifies).not.toEqual(avant);
   const cases = () => tous<HTMLInputElement>('main [data-operation] input[type="checkbox"]');

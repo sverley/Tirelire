@@ -138,7 +138,7 @@ describe.skipIf(!navigateur)('#457 · le panneau du flux prévu à 375 px', () =
 
   it('[niveau 2] depuis la sélection : de même', async () => {
     await page.evaluate(() => {
-      const c = [...document.querySelectorAll('label.f')].find((x) => x.textContent?.includes('Libellé contient'))?.querySelector('input') as HTMLInputElement;
+      const c = [...document.querySelectorAll('label.f')].find((x) => x.textContent?.includes('Libellé'))?.querySelector('input') as HTMLInputElement;
       c.value = 'LOYER';
       c.dispatchEvent(new Event('input', { bubbles: true }));
     });

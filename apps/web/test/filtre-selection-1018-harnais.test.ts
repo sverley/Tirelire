@@ -4,7 +4,7 @@
  * Tests du codeur, repris et complétés par l'auditeur ; la mise en page (point 10) est dans le fichier navigateur.
  */
 import { expect, it } from 'vitest';
-import { applyToOperations, readGatheringAutomation } from '@tirelire/core';
+import { applyToOperations, readGatheringAutomation, readLabelSearch } from '@tirelire/core';
 import { money, shortDate } from '../src/lib/format';
 import { allerA, app, ouvrirLApplication, rendu, attendre, cliquer, panneauDeSelection, presser, projet, saisir, t, tous, toutesLesOperations } from './ecran';
 
@@ -130,7 +130,9 @@ it('[niveau 2] #1018 · 4, 8, 9. « Chercher ces opérations » porte la sélect
   await lesDeux();
   await presser(bouton('Chercher ces opérations')!);
   const critere = (debut: string) => tous('main label.f').find((l) => t(l).startsWith(debut) || t(l) === debut.trim())!.querySelector<HTMLInputElement>('input, select')!.value;
-  expect(critere('Libellé contient')).toBe(lue.automation.selection.labelPattern);
+  expect(critere('Libellé')).toBe(readLabelSearch(lue.automation.selection.labelPattern).texts.join());
+  // #1075, point 6 : ce que l'application propose est flou, la case n'est pas cochée.
+  expect(tous('main label.check').find((l) => t(l).startsWith('Recherche exacte'))!.querySelector<HTMLInputElement>('input')!.checked).toBe(false);
   expect(critere('Compte')).toBe(lue.automation.selection.accountId);
   expect(critere('Montant de')).toBe('');
   expect(critere('à ')).toBe('-0,01');

@@ -342,6 +342,8 @@ import {
   entryNature,
   entryUnlinks,
   searchSelection,
+  hasWordlessText,
+  WORDLESS_TEXT,
   selects,
   subOperationAmount,
   suggestPattern,
@@ -851,6 +853,8 @@ interface Lu {
   fichier?: string;
   exemple: boolean;
   options: Map<string, string>;
+  /** Chaque texte donné par le `--libelle` d'une recherche. */
+  libelles?: string[];
 }
 
 /**
@@ -875,7 +879,9 @@ function lireArguments(args: readonly string[], avecValeur: readonly string[], f
     } else if (avecValeur.includes(a)) {
       const v = args[++i];
       if (v === undefined) throw new MalAppelee(`L’option ${a} attend une valeur.`);
-      if (lu.options.has(a)) throw new MalAppelee(`L’option ${a} est donnée deux fois.`);
+      // Le libellé d'une recherche se répète : l'un ou l'autre (#1075).
+      if (a === '--libelle' && drapeaux.includes('--regex')) (lu.libelles ??= []).push(v);
+      else if (lu.options.has(a)) throw new MalAppelee(`L’option ${a} est donnée deux fois.`);
       lu.options.set(a, v);
     } else if (a.startsWith('--')) throw new MalAppelee(`Option inconnue : ${a}.`);
     else if (lu.fichier === undefined) lu.fichier = a;
@@ -2766,8 +2772,8 @@ const OPERATIONS: Argument = { forme: '--operations <id,id>', dit: 'les opérati
 
 /** Les critères de la recherche d'Opérations, et ses critères de consultation (D36). */
 const CRITERES: readonly Argument[] = [
-  { forme: '--libelle <texte>', dit: 'le libellé contient ce texte, pris littéralement' },
-  { forme: '--regex', dit: 'le libellé est une expression régulière ; invalide, elle ne retient aucune opération' },
+  { forme: '--libelle <texte>', dit: 'chaque mot du texte se trouve dans le libellé de la banque, dans n’importe quel ordre, sans compter casse, accents, ponctuation ni blancs (recherche floue) ; se répète, sans --regex : l’un ou l’autre' },
+  { forme: '--regex', dit: 'recherche exacte : --libelle est une expression régulière, la lecture d’avant la recherche floue ; invalide, elle ne retient aucune opération' },
   { forme: '--compte <id>', dit: 'le compte' },
   { forme: '--montant-min <centimes>', dit: 'le montant minimal, en centimes signés' },
   { forme: '--montant-max <centimes>', dit: 'le montant maximal, en centimes signés' },
@@ -2872,8 +2878,9 @@ function partVivante(ledger: Ledger, p: Record<string, unknown>, ou: string, por
 
 /** Les champs de la recherche, tels que l'écran les lit. */
 function champsRecherche(lu: Lu): SearchFields {
+  if (lu.options.has('--regex') && (lu.libelles?.length ?? 0) > 1) throw new MalAppelee('Avec --regex, --libelle se donne une seule fois : « a|b » dit l’un ou l’autre.');
   return {
-    labelPattern: lu.options.get('--libelle') ?? '',
+    labelPattern: lu.libelles ?? '',
     regex: lu.options.has('--regex'),
     accountId: lu.options.get('--compte') ?? '',
     amountMin: centimes(lu, '--montant-min'),
@@ -3103,7 +3110,7 @@ function actionDemandee(ledger: Ledger, lu: Lu): AutomationAction {
  * qu'il porte, une valeur vide l'ôte, le reste demeure.
  */
 function modificationDemandee(ledger: Ledger, lu: Lu, automationId: Id): AutomationEditRequest {
-  if (lu.options.has('--regex') && !lu.options.get('--libelle')) throw new MalAppelee('--regex dit comment lire --libelle : donnez les deux.');
+  if (lu.options.has('--regex') && !lu.libelles?.some(Boolean)) throw new MalAppelee('--regex dit comment lire --libelle : donnez les deux.');
   vivants(ledger, lu, { '--compte': 'compte' });
   const remplies = { ...lu, options: new Map([...lu.options].filter(([o, v]) => v !== '' || o === '--regex')) };
   const de = alive(ledger.automations).find((a) => a.id === automationId);
@@ -4945,10 +4952,10 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'operations',
     portee: { dit: 'La liste des opérations, filtrée ou cherchée par libellé, compte, montant ou dates' },
     rend:
-      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé — celui que l’utilisateur lui a donné, sinon celui de la banque ; renommée, elle porte aussi celui de la banque, « bankLabel » (libeller, #1026) —, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les rapprochements proposés (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), ou d’un retour de ce compte vers le compte principal (#823, « takenBack »), comme la lecture operation la rend ; « transferRepartitionDoubt », les deux répartitions décidées, et différentes, d’un virement dont les deux relevés sont importés (#857), comme la lecture operation les rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
+      'la liste que l’écran Opérations montre, sous son filtre, sa période et sa recherche, dans son ordre, dans « operations » : pour chacune, sa date, son libellé — celui que l’utilisateur lui a donné, sinon celui de la banque ; renommée, elle porte aussi celui de la banque, « bankLabel » (libeller, #1026) —, son compte, son montant et son état, et ce qui la met dans la liste « Non traitées » — « untreated », non traitée ; « matchProposals », les rapprochements proposés (le flux et l’occurrence) ; « transferPairs », les paires de virement interne dont elle est un côté ; « samePair », la même opération, peut-être, importée d’une autre source (#578) ; « transferToOrder », l’ordre permanent qu’elle peut devenir ; « transferSplit », la répartition proposée d’un virement entre les tirelires de son compte (#817), ou d’un retour de ce compte vers le compte principal (#823, « takenBack »), comme la lecture operation la rend ; « transferRepartitionDoubt », les deux répartitions décidées, et différentes, d’un virement dont les deux relevés sont importés (#857), comme la lecture operation les rend ; « entry », pour une saisie qui corrige une opération prévue ou un lissage décidé, ce qu’elle est (#472). « filter », « periodOnly » : le filtre et la période ; « selection » : la recherche telle que le cœur la lit ; « message », seulement si un texte cherché n’a ni lettre ni chiffre, qui ne retient rien ; « count » : le nombre d’opérations retenues ; « total » : celui des opérations connues. Sans option : le filtre par défaut, « Non traitées », sans recherche ni période. Avec --non-classees, « unclassified » dit le sens et les dates de la restriction.',
     arguments: [...SOURCE, DATE, ...RECHERCHE, ...NON_CLASSEES],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, listedOperations, selects, operationListOrder, entryReading, durationPeriods, shownLabel, bankLabelOf],
+    fait: [...OUVERTURE, readAlerts, operationsToProcess, searchSelection, coeur.fuzzyPattern, hasWordlessText, listedOperations, selects, operationListOrder, entryReading, durationPeriods, shownLabel, bankLabelOf],
     lancer: lecture(
       [...OPTIONS_RECHERCHE, ...OPTIONS_NON_CLASSEES],
       ({ ledger }, lu, today) => {
@@ -4959,6 +4966,7 @@ export const COMMANDES: readonly Commande[] = [
           filter: r.filter,
           periodOnly: r.periodOnly,
           selection: r.selection,
+          ...(hasWordlessText(r.selection.labelPattern) ? { message: WORDLESS_TEXT } : {}),
           ...(r.unclassified ? { unclassified: { sens: r.unclassified.sign === 1 ? 'entrees' : 'sorties', from: r.unclassified.periods[0]!.start, to: r.unclassified.periods.at(-1)!.end } } : {}),
           count: r.operations.length,
           total: alive(ledger.operations).length,
@@ -9509,7 +9517,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'choix-operations',
     portee: { dit: 'Ce qui peut se faire sur des opérations désignées, et l’automatisme qui les réunit' },
     rend:
-      'pour des opérations désignées une à une, une seule comprise (#1023, D26) : « choices », ce qui peut se faire sur elles toutes — « category », « tirelire », « allocation » (une ventilation), « oneOff » (opération ponctuelle), « unlock » (déverrouiller), « remove » (supprimer), « transfer » (virement interne), « occurrence » (rapprocher d’une opération prévue), « samePair » (« même opération » ou non), « label » (renommer : un libellé de l’utilisateur, à côté de celui de la banque, qu’un automatisme peut donner aussi, #1052 ; écarté s’il y a une saisie, dont le libellé se modifie par saisir). Chacun est offert (« offered ») s’il vaut pour chacune des opérations, sinon écarté avec sa raison : « refusal », un code, « count », combien des opérations désignées l’empêchent, et « message », la phrase. « automatable » : il se garde en automatisme. Offert, il porte ce qu’il faut pour le faire : « resumedBy », pour supprimer, les opérations dont le rapprochement est à défaire d’abord ; « accounts », les comptes du virement ; « flows », les flux dont rapprocher une occurrence, le plus proche en montant d’abord ; « pairs », les paires, chacune proposée ou dite différente (« status »), avec ce qui s’y peut (« gestures » : same, different, notDifferent) et s’il faut dire laquelle garde son classement (« keepOne »). Les cinq premiers, et « label » avec --nommer, se font par appliquer-choix ; les autres par supprimer, designer-virement, reprendre-occurrence ou reprendre-groupe, accepter-paire, refuser-paire ou retirer-paire-distincte, et libeller, pour renommer sans toucher à l’état. Une opération renommée porte, à côté de son libellé, celui de la banque (« bankLabel »). « gathering » : l’automatisme qui retient chacune des opérations désignées et chacune de leurs semblables, « automation » — « selection », sa sélection, et « says », la même en clair —, avec « others », les autres opérations qu’il retiendrait, dans l’ordre de la liste, « count », leur nombre, et « retained », toutes celles qu’il retient parmi les opérations présentes, les désignées comprises, chacune avec son état. Pour des opérations de plusieurs groupes de semblables, le critère est leur texte commun s’il ne retient rien hors d’elles et de leurs semblables, sinon l’un ou l’autre des textes de leurs groupes, cinq au plus (#1073) ; il n’est jamais fait du seul vocabulaire bancaire. « automation » est null quand aucun ne les réunit, et « refusal » et « message » disent pourquoi : noPattern, rien dans un libellé ne le reconnaît ; tooManyTexts, il faudrait plus de cinq textes ; established, il retiendrait une opération qui en rapproche une autre, ou un virement interne ; notPlain, il ne se dit pas en clair. Aucune opération désignée, une opération inconnue ou supprimée : refusé en le disant. Cette lecture n’écrit rien.',
+      'pour des opérations désignées une à une, une seule comprise (#1023, D26) : « choices », ce qui peut se faire sur elles toutes — « category », « tirelire », « allocation » (une ventilation), « oneOff » (opération ponctuelle), « unlock » (déverrouiller), « remove » (supprimer), « transfer » (virement interne), « occurrence » (rapprocher d’une opération prévue), « samePair » (« même opération » ou non), « label » (renommer : un libellé de l’utilisateur, à côté de celui de la banque, qu’un automatisme peut donner aussi, #1052 ; écarté s’il y a une saisie, dont le libellé se modifie par saisir). Chacun est offert (« offered ») s’il vaut pour chacune des opérations, sinon écarté avec sa raison : « refusal », un code, « count », combien des opérations désignées l’empêchent, et « message », la phrase. « automatable » : il se garde en automatisme. Offert, il porte ce qu’il faut pour le faire : « resumedBy », pour supprimer, les opérations dont le rapprochement est à défaire d’abord ; « accounts », les comptes du virement ; « flows », les flux dont rapprocher une occurrence, le plus proche en montant d’abord ; « pairs », les paires, chacune proposée ou dite différente (« status »), avec ce qui s’y peut (« gestures » : same, different, notDifferent) et s’il faut dire laquelle garde son classement (« keepOne »). Les cinq premiers, et « label » avec --nommer, se font par appliquer-choix ; les autres par supprimer, designer-virement, reprendre-occurrence ou reprendre-groupe, accepter-paire, refuser-paire ou retirer-paire-distincte, et libeller, pour renommer sans toucher à l’état. Une opération renommée porte, à côté de son libellé, celui de la banque (« bankLabel »). « gathering » : l’automatisme qui retient chacune des opérations désignées et chacune de leurs semblables, « automation » — « selection », sa sélection, et « says », la même en clair —, avec « others », les autres opérations qu’il retiendrait, dans l’ordre de la liste, « count », leur nombre, et « retained », toutes celles qu’il retient parmi les opérations présentes, les désignées comprises, chacune avec son état. Pour des opérations de plusieurs groupes de semblables, le critère est leur texte commun s’il ne retient rien hors d’elles et de leurs semblables, sinon l’un ou l’autre des textes de leurs groupes, cinq au plus (#1073) ; il n’est jamais fait du seul vocabulaire bancaire. « automation » est null quand aucun ne les réunit, et « refusal » et « message » disent pourquoi : noPattern, rien dans un libellé ne le reconnaît ; tooManyTexts, il faudrait plus de cinq textes ; established, il retiendrait une opération qui en rapproche une autre, ou un virement interne. Aucune opération désignée, une opération inconnue ou supprimée : refusé en le disant. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, DATE, OPERATIONS],
     sorties: SORTIES_LECTURE,
     fait: [...OUVERTURE, readOperationChoices, readGatheringAutomation, gatheringAutomation, gatheringSelection, samePairReplacesProtected, selectionEnClair],
@@ -9613,7 +9621,7 @@ export const COMMANDES: readonly Commande[] = [
       'ce que l’écran « Automatismes » montre des automatismes enregistrés (#1012), du rang 1 au dernier, dans « automations » : pour chacun, « automationId » ; « rank », sa place, 1 en tête : quand deux automatismes posent la même chose sur une opération, celui du plus petit rang l’emporte ; « name », s’il en a un ; « selection » et « action », telles qu’elles sont enregistrées ; « validFrom » et « validTo », ses dates de validité, s’il en a ; « says », les phrases de l’écran — « title » (son nom, à défaut ce qu’il retient), « selection », « validity » s’il a des dates, « effect » (ce qu’il pose, libellé compris) — ; « classified », le nombre des opérations qu’il classe aujourd’hui, ou auxquelles il donne le libellé qu’elles portent (#1052) ; « lockedRetained », celui des opérations verrouillées qu’il retient, auxquelles il ne touche pas (D22) ; « overridden », celui des opérations non verrouillées qu’il retient sans les classer, d’autres de plus petit rang posant tout ce qu’il pose. Avec --automatisme, lui seul, et « operations », la liste entière de celles qu’il classe, de la plus récente à la plus ancienne ; inconnu : refusé en le disant. Cette lecture n’écrit rien.',
     arguments: [...SOURCE, { forme: '--automatisme <id>', dit: 'un seul automatisme, avec la liste des opérations qu’il classe' }, DATE],
     sorties: SORTIES_LECTURE,
-    fait: [...OUVERTURE, readAutomations],
+    fait: [...OUVERTURE, readAutomations, coeur.labelInWords, coeur.readLabelSearch],
     lancer: lecture(['--automatisme'], ({ ledger }, lu) => {
       const id = lu.options.get('--automatisme');
       const all = readAutomations(ledger);
@@ -9670,7 +9678,7 @@ export const COMMANDES: readonly Commande[] = [
     nom: 'modifier-automatisme',
     portee: { dit: 'Modifie ce qu’un automatisme retient, ce qu’il pose ou son nom, et rejoue les automatismes' },
     rend:
-      'le geste « Enregistrer les modifications » de « Modifier », à l’écran « Automatismes » (#1013) : ce que la commande donne remplace ce que l’automatisme portait, critère par critère et action par action ; ce qu’elle ne donne pas reste, et une valeur vide — --compte "", --categorie "", --nom "" — l’ôte. Les options se lisent comme celles de la commande automatisme ; --regex va avec --libelle. Il garde son identifiant, son rang, ses dates de validité, et le libellé qu’il donne si --nommer n’en donne pas un autre : une opération non verrouillée qui porte l’ancien prend alors le nouveau, un libellé donné à la main reste (#1052). Une ventilation en parts est gardée telle quelle, et refuse une catégorie ou une tirelire. Les automatismes se rejouent, d’un seul tenant : une opération que plus aucun ne classe reprend ce que sa source lui donne (D33) ; une opération verrouillée ne change pas (D22). « automation » : l’automatisme modifié ; « title » et « selection », son titre à l’écran et ce qu’il retient, en clair ; « count » : le nombre d’opérations qui changent, 0 compris — l’automatisme s’écrit quand même — ; « preview » : l’aperçu de l’écran, chacune avec sa date, son libellé, son montant, et son classement avant et après, avec « relabel » si son libellé change. Rien ne diffère de l’automatisme enregistré : « message » le dit, et rien ne s’écrit. Un automatisme inconnu, plus aucun critère, un libellé vide ou de plusieurs lignes : refusé en le disant.',
+      'le geste « Enregistrer les modifications » de « Modifier », à l’écran « Automatismes » (#1013) : ce que la commande donne remplace ce que l’automatisme portait, critère par critère et action par action ; ce qu’elle ne donne pas reste, et une valeur vide — --compte "", --categorie "", --nom "" — l’ôte. Le libellé donné remplace tout le critère de libellé, ses autres textes compris. Les options se lisent comme celles de la commande automatisme ; --regex va avec --libelle. Il garde son identifiant, son rang, ses dates de validité, et le libellé qu’il donne si --nommer n’en donne pas un autre : une opération non verrouillée qui porte l’ancien prend alors le nouveau, un libellé donné à la main reste (#1052). Une ventilation en parts est gardée telle quelle, et refuse une catégorie ou une tirelire. Les automatismes se rejouent, d’un seul tenant : une opération que plus aucun ne classe reprend ce que sa source lui donne (D33) ; une opération verrouillée ne change pas (D22). « automation » : l’automatisme modifié ; « title » et « selection », son titre à l’écran et ce qu’il retient, en clair ; « count » : le nombre d’opérations qui changent, 0 compris — l’automatisme s’écrit quand même — ; « preview » : l’aperçu de l’écran, chacune avec sa date, son libellé, son montant, et son classement avant et après, avec « relabel » si son libellé change. Rien ne diffère de l’automatisme enregistré : « message » le dit, et rien ne s’écrit. Un automatisme inconnu, plus aucun critère, un libellé vide ou de plusieurs lignes : refusé en le disant.',
     arguments: [FICHIER_ECRIT, { forme: '--automatisme <id>', dit: 'l’automatisme, par son identifiant' }, ...CRITERES, ...ACTIONS_MODIFIEES, { forme: '--nom <nom>', dit: 'le nom de l’automatisme ; vide, il n’en a plus' }, VALIDER],
     sorties: SORTIES_ECRITURE,
     fait: [verifierFichier, LedgerStore, searchSelection, editAutomation, validateAutomationEdit, coeur.readAutomationContent, coeur.readUserLabel, writeEcriture],
@@ -9825,7 +9833,7 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'saisir',
-    dit: 'reconnaître un code de secours (#940) : l’écran refuse une saisie qui n’en a pas la forme (#1060), et toute commande refuse qu’on lui en donne un, code 2, sans le redire',
+    dit: 'reconnaître un code de secours : l’écran qui protège l’appareil vérifie celui que l’on y tape (#1060) ; toute commande refuse qu’on lui en donne un, code 2, sans le redire (#940)',
     fonctions: [coeur.isRescueCode],
   },
   {

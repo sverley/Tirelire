@@ -23,6 +23,7 @@ import {
   normalizeLabel,
   readSimilarGroups,
   readSimilarTo,
+  fuzzyPattern,
   selectionEnClair,
   validateGroupClassification,
   writeEcriture,
@@ -86,7 +87,7 @@ describe('#989 · lectures', () => {
     const pharmacie = alive(l.operations).filter((o) => o.label === PHARMACIE && o.state === 'untreated');
     expect(pharmacie.length).toBeGreaterThan(1);
     expect(groupe(l)).toMatchObject({ count: pharmacie.length, total: pharmacie.reduce((t, o) => t + o.amount, 0), sense: 'expense', counterpart: expect.stringContaining('PHARMACIE') });
-    expect(groupe(l).automation).toEqual({ selection: { labelPattern: PHARMACIE, accountId: 'acc-principal', amountMax: -1 }, says: `Le libellé contient « ${PHARMACIE} » · compte « Compte courant » · dépense` });
+    expect(groupe(l).automation).toEqual({ selection: { labelPattern: fuzzyPattern([PHARMACIE]), accountId: 'acc-principal', amountMax: -1 }, says: `Le libellé contient « ${PHARMACIE} » · compte « Compte courant » · dépense` });
     expect(entries.find((e) => e.kind === 'single' && e.operation.label === RESTAURANT)).toBeTruthy();
     // L'ordre de la liste « Non traitées » de l'écran : chaque entrée à la place de sa première opération.
     const liste = operationsToProcess(l, readAlerts(l, { today: JOUR_DE_L_EXEMPLE })).filter((x) => x.untreated).map((x) => x.operation.id);
@@ -139,9 +140,9 @@ describe('#989 · lectures', () => {
   it('[niveau 2] toute sélection se dit en clair, chaque critère et aucun absent', () => {
     const comptes = projet().accounts;
     expect(selectionEnClair({}, comptes)).toEqual({ text: 'toutes les opérations', regex: false });
-    expect(selectionEnClair({ labelPattern: 'VIR PERM.*MOTIF', accountId: 'cc', amountMin: 1 }, comptes).text).toBe('Le libellé contient « VIR PERM » puis « MOTIF » · compte « Compte principal » · revenu');
+    expect(selectionEnClair({ labelPattern: 'VIR PERM.*MOTIF', accountId: 'cc', amountMin: 1 }, comptes).text).toBe('Le libellé contient exactement « VIR PERM » puis « MOTIF » · compte « Compte principal » · revenu');
     expect(selectionEnClair({ labelPattern: 'CAF(E|É)' }, comptes)).toEqual({ text: 'Le libellé répond à l’expression régulière « CAF(E|É) »', regex: true });
-    expect(selectionEnClair({ labelPattern: 'CAFE \\(2\\)' }, comptes).text).toBe('Le libellé contient « CAFE (2) »');
+    expect(selectionEnClair({ labelPattern: 'CAFE \\(2\\)' }, comptes).text).toBe('Le libellé contient exactement « CAFE (2) »');
     expect(selectionEnClair({ amountMin: -5000, amountMax: -1000, dateFrom: '2026-01-02', dateTo: '2026-02-03' }, comptes).text).toMatch(/^montant d’au moins −50,00.*montant d’au plus −10,00.*à partir du 02\/01\/2026 · jusqu’au 03\/02\/2026$/);
   });
 });
