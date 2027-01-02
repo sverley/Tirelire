@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// Tests du codeur de #1097 : la case « Créer les catégories du fichier » et « non validée », à l'écran. Fichiers inventés (D84).
+// Harnais d'audit de #1097, hors registre : la case « Créer les catégories du fichier » et « non validée », à l'écran.
+// Tests du codeur retenus ; les numéros sont ceux du « Fait quand ». Fichiers inventés (D84).
 import { describe, expect, it } from 'vitest';
 import { alive, liveSubOperations } from '@tirelire/core';
 import { allerA, app, attendre, cliquer, ouvrirLApplication, presser, projet, rendu, saisir, t, tous } from './ecran';
@@ -22,7 +23,7 @@ const nombre = (libelle: string) => t(tous('main .card .row').find((r) => t(r.qu
 const RELEVE = 'Date;Libellé;Montant;Catégorie;Sous-Catégorie\n21/12/2026;CINE INVENTE;-10,00;Loisirs;Sorties\n22/12/2026;MEDECIN INVENTE;-20,00;Santé;\n';
 
 describe('#1097 · les catégories du fichier, à l’écran', () => {
-  it('[niveau 4] 2, 4, 5, 6, 7, 8 : cochée sur une instance vierge ; rien n’est validé ; la ligne le dit, et la proposition se prend d’un geste', async () => {
+  it('[niveau 1] 2, 4, 5, 6, 7, 8 : cochée sur une instance vierge ; rien n’est validé ; la ligne le dit, et la proposition se prend d’un geste', async () => {
     await ouvrirLApplication();
     await allerA('Import');
     await choisir(RELEVE);
@@ -47,7 +48,7 @@ describe('#1097 · les catégories du fichier, à l’écran', () => {
     expect([o.state, liveSubOperations(projet().subOperations).filter((s) => s.operationId === o.id).length]).toEqual(['locked', 1]);
   });
 
-  it('[niveau 4] 2 : décochée quand il y a des catégories, le choix tient au retour ; repliée au-delà de cinq ; sans rien à créer, pas de case', async () => {
+  it('[niveau 2] 2 : décochée quand il y a des catégories, le choix tient au retour ; repliée au-delà de cinq ; sans rien à créer, pas de case', async () => {
     await ouvrirLApplication();
     app.store.upsert('categories', { id: 'c-sante', name: 'Santé', nature: 'expense' });
     app.reload();
