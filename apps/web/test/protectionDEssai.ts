@@ -16,8 +16,8 @@ export const CODE = 'Gardez votre code de secours';
 export const COPIE = 'Protéger vos données';
 export const VERROU = 'Tirelire est verrouillé';
 export const primaires = () => tous<HTMLButtonElement>('main button.primary').map(t);
-/** Ce que l'écran donne à remplir : le gestionnaire de mots de passe a les siens, hors de la vue. */
-export const aRemplir = () => tous('main input:not(.cache), main select, main textarea').length;
+/** Ce que l'écran donne à remplir : un champ de texte déjà rempli, pour le gestionnaire de mots de passe (#1072), n'en est pas un. */
+export const aRemplir = () => tous<HTMLInputElement>('main input, main select, main textarea').filter((c) => !(['text', 'password'].includes(c.type) && c.value)).length;
 export const leCode = () => t(document.querySelector('main .code'));
 export const libre = () => attendre(() => !app.verrou.occupe, 'la fin du geste');
 export async function appuyer(nom: string): Promise<void> {
