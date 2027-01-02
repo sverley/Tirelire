@@ -40,7 +40,7 @@
       <p style="margin:0"><strong>Rien ne sera perdu.</strong> Vos données sont déjà là, et vous les retrouverez telles quelles.{#if !v.depuisReglages}{' '}Cet écran paraît parce que cette version de Tirelire peut les chiffrer sur l’appareil, ce que les précédentes ne faisaient pas.{/if}</p>
     </div>
   {/if}
-  <ChoixDeLaPasskey {v} ailleurs={v.depuisReglages ? undefined : () => v.versAilleurs()}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
+  <ChoixDeLaPasskey {v} ailleurs={v.depuisReglages ? undefined : () => v.versAilleurs()} dejaUnCode={() => v.versSaisie()}>Vos comptes et votre budget se gardent chiffrés sur cet appareil : pour les lire, il faudra ce qui les ouvre.</ChoixDeLaPasskey>
   {#if v.sansPasskey?.raison === 'page' && !v.depuisReglages}<p class="small">Vous avez déjà Tirelire ailleurs ? Ouvrez-le d’abord ici, protégé ou sans chiffrement ; faites-le ensuite approuver par un autre, qui l’invite depuis son écran Synchronisation.</p>{/if}
   {@render sEnPasser()}
 {:else if v.ecran === 'sans'}
@@ -61,11 +61,16 @@
   <h1>Retrouver vos comptes ici</h1>
   {#if donnees}<div class="card accent"><p style="margin:0"><strong>Rien ne sera perdu.</strong> Les données déjà sur cet appareil y restent.</p></div>{/if}
   {#if v.sansPasskey}
-    <ChoixDeLaPasskey {v}>Vos comptes ne peuvent pas arriver par cette passkey : une fois cet appareil protégé, faites-le approuver par un autre, qui l’invite depuis son écran Synchronisation.</ChoixDeLaPasskey>
+    <ChoixDeLaPasskey {v} dejaUnCode={() => v.versSaisie()}>Vos comptes ne peuvent pas arriver par cette passkey : une fois cet appareil protégé, faites-le approuver par un autre, qui l’invite depuis son écran Synchronisation.</ChoixDeLaPasskey>
     <div class="actions"><button class="btn" onclick={() => v.revenir()} disabled={occupe}>Revenir</button></div>
   {:else}
     <AilleursParPasskey protege={false} {occupe} manque={v.echoue === 'choisir' ? (v.demanderAuRelais ? 'donner' : 'sansDemander') : v.echoue} donner={(adresse) => v.prendreLaPasskey(adresse)} sansDemander={() => v.prendreLaPasskey('')} creer={() => v.creerPlutot()} revenir={() => v.revenir()}>
-      {#if v.echoue}<div class="actions"><button class="btn" onclick={() => v.montrerLeCode()} disabled={occupe}>Protéger par un code seul</button></div>{/if}
+      {#if v.echoue}
+        <div class="actions">
+          <button class="btn" onclick={() => v.montrerLeCode()} disabled={occupe}>Protéger par un code seul</button>
+          <button class="btn" onclick={() => v.versSaisie()} disabled={occupe}>J’ai déjà un code de secours</button>
+        </div>
+      {/if}
     </AilleursParPasskey>
   {/if}
 {:else if v.ecran === 'code'}
@@ -83,10 +88,22 @@
   </CodeNeuf>
   {@render sEnPasser()}
   {#if v.occupe === 'protection'}<p class="muted" role="status">Tirelire protège cet appareil…</p>{/if}
+{:else if v.ecran === 'saisie'}
+  <svelte:element this={titre}>Donnez votre code de secours</svelte:element>
+  <p>Donnez le code de secours que Tirelire vous a donné sur un autre appareil, ou ici auparavant. Il protégera cet appareil à lui seul, sans code neuf.</p>
+  <ul>
+    <li>Il ouvrira Tirelire sur cet appareil, et les copies enregistrées qu’il ouvre déjà. <strong>Sans passkey, il sera l’unique moyen d’ouvrir cet appareil.</strong></li>
+    <li>Ce code perdu, ce que garde cet appareil est perdu, sauf sur un autre appareil relié.</li>
+    <li>Il ne fait pas venir les données d’un autre appareil. Pour les retrouver, une fois cet appareil protégé : ouvrez une copie enregistrée, ou faites approuver cet appareil par un autre, qui l’invite depuis son écran Synchronisation.</li>
+    <li>Qui a ce code ouvre tous les appareils qu’il protège : si quelqu’un d’autre a pu le voir, mieux vaut un code neuf.</li>
+  </ul>
+  <div class="card"><SaisieDuCode bouton="Continuer avec ce code" primaire {occupe} envoyer={(code) => v.donner(code)} /></div>
+  <div class="actions"><button class="btn" onclick={() => v.quitterSaisie()} disabled={occupe}>Revenir</button></div>
+  {#if v.occupe === 'protection'}<p class="muted" role="status">Tirelire protège cet appareil…</p>{/if}
 {:else if v.ecran === 'copie'}
   <svelte:element this={titre}>Protéger vos données</svelte:element>
   <p>Rien n’a encore changé sur cet appareil. Avant de protéger vos données, vous pouvez en enregistrer une copie, que Tirelire saura rouvrir.</p>
-  <p class="small">Cette copie est chiffrée : {v.avecPasskey ? 'votre passkey et le code que vous venez de garder l’ouvriront' : 'le code que vous venez de garder l’ouvrira'}, même si vous vous arrêtez ici, avant de protéger.</p>
+  <p class="small">Cette copie est chiffrée : {v.codeRepris ? 'le code que vous venez de donner l’ouvrira' : v.avecPasskey ? 'votre passkey et le code que vous venez de garder l’ouvriront' : 'le code que vous venez de garder l’ouvrira'}, même si vous vous arrêtez ici, avant de protéger.</p>
   <div class="actions">
     {#each v.copies as c (c.id)}
       <button class="btn" onclick={() => v.copier(c.id)} disabled={occupe}>{c.nom ? `Enregistrer une copie de « ${c.nom} »` : 'Enregistrer une copie'}</button>

@@ -418,7 +418,8 @@ Ce que les appareils d'un groupe déposent au relais, fermé par une **passkey**
 
 Un code tiré au sort par l'application, qui ouvre le **profil** d'un appareil, et les fichiers chiffrés qu'on y enregistre,
 sans la **passkey** (D107). Il ne fait entrer dans aucun jeu de données, et ne se donne ni à une autre personne, ni à un
-LLM. Passkey et code perdus, rien d'autre n'ouvre le profil (C5).
+LLM. Un même code peut ouvrir plusieurs appareils : là où il protège seul, on peut donner celui que l'on a déjà
+(D107). Passkey et code perdus, rien d'autre n'ouvre le profil (C5).
 
 ## Verrouiller l'application
 
