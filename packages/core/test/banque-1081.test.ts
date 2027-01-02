@@ -62,14 +62,14 @@ describe('[niveau 4] #1081', () => {
     expect(await echec(listBanks(store, 'FR', envoi))).toBe(`${dit} la liste des banques (WRONG_REQUEST_PARAMETERS).`);
     refuser('/auth', { detail: [{ loc: ['body', 'access', 'valid_until'], msg: 'secret', input: 'xyz' }], code: 422 });
     expect(await echec(requestBankAccess(store, NOM, envoi))).toBe(`${dit} la demande d’accord (WRONG_REQUEST_PARAMETERS : valid_until, access).`);
-    banque.interception = undefined;
+    delete banque.interception;
     await requestBankAccess(store, NOM, envoi);
     const retour = banque.retour();
     refuser('/sessions');
     expect(await echec(openBankSession(store, exampleLedger(), retour, envoi))).toBe(`${dit} la fin de l’accord (WRONG_REQUEST_PARAMETERS).`);
     refuser('/sessions', { detail: 'code: invalide' });
     expect(await echec(openBankSession(store, exampleLedger(), retour, envoi))).toBe(`${dit} la fin de l’accord (WRONG_REQUEST_PARAMETERS : code).`);
-    banque.interception = undefined;
+    delete banque.interception;
     const ledger = exampleLedger();
     const { bank } = await openBankSession(store, ledger, retour, envoi);
     linkBankAccount(store, ledger, bank, 'h', 'acc-principal');
