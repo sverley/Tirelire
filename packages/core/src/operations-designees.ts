@@ -174,22 +174,19 @@ export interface GroupAutomation {
   says: string;
 }
 
-type Gathered = { ok: true; automation: GroupAutomation; selected: Operation[] } | { ok: false; refusal: GatheringRefusal | 'notPlain' };
+type Gathered = { ok: true; automation: GroupAutomation; selected: Operation[] } | { ok: false; refusal: GatheringRefusal };
 
 /** L'automatisme qui retient chacune des opérations de `groups`, dit en clair ; `uni` : le grand livre uni (#577). */
 export function gatheringAutomation(uni: Ledger, groups: Operation[][]): Gathered {
   const g = gatheringSelection(uni, groups);
   if (!('selection' in g)) return { ok: false, refusal: g.refusal };
-  const read = selectionEnClair(g.selection, uni.accounts);
-  // Un motif qui ne se dit pas en clair ne se propose pas.
-  return read.regex ? { ok: false, refusal: 'notPlain' } : { ok: true, automation: { selection: g.selection, says: read.text }, selected: g.selected };
+  return { ok: true, automation: { selection: g.selection, says: selectionEnClair(g.selection, uni.accounts).text }, selected: g.selected };
 }
 
 /** Pourquoi aucun automatisme ne réunit les opérations désignées. */
-const NOT_GATHERED: Record<GatheringRefusal | 'notPlain', string> = {
+const NOT_GATHERED: Record<GatheringRefusal, string> = {
   noPattern: 'Aucun automatisme ne se propose pour ces opérations : rien, dans le libellé de l’une d’elles, ne la distingue des autres.',
   tooManyTexts: 'Aucun automatisme ne se propose pour ces opérations : il faudrait plus de cinq textes pour reconnaître leurs libellés.',
-  notPlain: 'Aucun automatisme ne se propose pour ces opérations : ce qui reconnaît leurs libellés ne se dit pas sans expression régulière.',
   established: 'Aucun automatisme ne se propose pour ces opérations : il retiendrait une opération qui en rapproche une autre, ou un virement interne.',
 };
 
@@ -204,7 +201,7 @@ export interface SelectedOperation extends NamedOperation {
  */
 export type GatheringReading =
   | { ok: true; operationIds: Id[]; automation: GroupAutomation; others: SelectedOperation[]; count: number; retained: SelectedOperation[] }
-  | { ok: true; operationIds: Id[]; automation: null; refusal: GatheringRefusal | 'notPlain'; message: string };
+  | { ok: true; operationIds: Id[]; automation: null; refusal: GatheringRefusal; message: string };
 
 /**
  * L'automatisme qui réunit les opérations désignées et leurs semblables, quel que soit leur état (#1023, point 2),

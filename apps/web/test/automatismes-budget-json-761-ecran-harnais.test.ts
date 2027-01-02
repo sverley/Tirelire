@@ -40,7 +40,7 @@ describe('[niveau 2] #761 · 5, 6, 7, 10 — le résumé de l’assistant', () =
     expect(carte).toContain('Ajouté « Boutique »');
     expect(carte).toContain('Retiré « Règle r3 »');
     expect(carte).toMatch(/place : (1 → 2|2 → 1)/);
-    expect(carte).toMatch(/opérations retenues : libellé « MOTIF r1 » → libellé « MOTIF r1 », montant jusqu’à .1,00 €/);
+    expect(carte).toMatch(/opérations retenues : le libellé contient exactement « MOTIF r1 » → le libellé contient exactement « MOTIF r1 », montant jusqu’à .1,00 €/);
     expect(carte).toContain('action : ne change pas l’état → Bricole, verrouille');
     const apercu = document.querySelector('main details.reclassees') as HTMLDetailsElement;
     expect(apercu.open).toBe(false);

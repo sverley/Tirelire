@@ -2,6 +2,7 @@
 import type { Account, AutomationSelection } from './model.js';
 import { readLabelPattern } from './matching.js';
 import { formatCents } from './money.js';
+import { readLabelSearch } from './recherche-libelle.js';
 
 /** Les signes d'une expression régulière. */
 const SPECIAL = /[.*+?^${}()|[\]\\]/;
@@ -36,6 +37,19 @@ function textsOf(pattern: string): string[][] | undefined {
 const inWords = (sequences: string[][]) =>
   sequences.map((texts) => texts.map((t) => `« ${t} »`).join(' puis ')).join(sequences.some((texts) => texts.length > 1) ? ', ou ' : ' ou ');
 
+/**
+ * Le critère de libellé, en clair : floue, une recherche « contient » ses textes (#1075) ; exacte, elle les « contient
+ * exactement », ou se cite quand elle ne se dit pas sans expression régulière.
+ */
+export function labelInWords(labelPattern: string | undefined): SelectionReading | undefined {
+  const pattern = readLabelPattern(labelPattern);
+  if (!pattern) return undefined;
+  const search = readLabelSearch(pattern);
+  if (!search.exact) return { text: `Le libellé contient ${inWords(search.texts.map((t) => [t]))}`, regex: false };
+  const texts = textsOf(pattern);
+  return texts ? { text: `Le libellé contient exactement ${inWords(texts)}`, regex: false } : { text: `Le libellé répond à l’expression régulière « ${pattern} »`, regex: true };
+}
+
 export interface SelectionReading {
   /** La phrase française. */
   text: string;
@@ -46,10 +60,8 @@ export interface SelectionReading {
 /** Chaque critère renseigné y paraît, et aucun critère absent ; sans critère, « toutes les opérations ». */
 export function selectionEnClair(selection: AutomationSelection, accounts: readonly Account[]): SelectionReading {
   const parts: string[] = [];
-  const pattern = readLabelPattern(selection.labelPattern);
-  const texts = pattern ? textsOf(pattern) : undefined;
-  if (texts) parts.push(`Le libellé contient ${inWords(texts)}`);
-  else if (pattern) parts.push(`Le libellé répond à l’expression régulière « ${pattern} »`);
+  const label = labelInWords(selection.labelPattern);
+  if (label) parts.push(label.text);
   const { accountId, amountMin: min, amountMax: max, dateFrom, dateTo } = selection;
   if (accountId) parts.push(`compte « ${accounts.find((a) => a.id === accountId)?.name ?? accountId} »`);
   if (max === -1 && min === undefined) parts.push('dépense');
@@ -61,5 +73,5 @@ export function selectionEnClair(selection: AutomationSelection, accounts: reado
   const day = (d: string) => d.split('-').reverse().join('/');
   if (dateFrom) parts.push(`à partir du ${day(dateFrom)}`);
   if (dateTo) parts.push(`jusqu’au ${day(dateTo)}`);
-  return { text: parts.join(' · ') || 'toutes les opérations', regex: !!pattern && !texts };
+  return { text: parts.join(' · ') || 'toutes les opérations', regex: !!label?.regex };
 }

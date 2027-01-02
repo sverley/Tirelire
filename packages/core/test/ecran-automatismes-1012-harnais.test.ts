@@ -36,7 +36,7 @@ describe('[niveau 2] #1012 · la lecture', () => {
       auto('c', 'd', 'RIEN', { state: 'none' }),
     ]);
     const [a, b, c] = readAutomations(l);
-    expect([a!.rank, a!.title, a!.validity, a!.effect]).toEqual([1, 'Le libellé contient « BOULANGERIE »', 'Valable à partir du 01/01/2026 jusqu’au 31/12/2026', 'catégorie « Courses » · tirelire « Vie courante » (de la catégorie) · Classer']);
+    expect([a!.rank, a!.title, a!.validity, a!.effect]).toEqual([1, 'Le libellé contient exactement « BOULANGERIE »', 'Valable à partir du 01/01/2026 jusqu’au 31/12/2026', 'catégorie « Courses » · tirelire « Vie courante » (de la catégorie) · Classer']);
     expect(b!.title).toBe('Partage');
     expect(b!.selection).toContain('expression régulière « X{2} »');
     expect(b!.effect.replace(/\s/g, ' ')).toBe('en parts : catégorie « Loisirs », −5,00 € ; catégorie supprimée, 40 % ; tirelire « Vie courante », le reste · pas une dépense ponctuelle');
@@ -50,15 +50,15 @@ describe('[niveau 2] #1012 · la lecture', () => {
       auto('c', 'd', 'ABC', { tirelireId: 'disparue' }),
     ]);
     const [a, b, c] = readAutomations(l);
-    expect([a!.validity, a!.selection, a!.effect]).toEqual(['Valable à partir du 01/02/2026', 'Le libellé contient « ABC » · jusqu’au 30/06/2026', 'tirelire « Vie courante » · dépense ponctuelle · Verrouiller']);
+    expect([a!.validity, a!.selection, a!.effect]).toEqual(['Valable à partir du 01/02/2026', 'Le libellé contient exactement « ABC » · jusqu’au 30/06/2026', 'tirelire « Vie courante » · dépense ponctuelle · Verrouiller']);
     expect([b!.validity, b!.effect]).toEqual(['Valable jusqu’au 31/03/2026', 'catégorie « Loisirs » · Ne rien faire']);
     expect([c!.validity, c!.effect, c!.name]).toEqual([undefined, 'tirelire supprimée', undefined]);
   });
 
   it('« A|B » se lit « A » ou « B » ; ce qui ne se dit pas ainsi reste cité tel quel', () => {
     const lire = (labelPattern: string) => selectionEnClair({ labelPattern }, []).text;
-    expect(lire('AB|CD EF')).toBe('Le libellé contient « AB » ou « CD EF »');
-    expect(lire('AB\\|CD')).toBe('Le libellé contient « AB|CD »');
+    expect(lire('AB|CD EF')).toBe('Le libellé contient exactement « AB » ou « CD EF »');
+    expect(lire('AB\\|CD')).toBe('Le libellé contient exactement « AB|CD »');
     for (const motif of ['AB|', '|AB', '(AB|CD)', 'AB.*CD|']) expect(lire(motif)).toBe(`Le libellé répond à l’expression régulière « ${motif} »`);
   });
 

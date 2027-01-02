@@ -164,7 +164,7 @@ describe.skipIf(!navigateur)('[niveau 3] #993 · ligne d’opération courte', (
         saisie: bas('main button', 'Saisie manuelle'),
         automatismes: bas('main button', 'Automatismes'),
         recherche: bas('main button', 'Recherche'),
-        libelle: bas('main label', 'Libellé contient'),
+        libelle: bas('main label', 'Libellé'),
         filtre: bas('main select', 'Non traitées'),
         periode: document.querySelector('main .affichage label.btn')!.getBoundingClientRect().bottom,
         actions: bas('main button', 'Actions sur '),

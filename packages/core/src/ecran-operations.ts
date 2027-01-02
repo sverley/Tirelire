@@ -52,6 +52,7 @@ import { budgetPeriodContaining, checkedMonths, withCheckedMonths, type Period }
 import { unclassifiedOperations } from './review.js';
 import { indexLedger } from './balances.js';
 import { reclassements, relabelOf, type OperationReclassee, type Relabel } from './reclassement.js';
+import { fuzzyPattern, hasWordlessText, WORDLESS_TEXT } from './recherche-libelle.js';
 import type { BulkOccurrenceRefusal } from './reprise-occurrence.js';
 import type { LedgerStore } from './store.js';
 import { liveSubOperations, subOperationAmount, variableRest } from './suboperations.js';
@@ -149,8 +150,9 @@ export type OperationFilter = (typeof OPERATION_FILTERS)[number];
 
 /** Les champs de la recherche d'Opérations, les montants lus en centimes. Vide = critère absent. */
 export interface SearchFields {
-  labelPattern?: string | undefined;
-  /** Le libellé est une expression régulière ; sans elle, un texte littéral. */
+  /** Un texte, ou plusieurs pour l'un ou l'autre (#1073) ; un vide ne compte pas. */
+  labelPattern?: string | readonly string[] | undefined;
+  /** Le libellé est une expression régulière ; sans elle, la recherche est floue (#1075). */
   regex?: boolean | undefined;
   accountId?: Id | undefined;
   amountMin?: Cents | undefined;
@@ -160,14 +162,14 @@ export interface SearchFields {
 }
 
 /**
- * La recherche convertie en sélection d'automatisme (D36, D39). Sans « expression régulière », le
- * texte se cherche littéralement : ses caractères spéciaux sont échappés, pour que « CAFÉ (2) » ne soit
- * pas lu comme un motif.
+ * La recherche convertie en sélection d'automatisme (D36, D39). Sans « Recherche exacte », chaque mot du
+ * texte se trouve dans le libellé (`fuzzyPattern`, #1075) ; avec elle, le texte est l'expression régulière.
  */
 export function searchSelection(f: SearchFields): AutomationSelection {
   const out: AutomationSelection = {};
-  const pattern = (f.labelPattern ?? '').trim();
-  if (pattern) out.labelPattern = f.regex ? pattern : pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const texts = [f.labelPattern ?? ''].flat().map((t) => t.trim()).filter(Boolean);
+  const pattern = f.regex ? texts.join('|') : fuzzyPattern(texts);
+  if (pattern) out.labelPattern = pattern;
   if (f.accountId) out.accountId = f.accountId;
   if (f.amountMin !== undefined) out.amountMin = f.amountMin;
   if (f.amountMax !== undefined) out.amountMax = f.amountMax;
@@ -755,6 +757,7 @@ export function readUserLabel(text: string): { ok: true; label: string } | Refus
  */
 export function readAutomationContent(selection: AutomationSelection, action: AutomationAction, name?: string): { ok: true; content: Pick<Automation, 'selection' | 'action' | 'name'> } | Refused {
   if (Object.keys(selection).length === 0) return { ok: false, message: 'Renseignez au moins un critère de recherche avant d’enregistrer.' };
+  if (hasWordlessText(selection.labelPattern)) return { ok: false, message: WORDLESS_TEXT };
   const label = action.userLabel === undefined ? undefined : readUserLabel(action.userLabel);
   if (label && !label.ok) return label;
   return { ok: true, content: { selection, action: label ? { ...action, userLabel: label.label } : action, ...(name?.trim() ? { name: name.trim() } : {}) } };

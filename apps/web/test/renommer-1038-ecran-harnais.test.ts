@@ -95,7 +95,7 @@ it('[niveau 1] #1038 · points 1, 2, 5 et 7 — une opération : le champ attend
   await saisir(champ()!, 'Épicerie');
   await presser(enregistrer());
   await fermerLePanneau();
-  await saisir(tous('main label').find((x) => t(x).startsWith('Libellé contient'))!.querySelector('input')!, 'EPICERIE DU QUARTIER');
+  await saisir(tous('main label').find((x) => t(x).startsWith('Libellé'))!.querySelector('input')!, 'EPICERIE DU QUARTIER');
   await toutesLesOperations();
   await frapper('Épicerie');
   await presser(bouton('Renommer')!);
