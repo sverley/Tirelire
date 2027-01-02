@@ -2686,8 +2686,10 @@ fichier, et le solde prévu l'ajoute en mémoire, comme une opération prévue :
   le budget demande, ni une occurrence attendue, ni ce que l'on sait du compte n'en changent.
 - **Jamais deux fois.** Elle cesse de compter tant que compte déjà, dans le même calcul, une opération importée qui lui
   ressemble (#577), une saisie du même montant à trois jours près, ou l'occurrence d'un flux qu'elle réaliserait si elle était
-  importée (D12, #539). Chacune n'en écarte qu'une, reste telle quelle, et rien ne se lie. Ce qui tombe après la date où le solde
-  prévu s'arrête n'écarte rien : jamais deux fois, jamais zéro.
+  importée (D12, #539). Chacune n'en écarte qu'une par compte où elle compte — pour un virement, une sur chacun de ses deux
+  comptes —, reste telle quelle, et rien ne se lie. Toutes se répartissent ensemble, pour en écarter le plus possible : l'ordre dans
+  lequel la banque les donne n'y change rien. Ce qui tombe après la date où le solde prévu s'arrête n'écarte rien : jamais deux
+  fois, jamais zéro.
 - **Sept jours.** Elle vaut du jour de la lecture au septième jour qui suit ; sans nouvelle lecture réussie, elle ne compte plus
   et ne se montre plus.
 
