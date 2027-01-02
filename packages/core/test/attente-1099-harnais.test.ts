@@ -132,6 +132,12 @@ const CAS: Cas[] = [
   { dit: 'l’occurrence masquée ne compte pas, et ne la remplace pas', attente: { [P]: [annonce(J(-5), 'FREE', -7_500)] }, la: [internet(0)], ajoute: { [P]: -7_500 } },
   { dit: 'un virement prévu, annoncé des deux côtés', livre: avecVirement, attente: { [P]: [annonce(J(-1), 'VIR', -3_000)], [ENFANTS]: [annonce(J(-1), 'RECU', 3_000)] }, ajoute: {} },
   { dit: 'l’arrivée d’un virement saisi', attente: { [ENFANTS]: [annonce(LU, 'RECU', 5_000)] }, la: [saisie('v', LU, 'Argent', -5_000, { transferAccountId: ENFANTS })], ajoute: {} },
+  { dit: 'un virement saisi, annoncé des deux côtés', attente: { [P]: [annonce(LU, 'VIR ENFANTS', -5_000)], [ENFANTS]: [annonce(LU, 'RECU', 5_000)] }, la: [saisie('v', LU, 'Argent', -5_000, { transferAccountId: ENFANTS })], ajoute: {} },
+  { dit: 'un virement importé du compte qui l’émet, annoncé des deux côtés', attente: { [P]: [annonce(LU, 'VIR ENFANTS', -5_000)], [ENFANTS]: [annonce(LU, 'RECU', 5_000)] }, la: [ligne('v', LU, 'VIR ENFANTS', -5_000, { transferAccountId: ENFANTS })], ajoute: {} },
+  { dit: 'un virement prévu qu’une saisie corrige, annoncé des deux côtés au montant prévu', livre: avecVirement, attente: { [P]: [annonce(J(-1), 'VIR', -3_000)], [ENFANTS]: [annonce(J(-1), 'RECU', 3_000)] }, la: [saisie('v', J(-2), 'Argent de poche', -3_500, { plannedFlowId: 'flow-enfants', plannedDate: '2026-09-08', transferAccountId: ENFANTS })], ajoute: {} },
+  { dit: 'deux pareilles, une seule saisie, qui corrige une occurrence', attente: { [P]: [annonce(J(-5), 'FREE', -7_500), annonce(J(-5), 'FREE', -7_500)] }, la: [internet(-7_500)], ajoute: { [P]: -7_500 } },
+  { dit: 'une saisie et une occurrence, chacune la sienne, l’occurrence d’abord', attente: { [P]: [annonce(LU, 'VIR CAF', 10_000), annonce(LU, 'VIR PAUL', 10_000)] }, la: [saisie('s', LU, 'Paul me rembourse', 10_000)], ajoute: {} },
+  { dit: 'une saisie et une occurrence, chacune la sienne, la saisie d’abord', attente: { [P]: [annonce(LU, 'VIR PAUL', 10_000), annonce(LU, 'VIR CAF', 10_000)] }, la: [saisie('s', LU, 'Paul me rembourse', 10_000)], ajoute: {} },
 ];
 
 describe('[niveau 1] I2 · #1099 · ce qui est en attente compte une fois et une seule dans le solde prévu, et jamais dans le réel', () => {
