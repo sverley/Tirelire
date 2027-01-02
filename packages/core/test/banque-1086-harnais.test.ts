@@ -1,4 +1,6 @@
-/** Tests du codeur de #1086, au cœur et par la ligne de commande. La banque est simulée, tout y est inventé (D84). Les numéros sont ceux du « Fait quand ». */
+// Harnais d'audit de #1086 : où en est la lecture de la banque, et les comptes qui se créent, au cœur et par la ligne de commande.
+// Tests du codeur retenus et complétés par l'auditeur ; les numéros sont ceux du « Fait quand ».
+// La banque est simulée, tout y est inventé (D84).
 import { describe, expect, it } from 'vitest';
 import {
   acceptBankOpening, alive, BANK_CARD_WARNING, bankAccountId, bankAccountsQuestion, bankFileAccounts, bankReadingPlan, bankReadingState, bankRow, bankSettledText, createBankAccount, hasKnownBalance, linkBankAccount, noteBankReading, readBankAccounts, readBanking, readBankFile, settleBankAccounts, type LedgerStore,
@@ -20,10 +22,10 @@ function typer(banque: BanqueSimulee, types: Record<string, string>): void {
   }) as typeof fetch;
 }
 
-describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
+describe('[niveau 2] #1086 · où en est la lecture, et quoi faire', () => {
   banqueNeuve();
 
-  it('1. une phrase par cas, et le geste', async () => {
+  it('[niveau 3] 1. une phrase par cas, et le geste', async () => {
     const { banque, a } = await accepte([op(J(2), '-4.00', 'CAFE INVENTE')]);
     expect(etat(a)).toMatchObject({ state: 'never' });
     linkBankAccount(a, a.load(), BANQUE, 'h-courant', '');
@@ -49,7 +51,7 @@ describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
     expect(etat(a)!.state).toBe('never');
   });
 
-  it('1. lue avant que chaque compte ait son heure : celle de la dernière lecture ; sans banque, rien ; sans euros, rien à lire', async () => {
+  it('[niveau 3] 1. lue avant que chaque compte ait son heure : celle de la dernière lecture ; sans banque, rien ; sans euros, rien à lire', async () => {
     const { banque, a, b } = await accepte([]);
     await geste(a, banque, MAINTENANT);
     const { seen: _seen, ...avant } = JSON.parse(a.getLocal('banque-ouverture')!) as Record<string, unknown>;
@@ -112,7 +114,7 @@ describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
     expect(Object.fromEntries(seen.map((s) => [s.key, s.at - MAINTENANT]))).toEqual({ 'h-courant': 0, 'h-livret': H });
   });
 
-  it('1, 3 à 5. par la ligne de commande : l’état, le compte créé sur validation, un seul compte demandé', async () => {
+  it('[niveau 1] I12 · 1, 3 à 5. par la ligne de commande : l’état, le compte créé sur validation, un seul compte demandé', async () => {
     const t = await pret();
     service.comptes.push({ hash: 'h-carte', iban: 'FR7600000000000000000000099', name: 'Carte inventée', operations: [op(J(1), '-2.00', 'PAIN INVENTE')] });
     typer(service, { 'h-carte': 'CARD' });
@@ -173,7 +175,9 @@ describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
     // Le même accord, le lien perdu : le compte supprimé ne revient pas de lui-même, mais d'un geste.
     const s = readBanking(a)!;
     a.setLocal('banque', JSON.stringify({ ...s, banks: [{ ...s.banks[0], links: {} }] }));
-    expect(ranger(a).created).toEqual([]);
+    // Celui dont le numéro est dans Tirelire s'y rattache, sans se créer ; son nom reste.
+    expect(ranger(a)).toMatchObject({ created: [], linked: [{ account: { id: P } }] });
+    expect(liens(a)).toEqual({ 'h-courant': P });
     expect(createBankAccount(a, a.load(), BANQUE, 'neuf', 'x').ok).toBe(true);
     expect(comptes(a)).toHaveLength(n + 1);
   });
@@ -224,7 +228,7 @@ describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
     expect([r.created, r.linked[0]!.account.accountNumber]).toEqual([[], N(21)]);
   });
 
-  it('3. deux appareils créent le même compte : un seul après synchronisation, sans conflit', async () => {
+  it('[niveau 1] I8 · 3. deux appareils créent le même compte : un seul après synchronisation, sans conflit', async () => {
     const { banque, a, b } = await decor([]);
     numeroter(a);
     synchroniser(a, b);
@@ -270,7 +274,7 @@ describe('[niveau 4] #1086 · où en est la lecture, et quoi faire', () => {
     expect(bankFileAccounts(a, a.load(), lu.accounts)).toEqual({ 'h-courant': P });
   });
 
-  it('3, 7. par la ligne de commande : la question se rend, puis la réponse crée, sur validation', async () => {
+  it('[niveau 1] I12 · 3, 7. par la ligne de commande : la question se rend, puis la réponse crée, sur validation', async () => {
     service.comptes = [neuve('un', 31, { currency: 'XXX' }), neuve('deux', 32)];
     const t = await terminal();
     await t.renseigner();

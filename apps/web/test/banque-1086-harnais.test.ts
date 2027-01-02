@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
-// Tests du codeur de #1086 : l'écran de la banque et la section d'Import, montés comme dans l'APK. Tout y est inventé (D84). Numéros : ceux du « Fait quand ».
+// Harnais d'audit de #1086 : l'écran de la banque et la section d'Import, montés comme dans l'APK.
+// Tests du codeur retenus et complétés par l'auditeur. Tout y est inventé (D84). Numéros : ceux du « Fait quand ».
 import { beforeEach, describe, expect, it } from 'vitest';
 import { alive } from '@tirelire/core';
 import { allerA, app, attendre, cliquer, presser, rendu, saisir, t, tous } from './ecran';
@@ -26,13 +27,13 @@ async function changer(faire: (b: any) => void): Promise<void> {
   await rendu();
 }
 
-describe('[niveau 4] #1086 · l’écran dit où en est la lecture et quoi faire', () => {
+describe('[niveau 2] #1086 · l’écran dit où en est la lecture et quoi faire', () => {
   beforeEach(async () => {
     await ouvrir();
     banque.comptes.push({ hash: 'h-neuf', iban: IBAN, name: 'Livret inventé', operations: [op('2026-09-01', '-2.00', 'PAIN INVENTE')] });
   });
 
-  it('1, 2. sans compte rattaché, la phrase en tête, avant les comptes ; depuis Import, le geste mène à leur liste', async () => {
+  it('[niveau 3] 1, 2. sans compte rattaché, la phrase en tête, avant les comptes ; depuis Import, le geste mène à leur liste', async () => {
     await accord();
     expect(phrase()).toContain('Rien n’est lu pour l’instant');
     const ordre = tous('main [data-etat-de-la-lecture], main [data-banque]');
@@ -46,7 +47,7 @@ describe('[niveau 4] #1086 · l’écran dit où en est la lecture et quoi faire
     expect(demandes()).toEqual([]);
   });
 
-  it('1. jamais lu, en cours, lu, puis l’accord fini', async () => {
+  it('[niveau 3] 1. jamais lu, en cours, lu, puis l’accord fini', async () => {
     await accord();
     await rattacher(P);
     expect(phrase()).toContain('Rien n’est encore lu');
@@ -131,6 +132,20 @@ describe('[niveau 4] #1086 · l’écran dit où en est la lecture et quoi faire
     expect(app.ledger.accounts.find((a) => a.id === P)!.accountNumber).toBe('FR7600000000000000000000001');
     expect(champ('M. Inventé').value).toBe(P);
     expect(demandes()).toEqual([]);
+  });
+
+  it('[niveau 0] I7 · 3, 6. rattacher et créer d’office, à l’affichage de l’écran, ne fait rien partir et n’importe rien', async () => {
+    await accord();
+    await allerA('Plan');
+    numeroter([]);
+    const [partis, operations] = [natifs.length, app.ledger.operations.length];
+    app.go('bank');
+    await attendre(() => ici().includes('Créés dans Tirelire et rattachés'), 'les comptes créés');
+    await new Promise((f) => setTimeout(f, 50));
+    await rendu();
+    expect(natifs).toHaveLength(partis);
+    expect(app.ledger.operations).toHaveLength(operations);
+    expect(app.banque.aImporter).toBeUndefined();
   });
 
   it('3, 7. un accord gardé en XXX : à l’affichage de l’écran, les comptes se créent, et XXX ne se lit nulle part', async () => {
