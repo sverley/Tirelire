@@ -210,7 +210,8 @@ l'ordre de travail : une version prévue attend que les précédentes soient pub
   commande sur ordinateur, qui lit sur validation.
 - **Fin** · quatre conditions :
   1. **les tests de validation** sont verts : ceux de la ligne de commande
-     (`packages/core/test/banque-1000-harnais.test.ts`, au registre sous I7 et I8), ceux de l'APK
+     (`packages/core/test/banque-1000-harnais.test.ts`, au registre sous I7 et I8), celui du journal des échanges
+     (`packages/core/test/banque-1092-harnais.test.ts`, au registre sous I7), ceux de l'APK
      (`apps/web/test/banque-1004-harnais.test.ts` et `apps/web/test/banque-1004-retour-harnais.test.ts`, au registre
      sous I7), et ceux de la lecture à l'ouverture (`apps/web/test/banque-1011-harnais.test.ts`, au registre sous I7, et
      `packages/core/test/banque-1011-harnais.test.ts`, au registre sous I8), parcours de la version compris : un
