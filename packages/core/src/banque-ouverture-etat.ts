@@ -4,7 +4,7 @@
  * jeton, session ni code. Ce qui le lit et le décide est dans `banque-ouverture.ts` ; ici, `banque.ts` ôte ce qu'un geste
  * sur la banque périme.
  */
-import type { BankAccount, BankFailureReason, BankName } from './banque.js';
+import type { BankAccount, BankFailureReason, BankRefusal, BankName } from './banque.js';
 import type { ISODate, Id } from './model.js';
 import type { LedgerStore } from './store.js';
 
@@ -31,6 +31,7 @@ export interface CompteManque extends CompteLie {
   since: number;
   reason: BankFailureReason;
   service?: string;
+  refusal?: BankRefusal;
 }
 
 /** Un compte que la lecture à l'ouverture a laissé : des opérations peuvent manquer depuis `gapSince`. */
@@ -48,7 +49,7 @@ export interface CompteRendu {
   /** Pourquoi elles sont illisibles, chaque raison une fois. */
   reasons: string[];
   gapSince?: ISODate;
-  failure?: { reason: BankFailureReason; service?: string };
+  failure?: { reason: BankFailureReason; service?: string; refusal?: BankRefusal };
 }
 
 export interface DerniereLecture {

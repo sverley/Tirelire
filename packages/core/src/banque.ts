@@ -242,7 +242,25 @@ export type BankFailureReason =
   | 'unreachable'
   | 'redirected'
   | 'unreadable'
-  | 'refused'; // un autre refus, dit avec son nom
+  | 'refused'; // un autre refus, dit avec son nom, la demande qui l'a reçu et les paramètres nommés
+
+/** La demande que le service a refusée, telle qu'elle se dit. */
+const DEMANDES = {
+  banks: 'la liste des banques',
+  access: 'la demande d’accord',
+  session: 'la fin de l’accord',
+  reading: 'la lecture des opérations',
+  removal: 'le retrait',
+} as const;
+
+/** Les paramètres que Tirelire envoie : les seuls noms qu'un refus redit. */
+const PARAMETRES = ['valid_until', 'redirect_url', 'aspsp', 'psu_type', 'state', 'access', 'country', 'code', 'date_from', 'strategy', 'continuation_key'] as const;
+
+/** Ce qu'un refus inexpliqué a de plus : quelle demande l'a reçu, et les paramètres que la réponse nomme (#1081). */
+export interface BankRefusal {
+  asked: keyof typeof DEMANDES;
+  params: string[];
+}
 
 /** Un échec du service, avec ce qu'il y a à en dire. */
 export class BankFailure extends Error {
@@ -250,13 +268,15 @@ export class BankFailure extends Error {
     readonly reason: BankFailureReason,
     /** Le nom de l'erreur, tel que le service le donne, ou le code HTTP. */
     readonly service?: string,
+    /** Seulement pour `refused`. */
+    readonly refusal?: BankRefusal,
   ) {
-    super(bankFailureText(reason, service));
+    super(bankFailureText(reason, service, refusal));
   }
 }
 
 /** Ce que dit un échec : le constat, et ce qu'il y a à faire. */
-export function bankFailureText(reason: BankFailureReason, service?: string): string {
+export function bankFailureText(reason: BankFailureReason, service?: string, refusal?: BankRefusal): string {
   const nom = service ? ` (${service})` : '';
   switch (reason) {
     case 'ended':
@@ -280,7 +300,8 @@ export function bankFailureText(reason: BankFailureReason, service?: string): st
     case 'unreadable':
       return 'La réponse d’Enable Banking ne se lit pas. Recommencez plus tard.';
     case 'refused':
-      return `Enable Banking ou la banque refuse${nom}.`;
+      if (!refusal) return `Enable Banking ou la banque refuse${nom}.`;
+      return `Enable Banking ou la banque refuse ${DEMANDES[refusal.asked]}${refusal.params.length ? ` (${[service, refusal.params.join(', ')].filter(Boolean).join(' : ')})` : nom}.`;
   }
 }
 
@@ -302,6 +323,30 @@ const texte = (v: unknown): string | undefined => (typeof v === 'string' && v.tr
 
 /** Le nom d'une erreur, s'il en a la forme : un message du service ne se redit pas. */
 const nomDErreur = (v: unknown): string | undefined => (typeof v === 'string' && /^[A-Za-z][A-Za-z_]{2,60}$/.test(v) ? v : undefined);
+
+/**
+ * Les paramètres envoyés que le corps d'un refus nomme, où que ce soit : dans ses clés et ses textes. Aucune valeur ni
+ * aucun texte n'en sort. Le champ `code` en tête de toute réponse d'erreur ne nomme rien, et `code` n'est un paramètre
+ * que de la fin de l'accord.
+ */
+function parametresNommes(corps: unknown, asked: BankRefusal['asked']): string[] {
+  const textes: string[] = [];
+  const lire = (v: unknown, enTete: boolean): void => {
+    if (typeof v === 'string') textes.push(v);
+    else if (Array.isArray(v)) for (const x of v) lire(x, false);
+    else if (v && typeof v === 'object')
+      for (const [k, x] of Object.entries(v)) {
+        if (!(enTete && k === 'code')) textes.push(k);
+        lire(x, false);
+      }
+  };
+  lire(corps, true);
+  return PARAMETRES.filter((p) => (p !== 'code' || asked === 'session') && textes.some((t) => new RegExp(`(?<![\\p{L}\\p{N}_])${p}(?![\\p{L}\\p{N}_])`, 'u').test(t)));
+}
+
+/** Quelle demande part sur ce chemin. */
+const demandeDe = (chemin: readonly string[], method: string): BankRefusal['asked'] =>
+  chemin[0] === 'aspsps' ? 'banks' : chemin[0] === 'auth' ? 'access' : chemin[0] === 'accounts' ? 'reading' : method === 'DELETE' ? 'removal' : 'session';
 
 /** Ce qu'une requête attend au plus : une banque peut être longue à répondre. */
 const ATTENTE = 120_000;
@@ -354,17 +399,20 @@ function client(s: BankSettings, secrets: Set<string>, { signal, fetch: appeler 
       clearTimeout(minuterie);
       signal?.removeEventListener('abort', arreter);
     }
-    let lu: Record<string, unknown> | undefined;
+    let recu: unknown = brut;
     try {
-      lu = objet(JSON.parse(brut));
+      recu = JSON.parse(brut);
     } catch {
       /* illisible : dit ci-dessous */
     }
+    const lu = objet(recu);
     if (!res.ok) {
       const erreur = objet(valeurSansSecrets(lu ?? {}, secrets))!;
       const nom = nomDErreur(erreur['error']) ?? nomDErreur(erreur['code']);
       const connue = nom && Object.hasOwn(ERREURS, nom) ? ERREURS[nom] : undefined;
-      throw new BankFailure(connue ?? (res.status === 401 ? 'key' : res.status === 429 ? 'limit' : 'refused'), nom ?? `code ${res.status}`);
+      const reason = connue ?? (res.status === 401 ? 'key' : res.status === 429 ? 'limit' : 'refused');
+      const asked = demandeDe(chemin, method);
+      throw new BankFailure(reason, nom ?? `code ${res.status}`, reason === 'refused' ? { asked, params: parametresNommes(recu, asked) } : undefined);
     }
     if (!lu) throw new BankFailure('unreadable');
     return lu;
@@ -416,6 +464,14 @@ export function filterBanks(banks: readonly ListedBank[], typed: string): Listed
   return banks.filter((b) => foldName(b.name).includes(foldName(typed)));
 }
 
+const UN_JOUR = 86_400;
+
+/**
+ * La durée demandée pour un accord, en secondes : un jour de moins que le maximum, ou sa moitié s'il est de deux jours
+ * ou moins. Demandé en entier, il est refusé dès que l'horloge de l'appareil avance sur celle du service (#1081).
+ */
+const dureeDemandee = (maximum: number): number => (maximum > 2 * UN_JOUR ? maximum - UN_JOUR : maximum / 2);
+
 /** Demande un accord à cette banque : rend l'adresse de la banque à ouvrir, et garde la demande, qui remplace celle d'avant. Les accords donnés restent. Si la banque, ou l'application déclarée, est retirée ou remplacée pendant l'attente, lève une erreur, sans rien garder. */
 export async function requestBankAccess(store: LedgerStore, bank: BankName, sending: BankSending = {}): Promise<{ url: string; validUntil: string }> {
   const s = exiger(store);
@@ -423,7 +479,7 @@ export async function requestBankAccess(store: LedgerStore, bank: BankName, send
   const joindre = client(s, secrets, sending);
   const listee = (await lister(joindre, secrets, bank.country)).find((b) => memeBanque(b, bank));
   if (!listee) throw new BankFailure('unknownBank');
-  const validUntil = new Date((sending.now ?? Date.now)() + listee.maximumValiditySeconds * 1000).toISOString();
+  const validUntil = new Date((sending.now ?? Date.now)() + dureeDemandee(listee.maximumValiditySeconds) * 1000).toISOString();
   const state = globalThis.crypto.randomUUID();
   const lu = await joindre(['auth'], {
     method: 'POST',

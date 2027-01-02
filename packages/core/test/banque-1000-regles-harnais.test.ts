@@ -37,10 +37,10 @@ describe('[niveau 2] #1000 · 1, 2. renseigner', () => {
 });
 
 describe('[niveau 2] #1000 · 3 à 5, 8. l’accord, et les comptes', () => {
-  it('3 · le tour complet : particulier, la plus longue durée, aucun solde', async () => {
+  it('3 · le tour complet : particulier, la plus longue durée moins un jour, aucun solde', async () => {
     const t = await pret();
     const auth = banque.appels.find((a) => a.chemin === '/auth')!.body;
-    expect(auth).toMatchObject({ psu_type: 'personal', aspsp: { name: NOM, country: 'FR' }, redirect_url: RETOUR, access: { balances: false, transactions: true, valid_until: new Date(Date.now() + 180 * 86_400_000).toISOString() } });
+    expect(auth).toMatchObject({ psu_type: 'personal', aspsp: { name: NOM, country: 'FR' }, redirect_url: RETOUR, access: { balances: false, transactions: true, valid_until: new Date(Date.now() + 179 * 86_400_000).toISOString() } });
     expect(banque.appels.some((a) => a.chemin.includes('balances'))).toBe(false);
     const n = banque.appels.length;
     expect(await t.etat()).toMatchObject({ configured: true, appId: APP, request: null, banks: [{ name: NOM, ended: false, accounts: [{ key: 'h-courant', accountId: P }] }] });

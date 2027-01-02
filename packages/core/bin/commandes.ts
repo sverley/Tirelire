@@ -6933,7 +6933,7 @@ export const COMMANDES: readonly Commande[] = [
   {
     nom: 'demander-accord',
     portee: { hors: 'elle décrit l’instance et sort de la machine, vers Enable Banking' },
-    rend: `la demande d’accord à une banque : lire les opérations de comptes de particulier, sans leurs soldes, pour la plus longue durée qu’elle admet. ${PROPOSE_BANQUE} Validée : « url », la page de la banque, que l’utilisateur ouvre lui-même et où il donne son accord ; « validUntil », la fin demandée. Le navigateur revient ensuite à l’adresse de retour, qui peut ne rien afficher : cette adresse entière se donne à terminer-accord. La demande remplace celle qui était en cours ; les accords déjà donnés restent.`,
+    rend: `la demande d’accord à une banque : lire les opérations de comptes de particulier, sans leurs soldes, pour un jour de moins que la plus longue durée qu’elle admet (la moitié de celle-ci si elle est de deux jours ou moins). ${PROPOSE_BANQUE} Validée : « url », la page de la banque, que l’utilisateur ouvre lui-même et où il donne son accord ; « validUntil », la fin demandée. Le navigateur revient ensuite à l’adresse de retour, qui peut ne rien afficher : cette adresse entière se donne à terminer-accord. La demande remplace celle qui était en cours ; les accords déjà donnés restent.`,
     arguments: [TRAVAIL_DE_LA_BANQUE, { forme: '--banque <nom>', dit: 'le nom exact de la banque, tel que la commande banques le rend. L’utilisateur la choisit' }, PAYS, VALIDER_LA_BANQUE],
     sorties: SORTIES_BANQUE,
     fait: [verifierFichier, LedgerStore, coeur.readBanking, coeur.requestBankAccess, coeur.bankToken, coeur.bankFailureText, coeur.BankFailure],

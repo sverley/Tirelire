@@ -9,7 +9,7 @@ import { sha256 } from '@noble/hashes/sha2';
 import { bytesToHex } from '@noble/hashes/utils';
 import {
   bankAccessEnded, bankAccessEndsSoon, bankAccountRead, bankFailureText, bankFileAccounts, bankReadingPlan, bankStatement, readBanking,
-  type BankAccountOutcome, type BankAccountPlan, type BankAccountReading, type BankFailureReason, type BankStatement,
+  type BankAccountOutcome, type BankAccountPlan, type BankAccountReading, type BankRefusal, type BankFailureReason, type BankStatement,
 } from './banque.js';
 import {
   couperLOuverture, garderLOuverture, lireLOuverture, memeBanque,
@@ -110,7 +110,7 @@ export function noteBankReading(store: LedgerStore, outcomes: readonly BankAccou
   garderLOuverture(store, { ...avant, missed, answeredAt: now, last: { at: now, ...(opening ? { opening: true as const } : {}), accounts } });
 }
 
-const pourquoi = ({ reason, service }: { reason: BankFailureReason; service?: string | undefined }) => ({ reason, ...(service ? { service } : {}) });
+const pourquoi = ({ reason, service, refusal }: { reason: BankFailureReason; service?: string | undefined; refusal?: BankRefusal | undefined }) => ({ reason, ...(service ? { service } : {}), ...(refusal ? { refusal } : {}) });
 
 /**
  * Une lecture faite sur un geste est importée, ou n'avait rien de nouveau : ses comptes, tant que leur lien est le même,
@@ -275,7 +275,7 @@ function direLaLecture(l: DerniereLecture, nom: (id: Id) => string): string[] {
     `Dernière lecture le ${quand(l.at)}, ${l.opening ? 'à l’ouverture de Tirelire' : 'sur un geste de vous'}.${l.error ? ` ${l.error}` : ''}`,
     ...l.accounts.map((a) => {
       const donne = a.failure
-        ? `pas lu. ${bankFailureText(a.failure.reason, a.failure.service)}`
+        ? `pas lu. ${bankFailureText(a.failure.reason, a.failure.service, a.failure.refusal)}`
         : a.gapSince
           ? `rien n’est importé. ${trou(a.gapSince)}`
           : a.imported === undefined
@@ -329,7 +329,7 @@ function attention(store: LedgerStore, ledger: Ledger, e: EtatDeLOuverture, plan
   if (anciens.length) {
     const dernier = anciens.at(-1)!;
     const depuis = jourDe(Math.min(...anciens.map((c) => c.since)));
-    out.push({ kind: 'missed', text: `${anciens.map((c) => nom(c.accountId)).join(', ')} : pas lu depuis le ${depuis}. ${bankFailureText(dernier.reason, dernier.service)}` });
+    out.push({ kind: 'missed', text: `${anciens.map((c) => nom(c.accountId)).join(', ')} : pas lu depuis le ${depuis}. ${bankFailureText(dernier.reason, dernier.service, dernier.refusal)}` });
   }
   return out;
 }
