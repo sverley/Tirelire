@@ -219,6 +219,11 @@ describe('[niveau 2] #1099 · par la ligne de commande', () => {
     expect(apres.movements).toContainEqual(expect.objectContaining({ label: 'A VENIR', origin: 'attente', amount: -300 }));
     const i = (await t.jouer('importer', '--releve', 'lecture.json')).json();
     expect(i).toMatchObject({ readable: 1, pending: [{ label: 'A VENIR' }], leftAside: [expect.any(String)], toImport: 1 });
+    // Sans rien à importer, elle dit comme l'écran ce que la banque a donné d'autre.
+    banque.comptes[0]!.operations = banque.comptes[0]!.operations.slice(1);
+    expect((await t.valider('lire-banque', '--vers', 'rien.json')).code).toBe(0);
+    const rien = await t.jouer('importer', '--releve', 'rien.json');
+    expect([rien.code, rien.erreur]).toEqual([1, expect.stringContaining('1 opération est en attente et 1 opération est de côté')]);
     await t.valider('retirer-banque', '--tout');
     expect((await lu()).end).toBe(avant.end);
   });

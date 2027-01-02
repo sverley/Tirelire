@@ -5792,6 +5792,7 @@ export const COMMANDES: readonly Commande[] = [
       2: `${SORTIES_ECRITURE[2]} ; ou le relevé est introuvable ou ${LIEU.dans}, et n’est pas lu ; ou une colonne du profil n’est pas dans l’en-tête du relevé ; ou il faudrait classer d’après un fichier dont le profil ne désigne ni catégorie, ni tirelire, ni compte de contrepartie, ou un OFX`,
     },
     fait: [
+      coeur.bankNothingToImportText,
       verifierFichier,
       LedgerStore,
       lireReleve,
@@ -5973,7 +5974,7 @@ export const COMMANDES: readonly Commande[] = [
         })),
       };
       if (!coeur.importHasEffect(prep, apercu.operations))
-        throw new Arret(1, `Rien n’est à importer : ${preview.new} nouvelle(s), ${preview.exact} déjà connue(s), ${preview.unmapped} dans des comptes ignorés. Rien n’a été écrit.`);
+        throw new Arret(1, `Rien n’est à importer : ${preview.new} nouvelle(s), ${preview.exact} déjà connue(s), ${preview.unmapped} dans des comptes ignorés. ${releve.format === 'bank' ? coeur.bankNothingToImportText(releve) : 'Rien n’a été écrit.'}`);
       const accounts = [
         ...valeurs.map((value) => {
           const f = fichier.find((x) => x.value === value);
@@ -9920,8 +9921,8 @@ export const INTERNES: readonly Interne[] = [
   },
   {
     raison: 'afficher',
-    dit: 'ce que l’aperçu d’une lecture de la banque dit, en une phrase, des opérations en attente, de celles laissées de côté et d’une lecture sans rien à importer (#1099) ; lire-banque et importer rendent chacune d’elles, « pending » et « leftAside »',
-    fonctions: [coeur.bankPendingText, coeur.bankPendingFigure, coeur.bankLeftAsideText, coeur.bankNothingToImportText],
+    dit: 'ce que l’aperçu d’une lecture de la banque dit, en une phrase, des opérations en attente et de celles laissées de côté (#1099) ; lire-banque et importer rendent chacune d’elles, « pending » et « leftAside »',
+    fonctions: [coeur.bankPendingText, coeur.bankPendingFigure, coeur.bankLeftAsideText],
   },
   {
     raison: 'autre',
