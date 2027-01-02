@@ -128,11 +128,13 @@ describe('[niveau 2] #914, point 1 · un APK ne se publie que signé par une aut
 
   test('une clé à nous : publiable', () => {
     const r = clé(secrets);
-    assert.deepEqual([r.code, r.publiable, r.écrite, r.résumé], [0, 'publiable=oui', true, '']);
+    assert.deepEqual([r.code, r.publiable, r.écrite, r.résumé], [0, 'publiable=oui\nsignature=publication', true, '']);
   });
 
-  test('sans secret, ou si l’un des quatre manque : non, et le résumé nomme ceux qui manquent', () => {
-    refusée({}, /`ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS`, `ANDROID_KEY_PASSWORD`/);
+  test('sans secret : la clé de test, dite au résumé ; si l’un des quatre manque : non, et le résumé nomme ceux qui manquent', () => {
+    const r = clé({});
+    assert.deepEqual([r.code, r.publiable, r.écrite], [0, 'publiable=oui\nsignature=test', false]);
+    assert.match(r.résumé, /clé de test du dépôt, qui est publique[\s\S]*apps\/web\/android\/keystore\/README\.md/);
     for (const nom of Object.keys(secrets)) refusée({ ...secrets, [nom]: '' }, new RegExp(`non renseigné : \`${nom}\`\\.`));
   });
 
@@ -163,14 +165,14 @@ describe('[niveau 2] #914, point 1 · un APK ne se publie que signé par une aut
     refusée({ ...secrets, ANDROID_KEY_ALIAS: 'nom-absent' }, /ne s'ouvre pas/);
   });
 
-  test('l’APK construit est refusé s’il n’est pas signé, ou l’est par la clé de test', () => {
+  test('l’APK construit est refusé s’il n’est pas signé, ou l’est par la clé de test quand une autre est attendue', () => {
     const d = temporaire();
     const pem = keytool('-exportcert', '-rfc', '-keystore', CLE_DE_TEST, '-storepass', 'tirelire-test', '-alias', 'tirelire');
     const spki = execFileSync('openssl', ['pkey', '-pubin', '-outform', 'DER'], { input: execFileSync('openssl', ['x509', '-noout', '-pubkey'], { input: pem }) });
     const test = execFileSync('openssl', ['dgst', '-sha256', '-r'], { input: spki, encoding: 'utf8' }).split(' ')[0];
     const vérifie = (sortie, code = 0) => {
       writeFileSync(join(d, 'apksigner'), `#!/bin/sh\nprintf '%s\\n' '${sortie}'\nexit ${code}\n`, { mode: 0o755 });
-      return spawnSync('bash', [SIGNATURE, 'apk', 'x.apk'], { encoding: 'utf8', env: { ...process.env, PATH: `${d}:${process.env.PATH}` } }).status;
+      return spawnSync('bash', [SIGNATURE, 'apk', 'x.apk', 'publication'], { encoding: 'utf8', env: { ...process.env, PATH: `${d}:${process.env.PATH}` } }).status;
     };
     assert.equal(vérifie(`Signer #1 public key SHA-256 digest: ${'b'.repeat(64)}`), 0);
     assert.notEqual(vérifie(`Signer #1 public key SHA-256 digest: ${test}`), 0);

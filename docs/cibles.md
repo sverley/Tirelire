@@ -93,8 +93,9 @@ construisent.
 - **Exception** : la lecture de la banque s'y fait, sur un geste et à l'ouverture (D109), à la demande du porteur (#999,
   #1011) ; la `v0.8` s'y vérifie pour cela seul.
 - **Construction** : `./gradlew --no-daemon assembleRelease`, seulement à un tag `v*`.
-- **Livraison** : l'APK signé par la clé du porteur, publié dans la release du tag ; sans cette clé, il
-  manque à la release (D84).
+- **Livraison** : l'APK signé par la clé du porteur, publié dans la release du tag. Provisoirement, en
+  attendant cette clé, sans aucun des quatre secrets, il est signé par la clé de test du dépôt ; sur un
+  réglage raté, il manque à la release (D84).
 - **Étiquette** : `cible:apk`
 
 ## Application Apple

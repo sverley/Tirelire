@@ -514,12 +514,17 @@ cette case**, et ne la décochent pas non plus : elle est au porteur et aux work
   public ou privé. Les fichiers bancaires servent à vérifier l'import en local et ne se versionnent
   jamais (`*.csv`, `*.sqlite`, `*.tirelire` ignorés, sauf les références
   inventées).
-- **Signature des APK** (#914) : un APK n'est publié que signé par la clé du porteur, que portent les
+- **Signature des APK** (#914) : un APK publié est signé par la clé du porteur, que portent les
   quatre secrets `ANDROID_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD`, `ANDROID_KEY_ALIAS` et
-  `ANDROID_KEY_PASSWORD` ; sans elle, la release sort sans APK. Cette clé ne passe ni par le dépôt, ni
-  par une session. La clé de test du dépôt, `apps/web/android/keystore/tirelire-test.jks` (mot de passe
-  `tirelire-test`), est publique : elle ne signe que les APK d'essai construits en local, jamais un APK
-  publié. Le mode d'emploi : `apps/web/android/keystore/README.md`.
+  `ANDROID_KEY_PASSWORD`. Cette clé ne passe ni par le dépôt, ni par une session. La clé de test du dépôt,
+  `apps/web/android/keystore/tirelire-test.jks` (mot de passe `tirelire-test`), est publique : elle signe
+  les APK d'essai construits en local. **Provisoirement, en attendant la clé du porteur** (#1090), elle
+  signe aussi l'APK publié quand aucun des quatre secrets n'est renseigné, et le résumé du job le dit ;
+  une signature que tout le monde peut faire ne dit pas d'où vient un APK, et ce risque est accepté
+  jusqu'à la création de la clé. Un réglage raté — un secret qui manque parmi les quatre, une clé qui ne
+  s'ouvre pas, ou la clé de test donnée par les secrets — ne retombe pas sur la clé de test : la release
+  sort sans APK. La signature se constate sur l'APK construit, avant qu'il se transmette. Le mode
+  d'emploi : `apps/web/android/keystore/README.md`.
 - Commits : un lot ou une décision par commit, corps explicatif ; leur langue suit D90.
 
 ### D86 · Des domaines, des issues de conception

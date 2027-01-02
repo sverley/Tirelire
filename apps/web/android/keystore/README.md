@@ -4,12 +4,14 @@ Android n'installe une mise à jour que si elle porte la même signature que l'a
 signature dit donc d'où vient un APK : elle ne vaut que si une seule personne peut la faire.
 
 - **La clé de test**, `tirelire-test.jks` (mot de passe `tirelire-test`, alias `tirelire`), est dans ce
-  dépôt, donc publique. Elle ne signe que les APK d'essai construits en local. Un APK publié ne la porte
-  jamais.
+  dépôt, donc publique. Elle signe les APK d'essai construits en local et, **provisoirement, en attendant
+  la clé du porteur**, l'APK publié quand aucun des quatre secrets ci-dessous n'est renseigné : la signature
+  ne dit alors pas d'où vient l'APK.
 - **La clé de publication** est celle du porteur, et personne d'autre ne l'a. Elle ne passe ni par le
   dépôt, ni par une session, ni par un message. L'intégration continue la lit dans quatre secrets du dépôt,
-  le temps de signer l'APK d'une version. S'il en manque un, si la clé ne s'ouvre pas ou si c'est la clé
-  de test, la version sort sans APK, et le résumé du job « Clé de signature de l'APK » dit pourquoi.
+  le temps de signer l'APK d'une version. Si aucun des quatre n'est renseigné, l'APK est signé par la clé
+  de test. S'il en manque un parmi les quatre, si la clé ne s'ouvre pas ou si les secrets portent la clé de
+  test, la version sort sans APK. Dans les deux cas, le résumé du job « Clé de signature de l'APK » le dit.
 
 ## Créer la clé de publication
 
@@ -106,4 +108,4 @@ sans lui la copie ne s'ouvre qu'avec la passkey d'avant ou sur un appareil déj�
 ## Construire un APK d'essai
 
 En local, sans rien régler, la clé de test sert : voir « Android » dans le `README.md` du dépôt. Cet APK
-ne s'installe pas par-dessus une version publiée.
+ne s'installe pas par-dessus une version publiée signée par la clé de publication.
