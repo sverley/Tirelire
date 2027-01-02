@@ -1,11 +1,11 @@
 /**
  * La reprise d'un fichier au format 17, celui de la `v0.5` et de la `v0.6` (D30, #1026). Les formats
- * d'après n'y ajoutent que des valeurs facultatives, la colonne `operations.user_label` (18) et le champ `userLabel` de
- * l'action d'un automatisme (19, #1052) : chaque ligne garde tout ce qu'elle a, rien ne s'ajoute, et l'identité du jeu
+ * d'après n'y ajoutent que des valeurs facultatives, la colonne `operations.user_label` (18), le champ `userLabel` de
+ * l'action d'un automatisme (19, #1052) et ce que la source donne d'étiquettes et de numéro de chèque (20, #1098) : chaque ligne garde tout ce qu'elle a, rien ne s'ajoute, et l'identité du jeu
  * reste la sienne. `docs/format-depot-sqlite.md` (« La reprise du format 17 ») le dit.
  */
-import { ACTION, type Description } from './formes.js';
-import { META_KEYS, TABLES, type TableDef } from './schema.js';
+import { ACTION, COLONNES_IMPORT, TABLE_COMPTES_RATTACHES, type Description } from './formes.js';
+import { META_KEYS, TABLES, type ColumnDef, type TableDef } from './schema.js';
 import type { FormatLu } from './verification.js';
 
 /** Le format, et, à titre d'indication, les versions numérotées qui l'écrivent. */
@@ -32,11 +32,25 @@ const uneAction = ACTION as Extract<Description, { genre: 'objet' }>;
 /** La forme « action » jusqu'au format 18 : sans `userLabel`. */
 export const ACTION_SANS_LIBELLE: Description = { ...uneAction, champs: Object.fromEntries(Object.entries(uneAction.champs).filter(([k]) => k !== 'userLabel')) };
 
+const colonnesDUnProfil = COLONNES_IMPORT as Extract<Description, { genre: 'objet' }>;
+/** Les colonnes d'un profil jusqu'au format 19 : ni étiquettes, ni numéro de chèque, ni banque du compte (#1098). */
+export const COLONNES_IMPORT_19: Description = {
+  ...colonnesDUnProfil,
+  champs: Object.fromEntries(Object.entries(colonnesDUnProfil.champs).filter(([k]) => !['tags', 'checkNumber', 'accountBank'].includes(k))),
+};
+
+/** Ce qui, sous le même nom, portait moins. */
+const AUTREMENT: Record<string, Partial<ColumnDef>> = {
+  action: { shape: ACTION_SANS_LIBELLE },
+  columns: { shape: COLONNES_IMPORT_19 },
+  account_map: { shape: TABLE_COMPTES_RATTACHES },
+};
+
 /** Le format 17, tel que la vérification le lit. */
 export const LECTURE_FORMAT_17: FormatLu = {
   tables: Object.entries(COLONNES).map(([nom, colonnes]): TableDef => {
     const t = Object.values(TABLES).find((x) => x.name === nom)!;
-    return { ...t, columns: colonnes.split(' ').map((col) => ({ ...t.columns.find((c) => c.col === col)!, ...(col === 'action' ? { shape: ACTION_SANS_LIBELLE } : {}) })) };
+    return { ...t, columns: colonnes.split(' ').map((col) => ({ ...t.columns.find((c) => c.col === col)!, ...AUTREMENT[col] })) };
   }),
   meta: META_KEYS,
   gardes: true,

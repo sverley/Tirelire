@@ -25,6 +25,7 @@ export * from './suggestions.js';
 export * from './csv.js';
 export * from './importer.js';
 export * from './categories-du-fichier.js';
+export * from './etiquettes-de-la-source.js';
 export * from './ofx.js';
 export * from './matching.js';
 export * from './paires.js';

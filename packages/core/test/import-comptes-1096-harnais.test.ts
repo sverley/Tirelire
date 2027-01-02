@@ -133,7 +133,7 @@ describe('#1096 · une instance vierge', () => {
     const s = await vierge();
     if (!('rows' in r)) throw new Error('texte');
     const { profile } = profilDuReleve(s.load(), r.rows, 'x.csv', 'p');
-    expect(unreadColumns(r.rows, profile)).toEqual(['N° de chèque', 'Labels']);
+    expect(unreadColumns(r.rows, profile)).toEqual([]);
     const b = await lireReleve(txt(BANQUE), 'b.csv');
     if (!('rows' in b)) throw new Error('texte');
     expect(unreadColumns(b.rows, profilDuReleve(s.load(), b.rows, 'b.csv', 'p').profile)).toEqual(['Pointée']);
@@ -312,7 +312,7 @@ describe('#1096 · 12. la ligne de commande', () => {
     expect(p.json()).toMatchObject({
       accounts: [{ value: CC, bank: 'Banque Alpha', accountId: MAIN_ACCOUNT_ID, main: true }, { value: CCB, create: true, accountName: 'Compte courant' }, { value: 'Livret A · Banque Alpha', ignored: true }, { create: true }],
       mainAccount: { value: CC, accountId: MAIN_ACCOUNT_ID, accountName: 'Compte courant' },
-      unreadColumns: ['N° de chèque', 'Labels'],
+      unreadColumns: [],
       toImport: 3,
       report: { createdAccounts: [{ name: 'Compte courant' }, { name: 'Compte joint' }] },
     });

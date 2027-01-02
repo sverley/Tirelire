@@ -19,7 +19,7 @@ async function choisir(contenu: string, nom = 'releve.csv') {
   await attendre(() => document.querySelector('main form') !== null, 'la lecture');
 }
 const LINXO = [
-  'Date\tLibellé\tMontant\tLabels\tVide\tNom du compte\tNom de la connexion',
+  'Date\tLibellé\tMontant\tPointée\tVide\tNom du compte\tNom de la connexion',
   '21/09/2026\tACHAT UN\t-1,00\tvacances\t\tCompte courant\tBanque Alpha',
   '22/09/2026\tACHAT DEUX\t-2,00\t\t\tCompte courant\tBanque Bêta',
 ].join('\n');
@@ -58,7 +58,7 @@ describe('#1096 · l’écran Import, sur une instance vierge', () => {
     await ouvrirLApplication();
     const avant = JSON.stringify(projet());
     await choisir(LINXO);
-    expect(t(document.querySelector('[data-colonnes-non-lues]'))).toBe('Colonnes non importées : Labels');
+    expect(t(document.querySelector('[data-colonnes-non-lues]'))).toBe('Colonnes non importées : Pointée');
     const choix = tous<HTMLSelectElement>('[data-comptes-du-fichier] select');
     expect(choix.map((s) => [t(s.closest('label')).split(' · 1 opération')[0], s.value])).toEqual([['Compte courant · Banque Alpha', 'create'], ['Compte courant · Banque Bêta', 'create']]);
     const radios = () => tous<HTMLInputElement>('[data-question-principal] input');

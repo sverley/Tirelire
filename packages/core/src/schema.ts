@@ -32,6 +32,7 @@ import {
   BLOCS,
   GARDE,
   COLONNES_IMPORT,
+  ETIQUETTES,
   estDate,
   estHorodatage,
   PART,
@@ -284,6 +285,8 @@ export const TABLES: Record<string, TableDef> = {
       c('oneOff', 'boolean'),
       c('suggestedCategory'),
       c('suggestedSubcategory'),
+      json('suggestedTags', ETIQUETTES), // #1098 : les étiquettes de la source…
+      c('checkNumber'), // … et son numéro de chèque, à montrer, et que rien ne lit
       ref('plannedFlowId', 'planned_flows'), // D88 : l'opération prévue reprise, désignée par son flux…
       date('plannedDate'), // … et sa date
       ref('resumedOperationId', 'operations'), // D88 : la saisie reprise, ou l'opération importée d'une autre source
@@ -322,6 +325,16 @@ export const TABLES: Record<string, TableDef> = {
           if (LINE_BREAK_OR_TAB.test(u)) return `${dit}, avec un retour à la ligne ou une tabulation.`;
           if (u === v['label']) return `${dit}, le libellé de sa source : sans autre libellé, la colonne est vide.`;
           return undefined;
+        },
+      },
+      {
+        // Ce que la source donne à montrer (#1098) : sur une opération importée seulement, et « rien » n'a qu'une écriture, la colonne vide.
+        name: 'operations.source',
+        sql: `(suggested_tags IS NULL OR origin = 'imported') AND (check_number IS NULL OR (origin = 'imported' AND check_number <> ''))`,
+        problem: (id, v) => {
+          for (const col of ['suggested_tags', 'check_number'])
+            if (v[col] != null && v['origin'] !== 'imported') return `operations.${col} est posé pour « ${id} », une saisie : seule une opération importée tient cela de sa source.`;
+          return v['check_number'] === '' ? `operations.check_number est un texte vide pour « ${id} » : sans numéro de chèque, la colonne est vide.` : undefined;
         },
       },
     ],
@@ -553,7 +566,7 @@ export const FILE_FORMAT = 'tirelire';
  * celui-ci, la version qui écrit ; `FORMAT_MIN`, la plus ancienne qui peut lire et modifier ce qu'elle écrit ;
  * `OLDEST_READ`, la plus ancienne que celle-ci lit. Avant `v1`, un changement du format monte les trois ensemble,
  * et l'ancien format est refusé, sauf ceux des versions publiées que l'ouverture d'un fichier
- * convertit (D30, `reprises.ts`) : le 11 (#818) et le 17 (#1026) ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
+ * convertit (D30, `reprises.ts`) : le 11 (#818) et le 17 (#1026), avec les 18 et 19, que rien n'a publiés ; à partir de `v1`, `OLDEST_READ` ne bouge plus, et
  * `FORMAT_MIN` ne monte que si ignorer l'ajout fausserait quelque chose. La version 4 range les
  * sous-opérations à tous les niveaux dans `sub_operations` (D88, #297) ; la version 5 leur donne une
  * date propre et range les réponses aux manques dans `shortfall_answers` (#184) ; la version 6 désigne
@@ -577,15 +590,17 @@ export const FILE_FORMAT = 'tirelire';
  * la version 17 garde ce qu'une version plus ancienne ne comprend pas : `format_min` dans `meta`, la colonne
  * `extra` de chaque table et la table `extra_rows` (D100, #43) ; la version 18 garde le libellé que
  * l'utilisateur donne à une opération importée, `user_label` (#1026) ; la version 19 porte dans l'action d'un
- * automatisme le libellé de l'utilisateur qu'il donne, `userLabel` (#1052).
+ * automatisme le libellé de l'utilisateur qu'il donne, `userLabel` (#1052) ; la version 20 garde les étiquettes et le
+ * numéro de chèque que donne la source, `suggested_tags` et `check_number`, et un profil d'import y porte leurs colonnes,
+ * celle de la banque du compte, et les comptes du fichier que l'utilisateur ignore (#1098).
  */
-export const FORMAT_VERSION: number = 19;
+export const FORMAT_VERSION: number = 20;
 
 /** La plus ancienne version qui peut lire et modifier, sans rien fausser, ce que cette version écrit (D100). */
-export const FORMAT_MIN: number = 19;
+export const FORMAT_MIN: number = 20;
 
 /** La plus ancienne version dont celle-ci lit le fichier et les paquets (D30, D100). */
-export const OLDEST_READ: number = 19;
+export const OLDEST_READ: number = 20;
 
 /** Clé, dans `meta`, de l'identité du jeu de données (D100). */
 export const DATASET_ID_KEY = 'dataset_id';

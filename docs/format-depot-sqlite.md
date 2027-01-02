@@ -35,13 +35,13 @@ une partie. Dans un fichier d'une version plus récente, que cette version peut 
 
 ### La version du format
 
-La version du format décrite ici est **19** : `meta` la porte sous la clé `format_version`, écrite
-comme le texte `19`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
-format peut changer d'une version à la suivante. L'application ouvre tel quel un fichier au format 19, convertit
-un fichier au format 18, qu'aucune version n'a publié (#1052), au format 17, celui des `v0.5` et `v0.6`, ou au format 11, celui de la `v0.4`, et refuse en le disant les
+La version du format décrite ici est **20** : `meta` la porte sous la clé `format_version`, écrite
+comme le texte `20`, avec le marqueur `format` valant `tirelire` (table `meta`). Avant `v1`, le
+format peut changer d'une version à la suivante. L'application ouvre tel quel un fichier au format 20, convertit
+un fichier au format 19 ou 18, qu'aucune version n'a publiés (#1098, #1052), au format 17, celui des `v0.5` et `v0.6`, ou au format 11, celui de la `v0.4`, et refuse en le disant les
 autres formats plus anciens, jusqu'au 10 et de 12 à 16, faute de conversion (D30, D91 ; voir « La reprise du
-format 18 », « La reprise du format 17 » et « La reprise du format 11 »). Ce document
-décrit la version 19, et un test le tient juste. La
+format 19 », « La reprise du format 18 », « La reprise du format 17 » et « La reprise du format 11 »). Ce document
+décrit la version 20, et un test le tient juste. La
 version 9 porte le solde initial d'une tirelire par compte (#483) ; la version 10 porte un solde
 initial de compte non saisi, `opening_balance` et `opening_date` vides ensemble (#535) ; la version 11
 porte les mois d'un flux mensuel qui n'en a pas tous, `months` (#513) ; la version 12 porte l'identité
@@ -59,7 +59,9 @@ garde à part la catégorie et la sous-catégorie que propose la source, `sugges
 version plus récente a écrit et qu'elle ne comprend pas : `format_min` dans `meta`, la colonne `extra` de
 chaque table et la table `extra_rows` (#43) ; un fichier de la version 16 est refusé ; la version 18 garde le
 libellé que l'utilisateur donne à une opération importée, `user_label` (#1026) ; la version 19 porte dans l'action
-d'un automatisme le libellé de l'utilisateur qu'il donne, `userLabel` (#1052).
+d'un automatisme le libellé de l'utilisateur qu'il donne, `userLabel` (#1052) ; la version 20 garde les étiquettes et le numéro de chèque que
+donne la source, `suggested_tags` et `check_number`, la forme « colonnes » d'un profil d'import y porte `tags`, `checkNumber` et
+`accountBank`, et la forme « comptes », les comptes que l'utilisateur ignore (#1098).
 
 **Trois nombres** disent quelle version lit quoi (D100). Ils sont dans `packages/core/src/schema.ts`, et
 une version qui change le format les change là :
@@ -72,22 +74,31 @@ une version qui change le format les change là :
 - `OLDEST_READ`, la plus ancienne version du format qui se lit sans conversion.
 
 Avant `v1`, un changement du format monte les trois ensemble : aucun format antérieur ne se lit tel quel, et
-les formats 18, 17 et 11 se convertissent (D30). À partir de `v1`,
+les formats 19, 18, 17 et 11 se convertissent (D30). À partir de `v1`,
 `OLDEST_READ` ne bouge plus.
 
 Le fichier porte le premier, `format_version`, et le sien, `format_min` : le plus grand entre `FORMAT_MIN` de
 la version qui l'écrit et ceux des paquets qu'il a reçus. Il ne baisse jamais. À l'ouverture :
 
 - `format_min` au-delà de la version de l'application : refusé, en demandant de mettre à jour l'application ;
-- `format_version` égal à 18, à 17 ou à 11 : converti ;
-- `format_version` au-dessous de `OLDEST_READ`, 18, 17 et 11 exceptés : refusé, comme une version antérieure ;
+- `format_version` égal à 19, à 18, à 17 ou à 11 : converti ;
+- `format_version` au-dessous de `OLDEST_READ`, 19, 18, 17 et 11 exceptés : refusé, comme une version antérieure ;
 - sinon, le fichier s'ouvre, d'une version plus grande aussi, et s'écrit ensuite dans la version qui l'a ouvert.
+
+### La reprise du format 19
+
+Aucune version numérotée n'a publié le format **19** : seules des versions de développement de la `v0.7` l'écrivent, et des
+données ouvertes avec elles y sont (#1098). Un fichier de ce format se reprend comme un fichier au format 17 (ci-dessous),
+sans rien perdre ni ajouter : `suggested_tags` et `check_number` sont vides partout, aucun profil d'import ne porte `tags`,
+`checkNumber` ni `accountBank`, et aucun compte n'y est ignoré ; un fichier au format 19 qui porte l'un d'eux ne respecte pas
+son format, et est refusé en le nommant. Les libellés que donnent ses automatismes restent. Son paquet de synchronisation suit
+la même règle que celui du format 17.
 
 ### La reprise du format 18
 
 Aucune version numérotée n'a publié le format **18** : seules des versions de développement de la `v0.7` l'écrivent, et des
 données ouvertes avec elles y sont (#1052). Un fichier de ce format se reprend comme un fichier au format 17 (ci-dessous),
-sans rien perdre ni ajouter : `user_label` garde ce qu'il porte, et aucun automatisme n'a de `userLabel` ; un fichier au
+sans rien perdre ni ajouter : `user_label` garde ce qu'il porte, aucun automatisme n'a de `userLabel`, et ce que le format 20 ajoute est vide ; un fichier au
 format 18 qui en porte un ne respecte pas son format, et est refusé en le nommant. Son paquet de synchronisation suit la même règle
 que celui du format 17.
 
@@ -96,7 +107,7 @@ que celui du format 17.
 Les `v0.5` et `v0.6` écrivent le format **17**. Un fichier de ce format se vérifie d'abord en entier contre lui, comme
 un fichier au format 11 (ci-dessous) ; il se convertit ensuite, et ce qui en sort se vérifie au format décrit ici. Rien ne se
 perd ni ne s'ajoute : chaque ligne, effacée ou non, garde son identifiant, son horloge et ses valeurs, `user_label` est
-vide partout, aucun automatisme ne porte `userLabel` (#1052), et le jeu garde son identité, `dataset_id`. Aucune paire n'entre dans `distinct_pairs`.
+vide partout, aucun automatisme ne porte `userLabel` (#1052), ce que le format 20 ajoute est vide (#1098), et le jeu garde son identité, `dataset_id`. Aucune paire n'entre dans `distinct_pairs`.
 
 L'appareil garde de même son identité, son groupe et ce qu'il sait des autres : deux appareils d'un même groupe,
 repris chacun de son côté, se synchronisent ensuite sans nouvelle invitation. D'ici là, un paquet de synchronisation du
@@ -112,7 +123,7 @@ qui porte ce format s'ouvre par chacune de ses serrures, et se convertit de mêm
 La `v0.4` écrit le format **11**. Un fichier de ce format se vérifie d'abord
 en entier contre lui, tables, colonnes, valeurs et liens : un fichier qui ne le respecte pas est refusé, en
 nommant la table, la ligne et la colonne. Il se convertit ensuite, et ce qui en sort se vérifie au format
-décrit ici, où aucun automatisme ne porte `userLabel`. Chaque ligne, effacée ou non, garde son identifiant, son horloge et ses valeurs, sauf :
+décrit ici, où aucun automatisme ne porte `userLabel`, et où ce que le format 20 ajoute est vide. Chaque ligne, effacée ou non, garde son identifiant, son horloge et ses valeurs, sauf :
 
 - `tirelires.rollover` : le report, un seul alors, devient une liste d'un report ;
 - `operations.suggested_category` : un texte « A / B », où ` / ` n'est qu'une fois entre deux noms, se sépare en
@@ -176,8 +187,8 @@ comprise, et, si un de ses formats est nouveau, les
 empreintes que l'outil affiche. La référence ne change plus alors d'un seul octet. Une règle de calcul changée exprès ne
 réécrit pas les chiffres d'alors : l'écart s'inscrit dans `ecarts.ts`, avec l'issue qui l'a voulu.
 
-**Celle du format 18**, que rien n'a publié, reste aussi, tant que le code reprend ce format (#1052) : `publies.ts` ne la
-nomme pas, et un test à part la relit.
+**Celles des formats 18 et 19**, que rien n'a publiés, restent aussi, tant que le code reprend ces formats (#1052, #1098) :
+`publies.ts` ne les nomme pas, et un test à part relit chacune.
 
 **Celles qui restent** : celle du format du code, et celle de tout format publié depuis la `v0.5`. Avant `v1`, une
 référence ne part que si le code cesse d'ouvrir ce format, pour une raison dite dans l'issue qui le décide (D30, #876) :
@@ -391,7 +402,8 @@ normalisé ne se stocke pas, il se recalcule à la lecture. Une contrainte de la
 rapproche au plus une autre (D88). Une autre, `operations.libelle` : `user_label` est vide, ou c'est un texte d'au moins
 un caractère, sans espace en tête ni en fin, sans retour à la ligne ni tabulation, différent de `label`, sur une
 opération dont `origin` vaut `imported` ; « pas de libellé de l'utilisateur » ne s'écrit donc que par la colonne vide
-(#1026). Les colonnes d'une opération saisie à la main sont toutes saisies.
+(#1026). Une troisième, `operations.source` : `suggested_tags` et `check_number` sont vides sur une saisie, et
+`check_number` n'est jamais un texte vide (#1098). Les colonnes d'une opération saisie à la main sont toutes saisies.
 
 | Colonne | Type | Obligatoire | Peut manquer | Origine | Valeurs admises | Désigne | Sens |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -408,6 +420,8 @@ opération dont `origin` vaut `imported` ; « pas de libellé de l'utilisateur �
 | `one_off` | INTEGER | non | oui | saisie | `0`, `1` | — | Dépense exceptionnelle : comptée dans les soldes, exclue des moyennes du bilan. |
 | `suggested_category` | TEXT | non | oui | importée ou saisie | texte | — | La catégorie que propose la source (banque, Linxo), à confirmer ; seule, sans sa sous-catégorie. |
 | `suggested_subcategory` | TEXT | non | oui | importée ou saisie | texte | — | La sous-catégorie que propose la source, à confirmer. |
+| `suggested_tags` | TEXT | non | oui | importée | JSON, forme « étiquettes » | — | Les étiquettes que donne la source, telles que lues, sur une opération importée (#1098). Elles se montrent, et rien d'autre ne les lit. |
+| `check_number` | TEXT | non | oui | importée | texte | — | Le numéro de chèque que donne la source, tel que lu, zéros de tête compris, sur une opération importée (#1098). Il se montre, et rien d'autre ne le lit. |
 | `planned_flow_id` | TEXT | non | oui | établie | texte | `planned_flows` | L'opération prévue rapprochée (D88), désignée par son flux… |
 | `planned_date` | TEXT | non | oui | établie | date `AAAA-MM-JJ` | — | … et par sa date. |
 | `resumed_operation_id` | TEXT | non | oui | établie | texte | `operations` | La saisie rapprochée (D88), qui annonçait le même mouvement, ou, sur une opération importée, l'opération importée d'une autre source qui est la même (#577). Elle ne compte plus. |
@@ -557,7 +571,7 @@ colonnes, le format des dates (`docs/formats-import.md` décrit les relevés).
 | `columns` | TEXT | oui | non | saisie | JSON, forme « colonnes » | — | Quelle colonne du relevé porte quoi. |
 | `date_format` | TEXT | oui | non | saisie | `DMY`, `YMD`, `MDY` | — | L'ordre jour, mois, année des dates du relevé. |
 | `debit_positive` | INTEGER | non | oui | saisie | `0`, `1` | — | Quand débit et crédit sont en colonnes séparées : le débit est-il exprimé en positif ? |
-| `account_map` | TEXT | oui | non | saisie | JSON, forme « comptes » | — | Valeur de la colonne compte du relevé → compte de Tirelire. |
+| `account_map` | TEXT | oui | non | saisie | JSON, forme « comptes » | — | Valeur de la colonne compte du relevé → compte de Tirelire, ou vide si l'utilisateur l'ignore. |
 | `account_id` | TEXT | non | oui | saisie | texte | `accounts` | Le compte cible quand le relevé n'a pas de colonne compte. |
 | `deleted_at` | TEXT | non | oui | établie | horodatage `AAAA-MM-JJTHH:MM:SS.mmmZ` | — | Suppression logique. |
 | `extra` | TEXT | non | oui | établie | JSON | — | Ce que la ligne a d'une version plus récente (« Ce qui se garde ») ; un fichier fabriqué ne la remplit pas. |
@@ -621,8 +635,8 @@ fait refuser le fichier, la colonne nommée.
 | Clé de `meta` | Valeur | Sens |
 | --- | --- | --- |
 | `format` | `tirelire` | Le marqueur : ce qui distingue un dépôt Tirelire de toute autre base. |
-| `format_version` | `19` | La version du format que ce document décrit, écrite comme le texte `19`. |
-| `format_min` | `19` | La plus ancienne version qui peut lire et modifier ce fichier, un entier écrit en texte ; absente, `format_version`. Un fichier fabriqué peut l'omettre. |
+| `format_version` | `20` | La version du format que ce document décrit, écrite comme le texte `20`. |
+| `format_min` | `20` | La plus ancienne version qui peut lire et modifier ce fichier, un entier écrit en texte ; absente, `format_version`. Un fichier fabriqué peut l'omettre. |
 | `dataset_id` | un UUID v4 en minuscules, comme `3f2b8c1e-7a4d-4e6b-9c05-1d2e3f4a5b6c` | L'identité du jeu de données (glossaire, D100), tirée à sa création et gardée par toutes ses copies. |
 
 **Un fichier fabriqué peut omettre `dataset_id`** : clé absente, `NULL` ou texte vide. L'ouverture la
@@ -854,7 +868,8 @@ pour un ordre permanent (`transfer`), l'autre signe se lit de même (D60).
 
 Quelle colonne du relevé porte quoi, par le nom de son en-tête. Colonne : `import_profiles.columns`.
 `date` et `label` sont les deux seules obligatoires ; le montant se lit dans `amount`, ou dans
-`debit` et `credit`.
+`debit` et `credit`. Absents, `tags`, `checkNumber` et `accountBank` se reconnaissent à leur en-tête
+(`formats-import.md`) ; vides, ils disent que l'utilisateur n'en veut pas (#1098).
 
 | Champ | Obligatoire | Forme | Désigne | Seulement si |
 | --- | --- | --- | --- | --- |
@@ -870,6 +885,9 @@ Quelle colonne du relevé porte quoi, par le nom de son en-tête. Colonne : `imp
 | `subCategory` | non | texte : l'en-tête de la colonne de sous-catégorie | — | — |
 | `tirelire` | non | texte : l'en-tête de la colonne de tirelire | — | — |
 | `transferAccount` | non | texte : l'en-tête de la colonne de compte de contrepartie | — | — |
+| `tags` | non | texte : l'en-tête de la colonne d'étiquettes ; vide : aucune | — | — |
+| `checkNumber` | non | texte : l'en-tête de la colonne de numéro de chèque ; vide : aucune | — | — |
+| `accountBank` | non | texte : l'en-tête de la colonne de la banque du compte ; vide : aucune | — | — |
 
 ```json
 { "date": "Date", "label": "Libellé", "amount": "Montant" }
@@ -878,14 +896,28 @@ Quelle colonne du relevé porte quoi, par le nom de son en-tête. Colonne : `imp
 ### Forme « comptes »
 
 La table des comptes d'un profil d'import : la valeur que le relevé porte dans sa colonne compte, et
-le compte de Tirelire qu'elle désigne. Colonne : `import_profiles.account_map`. Elle peut être vide.
+le compte de Tirelire qu'elle désigne ; un texte vide, un compte que l'utilisateur ignore, et qui le
+reste au relevé suivant (#1098). Colonne : `import_profiles.account_map`. Elle peut être vide.
 
 | Champ | Obligatoire | Forme | Désigne | Seulement si |
 | --- | --- | --- | --- | --- |
-| `{}` | oui | identifiant d'un compte, pour chaque valeur de colonne compte | `accounts` | — |
+| `{}` | oui | identifiant d'un compte, ou texte vide, pour chaque valeur de colonne compte | `accounts` | — |
 
 ```json
-{ "FR76 0000 1234": "acc-principal", "FR76 0000 5678": "acc-livret" }
+{ "FR76 0000 1234": "acc-principal", "FR76 0000 5678": "acc-livret", "FR76 0000 9012": "" }
+```
+
+### Forme « étiquettes »
+
+Les étiquettes que la source donne à une opération, dans l'ordre où elle les écrit (#1098). Colonne :
+`operations.suggested_tags`. Au moins une, chacune écrite une fois ; sans étiquette, la colonne est vide.
+
+| Champ | Obligatoire | Forme | Désigne | Seulement si |
+| --- | --- | --- | --- | --- |
+| `[]` | oui | texte non vide | — | — |
+
+```json
+["Vacances", "Santé"]
 ```
 
 ### Forme « blocs »
@@ -1039,7 +1071,7 @@ l'instance qui ouvre date les lignes ; l'identité du jeu de données se tire à
 
 ```sql
 CREATE TABLE meta (key TEXT PRIMARY KEY NOT NULL, value TEXT);
-INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '19');
+INSERT INTO meta (key, value) VALUES ('format', 'tirelire'), ('format_version', '20');
 
 CREATE TABLE accounts (id TEXT PRIMARY KEY NOT NULL, name TEXT NOT NULL, kind TEXT NOT NULL, opening_balance INTEGER NOT NULL, opening_date TEXT NOT NULL);
 INSERT INTO accounts (id, name, kind, opening_balance, opening_date) VALUES ('acc-livret', 'Livret A', 'epargne', 0, '2026-10-01');

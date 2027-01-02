@@ -523,6 +523,15 @@ du csv depuis une instance vierge ».
   le nom seul, vaut tant que ce nom n'y désigne qu'une banque. Un nom lu avec sa banque ne se mémorise pas comme
   numéro, et aucun nom ne se mémorise d'office sur le compte qu'il a créé.
 
+Amendé le 2 janvier 2027 (#1098).
+
+- **La banque se lit d'une colonne que le profil désigne**, reconnue d'office à « Nom de la connexion ». Rattacher une
+  valeur qui a une banque à un compte qui n'en a pas renseigne celle de ce compte, avec l'import, et l'aperçu le dit : le
+  compte de même nom d'une autre banque ne lui est plus rattaché ensuite. Une banque déjà renseignée ne change jamais, et
+  des valeurs de plusieurs banques n'en renseignent aucune.
+- **« — ignorer » est une réponse que le profil garde** : elle vaut au fichier suivant, et l'utilisateur la reprend quand il
+  veut. Une valeur que l'application propose elle-même d'ignorer n'est pas une réponse, et ne se garde pas.
+
 ### D19 · Tirelire répartie sur plusieurs comptes
 
 Une tirelire n'est plus hébergée par un compte : elle porte une **répartition par compte**,
@@ -925,8 +934,8 @@ refusé en le disant : c'est sa raison, et rien n'oblige à en écrire une. Le c
 anciens que ce que ces conversions lisent — ni colonne
 retirée, ni table laissée pour un pair en arrière, ni synonyme d'une valeur ancienne. Un paquet de
 synchronisation ou un budget JSON d'une autre version reste refusé. Une exception : dans l'ancien salon d'un jeu d'avant le
-groupe, la reprise de ce jeu lit encore un dépôt au format 17 ou 18, dont les lignes sont celles du format 19, le 17 sans aucun libellé de
-l'utilisateur, le 18 sans celui qu'un automatisme donne (`docs/synchronisation.md`, « Ce qui s'y lit et s'y écrit encore » ; #1026). À partir de `v1`, toute
+groupe, la reprise de ce jeu lit encore un dépôt au format 17, 18 ou 19, dont les lignes sont celles du format 20, le 17 sans aucun libellé de
+l'utilisateur, le 18 sans celui qu'un automatisme donne, les trois sans ce que la source donne d'étiquettes et de numéro de chèque (`docs/synchronisation.md`, « Ce qui s'y lit et s'y écrit encore » ; #1026). À partir de `v1`, toute
 version lit les formats publiés depuis `v1` : un changement de format fournit une migration ou reste
 rétrocompatible. Une migration s'écrit quand un format publié depuis `v1` l'exige, et seulement
 alors : elle lit l'ancienne version et écrit la nouvelle, et une colonne retirée d'un tel format
@@ -948,6 +957,10 @@ le libellé qu'un automatisme donne (D23). Le changement de format est accordé 
 été modifié avec ce filtre, comme pour les autres champs, il ne conserve que ce qui est modifié par ce filtre ».
 Le format 18, qu'aucune version n'a publié, se reprend sans perte comme le 17 : des données ouvertes par une version de
 développement y sont, et ne restent pas fermées (#1052).
+
+Amendé le 2 janvier 2027 (#1098, format 20) : le fichier garde les étiquettes et le numéro de chèque que donne la source,
+et un profil d'import, leurs colonnes, celle de la banque du compte, et les comptes ignorés. Rien n'est retiré, et le budget
+JSON ne change pas. Le format 19, qu'aucune version n'a publié, se reprend sans perte comme le 18, pour la même raison.
 
 ### D31 · Rang d'une règle = clé triable
 
@@ -2271,7 +2284,8 @@ La fusion entière dépend de deux règles, qui font exception au texte ci-dessu
 Chaque colonne d'une opération est importée, saisie ou établie, et rien ne s'y stocke qui se
 recalcule (D89). Importées : `account_id`, `date`, `posting_date`, la
 date de comptabilisation quand elle diffère de `date` (#577), `label`, `details`, `amount`,
-`suggested_category` et `suggested_subcategory`, la catégorie et la sous-catégorie que propose la source. Saisie : `one_off`, et toutes les colonnes
+`suggested_category` et `suggested_subcategory`, la catégorie et la sous-catégorie que propose la source,
+`suggested_tags` et `check_number`, les étiquettes et le numéro de chèque qu'elle donne (#1098). Saisie : `one_off`, et toutes les colonnes
 d'une opération saisie à la main. `origin` dit comment la ligne est née ; il ne se lit pas dans la
 forme de l'identifiant, qui n'est qu'une identité (D09). Six colonnes établies sont gardées :
 `state`, que posent l'import, les automatismes ou l'utilisateur (D22) ; `planned_flow_id` et
@@ -2682,6 +2696,13 @@ sienne. Dans un rapprochement, l'opération qui rapproche garde ce qui a été d
 verrouillé de D22) et prend, sinon, la ventilation de l'opération rapprochée ; leurs étiquettes
 libres s'ajoutent. La personne, comme étiquette des sous-opérations, est le modèle visé, non le code :
 elle n'existe pas encore (dette : #298).
+
+Amendé le 2 janvier 2027 (#1098 ; porteur : « que les classifications (etiquettes et categories/sous-catégories) soient importées
+aussi memes si elles doivent restées "Non validé" ») : les étiquettes que donne un relevé se gardent sur l'opération, à part,
+comme la catégorie de la source (D102). Elles se lisent, « non validées » tant que l'opération est non traitée, et rien d'autre ne les
+lit : ni calcul, ni recherche, ni automatisme, ni identité (D09) ; aucune somme ne se fait par étiquette. Dans un rapprochement de
+deux opérations importées, celle qui compte montre aussi celles de l'autre, sans qu'aucune ligne soit réécrite. Le numéro de chèque
+suit la même règle. Créer des étiquettes libres, en poser, filtrer et compter par elles reste à #298.
 
 **Le compte et la tirelire.** Une tirelire est un compte virtuel, placé sur des comptes réels (D19,
 D38) : son solde se lit comme celui d'un compte, somme de ce qui y est inscrit. « Compte virtuel » dit

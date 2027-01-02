@@ -26,7 +26,7 @@ import { openSigned, sealFormer } from '../src/enveloppe.js';
 import { differences, lire, type Lectures } from './formats-publies/lectures.js';
 import { lecteur, recevoirLePaquet } from './formats-publies/paquet.js';
 import { PUBLIES } from './formats-publies/publies.js';
-import { fichierDe, lignesDe, relire, surLeDisque } from './formats-publies/verifier.js';
+import { fichierDe, lignesDe as toutesLesLignes, relire, surLeDisque } from './formats-publies/verifier.js';
 
 const SQL = await initSqlJs();
 const LE = '2026-09-06';
@@ -120,6 +120,10 @@ describe('[niveau 2] #1052 · 1 et 2. le format, et la reprise', () => {
     await expect(LedgerStore.create({ sqlJs: SQL, bytes: faux, verifier: true })).rejects.toThrow(/auto-courses|userLabel/);
   });
 });
+
+/** Les lignes d'un fichier, sans les colonnes du format 20 (#1098). */
+const lignesDe = (...de: Parameters<typeof toutesLesLignes>) =>
+  Object.fromEntries(Object.entries(toutesLesLignes(...de)).map(([t, ls]) => [t, Object.fromEntries(Object.entries(ls).map(([id, l]) => { const { suggested_tags: _t, check_number: _c, ...r } = l as Record<string, unknown>; return [id, r]; }))]));
 
 /** Le SHA-256 de la référence du format 18, écrite par `main` : aucune version ne l'ayant publié, `publies.ts` ne peut pas la porter. */
 const EMPREINTES_18: Record<string, string> = {

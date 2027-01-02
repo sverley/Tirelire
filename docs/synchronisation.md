@@ -1298,9 +1298,9 @@ salon, avant de le fermer, et n'en écrit qu'une :
 les applications d'avant. Qui la lit applique ce qui la précède, rien de ce qui la suit, ne dépose rien, et dit qu'il lui faut une nouvelle
 invitation. Un relais qui ne sait pas fermer un salon la reçoit comme un dépôt ordinaire.
 
-**Un dépôt au format 17 ou 18** y est encore lu à la reprise du jeu, ses lignes étant celles du format 19 : sans aucun libellé de
-l'utilisateur au 17, sans celui qu'un automatisme donne au 18. Dans le salon d'un groupe, un paquet de l'un ou de l'autre est
-refusé (D30, #1026, #1052).
+**Un dépôt au format 17, 18 ou 19** y est encore lu à la reprise du jeu, ses lignes étant celles du format 20 : sans aucun libellé de
+l'utilisateur au 17, sans celui qu'un automatisme donne au 18, et, pour les trois, sans étiquettes ni numéro de chèque de la source.
+Dans le salon d'un groupe, un paquet de l'un d'eux est refusé (D30, #1026, #1052, #1098).
 
 ### Devant une application d'avant
 
