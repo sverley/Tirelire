@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-/** #1075 : la recherche floue à l'écran Opérations, et ses mots dans la différence et chez le copilote. Sur l'exemple (D108). */
+/** Harnais d'audit de #1075 — points 2 à 5 et 7 : la recherche floue à l'écran Opérations, et ses mots dans la différence et chez le copilote. Sur l'exemple (D108). */
 import { expect, it } from 'vitest';
 import { alive, fuzzyPattern, listedOperations, searchSelection, WORDLESS_TEXT, type Automation } from '@tirelire/core';
 import { nomsDuProjet, valeurEnMots } from '../src/lib/enMots';
@@ -18,7 +18,7 @@ async function ouvrir() {
   await attendre(() => alive(app.ledger.operations).length > 0, 'l’exemple');
 }
 
-it('[niveau 4] #1075 · 2, 4, 5. floue à l’ouverture, la case garde le texte ; plusieurs textes séparés par « ou », chacun retirable', async () => {
+it('[niveau 2] #1075 · 2, 4, 5. floue à l’ouverture, la case garde le texte ; plusieurs textes séparés par « ou », chacun retirable', async () => {
   await ouvrir();
   await allerA('Opérations');
   await saisir([...carte().querySelectorAll('select')].at(-1)!, 'all');
@@ -53,7 +53,7 @@ it('[niveau 4] #1075 · 2, 4, 5. floue à l’ouverture, la case garde le texte 
   expect(projet()).toEqual(avant);
 });
 
-it('[niveau 4] #1075 · 3, 5, 7. « Modifier » relit les textes, case non cochée ; un automatisme d’avant, son expression, case cochée', async () => {
+it('[niveau 1] I10 · #1075 · 3, 5, 7. « Modifier » relit les textes, case non cochée ; un automatisme d’avant, son expression, case cochée', async () => {
   await ouvrir();
   const regle = (id: string, labelPattern: string): Automation => ({ id, rank: id, selection: { labelPattern }, action: { state: 'reconcile' } });
   app.applyEcriture({ operations: [], subOperations: [], automations: [regle('floue', fuzzyPattern(['super u', 'Marché'])!), regle('avant', 'SUPER U|MARCHE')] });

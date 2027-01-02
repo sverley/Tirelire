@@ -1,4 +1,4 @@
-/** #1075 : la recherche floue sur le libellé, au cœur et par la ligne de commande. Sur l'exemple (D108) ; les libellés limites sont inventés. */
+/** Harnais d'audit de #1075 — points 1 à 3, 5 à 9 et 12 : la recherche floue sur le libellé, au cœur et par la ligne de commande. Sur l'exemple (D108) ; les libellés limites sont inventés. */
 import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -14,7 +14,7 @@ const op = (label: string, details?: string): Operation => ({ id: label, account
 const retient = (texte: string | string[], label: string, details?: string) => selects(searchSelection({ labelPattern: texte }), op(label, details));
 const exemple = () => exampleLedger();
 
-describe('[niveau 4] #1075 · la recherche floue', () => {
+describe('[niveau 2] #1075 · la recherche floue', () => {
   it.each([
     ['pharmacie carte', 'CARTE PHARMACIE', true],
     ['épicerie', 'CARTE EPICERIE DU QUARTIER', true],
@@ -49,7 +49,7 @@ describe('[niveau 4] #1075 · la recherche floue', () => {
     expect(searchSelection({ labelPattern: ['', '  '] })).toEqual({});
   });
 
-  it('3. le texte se retrouve ; une expression que le cœur n’a pas écrite se lit exacte, telle quelle', () => {
+  it('[niveau 1] I10 · 3, 12. le texte se retrouve ; une expression que le cœur n’a pas écrite se lit exacte, telle quelle', () => {
     for (const [tapes, relus] of [
       [['Épicerie  martin'], ['Épicerie martin']],
       [['e.leclerc', '', 'super u'], ['e leclerc', 'super u']],
@@ -65,6 +65,18 @@ describe('[niveau 4] #1075 · la recherche floue', () => {
       expect(readLabelSearch(exacte)).toEqual({ texts: [exacte], exact: true });
     for (const a of exemple().automations) expect(readLabelSearch(a.selection.labelPattern)).toEqual({ texts: [a.selection.labelPattern], exact: true });
     expect(readLabelSearch(undefined)).toEqual({ texts: [], exact: false });
+    // Rouvert puis enregistré tel quel, un automatisme d'avant garde son expression.
+    for (const { selection } of exemple().automations) {
+      const { texts, exact } = readLabelSearch(selection.labelPattern);
+      expect(searchSelection({ ...selection, labelPattern: texts, regex: exact })).toEqual(selection);
+    }
+  });
+
+  it('[niveau 1] I10 · 3. la forme enregistrée ne change pas : changée, les automatismes flous déjà enregistrés se liraient comme des expressions', () => {
+    const debut = '(?:[\\s\\S]*[^0-9a-zß-öø-ÿœ\\u0300-\\u036f])?';
+    const forme = `^(?:(?=[\\s\\S]*[éeèêë]t[éeèêë])(?=${debut}[uùûüú])|(?=[\\s\\S]*[Cç]B1))`;
+    expect(fuzzyPattern(['été u', 'CB1'])).toBe(forme);
+    expect(readLabelSearch(forme)).toEqual({ texts: ['été u', 'CB1'], exact: false });
   });
 
   it('5. plusieurs textes : ce que l’un d’eux retient', () => {
@@ -111,7 +123,7 @@ describe('[niveau 4] #1075 · la recherche floue', () => {
     expect(automationLabel({ id: 'a', rank: 'a', action: {}, selection: { labelPattern: fuzzyPattern(['épicerie', 'marché'])! } })).toBe('épicerie ou marché');
   });
 
-  it('8. la ligne de commande : flou, répété, exact avec --regex', async () => {
+  it('[niveau 1] I12 · 8. la ligne de commande : flou, répété, exact avec --regex', async () => {
     const appeler = async (...args: string[]) => {
       const e: string[] = [];
       const s: string[] = [];
@@ -159,7 +171,7 @@ describe('[niveau 4] #1075 · la recherche floue', () => {
     }
   });
 
-  it('9. sur 20 000 opérations, trois mots se lisent en moins d’une demi-seconde', () => {
+  it('[niveau 3] 9. sur 20 000 opérations, trois mots se lisent en moins d’une demi-seconde', () => {
     const ops = Array.from({ length: 20_000 }, (_, i) => op(`CARTE ${i % 28}/03/26 Épicerie inventée numéro ${i} SARL DUPOND LYON`, `PAIEMENT PAR CARTE ${i} EPICERIE INVENTEE ${'X '.repeat(40)}`));
     const s = searchSelection({ labelPattern: 'épicerie u dupuis' });
     const debut = performance.now();

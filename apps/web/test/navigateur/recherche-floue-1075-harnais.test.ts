@@ -1,4 +1,4 @@
-/** #1075, point 10 (C9, D54, D55) : la recherche ouverte, avec un texte puis trois, à 320, 375 et 1 280 px, sur l'exemple (D108). */
+/** Harnais d'audit de #1075 — point 10 (C9, D54, D55) : la recherche ouverte, avec un texte puis trois, à 320, 375 et 1 280 px, sur l'exemple (D108). */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { Page } from 'puppeteer-core';
 import { allerÀ, navigateur, ouvrirLExemple, ouvrirLeSite, type Site } from '../harnais.js';
@@ -14,7 +14,7 @@ const mesurer = (page: Page) =>
     };
   });
 
-describe.skipIf(!navigateur)('[niveau 4] #1075 · C9. · la recherche', () => {
+describe.skipIf(!navigateur)('[niveau 1] #1075 · C9. · la recherche', () => {
   let site: Site;
   beforeAll(async () => void (site = await ouvrirLeSite()), 180_000);
   afterAll(() => site?.fermer());
