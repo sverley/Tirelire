@@ -279,7 +279,7 @@ describe('[niveau 2] #1025 · 4, 5 et 6. le geste, et son automatisme', () => {
     const questions: string[] = [];
     vi.stubGlobal('confirm', (q: string) => (questions.push(q), false));
     await presser(groupe());
-    expect([nomDuPanneau(), categorie().value, t(proposee())]).toEqual(['22 opérations sélectionnées', 'livres', 'Proposée : « Livres », d’après la catégorie de la banque.']);
+    expect([nomDuPanneau(), categorie().value, t(proposee())]).toEqual(['22 opérations sélectionnées', 'livres', 'Proposée : « Livres », d’après la catégorie du fichier.']);
     await cocher(lignes('CARTE EPICERIE INVENTEE')[0]!);
     await presser(appliquer());
     expect(questions).toEqual(['Appliquer à 23 opérations ?']);

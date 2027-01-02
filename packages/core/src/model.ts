@@ -436,8 +436,8 @@ export function findCategoryByName(categories: Category[], name: string, nature:
 /**
  * La catégorie vivante que nomme un relevé, pour une opération de ce montant (#487) : la seule de ce nom,
  * quelle que soit sa nature ; entre homonymes, la seule de la nature de l'opération, dépense pour un
- * débit, revenu pour un crédit (D61). Aucune sinon : le nom est inconnu, et rien ne se crée. La case de
- * l'import et la proposition du panneau d'une opération la lisent toutes deux.
+ * débit, revenu pour un crédit (D61). Aucune sinon : le nom est inconnu. Le couple d'un relevé, catégorie et
+ * sous-catégorie, se reconnaît par `recognizedCouple` (#1097).
  */
 export function recognizedCategory(categories: Category[], name: string, amount: Cents): Category | undefined {
   const homonymes = categories.filter((c) => !c.deletedAt && sameCategoryName(c.name, name));

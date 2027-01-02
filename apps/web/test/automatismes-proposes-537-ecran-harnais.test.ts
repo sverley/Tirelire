@@ -63,7 +63,7 @@ describe('[niveau 2] #537 · l’écran « Automatismes »', () => {
     expect(section.compareDocumentPosition(tous('main .card').at(-1)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const [marche, epicerie] = propositions();
     expect(t(marche)).toContain('→ Alimentation › Courses');
-    expect(t(marche)).toContain('Dépenses de « Compte principal » · banque : Hypermarché');
+    expect(t(marche)).toContain('Dépenses de « Compte principal » · Hypermarché, non validée');
     expect(t(marche)).toContain('3 opérations classées ainsi à la main · aucune classée autrement · en classerait 14');
     expect(t(epicerie)).toContain('1 classée autrement');
     expect(bouton(marche!, 'Garder')).toBeDefined();

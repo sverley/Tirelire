@@ -88,7 +88,8 @@ describe('[niveau 2] #487 · les colonnes du profil', () => {
     expect(guessColumns(['Date', 'Libellé', 'Montant', 'TIRELIRE', 'Numéro de compte de contrepartie', 'Compte'])).toMatchObject({ tirelire: 'TIRELIRE', transferAccount: 'Numéro de compte de contrepartie', account: 'Compte' });
     expect(guessColumns(['Date', 'Nom contrepartie', 'Compte contrepartie', 'Libellé'])).toMatchObject({ transferAccount: 'Compte contrepartie', label: 'Libellé' });
     expect(guessColumns(['Date', 'Libellé', 'Tirelires'])).not.toHaveProperty('tirelire');
-    expect(fichierClasse({ columns: { date: 'D', label: 'L', subCategory: 'S' } })).toBe(false);
+    expect(fichierClasse({ columns: { date: 'D', label: 'L', subCategory: 'S' } })).toBe(true);
+    expect(fichierClasse({ columns: { date: 'D', label: 'L' } })).toBe(false);
     expect(fichierClasse({ columns: { date: 'D', label: 'L', transferAccount: 'C' } })).toBe(true);
     expect(fichierClasse(undefined)).toBe(false);
   });
@@ -109,7 +110,7 @@ describe('[niveau 2] #487 · la ventilation', () => {
     expect(op(s, 'VIDE')).not.toHaveProperty('suggestedCategory');
     expect(r.classement).toEqual({
       classified: 5, alreadyClassified: 0, transfersDesignated: 0, pairsFormed: 0, disagreements: [],
-      unknownNames: [{ kind: 'category', name: 'Alimentation=1 + Santé=2', operations: 1 }, { kind: 'category', name: 'Ancienne', operations: 2 }],
+      unknownNames: [{ kind: 'category', name: 'alimentation / Bio', operations: 1 }, { kind: 'category', name: 'Alimentation=1 + Santé=2', operations: 1 }, { kind: 'category', name: 'Ancienne', operations: 2 }, { kind: 'category', name: 'Bio', operations: 1 }],
     });
   });
 

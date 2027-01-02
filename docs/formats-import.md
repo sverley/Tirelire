@@ -19,10 +19,11 @@ Aucune donnée réelle ici : seulement la forme des fichiers.
 
 ## Classer d'après le fichier (relevé lu par un profil)
 
-- **La catégorie et la sous-catégorie** se gardent à part sur l'opération, chacune telle que lue. Elles restent une suggestion : elles ne classent rien d'elles-mêmes, et se proposent dans le panneau d'une opération sans ventilation (D102).
+- **La catégorie et la sous-catégorie** se gardent à part sur l'opération, chacune telle que lue. Elles restent une suggestion : elles ne classent rien d'elles-mêmes, se montrent « non validée » sur l'opération tant qu'elle n'est pas classée, et se proposent dans le panneau d'une opération sans ventilation (D102).
+- **La case « Créer les catégories du fichier »** se montre avant « Importer » quand des lignes à importer nomment des catégories ou sous-catégories que l'application n'a pas, avec leur nombre et leur liste. Elle est cochée d'office quand l'application n'a aucune catégorie, décochée sinon. Cochée, elles se créent avec l'import, sans classer aucune opération (#1097) : ce qui se crée, sa nature et son nom sont dans D102 et D61. Par la commande `importer`, `--creer-categories`.
 - **Deux colonnes facultatives** du profil : la **tirelire**, par son nom, et le **compte de contrepartie** d'un virement interne, par son nom ou son numéro (D18). Un en-tête `Tirelire` et un en-tête qui contient « contrepartie » se proposent. Ces cellules ne se gardent pas sur l'opération.
-- **La case « Classer d'après le fichier »** se montre avant « Importer » quand le profil désigne une colonne de catégorie, de tirelire ou de compte de contrepartie, jamais pour un OFX. Elle est décochée à chaque fichier. Cochée, les catégories, tirelires et virements du fichier classent les opérations que les flux et les automatismes n'ont pas classées, et les verrouillent ; « Import terminé » liste les noms inconnus et les désaccords. La règle est dans D102.
-- **Une cellule à plusieurs catégories** est un nom inconnu : la répartition se fait à la main.
+- **La case « Classer d'après le fichier »** se montre avant « Importer » quand le profil désigne une colonne de catégorie, de sous-catégorie, de tirelire ou de compte de contrepartie, jamais pour un OFX. Elle est décochée à chaque fichier. Cochée, les catégories, tirelires et virements du fichier classent les opérations que les flux et les automatismes n'ont pas classées, et les verrouillent ; « Import terminé » liste les noms inconnus et les désaccords. La règle est dans D102.
+- **Une cellule à plusieurs catégories** est un seul nom : il se crée tel quel, ou reste inconnu, sans se répartir ; la répartition se fait à la main.
 
 ## Ce qui ne se lit pas (texte délimité ou Excel)
 

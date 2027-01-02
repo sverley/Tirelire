@@ -8,6 +8,7 @@
  * Un geste rend une `Ecriture` : les lignes à écrire, dans l'ordre où l'écran les écrivait, que
  * `writeEcriture` pose sur le magasin, pour l'écran comme pour la ligne de commande.
  */
+import { coupleReader } from './categories-du-fichier.js';
 import { chainClosures, copyOf, lectureUnie, transferSidesKept } from './copies.js';
 import { PROCESS_ALERT_CODES, operationsToProcess, operationListOrder, readAlerts, type Alert, type TransferToOrderAlert } from './alertes.js';
 import { applyAutomations, applyBulkAction, bottomRank, previewAutomations, selects, topRank, type AutomationDiff } from './automations.js';
@@ -27,7 +28,7 @@ import {
   crossedResumptions,
   findCategoryByName,
   isLocked,
-  recognizedCategory,
+  sourceCategoryText,
   standingOrderTarget,
   type AllocationLine,
   type Automation,
@@ -298,20 +299,17 @@ export function categoryTirelire(ledger: Ledger, categoryId: Id | undefined): Id
 
 /**
  * La catégorie de l'application que propose la source d'une opération sans aucune ventilation (#487,
- * point 15) : celle que nomme sa sous-catégorie, sinon celle que nomme sa catégorie ; avec la tirelire
+ * point 15) : celle que nomment sa sous-catégorie et sa catégorie (`recognizedCouple`) ; avec la tirelire
  * qu'elle propose (D32). Rien ne s'écrit : l'accepter est un geste de l'utilisateur (D22). `allocated`,
- * pour qui la lit de plusieurs opérations : celles qui portent une ventilation.
+ * pour qui la lit de plusieurs opérations : celles qui portent une ventilation ; et `recognize`, la reconnaissance
+ * déjà lue pour les autres.
  */
-export function sourceCategoryProposal(ledger: Ledger, op: Operation, allocated?: { has(id: Id): boolean }): { categoryId: Id; name: string; tirelireId?: Id } | undefined {
-  const noms = [op.suggestedSubcategory, op.suggestedCategory].filter((n): n is string => !!n);
-  if (!noms.length || (allocated ? allocated.has(op.id) : liveSubOperations(ledger.subOperations).some((s) => s.operationId === op.id))) return undefined;
-  for (const nom of noms) {
-    const c = recognizedCategory(ledger.categories, nom, op.amount);
-    if (!c) continue;
-    const tirelireId = categoryTirelire(ledger, c.id);
-    return { categoryId: c.id, name: c.name, ...(tirelireId ? { tirelireId } : {}) };
-  }
-  return undefined;
+export function sourceCategoryProposal(ledger: Ledger, op: Operation, allocated?: { has(id: Id): boolean }, recognize = coupleReader(ledger.categories)): { categoryId: Id; name: string; tirelireId?: Id } | undefined {
+  if (!sourceCategoryText(op) || (allocated ? allocated.has(op.id) : liveSubOperations(ledger.subOperations).some((s) => s.operationId === op.id))) return undefined;
+  const c = recognize(op, op.amount)?.category;
+  if (!c) return undefined;
+  const tirelireId = categoryTirelire(ledger, c.id);
+  return { categoryId: c.id, name: c.name, ...(tirelireId ? { tirelireId } : {}) };
 }
 
 /** La catégorie d'un nom, retrouvée parmi les vivantes, ou créée : rien si le nom est vide. */

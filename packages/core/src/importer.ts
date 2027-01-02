@@ -9,6 +9,7 @@ import { labelsRecognized } from './matching.js';
 import { CARTE_DANS_LIBELLE, DATE_DANS_LIBELLE, NUMERO_CARTE_SEUL, normalizeLabel, operationKey } from './ids.js';
 import { parseCents } from './money.js';
 import type { ImportAccounts } from './comptes-du-fichier.js';
+import type { FileCategories } from './categories-du-fichier.js';
 import { diffDays, formatDate, jourExistant, parseDate } from './dates.js';
 
 export interface ImportColumns {
@@ -533,6 +534,8 @@ export interface ImportPreparation {
   counts: { total: number; new: number; exact: number; probable: number; unmapped: number };
   /** Les comptes du fichier, ceux à créer et le compte principal (#1096). */
   accounts?: ImportAccounts;
+  /** Les catégories que les lignes à importer nomment et que l'application n'a pas (#1097) ; absent, rien à créer. */
+  categories?: FileCategories;
 }
 
 export function labelSimilarity(a: string, b: string): number {

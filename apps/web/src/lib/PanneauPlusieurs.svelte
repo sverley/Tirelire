@@ -209,7 +209,7 @@
           </label>
           {#if proposee}
             <!-- D'où vient la catégorie sur laquelle le champ s'est ouvert (#992) ; rien ne s'écrit avant le bouton. -->
-            <p class="small muted" data-categorie-proposee style="margin:4px 0 0;overflow-wrap:anywhere">Proposée : « {proposee.name} », d’après {proposee.from === 'classified' ? vosClassements(proposee.count) : 'la catégorie de la banque'}.</p>
+            <p class="small muted" data-categorie-proposee style="margin:4px 0 0;overflow-wrap:anywhere">Proposée : « {proposee.name} », d’après {proposee.from === 'classified' ? vosClassements(proposee.count) : 'la catégorie du fichier'}.</p>
           {/if}
         </div>
         {#if choix.tirelire.offered}{@render choixDeTirelire(tirelire, '— (ne pas toucher)', (v) => (tirelire = v))}{/if}
