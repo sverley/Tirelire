@@ -25,7 +25,7 @@ function namesOf(c: FileCouple): { cat?: string; sub?: string } {
   return { ...(cat ? { cat } : {}), ...(sub && !(cat && foldName(cat) === foldName(sub)) ? { sub } : {}) };
 }
 
-/** Le nom d'une sous-catégorie dont une autre de même nature porte déjà le nom (D61). */
+/** Le nom d'une sous-catégorie dont une autre de même nature, ou une catégorie de premier niveau, porte déjà le nom (D61). */
 const composedName = (sub: string, cat: string): string => `${sub} (${cat})`;
 
 /** La catégorie vivante créée de ce couple, même renommée depuis. */
@@ -145,7 +145,10 @@ export function fileCategories(ledger: Ledger, rows: FileRow[], toImport: FileRo
     if ([-1, 1].every((sign) => !its.some((r) => (r.amount < 0 ? -1 : 1) === sign) || recognized(sign))) continue;
     const parent = topOf(now, cat, natureOf({ cat }) === 'income' ? 1 : -1);
     if (!parent) continue;
-    const name = [sub, composedName(sub, cat)].find((n) => !findCategoryByName([...now, ...subs], n, parent.nature));
+    // Le nom d'une catégorie de premier niveau se compose sous toute nature : sans cela, une ligne que le fichier range
+    // dans cette catégorie se reconnaîtrait dans la sous-catégorie, selon le sens de son montant.
+    const top = now.some((c) => !c.parentId && foldName(c.name) === foldName(sub));
+    const name = [...(top ? [] : [sub]), composedName(sub, cat)].find((n) => !findCategoryByName([...now, ...subs], n, parent.nature));
     if (name) subs.push({ id, name, parentId: parent.id, nature: parent.nature });
   }
   const created = [...tops, ...subs];

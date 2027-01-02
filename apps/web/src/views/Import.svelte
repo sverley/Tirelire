@@ -567,7 +567,7 @@
   </div>
   {#if report.classement?.unknownNames.length}
     <h2>Noms inconnus</h2>
-    <p class="small muted">Le fichier les nomme, l’application ne les a pas, ou plusieurs éléments portent ce nom : rien n’a été classé d’après eux.</p>
+    <p class="small muted">Le fichier les nomme, l’application ne les a pas, ou plusieurs éléments portent ce nom : rien n’a été classé d’après eux, sauf dans la catégorie du fichier quand seule la sous-catégorie est inconnue.</p>
     <div class="card" data-noms-inconnus>
       {#each report.classement.unknownNames as n (n.kind + n.name)}
         <div class="row"><div class="label">{n.name}<span class="sub">{GENRES[n.kind]}</span></div><div class="num">{n.operations} opération{n.operations > 1 ? 's' : ''}</div></div>

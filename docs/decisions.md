@@ -2585,8 +2585,9 @@ un fichier fabriqué dehors peut aussi en porter deux, que son ouverture ne refu
 
 Amendé le 2 janvier 2027 (#1097) : les catégories qu'un import crée (D102) tiennent la règle. Un fichier peut nommer deux
 sous-catégories du même nom sous deux catégories de même nature, « Santé / Divers » et « Loisirs / Divers » : la première du
-fichier garde le sien, les suivantes se nomment « Divers (Loisirs) ». Il en va de même quand une catégorie déjà là, ou une
-catégorie de premier niveau du même fichier, porte ce nom. L'identité d'une catégorie créée d'un fichier se calcule (D09) : pour
+fichier garde le sien, les suivantes se nomment « Divers (Loisirs) ». Il en va de même quand une catégorie déjà là porte ce
+nom, ou une catégorie de premier niveau du même fichier, quelle que soit sa nature : sans cela, une ligne que le fichier range
+dans cette catégorie se reconnaîtrait dans la sous-catégorie, selon le sens de son montant. L'identité d'une catégorie créée d'un fichier se calcule (D09) : pour
 elles, deux instances qui importent le même fichier avant de se synchroniser n'en gardent qu'une.
 
 ### D85 · L'outil parle français et vouvoie
