@@ -9716,8 +9716,8 @@ export const INTERNES: readonly Interne[] = [
     ],
   },
   {
-    raison: 'autre',
-    dit: 'reconnaître un code de secours (#940) : toute commande refuse qu’on lui en donne un, code 2, sans le redire',
+    raison: 'saisir',
+    dit: 'reconnaître un code de secours : l’écran qui protège l’appareil vérifie celui que l’on y tape (#1060) ; toute commande refuse qu’on lui en donne un, code 2, sans le redire (#940)',
     fonctions: [coeur.isRescueCode],
   },
   {
