@@ -3889,6 +3889,11 @@ réseau (D35).
 - **Refaire la protection** (#906) donne une nouvelle passkey et un nouveau code, sans autre condition que d'être ouvert.
   Les anciens n'ouvrent plus l'appareil ; ils ouvrent toujours les fichiers enregistrés avant. La clé du profil et les
   données ne changent pas, et ni appareil ni LLM n'est radié.
+- **Un code que l'on a déjà.** « Je viens de tester la version fe3ce96 mais je ne trouvé pas de moyen de fournir un
+  ancien code quand la passkey n'est pas compatible » (porteur, 2 janvier 2027). Là où le code protège seul, on peut
+  donner un code de secours que l'on a déjà, à la place d'un neuf (#1060). Il ouvre alors chacun des appareils qu'il
+  protège, et leurs fichiers ; chacun garde sa propre clé de profil. Refaire la protection de l'un, toujours avec un code
+  neuf, ne change rien aux autres. Il ne fait pas venir les données : il ne fait toujours entrer nulle part.
 - **Un LLM lit ce qui est déchiffré, jamais avec le code** : par le copilote, dans l'application ouverte (D103) ; par la
   ligne de commande (D105), approuvé par un appareil du jeu (#926). « Je ne veux pas te fournir de code. A la limite, je
   suis ok pour te fournir une cle qui pourra être radiée » (porteur, 26 décembre 2026, #921). Un LLM ainsi autorisé
